@@ -145,8 +145,11 @@ namespace OpenLoop.App
         {
             string url = Url;
             if (!IsLoopAppPage) return OperationResult.Failure("当前页面不是 LoopApp（先 LoopAppOpen）");
-            // 带时间戳绕开 WebView2 的启发式缓存：映射来的响应没有 Cache-Control，同名文件会被复用
-            string fresh = url.Contains('?') ? url : url + "?t=" + DateTimeOffset.Now.ToUnixTimeMilliseconds();
+            // 每次都生成新时间戳（先剥掉旧的 ?t=）：复用旧时间戳会让 reload 导航到同一 URL，
+            // WebView2 启发式缓存直接复用旧页面，reload 变成空操作（2026-11-26 实测复现）
+            int q = url.IndexOf('?');
+            if (q >= 0) url = url.Substring(0, q);
+            string fresh = url + "?t=" + DateTimeOffset.Now.ToUnixTimeMilliseconds();
             return Navigate(fresh, out string error)
                 ? OperationResult.Success("已重新加载", fresh)
                 : OperationResult.Failure(error);

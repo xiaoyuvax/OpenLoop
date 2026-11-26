@@ -38,18 +38,11 @@ namespace OpenLoop.App
             string title = TitleFor(request);
             string text = TextFor(request);
 
-            //实测（250%）AntdUI Modal 直接拿内容的物理像素当弹框尺寸，不会再按 DPI 缩放，
-            //所以这里一律用按 DPI 放大后的像素值，否则弹框会偏小、文字被裁掉。
-            float scale = form.DeviceDpi / 96f;
-            int deviceWidth = (int)(420 * scale);
-
-            var (panel, remember) = BuildPanel(text, deviceWidth, autoSize: false);
-            int deviceHeight = 0;
-            foreach (Control child in panel.Controls)
-                deviceHeight += child.PreferredSize.Height + child.Margin.Vertical;
-            //弹框会在内容下方留出按钮行，尺寸没算进去就会把最后一行文字压掉
-            panel.Size = new Size(deviceWidth, deviceHeight + (int)(44 * scale));
-
+            //AntdUI 的弹框会把内容再按 Dpi 放大一遍（LayeredFormModal → Helper.DpiAuto，连 Bounds/Margin/
+            //MaximumSize 一起乘），所以内容尺寸必须给 DIP：以前按物理像素预乘了一次，250% 下被放大两次，
+            //实测弹框内容 1098x1166 DIP（高过整块屏），文字下面还压着一片空。
+            var (panel, remember) = BuildPanel(text, form.Font, DialogWidthDip,
+                form.DeviceDpi / 96f, layout: 1f);
             var config = AntdUI.Modal.config(form, title, (object)panel);
             config.OkText = Localization.T("允许");
             config.CancelText = Localization.T("拒绝");
@@ -84,8 +77,8 @@ namespace OpenLoop.App
 
             var app = owner as Form ?? owner.FindForm();
             float scale = (app?.DeviceDpi ?? owner.DeviceDpi) / 96f;
-            int width = (int)(420 * scale);
-            var (panel, remember) = BuildPanel(TextFor(request), width, autoSize: true);
+            // 自绘 Form 不经过 AntdUI 的 DpiAuto：内容尺寸要物理像素（layout = scale）。
+            var (panel, remember) = BuildPanel(TextFor(request), app?.Font ?? owner.Font, DialogWidthDip, scale, scale);
             panel.Dock = DockStyle.Fill;
 
             var allow = new Button
@@ -122,8 +115,8 @@ namespace OpenLoop.App
                 TopMost = true,
                 AutoScaleMode = AutoScaleMode.None,
                 BackColor = UiStyle.Surface,
-                ClientSize = new Size(panel.PreferredSize.Width + (int)(28 * scale),
-                    panel.PreferredSize.Height + bottom.Height + (int)(20 * scale))
+                ClientSize = new Size(panel.Width + (int)(28 * scale),
+                    panel.Height + bottom.Height + (int)(20 * scale))
             };
             dialog.Controls.Add(panel);
             dialog.Controls.Add(bottom);
@@ -167,43 +160,73 @@ namespace OpenLoop.App
             return ApprovalDecision.AllowAlways;
         }
 
-        private static (FlowLayoutPanel Panel, CheckBox Remember) BuildPanel(string text, int deviceWidth, bool autoSize)
+        /// <summary>审批框内容宽度（DIP）。420 在 250% 下约占半屏，配自动换行正好。</summary>
+        private const int DialogWidthDip = 420;
+
+        /// <summary>
+        /// 组装审批框内容：文字说明 + 「后续同类操作都许可」勾选 + 一行灰色范围提示。
+        /// <para>布局一律按 DIP 算，再按 <paramref name="layout"/> 换算给容器：AntdUI 的弹框会把子控件
+        /// 的 Bounds/Margin/MaximumSize 再乘一遍 Dpi（传 1），自绘 Form 不乘（传 scale = 物理像素/DIP）。
+        /// 文字高度用 AutoSize Label 量（WinForms 自己的排版），量完按 <paramref name="scale"/> 换回 DIP。</para>
+        /// </summary>
+        private static (Panel Panel, CheckBox Remember) BuildPanel(string text, Font font,
+            int widthDip, float scale, float layout)
         {
+            const int gapDip = 6;
+            const int checkGapDip = 2;
+            font ??= Control.DefaultFont;
+
             var label = new System.Windows.Forms.Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(deviceWidth, 0),
+                MaximumSize = new Size((int)Math.Round(widthDip * scale), 0),
                 Text = text,
+                Font = font,
                 ForeColor = UiStyle.Text
             };
-            //CheckBox 不换行，长文案会被弹框裁掉，所以勾选项只留短句，说明另起一行可换行的标签
+            int textDip = ToDip(label.PreferredSize.Height, scale);
+            label.AutoSize = false;
+
+            //CheckBox 不换行，长文案会被弹框裁掉，所以勾选项只留短句，范围说明另起一行可换行的标签
             var remember = new System.Windows.Forms.CheckBox
             {
                 AutoSize = true,
                 Text = Localization.T("后续同类操作都许可"),
-                ForeColor = UiStyle.Text,
-                Margin = new Padding(0, 10, 0, 0)
+                Font = font,
+                ForeColor = UiStyle.Text
             };
-            var rememberHint = new System.Windows.Forms.Label
+            Size checkPhysical = remember.PreferredSize;
+            remember.AutoSize = false;
+            int checkWidthDip = Math.Min(ToDip(checkPhysical.Width, scale), widthDip);
+            int checkHeightDip = ToDip(checkPhysical.Height, scale);
+
+            var hint = new System.Windows.Forms.Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(deviceWidth, 0),
+                MaximumSize = new Size((int)Math.Round(widthDip * scale), 0),
                 Text = Localization.T("（本次会话内同类操作不再询问）"),
-                ForeColor = UiStyle.Muted,
-                Margin = new Padding(2, 2, 0, 0)
+                Font = font,
+                ForeColor = UiStyle.Muted
             };
-            var panel = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = autoSize,
-                Margin = new Padding(0),
-                Padding = new Padding(0)
-            };
+            int hintDip = ToDip(hint.PreferredSize.Height, scale);
+            hint.AutoSize = false;
+
+            int heightDip = textDip + gapDip + checkHeightDip + checkGapDip + hintDip;
+            int Px(int dip) => (int)Math.Round(dip * layout);
+
+            label.Bounds = new Rectangle(0, 0, Px(widthDip), Px(textDip));
+            remember.Bounds = new Rectangle(0, Px(textDip + gapDip), Px(checkWidthDip), Px(checkHeightDip));
+            hint.Bounds = new Rectangle(0, Px(textDip + gapDip + checkHeightDip + checkGapDip), Px(widthDip), Px(hintDip));
+
+            var panel = new Panel { Margin = new Padding(0), Padding = new Padding(0) };
             panel.Controls.Add(label);
             panel.Controls.Add(remember);
-            panel.Controls.Add(rememberHint);
+            panel.Controls.Add(hint);
+            panel.Size = new Size(Px(widthDip), Px(heightDip));
             return (panel, remember);
         }
+
+        private static int ToDip(int physical, float scale)
+            => Math.Max(1, (int)Math.Ceiling(physical / scale) + 1);
     }
 }

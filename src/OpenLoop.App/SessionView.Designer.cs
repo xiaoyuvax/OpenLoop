@@ -72,6 +72,7 @@ namespace OpenLoop.App
         private AntdUI.Label _lblFree;
         private AntdUI.Progress _ctx;
         private AntdUI.Button _btnSend;
+        private AntdUI.Button _btnSendNow;
         private PendingQueueView _pending;
         private AntdUI.Label _lblPath;
         private ToolTip _tips;
@@ -155,6 +156,7 @@ namespace OpenLoop.App
             _selEffort = new AntdUI.Select();
             _ctx = new AntdUI.Progress();
             _btnSend = new AntdUI.Button();
+            _btnSendNow = new AntdUI.Button();
             _pending = new PendingQueueView();
             _lblPath = new AntdUI.Label();
 
@@ -608,10 +610,11 @@ namespace OpenLoop.App
             _txtInput.TextChanged += OnInputTextChanged;
 
             _toolbar.Dock = DockStyle.Fill;
-            _toolbar.ColumnCount = 3;
+            _toolbar.ColumnCount = 4;
             _toolbar.RowCount = 1;
             _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _toolbar.Margin = new Padding(0, 4, 0, 0);
@@ -752,6 +755,23 @@ namespace OpenLoop.App
             _btnSend.Margin = new Padding(0);
             _btnSend.Click += OnSendClick;
 
+            _btnSendNow.Name = "btnSendNow";
+            _btnSendNow.Text = "";
+            _btnSendNow.Type = AntdUI.TTypeMini.Default;
+            _btnSendNow.Ghost = true;
+            _btnSendNow.Radius = 8;
+            _btnSendNow.Width = 34;
+            _btnSendNow.Height = 30;
+            _btnSendNow.TabStop = false;
+            // ⚡ 图标 + tooltip：点击后无论输入框里是什么都直接打断当前轮并立即发出（与 Loop 会话同一语义）
+            _btnSendNow.IconSvg = UiIcons.Of(UiIcons.Bolt, UiStyle.Accent);
+            _btnSendNow.Margin = new Padding(4, 0, 0, 0);
+            _btnSendNow.Click += OnSendNowClick;
+
+            _tips.SetToolTip(_btnSend, Localization.T("Send"));
+            // ⚡ 立即发送：无论输入框里是什么都直接打断当前轮并立刻发出（与 Loop 会话同一语义）
+            _tips.SetToolTip(_btnSendNow, Localization.T("立即发送：打断当前轮并立刻发出输入框内容"));
+
             // pending drawer：贴在聊天区下方、输入框上方，有排队文本时才出现
             _pending.Dock = DockStyle.Bottom;
 
@@ -769,6 +789,7 @@ namespace OpenLoop.App
             _toolbar.Controls.Add(_lblPath, 0, 0);
             _toolbar.Controls.Add(_toolbarRight, 1, 0);
             _toolbar.Controls.Add(_btnSend, 2, 0);
+            _toolbar.Controls.Add(_btnSendNow, 3, 0);
 
             _inputArea.Controls.Add(_txtInput, 0, 0);
             _inputArea.Controls.Add(_toolbar, 0, 1);

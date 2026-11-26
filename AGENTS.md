@@ -98,6 +98,7 @@
   - 设计器里的尺寸会自动缩放；**运行时算出来的像素必须 `DeviceDpi/96` 缩放**。
   - `AntdUI.Column.Width`（字符串数字）是 **DIP**，由控件自己再乘 DPI；不要再手动缩放。
   - `SplitContainer.SplitterDistance`、`TabControl.ItemSize` 不自动缩放。
+  - **AntdUI Modal 的内容控件尺寸也是 DIP**：`LayeredFormModal` 会调 `Helper.DpiAuto` 把内容（含子控件的 Bounds/Margin/MaximumSize）再乘一遍 Dpi。传物理像素会被放大两次（250% 下实测弹框 1098x1166 DIP，高过整屏）。自绘 `Form` 不走这条路径，才给物理像素（`ApprovalGate` 的 `layout` 参数就是这个区别）。
 - 字体以“点”为单位，像素盒必须一起缩放，否则 250% 下文字被裁切（ChatFlow 即因此修复）。
 - `AntdUI.Menu` 竖向模式的 `SubText` 会被裁切 → 项目列表用单行 `Text`，路径另放标签。
 - `AntdUI.Button` 放进 `TableLayoutPanel` 时必须显式给 `Height`（或 `Dock=Fill`）：不给高度会算成 0，控件树里可见、画面上完全没有（Puppet 页的发送按钮就这样丢过）。

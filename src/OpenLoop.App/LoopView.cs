@@ -132,10 +132,13 @@ namespace OpenLoop.App
         public string SideTabNames => string.Join("\n",
             _sideTabs.Items.OfType<AntdUI.SegmentedItem>().Select(i => i.Text));
 
-        public void ShowSidePage(int index)
+        /// <summary>
+        /// 切右侧栏页。<paramref name="promote"/> = 需要侧栏时先把本会话从平铺方块里挂回普通标签页
+        /// （用户点侧栏才需要）；Puppet 动作面只是「切一页」，不该顺手改掉用户当前的布局。
+        /// </summary>
+        public void ShowSidePage(int index, bool promote = true)
         {
-            // 平铺方块里根本看不到侧栏：摆任何侧栏页前先让宿主把会话挂回普通标签页（不在平铺里时宿主直接返回）
-            NeedsFullView?.Invoke();
+            if (promote) NeedsFullView?.Invoke();
             _sideTabs.SelectIndex = index;
             UpdateSideVisibility(index);
         }
@@ -911,6 +914,7 @@ namespace OpenLoop.App
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
             _stopSource = null;   // cleared per turn: only a stop inside this turn records a source
+            _sendNowPending = false;
 
             IReadOnlyList<SkillInfo> skills;
             IReadOnlyList<string> skillProblems;
@@ -1210,7 +1214,7 @@ namespace OpenLoop.App
                     : result.StoppedByUser || result.StoppedByGuard ? "stopped"
                     : "ok";
                 string stopSource = SoftStopSource(outcome, result.StoppedByGuard);
-                turn.Superseded = stopSource is "queue-immediate" or "notice-immediate";
+                turn.Superseded = stopSource is "queue-immediate" or "notice-immediate" || _sendNowPending;
                 turn.Streaming = false;
                 turn.ToolStatusText = null;
                 lock (reasoningBuffer) turn.ReasoningText = reasoningBuffer.ToString();
@@ -1239,10 +1243,12 @@ namespace OpenLoop.App
                 turn.Streaming = false;
                 turn.ToolStatusText = null;
                 lock (reasoningBuffer) turn.ReasoningText = reasoningBuffer.ToString();
-                if (string.IsNullOrEmpty(turn.AssistantText)) turn.AssistantText = Localization.T("（已停止）");
+                if (string.IsNullOrEmpty(turn.AssistantText) && !_sendNowPending)
+                    turn.AssistantText = Localization.T("（已停止）");
                 var stopSource = _stopSource ?? "user-stop";
                 AppLog.Info($"Loop 轮被停止：{_sessionId} 来源={stopSource}");
                 trace.Finish("stopped", turn.AssistantText, stopSource: stopSource);
+                if (_sendNowPending) turn.Superseded = true;
                 _lblStatus.Text = Localization.T("状态: stopped");
                 SetState(SessionState.Interrupted);
             }
@@ -1295,6 +1301,9 @@ namespace OpenLoop.App
                 CollapseBrowserIfDone();
                 if (outcome is "ok" or "budget") _queue.Paused = false;
                 if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
+                // 立即发送顶替了这一轮：收尾后把用户那条消息发出去（优先于普通排队）
+                if (_sendNowPending && !IsDisposed && IsHandleCreated)
+                    BeginInvoke(new Action(SendNowFlush));
             }
         }
 
@@ -2377,6 +2386,49 @@ namespace OpenLoop.App
             Submit(immediate: true);
         }
 
+        /// <summary>「立即发送」（⚡）：无论输入框里是什么都直接发出。运行中走硬打断（Stop）并挂起文本，
+        /// 本轮收尾时按「被立即发送顶替」处理（不补「（已停止）」），收尾后立刻发出这一条。</summary>
+        private void OnSendNowClick(object sender, EventArgs e)
+        {
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) _cmdPopup.Accept();
+            if (_editing != null) { Submit(immediate: false); return; }
+
+            string text = _txtInput.Text.Trim();
+            if (text.Length == 0 && _attachments.Count == 0)
+            {
+                if (_running) Stop();
+                return;
+            }
+            _sendNowText = text;
+            _txtInput.Clear();
+            if (_running)
+            {
+                _sendNowPending = true;
+                Stop();
+                return;
+            }
+            SendNowFlush();
+        }
+
+        private void SendNowFlush()
+        {
+            string text = _sendNowText;
+            _sendNowText = null;
+            _sendNowPending = false;
+            if (string.IsNullOrEmpty(text) && _attachments.Count == 0) return;
+            var files = _attachments.ToList();
+            _txtInput.Clear();
+            if (files.Count > 0)
+            {
+                _attachments.Clear();
+                UpdateAttachments();
+            }
+            SendAsync(text, files.Count > 0 ? files : null);
+        }
+
+        private bool _sendNowPending;
+        private string _sendNowText;
+
         private void OnChatCopy(object sender, ChatFlowActionEventArgs e)
         {
             var turn = e.Turn;
@@ -2439,7 +2491,10 @@ namespace OpenLoop.App
             Notify(Localization.T("撤回完成"), string.Format(Localization.T("RevertedTurns"), remove.Count) + note, restoreFailed);
         }
 
-        /// <summary>壳注入的迭代动作：编译 + 发布 + 登记 A/I。Loop 的工具里没有这个入口。</summary>
+        /// <summary>
+        /// 壳注入的迭代动作：编译 + 发布 + 登记 A/I。Loop 的工具里没有这个入口。
+        /// 返回空串 = 确认窗口已弹出（计划与进度都在窗口里），不再额外弹通知。
+        /// </summary>
         public Func<Task<string>> Iterate { get; set; }
 
         /// <summary>壳注入：把选中的对话作为初始上下文开一个 Worker 会话。</summary>
@@ -2675,10 +2730,19 @@ namespace OpenLoop.App
             _iterating = true;
             _btnIterate.Enabled = false;
             SyncRepoButtons();
+            // 取计划要走一趟 I：先给个进行中的状态，窗口出来之后把状态还给原样（进度都在窗口里）
+            string previousStatus = _lblStatus.Text;
             _lblStatus.Text = Localization.T("状态: 迭代中…");
             try
             {
+                // 迭代确认窗口自己摊开计划与进度，弹窗后不再另发通知（2026-11-26 用户反馈：冗余）；
+                // 空返回 = 窗口已弹出，一切都在窗口里说
                 string summary = await Iterate();
+                if (string.IsNullOrWhiteSpace(summary))
+                {
+                    _lblStatus.Text = previousStatus;
+                    return;
+                }
                 _lblStatus.Text = Localization.T("状态: ") + summary;
                 Notify(Localization.T("迭代"), summary);
             }

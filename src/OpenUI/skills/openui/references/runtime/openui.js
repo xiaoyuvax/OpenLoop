@@ -47,11 +47,15 @@
   }
 
   /** 全量替换容器内容。 */
+  var mounts = 0;
   function mount(el, children) {
     if (typeof el === 'string') el = $(el);
     if (!el) return null;
     el.textContent = '';
     append(el, children);
+    // 第二次起才打标记：首次挂载的入场动画照常播，之后的重挂/局部 patch 不再让整页跳一下。
+    // 不能在首次调用时就加——那样首屏的动画会被同一次样式计算直接跳过。
+    if (mounts++ > 0 && document.body) document.body.classList.add('ui-remounted');
     return el;
   }
 

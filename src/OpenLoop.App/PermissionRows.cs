@@ -20,6 +20,10 @@ namespace OpenLoop.App
         internal const int SwitchWidth = 44;
         internal const int SwitchHeight = 22;
 
+        // 上面的数值是「设计单位」：只在 InitializeComponent 里用，由容器 AutoScaleMode.Font 随 DPI 缩放
+        // （本机 250% 下实测对齐）。若哪天改成运行期复用（构造之后再调这些 Configure*），
+        // 必须自己乘 DeviceDpi/96，否则会按物理像素摆、在高 DPI 上偏小错位。
+
         internal static void ConfigureLabel(AntdUI.Label label, string textKey)
         {
             label.AutoSize = false;

@@ -337,9 +337,9 @@ namespace OpenLoop.App
             }
         }
 
-        [PuppetAction(Desc = "切换右侧边栏页：0=Loop，1=明细，2=旁路，更靠后的=文件页")]
+        [PuppetAction(Desc = "切换右侧边栏页：0=Loop，1=明细，2=旁路，更靠后的=文件页（不改动平铺视图布局）")]
         public OperationResult ShowSidePage(int index)
-            => OnActive(v => v.ShowSidePage(index), $"侧栏切到第 {index} 页");
+            => OnActive(v => v.ShowSidePage(index, promote: false), $"侧栏切到第 {index} 页");
 
         public string ProbeTrace(string path)
         {
@@ -1327,7 +1327,7 @@ namespace OpenLoop.App
             if (_iterationForm is { IsDisposed: false })
             {
                 _iterationForm.Activate();
-                return "迭代窗口已经打开";
+                return "";   // 窗口已经开着：激活即可，别再弹通知
             }
 
             IterationPlanResult planned;
@@ -1383,9 +1383,8 @@ namespace OpenLoop.App
             form.Show(this);
             form.Activate();
 
-            return "已打开迭代确认：" + string.Join("；",
-                plan.Where(p => p.Update).Select(p => $"{p.Label} {p.Current}→{p.Target}")
-                    .DefaultIfEmpty(Localization.T("无需升版")));
+            // 窗口里已经摊开了计划，调用方不用再弹通知
+            return "";
         }
 
         /// <summary>无窗口的一轮（Puppet）：不碰壳，由 I 执行，失败由 I 按迭代前的版本回退。</summary>

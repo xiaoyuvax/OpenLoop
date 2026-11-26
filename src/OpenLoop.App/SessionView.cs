@@ -369,10 +369,13 @@ namespace OpenLoop.App
             set => _txtInput.Text = value;
         }
 
-        public void ShowSidePage(int index)
+        /// <summary>
+        /// 切右侧栏页。<paramref name="promote"/> = 需要侧栏时先把本会话从平铺方块里挂回普通标签页
+        /// （用户点侧栏才需要）；Puppet 动作面只是「切一页」，不该顺手改掉用户当前的布局。
+        /// </summary>
+        public void ShowSidePage(int index, bool promote = true)
         {
-            // 平铺方块里根本看不到侧栏：摆任何侧栏页前先让宿主把会话挂回普通标签页（不在平铺里时宿主直接返回）
-            NeedsFullView?.Invoke();
+            if (promote) NeedsFullView?.Invoke();
             _sideTabs.SelectIndex = index;
             UpdateSideVisibility(index);
         }
@@ -1358,6 +1361,21 @@ namespace OpenLoop.App
                 return;
             }
             // 运行中点发送与 Enter 一致：打断本轮、收尾后立刻发；要等本轮返回用 Ctrl+Enter
+            Submit(immediate: true);
+        }
+
+        /// <summary>「立即发送」（⚡）：无论输入框里是什么都直接发出；运行中插队打断当前轮（A 侧把被顶替的轮次标 Superseded，不补「（已停止）」）。</summary>
+        private void OnSendNowClick(object sender, EventArgs e)
+        {
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) _cmdPopup.Accept();
+            if (_editing != null) { Submit(immediate: false); return; }
+
+            string text = _txtInput.Text.Trim();
+            if (text.Length == 0 && _attachments.Count == 0)
+            {
+                if (_running) Stop();
+                return;
+            }
             Submit(immediate: true);
         }
 

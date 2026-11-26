@@ -387,18 +387,42 @@ namespace OpenLoop.App
             string text = tile.Input.Text.Trim();
             if (text.Length == 0) return;
             tile.Commands?.Close();
-            // 输入框现在就清干净：下面要摘方块时控件可能被 Dispose，清空只会比延后更安全
-            tile.Input.Clear();
 
             var owner = tile.Item.Owner;
             // 这条命令要展开左右侧栏：方块放不下，先挂回普通标签页再执行。
             // 「先挂回」会把方块拆掉（连同触发这次按键的控件），所以整段延后到消息循环下一轮。
+            // 输入框等真的交出去再清：延后那一步可能落空（宿主没接上、视图没建出来），
+            // 先清就等于把用户敲的东西丢了，还看不出是没发出去。
             if (SessionView.CommandNeedsFullView(text))
             {
-                InvokeOnHost(() => { Promote(owner); SendTo(owner, text); });
+                InvokeOnHost(() =>
+                {
+                    Promote(owner);
+                    if (SendTo(owner, text)) ClearInput(tile);
+                    else RestoreInput(tile, text);
+                });
                 return;
             }
-            SendTo(owner, text);
+            if (SendTo(owner, text)) ClearInput(tile);
+        }
+
+        /// <summary>清空方块输入框（方块可能已被摘掉）。</summary>
+        private static void ClearInput(TileBox tile)
+        {
+            if (tile == null || tile.IsDisposed) return;
+            tile.Input.Clear();
+        }
+
+        /// <summary>没交出去就把文字放回输入框（已经又敲了新内容就不动），并说明一句。</summary>
+        private void RestoreInput(TileBox tile, string text)
+        {
+            if (tile != null && !tile.IsDisposed && tile.Input.Text.Trim().Length == 0)
+            {
+                tile.Input.Text = text;
+                tile.Input.SelectionStart = text.Length;
+                tile.Input.Focus();
+            }
+            NotifyUnhandled("平铺方块里的输入没发出去：这个会话的窗口没建出来，内容已留在输入框。");
         }
 
         /// <summary>
@@ -415,26 +439,30 @@ namespace OpenLoop.App
                 else if (!IsDisposed) BeginInvoke(action);
                 else action();
             }
-            catch (ObjectDisposedException) { }
-            catch (InvalidOperationException) { }
+            catch (ObjectDisposedException ex) { AppLog.Warn("平铺方块的动作没排上（窗口已销毁）：" + ex.Message); }
+            catch (InvalidOperationException ex) { AppLog.Warn("平铺方块的动作没排上：" + ex.Message); }
         }
 
-        /// <summary>把一段输入交给会话/Loop 自己的发送管线（/命令、排队、软打断都在那一侧处理）。</summary>
-        private void SendTo(object owner, string text)
+        /// <summary>
+        /// 把一段输入交给会话/Loop 自己的发送管线（/命令、排队、软打断都在那一侧处理）。
+        /// 返回是否真的交出去了：会话视图没建出来时必须如实回 false，调用方据此保留输入框内容。
+        /// </summary>
+        private bool SendTo(object owner, string text)
         {
             switch (owner)
             {
                 case Session session:
                     // 队列与发送管线都在 SessionView 上：平铺视图打开时页面被收走，可能还没建视图
                     if (session.View == null && HostEnsureView != null) HostEnsureView(session);
-                    if (session.View == null) return;
+                    if (session.View == null) return false;
                     session.View.ComposerText = text;
                     session.View.SendMode("task", immediate: true);
-                    break;
+                    return true;
                 case LoopView loop:
                     loop.SubmitText(text, immediate: true);
-                    break;
+                    return true;
             }
+            return false;
         }
 
         /// <summary>把方块里的会话移出平铺视图、挂回普通标签页并激活（宿主实现）。</summary>
@@ -450,18 +478,33 @@ namespace OpenLoop.App
             InvokeOnHost(() =>
             {
                 var owner = item.Owner;
+                // 挂回普通标签页可能落空（会话已经不在平铺里、宿主没接上）：下面照旧尝试执行，
+                // 一处都执行不了时给一句提示——侧栏在方块里根本看不见，静默吞掉等于点击没反应
                 Promote(owner);
                 switch (owner)
                 {
                     case Session session:
                         if (session.View == null && HostEnsureView != null) HostEnsureView(session);
                         if (session.View != null) onSession(session.View);
+                        else NotifyUnhandled("平铺方块里的动作没能执行：这个会话的窗口还没建好。");
                         break;
                     case LoopView loop:
                         onLoop(loop);
                         break;
+                    default:
+                        NotifyUnhandled("平铺方块里的动作没能执行：认不出这个会话。");
+                        break;
                 }
             });
+        }
+
+        /// <summary>动作没落到任何视图上：记日志 + 弹提示（方块里看不到侧栏，不说一句就像卡住）。</summary>
+        private void NotifyUnhandled(string text)
+        {
+            AppLog.Warn(text);
+            var form = FindForm();
+            if (form != null && !form.IsDisposed)
+                AppNotify.warn(form, "平铺视图", Localization.Translate(text), AntdUI.TAlignFrom.TR, null, 6);
         }
 
         /// <summary>
@@ -532,9 +575,19 @@ namespace OpenLoop.App
             }
             _ = Task.Run(async () =>
             {
-                using var loop = new OpenLoop.Service.Web.LoopApiClient();
-                var loaded = await SlashCommands.SkillsAsync(loop, workspace);
-                lock (SkillLock) SkillCache[workspace] = (DateTime.UtcNow, loaded);
+                try
+                {
+                    using var loop = new OpenLoop.Service.Web.LoopApiClient();
+                    var loaded = await SlashCommands.SkillsAsync(loop, workspace);
+                    lock (SkillLock) SkillCache[workspace] = (DateTime.UtcNow, loaded);
+                }
+                catch (Exception ex)
+                {
+                    // 构造客户端（读 key / 发现端点）也会抛，且不会被 SkillsAsync 内部兜住：
+                    // 这里兜住并清掉占位，下一次敲 / 就重新取，别让空表卡满 30 秒。
+                    AppLog.Warn("取技能命令失败：" + ex.Message);
+                    lock (SkillLock) SkillCache.Remove(workspace);
+                }
             });
             return items;
         }

@@ -214,13 +214,14 @@ namespace OpenLoop.App
                 Margin = new Padding(0)
             };
 
-            var remove = RowButton(Localization.T("删除"));
-            var edit = RowButton(Localization.T("编辑"));
+            // 行内操作全用图标（⚡ 立即 / ✎ 编辑 / 🗑 删除），减少多语种文案同步负担
+            var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
+            var edit = RowIconButton(UiIcons.Edit, Localization.T("编辑"));
 
             // 自动插入的已经是「立即」，不给切换按钮（与 Web 一致）
             if (!item.Auto)
             {
-                var now = RowButton(Localization.T("立即"), primary: item.Immediate);
+                var now = RowIconButton(UiIcons.Bolt, Localization.T("立即"), primary: item.Immediate);
                 now.Click += (_, _) =>
                 {
                     if (_queue?.Toggle(item) == null) return;
@@ -264,18 +265,23 @@ namespace OpenLoop.App
             return icon;
         }
 
-        private AntdUI.Button RowButton(string text, bool primary = false)
-            => new()
+        /// <summary>队列行的图标按钮：与左侧模式图标同一尺寸，说明放 tooltip（文案仍走 Strings，但不再占行宽）。</summary>
+        private AntdUI.Button RowIconButton(string icon, string tip, bool primary = false)
+        {
+            var btn = new AntdUI.Button
             {
-                Text = text,
-                Ghost = !primary,
+                IconSvg = UiIcons.Of(icon, primary ? UiStyle.Accent : UiStyle.Text),
+                Ghost = true,
                 Type = primary ? AntdUI.TTypeMini.Primary : AntdUI.TTypeMini.Default,
+                TabStop = false,
                 Radius = 6,
-                Width = Dip(52),
-                Height = Dip(24),
-                Font = new Font("Segoe UI", 8.5F),
-                Margin = new Padding(Dip(6), 0, 0, 0)
+                Width = Dip(26),
+                Height = Dip(22),
+                Margin = new Padding(Dip(4), 0, 0, 0)
             };
+            _tips.SetToolTip(btn, tip);
+            return btn;
+        }
 
         private void FitRows()
         {

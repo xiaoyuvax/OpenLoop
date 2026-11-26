@@ -44,8 +44,18 @@
     --ui-ok: #3fbf7f;
     --ui-warn: #e0a33e;
     --ui-err: #ef5f5f;
-    --ui-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+    /* 卡片/表格这类平铺容器的抬升：深色下不能沿用大投影，否则整页发灰发脏 */
+    --ui-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 2px 6px rgba(0, 0, 0, .28);
+    /* 浮层（模态、toast）才用大投影 */
     --ui-shadow-pop: 0 8px 28px rgba(0, 0, 0, .45);
+  }
+}
+
+/* 深色下强调色偏亮，白字压浅蓝渐变对比度不够：页头单独压深一档 */
+@media (prefers-color-scheme: dark) {
+  .hero {
+    background: linear-gradient(120deg, #1d3f96 0%, #2a56c4 60%, #3566d8 100%);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .4);
   }
 }
 
@@ -334,7 +344,8 @@ hr { border: 0; border-top: 1px solid var(--ui-line-soft); margin: var(--ui-gap)
   position: relative; overflow: hidden;
   background: linear-gradient(120deg, var(--ui-accent-deep, var(--ui-accent)) 0%, var(--ui-accent) 55%, color-mix(in srgb, var(--ui-accent) 70%, #fff) 100%);
   border-radius: 12px; padding: 14px 16px;
-  color: #fff; box-shadow: 0 4px 12px rgba(43, 86, 201, .28);
+  /* 文字用近白而不是纯白：渐变浅端（accent 混白 30%）上纯白对比度不够 */
+  color: rgba(255, 255, 255, .95); box-shadow: 0 4px 12px rgba(43, 86, 201, .28);
 }
 .hero::after {
   content: ''; position: absolute; right: -60px; top: -80px;
@@ -342,8 +353,8 @@ hr { border: 0; border-top: 1px solid var(--ui-line-soft); margin: var(--ui-gap)
   background: radial-gradient(circle, rgba(255, 255, 255, .14), transparent 65%);
   pointer-events: none;
 }
-.hero h1 { color: #fff; font-size: 17px; margin: 0 0 3px; letter-spacing: .3px; font-weight: 650; }
-.hero p { color: rgba(255, 255, 255, .82); font-size: 12px; margin: 0; line-height: 1.55; }
+.hero h1 { color: rgba(255, 255, 255, .98); font-size: 17px; margin: 0 0 3px; letter-spacing: .3px; font-weight: 650; }
+.hero p { color: rgba(255, 255, 255, .85); font-size: 12px; margin: 0; line-height: 1.55; }
 
 /* ---- 章节标题竖条 ---- */
 
@@ -355,12 +366,19 @@ h2.accent-bar::before {
 
 /* ---- 入场动画 ---- */
 
-.page > * { animation: ui-rise .35s ease both; }
-.page > *:nth-child(2) { animation-delay: .04s; }
-.page > *:nth-child(3) { animation-delay: .08s; }
-.page > *:nth-child(4) { animation-delay: .12s; }
-.page > *:nth-child(5) { animation-delay: .16s; }
+/* 只在首次挂载时播一次：运行时从第二次 mount 起给 body 打上 ui-remounted，
+   之后重挂/patch 局部内容不会再让整页跳一下（原来每次重挂都重放动画）。 */
 @keyframes ui-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+body.ui:not(.ui-remounted) .page > * { animation: ui-rise .35s ease both; }
+body.ui:not(.ui-remounted) .page > *:nth-child(2) { animation-delay: .04s; }
+body.ui:not(.ui-remounted) .page > *:nth-child(3) { animation-delay: .08s; }
+body.ui:not(.ui-remounted) .page > *:nth-child(4) { animation-delay: .12s; }
+body.ui:not(.ui-remounted) .page > *:nth-child(5) { animation-delay: .16s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page > * { animation: none !important; }
+  .toast { animation: none; }
+}
 
 @media (max-width: 640px) {
   .page { padding: 12px; }
