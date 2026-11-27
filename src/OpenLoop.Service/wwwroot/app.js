@@ -737,20 +737,6 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     } catch (e) { setText(value); setFiles(attachments); message.error(t('发送失败：') + e.message); }
   };
 
-  // ⚡ 立即发送：无论输入框里是什么都直接以 immediate 发出（A 侧把被顶替的轮次标 Superseded，不补「（已停止）」）
-  const sendNow = async () => {
-    if (!activeId) return;
-    if (!value && !files.length) {
-      if (!running) return;
-      try { await post(`/api/sessions/${activeId}/stop`); } catch (e) { message.error(t('停止失败：') + e.message); }
-      return;
-    }
-    const attachments = files.map(f => ({ name: f.name, data: f.data }));
-    setText(''); setFiles([]);
-    try { await post(`/api/sessions/${activeId}/messages`, { text: value, tag: 'task', immediate: true, imageModel, attachments }); }
-    catch (e) { setText(value); setFiles(attachments); message.error(t('发送失败：') + e.message); }
-  };
-
   const act = async (action, body, ok) => {
     if (!activeId) return;
     try { await post(`/api/sessions/${activeId}/${action}`, body); if (ok) message.success(ok); }
@@ -839,8 +825,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
           return h('div', { key: i, className: 'ol-pending-row' + (auto ? ' ol-pending-auto' : '') },
             auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
             h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
-            auto ? null : h(Button, { size: 'small', type: 'link', title: t('立即：插到下一步（当前轮在下一个 step 前收尾）'), onClick: () => act('pending', { index: i, action: 'now' }) }, '⚡'),
-            h(Button, { size: 'small', type: 'link', danger: true, title: t('撤回'), onClick: () => act('pending', { index: i, action: 'remove' }) }, '✕'))
+            auto ? null : h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
+            h(Button, { size: 'small', type: 'link', title: t('撤回'), onClick: () => act('pending', { index: i, action: 'remove' }) }, '✕'))
         }))
     : null;
 
@@ -883,11 +869,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     h(Button, {
       type: 'primary', style: { width: 96 },
       danger: running && !value, onClick: () => send(true)
-    }, running ? (value ? t('发送') : t('停止')) : retry ? t('继续') : t('发送')),
-    h(Button, {
-      title: t('立即发送：打断当前轮并立刻发出输入框内容'), style: { width: 40 },
-      disabled: !value && !running, onClick: () => sendNow()
-    }, '⚡'));
+    }, running ? (value ? t('发送') : t('停止')) : retry ? t('继续') : t('发送')));
 
   const attachMenu = {
     items: [

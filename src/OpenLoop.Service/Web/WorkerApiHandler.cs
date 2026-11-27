@@ -126,9 +126,11 @@ namespace OpenLoop.Service.Web
                 {
                     var body = ReadBody<PendingRequest>(req);
                     if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
-                    bool ok = string.Equals(body.Action, "now", StringComparison.OrdinalIgnoreCase)
-                        ? _host.SendNow(id, body.Index)
-                        : _host.RemovePending(id, body.Index);
+                    bool ok = string.Equals(body.Action, "send", StringComparison.OrdinalIgnoreCase)
+                        ? _host.SendSingle(id, body.Index)
+                        : string.Equals(body.Action, "now", StringComparison.OrdinalIgnoreCase)
+                            ? _host.SendNow(id, body.Index)
+                            : _host.RemovePending(id, body.Index);
                     return ok ? Json(req, _host.Get(id)) : NotFound(req);
                 }
                 // 别的会话/壳推进来的自动提示（私信、Puppet 动作）：以仿用户消息入队，

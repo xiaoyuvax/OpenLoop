@@ -1179,8 +1179,8 @@ Iterate with the local code anyway?</value>
   <data name="Send" xml:space="preserve">
     <value>Send</value>
   </data>
-  <data name="立即发送：打断当前轮并立刻发出输入框内容" xml:space="preserve">
-    <value>Send now: interrupts the current turn and sends the composer content immediately</value>
+  <data name="立即发送：这条消息立刻发出并打断当前轮" xml:space="preserve">
+    <value>Send now: sends this queued message immediately and interrupts the current turn</value>
   </data>
   <data name="Settings" xml:space="preserve">
     <value>Settings</value>

@@ -1179,8 +1179,8 @@
   <data name="Send" xml:space="preserve">
     <value>发送</value>
   </data>
-  <data name="立即发送：打断当前轮并立刻发出输入框内容" xml:space="preserve">
-    <value>立即发送：打断当前轮并立刻发出输入框内容</value>
+  <data name="立即发送：这条消息立刻发出并打断当前轮" xml:space="preserve">
+    <value>立即发送：这条消息立刻发出并打断当前轮</value>
   </data>
   <data name="Settings" xml:space="preserve">
     <value>设置</value>

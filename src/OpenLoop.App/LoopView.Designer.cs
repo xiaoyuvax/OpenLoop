@@ -57,7 +57,6 @@
         private AntdUI.Switch _freeSwitch;
         private AntdUI.Label _lblFree;
         private AntdUI.Button _btnSend;
-        private AntdUI.Button _btnSendNow;
         private AntdUI.Button _btnIterate;
         private AntdUI.Button _btnCommit;
         private AntdUI.Button _btnPush;
@@ -127,7 +126,6 @@
             _freeSwitch = new AntdUI.Switch();
             _lblFree = new AntdUI.Label();
             _btnSend = new AntdUI.Button();
-            _btnSendNow = new AntdUI.Button();
             _btnIterate = new AntdUI.Button();
             _btnCommit = new AntdUI.Button();
             _btnPush = new AntdUI.Button();
@@ -389,10 +387,9 @@
             _txtInput.KeyDown += OnInputKeyDown;
 
             _toolbar.Dock = DockStyle.Fill;
-            _toolbar.ColumnCount = 3;
+            _toolbar.ColumnCount = 2;
             _toolbar.RowCount = 1;
             _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _toolbar.Margin = new Padding(0, 4, 0, 0);
@@ -604,26 +601,10 @@
             _btnSend.Margin = new Padding(0);
             _btnSend.Click += OnSendClick;
 
-            _btnSendNow.Name = "btnSendNow";
-            _btnSendNow.Text = "";
-            _btnSendNow.Type = AntdUI.TTypeMini.Default;
-            _btnSendNow.Ghost = true;
-            _btnSendNow.Radius = 8;
-            _btnSendNow.Width = 34;
-            _btnSendNow.Height = 30;
-            _btnSendNow.TabStop = false;
-            // ⚡ 图标 + tooltip：点击后无论输入框里是什么（文本/附件/命令）都直接打断当前轮并立即发出
-            _btnSendNow.IconSvg = UiIcons.Of(UiIcons.Bolt, UiStyle.Accent);
-            _btnSendNow.Margin = new Padding(4, 0, 0, 0);
-            _btnSendNow.Click += OnSendNowClick;
-
             _tips.SetToolTip(_btnSend, Localization.T("Send"));
-            // ⚡ 立即发送：无论输入框里是什么都直接打断当前轮并立刻发出
-            _tips.SetToolTip(_btnSendNow, Localization.T("立即发送：打断当前轮并立刻发出输入框内容"));
 
             _toolbar.Controls.Add(_toolbarLeft, 0, 0);
             _toolbar.Controls.Add(_btnSend, 1, 0);
-            _toolbar.Controls.Add(_btnSendNow, 2, 0);
             _toolbar.SetColumnSpan(_btnSend, 1);
 
             _inputArea.Controls.Add(_txtInput, 0, 0);

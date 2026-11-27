@@ -32,6 +32,10 @@ namespace OpenLoop.App
         public const string Send =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M3 20.5l18-8.5L3 3.5v6.2L15 12 3 14.3z'/></svg>";
 
+        /// <summary>队列行「立即发送」（纸飞机）：把这条消息立刻发出并打断当前轮，与 ⚡（立即/等本轮模式切换）含义不同。</summary>
+        public const string SendPlane =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M2.5 20.2L22 12 2.5 3.8l.1 6.3L16 12 2.6 13.9z'/></svg>";
+
         public const string Stop =
             "<svg viewBox='0 0 24 24'><rect fill='{0}' x='6' y='6' width='12' height='12' rx='2'/></svg>";
 

@@ -40,6 +40,9 @@ namespace OpenLoop.App
         /// <summary>点了「立即」：模式已经切换；变成「立即」时宿主去打断当前轮。</summary>
         public event Action<PendingItem> ImmediateRequested;
 
+        /// <summary>点了「立即发送」（纸飞机）：这条消息立刻发出并打断当前轮。</summary>
+        public event Action<PendingItem> SendNowRequested;
+
         /// <summary>点了「删除」：宿主如果正在编辑这一条，要退出编辑态。</summary>
         public event Action<PendingItem> Removed;
 
@@ -218,10 +221,17 @@ namespace OpenLoop.App
             var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
             var edit = RowIconButton(UiIcons.Edit, Localization.T("编辑"));
 
-            // 自动插入的已经是「立即」，不给切换按钮（与 Web 一致）
+            // 自动插入的已经是「立即」，不给模式切换与立即发送按钮（与 Web 一致）
             if (!item.Auto)
             {
-                var now = RowIconButton(UiIcons.Bolt, Localization.T("立即"), primary: item.Immediate);
+                // ✈ 立即发送：这条立刻发出并打断当前轮（与 ⚡ 模式切换含义不同）
+                var sendNow = RowIconButton(UiIcons.SendPlane, Localization.T("立即发送：这条消息立刻发出并打断当前轮"));
+                sendNow.Click += (_, _) => SendNowRequested?.Invoke(item);
+                actions.Controls.Add(sendNow);
+
+                var now = RowIconButton(UiIcons.Bolt, item.Immediate
+                    ? Localization.T("立即：插到下一步（当前轮在下一个 step 前收尾）")
+                    : Localization.T("等本轮：等这一轮返回（Ctrl+Enter 发送）"), primary: item.Immediate);
                 now.Click += (_, _) =>
                 {
                     if (_queue?.Toggle(item) == null) return;

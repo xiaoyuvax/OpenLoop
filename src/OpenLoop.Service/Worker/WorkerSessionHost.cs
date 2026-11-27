@@ -593,6 +593,45 @@ namespace OpenLoop.Service.Worker
         }
 
         /// <summary>
+        /// 「立即发送」（只发这一条）：从队列摘出该条；正在跑就软打断 + 硬停，本轮停稳后单独发它
+        /// （不并队列其余项，被顶替的轮次按 Superseded 显示）；空闲直接发。
+        /// </summary>
+        public bool SendSingle(string id, int index)
+        {
+            PendingSend item;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                if (index < 0 || index >= session.Pending.Count) return false;
+
+                item = session.Pending[index];
+                session.Pending.RemoveAt(index);
+                session.Paused = false;
+                session.UserEpoch++;
+                session.Revision++;
+
+                if (session.State == Running)
+                {
+                    // 软打断让被停轮次标 Superseded（不补「（已停止）」），硬停 + 挂起：停稳后只发这一条
+                    session.Interrupt = true;
+                    session.SendSingleAfterStop = new PendingSend
+                    {
+                        Text = item.Text, Tag = item.Tag, ImageModel = item.ImageModel,
+                        Attachments = item.Attachments, Context = item.Context, NoticeKind = item.NoticeKind
+                    };
+                    session.Cancel?.Cancel();
+                    Changed?.Invoke(id);
+                    return true;
+                }
+
+                Start(session, item.Tag ?? "task", item.Text, item.ImageModel, item.Attachments, item.Context, item.NoticeKind);
+            }
+
+            Changed?.Invoke(id);
+            return true;
+        }
+
+        /// <summary>
         /// 把第 index 条排队改成「立即」：挪到队首；正在跑就软打断（本轮收尾后先发它），
         /// 空闲就直接发。对应 WinForms 排队项的「立即」。
         /// </summary>
@@ -1040,6 +1079,16 @@ namespace OpenLoop.Service.Worker
                             Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel, MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]));
                         }
                     }
+
+                    // 「立即发送」顶替的轮次：停稳后只发那一条（失败轮也不发，与失败轮不续发队列同一口径）
+                    var sendSingle = session.SendSingleAfterStop;
+                    session.SendSingleAfterStop = null;
+                    if (sendSingle != null && result.Outcome != "error")
+                    {
+                        startedNext = true;
+                        Start(session, sendSingle.Tag ?? "task", sendSingle.Text, sendSingle.ImageModel,
+                            sendSingle.Attachments, sendSingle.Context, sendSingle.NoticeKind);
+                    }
                 }
 
                 // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
@@ -1350,6 +1399,9 @@ namespace OpenLoop.Service.Worker
 
             /// <summary>软停止：让当前轮在下一个 step 前收尾（进行中的工具不打断）。</summary>
             public bool Interrupt { get; set; }
+
+            /// <summary>「立即发送」顶替当前轮：本轮停稳后只发这一条（不并队列其余项）。</summary>
+            public PendingSend SendSingleAfterStop { get; set; }
 
             /// <summary>手动 /compact 进行中：防止并发触发；轮询/发送路径可据此提示。</summary>
             public bool Compacting { get; set; }

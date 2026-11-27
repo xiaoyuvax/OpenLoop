@@ -162,6 +162,7 @@ namespace OpenLoop.App
             _pending.Bind(_queue);
             _pending.EditRequested += BeginEdit;
             _pending.ImmediateRequested += OnImmediateRequested;
+            _pending.SendNowRequested += OnQueueSendNow;
             _pending.Removed += item =>
             {
                 DropEdit(item);
@@ -1364,21 +1365,6 @@ namespace OpenLoop.App
             Submit(immediate: true);
         }
 
-        /// <summary>「立即发送」（⚡）：无论输入框里是什么都直接发出；运行中插队打断当前轮（A 侧把被顶替的轮次标 Superseded，不补「（已停止）」）。</summary>
-        private void OnSendNowClick(object sender, EventArgs e)
-        {
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) _cmdPopup.Accept();
-            if (_editing != null) { Submit(immediate: false); return; }
-
-            string text = _txtInput.Text.Trim();
-            if (text.Length == 0 && _attachments.Count == 0)
-            {
-                if (_running) Stop();
-                return;
-            }
-            Submit(immediate: true);
-        }
-
         /// <summary>识别 /btw、/fork；返回 true 表示这条输入已被命令消费。</summary>
         private bool TryRunCommand(string text)
         {
@@ -1719,10 +1705,7 @@ namespace OpenLoop.App
             SyncInterrupt();
         }
 
-        /// <summary>
-        /// 打断状态以队列为准：还有「立即」项就打断，全部改回「等本轮」（或删掉）就收回。
-        /// 只发变化的那一次，连点「立即→等本轮」不会产生两条反向请求。
-        /// </summary>
+        /// <summary>打断状态以队列为准：还有「立即」项就打断，全部改回「等本轮」（或删掉）就收回。</summary>
         private void SyncInterrupt()
         {
             bool on = _running && _queue.AnyImmediate;
@@ -1730,6 +1713,38 @@ namespace OpenLoop.App
             _interruptOn = on;
             RequestInterrupt(on);
         }
+
+        /// <summary>
+        /// 队列行的「立即发送」（✈）：这条消息立刻发出并打断当前轮。
+        /// 运行中先标软打断（A 侧据此把被顶替的轮次标 Superseded，不补「（已停止）」）再硬停，
+        /// 停稳后把这一条单独发出去；空闲直接发。
+        /// </summary>
+        private void OnQueueSendNow(PendingItem item)
+        {
+            if (item == null) return;
+            if (!_running)
+            {
+                SendSingle(item);
+                return;
+            }
+            _sendNowItem = item;
+            RequestInterrupt(true);   // A 侧 session.Interrupt=true：被停轮次标 Superseded
+            Stop();
+        }
+
+        /// <summary>把单条排队消息立即发出（发送时才读附件，与普通发送同一口径）。</summary>
+        private void SendSingle(PendingItem item)
+        {
+            if (_running || item == null) return;
+            _queue.Remove(item);
+            _pending.Sync();
+            _sendNowItem = null;
+            var files = (item.Attachments ?? []).ToList();
+            SendTask(item.Tag?.Length > 0 ? item.Tag : "task", item.Text,
+                files.Count > 0 ? files : null, fromComposer: false);
+        }
+
+        private PendingItem _sendNowItem;
 
         /// <summary>壳这边以为的打断状态；A 每次开轮都会把标记清掉，轮结束也跟着复位。</summary>
         private bool _interruptOn;
@@ -1822,6 +1837,7 @@ namespace OpenLoop.App
         {
             _imageOpen = !_imageOpen;
             _btnImage.Toggle = _imageOpen;
+            _btnImage.Invalidate(); // AntdUI 改 Toggle 不重绘，无文本的图标按钮会停在空白态
             _selImage.Visible = _imageOpen && _selImage.Items.Count > 0;
         }
 
@@ -1849,6 +1865,7 @@ namespace OpenLoop.App
         {
             string key = _btnAttach.SelectedValue as string;
             _btnAttach.SelectedValue = null;
+            _btnAttach.Invalidate(); // AntdUI 复位 SelectedValue 不重绘，无文本的图标按钮会停在空白态
             if (string.IsNullOrEmpty(key)) return;
             if (key == AttachmentsUi.AddAttachmentTag) { OnAttachClick(sender, EventArgs.Empty); return; }
             AttachmentsUi.AskRemove(FindForm(), _attachments, key);
@@ -2320,6 +2337,9 @@ namespace OpenLoop.App
             CollapseBrowserIfDone();
             // 失败轮不续发队列：等新的输入（用户或自愈的「继续」）激活会话后，队列才按规则继续
             if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
+            // 队列行「立即发送」顶替了这一轮：停稳后把那条消息发出去（失败轮不发，与失败轮不续发队列同一口径）
+            if (_sendNowItem != null && outcome != "error" && !IsDisposed && IsHandleCreated)
+                BeginInvoke(new Action(() => SendSingle(_sendNowItem)));
         }
 
         /// <summary>

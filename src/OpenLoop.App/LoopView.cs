@@ -365,6 +365,7 @@ namespace OpenLoop.App
             _pending.Bind(_queue);
             _pending.EditRequested += BeginEdit;
             _pending.ImmediateRequested += OnImmediateRequested;
+            _pending.SendNowRequested += OnQueueSendNow;
             _pending.Removed += item =>
             {
                 DropEdit(item);
@@ -914,7 +915,7 @@ namespace OpenLoop.App
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
             _stopSource = null;   // cleared per turn: only a stop inside this turn records a source
-            _sendNowPending = false;
+            _sendNowPending = false;   // 每轮重置：只有这一轮内的「立即发送」才顶替它
 
             IReadOnlyList<SkillInfo> skills;
             IReadOnlyList<string> skillProblems;
@@ -1301,8 +1302,8 @@ namespace OpenLoop.App
                 CollapseBrowserIfDone();
                 if (outcome is "ok" or "budget") _queue.Paused = false;
                 if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
-                // 立即发送顶替了这一轮：收尾后把用户那条消息发出去（优先于普通排队）
-                if (_sendNowPending && !IsDisposed && IsHandleCreated)
+                // 立即发送顶替了这一轮：收尾后优先把那条消息发出去（失败轮不发，与失败轮不续发队列同一口径）
+                if (_sendNowPending && outcome != "error" && !IsDisposed && IsHandleCreated)
                     BeginInvoke(new Action(SendNowFlush));
             }
         }
@@ -1507,6 +1508,7 @@ namespace OpenLoop.App
         {
             string key = _btnAttach.SelectedValue as string;
             _btnAttach.SelectedValue = null;
+            _btnAttach.Invalidate(); // AntdUI 复位 SelectedValue 不重绘，无文本的图标按钮会停在空白态
             if (string.IsNullOrEmpty(key)) return;
             if (key == AttachmentsUi.AddAttachmentTag) { OnAttachClick(sender, EventArgs.Empty); return; }
             AttachmentsUi.AskRemove(FindForm(), _attachments, key);
@@ -1529,6 +1531,7 @@ namespace OpenLoop.App
         {
             _imageOpen = !_imageOpen;
             _btnImage.Toggle = _imageOpen;
+            _btnImage.Invalidate(); // AntdUI 改 Toggle 不重绘，无文本的图标按钮会停在空白态
             _selImage.Visible = _imageOpen && _selImage.Items.Count > 0;
         }
 
@@ -2386,49 +2389,6 @@ namespace OpenLoop.App
             Submit(immediate: true);
         }
 
-        /// <summary>「立即发送」（⚡）：无论输入框里是什么都直接发出。运行中走硬打断（Stop）并挂起文本，
-        /// 本轮收尾时按「被立即发送顶替」处理（不补「（已停止）」），收尾后立刻发出这一条。</summary>
-        private void OnSendNowClick(object sender, EventArgs e)
-        {
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) _cmdPopup.Accept();
-            if (_editing != null) { Submit(immediate: false); return; }
-
-            string text = _txtInput.Text.Trim();
-            if (text.Length == 0 && _attachments.Count == 0)
-            {
-                if (_running) Stop();
-                return;
-            }
-            _sendNowText = text;
-            _txtInput.Clear();
-            if (_running)
-            {
-                _sendNowPending = true;
-                Stop();
-                return;
-            }
-            SendNowFlush();
-        }
-
-        private void SendNowFlush()
-        {
-            string text = _sendNowText;
-            _sendNowText = null;
-            _sendNowPending = false;
-            if (string.IsNullOrEmpty(text) && _attachments.Count == 0) return;
-            var files = _attachments.ToList();
-            _txtInput.Clear();
-            if (files.Count > 0)
-            {
-                _attachments.Clear();
-                UpdateAttachments();
-            }
-            SendAsync(text, files.Count > 0 ? files : null);
-        }
-
-        private bool _sendNowPending;
-        private string _sendNowText;
-
         private void OnChatCopy(object sender, ChatFlowActionEventArgs e)
         {
             var turn = e.Turn;
@@ -2895,6 +2855,49 @@ namespace OpenLoop.App
 
         /// <summary>打断状态以队列为准，与 Worker 的 SessionView.SyncInterrupt 同一语义。</summary>
         private void SyncInterrupt() => _interrupt = _running && _queue.AnyImmediate;
+
+        /// <summary>
+        /// 队列行的「立即发送」（✈）：这条消息立刻发出并打断当前轮。
+        /// 运行中先标软打断（被顶替的轮次按 Superseded 显示，不补「（已停止）」）再硬停，
+        /// 停稳后把这一条单独发出去；空闲直接发。与 Worker 的 SessionView.OnQueueSendNow 同一语义。
+        /// </summary>
+        private void OnQueueSendNow(OpenLoop.Service.Pending.PendingItem item)
+        {
+            if (item == null) return;
+            if (!_running)
+            {
+                // 空闲：把这一条单独发出去
+                SendSingle(item);
+                return;
+            }
+            _sendNowPending = true;   // 收尾时正文不补「（已停止）」、按 Superseded 显示
+            _sendNowItem = item;
+            SyncInterrupt();          // _sendNowItem 不在队列 Immediate 里，手动补软打断标记
+            Stop();
+            // 轮次收尾（finally）里由 SendNowFlush 发出
+        }
+
+        /// <summary>把单条排队消息立即发出（发送时才读附件，与普通发送同一口径）。</summary>
+        private void SendSingle(OpenLoop.Service.Pending.PendingItem item)
+        {
+            if (_running || item == null) return;
+            _queue.Remove(item);
+            _pending.Sync();
+            var files = (item.Attachments ?? []).ToList();
+            SendAsync(item.Text, files.Count > 0 ? files : null);
+        }
+
+        /// <summary>「立即发送」顶替当前轮：收尾时不补「（已停止）」，收尾后立刻发出那条消息。</summary>
+        private void SendNowFlush()
+        {
+            var item = _sendNowItem;
+            _sendNowPending = false;
+            _sendNowItem = null;
+            SendSingle(item);
+        }
+
+        private bool _sendNowPending;
+        private OpenLoop.Service.Pending.PendingItem _sendNowItem;
 
         /// <summary>队列里的条目被删掉时退出编辑态，别让「保存」留在按钮上。</summary>
         private void DropEdit(OpenLoop.Service.Pending.PendingItem item)
