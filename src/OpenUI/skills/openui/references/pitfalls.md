@@ -14,7 +14,19 @@ LoopApp 的根目录是 `.openloop/tmp/LoopApps/<slug>/`，**只能读自己目�
 
 一切内联：字体用系统字体（CSS 已设好），图标用 `ui.icon()`，装饰用内联 SVG。
 
-### 3. `ui.submit` 会唤醒 agent
+### 3. 忘了引 `./runtime/openui.js`
+
+`index.html` 里少了 `<script src="./runtime/openui.js"></script>`（或写在 `app.js` 后面）时，页面里 `ui.mount` / `ui.h` / `ui.ready` 全是 `undefined`：整页空白，控制台一行 `TypeError`，页面上什么都不显示。
+
+壳只给 `ui.call` / `ui.submit` 兜底（防的是「点了没反应」），**不会**补 `ui.h` 这些渲染函数。写完 `index.html` 先核一行：
+
+```
+LoopApp(action="eval", js="typeof ui.submit + '/' + typeof ui.h")
+```
+
+两个都是 `"function"` 才对。
+
+### 4. `ui.submit` 会唤醒 agent
 
 它把数据作为一条用户消息放进会话队列。所以：
 
@@ -22,23 +34,23 @@ LoopApp 的根目录是 `.openloop/tmp/LoopApps/<slug>/`，**只能读自己目�
 - 提交后立刻 `disabled = true`，否则用户连点会起多轮；
 - 只想记录操作轨迹用 `ui.emit()`。
 
-### 4. `<form>` 会导航
+### 5. `<form>` 会导航
 
 `<form>` 的默认提交会让页面跳走。用 `button` + `onclick`，或 `onsubmit` 里 `e.preventDefault()`。
 
-### 5. `location.href = ...` / `document.write` 毁上下文
+### 6. `location.href = ...` / `document.write` 毁上下文
 
 agent 依赖「页面还在原文档」才能 `eval`。改内容用 `ui.mount` / `ui.patch`。
 
-### 6. 重画整页会丢状态
+### 7. 重画整页会丢状态
 
 `ui.mount('#app', ...)` 是清空重建——滚动位置、输入框内容、展开项全丢。频繁更新的区域（列表、计数）用 `ui.patch(sel, ...)` 只换那一块。
 
-### 7. 硬编码颜色在浅色主题下崩
+### 8. 硬编码颜色在浅色主题下崩
 
 `style: { color: '#333' }` 在深色背景上等于看不见。只用 `var(--ui-*)`。
 
-### 8. `ui.h` 的 props 顺序
+### 9. `ui.h` 的 props 顺序
 
 ```js
 ui.h('div.card', { onclick }, '文本')        // 对
@@ -47,11 +59,11 @@ ui.h('div.card', '文本', { onclick })        // 错：props 必须在 children
 
 只有一个 children 参数时可以直接给字符串/数组/元素。
 
-### 9. 事件里的 `this`
+### 10. 事件里的 `this`
 
 `ui.h` 绑的是普通函数，`this` 是元素本身。用箭头函数捕获外层变量更稳。
 
-### 10. 大列表卡顿
+### 11. 大列表卡顿
 
 500 行一次性渲染会卡。用分页（`rows.slice(page * 50, page * 50 + 50)`）或只渲染可见窗口。
 

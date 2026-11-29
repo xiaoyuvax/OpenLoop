@@ -110,11 +110,22 @@ ui.ready(() => {
   ]);
 });
 
-async function submit() {
-  await ui.submit({ action: 'confirm', orderId: 'A-1029' });
-  ui.toast('已提交', 'ok');
+async function submit(e) {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await ui.submit({ action: 'confirm', orderId: 'A-1029' });
+    ui.toast('已提交', 'ok');
+  } catch (err) {
+    // 失败必须让用户看见：没有这段，提交失败的表现就是「点了没反应」
+    ui.toast('提交失败：' + (err && err.message ? err.message : err), 'err');
+    btn.disabled = false;
+  }
 }
 ```
+
+`<script src="./runtime/openui.js"></script>` 这一行不能省，顺序也要在 `app.js` 之前：漏了它，`ui.mount`/`ui.h`/`ui.ready` 全是 `undefined`，页面空白、点按钮抛 `TypeError`，页面上看不出异常。
+提交按钮一律配 `try/catch` + `ui.toast(..., 'err')`：`ui.submit` 被壳拒绝（正文为空、action 不存在、队列拒绝）时是 reject，不写这段就等于静默失败。
 
 这就是一个完整应用。**没有构建、没有依赖、没有网络。**
 
@@ -167,9 +178,10 @@ CSS 里有：`page / row / stack / grid.c2..c4 / card / stat / btn(.primary .gho
 1. **别把整页 HTML 塞进 `eval`。** `eval` 只用来 `location.reload()` 或读状态；渲页面靠改文件。
 2. **`ui.submit` 会唤醒 agent。** 用户点一次提交就会起一轮；别在 `mousemove`、滚动这类高频事件里调。重复提交要自己禁用按钮。
 3. **页面看不到工作区文件。** 它只能读自己目录下的东西（`data.json`、`assets/`）。需要数据就由 agent 写进 `data.json`。
-4. **没有网络。** 不要引 CDN、Google Fonts、外部图片；一切内联或放 `assets/`。
-5. **`document.write` / `location.href=` 会毁掉页面上下文。** 用 `ui.mount` 重建。
-6. **看不清自己画的东西。** agent 只有 DOM 断言：用 `ui.assertVisible(sel)`、`ui.assertNoOverflow(sel)`、`ui.assertText(sel, 'x')` 写进 `app.js` 末尾，再 `LoopApp(eval, "JSON.stringify(ui.report())")` 读结果。
+4. **`index.html` 必须引 `./runtime/openui.js`（且在 `app.js` 之前）。** 漏了它 `ui.h`/`ui.mount` 全是 `undefined`，页面空白、点按钮抛 `TypeError`；壳只兜底 `ui.call`/`ui.submit`，不补渲染函数。写完先 `LoopApp(eval, "typeof ui.submit + '/' + typeof ui.h")` 核一眼。
+5. **没有网络。** 不要引 CDN、Google Fonts、外部图片；一切内联或放 `assets/`。
+6. **`document.write` / `location.href=` 会毁掉页面上下文。** 用 `ui.mount` 重建。
+7. **看不清自己画的东西。** agent 只有 DOM 断言：用 `ui.assertVisible(sel)`、`ui.assertNoOverflow(sel)`、`ui.assertText(sel, 'x')` 写进 `app.js` 末尾，再 `LoopApp(eval, "JSON.stringify(ui.report())")` 读结果。
 
 ## 迭代节奏
 

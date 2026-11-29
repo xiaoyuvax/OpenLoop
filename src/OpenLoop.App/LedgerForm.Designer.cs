@@ -23,10 +23,10 @@ namespace OpenLoop.App
         private AntdUI.Switch _decisionFreeSwitch;
         private AntdUI.Label _lblDecisionFree;
         private AntdUI.Label _lblDecisionHint;
-        private TabControl _tabs;
-        private TabPage _tabUnknown;
-        private TabPage _tabSource;
-        private TabPage _tabHarness;
+        private AntdUI.Tabs _tabs;
+        private AntdUI.TabPage _tabUnknown;
+        private AntdUI.TabPage _tabSource;
+        private AntdUI.TabPage _tabHarness;
         private TableLayoutPanel _pageSource;
         private TableLayoutPanel _pageHarness;
         private TableLayoutPanel _pageUnknown;
@@ -109,10 +109,10 @@ namespace OpenLoop.App
             _decisionFreeSwitch = new AntdUI.Switch();
             _lblDecisionFree = new AntdUI.Label();
             _lblDecisionHint = new AntdUI.Label();
-            _tabs = new TabControl();
-            _tabUnknown = new TabPage();
-            _tabSource = new TabPage();
-            _tabHarness = new TabPage();
+            _tabs = new AntdUI.Tabs();
+            _tabUnknown = new AntdUI.TabPage();
+            _tabSource = new AntdUI.TabPage();
+            _tabHarness = new AntdUI.TabPage();
             _pageSource = new TableLayoutPanel();
             _pageHarness = new TableLayoutPanel();
             _pageUnknown = new TableLayoutPanel();
@@ -323,23 +323,22 @@ namespace OpenLoop.App
             _header.Controls.Add(_decisionBar, 0, 2);
 
             _tabs.Dock = DockStyle.Fill;
+            _tabs.Type = AntdUI.TabType.Line;   // 与设置页、Harness 页同一套外观
+            _tabs.Gap = 18;
             _tabs.Font = new Font("Segoe UI", 9F);
             _tabs.Margin = new Padding(0, 4, 0, 6);
-            // 页签自绘：系统默认绘制下「哪一页被选中」几乎看不出来，选中页签的标题改由 OnDrawTab 用强调色画
-            _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
-            _tabs.DrawItem += OnDrawTab;
 
             _tabUnknown.Text = Localization.T("未分诊");
             _tabUnknown.Padding = new Padding(6);
-            _tabUnknown.UseVisualStyleBackColor = true;
+            _tabUnknown.Dock = DockStyle.Fill;
 
             _tabSource.Text = Localization.T("源码");
             _tabSource.Padding = new Padding(6);
-            _tabSource.UseVisualStyleBackColor = true;
+            _tabSource.Dock = DockStyle.Fill;
 
             _tabHarness.Text = Localization.T("Harness 方案");
             _tabHarness.Padding = new Padding(6);
-            _tabHarness.UseVisualStyleBackColor = true;
+            _tabHarness.Dock = DockStyle.Fill;
 
             _pageSource.Dock = DockStyle.Fill;
             _pageSource.ColumnCount = 1;
@@ -686,6 +685,8 @@ namespace OpenLoop.App
             _btnCleanupHarness.Tag = _lstHarness;
             _btnCleanupHarness.Click += OnCleanupDone;
 
+            // 主操作（每页最右那颗）用高亮色，与输入区的发送按钮同一套样式
+            _btnSourceStart.Type = AntdUI.TTypeMini.Primary;
             _btnSourceStart.Text = Localization.T("启动处理会话");
             _btnSourceStart.Radius = 8;
             _btnSourceStart.Size = new Size(150, 32);
@@ -704,6 +705,7 @@ namespace OpenLoop.App
             _btnEvalStart.Margin = new Padding(0, 6, 8, 0);
             _btnEvalStart.Click += OnEvalStart;
 
+            _btnAdopt.Type = AntdUI.TTypeMini.Primary;
             _btnAdopt.Text = Localization.T("演进一轮");
             _btnAdopt.Radius = 8;
             _btnAdopt.Size = new Size(110, 32);
@@ -722,6 +724,7 @@ namespace OpenLoop.App
             _btnUnknownRefresh.Margin = new Padding(0, 6, 8, 0);
             _btnUnknownRefresh.Click += OnRefresh;
 
+            _btnTriageStart.Type = AntdUI.TTypeMini.Primary;
             _btnTriageStart.Text = Localization.T("启动分诊");
             _btnTriageStart.Radius = 8;
             _btnTriageStart.Size = new Size(120, 32);
@@ -749,9 +752,9 @@ namespace OpenLoop.App
             _txtLog.BorderStyle = BorderStyle.FixedSingle;
             _txtLog.Margin = new Padding(0, 2, 0, 0);
 
-            // 左组从左往右：删除（最敏感、离右手最远）→ 全选 → 隐藏已处理 → 清理已处理
-            _groupSourceLeft.Controls.Add(_btnDeleteSource);
+            // 左组从左往右：全选 → 删除 → 隐藏已处理 → 清理已处理
             _groupSourceLeft.Controls.Add(_btnSelectAllSource);
+            _groupSourceLeft.Controls.Add(_btnDeleteSource);
             _groupSourceLeft.Controls.Add(_chkHideDoneSource);
             _groupSourceLeft.Controls.Add(_btnCleanupSource);
             _groupSourceRight.Controls.Add(_btnSourceStart);
@@ -759,8 +762,8 @@ namespace OpenLoop.App
             _barSource.Controls.Add(_groupSourceLeft, 0, 0);
             _barSource.Controls.Add(_groupSourceRight, 2, 0);
 
-            _groupHarnessLeft.Controls.Add(_btnDeleteHarness);
             _groupHarnessLeft.Controls.Add(_btnSelectAllHarness);
+            _groupHarnessLeft.Controls.Add(_btnDeleteHarness);
             _groupHarnessLeft.Controls.Add(_chkHideDoneHarness);
             _groupHarnessLeft.Controls.Add(_btnCleanupHarness);
             _groupHarnessRight.Controls.Add(_btnAdopt);
@@ -770,8 +773,8 @@ namespace OpenLoop.App
             _barHarness.Controls.Add(_lblCandidate, 1, 0);
             _barHarness.Controls.Add(_groupHarnessRight, 2, 0);
 
-            _groupUnknownLeft.Controls.Add(_btnDeleteUnknown);
             _groupUnknownLeft.Controls.Add(_btnSelectAllUnknown);
+            _groupUnknownLeft.Controls.Add(_btnDeleteUnknown);
             _groupUnknownRight.Controls.Add(_btnTriageStart);
             _groupUnknownRight.Controls.Add(_btnUnknownRefresh);
             _barUnknown.Controls.Add(_groupUnknownLeft, 0, 0);
@@ -798,9 +801,9 @@ namespace OpenLoop.App
             _tabSource.Controls.Add(_pageSource);
             _tabHarness.Controls.Add(_pageHarness);
 
-            _tabs.TabPages.Add(_tabUnknown);
-            _tabs.TabPages.Add(_tabSource);
-            _tabs.TabPages.Add(_tabHarness);
+            _tabs.Pages.Add(_tabUnknown);
+            _tabs.Pages.Add(_tabSource);
+            _tabs.Pages.Add(_tabHarness);
 
             _root.Controls.Add(_header, 0, 0);
             _root.Controls.Add(_tabs, 0, 1);
@@ -813,7 +816,7 @@ namespace OpenLoop.App
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Surface;
             ClientSize = new Size(1000, 720);
-            // Harness 栏左侧组（删除/全选/隐藏/清理 408 DIP）+ 右侧组（演进/评测/刷新 375 DIP）合计约 783 DIP，
+            // Harness 栏左侧组（全选/删除/隐藏/清理 408 DIP）+ 右侧组（演进/评测/刷新 375 DIP）合计约 783 DIP，
             // 决策引擎那一行（含末尾提示文字）约 830 DIP；窗口再窄两组会叠在一起、提示文字被裁，最小宽度按后者给足
             MinimumSize = new Size(900, 520);
             StartPosition = FormStartPosition.CenterParent;

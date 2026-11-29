@@ -80,11 +80,13 @@ namespace OpenLoop.App
                 Margin = new Padding(0, 4, 0, 4)
             };
             _tblPlugins.SelectIndexChanged += OnPluginSelectionChanged;
-            _tblPlugins.Columns.Add(new AntdUI.Column("Name", Localization.T("Name")) { Width = "180" });
-            _tblPlugins.Columns.Add(new AntdUI.Column("Id", "id") { Width = "110" });
-            _tblPlugins.Columns.Add(new AntdUI.Column("Version", Localization.T("ColVersion")) { Width = "70" });
-            _tblPlugins.Columns.Add(new AntdUI.Column("Kind", Localization.T("ColContribution")) { Width = "170" });
-            _tblPlugins.Columns.Add(new AntdUI.Column("From", Localization.T("ColFrom")) { Width = "80" });
+            // 列宽跟内容、表宽跟窗体：Fill 按各列内容宽度等比撑满表格，内容总宽超过表宽时才出横向滚动条
+            _tblPlugins.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
+            _tblPlugins.Columns.Add(new AntdUI.Column("Name", Localization.T("Name")) { MinWidth = "180", MaxWidth = "280" });
+            _tblPlugins.Columns.Add(new AntdUI.Column("Id", "id") { MinWidth = "110", MaxWidth = "180" });
+            _tblPlugins.Columns.Add(new AntdUI.Column("Version", Localization.T("ColVersion")) { MinWidth = "70" });
+            _tblPlugins.Columns.Add(new AntdUI.Column("Kind", Localization.T("ColContribution")) { MinWidth = "170", MaxWidth = "260" });
+            _tblPlugins.Columns.Add(new AntdUI.Column("From", Localization.T("ColFrom")) { MinWidth = "80" });
 
             var buttons = new FlowLayoutPanel
             {

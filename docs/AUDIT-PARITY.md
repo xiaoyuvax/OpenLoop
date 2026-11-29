@@ -24,7 +24,8 @@
 
 ## 两套并存与切换
 
-- 壳的 `LoopView.SendAsync` 先探 `SessionPing()`：I 可达走远端，不可达回落本地运行时（原 `LoopView.SendAsync` 主体保留）。Worker 视图（SessionView）无本地运行时，本来就是纯远端。
+- **壳内本地运行时已退役**（AUDIT-PARITY 遗留 2 已做完）：`LoopView.SendAsync` 不再回落本地 AgentLoop，`LoopCollab.cs` 只剩文本投影（`LoopCollabHost` 的 `StateText`/`Listing`/`Describe`，ReadSession 与 @ 引用用）。I 不可达时发送会明确报「I 进程未就绪」并把消息留在队列里，不再在壳里跑一份轮次。`/compact` 也改为调 I 的 `/api/loop/sessions/{id}/compact`（`LoopSessionHost.Compact`），壳不再自己调模型压缩。
+- Worker 视图（SessionView）本来就是纯远端，没有本地运行时。
 - 运行中的 A/I/壳仍是旧二进制；以上改动全部要**迭代换版**后生效。
 
 ## 剩余差异（角色造成，允许保留）
@@ -40,7 +41,7 @@
 ## 遗留（后续迭代派单）
 
 1. **SessionView 迁入共享基类**：SessionView 的 `ApplySnapshot/AwaitRunAsync/AnswerPromptsAsync/FinishRunAsync` 与基类逐行同构，应改为继承 `RemoteSessionView`（本轮只做了 LoopView 一侧；SessionView 改造涉及 3341 行文件的手术，单独一轮做并回归）。
-2. **壳内本地运行时退役**：远端模式验证稳定后删除 `LoopView.SendAsync` 的本地 AgentLoop 主体（约 500 行）与 `LoopCollab.cs`（壳内协作宿主，已被 I 侧取代）。
+2. ~~**壳内本地运行时退役**~~：已做（2026-11-29）——`LoopView` 的本地 AgentLoop 主体（约 600 行）与壳内协作宿主已删，`LoopCollab.cs` 只留文本投影；`/compact` 移到 I（`LoopSessionHost.Compact` + `/api/loop/sessions/{id}/compact`）。
 3. **Web 壳补 Loop 会话页**：`app.js` 的 LoopPage 只有 Harness/演进；补聊天会话 UI（复用 Worker 会话页渲染件 + `/api/loop/sessions/*`）。本轮未动 app.js。
 4. **PeerDelivery 路由**：Loop 会话在 I 后，私信投递应走 I 的 `/api/loop/sessions/{id}/notice`（客户端方法已就绪 `SessionNoticeAsync`，路由接线待做）。
 5. **A 侧 `ResumeCollab` 与 Loop 侧同语义核对**：两侧探活接管已各自实现，建议合并成共享 helper（WorkerSessionHost.Collab.cs 与 LoopSessionHost.Collab.cs 仍有镜像段落）。

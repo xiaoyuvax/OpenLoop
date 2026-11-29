@@ -17,10 +17,16 @@ namespace OpenLoop.Service.Tests
             public List<WorkerSessionSnapshot> Rows { get; } = [];
             public Dictionary<string, WorkerSessionSnapshot> Full { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+            /// <summary>按轮窗口（A 侧渲染）；默认 null = 模拟没有这个端点，退回整份快照。</summary>
+            public Func<string, string> Window { get; set; }
+
             public IReadOnlyList<WorkerSessionSnapshot> List() => Rows;
 
             public WorkerSessionSnapshot Get(string id)
                 => Full.TryGetValue(id ?? "", out var snapshot) ? snapshot : null;
+
+            public string ReadTurns(string id, int offset, int step, int count, int steps, string query)
+                => Window?.Invoke(id);
         }
 
         private readonly string _previous;
@@ -109,6 +115,49 @@ namespace OpenLoop.Service.Tests
         {
             var reader = new WorkerSessionReader(new FakeSource());
             Assert.Null(reader.Read("没有这条", _ => true, 0, 1, 0, 10, null));
+        }
+
+        [Fact]
+        public void Window_from_a_is_used_instead_of_the_full_snapshot()
+        {
+            // F-419423b0：A 给了按轮窗口就用它，不再拉整份快照（Full 里故意放一条会暴露的正文）
+            var source = new FakeSource();
+            source.Rows.Add(new WorkerSessionSnapshot
+            {
+                Id = "w-window", Workspace = _workspace, Title = "窗口会话", State = WorkerSessionHost.Idle
+            });
+            source.Full["w-window"] = new WorkerSessionSnapshot
+            {
+                Id = "w-window", Workspace = _workspace, Title = "窗口会话",
+                Turns = [new WorkerTurn { User = "整份快照里的正文" }]
+            };
+            source.Window = id => id == "w-window" ? "会话「窗口会话」第 1-1 轮（共 1 轮，空闲）：1. 用户：窗口渲染" : null;
+
+            string text = new WorkerSessionReader(source).Read("窗口会话", _ => true, 0, 1, 0, 10, null);
+
+            Assert.Equal("会话「窗口会话」第 1-1 轮（共 1 轮，空闲）：1. 用户：窗口渲染", text);
+            Assert.DoesNotContain("整份快照里的正文", text);
+        }
+
+        [Fact]
+        public void Falls_back_to_the_full_snapshot_when_a_has_no_window()
+        {
+            // 老版本 A 没有 /turns 端点：窗口返回 null 时照旧整份快照 + 本地裁剪
+            var source = new FakeSource();
+            source.Rows.Add(new WorkerSessionSnapshot
+            {
+                Id = "w-old", Workspace = _workspace, Title = "老 A", State = WorkerSessionHost.Running
+            });
+            source.Full["w-old"] = new WorkerSessionSnapshot
+            {
+                Id = "w-old", Workspace = _workspace, Title = "老 A", State = WorkerSessionHost.Running,
+                Turns = [new WorkerTurn { User = "老路径读到的正文" }]
+            };
+
+            string text = new WorkerSessionReader(source).Read("老 A", _ => true, 0, 1, 0, 10, null);
+
+            Assert.NotNull(text);
+            Assert.Contains("老路径读到的正文", text);
         }
 
         [Fact]

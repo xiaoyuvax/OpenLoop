@@ -29,18 +29,11 @@ namespace OpenLoop.App
 
         /// <summary>每轮开始前的 git 快照，供「撤回」把 Loop 写过的源码/配置还原。</summary>
         private readonly Dictionary<ChatTurn, (string Root, string Checkpoint)> _turnSnapshots = [];
-        private readonly StringBuilder _streamBuffer = new();
         private Func<AppSettings> _settings;
         private CancellationTokenSource _cts;
         private string _workspace = "";
         /// <summary>/complain 的来源会话工作区（只读）；普通 Loop 页与 <see cref="_workspace"/> 相同。</summary>
         private string _sourceWorkspace = "";
-        /// <summary>本地回退轮还没回调的后台命令（I 侧自己跟踪它那份）。</summary>
-        private readonly List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> _background = [];
-        /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮，不等这一轮收尾。</summary>
-        private readonly List<(string Text, string Label)> _inbox = [];
-        /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回队列。</summary>
-        private readonly List<(string Text, string Label)> _inboxHanded = [];
         private string _sessionId = LoopRef.LegacyId;
         private string _model = "";
         private string _effort = "";
@@ -50,11 +43,7 @@ namespace OpenLoop.App
         private bool _imageOpen;
         private string _lastCost = "—";
         private int? _contextTokens;
-        // 上下文占比的实时估算：本轮请求的 prompt + 已生成内容（按增量累加）
-        private int _promptTokens, _liveTokens;
         private bool _running;
-        /// <summary>stop source of the current turn (user-stop / shutdown / external-cancel), written into trace (F-4c02aae4).</summary>
-        private string _stopSource;
 
         /// <summary>上一次自动总结标题（计入收尾）时的轮数：轮次结束时只在之后又聊过才再更新一次。</summary>
         private int _titleTurnCount;
@@ -76,7 +65,6 @@ namespace OpenLoop.App
         private Task _chatWrite = Task.CompletedTask;
 
         /// <summary>中途快照的节流间隔（账本 limit.checkpoint_interval，开轮时读一次；与 Worker 同源）。</summary>
-        private TimeSpan _checkpointEvery = OpenLoop.Service.Storage.ChatHistory.DefaultCheckpointInterval;
 
         /// <summary>「文件」页在侧栏标签里的下标；第一次点文件路径时才加出来（-1 = 还没有）。</summary>
         private int _filePage = -1;
@@ -86,7 +74,6 @@ namespace OpenLoop.App
         private OpenLoop.Service.Pending.PendingItem _editing;
 
         /// <summary>「立即」标记：当前轮在下一个 step 前收尾（进行中的工具不打断）。</summary>
-        private bool _interrupt;
 
         /// <summary>壳最后一次告诉 I 的打断状态（null = 不知道，下次同步一律重推）；远端模式下本地标记不起作用，必须推给 I（F-95845efd）。</summary>
         private bool? _interruptOn;
@@ -336,8 +323,8 @@ namespace OpenLoop.App
         /// <summary>/fork：把当前 Loop 对话复制进一个新 Loop 会话，并把新请求发出去。</summary>
         internal event Action<LoopView, string, ChatTurn> ForkRequested;
 
-        /// <summary>/new：开一个新的空 Loop 会话（沿用当前模型与强度）。</summary>
-        internal event Action<LoopView, string> NewSessionRequested;
+        /// <summary>/new：开一个新的空 Loop 会话（沿用当前模型与强度）。第三参数 true = 这条请求是宿主拼的（/review 的盘点清单），按宿主提示落进会话。</summary>
+        internal event Action<LoopView, string, bool> NewSessionRequested;
 
         /// <summary>/complain：把对 Loop 表现的不满交给壳新起一个 Loop 会话处理（与 Worker 同一条路径）。</summary>
         internal event Action<string> ComplaintRequested;
@@ -499,12 +486,6 @@ namespace OpenLoop.App
             _targetPane.CloseRequested += CloseTarget;
             _harness.EditTargetRequested += OpenTarget;
             _harness.AssistRequested += page => HarnessAssistRequested?.Invoke(page);
-            // 协作监测恢复：档案里有本会话发起的协作（壳重启过）就补记收尾，与 Worker 侧 ResumeCollab 同语义
-            if (settings()?.EnableCollab == true)
-            {
-                var watch = CollabSidecar.Load(_workspace, _sessionId);
-                if (watch != null && watch.Sessions.Count > 0) Collab().Resume(watch.Sessions);
-            }
             ApplyDetail();
             UpdateSendButton();
             _ = RefreshRepoActionsAsync();
@@ -688,21 +669,11 @@ namespace OpenLoop.App
         /// <summary>宿主注入：点会话通知回到本 Loop 会话的页面（页签已关掉就重新挂上）。</summary>
         internal Func<bool> ActivatePage { get; set; }
 
-        /// <summary>协作会话的打开方式（宿主注入）：同工作区新起一个 Loop 会话并返回视图。</summary>
-        internal Func<CollabTask, LoopView> CollabOpen { get; set; }
-
-        /// <summary>同工作区的其他 Loop 会话（宿主注入）：协作监测与读取用。</summary>
+        /// <summary>同工作区的其他 Loop 会话（宿主注入）：@ 引用与 ReadSession 的清单用。</summary>
         internal Func<IReadOnlyList<LoopView>> CollabPeers { get; set; }
-
-        /// <summary>协作会话建好后（宿主注入）：主控排第一，把这组成员摆进一个协作平铺页。</summary>
-        internal Action<LoopView, IReadOnlyList<LoopView>> CollabGrouped { get; set; }
 
         /// <summary>全部已登记的 Loop 会话（宿主注入）：ReadSession 要能看到 Loop 会话，不再只看 Worker 会话。</summary>
         internal Func<IReadOnlyList<LoopView>> Loops { get; set; }
-
-        private LoopCollabHost _collab;
-
-        private LoopCollabHost Collab() => _collab ??= new LoopCollabHost(this, CollabOpen, CollabPeers, CollabGrouped);
 
         /// <summary>
         /// agent 自动插入一条消息（协作监测汇报）：与 Worker 侧 EnqueueAuto 同语义——
@@ -730,130 +701,28 @@ namespace OpenLoop.App
         /// I 不可用时的本地回退轮：Shell(background=true) 交给本页盯着，结束或超时后送回本会话。
         /// 运行中直接插进当前轮（下一个 step 边界喂给模型）；空闲才按宿主提示另起一轮（与 I 侧同一套语义）。
         /// </summary>
-        private void TrackBackground(OpenLoop.Core.Tools.Builtin.BackgroundCommand command)
-        {
-            lock (_background) _background.Add(command);
-            SetWaiting();
-
-            _ = Task.Run(async () =>
-            {
-                string text;
-                try
-                {
-                    text = await command.WaitAsync();
-                }
-                catch (Exception ex)
-                {
-                    text = "【后台回调】" + command.Label + " 收尾失败：" + ex.Message;
-                }
-
-                lock (_background) _background.Remove(command);
-                SetWaiting();
-                Deliver(text, command.Label);
-            });
-        }
 
         /// <summary>
         /// 宿主消息的落点（与 I 侧 <c>Deliver</c> 同一口径）：正在跑就插进当前轮，否则按宿主提示另起一轮。
         /// 在界面线程判定：_running 与收尾逻辑都在界面线程上跑，判定与收尾不会交错
         /// （在工具线程上读 _running 可能读到刚过期的一拍，消息就永远等不到投递）。
         /// </summary>
-        private void Deliver(string text, string label = null)
-        {
-            if (IsDisposed) return;
-            if (InvokeRequired)
-            {
-                try { BeginInvoke(new Action(() => Deliver(text, label))); }
-                catch (InvalidOperationException) { }
-                return;
-            }
-
-            if (_running)
-            {
-                lock (_inbox) _inbox.Add((text, label));
-                return;
-            }
-            EnqueueAuto(text, "background");
-        }
 
         /// <summary>
         /// 把待插的宿主消息交给当前轮（每个 step 边界问一次）。交出去的消息记在 _inboxHanded：
         /// 只有真正发出下一次模型请求才算送达，收尾时仍未送达的放回队列（见 <see cref="RequeueUnsentInbox"/>）。
         /// 回调行同时写进本轮的工具行（与 I/Worker 侧同一处显示），用户看得见「这一轮里插进来一条回调」。
         /// </summary>
-        private List<LlmMessage> TakeInbox(ChatTurn turn)
-        {
-            List<(string Text, string Label)> texts;
-            lock (_inbox)
-            {
-                if (_inbox.Count == 0) return null;
-                texts = _inbox.ToList();
-                _inbox.Clear();
-                _inboxHanded.AddRange(texts);
-            }
-
-            RunOnUi(() =>
-            {
-                foreach (var (text, _) in texts)
-                {
-                    string line = BackgroundLine(text);
-                    turn.ToolCallLines = string.IsNullOrEmpty(turn.ToolCallLines)
-                        ? line
-                        : turn.ToolCallLines + "\n" + line;
-                    turn.ToolTraceText = turn.ToolCallLines;
-                    turn.ToolsFinished();
-                }
-                RefreshChat();
-            });
-            return texts.Select(t => new LlmMessage("user", t.Text) { BackgroundLabel = t.Label }).ToList();
-        }
 
         /// <summary>宿主消息在工具行里的一行摘要：首行（【后台回调】label）+ 结果行，去掉输出尾部。</summary>
-        private static string BackgroundLine(string text)
-        {
-            var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            string head = lines.Length > 0 ? lines[0].TrimEnd('\r') : "【后台回调】";
-            string status = lines.Length > 1 ? lines[1].TrimEnd('\r') : "";
-            return status.Length == 0 ? head : head + " · " + status;
-        }
 
         /// <summary>
         /// 收尾时把还没送出去的宿主消息放回队列：本轮已结束，不能再插回这一轮；
         /// 既包括「已交给本轮、但没来得及换来下一次请求」的，也包括刚落到 Inbox 还没被取走的
         /// （回调线程可能在收尾前一刻才看到 Running）。
         /// </summary>
-        private void RequeueUnsentInbox()
-        {
-            lock (_inbox)
-            {
-                var texts = new List<(string Text, string Label)>(_inboxHanded.Count + _inbox.Count);
-                texts.AddRange(_inboxHanded);
-                texts.AddRange(_inbox);
-                _inboxHanded.Clear();
-                _inbox.Clear();
-                foreach (var (text, _) in texts)
-                    _queue.Add(text, "background", PendingMode.AfterTurn, auto: true);
-            }
-            _pending.Sync();
-        }
 
         /// <summary>等待数变化要刷新标签页图标（StateChanged 的订阅者会重画图标与列表）。</summary>
-        private void SetWaiting()
-        {
-            if (IsDisposed) return;
-            if (InvokeRequired)
-            {
-                try { BeginInvoke(new Action(SetWaiting)); }
-                catch (InvalidOperationException) { }
-                return;
-            }
-
-            int count;
-            lock (_background) count = _background.Count;
-            if (Waiting == count) return;
-            Waiting = count;
-            StateChanged?.Invoke(this);
-        }
 
         /// <summary>当前轮结束后调用：优先「立即」，其次按入队顺序。</summary>
         private void DrainQueue()
@@ -878,20 +747,16 @@ namespace OpenLoop.App
         public void Stop()
         {
             _userEpoch++;
-            _stopSource = "user-stop";
             _queue.Paused = true;
-            // 远端模式：转投 API 硬停 I 侧轮次，同时取消本地轮询循环（cursors/轮询 token 不留悬空）
-            if (_remoteMode) { StopRemote(); return; }
-            _cts?.Cancel();
+            // 轮次跑在 I：转投 API 硬停，同时取消本地轮询循环（cursors/轮询 token 不留悬空）
+            StopRemote();
         }
 
         public void Shutdown()
         {
             _userEpoch++;
-            _stopSource = "shutdown";
             _closed = true;
             _cts?.Cancel();
-            _collab?.Stop();
             OpenLoop.Service.Web.SessionBoard.Leaving(BoardId(), LastWords(), remote: true);
             _sideBtw.Shutdown();
             CloseBrowserPage();
@@ -968,12 +833,6 @@ namespace OpenLoop.App
         /// 节流间隔与 Worker 同源（账本 limit.checkpoint_interval，开轮时读一次）：
         /// 对话文件可能几十 MB，每一步都写会拖慢界面。
         /// </summary>
-        private void CheckpointLoopChat()
-        {
-            if (_book.Turns.Count == 0) return;
-            if (DateTime.UtcNow - _lastCheckpointUtc < _checkpointEvery) return;
-            SaveLoopChat();
-        }
 
         /// <summary>
         /// 打开会话时把每轮的撤回快照 sha 装回内存：以前只在进程内字典里，壳重启后旧轮就撤不回了（F-d0622b16）。
@@ -1006,6 +865,12 @@ namespace OpenLoop.App
 
         private async void SendAsync(string text = null, IReadOnlyList<string> files = null)
         {
+            // 这一批是不是宿主消息（DrainQueue 里整批 Auto）：先取走并复位——
+            // 下面若因运行中早退，标记也不能漏给下一条用户消息（与 SessionView.SendTask 同一顺序）
+            bool notice = _noticeBatch;
+            string noticeKind = _noticeKind;
+            _noticeBatch = false;
+            _noticeKind = null;
             if (_running) return;
             _userEpoch++;
 
@@ -1014,10 +879,6 @@ namespace OpenLoop.App
             bool fromComposer = files == null;
             var pendingFiles = (files ?? _attachments).ToList();
             if (text.Length == 0 && pendingFiles.Count == 0) return;
-            bool notice = _noticeBatch;
-            string noticeKind = _noticeKind;
-            _noticeBatch = false;
-            _noticeKind = null;
             // 宿主消息与用户消息完全分开：附件绝不跟随宿主消息发出（与 A 侧同一口径）
             if (notice)
             {
@@ -1025,545 +886,38 @@ namespace OpenLoop.App
                 fromComposer = false;
             }
 
-            // 远端模式：轮次循环跑在 I（LoopSessionHost），壳只是轮询视图（LoopView.Remote.cs）。
-            // ping 短超时探测，I 不可达回落本地运行时（SendLocalAsync），过渡期两套并存。
+            // Loop 的轮次循环只跑在 I（LoopSessionHost），壳只是轮询视图（LoopView.Remote.cs）。
+            // 壳内本地运行时已退役：I 不可达时明确报错，不再在壳里跑一份（docs/AUDIT-PARITY.md）。
             SendRemoteOrLocalAsync(text, fromInput, notice, noticeKind, pendingFiles, fromComposer);
         }
 
-        /// <summary>远端发送的 async 包装：先 ping（短超时），不通就回落本地运行时。</summary>
+        /// <summary>远端发送的 async 包装：先 ping（短超时）；I 不可达就明确报错，不回落本地运行时。</summary>
         private async void SendRemoteOrLocalAsync(string text, bool fromInput, bool notice, string noticeKind,
             List<string> pendingFiles, bool fromComposer)
         {
             if (!await RemoteAvailableAsync())
             {
-                // I 不可达：这一轮在壳里跑，本地 _interrupt 才起作用；远端标记必须复位，
-                // 否则 SyncInterrupt 会把打断推给一个并没有在跑这一轮的 I
-                _remoteMode = false;
-                _interruptOn = null;
-                SendLocalAsync(text, fromInput, notice, noticeKind, pendingFiles, fromComposer);
+                // 这一轮没有开跑：把消息放回队列，I 起来后（同步循环接回）还能发出去
+                _queue.Paused = true;
+                if (!string.IsNullOrWhiteSpace(text))
+                    _queue.Add(text, notice ? noticeKind ?? "host" : "task", auto: notice);
+                _pending.Sync();
+                if (fromInput) _txtInput.Clear();
+                SetRunning(false);
+                SetState(SessionState.Interrupted);
+                _lblStatus.Text = Localization.T("状态: error");
+                Notify(Localization.T("Loop 不可用"),
+                    Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
+                    error: true);
                 return;
             }
             SendRemoteAsync(notice ? noticeKind ?? "host" : "task", text, pendingFiles.ToList(),
                 fromComposer, immediate: _queue.AnyImmediate, noticeKind: notice ? noticeKind : null);
         }
 
-        /// <summary>本地运行时的发送主体（原 SendAsync 830 行起的路径，原样保留）。</summary>
-        private async void SendLocalAsync(string text, bool fromInput, bool notice, string noticeKind,
-            List<string> pendingFiles, bool fromComposer)
-        {
-            var settings = _settings();
-            if (!Directory.Exists(_workspace))
-            {
-                Notify(Localization.T("项目不可用"), Localization.T("工作区目录不存在：") + _workspace, error: true);
-                return;
-            }
-
-            // 附件在本机直接复制进工作区：不走 base64，几十 MB 的录屏与 APK 也能发
-            var saved = Attachments.SaveFiles(_workspace, _sessionId, pendingFiles,
-                MediaModels.AttachmentLimit(_model), out string attachmentError);
-            if (saved == null)
-            {
-                Notify(Localization.T("附件不可用"), attachmentError, error: true);
-                return;
-            }
-            if (saved.Count > 0)
-            {
-                string block = Attachments.Describe(saved);
-                text = text.Length == 0 ? block : text + "\n\n" + block;
-                if (fromComposer)
-                {
-                    _attachments.Clear();
-                    UpdateAttachments();
-                }
-            }
-
-            string model = _model?.Trim() ?? "";
-            var (baseUrl, _) = settings.EndpointFor(model);
-            baseUrl = baseUrl?.Trim() ?? "";
-            if (baseUrl.Length == 0 || model.Length == 0)
-            {
-                Notify(Localization.T("缺少配置"), Localization.T("请先在设置里填写接口地址、模型。"), error: true);
-                return;
-            }
-
-            // 本会话在留言板上的身份（I-会话id，登记在 @I）：提示词、技能与 Puppet 工具都靠它识别自己。
-            using var identity = AgentIdentity.Begin(BoardId(), "i", _workspace);
-            OpenLoop.Service.Web.SessionBoard.Opening(
-                agentId: BoardId(), role: "Loop",
-                workspace: _workspace, model: model, task: text, remote: true);
-
-            // 先把用户消息挂上并让界面画出来：技能扫描、工具注册、快照（多次 git 子进程）和 trace 都放后台，
-            // 否则按下 Enter 到消息出现之间会卡好几秒。
-            // 历史组装可能要回读几十 MB 的 transcript：UI 线程只拍轮次引用，读盘挪进下面的后台准备块
-            var historyTurns = _book.Turns.ToList();   // 不含本轮：本轮文本随 RunAsync 单独传入
-
-            var turn = new ChatTurn
-            {
-                User = new ChatMessage("user", text),
-                Assistant = new ChatMessage("assistant", ""),
-                Notice = notice,
-                NoticeKind = noticeKind ?? "",
-                Streaming = true,
-                ThinkingExpanded = _settings().ThinkingExpandedByDefault
-            };
-            // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
-            turn.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(text).Host;
-            _book.AddTurn(turn);
-            // 用户这条要立刻画出来：首个 delta/step 之前没人刷新正文，失败轮会几分钟看不到自己发的消息
-            RefreshChat();
-            // 先把用户这条请求落盘（与 Worker 侧开轮即 Persist 同一口径）：整轮要跑十几二十分钟，
-            // 中途崩溃时历史里至少留得下这条需求；节流间隔开轮时从账本读一次
-            _checkpointEvery = OpenLoop.Service.Storage.ChatHistory.CheckpointIntervalOf(_workspace);
-            SaveLoopChat();
-            if (fromInput) _txtInput.Clear();
-            _queue.Paused = false;   // 用户又发了一条：停止留下的暂停到此为止，本轮收尾后队列照常续发
-            SetRunning(true);
-            _lblStatus.Text = Localization.T("状态: 运行中");
-            // 新会话：等 5 秒让主会话先跑起来，再用这条需求自动起个标题（失败静默、不重试）
-            if (UserTurnCount == 1 && !LoopIndex.HasTitle(_workspace, _sessionId)) _ = SummarizeStartTitleAsync();
-            await Task.Yield();
-            _chat.ScrollToEnd();
-
-            var policy = new AgentPolicy();
-
-            // 提前建好取消令牌：准备阶段也能点「停止」，准备完会立刻按已取消处理
-            _cts = new CancellationTokenSource();
-            var ct = _cts.Token;
-            _stopSource = null;   // cleared per turn: only a stop inside this turn records a source
-            _sendNowPending = false;   // 每轮重置：只有这一轮内的「立即发送」才顶替它
-
-            IReadOnlyList<SkillInfo> skills;
-            IReadOnlyList<string> skillProblems;
-            ToolRegistry tools;
-            string root;
-            string checkpoint;
-            IReasoner reasoner;
-            TraceWriter trace;
-            List<LlmMessage> history;
-            try
-            {
-                (skills, skillProblems, tools, root, checkpoint, reasoner, trace, history) = await Task.Run(() =>
-                {
-                    // 历史组装可能回读几十 MB 的 transcript：在后台做（UI 线程只拍了轮次引用 historyTurns）
-                    var history = ChatStore.History(historyTurns);
-                    var skillCatalog = SkillCatalog.Load(_workspace, AppSettings.GlobalSkillsPath);
-                    // 与 Worker/旁路一致：策略来自当前工作区的激活集（拿不到就保持默认策略）
-                    try
-                    {
-                        var activation = Loop.GetActivation(_workspace);
-                        if (activation?.Activation != null)
-                            policy = FeatureCatalog.PolicyFrom(activation.Activation, activation.Features);
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLog.Warn("读取策略激活集失败：" + ex.Message);
-                    }
-                    var peers = OpenLoop.Service.Web.SessionBoard.Peers(_workspace, BoardId(), remote: true);
-                    var activeSkills = BuiltinSkills.Merge(ActiveSkills(skillCatalog, out var problems),
-                        peers.Select(p => p.Summary()).ToList());
-                    OpenLoop.Core.Safety.ApprovalHandler approve = AskApproval;
-                    // 章程 §2：Loop 只读来源会话的工作区（/complain、worker 转来）与安装/配置路径，
-                    // 写只限配置/源码/安装路径
-                    var (outside, _) = WorkspacePermissions.Get(_workspace);
-                    var (readScope, writeScope) = OpenLoop.Service.Source.LoopScope.Create(
-                        approve, sessionWorkspace: _sourceWorkspace,
-                        allowOutside: settings.AllowOutsideWorkspace || settings.AutoApprove || outside);
-                    var loopTools = ToolRegistry.Loop(readScope, writeScope, _workspace, approve, activeSkills,
-                        OpenLoop.Service.Web.PuppetTools.For(
-                            FeatureCatalog.PolicyOf(_workspace).PuppetResultLimit)
-                            .Concat(ImageTools.For(_workspace, settings, _imageModel, saved))
-                            // 内存会话优先：文件里的对话记录可能几十 MB，按轮读内存不受上限影响
-                            .Concat([new SessionMemoryTool((title, offset, step, count, steps, query) =>
-                                ReadSessions(title, offset, step, count, steps, query, readScope))])
-                            // 协作：与 Worker 同一套工具，协作会话是同工作区的其他 Loop 会话。
-                            // Loop 自己已有 ReadSession（已扩到能读这些会话），不再重复注册同名工具。
-                            .Concat(CollabTools.For(settings.EnableCollab ? Collab() : null, _sessionId,
-                                includeReadSession: false))
-                            // LoopApp：与 Worker 同一份工具，owner 是本 Loop 会话
-                            .Concat(OpenLoop.Service.Worker.WorkerScopeRules.LoopApp(_workspace, _sessionId)),
-                        settings.WebFetchMode, FeatureCatalog.WebFetchesOf(_workspace), TrackBackground);
-                    var registry = new ToolRegistry(loopTools.Tools
-                        .Concat([new OpenLoop.Core.Tools.Builtin.AskUserTool(
-                            _workspace, () => SessionTarget?.Invoke() ?? ("", -1))])
-                        // 问题账本起的评测会话：跑候选包的一侧（真正执行在 I）
-                        .Concat(OpenLoop.Service.Web.EvalTools.For(_workspace)));
-                    string snapshot = Snapshots.Create(writeScope.Root, "loop");
-                    if (snapshot != null) AppLog.Info("snapshot " + snapshot);
-                    var created = Reasoners.Create(settings, model, _effort, writeScope.Root, approve);
-                    var writer = TraceWriter.Start(_workspace, "loop", text, model);
-                    return (activeSkills, problems, registry, writeScope.Root, snapshot, created, writer, history);
-                });
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Loop 准备失败", ex);
-                turn.Streaming = false;
-                turn.ToolStatusText = null;
-                turn.AssistantText = FailedText(ex.Message);
-                _cts?.Dispose();
-                _cts = null;
-                // 准备阶段就失败也算这一轮结束：留言板上不能一直挂着「运行中」
-                UnhookSlow();
-                OpenLoop.Service.Web.SessionBoard.Finished(BoardId(), remote: true);
-                SetRunning(false);
-                _lblStatus.Text = Localization.T("状态: error");
-                SetState(SessionState.Interrupted);
-                RefreshChat();
-                Notify(Localization.T("Loop 执行失败"), ex.Message, error: true);
-                return;
-            }
-
-            if (checkpoint != null) _turnSnapshots[turn] = (root, checkpoint);
-            trace.SkillSet(skills, skillProblems);
-            trace.Message("user", text);
-
-            _streamBuffer.Clear();
-            _promptTokens = 0;
-            _liveTokens = 0;
-            var timeline = new RunTimeline();
-            // 正文喂进时间线的进度：正文出现即分段，正文之后的思维另起一段折叠区
-            int answerLen = 0;
-            long lastDeltaUi = 0;
-            // 把缓冲区里还没进时间线的正文补进去。250ms 节流会跳过大部分 delta，只在采样点补的话，
-            // 每步正文只剩开头一两个字符（实测「现在现在现在现在现在补 `CoreCore」），工具开始前必须补一次。
-            string FlushAnswer()
-            {
-                string snapshot;
-                lock (_streamBuffer) snapshot = _streamBuffer.ToString();
-                string visible = AgentToolCallParser.CutToolCallText(snapshot);
-                if (visible.Length > answerLen)
-                {
-                    lock (timeline) timeline.Answer(visible[answerLen..]);
-                    answerLen = visible.Length;
-                    // 正文先进数据：标签页关掉（句柄失效）时界面更新会被跳过，重开后按数据重建
-                    turn.AssistantText = LlmTextSanitizer.StripSafetyLines(visible);
-                }
-                return visible;
-            }
-            Action<string> onDelta = piece =>
-            {
-                lock (_streamBuffer) _streamBuffer.Append(piece);
-                _liveTokens += AgentContext.EstimateTokens(piece);
-                // 每个 token 都整段 ToString + 清洗再投 UI，等于 O(n²)：按 250ms 合并，收尾时用最终正文重建
-                long now = Environment.TickCount64;
-                if (now - Interlocked.Read(ref lastDeltaUi) < 250) return;
-                Interlocked.Exchange(ref lastDeltaUi, now);
-                if (FlushAnswer().Length == 0) return;
-                RunOnUi(() =>
-                {
-                    lock (timeline) SyncPhases(turn, timeline);
-                    _contextTokens = _promptTokens + _liveTokens;
-                    ApplyDetail();
-                    _chat.UpdateStreamingMessage(turn, null);
-                });
-            };
-
-            //推理通道：推理模型只吐 reasoning 时也要有内容可看
-            var reasoningBuffer = new StringBuilder();
-            long lastReasoningUi = 0;
-            Action<string> onReasoning = piece =>
-            {
-                lock (reasoningBuffer) reasoningBuffer.Append(piece);
-                _liveTokens += AgentContext.EstimateTokens(piece);
-                lock (timeline) timeline.Thinking(piece);
-                long now = Environment.TickCount64;
-                if (now - Interlocked.Read(ref lastReasoningUi) < 250) return;
-                Interlocked.Exchange(ref lastReasoningUi, now);
-                string snapshot;
-                lock (reasoningBuffer) snapshot = reasoningBuffer.ToString();
-                RunOnUi(() =>
-                {
-                    turn.ReasoningText = snapshot;
-                    lock (timeline) turn.TimelineText = timeline.Render();
-                    lock (timeline) SyncPhases(turn, timeline);
-                    _contextTokens = _promptTokens + _liveTokens;
-                    ApplyDetail();
-                    // 与 Worker 一致：正文只由 onDelta 写（已过滤协议原文），推理增量只刷新思考区
-                    _chat.UpdateStreamingMessage(turn, null);
-                });
-            };
-
-            // 断流整轮重发：清掉已显示的半截正文/思考，避免重发后出现两遍
-            void ResetStream()
-            {
-                lock (_streamBuffer) _streamBuffer.Clear();
-                lock (reasoningBuffer) reasoningBuffer.Clear();
-                _liveTokens = 0;
-                answerLen = 0;
-                lock (timeline) timeline.DropThinking();
-                RunOnUi(() =>
-                {
-                    turn.ReasoningText = "";
-                    lock (timeline) turn.TimelineText = timeline.Render();
-                    lock (timeline) SyncPhases(turn, timeline);
-                    _chat.UpdateStreamingMessage(turn, "", true);
-                    RefreshChat();
-                });
-            }
-
-            // 长命令交代：Shell/技能脚本超 5 秒时把「仍在执行」写进同一个状态行
-            void ShowSlow(string s) => RunOnUi(() =>
-            {
-                turn.ToolStatusText = string.IsNullOrEmpty(s) ? null : s;
-                RefreshChat();
-            });
-            OpenLoop.Core.Tools.Builtin.ProcessRunner.SlowCommand += ShowSlow;
-            void UnhookSlow() => OpenLoop.Core.Tools.Builtin.ProcessRunner.SlowCommand -= ShowSlow;
-
-            // 宿主接线（与 Worker 共用 ReasonerWiring）：即时通报 → 状态行；原生工具 → trace + 步骤流。
-            // 此前 Loop 漏接这两条，免费模型长等待时界面一片空白（2026-11-25 用户反馈）。
-            ReasonerWiring.Attach(reasoner, new ReasonerWiring.Host
-            {
-                Notice = s => RunOnUi(() =>
-                {
-                    // 等待审批/等待响应等即时状态写进工具状态行；null = 清除
-                    turn.ToolStatusText = string.IsNullOrEmpty(s) ? null : s;
-                    RefreshChat();
-                }),
-                NativeTool = tool =>
-                {
-                    trace.NativeTool(tool);
-                    var step = ReasonerWiring.NativeStep(tool);
-                    RunOnUi(() =>
-                    {
-                        turn.ToolStepCount++;
-                        turn.ToolTotalMs += step.DurationMs;
-                        string line = step.DisplayLine;
-                        turn.ToolCallLines = string.IsNullOrEmpty(turn.ToolCallLines)
-                            ? line
-                            : turn.ToolCallLines + "\n" + line;
-                        turn.ToolTraceText = turn.ToolCallLines;
-                        lock (timeline) timeline.Tool(line);
-                        lock (timeline) turn.TimelineText = timeline.Render();
-                        lock (timeline) SyncPhases(turn, timeline);
-                        RefreshChat();
-                    });
-                },
-                ShouldStop = () => ct.IsCancellationRequested || _interrupt
-            });
-
-            // 原生工具密集时 onStep 可能每秒十几次：Render/SyncPhases/RefreshChat 的合计量随轮次线性涨，
-            // 全部直投 UI 会把队列灌满（11-25 冻结的合成因素之一）。数据实时累计，界面按 200ms 合并刷新。
-            long lastStepUi = 0;
-            void ApplyStepUi(AgentStepRecord s)
-            {
-                turn.ToolStepCount++;
-                turn.ToolTotalMs += s.DurationMs;
-                string line = s.DisplayLine;
-                turn.ToolCallLines = string.IsNullOrEmpty(turn.ToolCallLines)
-                    ? line
-                    : turn.ToolCallLines + "\n" + line;
-                turn.ToolTraceText = turn.ToolCallLines;
-                lock (timeline) timeline.Tool(line);
-                lock (timeline) turn.TimelineText = timeline.Render();
-                lock (timeline) SyncPhases(turn, timeline);
-                turn.ToolsFinished();
-            }
-            var loop = new AgentLoop(tools, reasoner, policy,
-                onStep: step =>
-                {
-                    ApplyStepUi(step);
-                    long now = Environment.TickCount64;
-                    bool due = now - Interlocked.Read(ref lastStepUi) >= 200;
-                    if (due) Interlocked.Exchange(ref lastStepUi, now);
-                    if (due) RunOnUi(() =>
-                    {
-                        RefreshChat();
-                        CheckpointLoopChat();
-                    });
-                    trace.Step(step);
-                    string note = step.DisplayLine.Replace(" >> ", "");
-                    if (!string.IsNullOrEmpty(step.Summary)) note += " → " + step.Summary;
-                    OpenLoop.Service.Web.SessionBoard.Working(BoardId(), note, remote: true);
-                },
-                onToolStart: (name, args) =>
-                {
-                    // 本步正文先补进时间线，再清缓冲：节流窗口里的尾巴不能跟着缓冲区一起丢掉
-                    FlushAnswer();
-                    lock (_streamBuffer) _streamBuffer.Clear();
-                    answerLen = 0;
-                    string hint = AgentStepRecord.InFlightLine(name, args);
-                    RunOnUi(() =>
-                    {
-                        lock (timeline) SyncPhases(turn, timeline);
-                        turn.AssistantText = "";
-                        turn.ToolStarted(hint);
-                        _chat.UpdateStreamingMessage(turn, "", true);
-                        RefreshChat();
-                    });
-                },
-                confirmContinue: AskOnUi,
-                skills: skills);
-
-            // 约定按实际动手的目录（源码根）取：Loop 从 /complain 起时会话工作区是别人的项目，
-            // 那份 AGENTS.md 讲的是那个项目，不是这里要维护的仓库
-            string systemPrompt = loop.BuildSystemPrompt(
-                LoopPrompt.Role, LoopPrompt.Rules,
-                settings.UseAgentsMd
-                    ? AgentsInstructions.Load(root, AppSettings.GlobalAgentsPath)
-                    : null,
-                root, LoopPrompt.Access,
-                appendix: OpenLoop.Service.Source.LayoutGuide.Text(_workspace, root,
-                    sourceWorkspace: _sourceWorkspace));
-            history.Insert(0, new LlmMessage("system", systemPrompt));
-            trace.SystemPrompt(systemPrompt);
-
-            _interrupt = false;
-            string outcome = "error";
-            // @ 引用的会话上下文只进模型输入：界面上用户那条消息保持原样（@标题）
-            string context = MentionPicker.Context(text, MentionTargets(), SessionView.MentionTurns(_workspace));
-            string prompt = context.Length == 0 ? text : text + "\n\n" + context;
-
-            try
-            {
-                var result = await Task.Run(
-                    () => loop.RunAsync(history, prompt, ct, ModelChoices.ContextLimit(model, settings),
-                        () => ct.IsCancellationRequested || _interrupt, onDelta, onReasoning, ResetStream,
-                        (messages, tokens) =>
-                        {
-                            _promptTokens = tokens;
-                            _liveTokens = 0;
-                            // 这次请求确实带上了已交给本轮的宿主消息：算送达，收尾时不再放回队列
-                            lock (_inbox) _inboxHanded.Clear();
-                            RunOnUi(() =>
-                            {
-                                _contextTokens = tokens;
-                                ApplyDetail();
-                            });
-                        },
-                        () => TakeInbox(turn)),
-                    ct);
-
-                FlushAnswer();
-                // 收尾原因先算：队列里的「立即」消息顶替这一轮时，下一轮紧跟着就是它，不必标「已停止」。
-                outcome = result.BudgetExhausted ? "budget"
-                    : result.StoppedByUser || result.StoppedByGuard ? "stopped"
-                    : "ok";
-                string stopSource = SoftStopSource(outcome, result.StoppedByGuard);
-                turn.Superseded = stopSource is "queue-immediate" or "notice-immediate" || _sendNowPending;
-                turn.Streaming = false;
-                turn.ToolStatusText = null;
-                lock (reasoningBuffer) turn.ReasoningText = reasoningBuffer.ToString();
-                lock (timeline) turn.TimelineText = timeline.Render();
-                turn.AssistantText = result.StoppedByUser && string.IsNullOrWhiteSpace(result.FinalAnswer)
-                    ? (turn.Superseded ? turn.AssistantText : Localization.T("（已停止）"))
-                    // 协作提示轮允许没有正文（用户只看思考区）：不补「没有产出正文」占位
-                    : turn.Notice && string.IsNullOrWhiteSpace(result.FinalAnswer)
-                        ? turn.AssistantText
-                        : CleanAnswer(result.FinalAnswer, result.FinishReason);
-                lock (timeline) timeline.FeedAnswerTail(turn.AssistantText);
-                lock (timeline) SyncPhases(turn, timeline);
-                ChatStore.AttachTranscript(turn, result.Transcript);
-                trace.Message("assistant", turn.AssistantText);
-
-                trace.Finish(outcome, turn.AssistantText, result.ChatCost, result.Guards, stopSource);
-                _lastCost = result.ChatCost?.ToString("0.0000") ?? "—";
-                _contextTokens = result.ContextTokens ?? _contextTokens;
-                _lblStatus.Text = Localization.T("状态: ") + string.Format(Localization.T("StatusStepsCost"), outcome, result.Steps.Count, _lastCost);
-                SetState(outcome == "ok" ? SessionState.Done : SessionState.Interrupted);
-                ApplyDetail();
-            }
-            catch (OperationCanceledException)
-            {
-                outcome = "stopped";
-                turn.Streaming = false;
-                turn.ToolStatusText = null;
-                lock (reasoningBuffer) turn.ReasoningText = reasoningBuffer.ToString();
-                if (string.IsNullOrEmpty(turn.AssistantText) && !_sendNowPending)
-                    turn.AssistantText = Localization.T("（已停止）");
-                var stopSource = _stopSource ?? "user-stop";
-                AppLog.Info($"Loop 轮被停止：{_sessionId} 来源={stopSource}");
-                trace.Finish("stopped", turn.AssistantText, stopSource: stopSource);
-                if (_sendNowPending) turn.Superseded = true;
-                _lblStatus.Text = Localization.T("状态: stopped");
-                SetState(SessionState.Interrupted);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Loop 会话失败", ex);
-                turn.Streaming = false;
-                turn.ToolStatusText = null;
-                turn.AssistantText = FailedText(ex.Message);
-                trace.Finish("error", turn.AssistantText);
-                _lblStatus.Text = Localization.T("状态: error");
-                SetState(SessionState.Interrupted);
-                Notify(Localization.T("Loop 执行失败"), ex.Message, error: true);
-                // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」
-                if (ServerNotice.IsQuotaFailure(turn.AssistantText))
-                {
-                    // 自愈的「继续」是宿主生成的消息：与 Worker 侧同一口径走 Post(text, "host")，
-                    // 界面按宿主提示折叠显示，不当成用户自己敲的（回调在后台线程，Post 自己切 UI 线程）
-                    FreeLimitRecovery.TryStart(_sessionId, model, UserEpochOf, text =>
-                    {
-                        if (UserEpochOf() == null) return false;
-                        Post(text, "host");
-                        return true;
-                    }, _workspace + "|" + _sessionId);
-                }
-            }
-            finally
-            {
-                trace.Dispose();
-                _cts?.Dispose();
-                _cts = null;
-                SetRunning(false);
-                // 这一轮收尾：留言板上改回空闲，同工作区后开的会话不会再把它当成「正在跑的新会话」播报。
-                // 队列里还有要发的（马上开下一轮）就不归零：两边的写都是后台任务，顺序会反过来。
-                UnhookSlow();
-                if (outcome == "error" || IsDisposed || _queue.Count == 0)
-                OpenLoop.Service.Web.SessionBoard.Finished(BoardId(), remote: true);
-                RefreshChat();
-                // 正常收尾：长正文从头读（流式期间已跟随到底），避免用户打开就落在末尾
-                if (outcome == "ok" && !IsDisposed && IsHandleCreated)
-                    BeginInvoke(new Action(() => _chat.ScrollToAnswerStart(turn)));
-                SaveLoopChat();
-                // 这一轮可能改过源码/配置：仓库按钮跟着刷新
-                _ = RefreshRepoActionsAsync();
-                // 正常结束：主题可能执行中变了，按整段对话立刻更新一次标题（与开跑 5 秒那次配对；失败静默）
-                if (!IsDisposed && IsHandleCreated && outcome == "ok" && UserTurnCount > _titleTurnCount)
-                    _ = SummarizeTitleAsync(notify: false);
-                // 排队文本：当前轮收尾后再发，避免重入；失败轮不续发，等新的输入激活会话
-                // 正常收尾就是轮后：上一轮「停止」留下的暂停不该再挡住队列；失败轮照旧等新输入
-                // 页面交回数据了：这一轮就是那个 LoopApp 的任务，收尾时把网页页收起来
-                CollapseBrowserIfDone();
-                // 已交给本轮、但没换来下一次请求的宿主消息（模型正好在这一步收尾）：放回队列，别让回调静默消失
-                RequeueUnsentInbox();
-                if (outcome is "ok" or "budget") _queue.Paused = false;
-                if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
-                // 立即发送顶替了这一轮：收尾后优先把那条消息发出去（失败轮不发，与失败轮不续发队列同一口径）
-                if (_sendNowPending && outcome != "error" && !IsDisposed && IsHandleCreated)
-                    BeginInvoke(new Action(SendNowFlush));
-            }
-        }
-
         /// <summary>失败轮的正文：只写失败原因，跑了几步看思维链区。</summary>
         internal static string FailedText(string error)
             => OpenLoop.Core.Messages.ServerNotice.FailedPrefix + error;
-
-        /// <summary>
-        /// 软停止的来源：队列里有「立即」项（用户插队 / 自动提示）还是守卫拦截。
-        /// 硬取消（点停止、关标签）由 catch 里的 _stopSource 记；都不记的话事后只看到 outcome=stopped，
-        /// 分不清是谁打断了这一轮（F-4c02aae4）。
-        /// </summary>
-        private string SoftStopSource(string outcome, bool byGuard)
-        {
-            if (outcome != "stopped") return null;
-            if (!string.IsNullOrEmpty(_stopSource)) return _stopSource;
-            if (byGuard) return "guard";
-            var immediate = _queue.Items.FirstOrDefault(i => i.Immediate);
-            return immediate == null ? "soft-stop" : immediate.Auto ? "notice-immediate" : "queue-immediate";
-        }
-
-        /// <summary>把时间线的分段同步进回话数据；分段正文过一遍安全行清洗，与正文区一致。</summary>
-        private static void SyncPhases(ChatTurn turn, RunTimeline timeline)
-        {
-            // RenderPhases 整段重拼 + 逐段正则清洗随轮次线性涨：timeline 没变就复用上一份结果
-            if (turn.PhasesDirty == timeline.Version) return;
-            turn.Phases.Clear();
-            foreach (var (thinking, answer) in timeline.RenderPhases())
-                turn.Phases.Add((thinking, LlmTextSanitizer.StripSafetyLines(answer ?? "")));
-            turn.PhasesDirty = timeline.Version;
-        }
 
         private static string CleanAnswer(string text, string finishReason = null)
         {
@@ -2292,7 +1646,7 @@ namespace OpenLoop.App
 
             if (SessionView.IsCommand(text, "/new"))
             {
-                NewSessionRequested?.Invoke(this, text[4..].Trim());
+                NewSessionRequested?.Invoke(this, text[4..].Trim(), false);
                 return true;
             }
 
@@ -2314,9 +1668,10 @@ namespace OpenLoop.App
                 string prompt = ComposeReview(FeedbackTitle(),
                     ChatHistory.PathFor(_workspace, _sessionId), _workspace, !review,
                     text[(review ? 7 : 9)..].Trim());
-                // /review 新开一个会话只做盘点并切过去等确认；/optimize 留在本会话、盘点完直接改
-                if (review) NewSessionRequested?.Invoke(this, prompt);
-                else Post(prompt);
+                // /review 新开一个会话只做盘点并切过去等确认；/optimize 留在本会话、盘点完直接改。
+                // 盘点清单是宿主拼的（用户只敲了命令）：新会话里按宿主提示落，不冒充用户输入。
+                if (review) NewSessionRequested?.Invoke(this, prompt, true);
+                else Post(prompt, "host");
                 return true;
             }
 
@@ -2421,17 +1776,9 @@ namespace OpenLoop.App
 
         private async Task CompactContextCoreAsync()
         {
-            var history = BuildHistory();
-            if (history.Count == 0)
+            if (_book.Turns.Count == 0)
             {
                 Notify(Localization.T("没有可压缩的上下文"), Localization.T("当前会话还没有历史。"), error: true);
-                return;
-            }
-
-            string model = _model?.Trim() ?? "";
-            if (model.Length == 0)
-            {
-                Notify(Localization.T("缺少配置"), Localization.T("请先选择模型。"), error: true);
                 return;
             }
 
@@ -2441,28 +1788,24 @@ namespace OpenLoop.App
             _lblStatus.Text = Localization.T("状态: 压缩上下文…");
             try
             {
-                var settings = _settings();
-                int before = AgentContext.EstimateTokens(history);
-                var policy = FeatureCatalog.PolicyOf(_workspace);
-                var compacted = await Task.Run(async () =>
+                // 历史与轮次循环都在 I：压缩也在那边做，否则压缩的是壳里这份副本（下一次快照就丢了）
+                var result = await SessionClient.SessionCompactAsync(_sessionId);
+                if (result == null)
                 {
-                    var reasoner = Reasoners.Create(settings, model, _effort, _workspace, AskApproval);
-                    return await CompressionStep.CompressAsync(history, reasoner, CancellationToken.None,
-                        AgentContext.TailTokenBudget(ModelChoices.ContextLimit(model, settings),
-                            policy.CompressKeepTokens), policy.CompressKeepMessages);
-                });
-                if (compacted == null)
-                {
-                    host.AssistantText = Localization.T("未压缩") + "：" + Localization.T("上下文太短，没有可压缩的中间部分。");
+                    host.AssistantText = Localization.T("压缩失败") + "：I 上找不到这个会话";
                     RefreshChat();
-                    Notify(Localization.T("未压缩"), Localization.T("上下文太短，没有可压缩的中间部分。"), error: true);
+                    Notify(Localization.T("压缩失败"), Localization.T("I 上找不到这个会话。"), error: true);
+                    return;
+                }
+                if (!result.Ok)
+                {
+                    host.AssistantText = Localization.T("未压缩") + "：" + (result.Error ?? "");
+                    RefreshChat();
+                    Notify(Localization.T("未压缩"), result.Error ?? "", error: true);
                     return;
                 }
 
-                // 挂到最后一条真实轮次：宿主行不进模型上下文，也不参与 transcript 回读对号（挂它重启后摘要会丢）
-                var anchor = _book.Turns.LastOrDefault(t => t.User != null);
-                if (anchor != null) ChatStore.AttachTranscript(anchor, compacted);
-                int after = AgentContext.EstimateTokens(compacted);
+                int before = result.Before, after = result.After;
                 _contextTokens = after;
                 host.AssistantText = Localization.T("已压缩上下文") + $"：{before:N0} → {after:N0} tokens";
                 RefreshChat();
@@ -3018,22 +2361,6 @@ namespace OpenLoop.App
             Submit(immediate: !ctrl);
         }
 
-        private IReadOnlyList<SkillInfo> ActiveSkills(
-            IReadOnlyList<SkillInfo> catalog, out IReadOnlyList<string> problems)
-        {
-            problems = [];
-            try
-            {
-                var payload = Loop.GetActivation(_workspace);
-                if (payload?.Activation == null) return [];
-                return SkillCatalog.Active(payload.Activation, payload.Features, catalog, out problems);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("读取技能激活集失败：" + ex.Message);
-                return [];
-            }
-        }
 
         private void Persist(Action<AppSettings> change)
         {
@@ -3053,12 +2380,8 @@ namespace OpenLoop.App
         {
             _running = running;
             if (running) SetState(SessionState.Running);
-            // 打断状态跟着忙闲走：这一轮收尾后本地标记与推给 I 的状态一起复位（I 开下一轮也会自己清）
-            if (!running)
-            {
-                _interrupt = false;
-                _interruptOn = null;
-            }
+            // 打断状态跟着忙闲走：这一轮收尾后推给 I 的状态一起复位（I 开下一轮也会自己清）
+            if (!running) _interruptOn = null;
             else SyncInterrupt();
             _harness.SetBusy(running);   // Harness 页的演进按钮跟着会话忙闲走
             UpdateSendButton();
@@ -3123,10 +2446,9 @@ namespace OpenLoop.App
         private void SyncInterrupt()
         {
             bool on = _running && _queue.AnyImmediate;
-            _interrupt = on;
-            // 远端模式：这一轮跑在 I，本地标记它看不见——必须把打断推过去，
+            // 轮次跑在 I：本地标记它看不见，必须把打断推过去，
             // 否则「立即」项永远等不到 step 边界，只能等整轮跑完才发（F-95845efd）。
-            if (_remoteMode) RequestInterrupt(on);
+            RequestInterrupt(on);
         }
 
         /// <summary>把打断/收回推给 I：按点击顺序串起来，连点「立即→等本轮」时两条请求不能反序到达。</summary>
@@ -3258,12 +2580,6 @@ namespace OpenLoop.App
         }
 
         /// <summary>分级审批：越界访问与风险操作才问用户，可「后续都许可」。</summary>
-        private OpenLoop.Core.Safety.ApprovalDecision AskApproval(OpenLoop.Core.Safety.ApprovalRequest request)
-        {
-            // 多个 Loop 会话并发跑时弹框必须能看出是谁在问（2026-11-26 用户反馈）
-            request.Source = _lblTitle.Text;
-            return ApprovalGate.Ask(this, _settings, request, _workspace);
-        }
 
         private void Notify(string title, string text, bool error = false)
         {

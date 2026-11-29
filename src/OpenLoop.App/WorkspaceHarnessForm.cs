@@ -160,13 +160,16 @@ namespace OpenLoop.App
                 EmptyText = Localization.T("HarnessObjectsEmpty"),
                 Margin = new Padding(0, 0, 0, 4),
                 // 与思考区同一字号（ChatFont 9pt - 1），表格里不需要更大的字
-                Font = new Font("Microsoft YaHei UI", 8F)
+                Font = new Font("Microsoft YaHei UI", 8F),
+                // 列宽跟内容、表宽跟窗体：Fill 按各列内容宽度等比撑满表格，内容总宽超过表宽时才出横向滚动条
+                AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill
             };
-            table.Columns.Add(new AntdUI.Column("On", Localization.T("Status")));
-            table.Columns.Add(new AntdUI.Column("Name", Localization.T("HarnessColName")));
-            // Ellipsis：内容超宽就省略号截断。行高按单行固定，折行的另一半靠它兜住
-            table.Columns.Add(new AntdUI.Column("Params", Localization.T("HarnessColParams")) { Ellipsis = true });
-            table.Columns.Add(new AntdUI.Column("Note", Localization.T("ColDescription")) { Ellipsis = true });
+            table.Columns.Add(new AntdUI.Column("On", Localization.T("Status")) { MinWidth = "56", MaxWidth = "90" });
+            table.Columns.Add(new AntdUI.Column("Name", Localization.T("HarnessColName")) { MinWidth = "110", MaxWidth = "220" });
+            // Ellipsis：内容超宽就省略号截断。行高按单行固定，折行的另一半靠它兜住；
+            // MaxWidth 同时封顶 Fill 量出来的内容宽（只给 Ellipsis 不封顶，长参数能把单列撑到上千像素）
+            table.Columns.Add(new AntdUI.Column("Params", Localization.T("HarnessColParams")) { Ellipsis = true, MinWidth = "160", MaxWidth = "560" });
+            table.Columns.Add(new AntdUI.Column("Note", Localization.T("ColDescription")) { Ellipsis = true, MaxWidth = "380" });
             table.Columns[0].Render = (_, data, _) => Badge(data as ObjectRow);
             table.DataSource = _rows[kind] = [];
             table.SelectIndexChanged += (_, _) => UpdateButtons(kind);

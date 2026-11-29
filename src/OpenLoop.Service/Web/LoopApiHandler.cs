@@ -430,6 +430,12 @@ namespace OpenLoop.Service.Web
                         ? Json(req, _sessions.Get(id))
                         : NotFound(req);
                 }
+                // 手动压缩（/compact）：压缩要调一次模型，与 Worker 的 compact 同一条路
+                case "compact":
+                {
+                    var compact = _sessions.Compact(id).GetAwaiter().GetResult();
+                    return compact == null ? NotFound(req) : Json(req, compact);
+                }
                 case "model":
                 {
                     var body = ReadBody<ModelRequest>(req);

@@ -808,6 +808,9 @@ namespace OpenLoop.Service.Loop
             /// <summary>「立即发送」顶替当前轮：本轮停稳后只发这一条。</summary>
             public PendingSend SendSingleAfterStop { get; set; }
 
+            /// <summary>手动 /compact 进行中：防止并发触发；轮询/发送路径可据此提示。</summary>
+            public bool Compacting { get; set; }
+
             public int Steps { get; set; }
             public string TraceDirectory { get; set; }
             public string Outcome { get; set; }

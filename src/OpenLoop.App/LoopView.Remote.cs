@@ -18,7 +18,6 @@ namespace OpenLoop.App
         private LoopApiClient _sessionClient;
         private long _remoteRevision;
         private readonly Dictionary<ChatTurn, string> _turnCheckpoints = new(ReferenceEqualityComparer.Instance);
-        private volatile bool _remoteMode;
 
         private LoopApiClient SessionClient
             => _sessionClient ??= new LoopApiClient();
@@ -121,7 +120,6 @@ namespace OpenLoop.App
                     _attachments.Clear();
                     UpdateAttachments();
                 }
-                _remoteMode = true;
                 // 进远端模式前的本地打断状态 I 并不知道：复位后由 SyncInterrupt 按当前队列重推一次
                 _interruptOn = null;
                 SyncInterrupt();
@@ -247,7 +245,6 @@ namespace OpenLoop.App
                 SetState(SessionState.Running);
                 // 先认远端模式再置忙：SetRunning(true) 里的 SyncInterrupt 要按远端口径把
                 // 队列里已有的「立即」项推给 I（I 自己也知道它有一轮在跑）
-                _remoteMode = true;
                 _interruptOn = null;
                 SetRunning(true);
                 string failure = null;

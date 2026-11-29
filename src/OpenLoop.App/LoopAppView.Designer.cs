@@ -63,8 +63,10 @@ namespace OpenLoop.App
             _table.ShowTip = true;
             _table.EmptyText = Localization.T("LoopAppEmpty");
             _table.Margin = new Padding(0);
-            _table.Columns.Add(new AntdUI.Column("Name", Localization.T("Name")));
-            _table.Columns.Add(new AntdUI.Column("Usage", Localization.T("LoopAppUsageLabel")));
+            // 列宽跟内容、表宽跟窗体：Fill 按各列内容宽度等比撑满表格，内容总宽超过表宽时才出横向滚动条
+            _table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
+            _table.Columns.Add(new AntdUI.Column("Name", Localization.T("Name")) { MinWidth = "140" });
+            _table.Columns.Add(new AntdUI.Column("Usage", Localization.T("LoopAppUsageLabel")) { MinWidth = "160" });
             _table.Columns.Add(new AntdUI.Column("Path", Localization.T("LoopAppColPath")));
 
             _lblHint.Name = "lblLoopAppHint";

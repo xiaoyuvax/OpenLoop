@@ -36,6 +36,8 @@ LoopApp(action="create", name="订单核对")
 </html>
 ```
 
+`<script src="./runtime/openui.js">` 这一行**不能省**（顺序也要对：它在 `app.js` 之前）。漏了它，`ui.mount`/`ui.h`/`ui.ready` 全是 `undefined`，页面一片空白；只有 `ui.submit` 会被壳的垫片兜住，点提交要么什么都不发生、要么抛 `TypeError`，而页面上看不出任何异常。
+
 `app.js`：
 
 ```js

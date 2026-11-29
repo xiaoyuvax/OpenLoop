@@ -83,7 +83,6 @@ namespace OpenLoop.App
                 ? PuppetTitle(value as string)
                 : value;
             _table.RowHeight = 44;
-            SizeColumns();
             _table.DataSource = _rows;
             RebuildProjects();
         }
@@ -320,21 +319,6 @@ namespace OpenLoop.App
             BorderWidth = 0,
             Radius = 8
         };
-
-        private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
-
-        private void SizeColumns()
-        {
-            float scale = DeviceDpi / 96f;
-            int fixedDip = 48 + 56 + 150 + 70;
-            int titleDip = (int)(_table.ClientSize.Width / scale) - fixedDip - 12;
-            _colState.Width = "56";
-            _colStarted.Width = "150";
-            _colSteps.Width = "70";
-            _colTitle.Width = Math.Max(240, titleDip).ToString();
-        }
-
-        private void OnTableResize(object sender, EventArgs e) => SizeColumns();
 
         private void OnOverviewLoad(object sender, EventArgs e) => Initialize();
 

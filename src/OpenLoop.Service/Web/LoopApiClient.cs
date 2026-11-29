@@ -5,6 +5,7 @@ using OpenLoop.Service.Bus;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Source;
+using OpenLoop.Service.Worker;
 
 namespace OpenLoop.Service.Web
 {
@@ -332,6 +333,25 @@ namespace OpenLoop.Service.Web
         public async Task<LoopSessionSnapshot> SessionTruncateAsync(string id, int keep,
             CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/truncate", new { keep }, ct);
+
+        /// <summary>手动压缩上下文（/compact）：压缩在 I 侧做，返回压缩前后的 token 与摘要。</summary>
+        public async Task<WorkerCompactResult> SessionCompactAsync(string id, CancellationToken ct = default)
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                BaseAddress = new Uri("http://" + Endpoint),
+                // 压缩要等一次模型摘要（服务端 120 秒上限 + 传输余量）
+                Timeout = TimeSpan.FromMinutes(5)
+            };
+            if (!string.IsNullOrEmpty(_key))
+                http.DefaultRequestHeaders.TryAddWithoutValidation(BusProtocol.KeyHeader, _key);
+            using var response = await http.PostAsJsonAsync(SessionPath(id) + "/compact", new { },
+                BusProtocol.Json, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<WorkerCompactResult>(BusProtocol.Json, ct)
+                .ConfigureAwait(false);
+        }
 
         public async Task<LoopSessionSnapshot> SessionResumeAsync(string id, CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/resume", new { }, ct);

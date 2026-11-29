@@ -93,6 +93,10 @@ namespace OpenLoop.App
         private readonly PendingQueue _queue = new();
         private PendingItem _editing;
 
+        /// <summary>下一轮 SendTask 是否算「宿主消息」（整批都是宿主拼的）：界面折成一行、淡黄底。</summary>
+        private bool _noticeBatch;
+        private string _noticeKind;
+
         public SessionView()
         {
             InitializeComponent();
@@ -866,6 +870,8 @@ namespace OpenLoop.App
         /// 直配模式下候选包、考核题、评估报告、回滚都不是本轮的形态，留着重只会误导，整组收起；
         /// 切回 A/B 评测时原样放出（与 Loop 侧的 Harness 页同一套判据）。
         /// 「Harness问题」也只属于评测：harness 类 finding 只能走演进比选后再更新，直配下没有这条路。
+        /// 反过来，对象编辑入口（编辑系统提示词 / 编辑 AGENTS.md / Harness 配置）是直配的主路径：
+        /// 直配下改正式文件立刻生效，评测下这些改动要走候选包，入口收起（改由演进比选）。
         /// 问题账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
@@ -877,7 +883,9 @@ namespace OpenLoop.App
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
-            _sepLedger.Visible = eval; // 上半组全收起时留一条孤立分隔线只会让人以为少了个入口
+            _btnPrompt.Visible = _btnAgents.Visible = _btnWorkspaceConfig.Visible = !eval;
+            // 隔线上下都有内容（上：对象编辑 / 演进，下：账本入口），两种模式都保留
+            _sepLedger.Visible = true;
         }
 
         private static string DescribeKind(string kind)
@@ -1863,8 +1871,30 @@ namespace OpenLoop.App
             string merged = batch.Count == 1
                 ? batch[0].Text
                 : string.Join("\n\n", batch.Select((b, i) => $"{i + 1}. {b.Text}"));
+            // 整批都是宿主拼的（不是用户敲的）：界面上折成一行、淡黄底（与 LoopView.DrainQueue 同构）
+            _noticeBatch = batch.All(b => b.Auto);
+            _noticeKind = _noticeBatch ? batch[0].Tag : null;
             var files = batch.SelectMany(b => b.Attachments ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             SendTask(batch[0].Tag, merged, files.Count > 0 ? files : null);
+        }
+
+        /// <summary>
+        /// 宿主自己写的一条提示（问题账本起的处理/分诊会话、Harness 辅助配置）：空闲直接开跑，
+        /// 运行中排队；界面按「宿主提示」折成一行、淡黄底，不冒充用户输入。
+        /// </summary>
+        internal void PostNotice(string text, string kind = "host")
+        {
+            if (string.IsNullOrWhiteSpace(text) || IsDisposed) return;
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action(() => PostNotice(text, kind))); }
+                catch (InvalidOperationException) { }
+                return;
+            }
+            // 已「停止」的会话不因宿主提示自己动起来（与 A 的 EnqueueAuto 同口径）：只排队
+            _queue.Add(text, string.IsNullOrWhiteSpace(kind) ? "host" : kind, PendingMode.AfterTurn, null, auto: true);
+            _pending.Sync();
+            DrainQueue();
         }
 
         private void SetMode(string tag) => _mode = string.IsNullOrWhiteSpace(tag) ? "task" : tag;
@@ -2145,8 +2175,21 @@ namespace OpenLoop.App
 
         private async void SendTask(string tag, string text, List<string> attachments = null, bool fromComposer = false)
         {
+            // 这一批是不是宿主消息（PostNotice / 队列里整批 Auto）：先取走并复位——
+            // 下面若因运行中早退，标记也不能漏给下一条用户消息
+            bool notice = _noticeBatch;
+            string noticeKind = _noticeKind;
+            _noticeBatch = false;
+            _noticeKind = null;
             if (_running) return;
 
+            // 宿主消息与用户消息完全分开：宿主消息不带附件（与 A 侧同一口径）
+            if (notice)
+            {
+                attachments = null;
+                fromComposer = false;
+                if (string.IsNullOrWhiteSpace(text)) return;
+            }
             var settings = _settings();
             if (string.IsNullOrWhiteSpace(text) && (attachments == null || attachments.Count == 0)) return;
 
@@ -2205,7 +2248,8 @@ namespace OpenLoop.App
                     await client.SetModelAsync(Session.Id, model, _effort, ct);
 
                 snapshot = await client.SendAsync(Session.Id, tag, text, ct, _imageModel, paths: saved,
-                    context: MentionPicker.Context(text, MentionTargets(), MentionTurns(workspace)));
+                    context: MentionPicker.Context(text, MentionTargets(), MentionTurns(workspace)),
+                    noticeKind: notice ? noticeKind ?? "host" : null);
                 if (snapshot == null) throw new InvalidOperationException("Worker 上找不到这个会话");
                 if (attachments is { Count: > 0 })
                 {

@@ -66,7 +66,8 @@ namespace OpenLoop.Service.Worker
                     + (string.IsNullOrWhiteSpace(task.Context)
                         ? task.Prompt
                         : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt);
-                Send(id, "task", prompt);
+                // 首条任务是宿主拼的（发起方的 agent 只是触发）：按协作提示落进会话，不冒充用户输入
+                Send(id, "task", prompt, noticeKind: "collab");
 
                 sb.Append("- ").Append(id).Append(' ').AppendLine(task.Title);
             }
@@ -133,6 +134,59 @@ namespace OpenLoop.Service.Worker
             {
                 User = t.User, Tools = t.ToolLines, Assistant = t.Assistant
             }).ToList();
+
+        /// <summary>
+        /// ReadSession 的按轮窗口（F-419423b0）：A 侧直接把这几轮渲染成文本，
+        /// 不再把整份快照（全部轮次正文 + Timeline）序列化传回 I 再在内存里裁剪。
+        /// 会话不在内存里（A 冷启动后没打开过）时按 chats/index.json 回读对话文件；都找不到返回 null。
+        /// </summary>
+        public string ReadTurns(string id, int offset, int step, int count, int steps, string query)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return null;
+
+            string workspace = null, state = null;
+            List<SessionTurnText> turns = null;
+            lock (_lock)
+            {
+                if (_sessions.TryGetValue(id, out var session))
+                {
+                    workspace = session.Workspace;
+                    state = session.State;
+                    // 与 snapshot() 同一口径补空白正文，但只投影 ReadSession 要用的三列：
+                    // Timeline / Phases / Transcript 这些大字段不进传输
+                    turns = session.Turns.Select(t => new SessionTurnText
+                    {
+                        User = t.User,
+                        Tools = t.ToolLines,
+                        Assistant = t.Streaming || t.Superseded || t.Notice
+                            ? t.Assistant
+                            : ChatHistory.AssistantFor(t.Assistant, t.Steps)
+                    }).ToList();
+                }
+            }
+
+            string title = TitleOf(id);
+            if (turns == null)
+            {
+                var entry = EntryOf(id);
+                if (entry == null || string.IsNullOrWhiteSpace(entry.Workspace)) return null;
+                if (!File.Exists(ChatHistory.PathFor(entry.Workspace, id))) return null;
+                workspace = entry.Workspace;
+                state = Idle;
+                turns = ChatHistory.Read(workspace, id)
+                    .Select(e => new SessionTurnText { User = e.User, Tools = e.ToolLines, Assistant = e.Assistant })
+                    .ToList();
+            }
+
+            int take = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(workspace);
+            return SessionQuery.Render(string.IsNullOrWhiteSpace(title) ? id : title,
+                CollabStatus.StateText(state), turns, offset, step, take, steps, query);
+        }
+
+        private static ChatIndexEntry EntryOf(string id)
+            => ChatHistory.Index().FirstOrDefault(e => string.Equals(e?.Id, id, StringComparison.OrdinalIgnoreCase));
+
+        private static string TitleOf(string id) => EntryOf(id)?.Title;
 
         private static IReadOnlyList<SessionTurnText> Project(IEnumerable<ChatEntry> entries)
             => (entries ?? []).Select(e => new SessionTurnText

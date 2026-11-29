@@ -830,31 +830,13 @@ namespace OpenLoop.App
                 view.SessionId, "loop", target);
             // 平铺方块放不下左右侧栏：要展开侧栏时先摘出平铺视图（延后一轮，别在方块输入框的按键事件里拆方块）
             view.NeedsFullView += () => PromoteFromTiledLater(view);
-            // 协作：协作会话是同工作区、平级的其他 Loop 会话（不是子 agent）。
-            // 这两条委托会在 agent 的工具线程上被调用（CollabStart/CollabMonitor 都在后台轮里跑），
-            // 建会话、列举会话都要回到界面线程，否则会跨线程碰控件与会话表。
-            view.CollabOpen = task => OnUi(() =>
-            {
-                string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
-                // 沿用上下文：把发起方已完成的轮次写到新会话名下，前缀一致才能复用服务端缓存。
-                // 协作会话沿用发起方的模型与强度（与 Worker 侧 StartCollab 同口径）。
-                if (_settings.CollabReuseContext)
-                    ChatStore.Save(target, view.Turns.Where(t => !t.Streaming), id, view.Model,
-                        view.Effort);
-                var created = EnsureLoop(target, select: false, sessionId: id, title: task.Title,
-                    model: view.Model, effort: view.Effort);
-                if (created != null)
-                    LinkSession(created.SessionId, "loop", created.Workspace,
-                        view.SessionId, "loop", target, SessionLineage.Collab);
-                return created;
-            });
+            // 协作的启动与监测都在 I（LoopSessionHost.StartCollab/CollabMonitor）：
+            // 壳只提供「同工作区其他 Loop 会话」的列举（@ 引用与 ReadSession 清单用）。
+            // 这条委托会在 agent 的工具线程上被调用，列举会话要回到界面线程。
             view.CollabPeers = () => OnUi(() => _loops.Values
                 .Select(e => e.View)
                 .Where(v => v != null && Paths.Same(v.Workspace, target))
                 .ToList());
-            // 协作会话建好后摆进一个平铺页（主控第一）；StartCollab 在 agent 工具线程上，切回界面线程
-            view.CollabGrouped = (initiator, members) =>
-                OnUi(() => { OpenCollabView(initiator, members); return true; });
             view.Loops = () => OnUi(() => _loops.Values.Select(e => e.View).Where(v => v != null).ToList());
             view.Initialize(target, () => _settings, id, sourceWorkspace);
             // 同 SessionView：transcript 延迟回读在后台预热，别让第一次 checkpoint 在 UI 线程踩回读
@@ -2187,8 +2169,8 @@ namespace OpenLoop.App
             session.View.SendMode("task");
         }
 
-        /// <summary>Loop 的 /new：开一个空 Loop 会话，沿用当前模型与强度；带请求就顺手发出去。</summary>
-        private void NewLoopSession(LoopView source, string request)
+        /// <summary>Loop 的 /new：开一个空 Loop 会话，沿用当前模型与强度；带请求就顺手发出去（notice=true 时按宿主提示发）。</summary>
+        private void NewLoopSession(LoopView source, string request, bool notice = false)
         {
             if (source == null || string.IsNullOrWhiteSpace(source.Workspace)) return;
             var view = EnsureLoop(source.Workspace, select: true, sessionId: "");
@@ -2197,10 +2179,12 @@ namespace OpenLoop.App
                 source.SessionId, "loop", source.Workspace, SessionLineage.New);
             view.SetModel(source.Model);
             view.SetEffort(source.Effort);
-            if (!string.IsNullOrWhiteSpace(request)) view.Send(request);
+            if (string.IsNullOrWhiteSpace(request)) return;
+            if (notice) view.Post(request, "host");
+            else view.Send(request);
         }
 
-        /// <summary>问题账本：起一个同工作区的 Loop 会话（评测用；RunEval 只在 I 上，评测对象仍是该工作区 Harness）。</summary>
+        /// <summary>问题账本：起一个同工作区的 Loop 会话（评测用；OpenLoop 自身工作区的源码 findings 处理也走这里）。</summary>
         internal void OpenLedgerSession(string workspace, string title, string model, string effort, string prompt)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return;
@@ -2211,7 +2195,7 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 在本工作区起一个 Worker 会话干工作区内部的事（问题账本的分诊/源码处理、Harness 配置辅助）：
-        /// 这些操作都属于该工作区项目，与 OpenLoop 自身无关。
+        /// 这些操作都属于该工作区项目，与 OpenLoop 自身无关；OpenLoop 自身工作区走 OpenLedgerSession（Loop）。
         /// </summary>
         internal void OpenWorkerSession(string workspace, string title, string model, string effort, string prompt)
         {
@@ -2222,8 +2206,8 @@ namespace OpenLoop.App
             if (view == null) return;
             if (!string.IsNullOrWhiteSpace(model)) view.SetModel(model);
             if (!string.IsNullOrWhiteSpace(effort)) view.SetEffort(effort);
-            view.ComposerText = prompt;
-            view.SendMode("task");
+            // 提示词是宿主拼的（用户只是触发）：按宿主消息落进会话，不冒充用户输入
+            view.PostNotice(prompt);
         }
 
         /// <summary>问题账本：候选包生成后开两个可见会话，各跑一侧评测。</summary>
@@ -3340,8 +3324,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// Harness 配置窗体的「让Agent辅助我配置」：按会话角色起同角色的会话（Worker 页起 Worker、
-        /// Loop 页起 Loop），按当前页先把现状讲清，再逐项问、逐项改（改的是本工作区激活集）。
+        /// Harness 配置窗体的「让Agent辅助我配置」：按会话角色起同角色的会话（Worker 页起 Worker、Loop 页起 Loop），
+        /// 但 OpenLoop 自身工作区的激活集归 Loop（Agent 辅助配置就是面向 OpenLoop 工作区的），不看来源会话角色。
+        /// 按当前页先把现状讲清，再逐项问、逐项改（改的是本工作区激活集）。
         /// </summary>
         private void OpenHarnessAssistant(string workspace, string page, bool worker = false)
         {
@@ -3352,7 +3337,7 @@ namespace OpenLoop.App
 
             string title = Localization.T("HarnessConfigPrompt") + " " + DateTime.Now.ToString("HH:mm");
             string prompt = HarnessPrompt(page, target);
-            if (worker)
+            if (worker && !Paths.Same(target, global::OpenLoop.Service.Source.LoopScope.SourceRoot))
             {
                 OpenWorkerSession(target, title, null, null, prompt);
                 return;

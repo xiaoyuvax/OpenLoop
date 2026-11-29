@@ -4,23 +4,50 @@ using System.Windows.Forms;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 3D 下沉凹槽横隔线：三条带——
-    /// 上缘 1px 暗面（背光）、中间槽底（比表面暗一点）、下缘 1px 亮面（受光）。
-    /// 上暗下亮是「凹下去」的读法；反过来（上亮下暗）会被看成凸起。
-    /// 颜色从主题 Surface 派生，深色主题把暗面压得更深、亮面只提一点点（纯白在暗底上刺眼）。
+    /// 3D 下沉隔线：只有上下两条边，没有槽底——
+    /// 上沿是背光面（压暗），下沿是凹槽里被照亮的那一面（比上沿浅）。
+    /// 上暗下浅是「凹下去」的读法；反过来（上浅下暗）会被看成凸起。
+    /// 浅色主题的表面是纯白，不可能有比它更亮的边，所以下沿取「比上沿浅、比表面暗」的灰，
+    /// 两条边都落在表面之下，读起来才是陷进去的一道缝。
+    /// 厚度按 DIP 给（<see cref="Thickness"/>，上下沿各占一半，按 DeviceDpi 换算成物理像素），宽度按 DIP（<see cref="DipWidth"/>）。
     /// 端头 smoothstep 渐隐：线头不是硬切的方头，而是融进背景的圆钝过渡。
-    /// 尺寸按物理像素给（<see cref="Thickness"/> 默认 6px），宽度按 DIP（<see cref="DipWidth"/> 默认 118）。
     /// </summary>
     internal sealed class SunkenSeparator : Control
     {
-        /// <summary>槽的总厚度（物理像素）：上暗面 1px + 槽底 + 下亮面 1px。</summary>
-        public int Thickness { get; set; } = 6;
+        private int _thickness = 6;
+        private int _dipWidth = 118;
+
+        /// <summary>整条线的厚度（DIP）：上沿与下沿各占一半，按 DeviceDpi 换算成物理像素。</summary>
+        public int Thickness
+        {
+            get => _thickness;
+            set
+            {
+                int next = Math.Max(2, value);
+                if (_thickness == next) return;
+                _thickness = next;
+                ApplySize();
+            }
+        }
 
         /// <summary>整条线的宽度（DIP，按 DeviceDpi 换算成物理像素）。</summary>
-        public int DipWidth { get; set; } = 118;
+        public int DipWidth
+        {
+            get => _dipWidth;
+            set
+            {
+                int next = Math.Max(1, value);
+                if (_dipWidth == next) return;
+                _dipWidth = next;
+                ApplySize();
+            }
+        }
 
-        /// <summary>端头渐隐宽度（物理像素）：0 = 不渐隐（硬方头）。</summary>
-        public int Fade { get; set; } = 30;
+        /// <summary>端头渐隐宽度（DIP，按 DeviceDpi 换算成物理像素）：0 = 不渐隐（硬方头）。</summary>
+        public int Fade { get; set; } = 36;
+
+        /// <summary>对比强度（0–1）：越大两条边压得越深。默认 0.4 对应浅色 22.4% / 深色 44%。</summary>
+        public float Contrast { get; set; } = 0.4f;
 
         public SunkenSeparator()
         {
@@ -44,30 +71,46 @@ namespace OpenLoop.App
             ApplySize();
         }
 
-        /// <summary>把 DIP 宽度与物理像素厚度落到控件尺寸上；值没变就不写（写尺寸会再触发一次布局）。</summary>
+        /// <summary>
+        /// 把 DIP 宽度与 DIP 厚度落到控件尺寸上；值没变就不写（写尺寸会再触发一次布局）。
+        /// 厚度按 DIP 给、这里换算成物理像素：250% 屏上 2 DIP 的线是 5px 高（两壁各约 1 DIP），
+        /// 写死 2 物理像素只剩 0.8 DIP，看着是一条模糊灰线（F-7235cb19）。
+        /// </summary>
         private void ApplySize()
         {
             int width = Math.Max(1, (int)Math.Round(DipWidth * DeviceDpi / 96.0));
-            int height = Math.Max(3, Thickness);
+            int height = Math.Max(2, (int)Math.Round(Thickness * DpiScale));
             if (Width != width) Width = width;
             if (Height != height) Height = height;
         }
+
+        /// <summary>物理像素 → DIP 比例（250% 屏上 1 DIP = 2.5px）。</summary>
+        private float DpiScale => DeviceDpi / 96f;
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             int w = Math.Max(1, Width);
-            int h = Math.Max(3, Math.Min(Height, Thickness));
+            // 高度按物理像素取（Thickness 是 DIP，这里已由 ApplySize 换算进 Height；不能再拿 DIP 当上限，否则下沿被截掉）
+            int h = Math.Max(2, Math.Min(Height, (int)Math.Round(Thickness * DpiScale)));
             var surface = UiStyle.Surface;
-
-            // 凹槽两壁的对比度：浅色主题表面很亮，阴影压 28% 就够；深色主题表面本身暗，
-            // 要压得更深才看得见；受光面同理反向提亮（深色主题只提一点，否则刺眼）。
             bool dark = surface.GetBrightness() < 0.5f;
-            Color shadow = Mix(surface, Color.Black, dark ? 0.55f : 0.28f);
-            Color inner = Mix(surface, Color.Black, dark ? 0.20f : 0.14f);
-            Color highlight = Mix(surface, Color.White, dark ? 0.10f : 0.90f);
 
-            int fade = Math.Min(Fade, w / 2);
+            // 对比强度：0.4 = 默认（浅色上沿 22.4% 黑、下沿 6.4% 黑；深色上沿 44% 黑、下沿 9.6% 白）
+            float k = Math.Clamp(Contrast * 2f, 0.2f, 1.6f);
+            Color top = Mix(surface, Color.Black, (dark ? 0.55f : 0.28f) * k);
+            // 浅色主题：下沿只能靠「比上沿浅」来表示受光（纯白底上没有更亮的颜色）
+            Color bottom = dark
+                ? Mix(surface, Color.White, 0.12f * k)
+                : Mix(surface, Color.Black, 0.08f * k);
+
+            // 两壁各占 1 DIP：按 DeviceDpi/96 换算成物理像素，否则 250% 屏上只有 1px = 0.4 DIP，看着是一条模糊灰线
+            int wall = Math.Max(1, (int)Math.Round(DpiScale));
+            int topRows = Math.Min(wall, h);
+            int bottomRows = h - topRows;
+            // 端头渐隐同样按 DIP 给（Fade 是 DIP）：高 DPI 下不缩放会让渐隐段显得只有一半长
+            int fade = Math.Min((int)Math.Round(Fade * DpiScale), w / 2);
+
             for (int x = 0; x < w; x++)
             {
                 // 端头 smoothstep 渐变：0（完全融入背景）→ 1（实色），代替硬方头
@@ -77,13 +120,11 @@ namespace OpenLoop.App
                     float edge = Math.Min(x, w - 1 - x) / (float)fade;
                     if (edge < 1f) t = edge * edge * (3f - 2f * edge);
                 }
-                using var p = new SolidBrush(Mix(surface, shadow, t));
-                using var i = new SolidBrush(Mix(surface, inner, t));
-                using var l = new SolidBrush(Mix(surface, highlight, t));
-                // 上=暗面（背光），中=槽底，下=亮面（受光）：光从上方来，凹槽上缘背光、下缘受光
-                g.FillRectangle(p, x, 0, 1, 1);
-                if (h > 2) g.FillRectangle(i, x, 1, 1, h - 2);
-                g.FillRectangle(l, x, h - 1, 1, 1);
+                using var a = new SolidBrush(Mix(surface, top, t));
+                using var b = new SolidBrush(Mix(surface, bottom, t));
+                // 上=背光面，下=受光面：只有这两条边，中间不铺槽底
+                g.FillRectangle(a, x, 0, 1, topRows);
+                if (bottomRows > 0) g.FillRectangle(b, x, topRows, 1, bottomRows);
             }
         }
 

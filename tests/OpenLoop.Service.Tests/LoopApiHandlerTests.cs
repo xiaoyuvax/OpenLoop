@@ -122,6 +122,36 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Compact_route_returns_the_compact_result()
+        {
+            // /compact 现在在 I 侧做（壳内本地运行时已退役）：路由必须把压缩结果原样回给壳
+            var host = new LoopSessionHost((_, _) => Task.FromResult(new List<OpenLoop.Core.Messages.LlmMessage>
+            {
+                new("user", "摘要")
+            }));
+            var handler = Handler(host);
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-cmp002","workspace":"{{_workspace}}","model":"m","effort":""}""");
+            OpenLoop.Service.Storage.ChatHistory.Write(_workspace, "loop-cmp002",
+            [
+                new OpenLoop.Service.Storage.ChatEntry { User = "u1", Assistant = "a1" },
+                new OpenLoop.Service.Storage.ChatEntry { User = "u2", Assistant = "a2" }
+            ]);
+            // 会话已建在内存里：重建一次让它把对话文件读进来
+            host.Create(_workspace, "m", "", () => new AppSettings(), "loop-cmp002");
+
+            var response = Call(handler, "POST", "/api/loop/sessions/loop-cmp002/compact", "{}");
+
+            // 成功路由用默认 200（WebResponse.StatusCode 只在显式给状态码时才置位）
+            Assert.Equal(0, response.Response.StatusCode);
+            var result = JsonSerializer.Deserialize<OpenLoop.Service.Worker.WorkerCompactResult>(
+                response.Response.Buffer, Json);
+            Assert.NotNull(result);
+            Assert.True(result.Ok, result.Error);
+            Assert.Equal("摘要", result.Messages[0].Content);
+        }
+
+        [Fact]
         public void Stop_on_missing_session_returns_404()
         {
             var handler = Handler(new LoopSessionHost());

@@ -248,13 +248,21 @@ namespace OpenLoop.App
             _table.EmptyText = Localization.T("EmptySessions");
             _table.Margin = new Padding(0);
             _table.CellClick += OnCellClick;
-            _table.Resize += OnTableResize;
+
+            // 列宽跟内容、表宽跟窗体：Fill 按各列内容宽度等比撑满表格（原来靠 OnTableResize 手工算标题列宽，
+            // 窗口拉宽时左侧固定列不变、右侧留白；交给控件自己按 DPI 与表宽分配）。
+            _table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
 
             _colTitle.Ellipsis = true;
             _colCheck.Width = "48";
             _colCheck.SetFixed();
             // 勾选状态写回 Session.Selected（AntdUI 只有在 SetRender 提供 OUT 时才回写记录）
             _colCheck.SetRender(value => value is true, value => value);
+            _colState.MinWidth = "56";
+            _colTitle.MinWidth = "240";
+            _colStarted.MinWidth = "150";
+            _colSteps.MinWidth = "70";
+            _colTitle.MaxWidth = "1200";
             _table.Columns.Add(_colCheck);
             _table.Columns.Add(_colState);
             _table.Columns.Add(_colTitle);

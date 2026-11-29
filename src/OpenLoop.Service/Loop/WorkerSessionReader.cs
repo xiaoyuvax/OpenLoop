@@ -21,6 +21,12 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>一个会话的完整快照；A 不认识它（冷启动后没打开过）时返回 null。</summary>
         WorkerSessionSnapshot Get(string id);
+
+        /// <summary>
+        /// 按轮窗口的 ReadSession 渲染（F-419423b0）：由数据源在 A 侧直接渲染成文本，
+        /// 避免把整份快照（全部轮次正文 + Timeline）传回来再裁剪。不认识这个会话时返回 null。
+        /// </summary>
+        string ReadTurns(string id, int offset, int step, int count, int steps, string query);
     }
 
     /// <summary>
@@ -63,6 +69,24 @@ namespace OpenLoop.Service.Loop
             catch (Exception ex)
             {
                 AppLog.Warn("读 A 的会话快照失败：" + id + " · " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// A 侧按轮窗口渲染（F-419423b0）：只传这几轮的文本，不再传整份快照。
+        /// 失败返回 null，调用方退回整份快照 + 本地裁剪（老版本 A 没有这个端点）。
+        /// </summary>
+        public string ReadTurns(string id, int offset, int step, int count, int steps, string query)
+        {
+            if (!Alive || string.IsNullOrWhiteSpace(id)) return null;
+            try
+            {
+                return Await(Client.ReadTurnsAsync(id, offset, step, count, steps, query), null);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读 A 的会话轮次窗口失败（退回整份快照）：" + id + " · " + ex.Message);
                 return null;
             }
         }
@@ -167,16 +191,20 @@ namespace OpenLoop.Service.Loop
             if (canRead != null && !canRead(match.Workspace))
                 return $"会话「{match.Title ?? match.Id}」的工作区不在读范围，只给标题：{match.Workspace}";
 
+            // A 侧按轮窗口优先（F-419423b0）：只传这几轮的文本回来，不用整份快照；
+            // 老版本 A 没有这个端点、或它不认识这个会话时，退回整份快照 + 本地裁剪。
+            int take = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(match.Workspace);
+            string window = _live?.ReadTurns(match.Id, offset, step, take, steps, query);
+            if (!string.IsNullOrWhiteSpace(window)) return window;
+
             // A 内存里的实时状态优先；A 不认识它（冷启动 / 已重启）时回读对话文件
             var live = _live?.Get(match.Id);
             var turns = live != null
                 ? Project(live.Turns)
                 : Project(ChatHistory.Read(match.Workspace, match.Id));
-            int take = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(match.Workspace);
             return SessionQuery.Render(match.Title ?? match.Id,
                 CollabStatus.StateText(live?.State ?? match.State), turns, offset, step, take, steps, query);
         }
-
         private static IReadOnlyList<SessionTurnText> Project(IEnumerable<WorkerTurn> turns)
             => (turns ?? []).Select(t => new SessionTurnText
             {

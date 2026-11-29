@@ -777,10 +777,17 @@ namespace OpenLoop.App
             _tblSkills.SelectIndexChanged += OnSkillSelectionChanged;
             _tblSkills.EmptyText = Localization.T("SkillsEmptyProject");
             _tblSkills.Margin = new Padding(0, 4, 0, 4);
-            _colSkillOn.Width = "90";
-            _colSkillName.Width = "180";
-            _colSkillFrom.Width = "90";
-            _colSkillDesc.Width = "360";
+            // 列宽跟内容、表宽跟窗体：Fill 按各列内容宽度等比撑满表格，内容总宽超过表宽时才出横向滚动条。
+            // 长文本列要同时给 MaxWidth：Ellipsis 只负责截断显示，不封顶 Fill 量出来的内容宽
+            //（实测技能描述能把单列撑到 2987px，整表就出横向滚动条了）。
+            _tblSkills.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
+            _colSkillOn.MinWidth = "90";
+            _colSkillName.MinWidth = "180";
+            _colSkillName.MaxWidth = "320";
+            _colSkillFrom.MinWidth = "90";
+            _colSkillFrom.MaxWidth = "160";
+            _colSkillDesc.MinWidth = "360";
+            _colSkillDesc.MaxWidth = "420";
             _colSkillDesc.Ellipsis = true;
             _tblSkills.Columns.Add(_colSkillOn);
             _tblSkills.Columns.Add(_colSkillName);

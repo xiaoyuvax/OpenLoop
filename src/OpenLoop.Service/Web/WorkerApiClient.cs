@@ -100,17 +100,44 @@ namespace OpenLoop.Service.Web
             return (true, await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct));
         }
 
-        public async Task<WorkerSessionSnapshot> CreateAsync(string id, string workspace, string model,
-            string effort, CancellationToken ct = default)
+        public async Task<WorkerSessionSnapshot> CreateAsync(string id, string workspace, string model, string effort, CancellationToken ct = default)
             => await PostAsync("/api/sessions",
                 new { id, workspace, model, effort }, ct);
+
+        /// <summary>
+        /// ReadSession 的按轮窗口（F-419423b0）：A 侧渲染好这几轮的文本直接返回，
+        /// 不再拉整份快照（全部轮次正文 + Timeline）再在内存里裁剪。没有这个会话返回 null。
+        /// </summary>
+        public async Task<string> ReadTurnsAsync(string id, int offset, int step, int count, int steps,
+            string query, CancellationToken ct = default)
+        {
+            var parts = new List<string>
+            {
+                "offset=" + offset, "step=" + step, "count=" + count, "steps=" + steps
+            };
+            if (!string.IsNullOrWhiteSpace(query))
+                parts.Add("query=" + Uri.EscapeDataString(query));
+
+            using var response = await _http.GetAsync(Path(id) + "/turns?" + string.Join("&", parts), ct);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadFromJsonAsync<TurnsText>(BusProtocol.Json, ct);
+            return body?.Text;
+        }
+
+        private sealed class TurnsText
+        {
+            public bool Ok { get; set; }
+            public string Id { get; set; }
+            public string Text { get; set; }
+        }
 
         public async Task<WorkerSessionSnapshot> SendAsync(string id, string tag, string text,
             CancellationToken ct = default, string imageModel = null,
             IReadOnlyList<Media.AttachmentPayload> attachments = null, IReadOnlyList<string> paths = null,
-            string context = null)
+            string context = null, string noticeKind = null)
             => await PostAsync(Path(id) + "/messages",
-                new { tag, text, context, imageModel, attachments = attachments ?? [], paths = paths ?? [] }, ct);
+                new { tag, text, context, imageModel, attachments = attachments ?? [], paths = paths ?? [], noticeKind }, ct);
 
         /// <summary>
         /// 以「协作提示」身份给会话插一条消息（agent 自动塞的仿用户消息）：空闲直接开跑，运行中插到队首、

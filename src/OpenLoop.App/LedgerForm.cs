@@ -52,7 +52,7 @@ namespace OpenLoop.App
             _effort = effort?.Invoke() ?? "";
             _notify = notify;
             // 调用方指定了初始页签（Harness 页的「问题分诊 / 源码问题」入口）就先切过去
-            if (initialTab >= 0 && initialTab < _tabs.TabPages.Count) _tabs.SelectedIndex = initialTab;
+            if (initialTab >= 0 && initialTab < _tabs.Pages.Count) _tabs.SelectedIndex = initialTab;
             Icon = UiIcons.App;
             _lblTitle.Text = Localization.T("问题账本") + " · " + _workspace;
             _picker.OnlyFree = _settings?.Invoke()?.OnlyFreeModels ?? true;
@@ -209,7 +209,10 @@ namespace OpenLoop.App
             return $"{entries.Count} · {Localization.T("LedgerPendingCount")} {open}";
         }
 
-        /// <summary>统计并入 Tab 页头（「源码 N · 待处置 M」）：不占单独一行。</summary>
+        /// <summary>
+        /// 页签标题带统计（「源码 N · 待处置 M」）：AntdUI.Tabs 的选中态由控件自己按主题绘制，
+        /// 不再自绘页签（系统 TabControl 的页签条底色不认主题，深色主题下右侧留一条系统浅灰，F-c20573d9）。
+        /// </summary>
         private static string TabText(string label, List<FindingEntry> entries)
             => $"{label} {Count(label, entries)}";
 
@@ -399,7 +402,17 @@ namespace OpenLoop.App
             if (!_busy) Reload();
         }
 
-        /// <summary>源码类：把勾选的 findings 交给该工作区的一个新 Worker 会话处理（处理完由 MarkFinding 回写状态）。</summary>
+        /// <summary>
+        /// 本账本的工作区是不是 OpenLoop 自身的源码工作区：是则处理/分诊会话由 Loop 承担
+        /// （Loop 才是 OpenLoop 自己的 Worker：源码完全管理权、证据通道、换版走迭代），
+        /// 其它工作区仍由该项目的 Worker 会话处理。
+        /// </summary>
+        private bool IsHostWorkspace => Paths.Same(_workspace, global::OpenLoop.Service.Source.LoopScope.SourceRoot);
+
+        /// <summary>
+        /// 源码类：把勾选的 findings 交给一个新会话处理（处理完由 MarkFinding 回写状态）。
+        /// OpenLoop 自身工作区起 Loop 会话，其它工作区起该项目的 Worker 会话。
+        /// </summary>
         private void OnSourceStart(object sender, EventArgs e)
         {
             var ids = Checked(_lstSource);
@@ -430,15 +443,27 @@ namespace OpenLoop.App
                     note: "已启动处理会话", by: "user");
 
             string title = "处理源码 findings " + DateTime.Now.ToString("HH:mm");
-            string prompt = BuildProcessPrompt(entries);
-            // 账本是该工作区项目的内部设施：源码类 findings 一律由该项目的 Worker 会话处理。
-            // OpenLoop 自身的 findings 由 Loop 的演进/派单流程处理，不走这里。
-            host.OpenWorkerSession(_workspace, title, model, _effort, prompt);
-            Log($"已启动处理会话：{entries.Count} 条（{string.Join("、", ids)}）");
+            string prompt = BuildProcessPrompt(entries, loop: IsHostWorkspace);
+            // 账本是该工作区项目的内部设施：项目工作区的源码类 findings 由该项目的 Worker 会话处理；
+            // OpenLoop 自身的 findings（工作区 = 源码工作树）归 Loop——它才是 OpenLoop 自己的 Worker。
+            StartSession(host, title, model, prompt);
+            Log($"已启动处理会话：{entries.Count} 条（{string.Join("、", ids)}）；{(IsHostWorkspace ? "Loop" : "Worker")} 会话");
             Reload();
         }
 
-        private static string BuildProcessPrompt(IReadOnlyList<FindingEntry> entries)
+        /// <summary>
+        /// 起一个干活会话：本账本工作区是 OpenLoop 自身（源码工作树）时起 Loop 会话，
+        /// 否则起该项目的 Worker 会话。模型与强度用本窗口工具栏选定的那份。
+        /// </summary>
+        private void StartSession(MainForm host, string title, string model, string prompt)
+        {
+            if (IsHostWorkspace)
+                host.OpenLedgerSession(_workspace, title, model, _effort, prompt);
+            else
+                host.OpenWorkerSession(_workspace, title, model, _effort, prompt);
+        }
+
+        private static string BuildProcessPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
             sb.AppendLine("用户在「问题账本」里选择了这些源码类 findings，逐条处理（一条一个对象，不要合并成一次含糊的改动）：");
@@ -460,6 +485,11 @@ namespace OpenLoop.App
             sb.AppendLine("3. 每条处理完调用 MarkFinding(id=\"F-xxx\", status=\"done\", note=\"改了什么 + 验证结果\")；");
             sb.AppendLine("   确实不做或不该做的用 status=\"dropped\" 并说明原因。");
             sb.AppendLine("4. 不要提交、不要发布、不要替换二进制；迭代由用户另行发起。");
+            if (loop)
+            {
+                sb.AppendLine("   你是本工作区（OpenLoop 源码工作树）的 Loop：二进制替换、换版一律走迭代流程，你只改源码并跑构建/测试；");
+                sb.AppendLine("   本轮不做的部分用 RecordFinding 落账（能分派到 Prompt/Skill/Rule/Limit/Guard 的记 harness，改源码的记 source）。");
+            }
             sb.AppendLine("5. 处理不了的保留原状态并说明卡点。");
             sb.AppendLine("6. 需要用户拍板的（是否大改/迁移/删除、部分还是全部、方案取舍、范围扩张）不要自己决定继续推进：");
             sb.AppendLine("   该条保留原状态、不要标 done/dropped，在回复末尾逐条列出 finding id、要拍板的问题、可选方案与影响，");
@@ -510,8 +540,8 @@ namespace OpenLoop.App
                 Log("没有配置模型，无法启动分诊会话");
                 return;
             }
-            host.OpenWorkerSession(_workspace, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
-                model, _effort, BuildTriagePrompt(_workspace, entries));
+            StartSession(host, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
+                model, BuildTriagePrompt(_workspace, entries, loop: IsHostWorkspace));
             Log($"已启动分诊会话：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；模型 {model}（回落文本模型）");
         }
 
@@ -554,8 +584,8 @@ namespace OpenLoop.App
                 // 决策引擎整体不可用：回落文本模型，并说明失败原因
                 Log("决策引擎调用全部失败（" + string.Join("；", failed.Select(f => f.Error).Distinct().Take(2)) + "），回落文本模型分诊");
                 if (_model.Length > 0)
-                    host.OpenWorkerSession(_workspace, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
-                        _model, _effort, BuildTriagePrompt(_workspace, entries));
+                    StartSession(host, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
+                        _model, BuildTriagePrompt(_workspace, entries, loop: IsHostWorkspace));
                 return;
             }
 
@@ -582,7 +612,7 @@ namespace OpenLoop.App
         /// <summary>决策侧当前选中的模型 id；空 = 未选，分诊回落文本模型。</summary>
         private string DecisionModel => _decisionModel ?? "";
 
-        private static string BuildTriagePrompt(string workspace, IReadOnlyList<FindingEntry> entries)
+        private static string BuildTriagePrompt(string workspace, IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
             sb.AppendLine("用户在「问题账本」里要求分诊这些 findings（还没正式分类，或只是落账时的自报），逐条判方向，一条一个对象：");
@@ -600,12 +630,15 @@ namespace OpenLoop.App
             sb.AppendLine();
             sb.AppendLine("方向的判据：");
             sb.AppendLine("- harness：问题出在本工作区项目的 Prompt / AGENTS.md / 技能 / 规则 / 阈值参数 / 护栏 —— 只改工作区激活集或这些文本就能消除。");
-            sb.AppendLine("- source：问题出在本工作区项目的源码（缺陷或设计），要改代码；不是 OpenLoop 自身的源码。");
+            sb.AppendLine("- source：问题出在" + (loop ? "OpenLoop 自身的源码" : "本工作区项目的源码") + "（缺陷或设计），要改代码。");
             sb.AppendLine("- unknown：现有信息不足以判断；不要硬猜。");
             sb.AppendLine();
             sb.AppendLine("做法：");
-            sb.AppendLine("1. 判定前先读证据：直接读 " + Path.Combine(workspace, ".openloop", "loop", "findings.jsonl")
-                + "，必要时看本工作区 .openloop/loop/traces 与项目源码/配置。");
+            if (loop)
+                sb.AppendLine("1. 判定前先读证据：用 ReadEvidence 读 loop/findings.jsonl 与 loop/traces，必要时读源码/配置。");
+            else
+                sb.AppendLine("1. 判定前先读证据：直接读 " + Path.Combine(workspace, ".openloop", "loop", "findings.jsonl")
+                    + "，必要时看本工作区 .openloop/loop/traces 与项目源码/配置。");
             sb.AppendLine("2. 逐条调用 MarkFinding(id=\"F-xxx\", target=\"harness|source|unknown\", note=\"一句话理由\")；");
             sb.AppendLine("   不要同时给 status（还没修，条目要留在待处置）。");
             sb.AppendLine("3. 这一轮只判方向：不改代码、不改激活集、不提交、不发布、不替换二进制。");
@@ -705,37 +738,6 @@ namespace OpenLoop.App
             {
                 Log("采纳失败：" + ex.Message);
             }
-        }
-
-        /// <summary>
-        /// 页签自绘：系统默认绘制下三栏页签几乎分不出哪一页被选中。
-        /// 选中页签用强调色标题 + 底部强调色下划线，未选中的用正文色、浅灰底。
-        /// 只换颜色不改字重：页签宽度是系统按常规字重算的，加粗会溢出被裁。
-        /// </summary>
-        private void OnDrawTab(object sender, DrawItemEventArgs e)
-        {
-            if (e.Index < 0 || e.Index >= _tabs.TabPages.Count) return;
-            var g = e.Graphics;
-            bool selected = e.Index == _tabs.SelectedIndex;
-            var bounds = e.Bounds;
-
-            using (var back = new SolidBrush(selected ? UiStyle.Surface : UiStyle.SecondaryBack))
-                g.FillRectangle(back, bounds);
-            using (var line = new Pen(UiStyle.Border))
-                g.DrawLine(line, bounds.Right - 1, bounds.Top + 4, bounds.Right - 1, bounds.Bottom - 4);
-
-            int bar = Math.Max(1, (int)Math.Round(2 * DeviceDpi / 96.0));
-            if (selected)
-            {
-                using var accent = new SolidBrush(UiStyle.Accent);
-                g.FillRectangle(accent, bounds.Left, bounds.Bottom - bar, bounds.Width - 1, bar);
-            }
-
-            // 页签宽度由系统按常规字重的标题算出来，再加粗会溢出被裁，所以只换颜色，不改字重
-            var text = _tabs.TabPages[e.Index].Text ?? "";
-            TextRenderer.DrawText(g, text, _tabs.Font, bounds,
-                selected ? UiStyle.Accent : UiStyle.Text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
         private void Log(string text)

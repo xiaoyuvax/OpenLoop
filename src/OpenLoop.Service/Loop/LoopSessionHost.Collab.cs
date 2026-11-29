@@ -82,7 +82,8 @@ namespace OpenLoop.Service.Loop
                     + (string.IsNullOrWhiteSpace(task.Context)
                         ? task.Prompt
                         : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt);
-                Send(id, "task", prompt);
+                // 首条任务是宿主拼的（发起方的 agent 只是触发）：按协作提示落进会话，不冒充用户输入
+                Send(id, "task", prompt, noticeKind: "collab");
 
                 sb.Append("- ").Append(id).Append(' ').AppendLine(task.Title);
             }

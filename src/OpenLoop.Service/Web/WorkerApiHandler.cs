@@ -102,6 +102,16 @@ namespace OpenLoop.Service.Web
                 return Json(req, new { ok = true }, 200);
             }
 
+            // ReadSession 的按轮窗口（F-419423b0）：A 侧直接把这几轮渲染成文本返回，
+            // 调用方不必先拉整份快照（全部轮次正文 + Timeline）再在内存里裁剪。
+            if (method == "GET" && parts.Length == 4 && parts[3] == "turns")
+            {
+                string text = _host.ReadTurns(id,
+                    Int(req, "offset"), Int(req, "step"), Int(req, "count"), Int(req, "steps"),
+                    req.Queries?["query"]);
+                return text == null ? NotFound(req) : Json(req, new { ok = true, id, text }, 200);
+            }
+
             if (method != "POST" || parts.Length != 4) return NotFound(req);
 
             switch (parts[3].ToLowerInvariant())
@@ -251,6 +261,10 @@ namespace OpenLoop.Service.Web
                 return null;
             }
         }
+
+        /// <summary>查询串里的整数参数：缺省或非法一律按「未给」（0），由 SessionQuery 取默认值。</summary>
+        private static int Int(WebRequest req, string name)
+            => int.TryParse(req.Queries?[name], out int value) ? value : 0;
 
         private static bool Json(WebRequest req, object value, int status = 0)
         {

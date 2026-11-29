@@ -1,3 +1,4 @@
+using OpenLoop.Core.Messages;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Worker;
@@ -146,6 +147,14 @@ namespace OpenLoop.Service.Tests
                 Assert.Equal("m-init", k.Model);
                 Assert.Equal("high", k.Effort);
             });
+
+            // 首条任务是宿主拼的（发起方 agent 只是触发）：落成协作提示，不冒充用户输入
+            Assert.All(kids, k =>
+            {
+                var turn = Assert.Single(_host.Get(k.Id).Turns);
+                Assert.True(turn.Notice);
+                Assert.Equal("collab", turn.NoticeKind);
+            });
         }
 
         [Fact]
@@ -189,6 +198,36 @@ namespace OpenLoop.Service.Tests
             public IReadOnlyList<WorkerSessionSnapshot> List() => Rows;
             public WorkerSessionSnapshot Get(string id)
                 => Full.TryGetValue(id ?? "", out var snapshot) ? snapshot : null;
+
+            /// <summary>没有按轮窗口：模拟老版本 A，Loop 侧退回整份快照。</summary>
+            public string ReadTurns(string id, int offset, int step, int count, int steps, string query) => null;
+        }
+
+        [Fact]
+        public async Task Compact_Replaces_the_last_turn_transcript()
+        {
+            // /compact 在 I 侧做：壳内本地运行时退役后，压缩必须落在会话宿主的轮次上。
+            // 历史从对话文件读回来（不跑模型），摘要用注入的假实现。
+            OpenLoop.Service.Storage.ChatHistory.Write(_workspace, "loop-cmp01",
+            [
+                new OpenLoop.Service.Storage.ChatEntry { User = "第一轮问题", Assistant = "第一轮回答" },
+                new OpenLoop.Service.Storage.ChatEntry { User = "第二轮问题", Assistant = "第二轮回答" }
+            ]);
+            var host = new LoopSessionHost((_, _) => Task.FromResult(new List<LlmMessage>
+            {
+                new("user", "摘要：之前的对话"),
+                new("assistant", "好的")
+            }));
+            host.Create(_workspace, "m1", "", Settings, id: "loop-cmp01");
+
+            var result = await host.Compact("loop-cmp01");
+
+            Assert.NotNull(result);
+            Assert.True(result.Ok, result.Error);
+            Assert.Equal("摘要：之前的对话", result.Messages[0].Content);
+            // 压缩后的 transcript 挂回宿主会话：下一轮 BuildHistory 以它为准
+            Assert.Contains("摘要：之前的对话",
+                OpenLoop.Service.Storage.ChatHistory.Read(_workspace, "loop-cmp01")[^1].Messages?[0].Content ?? "");
         }
 
         [Fact]

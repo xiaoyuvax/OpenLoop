@@ -474,14 +474,19 @@ namespace OpenLoop.App
             _btnRule.Margin = new Padding(0, 0, 0, 4);
             _btnRule.Click += OnAddRule;
 
-            // 3D 下沉凹槽分隔线（SunkenSeparator，与 Loop 侧 HarnessView 同一份样式）：上缘 1px 暗面（背光）、
-            // 中间槽底、下缘 1px 亮面（受光），端头 smoothstep 渐隐。上半是评测/演进操作，下半是两种模式都有的固定入口
-            //（问题分诊 / 源码问题 / 对象编辑）。Tag="center" 让 FlowButtons.Center 把它相对按钮组居中。
-            // 尺寸由控件自己按 DPI 算（DipWidth 118 DIP、Thickness 6 物理像素），这里不要再写死 Width/Height
+            // 3D 下沉隔线（SunkenSeparator，与 Loop 侧 HarnessView 同一份样式）：只有上下两条边——
+            // 上沿背光压暗、下沿比上沿浅（受光），没有槽底；端头 smoothstep 渐隐。
+            // 上半是本工作区的可演进对象入口（直配：对象编辑；评测：演进/考核题），
+            // 下半是两种模式都有的账本入口（问题分诊 / 源码问题）。
+            // Tag="center" 让 FlowButtons.Center 把它相对按钮组居中。
+            // 尺寸由控件自己按 DPI 算（DipWidth 118 DIP、Thickness 2 DIP = 上下沿各 1 DIP），
+            // 这里不要再写死 Width/Height
             _sepLedger = new SunkenSeparator();
             _sepLedger.Tag = "center";
             _sepLedger.DipWidth = 118;              // 不超过按钮宽度（236）的一半
-            _sepLedger.Thickness = 6;
+            _sepLedger.Thickness = 2;               // 2 DIP（上下沿各 1 DIP），控件按 DeviceDpi 换算成物理像素
+            _sepLedger.Fade = 36;                   // 端头渐隐（DIP，同样按 DPI 换算）
+            _sepLedger.Contrast = 0.4f;
             _sepLedger.BackColor = UiStyle.Surface;
             _sepLedger.Margin = new Padding(59, 4, 59, 8);   // 水平居中
 
@@ -589,12 +594,13 @@ namespace OpenLoop.App
             _loopFlow.Controls.Add(_btnEvolve);
             _loopFlow.Controls.Add(_btnRollback);
             _loopFlow.Controls.Add(_btnRule);
-            _loopFlow.Controls.Add(_sepLedger);
-            _loopFlow.Controls.Add(_btnTriage);
-            _loopFlow.Controls.Add(_btnSourceFindings);
+            // 对象编辑入口（编辑系统提示词 / 编辑 AGENTS.md / Harness 配置）：直配模式下的主入口，放隔线上方
             _loopFlow.Controls.Add(_btnPrompt);
             _loopFlow.Controls.Add(_btnAgents);
             _loopFlow.Controls.Add(_btnWorkspaceConfig);
+            _loopFlow.Controls.Add(_sepLedger);
+            _loopFlow.Controls.Add(_btnTriage);
+            _loopFlow.Controls.Add(_btnSourceFindings);
             _loopFlow.Controls.Add(_lblCandidate);
             // 说明文字放最后：所有按钮之下，占住底部空白区
             _loopFlow.Controls.Add(_lblEvolveHint);

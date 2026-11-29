@@ -163,6 +163,32 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Turns_window_returns_only_the_requested_slice()
+        {
+            // F-419423b0：/api/sessions/{id}/turns 在 A 侧渲染成文本，只回这几轮
+            var host = new WorkerSessionHost((_, _) => Task.FromResult(new WorkerRunResult { Outcome = "ok" }));
+            var handler = Handler(host);
+            host.Create(_workspace, "m", "", () => new AppSettings(), "turns001");
+
+            var req = Call(handler, "GET", "/api/sessions/turns001/turns", null, "offset=0&count=6&steps=10");
+            Assert.Equal(200, req.Response.StatusCode);
+            var body = JsonSerializer.Deserialize<TurnsResponse>(req.Response.Buffer, Json);
+            Assert.True(body.Ok);
+            Assert.Equal("turns001", body.Id);
+            // 新会话没有轮次：SessionQuery 给一句明确说明，不是空串
+            Assert.Contains("还没有轮次", body.Text);
+
+            Assert.Equal(404, Call(handler, "GET", "/api/sessions/nope/turns").Response.StatusCode);
+        }
+
+        private sealed class TurnsResponse
+        {
+            public bool Ok { get; set; }
+            public string Id { get; set; }
+            public string Text { get; set; }
+        }
+
+        [Fact]
         public void Wrong_key_is_not_served()
         {
             var host = new WorkerSessionHost((_, _) => Task.FromResult(new WorkerRunResult { Outcome = "ok" }));

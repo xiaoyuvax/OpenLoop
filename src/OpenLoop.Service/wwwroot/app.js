@@ -71,7 +71,6 @@ const EN = {
   "全部模型": "All models",
   "附件最多 8 个": "At most 8 attachments",
   "请先停止当前任务，再压缩上下文": "Stop the current task before compacting context",
-  "Loop 会话暂不支持压缩上下文": "Compacting is not available for Loop sessions yet",
   "正在压缩上下文，最长约 2 分钟…": "Compacting context, up to ~2 minutes…",
   "没有可压缩的上下文": "Nothing to compact",
   "压缩失败：": "Compaction failed: ",
@@ -801,9 +800,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
 
   const send = async (immediate = true) => {
     if (!activeId) return;
-    // 命令不走普通对话：/compact 直接执行；WinForms 才有的命令回绝并保留原文，免得模型收到一句看不懂的「/xxx」
+    // 命令不走普通对话：/compact 直接执行（Worker 与 Loop 会话同一条路，压缩都在服务端做）；
+    // WinForms 才有的命令回绝并保留原文，免得模型收到一句看不懂的「/xxx」
     const command = value.startsWith('/') ? commandOf(value) : '';
-    if (loop && command === '/compact') { setText(''); return message.warning(t('Loop 会话暂不支持压缩上下文')); }
     if (WEB_COMMANDS.includes(command)) { setText(''); return compactContext(); }
     // /report：只落 findings（A 面同一落账入口），不启动会话、不触发演进
     if (command === '/report') {
@@ -878,7 +877,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
               { key: 'stop', label: t('停止当前轮'), disabled: !running },
               { key: 'interrupt', label: t('打断（下一 step 前收尾）'), disabled: !running },
               { key: 'resume', label: t('继续'), disabled: running },
-              ...(loop ? [] : [{ key: 'compact', label: t('压缩上下文'), disabled: running }]),
+              // 压缩在服务端做：Worker 与 Loop 会话都能用（Loop 侧由 I 的 LoopSessionHost.Compact 承担）
+              { key: 'compact', label: t('压缩上下文'), disabled: running },
               { type: 'divider' },
               { key: 'copy', label: t('复制工作区') }
             ],
