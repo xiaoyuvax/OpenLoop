@@ -16,7 +16,6 @@ namespace OpenLoop.Service.Worker
         public string Title { get; set; } = "";
         public string Prompt { get; set; } = "";
         public string Context { get; set; } = "";
-        public string Model { get; set; }
     }
 
     /// <summary>
@@ -33,7 +32,7 @@ namespace OpenLoop.Service.Worker
         string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds);
 
         /// <summary>读某个会话的轮次（含当前状态）；不给 id 时列发起方工作区的会话。</summary>
-        string ReadSession(string initiatorId, string sessionId, int offset, int count);
+        string ReadSession(string initiatorId, string sessionId, int offset, int step, int count, int steps, string query);
     }
 
     /// <summary>发起方会话查协作会话当前状态的一行摘要：状态、步数、最近一步、结束原因。</summary>
@@ -232,6 +231,15 @@ namespace OpenLoop.Service.Worker
             if (includeReadSession) tools.Add(new CollabReadTool(host, initiatorId));
             return tools;
         }
+
+        /// <summary>
+        /// 只给会话查阅工具（不含启动/监测）：@ 引用同工作区会话时模型要靠它按轮查，
+        /// 与协作开关无关——关掉协作也照样能查。
+        /// </summary>
+        public static IEnumerable<ITool> Read(ICollabHost host, string initiatorId)
+            => host == null || string.IsNullOrWhiteSpace(initiatorId)
+                ? []
+                : [new CollabReadTool(host, initiatorId)];
     }
 
     /// <summary>分解任务后启动多个同工作区的协作会话。</summary>
@@ -256,38 +264,29 @@ namespace OpenLoop.Service.Worker
         public string Description =>
             "把一个任务分解成互相独立的分工，各开一个同工作区的协作会话（平级会话，不是子 agent）。" +
             "协作会话默认带上你已完成的对话（同模型才复用前缀缓存），也可以用 context 另给一份背景。" +
-            "你自己不再执行任务，只做分解、监测与协调；启动后调用 CollabMonitor 交出会话 id 开始监测。";
+            "协作会话沿用你的模型与强度；你自己不再执行任务，只做分解、监测与协调；启动后调用 CollabMonitor 交出会话 id 开始监测。";
         public string ParamsSchema =>
             "tasks: array（必需；每项 {title?: string, prompt: string 该会话要独立完成的活, " +
-            "context?: string 你替它准备的上下文（不给=它从零开始）, model?: string 可选换模型}）";
+            "context?: string 你替它准备的上下文（不给=它从零开始）}）";
         public bool IsReadOnly => false;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
         {
-            if (!args.Raw.TryGetValue("tasks", out var raw) || raw is not JsonElement element
-                || element.ValueKind != JsonValueKind.Array)
-                return Task.FromResult(AgentToolResult.Failure("tasks 必须是数组，每项含 prompt"));
+            if (!args.Raw.TryGetValue("tasks", out var raw) || raw == null)
+                return Task.FromResult(AgentToolResult.Failure(Usage));
 
             var tasks = new List<CollabTask>();
             try
             {
-                foreach (var item in element.EnumerateArray())
-                {
-                    var task = item.ValueKind == JsonValueKind.String
-                        ? new CollabTask { Prompt = item.GetString() ?? "" }
-                        : JsonSerializer.Deserialize<CollabTask>(item.GetRawText(), Json);
-                    if (task == null) continue;
-                    if (string.IsNullOrWhiteSpace(task.Title)) task.Title = CollabStatus.Clip(task.Prompt, 40);
-                    if (!string.IsNullOrWhiteSpace(task.Prompt)) tasks.Add(task);
-                }
+                tasks = ParseTasks(raw);
             }
             catch (Exception ex)
             {
-                return Task.FromResult(AgentToolResult.Failure("tasks 解析失败：" + ex.Message));
+                return Task.FromResult(AgentToolResult.Failure("tasks 解析失败：" + ex.Message + "\n" + Usage));
             }
 
             if (tasks.Count == 0)
-                return Task.FromResult(AgentToolResult.Failure("tasks 里没有有效任务（每项至少要有 prompt）"));
+                return Task.FromResult(AgentToolResult.Failure("tasks 里没有有效任务（每项至少要有 prompt）。\n" + Usage));
 
             // 一次起太多会话会同时烧掉多份额度：超出上限就截断，并在结果里说清楚
             string note = "";
@@ -305,6 +304,140 @@ namespace OpenLoop.Service.Worker
             {
                 return Task.FromResult(AgentToolResult.Failure("启动协作会话失败：" + ex.Message));
             }
+        }
+
+        private const string Usage = "tasks 应为数组，每项 {title?, prompt, context?}；也可以只传一个对象或一段任务文本。";
+
+        /// <summary>
+        /// tasks 的形状容错：数组（首选）、双编码的 JSON 字符串（模型/网关把参数再序列化一层）、
+        /// 单个对象、纯文本（当一段任务）都收——此前只认 JsonElement 数组，
+        /// 其他形状一律报「必须是数组」，把正确的调用冤枉成参数错误（实测本会话 CollabStart 连续被拒）。
+        /// </summary>
+        private static List<CollabTask> ParseTasks(object raw)
+        {
+            switch (raw)
+            {
+                case JsonElement { ValueKind: JsonValueKind.Array } je:
+                    return FromArray(je);
+                case JsonElement { ValueKind: JsonValueKind.String } je:
+                    return FromText(je.GetString());
+                case JsonElement { ValueKind: JsonValueKind.Object } je:
+                    return FromObject(je);
+                case JsonElement:
+                    return [];
+                case string s:
+                    return FromText(s);
+                case IEnumerable<object> items:
+                {
+                    var list = new List<CollabTask>();
+                    foreach (object item in items)
+                    {
+                        var t = Item(item);
+                        if (t != null) list.Add(t);
+                    }
+                    return list;
+                }
+                default:
+                    return FromText(raw?.ToString());
+            }
+        }
+
+        private static List<CollabTask> FromText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return [];
+            text = text.Trim();
+            try
+            {
+                using var doc = JsonDocument.Parse(text);
+                return doc.RootElement.ValueKind switch
+                {
+                    JsonValueKind.Array => FromArray(doc.RootElement),
+                    JsonValueKind.Object => FromObject(doc.RootElement),
+                    _ => []
+                };
+            }
+            catch (JsonException)
+            {
+                // 不是 JSON：当一段任务正文（数组项允许纯字符串，同一口径）
+                var prompt = text.Trim();
+                return [new CollabTask { Title = CollabStatus.Clip(prompt, 40), Prompt = prompt }];
+            }
+        }
+
+        private static List<CollabTask> FromArray(JsonElement array)
+        {
+            var tasks = new List<CollabTask>();
+            foreach (var item in array.EnumerateArray())
+            {
+                CollabTask task = item.ValueKind switch
+                {
+                    JsonValueKind.Object => Flatten(item),
+                    JsonValueKind.String => string.IsNullOrWhiteSpace(item.GetString())
+                        ? null
+                        : new CollabTask { Prompt = item.GetString(), Title = CollabStatus.Clip(item.GetString(), 40) },
+                    _ => null
+                };
+                if (task != null) tasks.Add(task);
+            }
+            return tasks;
+        }
+
+        private static CollabTask Item(object item) => item switch
+        {
+            null => null,
+            JsonElement je => Item(je),
+            string s => FromText(s).FirstOrDefault(),
+            CollabTask t => t,
+            _ => FromText(item.ToString()).FirstOrDefault()
+        };
+
+        private static CollabTask Item(JsonElement je) => je.ValueKind switch
+        {
+            JsonValueKind.Object => Flatten(je),
+            JsonValueKind.String => string.IsNullOrWhiteSpace(je.GetString())
+                ? null
+                : new CollabTask { Prompt = je.GetString(), Title = CollabStatus.Clip(je.GetString(), 40) },
+            _ => null
+        };
+
+        /// <summary>单个对象：可能本身就是任务，也可能带着 tasks 键（模型把参数整包塞进来）——摊平再收。</summary>
+        private static List<CollabTask> FromObject(JsonElement obj)
+        {
+            if (obj.TryGetProperty("tasks", out var inner))
+                return inner.ValueKind switch
+                {
+                    JsonValueKind.Array => FromArray(inner),
+                    JsonValueKind.String => FromText(inner.GetString()),
+                    JsonValueKind.Object => FromObject(inner),
+                    _ => []
+                };
+            var task = Flatten(obj);
+            return task == null ? [] : [task];
+        }
+
+        /// <summary>对象 → 任务：title/prompt/context 兼容 snake_case 与缺省；空对象返回 null。</summary>
+        private static CollabTask Flatten(JsonElement obj)
+        {
+            string title = null, prompt = null, context = null;
+            foreach (var p in obj.EnumerateObject())
+            {
+                switch (p.Name.ToLowerInvariant())
+                {
+                    case "title" when p.Value.ValueKind == JsonValueKind.String:
+                        title = p.Value.GetString(); break;
+                    case "prompt" or "task" or "job" when p.Value.ValueKind == JsonValueKind.String:
+                        prompt = p.Value.GetString(); break;
+                    case "context" or "background" when p.Value.ValueKind == JsonValueKind.String:
+                        context = p.Value.GetString(); break;
+                }
+            }
+            if (string.IsNullOrWhiteSpace(prompt)) return null;
+            return new CollabTask
+            {
+                Title = string.IsNullOrWhiteSpace(title) ? CollabStatus.Clip(prompt, 40) : title,
+                Prompt = prompt,
+                Context = context
+            };
         }
 
         /// <summary>单次启动的协作会话上限：并发额度是有限的，模型给的清单可能很长。</summary>
@@ -359,11 +492,15 @@ namespace OpenLoop.Service.Worker
 
         public string Name => "ReadSession";
         public string Description =>
-            "读一个协作会话的轮次与当前状态（运行中 / 已正常结束 / 异常结束及错误信息）。" +
-            "不给 session 时列出本工作区的会话。";
+            "查阅本工作区的会话：不给 session 时列出会话（id、标题、状态、轮数）；给了就按轮返回用户输入、工具步骤与回复。" +
+            "用 offset/count 定位轮次，step/steps 定位每轮的工具步骤（精确到步），query 做全文检索（用户/工具/回复）并告知命中轮数与处数。";
         public string ParamsSchema =>
-            "session: string 可选（会话 id 或前缀；省略=列清单）; " +
-            "offset: number 可选（从第几轮开始，1 起；省略=最近 count 轮）; count: number 可选（最多轮数，默认 10，上限 50）";
+            "session: string 可选（会话 id、id 前缀或标题；省略=列清单）; " +
+            "offset: number 可选（从第几轮开始，1 起；省略=最近的 count 轮；有 query 时按命中条目计）; " +
+            "step: number 可选（每轮从第几步工具行开始，1 起，默认 1）; " +
+            "count: number 可选（最多轮数，默认 6，上限 50）; " +
+            "steps: number 可选（每轮最多几条工具步骤，默认 10，-1=全部）; " +
+            "query: string 可选（全文检索用户/工具/回复，告知命中轮数与处数）";
         public bool IsReadOnly => true;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -371,14 +508,15 @@ namespace OpenLoop.Service.Worker
             try
             {
                 string text = _host.ReadSession(_initiatorId, args.Str("session"),
-                    args.Int("offset", 0), args.Int("count", 10));
+                    args.Int("offset", 0), args.Int("step", 1), args.Int("count", 0),
+                    args.Int("steps", SessionQuery.DefaultSteps), args.Str("query"));
                 const int max = 12000;
-                if (text != null && text.Length > max) text = text[..max] + "\n…（已截断，继续读请设 offset）";
+                if (text != null && text.Length > max) text = text[..max] + "\n…（已截断：缩小 count 或按 offset 分段读）";
                 return Task.FromResult(AgentToolResult.Success(text ?? ""));
             }
             catch (Exception ex)
             {
-                return Task.FromResult(AgentToolResult.Failure("读取协作会话失败：" + ex.Message));
+                return Task.FromResult(AgentToolResult.Failure("读取会话失败：" + ex.Message));
             }
         }
     }

@@ -1,4 +1,6 @@
 ﻿using System.Text;
+using ChatFlow;
+using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
 
 namespace OpenLoop.App
@@ -7,7 +9,7 @@ namespace OpenLoop.App
     /// Loop 侧的协作宿主：协作会话是同工作区的其他 Loop 会话（平级，不是子 agent，没有父子调用栈）。
     /// 会话本体在壳里（LoopView），所以启动与列举都走宿主注入的委托；
     /// 监测汇报作为仿用户消息进发起方队列（PendingItem.Auto，队列栏用特殊底色标出）。
-    /// shortcut: 监测关系只在内存里——壳重启后由发起方重新 CollabMonitor；只有 A 侧落盘（跨 A 重启接管）。
+    /// 监测关系落盘（CollabWatch，与 Worker 侧同一份 sidecar）：壳重启后由发起方恢复监测。
     /// </summary>
     internal sealed class LoopCollabHost : ICollabHost
     {
@@ -59,12 +61,8 @@ namespace OpenLoop.App
                     ? task.Prompt
                     : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt;
                 view.Post(prompt);
-                sb.Append("- ").Append(view.SessionId).Append(' ').Append(task.Title);
-                // Loop 会话跟随设置里的模型，没有逐会话模型：给了不同的 model 只能忽略，别让它以为生效了
-                if (!string.IsNullOrWhiteSpace(task.Model)
-                    && !string.Equals(task.Model, view.Model, StringComparison.OrdinalIgnoreCase))
-                    sb.Append("（Loop 会话跟随当前模型 ").Append(view.Model).Append("，已忽略 model=").Append(task.Model).Append('）');
-                sb.AppendLine();
+                sb.Append("- ").Append(view.SessionId).Append(' ').Append(task.Title)
+                  .Append("（模型 ").Append(view.Model).AppendLine("）");
             }
 
             sb.Append("下一步：调用 CollabMonitor（省略 sessions 即盯这些会话），它们的进展会作为仿用户消息进入你的队列。");
@@ -83,6 +81,8 @@ namespace OpenLoop.App
             if (ids.Count == 0)
                 return "没有找到这些会话（它们可能已被关闭）：" + string.Join("、", missing);
 
+            var watch = new CollabWatch { Initiator = _initiator.SessionId, Workspace = _initiator.Workspace, Sessions = ids };
+            CollabSidecar.Save(watch);
             StartLoop(ids);
 
             int seconds = PollSeconds();
@@ -92,16 +92,18 @@ namespace OpenLoop.App
             return text;
         }
 
-        public string ReadSession(string initiatorId, string sessionId, int offset, int count)
+        public string ReadSession(string initiatorId, string sessionId, int offset, int step, int count, int steps, string query)
         {
             var peers = Peers();
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(peers);
 
             var match = peers.FirstOrDefault(v => string.Equals(v.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
-                        ?? peers.FirstOrDefault(v => v.SessionId.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
+                        ?? peers.FirstOrDefault(v => v.SessionId.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase))
+                        ?? peers.FirstOrDefault(v => string.Equals(PlainTitle(v), sessionId, StringComparison.OrdinalIgnoreCase))
+                        ?? peers.FirstOrDefault(v => PlainTitle(v).Contains(sessionId, StringComparison.OrdinalIgnoreCase));
             if (match == null) return $"没有找到会话：{sessionId}\n" + Listing(peers);
 
-            return Describe(match, offset, count);
+            return Describe(match, offset, step, count, steps, query);
         }
 
         /// <summary>发起方会话关掉/退出时停止监测。</summary>
@@ -128,6 +130,25 @@ namespace OpenLoop.App
         private int PollSeconds()
             => Math.Clamp(OpenLoop.Service.Config.AppSettings.Load()?.CollabPollSeconds ?? 30, 5, 3600);
 
+        /// <summary>监测关系落盘（与 Worker 侧同一份 CollabWatch/CollabSidecar）：壳重启后由发起方接回。</summary>
+        private void SaveWatch(IReadOnlyList<string> ids, string signature)
+        {
+            try
+            {
+                CollabSidecar.Save(new CollabWatch
+                {
+                    Initiator = _initiator.SessionId,
+                    Workspace = _initiator.Workspace,
+                    Sessions = [.. ids],
+                    Signature = signature
+                });
+            }
+            catch (Exception ex)
+            {
+                OpenLoop.Service.Logging.AppLog.Warn("Loop 协作监测落盘失败：" + ex.Message);
+            }
+        }
+
         private void StartLoop(IReadOnlyList<string> ids)
         {
             var cts = new CancellationTokenSource();
@@ -137,6 +158,56 @@ namespace OpenLoop.App
                 _loops[_initiator.SessionId] = cts;
             }
             _ = Task.Run(() => MonitorAsync(ids, cts));
+        }
+
+        /// <summary>
+        /// 壳重启后恢复监测（档案里登记的协作）。Loop 会话跑在壳进程里，重启后必然都已停止：
+        /// 这里的「恢复」= 按对话文件补一次收尾汇报（每段的最终状态与结尾），然后清档案——
+        /// 与 Worker 侧「全部收尾后不留档案」同语义，不让死档案反复复活。
+        /// </summary>
+        public void Resume(IReadOnlyList<string> sessionIds)
+        {
+            var sb = new StringBuilder("[协作监测] 壳重启，补记上次协作的收尾：");
+            bool any = false;
+            foreach (string id in sessionIds ?? [])
+            {
+                string text = LastTextOf(id);
+                if (text == null) continue;
+                sb.AppendLine().Append("- ").Append(id).Append(' ').Append(text);
+                any = true;
+            }
+            if (any)
+            {
+                _initiator.EnqueueAuto(sb.ToString());
+                OpenLoop.Service.Logging.AppLog.Info(
+                    $"Loop 协作监测已按档案补记收尾：{_initiator.SessionId} ← {string.Join("、", sessionIds ?? [])}");
+            }
+            CollabSidecar.Delete(_initiator.Workspace, _initiator.SessionId);
+        }
+
+        /// <summary>从对话文件读一个会话最后一轮的状态行；读不到（会话已删）返回 null。</summary>
+        private string LastTextOf(string sessionId)
+        {
+            try
+            {
+                var turns = ChatStore.Turns(ChatHistory.Read(_initiator.Workspace, sessionId));
+                var last = turns.LastOrDefault();
+                if (last == null) return null;
+                string assistant = last.AssistantText ?? "";
+                bool failed = OpenLoop.Core.Messages.ServerNotice.IsNotice(assistant);
+                string tail = !string.IsNullOrWhiteSpace(assistant) ? assistant : last.ToolCallLines;
+                return $"{StateTextOf(last, failed)} · {(failed ? "错误" : "结尾")}：" + Clip(tail ?? "", 200);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string StateTextOf(ChatTurn last, bool failed)
+        {
+            // 空白正文按落盘时的补说明规则已是「已结束」口径；协作提示轮（Notice）没有正文不算失败
+            return failed ? "已停止/异常结束" : "已正常结束";
         }
 
         /// <summary>
@@ -168,6 +239,7 @@ namespace OpenLoop.App
                         sb.AppendLine().Append(Line(view));
 
                     signature = current;
+                    SaveWatch(ids, signature);
                     _initiator.EnqueueAuto(sb.ToString());
                     if (!alive) break;
                 }
@@ -185,6 +257,10 @@ namespace OpenLoop.App
                 lock (_loops)
                     if (_loops.TryGetValue(_initiator.SessionId, out var current) && ReferenceEquals(current, cts))
                         _loops.Remove(_initiator.SessionId);
+                // 全部收尾后不留档案（与 Worker 侧同语义）：下次壳重启不会把已结束的协作又捞起来
+                bool anyRunning = ids.Any(id => Find(id)?.Running == true);
+                if (_initiator.IsDisposed || !anyRunning)
+                    CollabSidecar.Delete(_initiator.Workspace, _initiator.SessionId);
                 cts.Dispose();
             }
         }
@@ -247,32 +323,9 @@ namespace OpenLoop.App
             return sb.ToString();
         }
 
-        internal static string Describe(LoopView view, int offset, int count)
-        {
-            var turns = view.TurnSnapshot();
-            var sb = new StringBuilder();
-            sb.Append("会话 ").Append(view.SessionId).Append('（').Append(StateText(view.State))
-              .Append(" · ").Append(turns.Count).Append(" 轮 · 模型 ").AppendLine(view.Model + "）");
-            if (turns.Count == 0) return sb.Append("还没有轮次。").ToString();
-            if (offset > turns.Count) return sb.Append("共 ").Append(turns.Count).Append(" 轮，offset 超出范围。").ToString();
-
-            count = Math.Clamp(count, 1, 50);
-            int start = offset > 0 ? offset : Math.Max(1, turns.Count - count + 1);
-            int end = Math.Min(turns.Count + 1, start + count);
-            sb.Append("第 ").Append(start).Append('-').Append(end - 1)
-              .Append(" 轮（共 ").Append(turns.Count).AppendLine(" 轮）：");
-            for (int i = start; i < end; i++)
-            {
-                var turn = turns[i - 1];
-                sb.Append(i).Append(". 用户：").AppendLine(Clip(turn.UserText, 300));
-                if (!string.IsNullOrWhiteSpace(turn.ToolCallLines))
-                    sb.Append("   工具：").AppendLine(Clip(turn.ToolCallLines, 600));
-                sb.Append("   回复：").AppendLine(Clip(turn.AssistantText, 500));
-            }
-            if (end <= turns.Count)
-                sb.Append("（还有 ").Append(turns.Count - end + 1).Append(" 轮，继续读请设 offset=").Append(end).Append('）');
-            return sb.ToString().TrimEnd();
-        }
+        internal static string Describe(LoopView view, int offset, int step, int count, int steps, string query)
+            => OpenLoop.Core.Tools.SessionQuery.Render(PlainTitle(view), StateText(view.State),
+                SessionMemoryTool.TurnsOf(view.TurnSnapshot()), offset, step, count, steps, query);
 
         private static string LastLine(string text)
         {

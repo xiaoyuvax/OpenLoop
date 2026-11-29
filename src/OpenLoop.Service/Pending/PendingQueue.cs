@@ -142,7 +142,8 @@ namespace OpenLoop.Service.Pending
 
         /// <summary>
         /// 按类批次取下一批要发的：优先「立即」，其次按入队顺序；
-        /// 同一批里所有条目 Mode 相同（暂停或编辑中的条目跳过）。
+        /// 同一批里所有条目 Mode 与 Auto 都相同（暂停或编辑中的条目跳过）——
+        /// 宿主消息（Auto）与用户消息绝不合并进同一轮。
         /// 宿主把整批合并成一条发送，避免逐条开轮。
         /// </summary>
         public IReadOnlyList<PendingItem> TakeBatch()
@@ -152,7 +153,8 @@ namespace OpenLoop.Service.Pending
                         ?? _items.FirstOrDefault(i => !_held.Contains(i));
             if (first == null) return new List<PendingItem>();
             var mode = first.Mode;
-            var batch = _items.Where(i => i.Mode == mode && !_held.Contains(i)).ToList();
+            bool auto = first.Auto;
+            var batch = _items.Where(i => i.Mode == mode && i.Auto == auto && !_held.Contains(i)).ToList();
             foreach (var item in batch)
             {
                 _items.Remove(item);

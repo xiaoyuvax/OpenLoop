@@ -512,7 +512,7 @@ namespace OpenLoop.App
             text = Localization.Translate(text);
             // 与所属会话同一口径：留久一点，并给一键回到该会话的入口
             AppNotify.Show(form, title, text, error, ActivatePage,
-                error ? AntdUI.TType.Error : AntdUI.TType.Info);
+                error ? AntdUI.TType.Error : AntdUI.TType.Info, _hostTitle);
         }
     }
 }

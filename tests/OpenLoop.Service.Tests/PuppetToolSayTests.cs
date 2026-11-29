@@ -8,29 +8,26 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>
-    /// Puppet 工具的 say：带 to 的留言既要写进留言板（只有双方可见），
-    /// 也要作为「协作提示」主动投递到目标会话队列——广播要对方自己来读，错过就看不到。
+    /// Puppet 工具的 say：带 to 的私信写在目标会话所在的板上（目标进程在自己的 AgentBook 里取信，
+    /// 不经 /api/*），只有发送方与目标可见；不带 to 的是广播，谁都能读。
     /// </summary>
     [Collection("chat-index")]
     public class PuppetToolSayTests
     {
+        private static string Unique(string prefix) => prefix + Guid.NewGuid().ToString("N")[..8];
+
         [Fact]
-        public async Task Say_with_to_writes_the_board_and_delivers_to_the_target()
+        public async Task Say_with_to_writes_the_private_message_on_the_target_board()
         {
             var previousHub = PuppetBridge.LocalHub;
             var previousRole = PuppetBridge.SelfRole;
-            var previousLocal = PeerDelivery.Local;
-            var delivered = new List<(string Id, string Text, string Tag)>();
             var page = new WebPuppet("test-bus-key");
             PuppetKeyVault.SetKey("test-puppet-key");
             PuppetRegistry.Register(page);
             PuppetBridge.LocalHub = new PuppetWebServer().Hub;
             PuppetBridge.SelfRole = "a";
-            PeerDelivery.Local = (id, text, tag) =>
-            {
-                lock (delivered) delivered.Add((id, text, tag));
-                return id == "worker01";
-            };
+            string target = Unique("A-worker");
+            string text = "先别动 ChatFlowControl.cs " + Unique("x");
 
             try
             {
@@ -38,23 +35,22 @@ namespace OpenLoop.Service.Tests
                 var result = await new PuppetTool().ExecuteAsync(new ToolArgs(new Dictionary<string, object>
                 {
                     ["action"] = "say",
-                    ["text"] = "先别动 ChatFlowControl.cs",
-                    ["to"] = "A-worker01"
+                    ["text"] = text,
+                    ["to"] = target
                 }), CancellationToken.None);
 
                 Assert.True(result.Ok, result.Error);
-                // 工具结果里明确告诉模型「已投递」，否则它会以为只是广播
-                Assert.Contains("A-worker01", result.Data);
+                // 工具结果里说明私信落在留言板上，否则模型会以为只是广播
+                Assert.Contains("留言板", result.Data);
 
-                var one = Assert.Single(delivered);
-                Assert.Equal("worker01", one.Id);
-                Assert.Equal("mention", one.Tag);
-                Assert.Contains("先别动 ChatFlowControl.cs", one.Text);
-                Assert.Contains("I-sender", one.Text);
+                // 目标在 @A（= 本进程这块板）：私信落在本机板上，带 to 标记
+                var one = Assert.Single(AgentBook.GetChat(to: target));
+                Assert.Equal("I-sender", one.AgentId);
+                Assert.Equal(text, one.Text);
             }
             finally
             {
-                PeerDelivery.Local = previousLocal;
+                AgentBook.Release("I-sender");
                 PuppetBridge.LocalHub = previousHub;
                 PuppetBridge.SelfRole = previousRole;
                 PuppetRegistry.Unregister(WebPuppet.InstanceName);
@@ -62,22 +58,17 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public async Task Say_without_to_does_not_deliver_anything()
+        public async Task Say_without_to_writes_a_broadcast()
         {
             var previousHub = PuppetBridge.LocalHub;
             var previousRole = PuppetBridge.SelfRole;
-            var previousLocal = PeerDelivery.Local;
-            int calls = 0;
             var page = new WebPuppet("test-bus-key");
             PuppetKeyVault.SetKey("test-puppet-key");
             PuppetRegistry.Register(page);
             PuppetBridge.LocalHub = new PuppetWebServer().Hub;
             PuppetBridge.SelfRole = "a";
-            PeerDelivery.Local = (_, _, _) =>
-            {
-                Interlocked.Increment(ref calls);
-                return true;
-            };
+            string target = Unique("A-worker");
+            string text = "广播一句 " + Unique("x");
 
             try
             {
@@ -85,15 +76,16 @@ namespace OpenLoop.Service.Tests
                 var result = await new PuppetTool().ExecuteAsync(new ToolArgs(new Dictionary<string, object>
                 {
                     ["action"] = "say",
-                    ["text"] = "广播一句"
+                    ["text"] = text
                 }), CancellationToken.None);
 
                 Assert.True(result.Ok, result.Error);
-                Assert.Equal(0, Volatile.Read(ref calls));
+                Assert.DoesNotContain(AgentBook.GetChat(), m => m.To == target);
+                Assert.Contains(AgentBook.GetChat(), m => m.Text == text && m.To == "");
             }
             finally
             {
-                PeerDelivery.Local = previousLocal;
+                AgentBook.Release("I-sender");
                 PuppetBridge.LocalHub = previousHub;
                 PuppetBridge.SelfRole = previousRole;
                 PuppetRegistry.Unregister(WebPuppet.InstanceName);

@@ -79,6 +79,18 @@
   <data name="AlreadyFirstVersion" xml:space="preserve">
     <value>This is already the earliest version.</value>
   </data>
+  <data name="源码" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="已隐藏" xml:space="preserve">
+    <value>Hidden</value>
+  </data>
+  <data name="已显示" xml:space="preserve">
+    <value>Shown</value>
+  </data>
+  <data name="全选" xml:space="preserve">
+    <value>Select all</value>
+  </data>
   <data name="ApproveCommand" xml:space="preserve">
     <value>About to run a command ({0}):
 
@@ -108,7 +120,7 @@ Allow?</value>
     <value>Auto evolve</value>
   </data>
   <data name="AutoEvolveHint" xml:space="preserve">
-    <value>Changes behavior versions: Prompt / Skill / Rule / Limit / Guard; runs evals once enough untriaged findings accumulate</value>
+    <value>Changes behavior versions: Prompt / Skill / Rule / Limit / Guard; generates a candidate package once enough untriaged findings accumulate (evaluate and adopt from the Problem Ledger)</value>
   </data>
   <data name="AutoIterate" xml:space="preserve">
     <value>Auto iterate</value>
@@ -325,6 +337,9 @@ Allow?</value>
   </data>
   <data name="FreeOnly" xml:space="preserve">
     <value>Free only</value>
+  </data>
+  <data name="ProviderModelsNotFree" xml:space="preserve">
+    <value>All models of this provider are paid; turn off "Free only" to see them</value>
   </data>
   <data name="FullAccess" xml:space="preserve">
     <value>Full access</value>
@@ -843,6 +858,25 @@ Iterate with the local code anyway?</value>
   <data name="ModeTask" xml:space="preserve">
     <value>Task</value>
   </data>
+  <data name="LedgerCleanupDone" xml:space="preserve">
+    <value>Clean up done</value>
+  </data>
+  <data name="LedgerPendingCount" xml:space="preserve">
+    <value>pending</value>
+  </data>
+  <data name="LedgerCleanupConfirm" xml:space="preserve">
+    <value>Clean up {1} done finding(s) in the {0} tab?
+They will be marked as dropped and hidden (the log file keeps the original records, but they cannot be shown again).</value>
+  </data>
+  <data name="LedgerHideDone" xml:space="preserve">
+    <value>Hide done</value>
+  </data>
+  <data name="LedgerNoDone" xml:space="preserve">
+    <value>No done findings in the {0} tab</value>
+  </data>
+  <data name="LedgerHideToggled" xml:space="preserve">
+    <value>{0} done findings in the {1} tab</value>
+  </data>
   <data name="Name" xml:space="preserve">
     <value>Name</value>
   </data>
@@ -887,6 +921,24 @@ Iterate with the local code anyway?</value>
   </data>
   <data name="NotificationLogTitle" xml:space="preserve">
     <value>Notification history</value>
+  </data>
+  <data name="NotificationLevel" xml:space="preserve">
+    <value>Level</value>
+  </data>
+  <data name="NotificationMessage" xml:space="preserve">
+    <value>Message</value>
+  </data>
+  <data name="NotificationOpenSource" xml:space="preserve">
+    <value>Open source session</value>
+  </data>
+  <data name="NotificationSource" xml:space="preserve">
+    <value>Source session</value>
+  </data>
+  <data name="NotificationTime" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="NotificationTitle" xml:space="preserve">
+    <value>Title</value>
   </data>
   <data name="OnlyGlobalNoWorkspace" xml:space="preserve">
     <value> (no workspace open; global only)</value>
@@ -1743,8 +1795,8 @@ The whole folder will be deleted and cannot be restored:
   <data name="Loop 会话（全部项目）· 关于OpenLoop自身迭代和演进的所有会话" xml:space="preserve">
     <value>Loop sessions (all projects) · every session about OpenLoop's own iteration and evolution</value>
   </data>
-  <data name="Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板 · 各会话的 Agent 在同一块板上自行对话（默认 @A，A 不可达时转 @I），没有主 Agent 驱动" xml:space="preserve">
-    <value>Puppet is the self-debug mechanism embedded in every OpenLoop component. OpenLoop has two main driving services, A (Worker) and I (Loop), each with its own Puppet instance that agents may connect to. Puppet board · agents of all sessions talk on one shared board (defaults to @A, falls back to @I when A is unreachable) with no primary agent driving it</value>
+  <data name="Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动" xml:space="preserve">
+    <value>Puppet is the self-debug mechanism embedded in every OpenLoop component. OpenLoop has two main driving services, A (Worker) and I (Loop), each with its own Puppet instance that agents may connect to. The Puppet board has two halves: Worker sessions register on @A and Loop sessions on @I; sessions in the same workspace see each other, and a private message is visible only to its sender and target. No primary agent drives it</value>
   </data>
   <data name="打开工作区路径" xml:space="preserve">
     <value>Open workspace path</value>
@@ -2463,6 +2515,15 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="HarnessConfigObject" xml:space="preserve">
     <value>Harness settings</value>
+  </data>
+  <data name="LedgerHarnessFindings" xml:space="preserve">
+    <value>Harness findings</value>
+  </data>
+  <data name="LedgerTriage" xml:space="preserve">
+    <value>Triage findings</value>
+  </data>
+  <data name="LedgerSourceFindings" xml:space="preserve">
+    <value>Source findings</value>
   </data>
   <data name="HarnessTabRules" xml:space="preserve">
     <value>Rules</value>

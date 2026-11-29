@@ -485,7 +485,7 @@ namespace OpenLoop.Core.OpenCode
                 foreach (var permission in await GetPermissionsAsync(sessionID, ct))
                 {
                     if (!answered.Add(permission.ID)) continue;
-                    onNotice?.Invoke("等待审批：" + OpenCodePermissions.Describe(permission));
+                    onNotice?.Invoke("等待审批：" + permission.Action + OpenCodePermissions.Describe(permission));
                     try
                     {
                         bool allow = decide?.Invoke(permission) ?? false;

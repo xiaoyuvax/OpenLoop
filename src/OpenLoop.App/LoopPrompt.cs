@@ -40,7 +40,9 @@ namespace OpenLoop.App
             "区分事实与推测；没有证据时直说不知道。",
             "记录经验要具体：现象、复现条件、影响、建议的改法。",
             "发现值得留痕的问题就调用 RecordFinding（summary、target=harness|source、object=prompt|skill|rule|limit|guard|code、evidence、suggestion）：" +
-            "只记还没处置、且能分派到某个可改进对象的观察；当场已修好、环境故障、一次性事故不写，只写进回复。.openloop 只能经证据通道读取、经 RecordFinding 追加。",
+            "只记本轮明确不做、留到后续处理且能分派到某个可改进对象的观察；正在做的任务本身不记（写进本轮遗留项），当场已修好、环境故障、一次性事故不写。" +
+            "工具/宿主故障先在本轮查清或修掉，没验证的「疑似」不落账；target 与 object 要对上（harness 配 prompt/skill/rule/limit/guard，source 配 code）。" +
+            ".openloop 只能经证据通道读取、经 RecordFinding 追加。",
             "发现可复现的失败模式时，可用 ProposeTask 起草考核题：必须给 reason 和 source（finding/trace），checks 只用 file_exists/file_missing/file_contains/file_equals/command；一轮最多起草 1 题。草稿需用户确认才入库，不要直接写 eval/tasks，也不要猜隐藏题目。",
             "需要人类判断时用 AskUser：每个会话最多 3 条待答，一条只问一个点，问 agent 执行行为（工具选择/用法/顺序/验证/范围/效率/偷懒/停止时机），不问答案对错与文笔；能自己查清的先查，不打扰用户。",
             "用户回答后先用 RecordFinding 记下结论（含维度与归因），再继续；用户跳过或说不清就不要追问。",

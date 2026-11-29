@@ -1,0 +1,46 @@
+# A/I 与 WinForms/Web 双侧对齐审计（2026-11-27）
+
+> 背景：用户裁决「以 Web 壳为底线，Web 壳对齐 WinForms 壳；能剥离的服务剥离到 agent 进程（A/I）；A、I 对称对齐；Worker 与 Loop 尽量共用同一份代码」。本文件记录本轮合并的结果与剩余差异，作为后续迭代的对齐基线。
+
+## 本轮已完成的合并
+
+### 1. 会话运行时服务侧化（壳剥离的第一步）
+
+- **I 进程**新增 `LoopSessionHost`（`src/OpenLoop.Service/Loop/LoopSessionHost*.cs`）：会话表、轮次循环、快照投影、prompts 审批、协作宿主（含探活接管），结构逐件对齐 A 的 `WorkerSessionHost`。
+- **API 面**：`/api/loop/sessions/*`（`LoopApiHandler.cs`）逐条镜像 `/api/sessions/*`（`WorkerApiHandler.cs`）。
+- **壳**：`LoopView` 的运行时入口分流到远端（`LoopView.Remote.cs`），I 可达时不再本地跑 Agent。
+
+### 2. 壳视图共享基类（消灭两套重复代码）
+
+- **`src/OpenLoop.App/RemoteSessionView.cs`**（`OpenLoop.App.Remote` 命名空间）：Worker/Loop 视图共用的流程逻辑——快照→ChatTurn 映射（含正文清洗缓存、transcript/checkpoint 挂载、宿主消息跳位）、since-revision 轮询循环（304 短路）、审批 prompts 非阻塞回填。**这是唯一一份实现**；`SessionView`（Worker 视图）的对应私有方法后续迁入（见「遗留」）。
+- **`src/OpenLoop.App/RemoteAdapters.cs`**：`WorkerSessionSnapshot`/`LoopSessionSnapshot` → 共享接口（`IRemoteSnapshot`/`IRemoteTurn`/`IRemotePrompt`）的零拷贝适配器。
+- **`src/OpenLoop.App/LoopView.Remote.cs`**：Loop 视图只留角色差异（I 的 HTTP 调用、LoopIndex 落盘、LoopApp 收尾、审批弹框），其余调基类。
+- 两个 HTTP 客户端（`WorkerApiClient`/`LoopApiClient` 的会话段）同形同语义，路径不同、方法一一对应。
+
+### 3. A/I 服务侧共享
+
+- 运行管线复用同一份 `WorkerSessionService.RunAsync`（Loop 的 `RunLoopAsync` 只换 LoopScope/Loop 工具面/LoopPrompt 三个角色件）。
+- 落盘同用 `ChatHistory`/`ChatStore` 格式（kind 区分）；协作 sidecar（`CollabWatch`/`CollabSidecar`）两侧同一份；`SessionLineage` 登记同一份。
+
+## 两套并存与切换
+
+- 壳的 `LoopView.SendAsync` 先探 `SessionPing()`：I 可达走远端，不可达回落本地运行时（原 `LoopView.SendAsync` 主体保留）。Worker 视图（SessionView）无本地运行时，本来就是纯远端。
+- 运行中的 A/I/壳仍是旧二进制；以上改动全部要**迭代换版**后生效。
+
+## 剩余差异（角色造成，允许保留）
+
+| 差异点 | Worker（A） | Loop（I） |
+|---|---|---|
+| 权限边界 | `WorkspaceScope`（单工作区 + 完全许可） | `LoopScope`（源码树读写分离、二进制只读） |
+| 系统提示词 | 无 role（纯任务） | `LoopRolePrompt`（源码负责人角色） |
+| 工具面 | 插件工具、协作工具 | `ToolRegistry.Loop` 证据工具 + LoopApp + 协作 |
+| 会话 id 前缀 | `A-` | `I-`（会话 id `loop-` 前缀） |
+| 落盘索引 | `chats/index.json` | `loops.json`（Service 侧维护同一形状） |
+
+## 遗留（后续迭代派单）
+
+1. **SessionView 迁入共享基类**：SessionView 的 `ApplySnapshot/AwaitRunAsync/AnswerPromptsAsync/FinishRunAsync` 与基类逐行同构，应改为继承 `RemoteSessionView`（本轮只做了 LoopView 一侧；SessionView 改造涉及 3341 行文件的手术，单独一轮做并回归）。
+2. **壳内本地运行时退役**：远端模式验证稳定后删除 `LoopView.SendAsync` 的本地 AgentLoop 主体（约 500 行）与 `LoopCollab.cs`（壳内协作宿主，已被 I 侧取代）。
+3. **Web 壳补 Loop 会话页**：`app.js` 的 LoopPage 只有 Harness/演进；补聊天会话 UI（复用 Worker 会话页渲染件 + `/api/loop/sessions/*`）。本轮未动 app.js。
+4. **PeerDelivery 路由**：Loop 会话在 I 后，私信投递应走 I 的 `/api/loop/sessions/{id}/notice`（客户端方法已就绪 `SessionNoticeAsync`，路由接线待做）。
+5. **A 侧 `ResumeCollab` 与 Loop 侧同语义核对**：两侧探活接管已各自实现，建议合并成共享 helper（WorkerSessionHost.Collab.cs 与 LoopSessionHost.Collab.cs 仍有镜像段落）。

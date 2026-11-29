@@ -78,11 +78,14 @@ namespace OpenLoop.Service.OpenUI
         }
 
         /// <summary>
-        /// 要不要走独立窗口。声明优先（显式写 float/dock 就照办），
-        /// 否则看内容：宽块、列数、元素数、页长、横向溢出任一条成立就给独立窗口。
+        /// 要不要走独立窗口。agent 本次显式指定（<paramref name="mode"/> = float/dock）优先，
+        /// 其次看 app.json 声明，否则看内容：宽块、列数、元素数、页长、横向溢出任一条成立就给独立窗口。
         /// </summary>
-        public static bool PreferFloat(LoopAppWindowHint hint, LoopAppContent content)
+        public static bool PreferFloat(LoopAppWindowHint hint, LoopAppContent content, string mode = null)
         {
+            if (string.Equals(mode, "float", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(mode, "dock", StringComparison.OrdinalIgnoreCase)) return false;
+
             if (hint != null)
             {
                 if (string.Equals(hint.Mode, "float", StringComparison.OrdinalIgnoreCase)) return true;

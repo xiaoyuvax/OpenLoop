@@ -11,8 +11,8 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>
-    /// 留言板私信（say 带 to）：只对发送方与目标可见，并作为「协作提示」主动投递到目标会话队列。
-    /// 这里只测不依赖模型的纯逻辑：可见性过滤、提示文本、投递分流与入队语义。
+    /// 留言板私信（say 带 to）：只对发送方与目标可见，写在目标会话所在的板上，由目标进程取到并推进队列。
+    /// 这里只测不依赖模型的纯逻辑：可见性过滤、提示文本、目标解析与入队语义。
     /// </summary>
     [Collection("chat-index")]
     public class PeerDeliveryTests : IDisposable
@@ -138,41 +138,6 @@ namespace OpenLoop.Service.Tests
             gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
             // 等后台轮收尾落盘完再退：Dispose 删目录后它还写就只会报「找不到路径」
             await Task.Delay(300);
-        }
-
-        [Fact]
-        public async Task Delivery_prefers_the_in_process_hook()
-        {
-            string previousRole = PuppetBridge.SelfRole;
-            var previousLocal = PeerDelivery.Local;
-            var got = new List<(string Id, string Text)>();
-            PuppetBridge.SelfRole = "a";
-            PeerDelivery.Local = (id, text, tag) =>
-            {
-                lock (got) got.Add((id, text));
-                Assert.Equal("mention", tag);
-                return true;
-            };
-            try
-            {
-                // A 里的 Worker 会话：A- 前缀直投本进程，不经端口；投的是「协作提示」形状的正文
-                Assert.Null(await PeerDelivery.DeliverAsync("I-ccc", "A-abc123", "私信原文"));
-                lock (got)
-                {
-                    var one = Assert.Single(got);
-                    Assert.Equal("abc123", one.Id);
-                    Assert.Contains("I-ccc", one.Text);
-                    Assert.Contains("私信原文", one.Text);
-                }
-
-                // 私信给自己不投递
-                Assert.NotNull(await PeerDelivery.DeliverAsync("I-ccc", "I-ccc", "给自己"));
-            }
-            finally
-            {
-                PeerDelivery.Local = previousLocal;
-                PuppetBridge.SelfRole = previousRole;
-            }
         }
 
         [Fact]

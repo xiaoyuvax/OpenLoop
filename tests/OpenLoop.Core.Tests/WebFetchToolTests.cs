@@ -109,6 +109,34 @@ namespace OpenLoop.Core.Tests
             Assert.Contains("Second", text);
         }
 
+        [Fact]
+        public void JsonResultsAreReturnedVerbatimWithHeadTailTruncation()
+        {
+            string json = "{\"items\":" + string.Join(",", Enumerable.Range(0, 50).Select(i => $"\"entry-{i:00}\"")) + "}";
+            var uri = new Uri("https://api.example.com/list");
+
+            // 不超限时原样
+            string full = WebFetchTool.FormatResult(uri, json, "application/json", 20000);
+            Assert.Contains("URL: https://api.example.com/list", full);
+            Assert.Contains("entry-49", full);
+
+            // 超限时 HeadTail 保留头尾，且标注省略量
+            string cut = WebFetchTool.FormatResult(uri, json, "application/json", 300);
+            Assert.Contains("省略", cut);
+            Assert.Contains("entry-49", cut);
+        }
+
+        [Fact]
+        public void HtmlResultsStillGoThroughPlainTextConversion()
+        {
+            const string html = "<html><head><title>T</title></head><body><p>hello</p><script>x()</script></body></html>";
+            string result = WebFetchTool.FormatResult(new Uri("https://example.com/a"), html, "text/html", 5000);
+            Assert.Contains("标题: T", result);
+            Assert.Contains("hello", result);
+            Assert.DoesNotContain("x()", result);
+            Assert.DoesNotContain("<p>", result);
+        }
+
         [Theory]
         [InlineData("off", "off")]
         [InlineData("ASK", "ask")]

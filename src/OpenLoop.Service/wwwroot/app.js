@@ -199,6 +199,7 @@ const EN = {
   "该提供商不支持拉取模型": "This provider does not support fetching models",
   "这个地址没有返回可用的 /models 模型列表，请手动添加模型 id。原因：": "The endpoint did not return a usable /models list; add model ids manually. Reason: ",
   "通知记录": "Notifications",
+  "打开来源会话": "Open source session",
   "还没有通知": "No notifications yet",
   "先拉取或添加一个模型": "Fetch or add a model first",
   "正在测试连接…": "Testing connection…",
@@ -419,15 +420,19 @@ function TopBar({ menu, onSettings, onNotifications }) {
       h(Button, { type: 'text', style: { width: 38, height: 34, borderRadius: 8 }, onClick: onSettings }, '⚙')));
 }
 
-// 通知记录：包一层 antd message，弹过的通知留档，顶栏铃铛随时回看
+// 通知记录：包一层 antd message，弹过的通知留档，顶栏铃铛随时回看。
+// 来源会话由会话页挂载时登记（其它页面留空），回看时才知道通知来自哪个会话。
 const notifyLog = [];
+let notifyOrigin = { id: '', title: '' };
 ['info', 'success', 'warning', 'error'].forEach(kind => {
   const orig = message[kind].bind(message);
   message[kind] = args => {
     const text = typeof args === 'string' ? args : args?.content ?? '';
-    notifyLog.push({ at: new Date(), kind, text: String(text) });
+    notifyLog.push({ at: new Date(), kind, text: String(text), session: notifyOrigin.id, source: notifyOrigin.title });
     if (notifyLog.length > 500) notifyLog.splice(0, notifyLog.length - 500);
-    return orig(args);
+    // 会话页弹的通知带上会话标题，多会话并发时能看出是哪一条（与 WinForms 壳同口径）
+    const shown = notifyOrigin.title && text ? notifyOrigin.title + ' · ' + text : text;
+    return orig(typeof args === 'string' ? shown : { ...args, content: shown });
   };
 });
 
@@ -534,6 +539,25 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
 
 // ---------------- 会话页 ----------------
 
+// 宿主声明的首句（与 WinForms ChatFlow 同一套锚点）：预算/上限、空正文/拦截、停止/中断、压缩进度。
+const HOST_NOTICE_HEADS = [
+  /^已达单次任务[^（\n]*（[^）\n]*）。?/,
+  /^（(?:模型没有返回正文|上游以内容策略拦截了本次回答|模型只返回了安全判定)[^）\n]*）/,
+  /^模型这次(?:没有返回正文|被安全策略拦下了)[^\n]*?(?:。|$)/,
+  /^（(?:已停止|进程中断|本轮没有产出正文)[^）\n]*）/,
+  /^正在压缩上下文…（最长约 2 分钟）/,
+  /^(?:压缩失败|未压缩|已压缩上下文)：[^\n]*/,
+];
+
+function hostNoticeHead(text) {
+  if (!text) return null;
+  for (const re of HOST_NOTICE_HEADS) {
+    const m = re.exec(text);
+    if (m) return { head: m[0], rest: text.slice(m[0].length) };
+  }
+  return null;
+}
+
 function Turn({ turn, bodyRef }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines);
@@ -547,6 +571,18 @@ function Turn({ turn, bodyRef }) {
     : turn.noticeKind === 'host' ? t('宿主提示') : t('协作提示');
   // 只有别的 agent 发来的协作提示才染答复轮思考区；宿主提示（host）与用户反馈（feedback）按普通轮次显示
   const noticeTintsThinking = !!turn.notice && turn.noticeKind !== 'host' && turn.noticeKind !== 'feedback';
+  // 失败说明（A 侧拼的「执行失败：…」）不是模型正文：整段弱化、前缀深红，与 WinForms ChatFlow 同一口径
+  const failPrefix = '执行失败：';
+  const failed = (turn.assistant || '').startsWith(failPrefix);
+  // 护栏「柔性收尾」正文：整段用强调色（与 WinForms ChatFlow 同一口径）
+  const guardStop = (turn.assistant || '').startsWith('（本轮提前收尾）');
+  // 宿主声明的首句（预算/上限、空正文/拦截、停止/中断、压缩进度）：强调色加粗，其余保持正文色
+  const notice = failed ? null : hostNoticeHead(turn.assistant);
+  const bodyChildren = failed
+    ? [h('span', { key: 'fail', className: 'ol-fail-mark' }, failPrefix), turn.assistant.slice(failPrefix.length)]
+    : notice
+      ? [h('span', { key: 'head', className: 'ol-notice-head' }, notice.head), notice.rest]
+      : turn.assistant;
   return h('div', { className: 'ol-turn' },
     // 协作提示（agent 自动插入的仿用户消息）：折叠成一行标题 + 淡黄底，详情点开看
     turn.notice ? h('details', { className: 'ol-details ol-notice' },
@@ -559,7 +595,8 @@ function Turn({ turn, bodyRef }) {
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
     (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice ? ' ol-msg-next' : '') },
-      turn.assistant ? h('div', { ref: bodyRef, className: 'ol-body' }, turn.assistant) : null,
+      turn.assistant ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
+        bodyChildren) : null,
       turn.streaming ? h('div', { className: 'ol-streaming' }, turn.status || t('输出中…')) : null,
       // 协作提示的答复轮：思考区铺淡黄底（与提示同一格式、用户可整块跳过），正文保持默认底色
       turn.reasoning ? h('details', {
@@ -594,6 +631,15 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     setModel(snapshot?.model || '');
     setEffort(snapshot?.effort || '');
   }, [snapshot?.id, snapshot?.model, snapshot?.effort]);
+
+  // 通知记录里标出来源会话：本页弹的消息都归这个会话，切走时恢复
+  useEffect(() => {
+    notifyOrigin = {
+      id: activeId || '',
+      title: (snapshot && snapshot.id === activeId ? snapshot.title : '') || activeId || ''
+    };
+    return () => { notifyOrigin = { id: '', title: '' }; };
+  }, [activeId, snapshot?.id, snapshot?.title]);
 
   // 与 WinForms 侧栏「Puppet」页同一个数据源：壳的 /appagent/manifest（Web 侧经 /api/puppet/actions 代理）
   const loadPuppet = async () => {
@@ -820,8 +866,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     ? h('div', { className: 'ol-pending' },
         h(Muted, { style: { flex: 'none' } }, t('排队')),
         (snapshot.pending || []).map((item, i) => {
-          // agent 自动插入的（协作监测汇报）用特殊底色标出，用户敲的仍是普通底色
+          // agent 自动插入 / 宿主提示（协作监测汇报、自愈「继续」…）用特殊底色标出，用户敲的仍是普通底色
           const auto = (snapshot.pendingAuto || [])[i] === true
+            || !!((snapshot.pendingNotice || [])[i] || '').trim()
           return h('div', { key: i, className: 'ol-pending-row' + (auto ? ' ol-pending-auto' : '') },
             auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
             h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
@@ -2212,10 +2259,16 @@ function App() {
           notifyLog.length === 0
             ? h(Muted, null, t('还没有通知'))
             : [...notifyLog].reverse().map((n, i) => h('div', {
-              key: notifyLog.length - i, style: { borderBottom: '1px solid #f0f0f0', paddingBottom: 6 }
+              key: notifyLog.length - i,
+              title: n.session ? t('打开来源会话') : undefined,
+              onClick: n.session ? () => { setNotifOpen(false); openSession(n.session); } : undefined,
+              style: {
+                borderBottom: '1px solid #f0f0f0', paddingBottom: 6,
+                cursor: n.session ? 'pointer' : 'default'
+              }
             },
               h('div', { style: { fontSize: 12, color: '#8c8c8c' } },
-                n.at.toLocaleString() + ' · ' + n.kind),
+                n.at.toLocaleString() + ' · ' + n.kind + (n.source ? ' · ' + n.source : '')),
               h('div', { style: { fontSize: 13 } }, n.text))))),
       h(Modal, {
         open: aboutOpen, title: t('关于'), footer: null, onCancel: () => setAboutOpen(false)

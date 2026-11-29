@@ -75,6 +75,45 @@ namespace OpenLoop.Service.Tests
             Assert.Contains("白名单", result.Repos.Single().Error);
         }
 
+        [Fact]
+        public void CommitOne_skips_staged_deletions_that_no_longer_exist()
+        {
+            // 删除已跟踪文件后 status --porcelain 给 `D  path`；该路径在工作树里已不存在，
+            // 之前把它也塞进 add 的 pathspec 文件会让整个提交失败：
+            // "fatal: pathspec '...' did not match any files"。
+            string root = Temp();
+            try
+            {
+                Run(root, "init", "-q");
+                Run(root, "config", "user.email", "test@example.com");
+                Run(root, "config", "user.name", "test");
+                string gone = Path.Combine(root, "gone.txt");
+                File.WriteAllText(gone, "1");
+                Run(root, "add", "-A");
+                Run(root, "commit", "-m", "init");
+                File.Delete(gone);
+
+                var preview = GitService.ReadRepo("test", root);
+                var request = new GitCommitRequest
+                {
+                    Message = "test",
+                    Tokens = new(StringComparer.OrdinalIgnoreCase) { ["test"] = preview.Token }
+                };
+
+                var result = GitService.CommitOne("test", root, request);
+                Assert.True(result.Ok, result.Error);
+            }
+            finally
+            {
+                // git 的对象文件是只读的，直接递归删会被拒绝
+                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    try { File.SetAttributes(file, FileAttributes.Normal); } catch { }
+                }
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
         private static string Temp()
         {
             string root = Path.Combine(Path.GetTempPath(), "ol-git-" + Guid.NewGuid().ToString("N"));

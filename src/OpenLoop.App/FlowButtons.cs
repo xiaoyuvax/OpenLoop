@@ -34,12 +34,23 @@ namespace OpenLoop.App
             if (group.Count == 0) return;
 
             int left = Math.Max(0, (inner - width) / 2);
-            foreach (Control control in group)
+            foreach (Control control in flow.Controls)
             {
-                int right = Math.Max(0, inner - left - control.Width);
-                // 值没变就不写：写 Margin 会再触发一次 Layout
-                var wanted = new Padding(left, control.Margin.Top, right, control.Margin.Bottom);
-                if (control.Margin != wanted) control.Margin = wanted;
+                if (!control.Visible) continue;
+                if (control is AntdUI.Button || control is FlowLayoutPanel)
+                {
+                    int right = Math.Max(0, inner - left - control.Width);
+                    // 值没变就不写：写 Margin 会再触发一次 Layout
+                    var wanted = new Padding(left, control.Margin.Top, right, control.Margin.Bottom);
+                    if (control.Margin != wanted) control.Margin = wanted;
+                }
+                else if ("center".Equals(control.Tag))
+                {
+                    // 隔线等标记 Tag="center" 的细控件：相对按钮组水平居中
+                    int mid = Math.Max(0, (inner - control.Width) / 2);
+                    var wanted = new Padding(mid, control.Margin.Top, Math.Max(0, inner - mid - control.Width), control.Margin.Bottom);
+                    if (control.Margin != wanted) control.Margin = wanted;
+                }
             }
         }
     }

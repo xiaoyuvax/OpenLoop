@@ -1,0 +1,787 @@
+using OpenLoop.Core.Store;
+
+namespace OpenLoop.App
+{
+    partial class LedgerForm
+    {
+        private System.ComponentModel.IContainer components = null;
+
+        private TableLayoutPanel _root;
+        private TableLayoutPanel _header;
+        private AntdUI.Label _lblTitle;
+        private FlowLayoutPanel _modelBar;
+        private FlowLayoutPanel _decisionBar;
+        private AntdUI.Select _selProvider;
+        private AntdUI.Select _selModel;
+        private AntdUI.Switch _freeSwitch;
+        private AntdUI.Label _lblFree;
+        private AntdUI.Select _selEffort;
+        private AntdUI.Label _lblDecision;
+        private AntdUI.Select _selDecisionProvider;
+        private AntdUI.Select _selDecisionModel;
+        private AntdUI.Switch _decisionFreeSwitch;
+        private AntdUI.Label _lblDecisionFree;
+        private AntdUI.Label _lblDecisionHint;
+        private TabControl _tabs;
+        private TabPage _tabUnknown;
+        private TabPage _tabSource;
+        private TabPage _tabHarness;
+        private TableLayoutPanel _pageSource;
+        private TableLayoutPanel _pageHarness;
+        private TableLayoutPanel _pageUnknown;
+        private FlowLayoutPanel _filterSource;
+        private FlowLayoutPanel _filterHarness;
+        private FlowLayoutPanel _filterUnknown;
+        private AntdUI.Input _txtSearchSource;
+        private AntdUI.Input _txtSearchHarness;
+        private AntdUI.Input _txtSearchUnknown;
+        private AntdUI.Select _cboTypeSource;
+        private AntdUI.Select _cboTypeHarness;
+        private AntdUI.Select _cboTypeUnknown;
+        private AntdUI.Select _cboStatusSource;
+        private AntdUI.Select _cboStatusHarness;
+        private AntdUI.Select _cboStatusUnknown;
+        private AntdUI.Select _cboLevelSource;
+        private AntdUI.Select _cboLevelHarness;
+        private AntdUI.Select _cboLevelUnknown;
+        private CheckedListBox _lstSource;
+        private CheckedListBox _lstHarness;
+        private CheckedListBox _lstUnknown;
+        private FlowLayoutPanel _barSource;
+        private FlowLayoutPanel _barHarness;
+        private FlowLayoutPanel _barUnknown;
+        private TableLayoutPanel _harnessBar;
+        private AntdUI.Button _btnSelectAllSource;
+        private AntdUI.Button _btnSelectAllHarness;
+        private AntdUI.Button _btnSelectAllUnknown;
+        private AntdUI.Button _btnDeleteSource;
+        private AntdUI.Button _btnDeleteHarness;
+        private AntdUI.Button _btnDeleteUnknown;
+        private AntdUI.Checkbox _chkHideDoneSource;
+        private AntdUI.Checkbox _chkHideDoneHarness;
+        private AntdUI.Button _btnCleanupSource;
+        private AntdUI.Button _btnCleanupHarness;
+        private AntdUI.Button _btnSourceStart;
+        private AntdUI.Button _btnSourceRefresh;
+        private AntdUI.Button _btnEvalStart;
+        private AntdUI.Button _btnAdopt;
+        private AntdUI.Button _btnHarnessRefresh;
+        private AntdUI.Button _btnUnknownRefresh;
+        private AntdUI.Button _btnTriageStart;
+        private AntdUI.Label _lblCandidate;
+        private TextBox _txtLog;
+        private System.Windows.Forms.Timer _timer;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _timer?.Stop();
+                if (components != null) components.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        private void InitializeComponent()
+        {
+            components = new System.ComponentModel.Container();
+
+            _root = new TableLayoutPanel();
+            _header = new TableLayoutPanel();
+            _lblTitle = new AntdUI.Label();
+            _modelBar = new FlowLayoutPanel();
+            _decisionBar = new FlowLayoutPanel();
+            _selProvider = new AntdUI.Select();
+            _selModel = new AntdUI.Select();
+            _freeSwitch = new AntdUI.Switch();
+            _lblFree = new AntdUI.Label();
+            _selEffort = new AntdUI.Select();
+            _lblDecision = new AntdUI.Label();
+            _selDecisionProvider = new AntdUI.Select();
+            _selDecisionModel = new AntdUI.Select();
+            _decisionFreeSwitch = new AntdUI.Switch();
+            _lblDecisionFree = new AntdUI.Label();
+            _lblDecisionHint = new AntdUI.Label();
+            _tabs = new TabControl();
+            _tabUnknown = new TabPage();
+            _tabSource = new TabPage();
+            _tabHarness = new TabPage();
+            _pageSource = new TableLayoutPanel();
+            _pageHarness = new TableLayoutPanel();
+            _pageUnknown = new TableLayoutPanel();
+            _filterSource = new FlowLayoutPanel();
+            _filterHarness = new FlowLayoutPanel();
+            _filterUnknown = new FlowLayoutPanel();
+            _txtSearchSource = new AntdUI.Input();
+            _txtSearchHarness = new AntdUI.Input();
+            _txtSearchUnknown = new AntdUI.Input();
+            _cboTypeSource = new AntdUI.Select();
+            _cboTypeHarness = new AntdUI.Select();
+            _cboTypeUnknown = new AntdUI.Select();
+            _cboStatusSource = new AntdUI.Select();
+            _cboStatusHarness = new AntdUI.Select();
+            _cboStatusUnknown = new AntdUI.Select();
+            _cboLevelSource = new AntdUI.Select();
+            _cboLevelHarness = new AntdUI.Select();
+            _cboLevelUnknown = new AntdUI.Select();
+            _lstSource = new CheckedListBox();
+            _lstHarness = new CheckedListBox();
+            _lstUnknown = new CheckedListBox();
+            _barSource = new FlowLayoutPanel();
+            _barHarness = new FlowLayoutPanel();
+            _barUnknown = new FlowLayoutPanel();
+            _harnessBar = new TableLayoutPanel();
+            _btnSelectAllSource = new AntdUI.Button();
+            _btnSelectAllHarness = new AntdUI.Button();
+            _btnSelectAllUnknown = new AntdUI.Button();
+            _btnDeleteSource = new AntdUI.Button();
+            _btnDeleteHarness = new AntdUI.Button();
+            _btnDeleteUnknown = new AntdUI.Button();
+            _chkHideDoneSource = new AntdUI.Checkbox();
+            _chkHideDoneHarness = new AntdUI.Checkbox();
+            _btnCleanupSource = new AntdUI.Button();
+            _btnCleanupHarness = new AntdUI.Button();
+            _btnSourceStart = new AntdUI.Button();
+            _btnSourceRefresh = new AntdUI.Button();
+            _btnEvalStart = new AntdUI.Button();
+            _btnAdopt = new AntdUI.Button();
+            _btnHarnessRefresh = new AntdUI.Button();
+            _btnUnknownRefresh = new AntdUI.Button();
+            _btnTriageStart = new AntdUI.Button();
+            _lblCandidate = new AntdUI.Label();
+            _txtLog = new TextBox();
+            _timer = new System.Windows.Forms.Timer(components);
+
+            SuspendLayout();
+
+            _root.Dock = DockStyle.Fill;
+            _root.ColumnCount = 1;
+            _root.RowCount = 3;
+            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 108F));
+            _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150F));
+            _root.BackColor = UiStyle.Surface;
+            _root.Padding = new Padding(12, 10, 12, 8);
+
+            _header.Dock = DockStyle.Fill;
+            _header.ColumnCount = 1;
+            _header.RowCount = 3;
+            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+            _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            _header.Margin = new Padding(0);
+
+            _lblTitle.Dock = DockStyle.Fill;
+            _lblTitle.Text = Localization.T("问题账本");
+            _lblTitle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+            _lblTitle.ForeColor = UiStyle.Text;
+            _lblTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _lblTitle.AutoEllipsis = true;
+            _lblTitle.Margin = new Padding(0);
+
+            _header.Controls.Add(_lblTitle, 0, 0);
+
+            // 处理 findings 用的模型（不写回设置，只作用于本窗口启动的会话）
+            _modelBar.Dock = DockStyle.Fill;
+            _modelBar.FlowDirection = FlowDirection.LeftToRight;
+            _modelBar.WrapContents = false;
+            _modelBar.Margin = new Padding(0, 2, 0, 0);
+
+            _selProvider.Name = "ledgerProvider";
+            _selProvider.Width = 160;
+            _selProvider.Height = 30;
+            _selProvider.Radius = 8;
+            _selProvider.ListAutoWidth = true;
+            _selProvider.PlaceholderText = Localization.T("Provider");
+            _selProvider.Margin = new Padding(0, 0, 8, 0);
+            _selProvider.SelectedValueChanged += OnProviderChanged;
+
+            _selModel.Name = "ledgerModel";
+            _selModel.Width = 300;
+            _selModel.Height = 30;
+            _selModel.Radius = 8;
+            _selModel.ListAutoWidth = true;
+            _selModel.PlaceholderText = Localization.T("模型");
+            _selModel.PrefixSvg = UiIcons.Of(UiIcons.Model, UiStyle.Muted);
+            _selModel.Margin = new Padding(0, 0, 8, 0);
+            _selModel.SelectedValueChanged += OnModelChanged;
+
+            _freeSwitch.Name = "ledgerFreeSwitch";
+            _freeSwitch.Width = 40;
+            _freeSwitch.Height = 22;
+            _freeSwitch.Margin = new Padding(0, 4, 0, 0);
+            _freeSwitch.CheckedChanged += OnFreeToggle;
+
+            _lblFree.Name = "ledgerFreeLabel";
+            _lblFree.AutoSize = true;
+            _lblFree.Text = Localization.T("FreeOnly");
+            _lblFree.Font = new Font("Segoe UI", 9F);
+            _lblFree.ForeColor = UiStyle.Muted;
+            _lblFree.Margin = new Padding(0, 7, 8, 0);
+
+            _selEffort.Name = "ledgerEffort";
+            _selEffort.Width = 128;
+            _selEffort.Height = 30;
+            _selEffort.Radius = 8;
+            _selEffort.PrefixSvg = UiIcons.Of(UiIcons.Effort, UiStyle.Muted);
+            _selEffort.Margin = new Padding(0);
+            _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("EffortAuto")) { Tag = "" });
+            _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("EffortLow")) { Tag = "low" });
+            _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("EffortMedium")) { Tag = "medium" });
+            _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("EffortHigh")) { Tag = "high" });
+            _selEffort.SelectedIndex = 0;
+            _selEffort.SelectedValueChanged += OnEffortChanged;
+
+            _modelBar.Controls.Add(_selProvider);
+            _modelBar.Controls.Add(_selModel);
+            _modelBar.Controls.Add(_freeSwitch);
+            _modelBar.Controls.Add(_lblFree);
+            _modelBar.Controls.Add(_selEffort);
+            _header.Controls.Add(_modelBar, 0, 1);
+
+            // 决策引擎（快速分诊模型）：与文本模型并列的一行；分诊会话优先用它，没有可用项回落文本模型
+            _decisionBar.Dock = DockStyle.Fill;
+            _decisionBar.FlowDirection = FlowDirection.LeftToRight;
+            _decisionBar.WrapContents = false;
+            _decisionBar.Margin = new Padding(0, 2, 0, 0);
+
+            _lblDecision.Name = "ledgerDecisionLabel";
+            _lblDecision.AutoSize = true;
+            _lblDecision.Text = Localization.T("决策引擎");
+            _lblDecision.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            _lblDecision.ForeColor = UiStyle.Text;
+            _lblDecision.Margin = new Padding(0, 7, 8, 0);
+
+            _selDecisionProvider.Name = "ledgerDecisionProvider";
+            _selDecisionProvider.Width = 160;
+            _selDecisionProvider.Height = 30;
+            _selDecisionProvider.Radius = 8;
+            _selDecisionProvider.ListAutoWidth = true;
+            _selDecisionProvider.PlaceholderText = Localization.T("Provider");
+            _selDecisionProvider.Margin = new Padding(0, 0, 8, 0);
+            _selDecisionProvider.SelectedValueChanged += OnDecisionProviderChanged;
+
+            _selDecisionModel.Name = "ledgerDecisionModel";
+            _selDecisionModel.Width = 300;
+            _selDecisionModel.Height = 30;
+            _selDecisionModel.Radius = 8;
+            _selDecisionModel.ListAutoWidth = true;
+            _selDecisionModel.PlaceholderText = Localization.T("决策模型");
+            _selDecisionModel.PrefixSvg = UiIcons.Of(UiIcons.Model, UiStyle.Muted);
+            _selDecisionModel.Margin = new Padding(0, 0, 8, 0);
+            _selDecisionModel.SelectedValueChanged += OnDecisionModelChanged;
+
+            _decisionFreeSwitch.Name = "ledgerDecisionFreeSwitch";
+            _decisionFreeSwitch.Width = 40;
+            _decisionFreeSwitch.Height = 22;
+            _decisionFreeSwitch.Margin = new Padding(0, 4, 0, 0);
+            _decisionFreeSwitch.CheckedChanged += OnDecisionFreeToggle;
+
+            _lblDecisionFree.Name = "ledgerDecisionFreeLabel";
+            _lblDecisionFree.AutoSize = true;
+            _lblDecisionFree.Text = Localization.T("FreeOnly");
+            _lblDecisionFree.Font = new Font("Segoe UI", 9F);
+            _lblDecisionFree.ForeColor = UiStyle.Muted;
+            _lblDecisionFree.Margin = new Padding(0, 7, 8, 0);
+
+            _lblDecisionHint.Name = "ledgerDecisionHint";
+            _lblDecisionHint.AutoSize = true;
+            _lblDecisionHint.Text = Localization.T("分诊优先用该模型；未选回落文本模型");
+            _lblDecisionHint.Font = new Font("Segoe UI", 8.5F);
+            _lblDecisionHint.ForeColor = UiStyle.Muted;
+            _lblDecisionHint.Margin = new Padding(0, 8, 0, 0);
+
+            _decisionBar.Controls.Add(_lblDecision);
+            _decisionBar.Controls.Add(_selDecisionProvider);
+            _decisionBar.Controls.Add(_selDecisionModel);
+            _decisionBar.Controls.Add(_decisionFreeSwitch);
+            _decisionBar.Controls.Add(_lblDecisionFree);
+            _decisionBar.Controls.Add(_lblDecisionHint);
+            _header.Controls.Add(_decisionBar, 0, 2);
+
+            _tabs.Dock = DockStyle.Fill;
+            _tabs.Font = new Font("Segoe UI", 9F);
+            _tabs.Margin = new Padding(0, 4, 0, 6);
+
+            _tabUnknown.Text = Localization.T("未分诊");
+            _tabUnknown.Padding = new Padding(6);
+            _tabUnknown.UseVisualStyleBackColor = true;
+
+            _tabSource.Text = Localization.T("源码");
+            _tabSource.Padding = new Padding(6);
+            _tabSource.UseVisualStyleBackColor = true;
+
+            _tabHarness.Text = Localization.T("Harness 方案");
+            _tabHarness.Padding = new Padding(6);
+            _tabHarness.UseVisualStyleBackColor = true;
+
+            _pageSource.Dock = DockStyle.Fill;
+            _pageSource.ColumnCount = 1;
+            _pageSource.RowCount = 3;
+            _pageSource.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _pageSource.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _pageSource.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _pageSource.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _pageSource.Margin = new Padding(0);
+
+            _pageHarness.Dock = DockStyle.Fill;
+            _pageHarness.ColumnCount = 1;
+            _pageHarness.RowCount = 3;
+            _pageHarness.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _pageHarness.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _pageHarness.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _pageHarness.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _pageHarness.Margin = new Padding(0);
+
+            _pageUnknown.Dock = DockStyle.Fill;
+            _pageUnknown.ColumnCount = 1;
+            _pageUnknown.RowCount = 3;
+            _pageUnknown.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _pageUnknown.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _pageUnknown.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _pageUnknown.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _pageUnknown.Margin = new Padding(0);
+
+            _filterSource.Dock = DockStyle.Fill;
+            _filterSource.FlowDirection = FlowDirection.LeftToRight;
+            _filterSource.WrapContents = false;
+            _filterSource.Margin = new Padding(0);
+
+            _filterHarness.Dock = DockStyle.Fill;
+            _filterHarness.FlowDirection = FlowDirection.LeftToRight;
+            _filterHarness.WrapContents = false;
+            _filterHarness.Margin = new Padding(0);
+
+            _filterUnknown.Dock = DockStyle.Fill;
+            _filterUnknown.FlowDirection = FlowDirection.LeftToRight;
+            _filterUnknown.WrapContents = false;
+            _filterUnknown.Margin = new Padding(0);
+
+            _txtSearchSource.Size = new Size(260, 30);
+            _txtSearchSource.Radius = 8;
+            _txtSearchSource.BorderWidth = 1;
+            _txtSearchSource.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _txtSearchSource.PlaceholderText = Localization.T("搜索编号 / 摘要 / 证据");
+            _txtSearchSource.Margin = new Padding(0, 4, 8, 0);
+            _txtSearchSource.Tag = _lstSource;
+            _txtSearchSource.TextChanged += OnFilterChanged;
+
+            _txtSearchHarness.Size = new Size(260, 30);
+            _txtSearchHarness.Radius = 8;
+            _txtSearchHarness.BorderWidth = 1;
+            _txtSearchHarness.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _txtSearchHarness.PlaceholderText = Localization.T("搜索编号 / 摘要 / 证据");
+            _txtSearchHarness.Margin = new Padding(0, 4, 8, 0);
+            _txtSearchHarness.Tag = _lstHarness;
+            _txtSearchHarness.TextChanged += OnFilterChanged;
+
+            _txtSearchUnknown.Size = new Size(260, 30);
+            _txtSearchUnknown.Radius = 8;
+            _txtSearchUnknown.BorderWidth = 1;
+            _txtSearchUnknown.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _txtSearchUnknown.PlaceholderText = Localization.T("搜索编号 / 摘要 / 证据");
+            _txtSearchUnknown.Margin = new Padding(0, 4, 8, 0);
+            _txtSearchUnknown.Tag = _lstUnknown;
+            _txtSearchUnknown.TextChanged += OnFilterChanged;
+
+            _cboTypeSource.Width = 116;
+            _cboTypeSource.Height = 30;
+            _cboTypeSource.Radius = 8;
+            _cboTypeSource.ListAutoWidth = true;
+            _cboTypeSource.Margin = new Padding(0, 4, 8, 0);
+            _cboTypeSource.Tag = _lstSource;
+            _cboTypeSource.SelectedValueChanged += OnFilterChanged;
+
+            _cboTypeHarness.Width = 116;
+            _cboTypeHarness.Height = 30;
+            _cboTypeHarness.Radius = 8;
+            _cboTypeHarness.ListAutoWidth = true;
+            _cboTypeHarness.Margin = new Padding(0, 4, 8, 0);
+            _cboTypeHarness.Tag = _lstHarness;
+            _cboTypeHarness.SelectedValueChanged += OnFilterChanged;
+
+            _cboTypeUnknown.Width = 116;
+            _cboTypeUnknown.Height = 30;
+            _cboTypeUnknown.Radius = 8;
+            _cboTypeUnknown.ListAutoWidth = true;
+            _cboTypeUnknown.Margin = new Padding(0, 4, 8, 0);
+            _cboTypeUnknown.Tag = _lstUnknown;
+            _cboTypeUnknown.SelectedValueChanged += OnFilterChanged;
+
+            _cboStatusSource.Width = 116;
+            _cboStatusSource.Height = 30;
+            _cboStatusSource.Radius = 8;
+            _cboStatusSource.ListAutoWidth = true;
+            _cboStatusSource.Margin = new Padding(0, 4, 8, 0);
+            _cboStatusSource.Tag = _lstSource;
+            _cboStatusSource.SelectedValueChanged += OnFilterChanged;
+
+            _cboStatusHarness.Width = 116;
+            _cboStatusHarness.Height = 30;
+            _cboStatusHarness.Radius = 8;
+            _cboStatusHarness.ListAutoWidth = true;
+            _cboStatusHarness.Margin = new Padding(0, 4, 8, 0);
+            _cboStatusHarness.Tag = _lstHarness;
+            _cboStatusHarness.SelectedValueChanged += OnFilterChanged;
+
+            _cboStatusUnknown.Width = 116;
+            _cboStatusUnknown.Height = 30;
+            _cboStatusUnknown.Radius = 8;
+            _cboStatusUnknown.ListAutoWidth = true;
+            _cboStatusUnknown.Margin = new Padding(0, 4, 8, 0);
+            _cboStatusUnknown.Tag = _lstUnknown;
+            _cboStatusUnknown.SelectedValueChanged += OnFilterChanged;
+
+            _cboLevelSource.Width = 108;
+            _cboLevelSource.Height = 30;
+            _cboLevelSource.Radius = 8;
+            _cboLevelSource.ListAutoWidth = true;
+            _cboLevelSource.Margin = new Padding(0, 4, 8, 0);
+            _cboLevelSource.Tag = _lstSource;
+            _cboLevelSource.SelectedValueChanged += OnFilterChanged;
+
+            _cboLevelHarness.Width = 108;
+            _cboLevelHarness.Height = 30;
+            _cboLevelHarness.Radius = 8;
+            _cboLevelHarness.ListAutoWidth = true;
+            _cboLevelHarness.Margin = new Padding(0, 4, 8, 0);
+            _cboLevelHarness.Tag = _lstHarness;
+            _cboLevelHarness.SelectedValueChanged += OnFilterChanged;
+
+            _cboLevelUnknown.Width = 108;
+            _cboLevelUnknown.Height = 30;
+            _cboLevelUnknown.Radius = 8;
+            _cboLevelUnknown.ListAutoWidth = true;
+            _cboLevelUnknown.Margin = new Padding(0, 4, 8, 0);
+            _cboLevelUnknown.Tag = _lstUnknown;
+            _cboLevelUnknown.SelectedValueChanged += OnFilterChanged;
+
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem(Localization.T("全部类型")) { Tag = "" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("prompt") { Tag = "prompt" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("skill") { Tag = "skill" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("rule") { Tag = "rule" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("limit") { Tag = "limit" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("guard") { Tag = "guard" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("code") { Tag = "code" });
+            _cboTypeSource.Items.Add(new AntdUI.SelectItem("other") { Tag = "other" });
+            _cboTypeSource.SelectedIndex = 0;
+
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem(Localization.T("全部类型")) { Tag = "" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("prompt") { Tag = "prompt" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("skill") { Tag = "skill" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("rule") { Tag = "rule" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("limit") { Tag = "limit" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("guard") { Tag = "guard" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("code") { Tag = "code" });
+            _cboTypeHarness.Items.Add(new AntdUI.SelectItem("other") { Tag = "other" });
+            _cboTypeHarness.SelectedIndex = 0;
+
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("全部类型")) { Tag = "" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("prompt") { Tag = "prompt" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("skill") { Tag = "skill" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("rule") { Tag = "rule" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("limit") { Tag = "limit" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("guard") { Tag = "guard" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("code") { Tag = "code" });
+            _cboTypeUnknown.Items.Add(new AntdUI.SelectItem("other") { Tag = "other" });
+            _cboTypeUnknown.SelectedIndex = 0;
+
+            _cboStatusSource.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            _cboStatusSource.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
+            _cboStatusSource.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
+            _cboStatusSource.Items.Add(new AntdUI.SelectItem(Localization.T("已派单")) { Tag = FindingTriage.Dispatched });
+            _cboStatusSource.Items.Add(new AntdUI.SelectItem(Localization.T("已分诊")) { Tag = FindingTriage.Triaged });
+            _cboStatusSource.Items.Add(new AntdUI.SelectItem(Localization.T("已处理")) { Tag = FindingTriage.Done });
+            _cboStatusSource.SelectedIndex = 0;
+
+            _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
+            _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
+            _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("已派单")) { Tag = FindingTriage.Dispatched });
+            _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("已分诊")) { Tag = FindingTriage.Triaged });
+            _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("已处理")) { Tag = FindingTriage.Done });
+            _cboStatusHarness.SelectedIndex = 0;
+
+            _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
+            _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
+            _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("已派单")) { Tag = FindingTriage.Dispatched });
+            _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("已分诊")) { Tag = FindingTriage.Triaged });
+            _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("已处理")) { Tag = FindingTriage.Done });
+            _cboStatusUnknown.SelectedIndex = 0;
+
+            _cboLevelSource.Items.Add(new AntdUI.SelectItem(Localization.T("全部级别")) { Tag = "" });
+            _cboLevelSource.Items.Add(new AntdUI.SelectItem("high") { Tag = "high" });
+            _cboLevelSource.Items.Add(new AntdUI.SelectItem("warn") { Tag = "warn" });
+            _cboLevelSource.Items.Add(new AntdUI.SelectItem("info") { Tag = "info" });
+            _cboLevelSource.SelectedIndex = 0;
+
+            _cboLevelHarness.Items.Add(new AntdUI.SelectItem(Localization.T("全部级别")) { Tag = "" });
+            _cboLevelHarness.Items.Add(new AntdUI.SelectItem("high") { Tag = "high" });
+            _cboLevelHarness.Items.Add(new AntdUI.SelectItem("warn") { Tag = "warn" });
+            _cboLevelHarness.Items.Add(new AntdUI.SelectItem("info") { Tag = "info" });
+            _cboLevelHarness.SelectedIndex = 0;
+
+            _cboLevelUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("全部级别")) { Tag = "" });
+            _cboLevelUnknown.Items.Add(new AntdUI.SelectItem("high") { Tag = "high" });
+            _cboLevelUnknown.Items.Add(new AntdUI.SelectItem("warn") { Tag = "warn" });
+            _cboLevelUnknown.Items.Add(new AntdUI.SelectItem("info") { Tag = "info" });
+            _cboLevelUnknown.SelectedIndex = 0;
+
+            _filterSource.Controls.Add(_txtSearchSource);
+            _filterSource.Controls.Add(_cboTypeSource);
+            _filterSource.Controls.Add(_cboStatusSource);
+            _filterSource.Controls.Add(_cboLevelSource);
+
+            _filterHarness.Controls.Add(_txtSearchHarness);
+            _filterHarness.Controls.Add(_cboTypeHarness);
+            _filterHarness.Controls.Add(_cboStatusHarness);
+            _filterHarness.Controls.Add(_cboLevelHarness);
+
+            _filterUnknown.Controls.Add(_txtSearchUnknown);
+            _filterUnknown.Controls.Add(_cboTypeUnknown);
+            _filterUnknown.Controls.Add(_cboStatusUnknown);
+            _filterUnknown.Controls.Add(_cboLevelUnknown);
+
+            foreach (var list in new[] { _lstSource, _lstHarness, _lstUnknown })
+            {
+                list.Dock = DockStyle.Fill;
+                list.IntegralHeight = false;
+                list.CheckOnClick = true;
+                // CheckedListBox 只支持 SelectionMode.One（设 MultiExtended 直接抛异常，整个窗体建不起来）；
+                // Shift 连选由 OnItemCheck 按勾选状态做区间勾选，不依赖行多选。
+                list.Font = new Font("Segoe UI", 9F);
+                list.BorderStyle = BorderStyle.FixedSingle;
+                list.Margin = new Padding(0);
+                list.ItemCheck += OnItemCheck;
+            }
+
+            _barSource.Dock = DockStyle.Fill;
+            _barSource.FlowDirection = FlowDirection.LeftToRight;
+            _barSource.WrapContents = false;
+            _barSource.Margin = new Padding(0);
+
+            _barHarness.AutoSize = true;
+            _barHarness.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _barHarness.Anchor = AnchorStyles.Left;
+            _barHarness.FlowDirection = FlowDirection.LeftToRight;
+            _barHarness.WrapContents = false;
+            _barHarness.Margin = new Padding(0);
+
+            // 候选包状态与按钮同一行：按钮在左、状态占满剩下的宽度（太长就省略）
+            _harnessBar.Dock = DockStyle.Fill;
+            _harnessBar.ColumnCount = 2;
+            _harnessBar.RowCount = 1;
+            _harnessBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _harnessBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _harnessBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _harnessBar.Margin = new Padding(0);
+
+            _barUnknown.Dock = DockStyle.Fill;
+            _barUnknown.FlowDirection = FlowDirection.LeftToRight;
+            _barUnknown.WrapContents = false;
+            _barUnknown.Margin = new Padding(0);
+
+            _btnSelectAllSource.Text = Localization.T("全选");
+            _btnSelectAllSource.Radius = 8;
+            _btnSelectAllSource.Size = new Size(72, 32);
+            _btnSelectAllSource.Margin = new Padding(0, 6, 8, 0);
+            _btnSelectAllSource.Tag = _lstSource;
+            _btnSelectAllSource.Click += OnSelectAll;
+
+            _btnSelectAllHarness.Text = Localization.T("全选");
+            _btnSelectAllHarness.Radius = 8;
+            _btnSelectAllHarness.Size = new Size(72, 32);
+            _btnSelectAllHarness.Margin = new Padding(0, 6, 8, 0);
+            _btnSelectAllHarness.Tag = _lstHarness;
+            _btnSelectAllHarness.Click += OnSelectAll;
+
+            _btnSelectAllUnknown.Text = Localization.T("全选");
+            _btnSelectAllUnknown.Radius = 8;
+            _btnSelectAllUnknown.Size = new Size(72, 32);
+            _btnSelectAllUnknown.Margin = new Padding(0, 6, 8, 0);
+            _btnSelectAllUnknown.Tag = _lstUnknown;
+            _btnSelectAllUnknown.Click += OnSelectAll;
+
+            _btnDeleteSource.Text = Localization.T("删除");
+            _btnDeleteSource.Radius = 8;
+            _btnDeleteSource.Size = new Size(72, 32);
+            _btnDeleteSource.Margin = new Padding(0, 6, 8, 0);
+            _btnDeleteSource.Tag = _lstSource;
+            _btnDeleteSource.Click += OnDelete;
+
+            _btnDeleteHarness.Text = Localization.T("删除");
+            _btnDeleteHarness.Radius = 8;
+            _btnDeleteHarness.Size = new Size(72, 32);
+            _btnDeleteHarness.Margin = new Padding(0, 6, 8, 0);
+            _btnDeleteHarness.Tag = _lstHarness;
+            _btnDeleteHarness.Click += OnDelete;
+
+            _btnDeleteUnknown.Text = Localization.T("删除");
+            _btnDeleteUnknown.Radius = 8;
+            _btnDeleteUnknown.Size = new Size(72, 32);
+            _btnDeleteUnknown.Margin = new Padding(0, 6, 8, 0);
+            _btnDeleteUnknown.Tag = _lstUnknown;
+            _btnDeleteUnknown.Click += OnDelete;
+
+            // 已分诊的 findings 是终态条目（done 也留在源码/Harness 栏），给两个开关与清理命令
+            _chkHideDoneSource.Text = Localization.T("隐藏已处理");
+            _chkHideDoneSource.AutoSize = false;
+            _chkHideDoneSource.Width = 110;
+            _chkHideDoneSource.Height = 30;
+            _chkHideDoneSource.ForeColor = UiStyle.Muted;
+            _chkHideDoneSource.Margin = new Padding(0, 6, 8, 0);
+            _chkHideDoneSource.Tag = _lstSource;
+            _chkHideDoneSource.CheckedChanged += OnHideDoneChanged;
+
+            _chkHideDoneHarness.Text = Localization.T("隐藏已处理");
+            _chkHideDoneHarness.AutoSize = false;
+            _chkHideDoneHarness.Width = 110;
+            _chkHideDoneHarness.Height = 30;
+            _chkHideDoneHarness.ForeColor = UiStyle.Muted;
+            _chkHideDoneHarness.Margin = new Padding(0, 6, 8, 0);
+            _chkHideDoneHarness.Tag = _lstHarness;
+            _chkHideDoneHarness.CheckedChanged += OnHideDoneChanged;
+
+            _btnCleanupSource.Text = Localization.T("清理已处理");
+            _btnCleanupSource.Radius = 8;
+            _btnCleanupSource.Size = new Size(110, 32);
+            _btnCleanupSource.Margin = new Padding(0, 6, 8, 0);
+            _btnCleanupSource.Tag = _lstSource;
+            _btnCleanupSource.Click += OnCleanupDone;
+
+            _btnCleanupHarness.Text = Localization.T("清理已处理");
+            _btnCleanupHarness.Radius = 8;
+            _btnCleanupHarness.Size = new Size(110, 32);
+            _btnCleanupHarness.Margin = new Padding(0, 6, 8, 0);
+            _btnCleanupHarness.Tag = _lstHarness;
+            _btnCleanupHarness.Click += OnCleanupDone;
+
+            _btnSourceStart.Text = Localization.T("启动处理会话");
+            _btnSourceStart.Radius = 8;
+            _btnSourceStart.Size = new Size(150, 32);
+            _btnSourceStart.Margin = new Padding(0, 6, 8, 0);
+            _btnSourceStart.Click += OnSourceStart;
+
+            _btnSourceRefresh.Text = Localization.T("刷新状态");
+            _btnSourceRefresh.Radius = 8;
+            _btnSourceRefresh.Size = new Size(110, 32);
+            _btnSourceRefresh.Margin = new Padding(0, 6, 8, 0);
+            _btnSourceRefresh.Click += OnRefresh;
+
+            _btnEvalStart.Text = Localization.T("启动评测");
+            _btnEvalStart.Radius = 8;
+            _btnEvalStart.Size = new Size(120, 32);
+            _btnEvalStart.Margin = new Padding(0, 6, 8, 0);
+            _btnEvalStart.Click += OnEvalStart;
+
+            _btnAdopt.Text = Localization.T("演进一轮");
+            _btnAdopt.Radius = 8;
+            _btnAdopt.Size = new Size(110, 32);
+            _btnAdopt.Margin = new Padding(0, 6, 8, 0);
+            _btnAdopt.Click += OnAdopt;
+
+            _btnHarnessRefresh.Text = Localization.T("刷新状态");
+            _btnHarnessRefresh.Radius = 8;
+            _btnHarnessRefresh.Size = new Size(110, 32);
+            _btnHarnessRefresh.Margin = new Padding(0, 6, 8, 0);
+            _btnHarnessRefresh.Click += OnRefresh;
+
+            _btnUnknownRefresh.Text = Localization.T("刷新状态");
+            _btnUnknownRefresh.Radius = 8;
+            _btnUnknownRefresh.Size = new Size(110, 32);
+            _btnUnknownRefresh.Margin = new Padding(0, 6, 8, 0);
+            _btnUnknownRefresh.Click += OnRefresh;
+
+            _btnTriageStart.Text = Localization.T("启动分诊");
+            _btnTriageStart.Radius = 8;
+            _btnTriageStart.Size = new Size(120, 32);
+            _btnTriageStart.Margin = new Padding(0, 6, 8, 0);
+            _btnTriageStart.Click += OnTriageStart;
+
+            _lblCandidate.Dock = DockStyle.Fill;
+            _lblCandidate.AutoSize = false;
+            _lblCandidate.AutoEllipsis = true;
+            _lblCandidate.TextMultiLine = false;
+            _lblCandidate.Text = "—";
+            _lblCandidate.TextAlign = ContentAlignment.MiddleLeft;
+            _lblCandidate.Font = new Font("Segoe UI", 8.5F);
+            _lblCandidate.ForeColor = UiStyle.Text;
+            _lblCandidate.Margin = new Padding(8, 0, 0, 0);
+
+            _txtLog.Dock = DockStyle.Fill;
+            _txtLog.Multiline = true;
+            _txtLog.ReadOnly = true;
+            _txtLog.ScrollBars = ScrollBars.Vertical;
+            _txtLog.WordWrap = true;
+            _txtLog.Font = new Font("Consolas", 9F);
+            _txtLog.BackColor = UiStyle.Page;
+            _txtLog.ForeColor = UiStyle.Text;
+            _txtLog.BorderStyle = BorderStyle.FixedSingle;
+            _txtLog.Margin = new Padding(0, 2, 0, 0);
+
+            _barSource.Controls.Add(_btnSelectAllSource);
+            _barSource.Controls.Add(_chkHideDoneSource);
+            _barSource.Controls.Add(_btnCleanupSource);
+            _barSource.Controls.Add(_btnDeleteSource);
+            _barSource.Controls.Add(_btnSourceStart);
+            _barSource.Controls.Add(_btnSourceRefresh);
+
+            _barHarness.Controls.Add(_btnSelectAllHarness);
+            _barHarness.Controls.Add(_chkHideDoneHarness);
+            _barHarness.Controls.Add(_btnCleanupHarness);
+            _barHarness.Controls.Add(_btnDeleteHarness);
+            _barHarness.Controls.Add(_btnEvalStart);
+            _barHarness.Controls.Add(_btnAdopt);
+            _barHarness.Controls.Add(_btnHarnessRefresh);
+
+            _barUnknown.Controls.Add(_btnSelectAllUnknown);
+            _barUnknown.Controls.Add(_btnDeleteUnknown);
+            _barUnknown.Controls.Add(_btnTriageStart);
+            _barUnknown.Controls.Add(_btnUnknownRefresh);
+
+            _harnessBar.Controls.Add(_barHarness, 0, 0);
+            _harnessBar.Controls.Add(_lblCandidate, 1, 0);
+
+            _pageSource.Controls.Add(_filterSource, 0, 0);
+            _pageSource.Controls.Add(_lstSource, 0, 1);
+            _pageSource.Controls.Add(_barSource, 0, 2);
+
+            _pageHarness.Controls.Add(_filterHarness, 0, 0);
+            _pageHarness.Controls.Add(_lstHarness, 0, 1);
+            _pageHarness.Controls.Add(_harnessBar, 0, 2);
+
+            _pageUnknown.Controls.Add(_filterUnknown, 0, 0);
+            _pageUnknown.Controls.Add(_lstUnknown, 0, 1);
+            _pageUnknown.Controls.Add(_barUnknown, 0, 2);
+
+            _tabUnknown.Controls.Add(_pageUnknown);
+            _tabSource.Controls.Add(_pageSource);
+            _tabHarness.Controls.Add(_pageHarness);
+
+            _tabs.TabPages.Add(_tabUnknown);
+            _tabs.TabPages.Add(_tabSource);
+            _tabs.TabPages.Add(_tabHarness);
+
+            _root.Controls.Add(_header, 0, 0);
+            _root.Controls.Add(_tabs, 0, 1);
+            _root.Controls.Add(_txtLog, 0, 2);
+
+            _timer.Interval = 5000;
+            _timer.Tick += OnTick;
+
+            AutoScaleDimensions = new SizeF(7F, 17F);
+            AutoScaleMode = AutoScaleMode.Font;
+            BackColor = UiStyle.Surface;
+            ClientSize = new Size(1000, 720);
+            MinimumSize = new Size(760, 520);
+            StartPosition = FormStartPosition.CenterParent;
+            Text = Localization.T("问题账本");
+
+            Controls.Add(_root);
+            ResumeLayout(false);
+        }
+    }
+}

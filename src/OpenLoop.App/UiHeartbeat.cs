@@ -6,7 +6,7 @@ namespace OpenLoop.App
     using System.Windows.Forms;
 
     /// <summary>
-    /// UI 线程心跳留痕：每 5 秒同步写一行时间戳到 logs/ui-heartbeat.log。
+    /// UI 线程心跳留痕：每 5 秒同步写一行时间戳到 logs/ui-heartbeat-&lt;日期&gt;.log。
     /// 壳「未响应」（AppHang，UI 线程卡死）不会留下任何异常记录——启动时对比心跳就能圈出卡死区间。
     /// 心跳必须挂在 UI 线程计时器上：UI 卡死它就停，后台线程写的心跳没有这个性质。
     /// 文件体量控制：每天滚动一份，只留最近 7 天（hang 排查的价值只在最近几次会话）。
@@ -61,20 +61,29 @@ namespace OpenLoop.App
                 }
             });
 
-        /// <summary>上一条心跳距今超过阈值：上次会话末尾有一段 UI 卡死，把区间写进 exit.log。</summary>
+        /// <summary>
+        /// 逐条对比上次会话的心跳：任何一处断档超过阈值都算一段界面卡死，把区间写进 exit.log。
+        /// 只看最后一行会漏掉会话中段恢复过来的卡死；正常退出会补一行心跳，末次断档由下面的兜底覆盖。
+        /// </summary>
         private static void ReportPreviousGap()
         {
             try
             {
                 var today = CurrentPath;
                 if (!File.Exists(today)) return;
-                string last = File.ReadLines(today).LastOrDefault();
-                if (last == null || !DateTimeOffset.TryParse(
-                        last.AsSpan(0, Math.Min(23, last.Length)).TrimEnd(), out var at)) return;
-                var gap = DateTimeOffset.Now - at;
-                // 跨天启动时最后一条与现在差了一天以上：正常退出会补一行心跳，停一天以上就是没跑
-                if (gap < HangThreshold) return;
-                ExitTrace.Write($"上次会话 UI 心跳停在 {at:HH:mm:ss}（距本次启动 {gap.TotalMinutes:0} 分钟）：期间发生过界面卡死（未响应）");
+                DateTimeOffset? prev = null, last = null;
+                foreach (string line in File.ReadLines(today))
+                {
+                    if (line.Length < 23 || !DateTimeOffset.TryParse(
+                            line.AsSpan(0, 23).TrimEnd(), out var at)) continue;
+                    last = at;
+                    if (prev is { } p && at - p >= HangThreshold)
+                        ExitTrace.Write($"上次会话 UI 心跳在 {p:HH:mm:ss} → {at:HH:mm:ss} 之间断了 {(at - p).TotalMinutes:0} 分钟：期间发生过界面卡死（未响应）");
+                    prev = at;
+                }
+                // 最后一条距今超过阈值：上次会话末尾卡住后没能正常收尾（正常退出会补一行心跳，不会落到这里）
+                if (last is { } l && DateTimeOffset.Now - l >= HangThreshold)
+                    ExitTrace.Write($"上次会话 UI 心跳停在 {l:HH:mm:ss}（距本次启动 {(DateTimeOffset.Now - l).TotalMinutes:0} 分钟）：期间发生过界面卡死（未响应）");
             }
             catch
             {
@@ -88,12 +97,15 @@ namespace OpenLoop.App
             try
             {
                 var cutoff = DateTime.Today.AddDays(-(KeepDays - 1));
+                string todayName = Path.GetFileNameWithoutExtension(CurrentPath);
                 foreach (string file in Directory.EnumerateFiles(Dir, "ui-heartbeat-*.log"))
                 {
-                    // 文件名即日期：解析不出按删除处理（不该出现的名字留着也没用）
+                    // 文件名即日期：「ui-heartbeat-」13 个字符，日期从第 13 位起（此前取 Substring(12,8)
+                    // 连字符进去永远解析失败，每次启动把所有日期文件连当天的都删了，卡死留痕全被抹掉）
                     string name = Path.GetFileNameWithoutExtension(file);
+                    if (name == todayName) continue;
                     if (!DateTime.TryParseExact(
-                            name.Length > 12 ? name.Substring(12, 8) : name, "yyyyMMdd",
+                            name.Length >= 21 ? name.Substring(13, 8) : "", "yyyyMMdd",
                             null, System.Globalization.DateTimeStyles.None, out var day)
                         || day < cutoff)
                         File.Delete(file);

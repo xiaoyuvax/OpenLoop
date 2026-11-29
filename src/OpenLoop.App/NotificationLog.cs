@@ -1,6 +1,6 @@
 namespace OpenLoop.App
 {
-    internal sealed record NotificationEntry(DateTime At, string Title, string Text, bool Error);
+    internal sealed record NotificationEntry(DateTime At, string Title, string Text, bool Error, string Source, Func<bool> Open);
 
     /// <summary>壳里弹过的通知留一份（进程内），通知记录窗口按这份回看。</summary>
     internal static class NotificationLog
@@ -16,11 +16,11 @@ namespace OpenLoop.App
             lock (Gate) return [.. Items];
         }
 
-        public static void Add(string title, string text, bool error)
+        public static void Add(string title, string text, bool error, string source = null, Func<bool> open = null)
         {
             lock (Gate)
             {
-                Items.Add(new NotificationEntry(DateTime.Now, title ?? "", text ?? "", error));
+                Items.Add(new NotificationEntry(DateTime.Now, title ?? "", text ?? "", error, source ?? "", open));
                 if (Items.Count > Max) Items.RemoveRange(0, Items.Count - Max);
             }
             Changed?.Invoke();

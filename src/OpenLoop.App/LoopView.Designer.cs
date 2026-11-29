@@ -26,11 +26,11 @@
         private FilePreviewView _fileView;
         private PuppetActionView _puppetView;
         private LoopAppView _loopAppView;
-        private System.Windows.Forms.Label _lblDModel;
+        private AntdUI.Label _lblDModel;
         private AntdUI.Label _lblDEffort;
         private AntdUI.Label _lblDCtx;
         private AntdUI.Label _lblDCost;
-        private System.Windows.Forms.Label _lblDStatus;
+        private AntdUI.Label _lblDStatus;
         private AntdUI.Label _lblDPath;
         private AntdUI.Label _lblDOutside;
         private AntdUI.Switch _switchDOutside;
@@ -95,11 +95,11 @@
             _detailFlow = new FlowLayoutPanel();
             _sideBtw = new SideWorkView();
             _fileView = new FilePreviewView();
-            _lblDModel = new System.Windows.Forms.Label();
+            _lblDModel = new AntdUI.Label();
             _lblDEffort = new AntdUI.Label();
             _lblDCtx = new AntdUI.Label();
             _lblDCost = new AntdUI.Label();
-            _lblDStatus = new System.Windows.Forms.Label();
+            _lblDStatus = new AntdUI.Label();
             _lblDPath = new AntdUI.Label();
             _lblDOutside = new AntdUI.Label();
             _switchDOutside = new AntdUI.Switch();
@@ -275,8 +275,7 @@
             _fileView.Visible = false;
 
             // 多行说明：AutoSize 只按单行量高度，长模型名/状态会被裁成一行（F-20ed0f28）；
-            // 高由 ApplyDetail 里的 FitWrapped 按换行重算
-            // System.Windows.Forms.Label：没有 TextMultiLine，多行由 AutoSize=false + 显式高度决定
+            // 高由 ApplyDetail 里的 FitWrapped 按换行重算（与 SessionView 详情页同一控件口径：AntdUI.Label）
             _lblDModel.AutoSize = false;
             _lblDModel.Width = 260;
             _lblDModel.MaximumSize = new Size(260, 0);
@@ -303,7 +302,6 @@
             _lblDCost.ForeColor = UiStyle.Muted;
             _lblDCost.Margin = new Padding(0, 0, 0, 8);
 
-            // System.Windows.Forms.Label：没有 TextMultiLine，多行由 AutoSize=false + 显式高度决定
             _lblDStatus.AutoSize = false;
             _lblDStatus.Width = 260;
             _lblDStatus.MaximumSize = new Size(260, 0);

@@ -70,6 +70,20 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void SyncRuntime_refreshes_an_existing_app_without_touching_its_code()
+        {
+            string dir = LoopAppPaths.Create(_workspace, "demo", _skill, "演示", out _);
+            File.WriteAllText(Path.Combine(dir, "app.js"), "// agent 写的界面");
+            File.WriteAllText(Path.Combine(_skill, "references", "runtime", "openui.css"), "/* 新运行时 */");
+
+            Assert.True(LoopAppPaths.SyncRuntime(dir, _skill, out string error));
+
+            Assert.Null(error);
+            Assert.Equal("/* 新运行时 */", File.ReadAllText(Path.Combine(dir, "runtime", "openui.css")));
+            Assert.Equal("// agent 写的界面", File.ReadAllText(Path.Combine(dir, "app.js")));
+        }
+
+        [Fact]
         public void List_reads_the_title_from_app_json()
         {
             string dir = LoopAppPaths.Create(_workspace, "demo", _skill, "演示标题", out _);
@@ -98,12 +112,12 @@ namespace OpenLoop.Service.Tests
 
         private sealed class NoopHost : ILoopAppHost
         {
-            public Task<string> OpenAsync(string o, string u, CancellationToken c) => Task.FromResult("");
+            public Task<string> OpenAsync(string o, string u, string w, string k, CancellationToken c) => Task.FromResult("");
             public Task<string> EvalAsync(string o, string j, CancellationToken c) => Task.FromResult("");
             public Task<string> ReloadAsync(string o, CancellationToken c) => Task.FromResult("");
             public Task<string> ShotAsync(string o, CancellationToken c) => Task.FromResult("");
             public Task<string> StateAsync(string o, CancellationToken c) => Task.FromResult("");
-            public Task<string> UndockAsync(string o, CancellationToken c) => Task.FromResult("");
+            public Task<string> UndockAsync(string o, string k, CancellationToken c) => Task.FromResult("");
             public Task<string> DockAsync(string o, CancellationToken c) => Task.FromResult("");
             public Task<string> InteractAsync(string o, bool e, CancellationToken c) => Task.FromResult("");
             public Task<string> CloseAsync(string o, CancellationToken c) => Task.FromResult("");
@@ -143,6 +157,32 @@ namespace OpenLoop.Service.Tests
             finally
             {
                 try { Directory.Delete(bareRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void SyncSkill_refreshes_a_stale_copy_without_deleting_extra_files()
+        {
+            // 迭代发布要把仓库里的技能资产盖到部署态：只覆盖同名文件，用户自己加的文件留着
+            string target = Path.Combine(Path.GetTempPath(), "openui-global-" + Guid.NewGuid().ToString("N"));
+            string installed = Path.Combine(target, "openui");
+            Directory.CreateDirectory(Path.Combine(installed, "references", "runtime"));
+            File.WriteAllText(Path.Combine(installed, "SKILL.md"), "旧版");
+            File.WriteAllText(Path.Combine(installed, "references", "runtime", "openui.css"), "旧样式");
+            File.WriteAllText(Path.Combine(installed, "notes.md"), "用户自己的笔记");
+            try
+            {
+                int copied = LoopAppPaths.SyncSkill(_skill, target, out string error);
+
+                Assert.Null(error);
+                Assert.Equal(3, copied);
+                Assert.Equal("# openui", File.ReadAllText(Path.Combine(installed, "SKILL.md")));
+                Assert.Equal("/* runtime */", File.ReadAllText(Path.Combine(installed, "references", "runtime", "openui.css")));
+                Assert.Equal("用户自己的笔记", File.ReadAllText(Path.Combine(installed, "notes.md")));
+            }
+            finally
+            {
+                try { Directory.Delete(target, true); } catch { }
             }
         }
 

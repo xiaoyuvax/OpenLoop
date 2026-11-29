@@ -1,0 +1,258 @@
+using OpenLoop.Service.Config;
+using OpenLoop.Service.Models;
+
+namespace OpenLoop.App
+{
+    /// <summary>
+    /// 决策模型识别：从全部可用模型里挑出「决策引擎」下拉的候选。
+    /// 系统不掌握每家提供商哪些是决策模型（端点不报、目录里也没有这个字段），只能靠用户在
+    /// settings.json 的 DecisionModels 里手工登记；登记的 id 才进下拉，没登记就没有候选（回落文本模型）。
+    /// </summary>
+    internal static class DecisionModels
+    {
+        /// <summary>设置里登记的决策模型 id 列表（不区分大小写去重）。</summary>
+        public static List<string> Registered(AppSettings settings)
+            => (settings?.DecisionModels ?? [])
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+        /// <summary>可用模型里被登记为决策模型的那些（沿用 ModelChoices 的来源与免费判定）。</summary>
+        public static List<ModelInfo> All(AppSettings settings, bool onlyFree)
+        {
+            var ids = Registered(settings);
+            if (ids.Count == 0) return [];
+            var registered = ids.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return ModelChoices.Build(settings, onlyFree)
+                .Where(m => registered.Contains(m.Id))
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// 「提供商 / 模型 / 只看免费 / 推理强度」这一组控件的公共逻辑（Worker、Loop、新建会话、问题账本共用）：
+    /// 填提供商与模型列表、按提供商与免费开关过滤、程序性选中。
+    /// 各页面只保留自己的布局，以及「选中之后做什么」（落设置、刷新上下文与生图模型等）。
+    /// </summary>
+    internal sealed class ModelPicker
+    {
+        private readonly AntdUI.Select _provider;
+        private readonly AntdUI.Select _model;
+        private readonly AntdUI.Switch _free;
+        private readonly AntdUI.Select _effort;
+        private readonly Func<AppSettings> _settings;
+        private bool _filling;
+
+        /// <summary>决策模型是否被用户手动选过（选过才落 DecisionModel，程序默认的不落）。</summary>
+        private bool _decisionManual;
+
+        /// <summary>当前选中的决策模型；空 = 未选（分诊回落文本模型）。</summary>
+        internal string DecisionModel => _decisionManual ? _decisionModel : _decisionAuto;
+
+        private string _decisionModel = "";
+        private string _decisionAuto = "";
+
+        public ModelPicker(AntdUI.Select provider, AntdUI.Select model, AntdUI.Switch free,
+            AntdUI.Select effort, Func<AppSettings> settings)
+        {
+            _provider = provider;
+            _model = model;
+            _free = free;
+            _effort = effort;
+            _settings = settings;
+        }
+
+        /// <summary>填表或程序性赋值期间为 true：页面的选中变化处理器据此忽略自己引起的变化。</summary>
+        public bool Filling => _filling;
+
+        public bool OnlyFree
+        {
+            get => _free.Checked;
+            set => Guard(() => _free.Checked = value);
+        }
+
+        public string Effort => _effort.SelectedValue as string ?? "";
+
+        public string SelectedModel => _model.SelectedValue as string ?? "";
+
+        public void SelectEffort(string effort) => Guard(() => _effort.SelectedValue = effort ?? "");
+
+        /// <summary>重填提供商列表，保持当前选中。</summary>
+        public void FillProviders()
+        {
+            string selected = (_provider.SelectedValue as ProviderConfig)?.Name;
+            Guard(() =>
+            {
+                _provider.Items.Clear();
+                _provider.Items.Add(new AntdUI.SelectItem(Localization.T("AllProviders")) { Tag = null });
+                foreach (var (name, tag) in ProviderList.All(_settings?.Invoke()))
+                    _provider.Items.Add(new AntdUI.SelectItem(name) { Tag = tag });
+
+                int index = 0;
+                for (int i = 1; i < _provider.Items.Count; i++)
+                {
+                    if (_provider.Items[i] is AntdUI.SelectItem item
+                        && item.Tag is ProviderConfig provider
+                        && string.Equals(provider.Name, selected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+                _provider.SelectedIndex = index;
+            });
+        }
+
+        /// <summary>按当前提供商与「只看免费」重填模型列表；返回实际选中的模型（原选择被筛掉时退到第一条）。</summary>
+        public string FillModels(string model)
+        {
+            string result = model;
+            Guard(() =>
+            {
+                var settings = _settings?.Invoke();
+                var provider = _provider.SelectedValue as ProviderConfig;
+                var models = ModelChoices.FilterByProvider(ModelChoices.Build(settings, _free.Checked), provider);
+
+                // 「只看免费」把该提供商的模型全滤掉时，放一条禁用提示，避免空下拉让人以为是坏了
+                if (_free.Checked && provider != null && models.Count == 0
+                    && ModelChoices.FilterByProvider(ModelChoices.Build(settings, false), provider).Count > 0)
+                    models.Add(new ModelInfo { Id = "__notfree__", Name = Localization.T("ProviderModelsNotFree") });
+
+                ModelChoices.Fill(_model, models, settings);
+
+                if (provider == null && !string.IsNullOrWhiteSpace(result) && models.All(m => m.Id != result))
+                {
+                    var current = ModelCatalog.All.FirstOrDefault(m => m.Id == result);
+                    _model.Items.Add(new AntdUI.SelectItem(current?.Name ?? result) { Tag = result });
+                }
+
+                // 该提供商没有可用模型时清空选中（保留旧 id 会变成 Items 里不存在的幽灵选中，下拉弹不出来）；
+                // 全部提供商（provider == null）时不随便换掉用户显式选的模型。占位提示项不作为选中值。
+                if (provider != null && models.All(m => m.Id != result) && result != "__notfree__")
+                    result = models.FirstOrDefault()?.Id is string first && first != "__notfree__" ? first : "";
+                else if (string.IsNullOrWhiteSpace(result) && models.Count > 0 && models[0].Id != "__notfree__")
+                    result = models[0].Id;
+
+                _model.SelectedValue = result;
+            });
+            return result;
+        }
+
+        /// <summary>程序性选中模型；当前提供商没有它时先退回「全部提供商」再重填。</summary>
+        public string Select(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return model;
+            string result = model.Trim();
+            var provider = _provider.SelectedValue as ProviderConfig;
+            if (provider != null && !(provider.Models ?? []).Contains(result, StringComparer.OrdinalIgnoreCase))
+                Guard(() => _provider.SelectedIndex = 0);
+            return FillModels(result);
+        }
+
+        /// <summary>
+        /// 决策模型下拉：独立一组控件（提供商 / 模型 / 只看免费），按决策模型判据过滤。
+        /// 默认从全部可用决策模型里选一个；用户手动选过的历史记在 Settings.DecisionModel。
+        /// </summary>
+        public string FillDecision(AntdUI.Select provider, AntdUI.Select model, AntdUI.Switch free,
+            string saved)
+        {
+            _decisionProvider = provider;
+            _decisionModelSelect = model;
+            _decisionFree = free;
+            var settings = _settings?.Invoke();
+            bool onlyFree = free?.Checked ?? false;
+            var models = DecisionModels.All(settings, onlyFree);
+
+            // 提供商下拉：全部 + 拥有决策模型的提供商（与文本侧同一套 ProviderList）
+            Guard(() =>
+            {
+                provider.Items.Clear();
+                provider.Items.Add(new AntdUI.SelectItem(Localization.T("AllProviders")) { Tag = null });
+                foreach (var (name, tag) in ProviderList.All(settings))
+                {
+                    if (DecisionModels.All(settings, onlyFree)
+                        .Any(m => (tag?.Models ?? []).Contains(m.Id, StringComparer.OrdinalIgnoreCase)))
+                        provider.Items.Add(new AntdUI.SelectItem(name) { Tag = tag });
+                }
+                provider.SelectedIndex = 0;
+            });
+
+            return FillDecisionModels(saved);
+        }
+
+        private AntdUI.Select _decisionProvider;
+        private AntdUI.Select _decisionModelSelect;
+        private AntdUI.Switch _decisionFree;
+
+        /// <summary>按当前决策提供商与免费开关重填决策模型列表；返回实际选中的 id。</summary>
+        private string FillDecisionModels(string saved)
+        {
+            string result = _decisionManual ? _decisionModel : saved;
+            Guard(() =>
+            {
+                var settings = _settings?.Invoke();
+                bool onlyFree = _decisionFree?.Checked ?? false;
+                var provider = _decisionProvider?.SelectedValue as ProviderConfig;
+                var models = DecisionModels.All(settings, onlyFree);
+                if (provider != null)
+                {
+                    var ids = new HashSet<string>(provider.Models ?? [], StringComparer.OrdinalIgnoreCase);
+                    models = models.Where(m => ids.Contains(m.Id)).ToList();
+                }
+
+                _decisionModelSelect.Items.Clear();
+                foreach (var item in models)
+                    _decisionModelSelect.Items.Add(new AntdUI.SelectItem(item.Name) { Tag = item.Id });
+
+                if (_decisionManual && models.All(m => m.Id != result)) { result = ""; _decisionManual = false; }
+                if (!_decisionManual)
+                    result = string.IsNullOrWhiteSpace(saved) || models.All(m => m.Id != saved)
+                        ? models.FirstOrDefault()?.Id ?? ""
+                        : saved;
+
+                _decisionModelSelect.SelectedValue = result;
+                _decisionModel = result;
+                if (!_decisionManual) _decisionAuto = result;
+            });
+            return result;
+        }
+
+        /// <summary>决策模型页面的选中变化处理器：手动选过就记进设置（由调用方 Save）。</summary>
+        public void OnDecisionModelChanged()
+        {
+            if (_filling) return;
+            if (_decisionModelSelect?.SelectedValue is string id && !string.IsNullOrWhiteSpace(id))
+            {
+                _decisionManual = true;
+                _decisionModel = id;
+            }
+        }
+
+        public void OnDecisionProviderChanged() { if (!_filling) FillDecisionModels(""); }
+
+        /// <summary>决策提供商变化后的重填入口（表单调用）：返回实际选中的决策模型 id。</summary>
+        public string OnDecisionProviderChangedFill()
+        {
+            if (_filling) return _decisionModel;
+            FillDecisionModels("");
+            return _decisionModel;
+        }
+
+        /// <summary>决策侧「只看免费」切换后的重填入口（表单调用）：返回实际选中的决策模型 id。</summary>
+        public string OnDecisionFreeToggleFill()
+        {
+            if (_filling) return _decisionModel;
+            FillDecisionModels("");
+            return _decisionModel;
+        }
+
+        private void Guard(Action action)
+        {
+            bool guard = _filling;
+            _filling = true;
+            try { action(); }
+            finally { _filling = guard; }
+        }
+    }
+}

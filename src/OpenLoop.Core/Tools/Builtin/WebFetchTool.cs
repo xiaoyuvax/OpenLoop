@@ -20,10 +20,15 @@ namespace OpenLoop.Core.Tools.Builtin
         /// <summary>一轮抓取次数上限，构造时注入（账本 limit.web_fetches，默认 8）。</summary>
         private readonly int _maxFetches;
 
-        private static readonly HttpClient Http = new(new HttpClientHandler
+        private static readonly HttpClient Http = CreateClient(useProxy: true);
+        private static readonly HttpClient HttpDirect = CreateClient(useProxy: false);
+
+        /// <summary>直连兜底：系统代理（VPN）握手失败时 zcurl 类工具走直连常能成功，WebFetch 也保留同一条路。</summary>
+        private static HttpClient CreateClient(bool useProxy) => new(new HttpClientHandler
         {
             AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.All
+            AutomaticDecompression = DecompressionMethods.All,
+            UseProxy = useProxy
         })
         {
             Timeout = TimeSpan.FromSeconds(20)
@@ -88,6 +93,7 @@ namespace OpenLoop.Core.Tools.Builtin
                     $"本轮 WebFetch 已用满 {MaxFetches} 次：先把已取到的信息用起来，不要继续连续抓取。");
 
             int maxChars = Math.Clamp(args.Int("maxChars", DefaultChars), 1000, MaxCharsCap);
+            bool useProxy = true;
             try
             {
                 for (int hop = 0; ; hop++)
@@ -95,12 +101,17 @@ namespace OpenLoop.Core.Tools.Builtin
                     if (!await IsPublicTargetAsync(uri, ct))
                         return AgentToolResult.Failure($"拒绝抓取内网/环回地址：{uri.Host}");
 
-                    using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-                    request.Headers.UserAgent.ParseAdd("OpenLoop-WebFetch/1.0");
-                    request.Headers.Accept.ParseAdd(
-                        "text/html,text/plain,application/json,application/xml;q=0.9,*/*;q=0.1");
-
-                    using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+                    HttpResponseMessage response;
+                    try
+                    {
+                        response = await Http.SendAsync(BuildRequest(uri), HttpCompletionOption.ResponseHeadersRead, ct);
+                    }
+                    catch (HttpRequestException) when (useProxy)
+                    {
+                        // 系统代理（VPN/自建代理）握手失败：换直连重试一次，与 zcurl 的 --no-proxy 默认行为对齐。
+                        useProxy = false;
+                        response = await HttpDirect.SendAsync(BuildRequest(uri), HttpCompletionOption.ResponseHeadersRead, ct);
+                    }
                     int code = (int)response.StatusCode;
                     if (code is 301 or 302 or 303 or 307 or 308)
                     {
@@ -121,11 +132,7 @@ namespace OpenLoop.Core.Tools.Builtin
 
                     byte[] bytes = await ReadLimitedAsync(response, ct);
                     string body = Decode(bytes, response.Content.Headers.ContentType?.CharSet);
-                    string title = TitleOf(body);
-                    string text = HtmlToText(body);
-                    if (text.Length == 0) text = "（页面没有可读正文）";
-                    string head = title.Length > 0 ? $"URL: {uri}\n标题: {title}\n\n" : $"URL: {uri}\n\n";
-                    return AgentToolResult.Success(ToolText.Truncate(head + text, maxChars));
+                    return AgentToolResult.Success(FormatResult(uri, body, mediaType, maxChars));
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -136,6 +143,34 @@ namespace OpenLoop.Core.Tools.Builtin
             {
                 return AgentToolResult.Failure("抓取失败：" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// JSON 原样返回（结构化信息密度高，抽文本只会丢数据）；HTML 转纯文本；纯文本原样。
+        /// 截断对 JSON 用 HeadTail 保留头部（数据通常在列表条目里）并标注原始长度。
+        /// </summary>
+        internal static string FormatResult(Uri uri, string body, string mediaType, int maxChars)
+        {
+            string m = (mediaType ?? "").ToLowerInvariant();
+            if (m.Contains("json"))
+            {
+                string head = $"URL: {uri}\n\n";
+                return ToolText.HeadTail(head + body.Trim(), maxChars);
+            }
+            string title = TitleOf(body);
+            string text = HtmlToText(body);
+            if (text.Length == 0) text = "（页面没有可读正文）";
+            string head2 = title.Length > 0 ? $"URL: {uri}\n标题: {title}\n\n" : $"URL: {uri}\n\n";
+            return ToolText.Truncate(head2 + text, maxChars);
+        }
+
+        private static HttpRequestMessage BuildRequest(Uri uri)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.UserAgent.ParseAdd("OpenLoop-WebFetch/1.0");
+            request.Headers.Accept.ParseAdd(
+                "text/html,text/plain,application/json,application/xml;q=0.9,*/*;q=0.1");
+            return request;
         }
 
         /// <summary>域名解析后按实际 IP 判定，挡掉内网/环回/链路本地（防 SSRF）。</summary>

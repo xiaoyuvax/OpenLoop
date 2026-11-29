@@ -226,7 +226,7 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>
-        /// 事件驱动入口：新运行记录进来时看一眼要不要自己开一轮。
+        /// 事件驱动入口：新运行记录进来时看一眼要不要自己生成候选包（只提议，不评测、不采纳）。
         /// 开关/门槛/冷却/每日上限都在 settings 里，默认关。
         /// </summary>
         private void TryAutoEvolve(string workspace)
@@ -277,8 +277,9 @@ namespace OpenLoop.Service.Loop
                     At = now.ToString("O"),
                     Evidence = evidence
                 });
-                AppLog.Info($"自动演进启动：{workspace}（{evidence} 条待分诊观察）");
-                StartEvolve(workspace, settings.Model, "");
+                AppLog.Info($"自动演进生成候选包：{workspace}（{evidence} 条待分诊观察）");
+                // 只自动提议：评测与采纳都由用户在「问题账本」里发起（两个可见会话各跑一侧）
+                PrepareCandidate(workspace, settings.Model, "", []);
             }
             catch (Exception ex)
             {
@@ -312,12 +313,15 @@ namespace OpenLoop.Service.Loop
                 // 演进是「非即时集中分析」：把还没处置的 findings 分诊成本轮依据。
                 // 幂等：本轮失败/未采纳时它们仍是 open，下一轮再来。
                 string batch = "B-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-                var openFindings = FindingTriage.OpenFindings(workspace);
-                var harnessFindings = openFindings
-                    .Where(f => string.Equals(f.Target, FindingTriage.Harness, StringComparison.Ordinal))
+                // 方向取「最后一次分诊改判」；自报的 target 只是初判，没分诊过的不算分类
+                var openEntries = FindingTriage.OpenEntries(workspace).Where(e => e.Triaged).ToList();
+                var openFindings = openEntries.Select(e => e.Finding).ToList();
+                var harnessFindings = openEntries
+                    .Where(e => string.Equals(e.Target, FindingTriage.Harness, StringComparison.Ordinal))
+                    .Select(e => e.Finding)
                     .ToList();
                 // 源码类与考核无关：先派单。候选失败也不该把源码待办一起卡住。
-                DispatchSourceFindings(workspace, batch, openFindings);
+                DispatchSourceFindings(workspace, batch, openEntries);
 
                 Update(job, s =>
                 {
@@ -418,15 +422,15 @@ namespace OpenLoop.Service.Loop
         /// 派单只写一次（OpenFindings 不会再给已分诊的）。
         /// </summary>
         private static void DispatchSourceFindings(
-            string workspace, string batch, IReadOnlyList<FindingRecord> findings)
+            string workspace, string batch, IReadOnlyList<FindingEntry> entries)
         {
-            var source = findings
-                .Where(f => string.Equals(f.Target, FindingTriage.Source, StringComparison.Ordinal))
+            var source = entries
+                .Where(e => string.Equals(e.Target, FindingTriage.Source, StringComparison.Ordinal))
                 .ToList();
             if (source.Count == 0) return;
-            if (FindingTriage.WriteDispatch(workspace, batch, source) == null) return;
-            foreach (var finding in source)
-                FindingTriage.Append(workspace, finding.Id, FindingTriage.Dispatched, batch, "已写源码待办");
+            if (FindingTriage.WriteDispatch(workspace, batch, source.Select(e => e.Finding)) == null) return;
+            foreach (var entry in source)
+                FindingTriage.Append(workspace, entry.Finding.Id, FindingTriage.Dispatched, batch, "已写源码待办");
         }
 
         /// <summary>

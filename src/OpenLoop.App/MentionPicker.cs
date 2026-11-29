@@ -1,10 +1,11 @@
 using System.Text;
-using ChatFlow;
+using OpenLoop.Core.Tools;
 
 namespace OpenLoop.App
 {
     /// <summary>
-    /// @ 引用同工作区另一个会话：识别输入框末尾的 @token、列候选、拼给模型看的上下文。
+    /// @ 引用同工作区另一个会话：识别输入框末尾的 @token、列候选，
+    /// 发送时只给一句「用 ReadSession 查」的指引（不复制会话内容，模型按需精确查）。
     /// Worker 与 Loop 共用同一套判据，浮层复用命令联想（CommandPopup）。
     /// </summary>
     internal static class MentionPicker
@@ -37,20 +38,28 @@ namespace OpenLoop.App
             return items;
         }
 
-        /// <summary>把文本里命中的 @标题 展开成会话上下文；没有引用返回空串。</summary>
+        /// <summary>
+        /// 把文本里命中的 @标题 展开成「用 ReadSession 按需查」的指引；没有引用返回空串。
+        /// 只给会话标识与查法，不复制轮次内容——查什么、查几轮由模型按任务决定。
+        /// </summary>
         internal static string Context(string text, IEnumerable<MentionTarget> targets, int turns)
         {
             if (string.IsNullOrEmpty(text)) return "";
+            int count = Math.Clamp(turns <= 0 ? SessionQuery.DefaultCount : turns, 1, SessionQuery.MaxCount);
             var sb = new StringBuilder();
             foreach (var target in targets ?? [])
             {
                 if (string.IsNullOrWhiteSpace(target?.Title) || !HasToken(text, "@" + target.Title)) continue;
-                var list = target.Read?.Invoke() ?? [];
-                sb.AppendLine().Append(Localization.T("【引用会话「")).Append(target.Title).Append("」】").AppendLine();
-                sb.AppendLine(SessionMemoryTool.DescribeTurns(target.Title,
-                    LoopCollabHost.StateText(target.State), list, 0, Math.Max(1, turns)));
+                sb.AppendLine().Append("- 「").Append(target.Title).Append("」 · ").Append(target.Id)
+                  .Append(" · ").Append(LoopCollabHost.StateText(target.State))
+                  .Append(" · ").Append(target.Turns).Append(" 轮");
             }
-            return sb.Length == 0 ? "" : Localization.T("参考上下文（用户 @ 引用的同工作区会话）：") + sb.ToString().TrimEnd();
+            if (sb.Length == 0) return "";
+            return Localization.T("参考：用户 @ 引用了同工作区会话（内容没有复制进来，需要时用 ReadSession 工具按轮查阅）：")
+                   + sb.ToString()
+                   + Localization.T("调用示例：ReadSession(session=\"<标题或 id>\", count=")
+                   + count
+                   + Localization.T(")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数）。");
         }
 
         /// <summary>token 要独立成词：后面是行尾、空白或标点，避免「@A」误命中「@AB」。</summary>
@@ -68,13 +77,12 @@ namespace OpenLoop.App
         }
     }
 
-    /// <summary>可被 @ 引用的会话：标题用于插入与命中，<see cref="Read"/> 取该会话的轮次。</summary>
+    /// <summary>可被 @ 引用的会话：标题用于插入与命中，轮数/状态用于提示里的概览。</summary>
     internal sealed class MentionTarget
     {
         public string Title { get; init; }
         public string Id { get; init; }
         public int Turns { get; init; }
         public SessionState State { get; init; }
-        public Func<IReadOnlyList<ChatTurn>> Read { get; init; }
     }
 }

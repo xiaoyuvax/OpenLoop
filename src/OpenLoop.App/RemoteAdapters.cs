@@ -1,0 +1,130 @@
+using OpenLoop.Core.Messages;
+using OpenLoop.Service.Loop;
+using OpenLoop.Service.Worker;
+
+namespace OpenLoop.App.Remote
+{
+    /// <summary>Worker 快照/轮次 → 共享视图接口的适配（零拷贝：接口只投影已有字段）。</summary>
+    public sealed class WorkerRemoteTurn : IRemoteTurn
+    {
+        private readonly WorkerTurn _t;
+        public WorkerRemoteTurn(WorkerTurn t) => _t = t;
+        public string User => _t.User;
+        public string Assistant => _t.Assistant;
+        public string Reasoning => _t.Reasoning;
+        public string ToolLines => _t.ToolLines;
+        public string Timeline => _t.Timeline;
+        public int Steps => _t.Steps;
+        public long Ms => _t.Ms;
+        public bool Streaming => _t.Streaming;
+        public bool Notice => _t.Notice;
+        public string NoticeKind => _t.NoticeKind;
+        public bool Superseded => _t.Superseded;
+        public string Status => _t.Status;
+        public string Checkpoint => _t.Checkpoint;
+        public List<LlmMessage> Transcript => _t.Transcript;
+        public List<(string Thinking, string Answer)> PhasePairs =>
+            _t.Phases?.Select(p => (p.Thinking, p.Answer)).ToList();
+    }
+
+    public sealed class WorkerRemoteSnapshot : IRemoteSnapshot
+    {
+        private readonly WorkerSessionSnapshot _s;
+        public WorkerRemoteSnapshot(WorkerSessionSnapshot s) => _s = s;
+
+        /// <summary>原快照（AwaitRunAsync 的返回值要能转回具体类型给调用方用）。</summary>
+        public WorkerSessionSnapshot Underlying => _s;
+        public int Revision => _s.Revision;
+        public string State => _s.State;
+        public string Outcome => _s.Outcome;
+        public decimal? Cost => _s.Cost;
+        public int? ContextTokens => _s.ContextTokens;
+        public string TraceDirectory => _s.TraceDirectory;
+        public IReadOnlyList<IRemoteTurn> Turns => (_s.Turns ?? []).Select(t => new WorkerRemoteTurn(t)).ToList();
+        public IReadOnlyList<string> Pending => _s.Pending;
+        public IReadOnlyList<bool> PendingAuto => _s.PendingAuto;
+        public IReadOnlyList<string> PendingNotice => _s.PendingNotice;
+        public IReadOnlyList<IRemotePrompt> Prompts => (_s.Prompts ?? []).Select(p => new WorkerRemotePrompt(p)).ToList();
+    }
+
+    public sealed class WorkerRemotePrompt : IRemotePrompt
+    {
+        private readonly WorkerPromptView _p;
+        public WorkerRemotePrompt(WorkerPromptView p) => _p = p;
+        public string Id => _p.Id;
+        public string Kind => _p.Kind;
+        public string Category => _p.Category;
+        public string Text => _p.Text;
+        public string Tool => _p.Tool;
+        public string Detail => _p.Detail;
+        public string Reason => _p.Reason;
+    }
+
+    /// <summary>Loop 快照/轮次 → 共享视图接口的适配。</summary>
+    public sealed class LoopRemoteTurn : IRemoteTurn
+    {
+        private readonly LoopTurn _t;
+        public LoopRemoteTurn(LoopTurn t) => _t = t;
+        public string User => _t.User;
+        public string Assistant => _t.Assistant;
+        public string Reasoning => _t.Reasoning;
+        public string ToolLines => _t.ToolLines;
+        public string Timeline => _t.Timeline;
+        public int Steps => _t.Steps;
+        public long Ms => _t.Ms;
+        public bool Streaming => _t.Streaming;
+        public bool Notice => _t.Notice;
+        public string NoticeKind => _t.NoticeKind;
+        public bool Superseded => _t.Superseded;
+        public string Status => _t.Status;
+        public string Checkpoint => _t.Checkpoint;
+        public List<LlmMessage> Transcript => _t.Transcript;
+        public List<(string Thinking, string Answer)> PhasePairs =>
+            _t.Phases?.Select(p => (p.Thinking, p.Answer)).ToList();
+    }
+
+    public sealed class LoopRemoteSnapshot : IRemoteSnapshot
+    {
+        private readonly LoopSessionSnapshot _s;
+        public LoopRemoteSnapshot(LoopSessionSnapshot s) => _s = s;
+
+        /// <summary>原快照（AwaitRunAsync 的返回值要能转回具体类型给调用方用）。</summary>
+        public LoopSessionSnapshot Underlying => _s;
+        public int Revision => _s.Revision;
+        public string State => _s.State;
+        public string Outcome => _s.Outcome;
+        public decimal? Cost => _s.Cost;
+        public int? ContextTokens => _s.ContextTokens;
+        public string TraceDirectory => _s.TraceDirectory;
+        public IReadOnlyList<IRemoteTurn> Turns => (_s.Turns ?? []).Select(t => new LoopRemoteTurn(t)).ToList();
+        public IReadOnlyList<string> Pending => _s.Pending;
+        public IReadOnlyList<bool> PendingAuto => _s.PendingAuto;
+        public IReadOnlyList<string> PendingNotice => _s.PendingNotice;
+        public IReadOnlyList<IRemotePrompt> Prompts => (_s.Prompts ?? []).Select(p => new LoopRemotePrompt(p)).ToList();
+    }
+
+    public sealed class LoopRemotePrompt : IRemotePrompt
+    {
+        private readonly LoopPromptView _p;
+        public LoopRemotePrompt(LoopPromptView p) => _p = p;
+        public string Id => _p.Id;
+        public string Kind => _p.Kind;
+        public string Category => _p.Category;
+        public string Text => _p.Text;
+        public string Tool => _p.Tool;
+        public string Detail => _p.Detail;
+        public string Reason => _p.Reason;
+    }
+
+    /// <summary>接口补一个 Prompts 成员放这里：IRemoteSnapshot 本体在 RemoteSessionView.cs，这条扩展挂接口上。</summary>
+    public static class RemoteSnapshotExtensions
+    {
+        public static IReadOnlyList<IRemotePrompt> Prompts(this IRemoteSnapshot snapshot)
+            => snapshot switch
+            {
+                WorkerRemoteSnapshot w => w.Prompts,
+                LoopRemoteSnapshot l => l.Prompts,
+                _ => []
+            };
+    }
+}

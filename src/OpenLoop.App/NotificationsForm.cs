@@ -1,11 +1,12 @@
-using System.Text;
-
 namespace OpenLoop.App
 {
-    /// <summary>通知记录：把闪过的通知按时间列出来，可选中复制；开着时新通知实时追加。</summary>
+    /// <summary>通知记录：按时间列成表格（时间 / 级别 / 来源会话 / 标题 / 消息）；双击或右键菜单回到来源会话。</summary>
     internal sealed partial class NotificationsForm : Form
     {
         private static NotificationsForm _open;
+
+        private readonly List<NotificationRow> _rows = [];
+        private int _hoverRow = -1;
 
         public static void ShowLog(IWin32Window owner)
         {
@@ -28,6 +29,9 @@ namespace OpenLoop.App
         {
             InitializeComponent();
             Icon = UiIcons.App;
+            _table.CellHover += (_, e) => _hoverRow = (e?.RowIndex ?? 0) - 1;
+            _table.CellDoubleClick += OnCellDoubleClick;
+            _table.MouseUp += OnTableMouseUp;
             NotificationLog.Changed += RefreshLog;
             RefreshLog();
         }
@@ -42,28 +46,85 @@ namespace OpenLoop.App
                 return;
             }
 
-            bool atEnd = _txtLog.TextLength == 0 || _txtLog.SelectionStart >= _txtLog.TextLength - 1;
             var entries = NotificationLog.Snapshot();
-            var sb = new StringBuilder();
-            foreach (var entry in entries)
+            _rows.Clear();
+            // 新的在上：通知随时会追加，倒序看不用滚到底
+            for (int i = entries.Length - 1; i >= 0; i--)
             {
-                sb.Append(entry.At.ToString("yyyy-MM-dd HH:mm:ss")).Append("  ")
-                    .Append(Localization.T(entry.Error ? "NotificationLevelError" : "NotificationLevelInfo"))
-                    .Append("  ").AppendLine(entry.Title);
-                sb.AppendLine(entry.Text);
-                sb.AppendLine();
+                var entry = entries[i];
+                _rows.Add(new NotificationRow
+                {
+                    Time = entry.At.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Level = Localization.T(entry.Error ? "NotificationLevelError" : "NotificationLevelInfo"),
+                    Source = string.IsNullOrWhiteSpace(entry.Source) ? "—" : entry.Source,
+                    Title = entry.Title,
+                    Text = entry.Text,
+                    Open = entry.Open
+                });
             }
-            _txtLog.Text = entries.Length == 0 ? Localization.T("NotificationEmpty") : sb.ToString().TrimEnd();
-            if (atEnd)
+            _table.DataSource = null;
+            _table.DataSource = _rows;
+        }
+
+        private NotificationRow RowAt(int index)
+            => index >= 0 && index < _rows.Count ? _rows[index] : null;
+
+        private void OnCellDoubleClick(object sender, AntdUI.TableClickEventArgs e)
+            => OpenSource(RowAt((e?.RowIndex ?? 0) - 1));
+
+        /// <summary>双击或右键「打开来源会话」：会话页关掉了由宿主重新挂上（来源已删则什么都不做）。</summary>
+        private static void OpenSource(NotificationRow row)
+        {
+            if (row?.Open == null) return;
+            try { row.Open(); }
+            catch (Exception ex) { OpenLoop.Service.Logging.AppLog.Warn("打开通知来源会话失败：" + ex.Message); }
+        }
+
+        /// <summary>AntdUI 的 Table 没有右键事件，用悬浮行定位（与 LoopAppView 同一做法）。</summary>
+        private void OnTableMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            var row = RowAt(_hoverRow);
+            if (row == null) return;
+
+            var items = new AntdUI.IContextMenuStripItem[]
             {
-                _txtLog.SelectionStart = _txtLog.TextLength;
-                _txtLog.SelectionLength = 0;
-                _txtLog.ScrollToCaret();
+                new AntdUI.ContextMenuStripItem(Localization.T("NotificationOpenSource")) { ID = "open", Enabled = row.Open != null },
+                new AntdUI.ContextMenuStripItem(Localization.T("复制")) { ID = "copy" }
+            };
+            AntdUI.ContextMenuStrip.open(_table, item => OnRowMenu(row, item?.ID), items);
+        }
+
+        private void OnRowMenu(NotificationRow row, string id)
+        {
+            switch (id)
+            {
+                case "open": OpenSource(row); break;
+                case "copy": Copy(row); break;
             }
+        }
+
+        private static void Copy(NotificationRow row)
+        {
+            try
+            {
+                Clipboard.SetText(string.Join("\t", row.Time, row.Level, row.Source, row.Title, row.Text));
+            }
+            catch (Exception ex) { OpenLoop.Service.Logging.AppLog.Warn("复制通知失败：" + ex.Message); }
         }
 
         private void OnClear(object sender, EventArgs e) => NotificationLog.Clear();
 
         private void OnClose(object sender, EventArgs e) => Close();
+
+        private sealed class NotificationRow
+        {
+            public string Time { get; init; }
+            public string Level { get; init; }
+            public string Source { get; init; }
+            public string Title { get; init; }
+            public string Text { get; init; }
+            public Func<bool> Open { get; init; }
+        }
     }
 }

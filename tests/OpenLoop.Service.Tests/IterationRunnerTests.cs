@@ -348,6 +348,21 @@ namespace OpenLoop.Service.Tests
             Assert.Contains(offending, p => p.EndsWith("WebFetchTool.cs", StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// openui 资产不是版本节点，改它必须同时改壳里的指纹常数；这两处一起才是完整的一轮计划内改动。
+        /// </summary>
+        [Fact]
+        public void Openui_assets_and_their_fingerprint_are_part_of_the_round()
+        {
+            Assert.Empty(IterationRunner.UnexpectedChanges(
+            [
+                " M src/OpenUI/skills/openui/references/runtime/openui.css",
+                " M src/OpenUI/skills/openui/SKILL.md",
+                " M src/OpenLoop.App/OpenUiAssets.cs",
+                " M ShellVersion.props"
+            ]));
+        }
+
         [Fact]
         public void Publish_args_follow_the_publish_mode()
         {

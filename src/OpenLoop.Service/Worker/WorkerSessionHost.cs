@@ -107,6 +107,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>true=这条是 agent 自动插入的（协作监测汇报），界面要用特殊底色与用户敲的区分。</summary>
         public List<bool> PendingAuto { get; set; } = [];
 
+        /// <summary>这条的宿主提示来源（host / collab / mention…）：非空同样按宿主消息显示，与 <see cref="Pending"/> 一一对应。</summary>
+        public List<string> PendingNotice { get; set; } = [];
+
         /// <summary>发起方会话 id（协作会话才有）：它不隶属发起方，只记着是谁派的活。</summary>
         public string Parent { get; set; }
 
@@ -353,6 +356,12 @@ namespace OpenLoop.Service.Worker
             string noticeKind = null)
         {
             if (string.IsNullOrWhiteSpace(text) && (attachments == null || attachments.Count == 0)) return false;
+            // 宿主消息与用户消息完全分开：宿主消息不带附件（调用方误传也丢掉，丢完没正文就不发）
+            if (!string.IsNullOrWhiteSpace(noticeKind))
+            {
+                attachments = null;
+                if (string.IsNullOrWhiteSpace(text)) return false;
+            }
 
             string described = Attachments.Describe(attachments);
             if (described.Length > 0)
@@ -617,14 +626,15 @@ namespace OpenLoop.Service.Worker
                     session.SendSingleAfterStop = new PendingSend
                     {
                         Text = item.Text, Tag = item.Tag, ImageModel = item.ImageModel,
-                        Attachments = item.Attachments, Context = item.Context, NoticeKind = item.NoticeKind
+                        Attachments = item.Attachments, Context = item.Context, NoticeKind = item.NoticeKind,
+                        Auto = item.Auto
                     };
                     session.Cancel?.Cancel();
                     Changed?.Invoke(id);
                     return true;
                 }
 
-                Start(session, item.Tag ?? "task", item.Text, item.ImageModel, item.Attachments, item.Context, item.NoticeKind);
+                Start(session, item.Tag ?? "task", item.Text, item.ImageModel, item.Attachments, item.Context, NoticeKindOf(item));
             }
 
             Changed?.Invoke(id);
@@ -646,7 +656,9 @@ namespace OpenLoop.Service.Worker
                 session.Pending.RemoveAt(index);
                 session.Pending.Insert(0, new PendingSend
                 {
-                    Text = item.Text, Tag = item.Tag, Immediate = true, Context = item.Context
+                    Text = item.Text, Tag = item.Tag, Immediate = true, Context = item.Context,
+                    ImageModel = item.ImageModel, Attachments = item.Attachments,
+                    NoticeKind = item.NoticeKind, Auto = item.Auto
                 });
                 session.Paused = false;
                 session.UserEpoch++;
@@ -687,6 +699,8 @@ namespace OpenLoop.Service.Worker
         private void AnnouncePeers(Session session)
         {
             // 璋冪敤鏂规寔鏈?_lock
+            // 只读本进程板（AnnouncePeers 在会话锁内调用，别在锁里打 HTTP）；
+            // 跨板的同伴由 WorkerSessionService 开轮时的 peer-board 技能清单带上。
             var peers = OpenLoop.Service.Web.SessionBoard.Peers(
                 session.Workspace, AgentIdentity.IdFor("A", session.Id));
             // 只播报正在跑一轮的会话：会话收尾后登记还要在板上留 30 分钟，
@@ -846,6 +860,8 @@ namespace OpenLoop.Service.Worker
                 SessionId = session.Id,
                 // 协作工具只在设置里打开时挂给会话：关掉后连工具名都看不见
                 Collab = session.Settings().EnableCollab ? this : null,
+                // 会话查阅（ReadSession）始终可用：@ 引用同工作区会话后模型按轮查
+                SessionReader = this,
                 Tag = tag,
                 Text = text,
                 Context = context,
@@ -1087,7 +1103,7 @@ namespace OpenLoop.Service.Worker
                     {
                         startedNext = true;
                         Start(session, sendSingle.Tag ?? "task", sendSingle.Text, sendSingle.ImageModel,
-                            sendSingle.Attachments, sendSingle.Context, sendSingle.NoticeKind);
+                            sendSingle.Attachments, sendSingle.Context, NoticeKindOf(sendSingle));
                     }
                 }
 
@@ -1278,14 +1294,19 @@ namespace OpenLoop.Service.Worker
             }
         }
 
+        /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮。</summary>
         private static List<PendingSend> TakeBatch(List<PendingSend> pending)
         {
             if (pending.Count == 0) return new List<PendingSend>();
             bool immediate = pending[0].Immediate;
-            var batch = pending.Where(p => p.Immediate == immediate).ToList();
+            bool notice = IsNotice(pending[0]);
+            var batch = pending.Where(p => p.Immediate == immediate && IsNotice(p) == notice).ToList();
             foreach (var item in batch) pending.Remove(item);
             return batch;
         }
+
+        private static bool IsNotice(PendingSend item)
+            => item.Auto || !string.IsNullOrWhiteSpace(item.NoticeKind);
 
         /// <summary>合并批次的提示来源：agent 自动插入（Auto）与宿主显式标记（NoticeKind）都按协作提示样式显示。</summary>
         private static string NoticeKindOf(PendingSend item)
@@ -1344,6 +1365,7 @@ namespace OpenLoop.Service.Worker
             }).ToList(),
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
+            PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),
             Parent = ParentOf(session.Id),
             Prompts = session.Prompts.Select(p => new WorkerPromptView
             {

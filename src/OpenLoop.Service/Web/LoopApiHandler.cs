@@ -5,6 +5,8 @@ using OpenLoop.Service.Bus;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Loop;
+using OpenLoop.Service.Logging;
+using OpenLoop.Service.Storage;
 using OpenLoop.Service.Source;
 
 namespace OpenLoop.Service.Web
@@ -17,12 +19,16 @@ namespace OpenLoop.Service.Web
         private readonly LoopService _loop;
         private readonly IterationService _iteration;
         private readonly string _key;
+        private readonly LoopSessionHost _sessions;
 
-        public LoopApiHandler(LoopService loop, IterationService iteration, string key)
+        public LoopApiHandler(LoopService loop, IterationService iteration, string key,
+            LoopSessionHost sessions = null)
         {
             _loop = loop;
             _iteration = iteration;
             _key = key;
+            _sessions = sessions;
+            if (_sessions != null) _sessions.Loop = loop;
         }
 
         public bool Handle(WebRequest req)
@@ -37,6 +43,10 @@ namespace OpenLoop.Service.Web
 
             if (method == "GET" && parts.Length == 2 && parts[1] == "capabilities")
                 return Json(req, new { worker = false, loop = true, workspace = AppSettings.Load()?.Workspace ?? "" });
+
+            // Loop 会话（服务侧化后跑在 I 里）：/api/loop/sessions/*，镜像 Worker 的 /api/sessions/*
+            if (parts.Length >= 3 && parts[1] == "loop" && parts[2] == "sessions")
+                return HandleSessions(req, method, parts);
 
             if (parts.Length < 3 || parts[1] != "loop") return NotFound(req);
 
@@ -61,6 +71,71 @@ namespace OpenLoop.Service.Web
                         return Json(req, new { stopped = _loop.StopEvolve(body.Workspace) });
                     }
                     return NotFound(req);
+
+                case "candidate":
+                {
+                    if (method == "GET" && parts.Length == 3)
+                        return Json(req, _loop.GetCandidate(Query(req, "workspace")));
+                    if (method != "POST" || parts.Length != 4) return NotFound(req);
+
+                    switch (parts[3])
+                    {
+                        case "prepare":
+                        {
+                            var body = ReadBody<PrepareRequest>(req);
+                            if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                                return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            try
+                            {
+                                return Json(req, _loop.PrepareCandidate(
+                                    body.Workspace, body.Model, body.Effort, body.Findings ?? []), 202);
+                            }
+                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+                            {
+                                return Json(req, new { ok = false, error = ex.Message }, 400);
+                            }
+                        }
+
+                        case "run":
+                        {
+                            var body = ReadBody<EvalRunRequest>(req);
+                            if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                                return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            try
+                            {
+                                return Json(req, _loop.StartEval(body.Workspace, body.Role), 202);
+                            }
+                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+                            {
+                                return Json(req, new { ok = false, error = ex.Message }, 400);
+                            }
+                        }
+
+                        case "stop":
+                        {
+                            var body = ReadBody<EvalRunRequest>(req);
+                            if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            return Json(req, new { stopped = _loop.StopEval(body.Workspace, body.Role) });
+                        }
+
+                        case "adopt":
+                        {
+                            var body = ReadBody<WorkspaceRequest>(req);
+                            if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            try
+                            {
+                                return Json(req, new { ok = true, version = _loop.AdoptCandidate(body.Workspace) });
+                            }
+                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+                            {
+                                return Json(req, new { ok = false, error = ex.Message }, 400);
+                            }
+                        }
+
+                        default:
+                            return NotFound(req);
+                    }
+                }
 
                 case "iteration":
                 {
@@ -244,6 +319,135 @@ namespace OpenLoop.Service.Web
         private static string Query(WebRequest req, string name)
             => req.Queries?[name] ?? "";
 
+        /// <summary>
+        /// /api/loop/sessions/*：Loop 会话的会话 API，逐条镜像 WorkerApiHandler 的 /api/sessions/*。
+        /// parts: api / loop / sessions [/ {id} [/ {action}]]。
+        /// </summary>
+        private bool HandleSessions(WebRequest req, string method, string[] parts)
+        {
+            if (_sessions == null) return NotFound(req);
+
+            if (method == "GET" && parts.Length == 3)
+                return Json(req, _sessions.List(summary: req.Queries?["summary"] is "1" or "true"));
+
+            if (method == "POST" && parts.Length == 3)
+            {
+                var body = ReadBody<SessionsRequest>(req);
+                if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                var snapshot = _sessions.Create(body.Workspace ?? "", body.Model ?? "", body.Effort ?? "",
+                    AppSettings.Load, body.Id);
+                return Json(req, snapshot, 201);
+            }
+
+            if (parts.Length < 4) return NotFound(req);
+            string id = parts[3];
+
+            if (method == "GET" && parts.Length == 4)
+            {
+                var snapshot = _sessions.Get(id);
+                if (snapshot == null) return NotFound(req);
+                // 版本没变时只回 304：壳每 250ms 轮询一次，整份轮次正文的序列化与传输都省掉（F-df36eed4）
+                if (snapshot.Revision > 0
+                    && long.TryParse(req.Queries?["since"], out long since) && since == snapshot.Revision)
+                    return Unchanged(req);
+                return Json(req, snapshot);
+            }
+
+            if (method == "DELETE" && parts.Length == 4)
+            {
+                var current = _sessions.Get(id);
+                if (current == null || !_sessions.Remove(id)) return NotFound(req);
+                // 界面删会话 = 连历史一起删，否则重启后又会从索引冒出来
+                ChatHistory.Delete(current.Workspace, id);
+                return Json(req, new { ok = true }, 200);
+            }
+
+            if (method != "POST" || parts.Length != 5) return NotFound(req);
+
+            switch (parts[4].ToLowerInvariant())
+            {
+                case "messages":
+                {
+                    var body = ReadBody<MessageRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var current = _sessions.Get(id);
+                    if (current == null) return NotFound(req);
+                    var limit = Media.MediaModels.AttachmentLimit(current.Model);
+                    var saved = body.Paths is { Count: > 0 }
+                        ? Media.Attachments.SaveFiles(current.Workspace, id, body.Paths, limit, out string attachmentError)
+                        : Media.Attachments.Save(current.Workspace, id, body.Attachments, limit, out attachmentError);
+                    if (saved == null) return Json(req, new { ok = false, error = attachmentError }, 400);
+                    return _sessions.Send(id, body.Tag, body.Text, body.Immediate, body.ImageModel, saved,
+                            body.Context, body.NoticeKind)
+                        ? Json(req, _sessions.Get(id))
+                        : NotFound(req);
+                }
+                case "pending":
+                {
+                    var body = ReadBody<PendingRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    bool ok = string.Equals(body.Action, "send", StringComparison.OrdinalIgnoreCase)
+                        ? _sessions.SendSingle(id, body.Index)
+                        : string.Equals(body.Action, "now", StringComparison.OrdinalIgnoreCase)
+                            ? _sessions.SendNow(id, body.Index)
+                            : _sessions.RemovePending(id, body.Index);
+                    return ok ? Json(req, _sessions.Get(id)) : NotFound(req);
+                }
+                // 别的会话/壳推进来的自动提示（协作监测汇报、私信、自愈「继续」）：仿用户消息入队
+                case "notice":
+                {
+                    var body = ReadBody<NoticeRequest>(req);
+                    if (body == null || string.IsNullOrWhiteSpace(body.Text))
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    return _sessions.EnqueueAuto(id, body.Text, body.Tag ?? "mention")
+                        ? Json(req, _sessions.Get(id))
+                        : NotFound(req);
+                }
+                // /report：只落 findings，不碰会话、不调模型、不触发演进
+                case "report":
+                {
+                    var body = ReadBody<NoticeRequest>(req);
+                    var current = _sessions.Get(id);
+                    if (body == null || current == null) return NotFound(req);
+                    var (ok, message) = Core.Store.FindingTriage.Report(current.Workspace, body.Text ?? "");
+                    return Json(req, new { ok, message }, ok ? 200 : 400);
+                }
+                case "stop":
+                    return _sessions.Stop(id) ? Json(req, _sessions.Get(id)) : NotFound(req);
+                case "interrupt":
+                {
+                    var body = ReadBody<InterruptRequest>(req);
+                    return _sessions.Interrupt(id, body?.On ?? true) ? Json(req, _sessions.Get(id)) : NotFound(req);
+                }
+                case "resume":
+                    return _sessions.Resume(id) ? Json(req, _sessions.Get(id)) : NotFound(req);
+                case "truncate":
+                {
+                    var body = ReadBody<TruncateRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    return _sessions.Truncate(id, body.Keep)
+                        ? Json(req, _sessions.Get(id))
+                        : NotFound(req);
+                }
+                case "model":
+                {
+                    var body = ReadBody<ModelRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    if (!_sessions.SetModel(id, body.Model, body.Effort)) return NotFound(req);
+                    if (!string.IsNullOrWhiteSpace(body.Model)) RecordRecent(body.Model);
+                    return Json(req, _sessions.Get(id));
+                }
+                case "approval":
+                {
+                    var body = ReadBody<ApprovalAnswer>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    return _sessions.ResolvePrompt(id, body.Id, body.Decision) ? Json(req, _sessions.Get(id)) : NotFound(req);
+                }
+                default:
+                    return NotFound(req);
+            }
+        }
+
         private static T ReadBody<T>(WebRequest req) where T : class
         {
             try
@@ -271,6 +475,14 @@ namespace OpenLoop.Service.Web
         {
             req.Response.StatusCode = 404;
             req.Response.Buffer = Encoding.UTF8.GetBytes("not found");
+            return true;
+        }
+
+        /// <summary>304：客户端带上 ?since= 且版本没变，不必回正文（F-df36eed4）。</summary>
+        private static bool Unchanged(WebRequest req)
+        {
+            req.Response.StatusCode = 304;
+            req.Response.Buffer = [];
             return true;
         }
 
@@ -336,10 +548,97 @@ namespace OpenLoop.Service.Web
             public string Mode { get; set; }
         }
 
+        private sealed class PrepareRequest
+        {
+            public string Workspace { get; set; }
+            public string Model { get; set; }
+            public string Effort { get; set; }
+            public List<string> Findings { get; set; } = [];
+        }
+
+        private sealed class EvalRunRequest
+        {
+            public string Workspace { get; set; }
+            public string Role { get; set; }
+        }
+
         private sealed class AutoRequest
         {
             public string Workspace { get; set; }
             public bool Enabled { get; set; }
+        }
+
+        // ===== /api/loop/sessions/* 的请求体（与 WorkerApiHandler 同形状）=====
+
+        private sealed class SessionsRequest
+        {
+            public string Id { get; set; }
+            public string Workspace { get; set; }
+            public string Model { get; set; }
+            public string Effort { get; set; }
+        }
+
+        private sealed class ModelRequest
+        {
+            public string Model { get; set; }
+            public string Effort { get; set; }
+        }
+
+        private sealed class MessageRequest
+        {
+            public string Text { get; set; }
+            public string Tag { get; set; }
+            public string Context { get; set; }
+            public bool Immediate { get; set; }
+            public string ImageModel { get; set; }
+            public List<Media.AttachmentPayload> Attachments { get; set; }
+            public List<string> Paths { get; set; }
+            public string NoticeKind { get; set; }
+        }
+
+        private sealed class NoticeRequest
+        {
+            public string Text { get; set; }
+            public string Tag { get; set; }
+        }
+
+        private sealed class PendingRequest
+        {
+            public int Index { get; set; }
+            public string Action { get; set; }
+        }
+
+        private sealed class InterruptRequest
+        {
+            /// <summary>false = 收回软打断（排队项改回「等本轮」）；缺省 true。</summary>
+            public bool On { get; set; } = true;
+        }
+
+        private sealed class TruncateRequest
+        {
+            public int Keep { get; set; }
+        }
+
+        private sealed class ApprovalAnswer
+        {
+            public string Id { get; set; }
+            public int Decision { get; set; }
+        }
+
+        /// <summary>Web 壳选模型也算一次使用：与 WinForms 共用同一份 RecentModels。</summary>
+        private static void RecordRecent(string model)
+        {
+            try
+            {
+                var settings = AppSettings.Load();
+                if (settings == null) return;
+                settings.RecordRecentModel(model);
+                settings.Save();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("记最近模型失败：" + ex.Message);
+            }
         }
     }
 }

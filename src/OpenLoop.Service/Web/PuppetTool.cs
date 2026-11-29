@@ -17,6 +17,12 @@ namespace OpenLoop.Service.Web
     {
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
+        /// <summary>留言板 JSON 不转义中文（模型读 \uXXXX 很费劲）。</summary>
+        private static readonly JsonSerializerOptions BoardJson = new()
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
         /// <summary>响应回填模型的字节上限（账本 limit.puppet_result，注入；0=默认）。</summary>
         private readonly int _maxBytes;
 
@@ -30,8 +36,8 @@ namespace OpenLoop.Service.Web
         public string Description =>
             "探测 Puppet 实例与状态。target=self 走本进程内 Hub（不经端口、无网络）；target=a / i / shell 走 Puppet 接口。" +
             "壳只被动提供窗口/会话状态；Web 页面是不完整 Puppet（实例 WebUi，只有页面状态与截图钩子，截图需页面勾选开关）。" +
-            "chat=读本机会话留言板；book=看在场会话、各自在做的事与最近几次工具步骤；say=以本会话身份发言（text、to），用于会话间协作。" +
-            "带 to（或在正文里 @ 一个同工作区会话）的 say 是私信：只有你与目标可见，并会直接投递到目标会话的输入队列（协作提示样式），不必等它来读板；省略才是广播。";
+            "chat=读会话留言板（合并 @A 的 Worker 板与 @I 的 Loop 板，只显示同工作区的会话）；book=看在场会话、各自在做的事与最近几次工具步骤；say=以本会话身份发言（text、to），用于会话间协作。" +
+            "带 to（或在正文里 @ 一个同工作区会话）的 say 是私信：只有你与目标可见，写在目标会话所在的留言板上，目标进程会取到并推进它的输入队列（协作提示样式）；省略才是广播。";
 
         public string ParamsSchema =>
             "target: self|a|i|shell（默认 self）; action: registry|state|get|describe|invoke|chat|book|say（默认 registry）; " +
@@ -57,6 +63,10 @@ namespace OpenLoop.Service.Web
             string route;
             string body = null;
             string self = AgentIdentity.Id;
+            // 留言板读取（book/chat）走合并视图：Worker 会话在 @A、Loop 会话在 @I，只显示同工作区的会话；
+            // 别人的私信（say 带 to）只对发送方与目标可见。
+            if ((action is "book" or "chat") && !string.IsNullOrWhiteSpace(self))
+                return Board(action, self, args);
             // 私信（say 带 to）投递用：目标与原文，投递在写板成功之后
             string recipient = null;
             string saidText = null;
@@ -111,17 +121,34 @@ namespace OpenLoop.Service.Web
                         // 两者都没有就是广播（要对方自己来读板）。
                         recipient = PeerDelivery.MentionOf(saidText, args.Str("to"));
                         if (string.Equals(recipient, self, StringComparison.OrdinalIgnoreCase)) recipient = null;
+                        // 显式 to 但只写了个前缀/写错了：不是本工作区的会话就不发，别静默改成广播
+                        if (recipient != null && !string.IsNullOrWhiteSpace(args.Str("to")))
+                        {
+                            var (resolved, refusal) = PeerDelivery.Resolve(recipient);
+                            if (refusal != null) return AgentToolResult.Failure(refusal);
+                            recipient = resolved;
+                        }
                         route = "/agent/book/heartbeat";
-                        body = JsonSerializer.Serialize(new { id = self, say = saidText, sayTo = recipient });
+                        body = JsonSerializer.Serialize(new
+                        {
+                            id = self, purpose = BoardPurpose(self), say = saidText, sayTo = recipient
+                        });
                         break;
                     }
                 default:
                     return AgentToolResult.Failure($"未知 action：{action}（可用 registry/state/get/describe/invoke/chat/book/say）");
             }
 
-            // 留言板在 A 的 Puppet 实例上：壳里的 Loop 会话固定走 a，A 里的 Worker 会话走 self。
+            // 留言板按角色分两块（Worker @A、Loop @I）：本进程的会话走 self，别的进程走对端；
+            // 私信写到目标会话所在的那块板，目标进程在自己的 AgentBook 里取信（不经 /api/*）。
             if ((action is "chat" or "say" or "book") && !string.IsNullOrWhiteSpace(self))
-                target = AgentIdentity.BoardTarget;
+            {
+                string boardRole = action == "say" && recipient != null ? BoardOf(recipient) : null;
+                target = boardRole == null ? AgentIdentity.BoardTarget
+                    : string.Equals(boardRole, (PuppetBridge.SelfRole ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                        ? "self"
+                        : boardRole;
+            }
 
             // HTTP 走 querystring；进程内 Hub 按完整 path 精确匹配路由，path 里不能带 "?..."，
             // query 必须经 Hub 的 query 参数传（否则 /agent/book?x 落到 unknown-route）。
@@ -131,9 +158,10 @@ namespace OpenLoop.Service.Web
             bool post = action is "invoke" or "say";
             bool board = action is "chat" or "say" or "book";
 
-            // 留言板在 A 上；A 掉线时同一个会话继续用 I（再不行用本进程兜底）。
+            // 留言板按角色分两块（Worker @A、Loop @I）：只投目标那块板；
+            // 投不出去再落到本进程的板（私信还在，只是目标进程收不到）。
             string[] candidates = board && !string.IsNullOrWhiteSpace(self)
-                ? (target == "a" ? new[] { "a", "i", "self" } : new[] { target, "self" })
+                ? new[] { target, "self" }
                 : new[] { target };
 
             Exception lastError = null;
@@ -148,7 +176,7 @@ namespace OpenLoop.Service.Web
                         var response = post
                             ? await hub.PostAsync(urlPath, query: query.Count > 0 ? query : null, body: JsonBody(body))
                             : await hub.GetAsync(urlPath, query: query.Count > 0 ? query : null);
-                        return await FinishAsync(response.Status, response.Body, action, recipient, self, saidText, ct);
+                        return Finish(response.Status, response.Body, action, self, NoteFor(candidate, recipient));
                     }
                     catch (Exception ex)
                     {
@@ -181,7 +209,7 @@ namespace OpenLoop.Service.Web
 
                     using var response = await Http.SendAsync(request, ct);
                     string text = await response.Content.ReadAsStringAsync(ct);
-                    return await FinishAsync((int)response.StatusCode, text, action, recipient, self, saidText, ct);
+                    return Finish((int)response.StatusCode, text, action, self, NoteFor(candidate, recipient));
                 }
                 catch (Exception ex)
                 {
@@ -195,25 +223,105 @@ namespace OpenLoop.Service.Web
         }
 
         /// <summary>
-        /// 收尾：私信（say 带 to）在写板成功后主动投递到目标会话的队列；
-        /// 读板结果按「私信只有发送方与目标可见」过滤掉别人的私信。
+        /// book/chat 的合并视图：Worker 板（@A）与 Loop 板（@I）合起来，只留同工作区的会话与留言；
+        /// 定向留言只对发送方与目标可见（BoardPrivacy 同一判据，这里直接按 to 过滤）。
         /// </summary>
-        private async Task<AgentToolResult> FinishAsync(int status, string body, string action,
-            string recipient, string self, string saidText, CancellationToken ct)
+        private AgentToolResult Board(string action, string self, ToolArgs args)
+        {
+            var (agents, messages) = PuppetBoard.ReadAll();
+            string ws = SessionBoard.Normalize(AgentIdentity.Workspace ?? "");
+            bool sameWorkspace = ws.Length > 0;
+            var visible = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { self, PuppetBoard.UserId };
+            foreach (var agent in agents)
+                if (!string.IsNullOrEmpty(agent.Id)
+                    && (!sameWorkspace || SessionBoard.Normalize(agent.Purpose ?? "").EndsWith(ws, StringComparison.OrdinalIgnoreCase)))
+                    visible.Add(agent.Id);
+
+            if (action == "book")
+            {
+                var now = DateTime.Now;
+                var list = agents
+                    .Where(a => visible.Contains(a.Id ?? ""))
+                    .GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.First())
+                    .Select(a => new
+                    {
+                        id = a.Id,
+                        purpose = a.Purpose,
+                        operation = a.Operation,
+                        host = a.Host,
+                        steps = a.Steps ?? [],
+                        idleSeconds = Math.Max(0, (int)(now - a.LastActive).TotalSeconds),
+                        estimatedWaitSeconds = a.EstimatedWaitSeconds
+                    })
+                    .ToList();
+                return AgentToolResult.Success(JsonSerializer.Serialize(new { ok = true, board = "merged", agents = list }, BoardJson));
+            }
+
+            string q = args.Str("q");
+            string from = args.Str("from");
+            string to = args.Str("to");
+            int tail = int.TryParse(args.Str("tail"), out int count) ? count : 10;
+            var shown = messages
+                .Where(m => visible.Contains(m.AgentId ?? ""))
+                .Where(m => string.IsNullOrEmpty(m.To)
+                    || string.Equals(m.To, self, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(m.AgentId, self, StringComparison.OrdinalIgnoreCase))
+                .Where(m => string.IsNullOrEmpty(q) || (m.Text ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Where(m => string.IsNullOrEmpty(from) || string.Equals(m.AgentId, from, StringComparison.OrdinalIgnoreCase))
+                .Where(m => string.IsNullOrEmpty(to) || string.Equals(m.To ?? "", to, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(m => m.At).ThenBy(m => m.Seq)
+                .ToList();
+            if (tail > 0 && shown.Count > tail) shown = shown.Skip(shown.Count - tail).ToList();
+            return AgentToolResult.Success(JsonSerializer.Serialize(new
+            {
+                ok = true,
+                board = "merged",
+                messages = shown.Select(m => new
+                {
+                    seq = m.Seq, agentId = m.AgentId, text = m.Text, to = m.To, at = m.At, host = m.Host
+                })
+            }, BoardJson));
+        }
+
+        /// <summary>
+        /// 收尾：读板结果按「私信只有发送方与目标可见」过滤掉别人的私信；
+        /// 私信写在哪个板上由 note 说明（目标进程自己会取到并推进队列）。
+        /// </summary>
+        private AgentToolResult Finish(int status, string body, string action, string self, string note)
         {
             bool board = action is "say" or "chat" or "book";
             string text = board && !string.IsNullOrWhiteSpace(self)
                 ? BoardPrivacy.Filter(body, self)
                 : body;
             var result = Result(status, text);
-            if (!result.Ok || string.IsNullOrWhiteSpace(recipient)) return result;
-
-            string delivery = await PeerDelivery.DeliverAsync(self, recipient, saidText, ct)
-                .ConfigureAwait(false);
-            string note = string.IsNullOrWhiteSpace(delivery)
-                ? $"（已作为私信投递到 {recipient} 的输入队列）"
-                : delivery;
+            if (!result.Ok || string.IsNullOrWhiteSpace(note)) return result;
             return AgentToolResult.Success((result.Data ?? "") + "\n" + note);
+        }
+
+        /// <summary>会话 id 前缀决定它登记在哪块板：I- 在 @I，其余在 @A。</summary>
+        private static string BoardOf(string agentId)
+            => (agentId ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase) ? "i" : "a";
+
+        /// <summary>写在对端的板上时带上自己的用途（含工作区），同工作区的会话才看得见。</summary>
+        private static string BoardPurpose(string self)
+        {
+            string workspace = AgentIdentity.Workspace;
+            if (string.IsNullOrWhiteSpace(workspace)) return null;
+            string role = (self ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase) ? "Loop" : "Worker";
+            return role + " 会话 · " + workspace;
+        }
+
+        /// <summary>私信落在哪块板上：目标就在本进程，或写到了对端；对端不可达时退到本机板。</summary>
+        private static string NoteFor(string candidate, string recipient)
+        {
+            if (string.IsNullOrWhiteSpace(recipient)) return null;
+            string board = BoardOf(recipient);
+            if (string.Equals(board, (PuppetBridge.SelfRole ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                return "（已写入本机留言板，目标会话会读到）";
+            if (string.Equals(candidate, "self", StringComparison.Ordinal))
+                return "（对方进程不可达，私信只留在本机留言板上，它不会主动收到）";
+            return $"（已写入 {(board == "i" ? "@I" : "@A")} 留言板，目标会话会读到）";
         }
 
         private static string SelfEndpoint()

@@ -1,4 +1,6 @@
 using System.Text;
+using OpenLoop.Core.Store;
+using OpenLoop.Core.Tools;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Storage;
@@ -44,8 +46,8 @@ namespace OpenLoop.Service.Worker
             foreach (var task in tasks)
             {
                 string id = Guid.NewGuid().ToString("N")[..8];
-                string model = string.IsNullOrWhiteSpace(task.Model) ? initiator.Model : task.Model;
-                CreateCollab(id, workspace, model, initiator.Effort, settings, reuse ? initiatorId : null);
+                // 协作会话一律沿用发起方的模型与强度（两侧同口径）：换模型走发起方自己的 SetModel
+                CreateCollab(id, workspace, initiator.Model, initiator.Effort, settings, reuse ? initiatorId : null);
                 lock (_lock) _collabParent[id] = initiatorId;
                 SessionLineage.Link(new SessionLink
                 {
@@ -98,7 +100,7 @@ namespace OpenLoop.Service.Worker
         }
 
         /// <summary>读一个会话的轮次与当前状态；不给 id 时列发起方工作区的会话。</summary>
-        public string ReadSession(string initiatorId, string sessionId, int offset, int count)
+        public string ReadSession(string initiatorId, string sessionId, int offset, int step, int count, int steps, string query)
         {
             Session initiator = null;
             lock (_lock) _sessions.TryGetValue(initiatorId ?? "", out initiator);
@@ -110,11 +112,31 @@ namespace OpenLoop.Service.Worker
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(rows);
 
             var match = rows.FirstOrDefault(s => string.Equals(s.Id, sessionId, StringComparison.OrdinalIgnoreCase))
-                        ?? rows.FirstOrDefault(s => s.Id.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
+                        ?? rows.FirstOrDefault(s => s.Id.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase))
+                        ?? rows.FirstOrDefault(s => string.Equals(s.Title, sessionId, StringComparison.OrdinalIgnoreCase))
+                        ?? rows.FirstOrDefault(s => !string.IsNullOrEmpty(s.Title)
+                            && s.Title.Contains(sessionId, StringComparison.OrdinalIgnoreCase));
             if (match == null) return $"没有找到会话：{sessionId}\n" + Listing(rows);
 
-            return Describe(Get(match.Id) ?? match, offset, count);
+            // 内存里的会话直接用；冷启动后只剩 chats 文件的（含别的角色落盘的）按索引回读
+            var live = Get(match.Id);
+            var turns = live != null ? Project(live.Turns) : Project(ChatHistory.Read(match.Workspace, match.Id));
+            count = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(workspace);
+            return SessionQuery.Render(match.Title ?? match.Id, CollabStatus.StateText(match.State),
+                turns, offset, step, count, steps, query);
         }
+
+        private static IReadOnlyList<SessionTurnText> Project(IEnumerable<WorkerTurn> turns)
+            => (turns ?? []).Select(t => new SessionTurnText
+            {
+                User = t.User, Tools = t.ToolLines, Assistant = t.Assistant
+            }).ToList();
+
+        private static IReadOnlyList<SessionTurnText> Project(IEnumerable<ChatEntry> entries)
+            => (entries ?? []).Select(e => new SessionTurnText
+            {
+                User = e.User, Tools = e.ToolLines, Assistant = e.Assistant
+            }).ToList();
 
         /// <summary>
         /// agent 自动插入一条消息（协作监测汇报）：空闲直接开跑，运行中插到队首并标记 Auto，
@@ -288,48 +310,20 @@ namespace OpenLoop.Service.Worker
             }
         }
 
-        /// <summary>会话清单：id 在前，主控要拿它去 CollabMonitor / ReadSession。</summary>
+        /// <summary>会话清单：id 与标题都给，主控要拿它去 CollabMonitor / ReadSession。</summary>
         internal static string Listing(IReadOnlyList<WorkerSessionSnapshot> sessions)
         {
             if (sessions == null || sessions.Count == 0) return "（没有会话）";
-            var sb = new StringBuilder("会话（session 可填 id 或前缀）：");
+            var sb = new StringBuilder("会话（session 可填 id、id 前缀或标题）：");
             foreach (var s in sessions)
             {
                 sb.AppendLine();
                 sb.Append("- ").Append(s.Id).Append(' ').Append(CollabStatus.StateText(s.State));
+                if (!string.IsNullOrWhiteSpace(s.Title)) sb.Append(" · 标题 ").Append(s.Title);
                 if (!string.IsNullOrWhiteSpace(s.Parent)) sb.Append(" · 发起方 ").Append(s.Parent);
                 sb.Append(" · ").Append(s.Steps).Append(" 步 · ").Append(s.Workspace);
             }
             return sb.ToString();
-        }
-
-        private static string Describe(WorkerSessionSnapshot s, int offset, int count)
-        {
-            var sb = new StringBuilder();
-            sb.Append("会话 ").Append(s.Id).Append('（').Append(CollabStatus.StateText(s.State))
-              .Append(" · ").Append(s.Steps).Append(" 步 · 模型 ").Append(s.Model).AppendLine("）");
-            if (!string.IsNullOrWhiteSpace(s.Outcome)) sb.Append("outcome: ").AppendLine(s.Outcome);
-
-            var turns = s.Turns ?? [];
-            if (turns.Count == 0) return sb.Append("还没有轮次。").ToString();
-            if (offset > turns.Count) return sb.Append("共 ").Append(turns.Count).Append(" 轮，offset 超出范围。").ToString();
-
-            count = Math.Clamp(count, 1, 50);
-            int start = offset > 0 ? offset : Math.Max(1, turns.Count - count + 1);
-            int end = Math.Min(turns.Count + 1, start + count);
-            sb.Append("第 ").Append(start).Append('-').Append(end - 1)
-              .Append(" 轮（共 ").Append(turns.Count).AppendLine(" 轮）：");
-            for (int i = start; i < end; i++)
-            {
-                var turn = turns[i - 1];
-                sb.Append(i).Append(". 用户：").AppendLine(CollabStatus.Clip(turn.User, 300));
-                if (!string.IsNullOrWhiteSpace(turn.ToolLines))
-                    sb.Append("   工具：").AppendLine(CollabStatus.Clip(turn.ToolLines, 600));
-                sb.Append("   回复：").AppendLine(CollabStatus.Clip(turn.Assistant, 500));
-            }
-            if (end <= turns.Count)
-                sb.Append("（还有 ").Append(turns.Count - end + 1).Append(" 轮，继续读请设 offset=").Append(end).Append('）');
-            return sb.ToString().TrimEnd();
         }
     }
 }

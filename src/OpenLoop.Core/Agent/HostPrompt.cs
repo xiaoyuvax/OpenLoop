@@ -6,7 +6,7 @@ namespace OpenLoop.Core.Agent
     /// </summary>
     public static class HostPrompt
     {
-        /// <summary>TCF 启用提示的首行标记（<c>TargetPane.Prompt</c> 用它开头）。</summary>
+        /// <summary>TCF 启用提示的首行标记：现在只为解析旧记录保留（新消息不再注入该块）。</summary>
         public const string TargetLead = "[目标编辑面] ";
 
         /// <summary>「/技能名」展开的首行标记（<c>SlashCommands.SkillTask</c> 用它开头）。</summary>

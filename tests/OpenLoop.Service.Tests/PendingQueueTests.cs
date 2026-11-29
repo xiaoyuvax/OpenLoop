@@ -38,6 +38,19 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void TakeBatch_keeps_host_and_user_messages_apart()
+        {
+            var queue = new PendingQueue();
+            var user = queue.Add("用户消息");
+            var host = queue.Add("宿主消息", "host", PendingMode.AfterTurn, null, auto: true);
+
+            // 同一时机也不合并：宿主消息与用户消息各占一轮
+            Assert.Equal(user, Assert.Single(queue.TakeBatch()));
+            Assert.Equal(host, Assert.Single(queue.TakeBatch()));
+            Assert.Empty(queue.TakeBatch());
+        }
+
+        [Fact]
         public void AnyImmediate_ignores_item_being_edited()
         {
             var queue = new PendingQueue();

@@ -64,6 +64,33 @@ public sealed class FindingTests : IDisposable
     }
 
     [Fact]
+    public void Triage_direction_survives_targetless_status_updates()
+    {
+        // 分诊判 source 后，后续不带 target 的 processing/done（处理会话/账本按钮写的）
+        // 不能把方向遮蔽回「未分诊」，否则条目会在账本两栏之间跳（2026-11-28 用户报告）
+        string id = FindingsLog.Append(_root, "行高算错", target: FindingTriage.Source, objectKind: "code");
+        FindingTriage.Append(_root, id, FindingTriage.Open, target: FindingTriage.Source, note: "分诊：源码");
+
+        FindingTriage.Append(_root, id, FindingTriage.Processing, note: "已启动处理会话");
+        var entry = Assert.Single(FindingTriage.Entries(_root));
+        Assert.True(entry.Triaged);
+        Assert.Equal(FindingTriage.Source, entry.Target);
+        Assert.Equal(FindingTriage.Processing, entry.Status);
+
+        FindingTriage.Append(_root, id, FindingTriage.Done, note: "修好");
+        entry = Assert.Single(FindingTriage.Entries(_root));
+        Assert.True(entry.Triaged);
+        Assert.Equal(FindingTriage.Source, entry.Target);
+        Assert.Equal(FindingTriage.Done, entry.Status);
+
+        // 显式带 target 的改判仍然生效
+        FindingTriage.Append(_root, id, FindingTriage.Open, target: FindingTriage.Harness, note: "改判");
+        entry = Assert.Single(FindingTriage.Entries(_root));
+        Assert.True(entry.Triaged);
+        Assert.Equal(FindingTriage.Harness, entry.Target);
+    }
+
+    [Fact]
     public void Report_lands_user_finding_without_side_effects()
     {
         var (ok, message) = FindingTriage.Report(_root, "/report prompt 输出规则太啰嗦");

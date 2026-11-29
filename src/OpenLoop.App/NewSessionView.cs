@@ -15,12 +15,11 @@ namespace OpenLoop.App
 
         private readonly List<string> _projects = new();
         private AppSettings _settings;
+        private ModelPicker _picker;
         private string _project = "";
         private string _model = "";
         private string _effort = "";
-        private bool _onlyFree = true;
         private bool _filling;
-        private bool _fillingProviders;
 
         public NewSessionView()
         {
@@ -32,6 +31,7 @@ namespace OpenLoop.App
         internal void Initialize(AppSettings settings, IEnumerable<string> projects, string defaultWorkspace)
         {
             _settings = settings;
+            _picker = new ModelPicker(_selProvider, _selModel, _freeSwitch, _selEffort, () => _settings);
             _projects.Clear();
             _projects.AddRange(Paths.Dedup(projects).OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
 
@@ -42,15 +42,12 @@ namespace OpenLoop.App
             // 新会话的默认模型：最近用过的第一条，其次设置里上次选的
             _model = ModelCatalog.DefaultModel(settings);
             _effort = settings?.ReasoningEffort ?? "";
-            _onlyFree = settings?.OnlyFreeModels ?? true;
             // 没有指定工作区（侧栏 + 号）时默认落在「新建项目」上
             _project = string.IsNullOrWhiteSpace(defaultWorkspace)
                 ? ""
                 : _projects.FirstOrDefault(p => Paths.Same(p, defaultWorkspace)) ?? defaultWorkspace;
 
-            _filling = true;
-            try { _freeSwitch.Checked = _onlyFree; }
-            finally { _filling = false; }
+            _picker.OnlyFree = settings?.OnlyFreeModels ?? true;
 
             FillProviders();
             FillModels();
@@ -61,80 +58,24 @@ namespace OpenLoop.App
 
         private void FillProviders()
         {
-            string selected = (_selProvider.SelectedValue as ProviderConfig)?.Name;
-            _fillingProviders = true;
-            try
-            {
-                _selProvider.Items.Clear();
-                _selProvider.Items.Add(new AntdUI.SelectItem(Localization.T("AllProviders")) { Tag = null });
-                foreach (var (name, tag) in ProviderList.All(_settings))
-                    _selProvider.Items.Add(new AntdUI.SelectItem(name) { Tag = tag });
-
-                int index = 0;
-                for (int i = 1; i < _selProvider.Items.Count; i++)
-                {
-                    if (_selProvider.Items[i] is AntdUI.SelectItem item
-                        && item.Tag is ProviderConfig provider
-                        && string.Equals(provider.Name, selected, StringComparison.OrdinalIgnoreCase))
-                    {
-                        index = i;
-                        break;
-                    }
-                }
-                _selProvider.SelectedIndex = index;
-            }
-            finally
-            {
-                _fillingProviders = false;
-            }
-
+            _picker.FillProviders();
             PluginRefill.WhenReady(this, FillProviders);
         }
 
         private void OnProviderChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            if (_filling || _fillingProviders) return;
+            if (_filling || _picker.Filling) return;
             FillModels();
         }
 
-        private void FillModels()
-        {
-            _filling = true;
-            try
-            {
-                var provider = _selProvider.SelectedValue as ProviderConfig;
-                var models = ModelChoices.FilterByProvider(
-                    ModelChoices.Build(_settings, onlyFree: _onlyFree), provider);
-
-                ModelChoices.Fill(_selModel, models, _settings);
-
-                if (provider == null && models.All(m => m.Id != _model))
-                {
-                    var current = ModelCatalog.All.FirstOrDefault(m => m.Id == _model);
-                    if (!string.IsNullOrWhiteSpace(_model))
-                        _selModel.Items.Add(new AntdUI.SelectItem(current?.Name ?? _model) { Tag = _model });
-                }
-
-                if (provider != null && models.All(m => m.Id != _model))
-                    _model = models.FirstOrDefault()?.Id ?? "";
-                else if (string.IsNullOrWhiteSpace(_model) && models.Count > 0)
-                    _model = models[0].Id;
-
-                _selModel.SelectedValue = _model;
-            }
-            finally
-            {
-                _filling = false;
-            }
-        }
+        private void FillModels() => _model = _picker.FillModels(_model);
 
         private void OnFreeToggle(object sender, AntdUI.BoolEventArgs e)
         {
-            if (_settings == null || _filling) return;
-            _onlyFree = e.Value;
+            if (_settings == null || _picker.Filling) return;
             try
             {
-                _settings.OnlyFreeModels = _onlyFree;
+                _settings.OnlyFreeModels = _picker.OnlyFree;
                 _settings.Save();
             }
             catch (Exception ex)
@@ -193,9 +134,7 @@ namespace OpenLoop.App
         private void SelectEffort(string effort)
         {
             _effort = effort ?? "";
-            _filling = true;
-            try { _selEffort.SelectedValue = _effort; }
-            finally { _filling = false; }
+            _picker.SelectEffort(_effort);
         }
 
         private void OnProjectChanged(object sender, EventArgs e)
@@ -240,11 +179,23 @@ namespace OpenLoop.App
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal bool OnlyFreeModels
         {
-            get => _onlyFree;
+            get => _picker.OnlyFree;
             set
             {
-                _onlyFree = value;
-                _freeSwitch.Checked = value;
+                _picker.OnlyFree = value;
+                if (_settings != null)
+                {
+                    try
+                    {
+                        _settings.OnlyFreeModels = value;
+                        _settings.Save();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("保存设置失败：" + ex.Message);
+                    }
+                }
+                FillModels();
             }
         }
 
@@ -289,8 +240,9 @@ namespace OpenLoop.App
                 return;
             }
 
-            string model = _selModel.SelectedValue as string ?? _model;
-            string effort = _selEffort.SelectedValue as string ?? "";
+            string model = _picker.SelectedModel;
+            if (string.IsNullOrWhiteSpace(model)) model = _model;
+            string effort = _picker.Effort;
             if (_settings != null)
             {
                 ModelChoices.RecordUse(_settings, model);

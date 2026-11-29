@@ -16,11 +16,18 @@
 - **Web 壳（`src/OpenLoop.Service/wwwroot`）与 WinForms 壳（`src/OpenLoop.App`）同样要保持对齐**：同一功能在两侧都要有，Web 的布局与交互尽量按 WinForms 的布局（左项目/会话、中对话、右详情/预览、顶部状态与模型）还原，不要各写一套信息架构。
 - **Harness 是工作区级的五类对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**；Limit/Guard 含自愈参数（连接重试、免费额度恢复、退化输出、参数修复）。激活集与二进制分开管理（`.openloop/` 存运行态），同一二进制在不同工作区可以是不同形态。
 - **演进 = 非即时集中分析**：findings 与运行证据先攒着，到点集中分诊一次，判 `harness / source / unknown`；harness 类出激活集候选并过 Gate，source 类写 `loop/dispatch/<batch>.md` 派单，状态记 `loop/triage.jsonl`（追加式，按 id 取最后一条）。`/report` 只落账、不触发演进。
+- **问题账本（`LedgerForm`）是演进的可视化流程设施**（Harness 页与 Worker/Loop 会话的「问题账本」按钮打开）：findings 分 `源码 / Harness 方案 / 未分诊` 三栏（未分诊在最前），每栏都有类型/状态/级别筛选与搜索框、全选与删除（删除 = 记为 `dropped` 并从列表隐去，`findings.jsonl` 原文保留），勾选支持 Shift 连选；顶部工具栏（提供商 / 模型 / 只看免费 / 推理强度）指定本窗口启动的处理与评测会话用哪个模型，不写回设置；可勾选、刷新、看统计。未分诊栏「启动分诊」起一个同工作区可见的 Loop 会话判方向（`MarkFinding` 带 `target` 回写，状态留 open）；**落账时自报的 target 只是初判**：`triage.jsonl` 里没有带 target 的记录就不算分诊过，条目留在未分诊栏、可被重新判方向。源码栏「启动处理会话」起一个同工作区可见的 Loop 会话（提示词带 finding id，处理完用 `MarkFinding` 回写 done/dropped）；Harness 栏「启动评测」让 I 生成候选包（`CandidateStore`，**只有一份**，重复评测覆盖它），再起两个可见评测会话各调 `RunEval(baseline|candidate)`，两侧都返回且候选严格更好才可采纳；「演进一轮」由用户采纳（激活版本 + 裁决 + 评估报告 + 本轮 findings 标 done）。自动演进只生成候选包，不自动评测/采纳。窗口只是流程设施，所有动作都能手工完成。
 - **findings 只记「尚未处置、且能分派到某个对象」的观察**（当场修好的写进回复/提交）；用户入口是 `/report [harness|prompt|skill|rule|limit|guard|code] <观察>`，WinForms 与 Web 共用 `FindingTriage.Report`。
-- **TargetCentricSession**：会话可绑定一个唯一编辑目标（系统提示词模板 `prompts/system.md` 与 `AGENTS.md`；以后可扩到 SVG/网页等）。实现是 `TargetPane` + `TargetSpec`（Kind/Title/Path/Actual），左栏呈现、文件 watcher 驱动刷新、可 undock 成独立窗体；用户用聊天让模型改、模型落盘，用户不直接改文本。加新目标类型 = 新 Kind + 呈现控件 + Bind，不改会话主流程。入口 `/sysprompt <要求>`、`/agentsmd <要求>`（`/agents` 同义），Worker 与 Loop 窗口同一套语义，**只改本会话工作区**的 `.openloop/prompts/system.md` 与 `AGENTS.md`（工作区 system 模板替换内置默认；工作区 AGENTS.md 追加在全局约定之后），不碰 OpenLoop 全局提示词/AGENTS.md。带要求时由壳新建或复用**本会话的旁路会话**执行：先把对应 TCF 编辑器打开，再把要求发给它；编辑只在内存，用户点保存才落盘，可多轮修订。同一源会话的修改请求始终复用同一条旁路会话（`SessionLineage.Find(sourceId, target-edit)`）。不带要求只在本会话打开编辑器。系统提示词模板按内容哈希登记为账本 `kind=prompt` 特征，未登记的内容不采用。
+- **TargetCentricSession**：会话可绑定一个唯一编辑目标（系统提示词模板 `prompts/system.md` 与 `AGENTS.md`；以后可扩到 SVG/网页等）。实现是 `TargetPane` + `TargetSpec`（Kind/Title/Path/Actual），左栏呈现、文件 watcher 驱动刷新、可 undock 成独立窗体；用户用聊天让模型改、模型落盘，用户不直接改文本。加新目标类型 = 新 Kind + 呈现控件 + Bind，不改会话主流程。入口 `/sysprompt <要求>`、`/agentsmd <要求>`（`/agents` 同义），Worker 与 Loop 窗口同一套语义，**只改本会话工作区**的 `.openloop/prompts/system.md` 与 `AGENTS.md`（工作区 system 模板替换内置默认；工作区 AGENTS.md 追加在全局约定之后），不碰 OpenLoop 全局提示词/AGENTS.md。带要求时先在本会话打开对应编辑器，再把要求作为普通消息发给本会话，由模型经 Target* 动作逐条改；编辑只在内存，用户点保存才落盘，可多轮修订（不再另起旁路会话）。不带要求只在本会话打开编辑器。系统提示词模板按内容哈希登记为账本 `kind=prompt` 特征，未登记的内容不采用。
 - **会话衍生关系**：`/complain`、`/fork`、`/new`、转交、协作、目标编辑旁路创建的会话都经 `SessionLineage`（`%APPDATA%\OpenLoop\chats\lineage.json`）登记「衍生会话 → 源会话」一条边（Id / Role / Workspace / SourceId / SourceRole / SourceWorkspace / Purpose / Target），按衍生会话 id upsert；`Get`/`Find`/`Derived` 供回溯与复用。新增衍生关系只加 `Purpose` 常量，不改读写路径。
 - **TargetCentricFacility（TCF）**：左栏编辑器这类工具的统称——面向用户的文本多轮可视化编辑交互，对同一数据做多轮雕塑性修改。性质类似内建 Tool 但**不常设**：内建于壳、只有壳支持才启用、不进提示词与常设工具表——**未启用时 agent 不知道它存在**；agent 的认知来自宿主临时插入的消息（文件路径 + 属性/接口指南）。agent 经 Puppet A/B 面的专用属性（长度/行数/脏标志/保存路径等）与 Action（区段读写、替换、插入、删除、尾部追加、撤回、保存）操作编辑器本体；编辑只在壳内存、实时可见，用户确认前不落盘；关闭=隐藏（内容驻留内存），有未保存内容时通知 agent 询问用户保存或放弃。保存路径放 tooltip，保存状态用图标+色彩复用保存按钮，工具栏按钮一律图标化（省多语种文案）。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
 - **Harness 两种生效方式**（`HarnessMode`，`loop/harness.json` 存 mode，Harness 页与 Web 同一颗切换按钮）：`direct` = 用户直配，Prompt / `AGENTS.md` 改了下个会话直接生效；`eval` = A/B 评测，改动先落候选包 `.openloop/eval/candidates/pending/`（编辑面换成候选文件，左栏标题带「（候选）」），演进时叠到候选激活集上过考核题，严格更好才 `CommitPending` 覆盖正式文件。候选未采纳前正式文件与当前激活集都不变。
+
+## 部署布局与开发布局（路径必读，别靠试错）
+
+- 两种布局等效、路径一律由 `SourceSync` 解析，不要写死：**开发布局**是源码仓库根（当前目录有 `OpenLoop.slnx`）；**部署布局**是安装根 `<安装根>\src\openloop\`（源码克隆与二进制放在一起）。Loop 的文件工具（读/写/列表）根 = `LoopScope.SourceRoot`（源码根），与「会话工作区」是两个不同的根。
+- **会话工作区 ≠ 源码根**：/complain、用户转交的会话带一个「来源会话工作区」（如 `D:\PUB\OpenLoop`），证据类工具（trace/chats/账本）挂在那里，LoopApp 也落在 `<会话工作区>\.openloop\tmp\LoopApps\<slug>\`。相对路径按源码根解析，所以用相对路径读 `.openloop/...` 会指到源码根下那份（不存在或不是同一个）——**跨根操作一律用绝对路径**，`<会话工作区>\.openloop\tmp` 的越界写会自动放行。
+- 拿不准「某个相对路径到底指哪」时，先用只读工具列一下父目录确认，不要连续试错。
 
 ## 构建与验证
 
@@ -71,9 +78,10 @@
 - 设置页「协作」打开后，Worker 与 Loop 会话都多三个工具：`CollabStart`（分解任务并起若干**同工作区、平级**的协作会话）、`CollabMonitor`（交出会话 id，开始后台轮询）、`ReadSession`（读协作会话的轮次与当前状态：进行中 / 已正常结束 / 异常结束及错误信息）。两侧语义一致：Worker 的协作会话是同工作区的其他 Worker 会话（A 侧落盘，A 重启后探活接管），Loop 的协作会话是同工作区的其他 Loop 会话（壳内视图，壳重启后由发起方重新 `CollabMonitor`）。
 - 发起方启动协作后不再自己动手，只做分解、监测与协调；协作会话不是子 agent，没有父子调用栈，只在同一工作区各干一段。
 - 监测汇报经 `WorkerSessionHost.EnqueueAuto` 作为仿用户消息插进发起方队列，`WorkerSessionSnapshot.PendingAuto` 标出哪几条是自动插入的；自动消息一律按「立即」入队（当前轮在下一个 step 前收尾后先发，不等整轮跑完），WinForms 队列栏与 Web 都用特殊底色 + 自动图标区分。
-- 协作会话默认沿用发起方已完成的轮次（同模型才复用前缀缓存），也可由发起方用 `context` 另给上下文；轮询间隔见设置页「协作」（`CollabPollSeconds`）。全部会话结束或不可恢复地中止后监测自动停止，协作登记随 `.json` 落盘（A 重启后探活接管）。暂不支持跨工作区。
-- **留言板私信（`say` 带 `to`）只对发送方与目标可见，并会主动投递**：`Puppet(target=.., action="say", text=.., to="A-xxxx")` 写板成功后，`PeerDelivery` 把这条以「会话私信」的协作提示正文推进目标队列（A 会话走 `WorkerApiClient.NoticeAsync(..., "mention")`，壳里的 Loop 会话说 `MainForm.DeliverNotice`；本进程能直投走 `PeerDelivery.Local`），目标不必来读板。只投同工作区的会话（`PeerDelivery.Resolve` 按 `AgentIdentity.Workspace` 比对留言板上的 Purpose，`to` 也可只写前缀）；别的会话不投，工具结果里会说明「只留在留言板上」。省略 `to` 才是广播——广播要对方主动读，没读到就错过。
-- **私信可见性在会话侧过滤**：留言板宿主按 `to` 记账，但读接口不按观看者裁剪，所以 Agent 走 `Puppet` 工具 `chat`/`book`/`say` 时，`BoardPrivacy.Filter` 会摘掉不是我的私信（含 peer 的「最后一句」与最近一条 chat）。用户自己看的 `[Puppet]` 页不过滤。新增读板路径时同样要过这一层，别把别人的私信漏出去。
+- 协作会话默认沿用发起方已完成的轮次（同模型才复用前缀缓存），也可由发起方用 `context` 另给上下文；协作会话一律沿用发起方的模型与强度（`CollabTask` 没有 model 参数）。轮询间隔见设置页「协作」（`CollabPollSeconds`）。全部会话结束或不可恢复地中止后监测自动停止，协作登记随 `.json` 落盘（A 重启后探活接管续跑监测；Loop 侧壳重启后按同一份 sidecar 补记收尾并清档案）。暂不支持跨工作区。
+- **留言板分两块：Worker 会话登记在 @A、Loop 会话（跑在 I）登记在 @I**：各写自己进程内的 `AgentBook`；`SessionBoard.Peers` 与 Puppet 工具的 `book`/`chat` 合并两块板并按工作区过滤（同工作区的 Worker 与 Loop 互相可见），`say` 只写本会话所在的那块板。壳不登记会话，过渡期的本地 Loop 回退才经 `/agent/*` 远程写（I- 先投 @I）。
+- **留言板私信（`say` 带 `to`）只对发送方与目标可见，并会主动投递**：`Puppet(target=.., action="say", text=.., to="A-xxxx")` 写板成功后，`PeerDelivery` 把这条以「会话私信」的协作提示正文推进目标队列（Worker 走 `WorkerApiClient.NoticeAsync`，Loop 走 `LoopApiClient.SessionNoticeAsync`；本进程能直投走 `PeerDelivery.Local`），目标不必来读板。只投同工作区的会话（`PeerDelivery.Resolve` 按 `AgentIdentity.Workspace` 比对留言板上的 Purpose，`to` 也可只写前缀）；别的会话不投，工具结果里会说明「只留在留言板上」。省略 `to` 才是广播——广播要对方主动读，没读到就错过。
+- **私信可见性在会话侧过滤**：留言板宿主按 `to` 记账，但读接口不按观看者裁剪，所以 Agent 走 `Puppet` 工具 `chat`/`book` 时，合并视图只留「发送方或目标是我」的留言（`PuppetTool.Board`），`say` 的响应也过 `BoardPrivacy.Filter`。用户自己看的 `[Puppet]` 页不过滤。新增读板路径时同样要过这一层，别把别人的私信漏出去。
 - **「同工作区新会话已启动」只播报正在跑一轮的会话**：开轮时 `SessionBoard.Opening` 把留言板上的 `EstimatedWaitSeconds` 标成非 0（`SessionBoard.RunningWaitSeconds`），轮次收尾（正常/停止/失败，含 Loop 的 `finally`）用 `SessionBoard.Finished` 归零；`AnnouncePeers` 只认 `PeerInfo.Active`。会话登记在板上要留 30 分钟，光看「还在不在」会把早就停手的会话当成新会话播报一条没用的协作提示。
 
 ## 免费额度自愈（ConnMan）
@@ -115,12 +123,14 @@
 ## 工程规则
 
 - **宿主接线层共用 `ReasonerWiring`**（Service/Models）：OnNotice / OnNativeTool / OnProgress / ShouldStop 接线与原生工具步骤记录只在这一份；Worker、Loop、旁路、演进 runner 都经 `ReasonerWiring.Attach`。新增通知通道只改这里。
+- **模型选择控件共用 `ModelPicker`**（`src/OpenLoop.App/ModelPicker.cs`）：提供商 / 模型 / 只看免费 / 推理强度的填表、过滤与程序性选中只在这一份，Worker、Loop、新建会话、问题账本各自只留布局和「选中后做什么」（落设置、刷新上下文与生图模型等）；新增用到这组控件的页面直接复用，不要再抄一份 FillModels。
 - **读写分离**：只读方法不得写盘/建目录（判据：让它返回空，程序还能不能跑——能跑就不该「确保存在」）；「确保存在」由显式写入口承担。
 - 请求体构建抽成 `internal` 纯函数并单测，不在 async 方法里内联拼字典；可空字段条件写入（`JsonIgnoreCondition.WhenWritingNull` 不作用于 `Dictionary` 的值）。
 - WinForms 菜单不要在 `Closed` 里同步 `Dispose`（`ModalMenuFilter` 还会访问句柄，抛 `ObjectDisposedException` 崩进程），用 `BeginInvoke` 延后销毁。
 - A/I 二进制一律从安装目录 `backends\` 启动；`%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha>\` 只是存档与回退源，每角色只留当前 + 上一版（壳启动与换版后各清一次）。换版 = 存档 → 覆盖 `backends\`（旧文件先备份）→ 重启；起不来用备份还原。
 - 参与迭代的外部组件在仓库根 `components.json`（url / 检出目录 / 程序集 / 版本号文件 / `consumers` / `packageId`+`packageVersion`）；清单缺失或漏项按内置官方组件兜底（临时组件不进兜底）。换 fork 只改该组件的 `url`，由 Loop 代改；`consumers` 没写对，组件会判成「走包」而不参与迭代。源码拉不到时按 `packageId` 走包（消费方 csproj 按 `-p:OpenLoopPkg_<包id去标点>` 注入条件引用），本轮不参与迭代；`packageVersion` 只是下限，实际取 nuget.org 上 >= 它的最高稳定版，最新版编不过就退回它。没有 `packageId` 是硬失败，留给用户处理。
-- 一次性产物（临时补丁脚本、探针日志、参考源码副本）放仓库根 `.tmp/`（已 gitignore）；要留档的内容写进 docs/ 或代码注释。
+- **openui 资产改动必须同步改壳里的指纹**：`src/OpenUI/skills/openui` 不是版本节点（没有 `<Version>`），内容指纹记在 `src/OpenLoop.App/OpenUiAssets.cs` 的 `Hash`；改该目录任何文件后编一次，`OpenLoop.App.csproj` 的 `VerifyOpenUiAssetsGate`（`InitialTargets`，同一套算法）会报错并给出新指纹，替换即可（不替换就编译不过，这是硬约束，不靠约定）。指纹进壳源码 → 壳内容指纹变化 → 壳 patch 升版 → 迭代不再判「没有部件需要更新」，末尾的 `openui` 步骤把技能覆盖同步到 `%APPDATA%\OpenLoop\skills\openui`（`LoopAppPaths.SyncSkill`）；既有应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。无窗口迭代把这批 openui 改动视作本轮计划内（`IterationRunner.UnexpectedChanges`）。同步步骤本身是二进制里的代码，加它的那一轮仍由旧二进制执行（下一轮才发）；跳过迭代直接跑工作树时需手工同步一次（2026-11-27 反馈：app 里是旧 css）。**Web 壳不用这套门禁**：它的 openui 资产随 `wwwroot` 一起部署，没有独立换版校验。
+- **临时文件一律放工作区 `.openloop/tmp/`**（已 gitignore，可按用途分子目录，如 `.openloop/tmp/attachments`、`.openloop/tmp/images`）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，**禁止写到仓库根、`%TEMP%`、用户目录或其它位置**；要留档的内容写进 docs/ 或代码注释，不要留在临时目录。
 
 ## 设计器兼容（强制）
 

@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OpenLoop.Service.Bus;
+using OpenLoop.Service.Config;
+using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
 
@@ -292,8 +294,13 @@ namespace OpenLoop.Service.Source
                 "src\\OpenLoop.Core\\OpenLoop.Core.csproj",
                 "src\\OpenLoop.Service\\OpenLoop.Service.csproj",
                 "src\\OpenLoop.A\\OpenLoop.A.csproj",
-                "src\\OpenLoop.I\\OpenLoop.I.csproj"
+                "src\\OpenLoop.I\\OpenLoop.I.csproj",
+                // openui 资产不是版本节点：改它必须同步改壳里的指纹常数（OpenUiAssets.cs），
+                // 两处一起构成本轮计划内的改动（壳升版 → 迭代末尾同步技能）。
+                "src\\OpenLoop.App\\OpenUiAssets.cs"
             };
+            // 技能资产整目录都算本轮计划内
+            string openUiSkill = "src\\OpenUI\\skills\\openui\\";
 
             var offending = new List<string>();
             foreach (string line in statusLines ?? [])
@@ -303,7 +310,9 @@ namespace OpenLoop.Service.Source
                 int arrow = path.LastIndexOf(" -> ", StringComparison.Ordinal);
                 if (arrow >= 0) path = path[(arrow + 4)..];
                 path = path.Trim('"').Replace('/', '\\');
-                if (!allowed.Contains(path)) offending.Add(path);
+                if (allowed.Contains(path)) continue;
+                if (path.StartsWith(openUiSkill, StringComparison.OrdinalIgnoreCase)) continue;
+                offending.Add(path);
             }
             return offending;
         }
@@ -431,6 +440,14 @@ namespace OpenLoop.Service.Source
                     if (!loop.Ok) return Finish(report, false);
                 }
             }
+
+            // 技能资产随二进制一起发布：LoopApp(create) 从全局技能库复制运行时与 SKILL.md，
+            // 不同步的话迭代后部署态仍是旧样式（2026-11-27 反馈：app 里是旧 css）。
+            int skillFiles = LoopAppPaths.SyncSkill(
+                Path.Combine(SourceSync.SourceRoot, "src", "OpenUI", "skills", "openui"),
+                AppSettings.GlobalSkillsPath, out string skillError);
+            Add(new Iteration.Step("openui", skillError == null,
+                skillError ?? $"已同步 openui 技能 {skillFiles} 个文件到 {AppSettings.GlobalSkillsPath}"));
 
             // 整轮成功才把本轮指纹提升为基准；失败保持旧基准，下一轮按同一个号重试
             VersionState.Promote(skipPromote ?? []);

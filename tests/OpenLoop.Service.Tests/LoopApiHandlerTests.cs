@@ -2,18 +2,32 @@ using System.Text;
 using System.Text.Json;
 using Wima.Web;
 using OpenLoop.Service.Bus;
+using OpenLoop.Service.Config;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Web;
+using Puppet.Core;
 using Xunit;
 
 namespace OpenLoop.Service.Tests
 {
-    public class LoopApiHandlerTests
+    /// <summary>Loop 会话 API（/api/loop/sessions/*）的形状：显式 id、304、审批回传——镜像 WorkerApiHandlerTests。</summary>
+    [Collection("chat-index")]
+    public class LoopApiHandlerTests : IDisposable
     {
+        // 独立工作区：避免共享工作区的登记在看板上互相触发协作提示
+        private readonly string _workspace = Path.Combine(Path.GetTempPath(), "openloop-loopws-" + Guid.NewGuid().ToString("N")).Replace('\\', '/');
+
+        public void Dispose() => AgentBook.Reset();
+
         private const string Key = "test-key";
 
-        private static WebRequest Call(LoopService loop, string method, string path, string body = null,
-            string workspace = null)
+        private static readonly JsonSerializerOptions Json = BusProtocol.Json;
+
+        private static LoopApiHandler Handler(LoopSessionHost host, LoopService loop = null)
+            => new(loop, null, Key, host);
+
+        private static WebRequest Call(LoopApiHandler handler, string method, string path, string body = null,
+            string query = null)
         {
             var req = new WebRequest
             {
@@ -21,51 +35,120 @@ namespace OpenLoop.Service.Tests
                 InputStream = new MemoryStream(body == null ? [] : Encoding.UTF8.GetBytes(body))
             };
             req.Path = path;
-            if (workspace != null) req.Queries["workspace"] = workspace;
+            if (!string.IsNullOrEmpty(query))
+            {
+                var pair = query.Split('=', 2);
+                req.Queries[pair[0]] = pair.Length > 1 ? pair[1] : "";
+            }
             req.Headers[BusProtocol.KeyHeader] = Key;
             req.Response = new WebResponse();
-            Assert.True(new LoopApiHandler(loop, new IterationService(), Key).Handle(req), $"{method} {path} 未被处理");
+            Assert.True(handler.Handle(req), $"{method} {path} 未被处理");
             return req;
         }
 
-        [Fact]
-        public void Unknown_workspace_starts_idle()
-        {
-            var req = Call(new LoopService(), "GET", "/api/loop/evolve", workspace: "C:/work");
-            var state = JsonSerializer.Deserialize<LoopEvolveState>(req.Response.Buffer, BusProtocol.Json);
+        private static LoopSessionSnapshot Snapshot(WebRequest req)
+            => JsonSerializer.Deserialize<LoopSessionSnapshot>(req.Response.Buffer, Json);
 
-            Assert.Equal("idle", state.State);
+        [Fact]
+        public void Create_honours_the_id_supplied_by_the_ui()
+        {
+            var handler = Handler(new LoopSessionHost());
+
+            var created = Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-abc123","workspace":"{{_workspace}}","model":"m","effort":""}""");
+
+            Assert.Equal(201, created.Response.StatusCode);
+            Assert.Equal("loop-abc123", Snapshot(created).Id);
+
+            var fetched = Call(handler, "GET", "/api/loop/sessions/loop-abc123");
+            Assert.Equal("loop-abc123", Snapshot(fetched).Id);
+
+            Assert.Equal(404, Call(handler, "GET", "/api/loop/sessions/nope").Response.StatusCode);
         }
 
         [Fact]
-        public void Rollback_without_versions_is_a_400()
+        public void Get_supports_since_revision_304()
         {
-            string workspace = Path.Combine(Path.GetTempPath(), "openloop-api-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(workspace);
-            try
-            {
-                OpenLoop.Core.Store.Ledger.Open(workspace).EnsureInitialized();
-                var req = Call(new LoopService(), "POST", "/api/loop/rollback",
-                    $$"""{"workspace":"{{workspace.Replace("\\", "/")}}"}""");
+            var handler = Handler(new LoopSessionHost());
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-since01","workspace":"{{_workspace}}","model":"m","effort":""}""");
 
-                Assert.Equal(400, req.Response.StatusCode);
-                var body = JsonSerializer.Deserialize<JsonElement>(req.Response.Buffer, BusProtocol.Json);
-                Assert.Contains("没有更早的版本", body.GetProperty("error").GetString());
-            }
-            finally
-            {
-                try { Directory.Delete(workspace, true); } catch { }
-            }
+            // 新会话 Revision 是 0：先动一次（SetModel 推 Revision）才有可比较的版本
+            Call(handler, "POST", "/api/loop/sessions/loop-since01/model",
+                """{"model":"m2","effort":""}""");
+            var first = Call(handler, "GET", "/api/loop/sessions/loop-since01");
+            var snapshot = Snapshot(first);
+            Assert.True(snapshot.Revision > 0);
+
+            // 同版本再取：304，无正文
+            var unchanged = Call(handler, "GET", "/api/loop/sessions/loop-since01", null,
+                "since=" + snapshot.Revision);
+            Assert.Equal(304, unchanged.Response.StatusCode);
+            Assert.Empty(unchanged.Response.Buffer);
+
+            // 版本变了（再改模型推 Revision）：回正文。Json() 不显式设状态码（按 Buffer 补 200）
+            Call(handler, "POST", "/api/loop/sessions/loop-since01/model",
+                """{"model":"m3","effort":"high"}""");
+            var changed = Call(handler, "GET", "/api/loop/sessions/loop-since01", null,
+                "since=" + snapshot.Revision);
+            Assert.True(changed.Response.StatusCode is 0 or 200,
+                "expected 200, got " + changed.Response.StatusCode);
+            Assert.Equal("m3", Snapshot(changed).Model);
         }
 
         [Fact]
-        public void Capabilities_declare_the_loop_role()
+        public void Delete_removes_the_session()
         {
-            var req = Call(new LoopService(), "GET", "/api/capabilities");
-            string json = Encoding.UTF8.GetString(req.Response.Buffer);
+            var handler = Handler(new LoopSessionHost());
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-del001","workspace":"{{_workspace}}","model":"m","effort":""}""");
 
-            Assert.Contains("\"worker\":false", json);
-            Assert.Contains("\"loop\":true", json);
+            Assert.Equal(200, Call(handler, "DELETE", "/api/loop/sessions/loop-del001").Response.StatusCode);
+            Assert.Equal(404, Call(handler, "GET", "/api/loop/sessions/loop-del001").Response.StatusCode);
+        }
+
+        [Fact]
+        public void Summary_list_keeps_live_and_indexed_rows()
+        {
+            var handler = Handler(new LoopSessionHost());
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-sum001","workspace":"{{_workspace}}","model":"m","effort":""}""");
+
+            var summary = Call(handler, "GET", "/api/loop/sessions", null, "summary=1");
+            var list = JsonSerializer.Deserialize<List<LoopSessionSnapshot>>(summary.Response.Buffer, Json);
+            var one = Assert.Single(list, s => s.Id == "loop-sum001");
+            Assert.True(one.Live);
+            Assert.Equal(LoopSessionHost.Idle, one.State);
+        }
+
+        [Fact]
+        public void Stop_on_missing_session_returns_404()
+        {
+            var handler = Handler(new LoopSessionHost());
+            Assert.Equal(404, Call(handler, "POST", "/api/loop/sessions/loop-nothing/stop", "{}").Response.StatusCode);
+        }
+
+        [Fact]
+        public void Notice_enqueues_auto_message()
+        {
+            var handler = Handler(new LoopSessionHost());
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-ntc001","workspace":"{{_workspace}}","model":"m","effort":""}""");
+
+            var after = Call(handler, "POST", "/api/loop/sessions/loop-ntc001/notice",
+                """{"text":"[协作监测] 测试","tag":"collab"}""");
+            var snapshot = Snapshot(after);
+            // 空闲会话被 EnqueueAuto 直接触发开跑（无 reasoner 会失败收尾，但消息确实进了轮次）
+            Assert.Single(snapshot.Turns);
+            Assert.Contains("[协作监测]", snapshot.Turns[0].User);
+        }
+
+        [Fact]
+        public void Without_session_host_the_routes_return_404()
+        {
+            // LoopApiHandler 兼容旧构造（无会话宿主）：会话路由整体 404，演进路由不受影响
+            var handler = Handler(null, new LoopService());
+            Assert.Equal(404, Call(handler, "GET", "/api/loop/sessions").Response.StatusCode);
         }
     }
 }

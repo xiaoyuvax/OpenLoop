@@ -125,10 +125,20 @@ namespace OpenLoop.Service.Source
                 return new GitRepoResult { Id = id, Ok = false, Error = "文件清单已变化：重新预览再提交" };
 
             string message = string.IsNullOrWhiteSpace(request.Message) ? DefaultMessage() : request.Message.Trim();
-            // 只提交刚才预览到的那批路径：这段时间别人新写的文件不能顺手带进这个提交
-            var add = Git(root, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
-                null, string.Join('\0', repo.Files.Select(f => f.Path)) + "\0");
-            if (!add.Ok) return new GitRepoResult { Id = id, Ok = false, Error = "add 失败：" + add.Error };
+            // 只提交刚才预览到的那批路径：这段时间别人新写的文件不能顺手带进这个提交。
+            // 已暂存的删除（状态 D ）在索引和工作树里都不存在，pathspec 匹配不到任何文件，
+            // 会让整个 add 报 "pathspec ... did not match any files"——这类路径已在索引里，无需再 add。
+            var addPaths = repo.Files
+                .Where(f => f.Status.Length > 0 && f.Status[0] != 'D'
+                            || File.Exists(Path.Combine(root, f.Path)))
+                .Select(f => f.Path)
+                .ToList();
+            if (addPaths.Count > 0)
+            {
+                var add = Git(root, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                    null, string.Join('\0', addPaths) + "\0");
+                if (!add.Ok) return new GitRepoResult { Id = id, Ok = false, Error = "add 失败：" + add.Error };
+            }
 
             var commit = Git(root, ["commit", "-m", message]);
             if (!commit.Ok) return new GitRepoResult { Id = id, Ok = false, Error = "commit 失败：" + commit.Error };

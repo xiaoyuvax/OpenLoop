@@ -1,0 +1,171 @@
+using OpenLoop.Service.Config;
+using OpenLoop.Service.Loop;
+using Xunit;
+
+namespace OpenLoop.Service.Tests
+{
+    /// <summary>
+    /// LoopSessionHost 的可测面（不调真实模型）：会话生命周期、队列、审批 prompts、协作落盘。
+    /// 与 WorkerSessionHostTests 同口径；涉及真实推理的路径不在单测范围。
+    /// </summary>
+    [Collection("chat-index")]
+    public class LoopSessionHostTests : IDisposable
+    {
+        private readonly string _workspace =
+            Path.Combine(Path.GetTempPath(), "openloop-loop-host-" + Guid.NewGuid().ToString("N")[..8]);
+        private readonly LoopSessionHost _host = new();
+
+        public LoopSessionHostTests()
+        {
+            // 与其他会话宿主测试同一隔离口径：chats 根指到独立临时目录，防止并发污染索引
+            Directory.CreateDirectory(_workspace);
+        }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_workspace, true); } catch { /* 临时目录清理失败不挡测试 */ }
+        }
+
+        private Func<AppSettings> Settings => () => new AppSettings { EnableCollab = true, AutoApprove = true };
+
+        [Fact]
+        public void Create_GeneratesLoopPrefixedId_AndListsFromIndex()
+        {
+            var snapshot = _host.Create(_workspace, "m1", "low", Settings, id: "loop-test01");
+            Assert.Equal("loop-test01", snapshot.Id);
+            Assert.Equal(_workspace, snapshot.Workspace);
+            Assert.True(snapshot.Live);
+
+            // 空会话不落对话文件；List 只回内存里的这条
+            var rows = _host.List();
+            Assert.Contains(rows, r => r.Id == "loop-test01");
+        }
+
+        [Fact]
+        public void SetModel_UpdatesSnapshotRevision()
+        {
+            var snapshot = _host.Create(_workspace, "m1", "", Settings, id: "loop-test02");
+            int before = snapshot.Revision;
+
+            Assert.True(_host.SetModel("loop-test02", "m2", "high"));
+            var after = _host.Get("loop-test02");
+            Assert.Equal("m2", after.Model);
+            Assert.Equal("high", after.Effort);
+            Assert.True(after.Revision > before);
+        }
+
+        [Fact]
+        public void Send_WhenIdle_NoPending_AndStateTurnsNonIdle()
+        {
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test03");
+            // 没有 reasoner 配置：开轮会失败收尾（error），但队列不应留东西
+            Assert.True(_host.Send("loop-test03", "task", "你好"));
+
+            // 空闲时直接开跑：Send 返回后立即取快照，pending 为空
+            var snapshot = _host.Get("loop-test03");
+            Assert.NotNull(snapshot);
+            Assert.Empty(snapshot.Pending);
+            Assert.Single(snapshot.Turns);
+        }
+
+        [Fact]
+        public void Send_NoticeKind_RejectsAttachmentsOnly()
+        {
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test04");
+            // 宿主消息不带附件：只有附件没有正文 → 拒绝
+            Assert.False(_host.Send("loop-test04", "task", "", noticeKind: "host",
+                attachments: ["a.txt"]));
+        }
+
+        [Fact]
+        public void Stop_And_Interrupt_Toggle()
+        {
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test05");
+            Assert.True(_host.Stop("loop-test05"));
+            Assert.True(_host.Interrupt("loop-test05", on: true));
+            Assert.True(_host.Interrupt("loop-test05", on: false));
+            // 不存在的会话一律 false
+            Assert.False(_host.Stop("loop-nothing"));
+        }
+
+        [Fact]
+        public void Truncate_EmptySession_Noop_True()
+        {
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test06");
+            // keep == turns.Count(0) 直接返回 true，不改历史
+            Assert.True(_host.Truncate("loop-test06", 0));
+        }
+
+        [Fact]
+        public void EnqueueAuto_UnknownSession_ReturnsFalse()
+        {
+            Assert.False(_host.EnqueueAuto("loop-nothing", "hello", "collab"));
+        }
+
+        [Fact]
+        public void EnqueueAuto_BoardShortId_ResolvesToSessionId()
+        {
+            // 留言板身份剥掉了 "loop-" 前缀（I-loop-test08 → I-test08）：私信投递拿短 id 也要能对上会话
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test08");
+            Assert.True(_host.EnqueueAuto("test08", "私信正文", "mention"));
+            var snapshot = _host.Get("loop-test08");
+            Assert.Single(snapshot.Turns);
+            Assert.True(snapshot.Turns[0].Notice);
+        }
+
+        [Fact]
+        public void Remove_DropsSession()
+        {
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test07");
+            Assert.True(_host.Remove("loop-test07"));
+            Assert.Null(_host.Get("loop-test07"));
+            Assert.False(_host.Remove("loop-test07"));
+        }
+
+        [Fact]
+        public void StartCollab_CreatesPeerSessions_WithInitiatorModel()
+        {
+            var initiator = _host.Create(_workspace, "m-init", "high", Settings, id: "loop-init01");
+            Assert.NotNull(initiator);
+
+            string report = _host.StartCollab("loop-init01",
+            [
+                new OpenLoop.Service.Worker.CollabTask { Title = "A", Prompt = "做 A" },
+                new OpenLoop.Service.Worker.CollabTask { Title = "B", Prompt = "做 B" }
+            ]);
+
+            Assert.Contains("已启动 2 个协作会话", report);
+
+            // 协作会话沿用发起方模型与强度（CollabTask 无 Model 字段，两侧同口径）
+            var rows = _host.List();
+            var kids = rows.Where(r => r.Id != "loop-init01" && r.Parent == "loop-init01").ToList();
+            Assert.Equal(2, kids.Count);
+            Assert.All(kids, k =>
+            {
+                Assert.Equal("m-init", k.Model);
+                Assert.Equal("high", k.Effort);
+            });
+        }
+
+        [Fact]
+        public void MonitorCollab_PersistsSidecar_AndResumesAfterRecreate()
+        {
+            var initiator = _host.Create(_workspace, "m1", "", Settings, id: "loop-init02");
+            _host.StartCollab("loop-init02", [new OpenLoop.Service.Worker.CollabTask { Title = "C", Prompt = "做 C" }]);
+
+            string report = _host.MonitorCollab("loop-init02", null);
+            Assert.Contains("已开始监测 1 个会话", report);
+
+            // sidecar 落盘
+            var watch = OpenLoop.Service.Worker.CollabSidecar.Load(_workspace, "loop-init02");
+            Assert.NotNull(watch);
+            Assert.Single(watch.Sessions);
+
+            // I 重启（宿主重建）后发起方会话再 Create，探活接管接着盯
+            var host2 = new LoopSessionHost();
+            host2.Create(_workspace, "m1", "", Settings, id: "loop-init02");
+            // ResumeCollab 在 Create 内部触发；不抛异常即接管成功（监测循环在后台）
+            Assert.NotNull(host2.Get("loop-init02"));
+        }
+    }
+}

@@ -21,7 +21,6 @@ namespace OpenLoop.App
         private Func<string> _model;
         private Func<string> _effort;
         private Action<string, string, bool> _notify;
-        private CancellationTokenSource _cts;
         private bool _busy;
 
         public HarnessView()
@@ -62,12 +61,22 @@ namespace OpenLoop.App
             _busy = busy;
             _btnDrafts.Enabled = _btnReport.Enabled = _btnRollback.Enabled = _btnRule.Enabled = !busy;
             _btnPrompt.Enabled = _btnAgents.Enabled = _btnWorkspaceConfig.Enabled = !busy;
+            _btnTriage.Enabled = _btnSourceFindings.Enabled = !busy;
             UpdateEvolveEnabled();
+            // 会话跑完一轮顺手刷新候选包状态：评测会话结束后这里能看到「可采纳」
+            if (!busy) Reload();
         }
 
         /// <summary>重新读账本，刷新「def / 考核题」两行与演进按钮可用性。</summary>
         internal void Reload()
         {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action(Reload)); }
+                catch (InvalidOperationException) { }
+                return;
+            }
             string workspace = Workspace;
             if (!Directory.Exists(workspace))
             {
@@ -112,23 +121,26 @@ namespace OpenLoop.App
             bool eval = HarnessMode.IsEval(workspace);
             _btnMode.Text = Localization.T(eval ? "HarnessModeEval" : "HarnessModeDirect");
             var pending = PromptCatalog.PendingKinds(workspace);
-            _lblCandidate.Text = pending.Count == 0
+            string pendingText = pending.Count == 0
                 ? Localization.T("HarnessCandidateNone")
                 : Localization.T("HarnessCandidatePending").Replace("{0}",
                     string.Join(" / ", pending.Select(DescribeKind)));
+            // 候选包状态优先：评测跑完、可采纳时这里就是入口提示
+            string candidate = CandidateStore.Summary(workspace);
+            _lblCandidate.Text = string.IsNullOrEmpty(candidate) ? pendingText : candidate;
             ApplyModeVisibility(eval);
         }
 
         /// <summary>
-        /// 直配模式下这些都不是本轮的形态，留着重只会误导：候选包、题目草稿、评估报告、演进、回滚全收起。
-        /// 切回 A/B 评测时原样放出来（演进就是评测的入口，直配下没有候选包可评）。
+        /// 直配模式下这些都不是本轮的形态，留着重只会误导：候选包、题目草稿、评估报告、回滚全收起。
+        /// 切回 A/B 评测时原样放出来。
+        /// 问题账本两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
             _lblTasks.Visible = eval;
             _btnDrafts.Visible = eval;
             _btnReport.Visible = eval;
-            _btnEvolve.Visible = eval;
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
@@ -249,10 +261,19 @@ namespace OpenLoop.App
                 : Localization.T("BaselineFailed");
         }
 
-        private async void OnEvolve(object sender, EventArgs e)
-        {
-            if (_busy) return;
+        /// <summary>「Harness问题」：打开问题账本，直接显示 Harness 方案页。</summary>
+        private void OnEvolve(object sender, EventArgs e) => OpenLedger(LedgerForm.TabHarness);
 
+        /// <summary>「问题分诊」「源码问题」：同一个账本窗口，直接落到对应页签。</summary>
+        private void OnOpenLedgerTab(object sender, EventArgs e)
+        {
+            if (sender == _btnTriage) OpenLedger(LedgerForm.TabUnknown);
+            else if (sender == _btnSourceFindings) OpenLedger(LedgerForm.TabSource);
+            else OpenLedger(LedgerForm.TabHarness);
+        }
+
+        private void OpenLedger(int initialTab)
+        {
             string workspace = Workspace;
             if (!Directory.Exists(workspace))
             {
@@ -260,97 +281,10 @@ namespace OpenLoop.App
                 return;
             }
 
-            string model = Model;
-            if (model.Length == 0)
-            {
-                Notify(Localization.T("MissingConfig"), Localization.T("HarnessNoModel"), error: true);
-                return;
-            }
-
-            _cts?.Dispose();
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            SetBusy(true);
-            _lblStatus.Text = Localization.T("Status") + Localization.T("StatusPreparing");
-
-            try
-            {
-                using var loop = new LoopApiClient();
-                var state = await loop.EvolveAsync(workspace, model, Effort, cts.Token);
-                while (state != null && state.State == "running")
-                {
-                    if (IsDisposed) return;
-                    _lblStatus.Text = Localization.T("Status") + ": " + PhaseText(state);
-                    await Task.Delay(2000, cts.Token);
-                    state = await loop.EvolveStateAsync(workspace, cts.Token);
-                }
-
-                if (state == null) return;
-                string score = string.Format(Localization.T("HarnessScore"), state.CandidatePassed, state.TaskCount, state.BaselinePassed, state.TaskCount);
-                switch (state.State)
-                {
-                    case "done":
-                        _lblStatus.Text = Localization.T("Status") +
-                                          (state.Adopted ? string.Format(Localization.T("StatusAdopted"), state.CandidateVersion) : Localization.T("StatusKeptOld"));
-                        Notify(state.Adopted ? Localization.T("HarnessAdopted") : Localization.T("HarnessKept"),
-                            state.Detail == null ? score : score + "\n" + state.Detail, error: false);
-                        break;
-                    case "stopped":
-                        _lblStatus.Text = Localization.T("Status") + Localization.T("StatusStopped");
-                        break;
-                    default:
-                        // 失败原因留在界面上：通知一消失，用户就没处看为什么失败
-                        _lblStatus.Text = Localization.T("Status") + ": " + Localization.T("StatusEvolveFailed")
-                                          + (string.IsNullOrWhiteSpace(state.Error) ? "" : "\n" + state.Error);
-                        Notify(Localization.T("EvolveFailed"), state.Error ?? score, error: true);
-                        break;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                _lblStatus.Text = Localization.T("Status") + Localization.T("StatusStopped");
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error(Localization.T("EvolveFailed"), ex);
-                _lblStatus.Text = Localization.T("Status") + ": " + Localization.T("StatusEvolveFailed");
-                Notify(Localization.T("EvolveFailed"), ex.Message, error: true);
-            }
-            finally
-            {
-                cts.Dispose();
-                if (ReferenceEquals(_cts, cts)) _cts = null;
-                if (!IsDisposed)
-                {
-                    SetBusy(false);
-                    Reload();
-                }
-            }
-        }
-
-        /// <summary>阶段 + 评测进度 + 已用时长：长跑里用户至少能看到它还在动。</summary>
-        private static string PhaseText(LoopEvolveState state)
-        {
-            int total = state.ProgressTotal > 0 ? state.ProgressTotal : state.TaskCount * 2;
-            string text = state.Phase switch
-            {
-                "evaluating" => string.Format(Localization.T("StatusReviewing"), state.TaskCount, total),
-                "proposing" => Localization.T("StatusProposingPhase"),
-                _ => Localization.T("StatusPreparingPhase")
-            };
-            if (state.ProgressTotal > 0) text += " " + state.ProgressDone + "/" + state.ProgressTotal;
-            if (!string.IsNullOrWhiteSpace(state.ProgressTask)) text += " · " + state.ProgressTask;
-            string elapsed = Elapsed(state.StartedAt);
-            return elapsed.Length == 0 ? text : text + " · " + elapsed;
-        }
-
-        private static string Elapsed(string startedAt)
-        {
-            if (!DateTimeOffset.TryParse(startedAt, out var start)) return "";
-            var span = DateTimeOffset.Now - start;
-            return span.TotalHours >= 1
-                ? $"{(int)span.TotalHours}:{span.Minutes:00}:{span.Seconds:00}"
-                : $"{span.Minutes:00}:{span.Seconds:00}";
+            var form = new LedgerForm();
+            form.Initialize(workspace, _settings, () => Model, () => Effort, Notify, initialTab);
+            form.FormClosed += (_, _) => Reload();
+            form.Show(FindForm());
         }
 
         private async void OnRollback(object sender, EventArgs e)

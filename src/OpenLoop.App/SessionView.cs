@@ -32,13 +32,12 @@ namespace OpenLoop.App
         private Func<AppSettings> _settings;
         private CancellationTokenSource _cts;
         private bool _running;
-        private bool _fillingModels;
+        private bool _fillingImages;
+        private ModelPicker _picker;
         private string _mode = "task";
         private string _model = "";
         private string _effort = "";
         private int? _ctxTokens;
-        private bool _onlyFree = true;
-        private bool _fillingProviders;
         private bool _initializing;
         private bool _layoutReady;
         private readonly Dictionary<ChatTurn, string> _turnCheckpoints = [];
@@ -104,6 +103,7 @@ namespace OpenLoop.App
         {
             Session = session;
             _settings = settings;
+            _picker = new ModelPicker(_selProvider, _selModel, _freeSwitch, _selEffort, settings);
             //初始化时按会话恢复的模型/力度不能被当成「用户改了设置」写回全局
             _initializing = true;
 
@@ -115,7 +115,7 @@ namespace OpenLoop.App
             _model = !string.IsNullOrWhiteSpace(savedModel) ? savedModel : ModelCatalog.DefaultModel(current);
             if (string.IsNullOrWhiteSpace(_model)) _model = "openrouter/free";
             _effort = savedEffort ?? current.ReasoningEffort ?? "";
-            _onlyFree = current.OnlyFreeModels;
+            _picker.OnlyFree = current.OnlyFreeModels;
 
             _lblTitle.Text = session.Title;
             _tips.SetToolTip(_btnSummary, Localization.T("用当前模型重新总结会话标题"));
@@ -129,6 +129,10 @@ namespace OpenLoop.App
             if (saved.Count > 0)
             {
                 session.Book.ReplaceAll(saved, null);
+                // 冷历史（本次启动前活跃）：轮次标记折叠默认值，打开时折叠区/代码块一律收起（ChatFlow.ColdLoadMode 消费）
+                if (session.ColdHistory)
+                    foreach (var t in session.Book.Turns) t.ColdLoad = true;
+                _chat.ColdLoadMode = session.ColdHistory;
                 // 列表的「步数」取最后一轮（与运行中的同步口径一致）；宿主消息不算
                 session.Steps = saved.LastOrDefault(t => t.User != null)?.ToolStepCount ?? 0;
                 // 旧索引没有步数：打开一次就补上，列表里不用再读整份对话文件
@@ -155,7 +159,6 @@ namespace OpenLoop.App
             _chat.FlashInterval = FlashIntervalMs(session.Workspace);   // 工具闪现区节拍（账本可演化）
             _chat.Bind(session.Book);
             SelectEffort(_effort);
-            _freeSwitch.Checked = _onlyFree;
             FillModels();
             SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort);
             AttachmentsUi.EnableDrop(_inputArea, AddDroppedFiles);
@@ -163,6 +166,7 @@ namespace OpenLoop.App
             _pending.EditRequested += BeginEdit;
             _pending.ImmediateRequested += OnImmediateRequested;
             _pending.SendNowRequested += OnQueueSendNow;
+            _pending.AgentNoteRemoved += RemoveWorkerPending;
             _pending.Removed += item =>
             {
                 DropEdit(item);
@@ -225,9 +229,6 @@ namespace OpenLoop.App
 
         internal event Action<Session> StateChanged;
         internal event Action<Session, string> ComplaintRequested;
-
-        /// <summary>带要求的 /sysprompt、/agentsmd：交给宿主创建或复用旁路会话执行修改。</summary>
-        internal event Action<Session, string, string> TargetEditRequested;
         internal event Action<Session, string, ChatTurn> ForkRequested;
         internal event Action<Session, string> NewSessionRequested;
         internal event Action<Session> TitleChanged;
@@ -310,6 +311,23 @@ namespace OpenLoop.App
             _pending.Sync();
         }
 
+        /// <summary>
+        /// 移除 A 队列里的第 index 条（自动提示行归 A 的队列所有，本机只显示）：
+        /// 删完把 A 回的快照并回界面，队列栏立刻少一行。
+        /// </summary>
+        private async void RemoveWorkerPending(int index)
+        {
+            try
+            {
+                var snapshot = await Client.PendingAsync(Session.Id, index);
+                if (snapshot != null) ApplySnapshot(snapshot);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("移除排队项失败：" + ex.Message);
+            }
+        }
+
         /// <summary>A 面驱动：把第 index 个排队请求放回输入框编辑。</summary>
         public void RetractPending(int index)
         {
@@ -353,11 +371,10 @@ namespace OpenLoop.App
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool OnlyFreeModels
         {
-            get => _onlyFree;
+            get => _picker.OnlyFree;
             set
             {
-                _onlyFree = value;
-                _freeSwitch.Checked = value;
+                _picker.OnlyFree = value;
                 Persist(s => s.OnlyFreeModels = value);
                 FillModels();
             }
@@ -520,23 +537,14 @@ namespace OpenLoop.App
         public void SetModel(string model)
         {
             if (string.IsNullOrWhiteSpace(model)) return;
-            _model = model.Trim();
-            var provider = _selProvider.SelectedValue as ProviderConfig;
-            if (provider != null && !(provider.Models ?? []).Contains(_model, StringComparer.OrdinalIgnoreCase))
-            {
-                _fillingProviders = true;
-                try { _selProvider.SelectedIndex = 0; }
-                finally { _fillingProviders = false; }
-                FillModels();
-            }
-            _selModel.SelectedValue = _model;
+            _model = _picker.Select(model);
             Persist(s => s.Model = _model);
         }
 
         public void SetEffort(string effort)
         {
             _effort = effort ?? "";
-            SelectEffort(_effort);
+            _picker.SelectEffort(_effort);
             Persist(s => s.ReasoningEffort = _effort);
         }
 
@@ -634,8 +642,6 @@ namespace OpenLoop.App
                 return;
             }
 
-            // 启用提示的动作清单从 manifest 生成（不硬编码）；缓存没热就先用兜底句
-            _ = PuppetActions.LoadAsync();
             if (!_targetPane.Bind(spec, Session?.Id ?? "", _ => SyncTarget(kind, workspace))) return;
             NeedsFullView?.Invoke();
             _targetSplit.Panel1Collapsed = false;
@@ -678,9 +684,22 @@ namespace OpenLoop.App
                 _targetSplit.SplitterDistance = distance;
         }
 
-        /// <summary>目标会话的每次输入都带上启用提示：唯一编辑目标 + 动作 + 保存语义。</summary>
-        private string TargetDirective() => _targetPane.Prompt("shell");
+        /// <summary>/sysprompt、/agentsmd（/agents 同义）：识别命令并切出要求。</summary>
+        internal static bool TargetCommand(string text, out bool agents, out string request)
+        {
+            agents = false;
+            request = "";
+            string command = IsCommand(text, "/sysprompt") ? "/sysprompt"
+                : IsCommand(text, "/agentsmd") ? "/agentsmd"
+                : IsCommand(text, "/agents") ? "/agents" : null;
+            if (command == null) return false;
+            agents = command != "/sysprompt";
+            request = text[command.Length..].Trim();
+            return true;
+        }
 
+        /// <summary>带要求的这条消息附一次启用提示（面板路径、动作、保存语义）；平时不注入。</summary>
+        private string TargetDirective() => _targetPane.Prompt("shell");
 
         private void ApplyLayout()
         {
@@ -747,6 +766,13 @@ namespace OpenLoop.App
         private void SetState(SessionState state)
         {
             Session.State = state;
+            // 冷历史会话一活跃（开始跑一轮/外部轮次接入）就退出冷加载：新内容恢复默认展开策略
+            if (state == SessionState.Running && Session.ColdHistory)
+            {
+                Session.ColdHistory = false;
+                _chat.ColdLoadMode = false;
+                foreach (var t in Session.Book.Turns) t.ColdLoad = false;
+            }
             StateChanged?.Invoke(Session);
         }
 
@@ -799,24 +825,27 @@ namespace OpenLoop.App
             bool eval = HarnessMode.IsEval(workspace);
             _btnMode.Text = Localization.T(eval ? "HarnessModeEval" : "HarnessModeDirect");
             var pending = PromptCatalog.PendingKinds(workspace);
-            _lblCandidate.Text = pending.Count == 0
+            string pendingText = pending.Count == 0
                 ? Localization.T("HarnessCandidateNone")
                 : Localization.T("HarnessCandidatePending").Replace("{0}",
                     string.Join(" / ", pending.Select(DescribeKind)));
+            // 候选包状态优先：评测跑完、可采纳时这里就是入口提示
+            string candidate = CandidateStore.Summary(workspace);
+            _lblCandidate.Text = string.IsNullOrEmpty(candidate) ? pendingText : candidate;
             ApplyModeVisibility(eval);
             FitLoopLabels();
         }
 
         /// <summary>
-        /// 直配模式下候选包、考核题、评估报告、演进、回滚都不是本轮的形态，留着重只会误导，整组收起；
+        /// 直配模式下候选包、考核题、评估报告、回滚都不是本轮的形态，留着重只会误导，整组收起；
         /// 切回 A/B 评测时原样放出（与 Loop 侧的 Harness 页同一套判据）。
+        /// 问题账本两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
             _lblTasks.Visible = eval;
             _btnDrafts.Visible = eval;
             _btnReport.Visible = eval;
-            _btnEvolve.Visible = eval;
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
@@ -1039,7 +1068,7 @@ namespace OpenLoop.App
             _cmdPopup.PlaceAbove(_inputArea);
         }
 
-        /// <summary>@ 可引用的会话：同工作区、除自己以外的会话（没打开过的按落盘记录读）。</summary>
+        /// <summary>@ 可引用的会话：同工作区、除自己以外的会话。</summary>
         private List<MentionTarget> MentionTargets()
         {
             var targets = new List<MentionTarget>();
@@ -1052,10 +1081,7 @@ namespace OpenLoop.App
                     Title = session.Title,
                     Id = session.Id,
                     Turns = session.Book.Turns.Count,
-                    State = session.State,
-                    Read = () => session.Book.Turns.Count > 0
-                        ? session.Book.Turns
-                        : ChatStore.Load(session.Workspace, session.Id)
+                    State = session.State
                 });
             }
             foreach (var peer in MentionPeers?.Invoke() ?? [])
@@ -1066,8 +1092,7 @@ namespace OpenLoop.App
                     Title = peer.Title,
                     Id = peer.SessionId,
                     Turns = peer.Turns.Count,
-                    State = peer.State,
-                    Read = () => peer.Turns
+                    State = peer.State
                 });
             }
             return targets;
@@ -1301,6 +1326,19 @@ namespace OpenLoop.App
                 return (true, removed ? "已移除排队项" : "已更新排队项");
             }
 
+            // /sysprompt、/agentsmd：打开左栏目标面板；带要求时把要求当普通消息发给本会话，
+            // 由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）
+            if (TargetCommand(text, out bool agents, out string request))
+            {
+                OpenTarget(agents ? TargetSpec.AgentsKind : TargetSpec.PromptKind);
+                if (request.Length == 0)
+                {
+                    _txtInput.Clear();
+                    return (true, "已打开目标面板");
+                }
+                text = TargetDirective() + "\n\n" + request;
+            }
+
             //「/命令」先在这里分流：命令不走普通对话
             if (TryRunCommand(text))
             {
@@ -1314,10 +1352,6 @@ namespace OpenLoop.App
 
             //「/技能名 请求…」展开成让 Worker 先读技能再执行的任务，后面按普通输入发送/排队
             text = SlashCommands.SkillTask(text, _skillCommands) ?? text;
-
-            // 目标会话：每次输入都带上唯一编辑目标，避免 agent 顺手改别的文件
-            if (!_targetSplit.Panel1Collapsed && text.Length > 0)
-                text = TargetDirective() + "\n\n" + text;
 
             if (_running)
             {
@@ -1401,22 +1435,6 @@ namespace OpenLoop.App
                     return false;
                 }
                 RecordFinding(note);
-                return true;
-            }
-
-            if (IsCommand(text, "/sysprompt") || IsCommand(text, "/agentsmd") || IsCommand(text, "/agents"))
-            {
-                bool agents = !IsCommand(text, "/sysprompt");
-                string command = IsCommand(text, "/agentsmd") ? "/agentsmd"
-                    : IsCommand(text, "/agents") ? "/agents" : "/sysprompt";
-                string request = text[command.Length..].Trim();
-                // 不带要求 = 只在当前会话打开编辑器；带要求 = 由本会话的旁路会话执行修改
-                if (request.Length == 0)
-                {
-                    OpenTarget(agents ? TargetSpec.AgentsKind : TargetSpec.PromptKind);
-                    return true;
-                }
-                TargetEditRequested?.Invoke(Session, agents ? TargetSpec.AgentsKind : TargetSpec.PromptKind, request);
                 return true;
             }
 
@@ -1814,7 +1832,7 @@ namespace OpenLoop.App
 
         private void OnModelChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            if (_fillingModels || _initializing) return;
+            if (_picker.Filling || _initializing) return;
             if (_selModel.SelectedValue is not string id || string.IsNullOrWhiteSpace(id)) return;
             _model = id;
             UpdateContext(_ctxTokens);   // 换了模型上下文上限也变了，标签要跟着刷新
@@ -1829,7 +1847,7 @@ namespace OpenLoop.App
 
         private void OnImageModelChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            if (_fillingModels || _initializing) return;
+            if (_fillingImages || _initializing) return;
             if (_selImage.SelectedValue is string id) _imageModel = id;
         }
 
@@ -1886,8 +1904,8 @@ namespace OpenLoop.App
 
         private void OnEffortChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            if (_fillingModels || _initializing) return;
-            _effort = _selEffort.SelectedValue as string ?? "";
+            if (_picker.Filling || _initializing) return;
+            _effort = _picker.Effort;
             ApplyDetail();
             Persist(s => s.ReasoningEffort = _effort);
         }
@@ -1908,15 +1926,14 @@ namespace OpenLoop.App
 
         private void SelectEffort(string effort)
         {
-            int index = effort switch { "low" => 1, "medium" => 2, "high" => 3, _ => 0 };
-            _selEffort.SelectedIndex = index;
+            _effort = effort ?? "";
+            _picker.SelectEffort(_effort);
         }
 
         private void OnFreeToggle(object sender, AntdUI.BoolEventArgs e)
         {
-            if (_settings == null || _fillingModels) return;
-            _onlyFree = e.Value;
-            Persist(s => s.OnlyFreeModels = _onlyFree);
+            if (_settings == null || _picker.Filling) return;
+            Persist(s => s.OnlyFreeModels = _picker.OnlyFree);
             FillModels();
         }
 
@@ -1975,42 +1992,11 @@ namespace OpenLoop.App
             FillModels();
         }
 
-        private void FillProviders()
-        {
-            string selected = (_selProvider.SelectedValue as ProviderConfig)?.Name;
-            _fillingProviders = true;
-            try
-            {
-                _selProvider.Items.Clear();
-                _selProvider.Items.Add(new AntdUI.SelectItem(Localization.T("AllProviders")) { Tag = null });
-                foreach (var (name, tag) in ProviderList.All(_settings?.Invoke()))
-                    _selProvider.Items.Add(new AntdUI.SelectItem(name) { Tag = tag });
-
-                int index = 0;
-                for (int i = 1; i < _selProvider.Items.Count; i++)
-                {
-                    if (_selProvider.Items[i] is AntdUI.SelectItem item
-                        && item.Tag is ProviderConfig provider
-                        && string.Equals(provider.Name, selected, StringComparison.OrdinalIgnoreCase))
-                    {
-                        index = i;
-                        break;
-                    }
-                }
-                _selProvider.SelectedIndex = index;
-            }
-            finally
-            {
-                _fillingProviders = false;
-            }
-
-            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次
-            PluginRefill.WhenReady(this, FillModels);
-        }
+        private void FillProviders() => _picker.FillProviders();
 
         private void OnProviderChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            if (_fillingProviders || _fillingModels) return;
+            if (_picker.Filling) return;
             FillModels();
             UpdateEvolveButtonEnabled();
         }
@@ -2018,31 +2004,13 @@ namespace OpenLoop.App
         private void FillModels()
         {
             if (IsDisposed) return;
-            FillProviders();
+            _picker.FillProviders();
+            _model = _picker.FillModels(_model);
 
-            _fillingModels = true;
+            _fillingImages = true;
             try
             {
-                var provider = _selProvider.SelectedValue as ProviderConfig;
-                var visible = ModelChoices.FilterByProvider(
-                    ModelChoices.Build(_settings(), _onlyFree), provider);
-
-                ModelChoices.Fill(_selModel, visible, _settings());
-
-                if (provider == null && !string.IsNullOrWhiteSpace(_model) && visible.All(m => m.Id != _model))
-                {
-                    var currentModel = ModelCatalog.All.FirstOrDefault(m => m.Id == _model);
-                    _selModel.Items.Add(new AntdUI.SelectItem(currentModel?.Name ?? _model) { Tag = _model });
-                }
-
-                if (provider != null && visible.All(m => m.Id != _model))
-                    _model = visible.FirstOrDefault()?.Id ?? "";
-                else if (string.IsNullOrWhiteSpace(_model) && visible.Count > 0)
-                    _model = visible[0].Id;
-
-                _selModel.SelectedValue = _model;
-
-                var images = ModelChoices.Images(_settings(), _onlyFree);
+                var images = ModelChoices.Images(_settings(), _picker.OnlyFree);
                 _selImage.Items.Clear();
                 foreach (var image in images)
                     _selImage.Items.Add(new AntdUI.SelectItem(image.Name ?? image.Id) { Tag = image.Id });
@@ -2054,8 +2022,11 @@ namespace OpenLoop.App
             }
             finally
             {
-                _fillingModels = false;
+                _fillingImages = false;
             }
+
+            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次
+            PluginRefill.WhenReady(this, FillModels);
         }
 
         private void UpdateContext(int? tokens)
@@ -2454,12 +2425,15 @@ namespace OpenLoop.App
             if (snapshot.ActivationVersion > 0)
                 _lblDef.Text = $"def: v{snapshot.ActivationVersion} · {snapshot.FeatureCount} {Localization.T("Features")} · {snapshot.RuleCount} {Localization.T("Rules")}";
 
-            // A 队列里 agent 自动插入的消息（协作监测汇报）：只在本机队列栏显示，不参与本机发送
-            var autoNotes = new List<string>();
+            // A 队列里 agent 自动插入的消息（协作监测汇报 / 宿主提示）：只在本机队列栏显示，不参与本机发送
+            var autoNotes = new List<(string Text, int Index)>();
             var pendingTexts = snapshot.Pending ?? [];
             var pendingAuto = snapshot.PendingAuto ?? [];
+            var pendingNotice = snapshot.PendingNotice ?? [];
             for (int i = 0; i < pendingTexts.Count; i++)
-                if (i < pendingAuto.Count && pendingAuto[i]) autoNotes.Add(pendingTexts[i]);
+                if ((i < pendingAuto.Count && pendingAuto[i])
+                    || (i < pendingNotice.Count && !string.IsNullOrWhiteSpace(pendingNotice[i])))
+                    autoNotes.Add((pendingTexts[i], i));
             _pending.SetAgentNotes(autoNotes);
         }
 
@@ -2535,7 +2509,7 @@ namespace OpenLoop.App
             if (form == null) return;
             // 会话相关通知留久一点（默认 6 秒），点「打开会话」跳到本会话并随手关掉通知
             AppNotify.Show(form, title, text, error, ActivatePage,
-                error ? AntdUI.TType.Error : AntdUI.TType.Success);
+                error ? AntdUI.TType.Error : AntdUI.TType.Success, Session.Title);
         }
 
         private int _ledgerVersion;
@@ -2871,90 +2845,30 @@ namespace OpenLoop.App
                 : Localization.T("BaselineFailed");
         }
 
-        private async void OnEvolve(object sender, EventArgs e)
-        {
-            if (_running) return;
+        /// <summary>「Harness问题」「问题分诊」「源码问题」：打开账本窗口并直接落到对应页签（findings 分诊与源码处理与评测模式无关）。</summary>
+        private void OnEvolve(object sender, EventArgs e) => OpenLedger(LedgerForm.TabHarness);
 
-            string workspace = Session.Workspace.Trim();
+        private void OnOpenLedgerTab(object sender, EventArgs e)
+        {
+            if (sender == _btnTriage) OpenLedger(LedgerForm.TabUnknown);
+            else if (sender == _btnSourceFindings) OpenLedger(LedgerForm.TabSource);
+            else OpenLedger(LedgerForm.TabHarness);
+        }
+
+        private void OpenLedger(int initialTab)
+        {
+            string workspace = Session?.Workspace?.Trim() ?? "";
             if (!Directory.Exists(workspace))
             {
                 Notify(Localization.T("请选择工作目录"), Localization.T("工作目录不存在：") + workspace, error: true);
                 return;
             }
 
-            string model = _model?.Trim() ?? "";
-            if (model.Length == 0)
-            {
-                Notify(Localization.T("缺少配置"), Localization.T("先在设置里选择模型。"), error: true);
-                return;
-            }
-
-            _cts?.Dispose();
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            SetRunning(true);
-            SetState(SessionState.Running);
-            _lblStatus.Text = Localization.T("Status") + ": 准备中…";
-
-            try
-            {
-                var state = await Loop.EvolveAsync(workspace, model, _effort, cts.Token);
-                while (state != null && state.State == "running")
-                {
-                    _lblStatus.Text = Localization.T("Status") + ": " + PhaseText(state);
-                    await Task.Delay(2000, cts.Token);
-                    state = await Loop.EvolveStateAsync(workspace, cts.Token);
-                }
-
-                if (state == null) return;
-                string score = $"候选 {state.CandidatePassed}/{state.TaskCount}，基线 {state.BaselinePassed}/{state.TaskCount}";
-                switch (state.State)
-                {
-                    case "done":
-                        _lblStatus.Text = Localization.T("Status") +
-                                          (state.Adopted ? $": 已采纳 v{state.CandidateVersion}" : ": 保留旧版");
-                        Notify(state.Adopted ? Localization.T("已更替") : Localization.T("未更替"),
-                            state.Detail == null ? score : score + "\n" + state.Detail, error: false);
-                        SetState(SessionState.Done);
-                        break;
-                    case "stopped":
-                        _lblStatus.Text = Localization.T("Status") + ": 已停止";
-                        SetState(SessionState.Interrupted);
-                        break;
-                    default:
-                        _lblStatus.Text = Localization.T("Status") + ": " + Localization.T("StatusEvolveFailed");
-                        SetState(SessionState.Interrupted);
-                        Notify(Localization.T("演进失败"), state.Error ?? score, error: true);
-                        break;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                _lblStatus.Text = Localization.T("Status") + ": 已停止";
-                SetState(SessionState.Interrupted);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("演进失败", ex);
-                _lblStatus.Text = Localization.T("Status") + ": " + Localization.T("StatusEvolveFailed");
-                SetState(SessionState.Interrupted);
-                Notify(Localization.T("演进失败"), ex.Message, error: true);
-            }
-            finally
-            {
-                cts.Dispose();
-                if (ReferenceEquals(_cts, cts)) _cts = null;
-                SetRunning(false);
-                RefreshLedgerInfo();
-            }
+            var form = new LedgerForm();
+            form.Initialize(workspace, _settings, () => _model?.Trim() ?? "", () => _effort ?? "", Notify, initialTab);
+            form.FormClosed += (_, _) => RefreshLedgerInfo();
+            form.Show(FindForm());
         }
-
-        private static string PhaseText(LoopEvolveState state) => state.Phase switch
-        {
-            "evaluating" => string.Format(Localization.T("StatusReviewing"), state.TaskCount, state.TaskCount * 2),
-            "proposing" => "构思中…",
-            _ => "准备中…"
-        };
 
         private async void OnRollback(object sender, EventArgs e)
         {
@@ -3101,6 +3015,8 @@ namespace OpenLoop.App
             _btnRule.Enabled = !running;
             _btnDrafts.Enabled = !running;
             _btnReport.Enabled = !running;
+            _btnTriage.Enabled = !running;
+            _btnSourceFindings.Enabled = !running;
         }
 
         private void UpdateEvolveButtonEnabled()

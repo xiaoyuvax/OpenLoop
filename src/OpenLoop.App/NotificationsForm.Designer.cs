@@ -6,7 +6,7 @@ namespace OpenLoop.App
 
         private TableLayoutPanel _root;
         private AntdUI.Label _lblTitle;
-        private TextBox _txtLog;
+        private AntdUI.Table _table;
         private FlowLayoutPanel _buttons;
         private AntdUI.Button _btnClear;
         private AntdUI.Button _btnClose;
@@ -27,7 +27,7 @@ namespace OpenLoop.App
 
             _root = new TableLayoutPanel();
             _lblTitle = new AntdUI.Label();
-            _txtLog = new TextBox();
+            _table = new AntdUI.Table();
             _buttons = new FlowLayoutPanel();
             _btnClear = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
@@ -51,16 +51,22 @@ namespace OpenLoop.App
             _lblTitle.TextAlign = ContentAlignment.MiddleLeft;
             _lblTitle.Margin = new Padding(0);
 
-            _txtLog.Dock = DockStyle.Fill;
-            _txtLog.Multiline = true;
-            _txtLog.ReadOnly = true;
-            _txtLog.ScrollBars = ScrollBars.Vertical;
-            _txtLog.WordWrap = true;
-            _txtLog.Font = new Font("Segoe UI", 9.5F);
-            _txtLog.BackColor = UiStyle.Surface;
-            _txtLog.ForeColor = UiStyle.Text;
-            _txtLog.BorderStyle = BorderStyle.FixedSingle;
-            _txtLog.Margin = new Padding(0, 4, 0, 6);
+            // AntdUI.Column.Width 是 DIP，由控件自己按 DPI 缩放
+            _table.Name = "tblNotifications";
+            _table.Dock = DockStyle.Fill;
+            _table.Font = new Font("Microsoft YaHei UI", 9F);
+            _table.Bordered = false;
+            _table.VisibleHeader = true;
+            _table.RowHeight = 34;
+            _table.MultipleRows = false;
+            _table.ShowTip = true;
+            _table.EmptyText = Localization.T("NotificationEmpty");
+            _table.Margin = new Padding(0, 4, 0, 6);
+            _table.Columns.Add(new AntdUI.Column("Time", Localization.T("NotificationTime")) { Width = "150" });
+            _table.Columns.Add(new AntdUI.Column("Level", Localization.T("NotificationLevel")) { Width = "64" });
+            _table.Columns.Add(new AntdUI.Column("Source", Localization.T("NotificationSource")) { Width = "190" });
+            _table.Columns.Add(new AntdUI.Column("Title", Localization.T("NotificationTitle")) { Width = "150" });
+            _table.Columns.Add(new AntdUI.Column("Text", Localization.T("NotificationMessage")));
 
             _buttons.Dock = DockStyle.Fill;
             _buttons.FlowDirection = FlowDirection.RightToLeft;
@@ -83,14 +89,14 @@ namespace OpenLoop.App
             _buttons.Controls.Add(_btnClear);
 
             _root.Controls.Add(_lblTitle, 0, 0);
-            _root.Controls.Add(_txtLog, 0, 1);
+            _root.Controls.Add(_table, 0, 1);
             _root.Controls.Add(_buttons, 0, 2);
 
             AutoScaleDimensions = new SizeF(7F, 17F);
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Page;
-            ClientSize = new Size(760, 560);
-            MinimumSize = new Size(560, 360);
+            ClientSize = new Size(900, 580);
+            MinimumSize = new Size(640, 360);
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = false;
             ShowInTaskbar = false;

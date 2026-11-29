@@ -16,8 +16,8 @@ namespace OpenLoop.Service.OpenUI
 
         public ShellLoopAppHost(string owner) => _owner = owner ?? "";
 
-        public Task<string> OpenAsync(string owner, string url, CancellationToken ct)
-            => CallAsync("LoopAppOpenFor", ct, _owner, url);
+        public Task<string> OpenAsync(string owner, string url, string window, string closeKey, CancellationToken ct)
+            => CallAsync("LoopAppOpenFor", ct, _owner, url, window ?? "", closeKey ?? "");
 
         public Task<string> EvalAsync(string owner, string js, CancellationToken ct)
             => CallAsync("LoopAppEvalFor", ct, _owner, js);
@@ -31,8 +31,8 @@ namespace OpenLoop.Service.OpenUI
         public Task<string> StateAsync(string owner, CancellationToken ct)
             => CallAsync("LoopAppStateFor", ct, _owner);
 
-        public Task<string> UndockAsync(string owner, CancellationToken ct)
-            => CallAsync("LoopAppUndockFor", ct, _owner);
+        public Task<string> UndockAsync(string owner, string closeKey, CancellationToken ct)
+            => CallAsync("LoopAppUndockFor", ct, _owner, closeKey ?? "");
 
         public Task<string> DockAsync(string owner, CancellationToken ct)
             => CallAsync("LoopAppDockFor", ct, _owner);

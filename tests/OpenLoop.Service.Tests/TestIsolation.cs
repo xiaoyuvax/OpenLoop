@@ -17,6 +17,10 @@ namespace OpenLoop.Service.Tests
         {
             ChatHistory.Root = Path.Combine(Path.GetTempPath(),
                 "openloop-test-chats-" + Environment.ProcessId);
+            // LoopSessionHost 落盘时会把会话登进 %APPDATA%\OpenLoop\loops.json（真实小账本）：
+            // 与 chats 同一隔离口径，指到临时目录，防止测试往壳的 [Loop] 列表塞无标题假会话。
+            Loop.LoopSessionHost.LoopLedgerPath = Path.Combine(
+                Path.GetTempPath(), "openloop-test-loops-" + Environment.ProcessId + ".json");
             AgentBook.Reset();
         }
     }

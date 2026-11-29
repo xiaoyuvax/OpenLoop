@@ -12,7 +12,7 @@ namespace OpenLoop.App
     /// <summary>
     /// 临时测试面：AntdUI 这类自绘控件不符合标准 WinForms 控件模型（Puppet 的 /agent/control 点不到），
     /// 统一在这里用控件自己的公开 API 暴露通用动作，经 <c>MainForm.Test(verb, arg1, arg2)</c> 调用：
-    /// <c>tree / click / clicknowait / settext / select / menu / key / wheel / close</c>。
+    /// <c>tree / click / clicknowait / settext / select / menu / tabs / key / wheel / close</c>。
     /// 以后遇到同类不兼容控件，也在这里加动词，不要再往 MainForm 堆测试方法。
     /// 动作都在 UI 线程执行；找不到控件会抛错，先用 <c>tree</c> 看名字。
     /// 开模态窗口的按钮：用 clicknowait 排队后立刻返回，再用 close 关掉；直接 click 会一直阻塞到窗口关闭。
@@ -30,7 +30,7 @@ namespace OpenLoop.App
 
         public TestSurface(Control ui) => _ui = ui;
 
-        /// <summary>动作分派：tree / click / clicknowait / settext / select / menu / cell / key / wheel / close / prop / call。</summary>
+        /// <summary>动作分派：tree / click / clicknowait / settext / select / menu / tabs / cell / key / wheel / close / prop / call。</summary>
         public object Run(string verb, string arg1 = "", string arg2 = "") => (verb ?? "").Trim().ToLowerInvariant() switch
         {
             "tree" => Tree(arg1),
@@ -39,6 +39,7 @@ namespace OpenLoop.App
             "settext" => SetText(arg1, arg2),
             "select" => Select(arg1, arg2),
             "menu" => Menu(arg1, arg2),
+            "tabs" => Tabs(arg1, arg2),
             "cell" => Cell(arg1, arg2),
             "key" => Key(arg1, arg2),
             "wheel" => Wheel(arg1, arg2),
@@ -46,7 +47,7 @@ namespace OpenLoop.App
             "prop" => Prop(arg1, arg2),
             "call" => Call(arg1, arg2),
             var other => throw new InvalidOperationException(
-                $"未知动作 '{other}'；可用：tree/click/clicknowait/settext/select/menu/cell/key/wheel/close/prop/call")
+                $"未知动作 '{other}'；可用：tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/close/prop/call")
         };
 
         /// <summary>列出打开窗体里的控件：路径 | 类型 | 名称 | 文本 | 位置 | 可见/可用。filter 匹配整行。</summary>
@@ -237,6 +238,24 @@ namespace OpenLoop.App
                 return mi.Text ?? "";
             }
             throw new InvalidOperationException($"'{name}' 里没有菜单项 '{item}'");
+        });
+
+        /// <summary>
+        /// 切页签（AntdUI.Tabs，按页签文本匹配，真正切换并触发 SelectedTabChanged）：
+        /// click 对 Tabs 只会走 RaiseClick，不影响 SelectedTab（2026-11-27 实测 SelectedTabText 不变）。
+        /// </summary>
+        public string Tabs(string name, string page) => OnUi(() =>
+        {
+            var c = Find(name);
+            if (c is not AntdUI.Tabs tabs)
+                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 Tabs");
+            foreach (AntdUI.TabPage p in tabs.Pages)
+            {
+                if (!string.Equals((p.Text ?? "").Trim(), page, StringComparison.OrdinalIgnoreCase)) continue;
+                tabs.SelectTab(p);
+                return (tabs.SelectedTab as AntdUI.TabPage)?.Text ?? "";
+            }
+            throw new InvalidOperationException($"'{name}' 里没有页签 '{page}'；用 Tree 看候选");
         });
 
         private T OnUi<T>(Func<T> action)

@@ -44,6 +44,20 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Agent_mode_wins_over_the_measurement_and_app_json()
+        {
+            var wide = new LoopAppContent(200, 9, 3, 3000, 400);
+            var small = new LoopAppContent(10, 1, 0, 300, 0);
+            // agent 说 dock：内容再宽也留在侧栏
+            Assert.False(LoopAppLayout.PreferFloat(null, wide, "dock"));
+            // agent 说 float：内容再小、app.json 说 dock 也独立窗口
+            Assert.True(LoopAppLayout.PreferFloat(new LoopAppWindowHint("dock", 0, 0, ""), small, "float"));
+            Assert.False(LoopAppLayout.PreferFloat(new LoopAppWindowHint("float", 0, 0, ""), small, "dock"));
+            // auto / 未知值 = 按原判定
+            Assert.True(LoopAppLayout.PreferFloat(null, wide, "auto"));
+        }
+
+        [Fact]
         public void Without_a_measurement_it_keeps_the_side_panel()
         {
             // 量不出来（页面还没渲染）时不要贸然弹窗：留在侧栏，下一次导航再说

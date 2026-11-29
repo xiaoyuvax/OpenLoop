@@ -85,7 +85,80 @@ namespace OpenLoop.Service.Source
 
             var (ok, output) = await ExecAsync("dotnet",
                 ["build", Solution, "-c", "Release", "--nologo", "-v", "q", .. PropertyArgs(properties)], root, ct);
-            return new("build", ok, Tail(output, ok ? 3 : 12));
+            if (ok) return new("build", true, Tail(output, 3));
+
+            // 构建失败先判断「期间有文件被并发会话改写」：对 git 改动文件取两次哈希，
+            // 期间还在变说明是别人的半成品被编进来了——等稳定后重编一次再判失败，
+            // 别把别人的中间态当成代码错误（F-9ec590ae 的 CS0029/CS1501 假失败）。
+            var first = SnapshotDirtyHashes(root);
+            if (first.Count > 0)
+            {
+                for (int wait = 0; wait < 3; wait++)
+                {
+                    await Task.Delay(3000, ct);
+                    var now = SnapshotDirtyHashes(root);
+                    if (now.Count == 0 || now.SetEquals(first))
+                    {
+                        // 哈希已稳定（或文件被还原）：等几秒再重编一次
+                        await Task.Delay(2000, ct);
+                        var retry = await ExecAsync("dotnet",
+                            ["build", Solution, "-c", "Release", "--nologo", "-v", "q", .. PropertyArgs(properties)], root, ct);
+                        return new("build", retry.Ok,
+                            "工作树曾在外部变动，等待稳定后重编：" + Tail(retry.Output, retry.Ok ? 3 : 12));
+                    }
+                    first = now;
+                }
+            }
+            return new("build", false, Tail(output, 12));
+        }
+
+        /// <summary>对 git 未提交改动（含未跟踪文件，排除 bin/obj）取内容哈希，用于判断工作树是否还在被外部改写。</summary>
+        private static HashSet<string> SnapshotDirtyHashes(string root)
+        {
+            var hashes = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                string status = RunGitCapture(root, "status", "--porcelain", "-uno");
+                var files = new List<string>();
+                foreach (string line in status.Split('\n'))
+                {
+                    if (line.Trim().Length < 4) continue;
+                    string path = line[3..].Trim().Trim('"').Replace('/', '\\');
+                    if (path.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase)
+                        || path.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase)) continue;
+                    files.Add(Path.Combine(root, path));
+                }
+                // 未跟踪文件 status 要 -uall 才逐个列出；上面 -uno 只看已跟踪改动，够判「已跟踪文件被改写」
+                foreach (string file in files)
+                {
+                    if (!File.Exists(file)) { hashes.Add(file + "|deleted"); continue; }
+                    hashes.Add(Sha256(file));
+                }
+            }
+            catch { }
+            return hashes;
+        }
+
+        private static string RunGitCapture(string root, params string[] args)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "git",
+                WorkingDirectory = root,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            foreach (string arg in args) psi.ArgumentList.Add(arg);
+            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            using var process = Process.Start(psi);
+            if (process == null) return "";
+            string stdout = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(15000);
+            return stdout;
         }
 
         /// <summary>发布一个角色到 <c>versions/&lt;role&gt;/&lt;version&gt;-&lt;sha8&gt;/</c>，返回目录。</summary>

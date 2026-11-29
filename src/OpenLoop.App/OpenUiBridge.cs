@@ -58,6 +58,6 @@ namespace OpenLoop.App
         public static string ActionList => string.Join(", ",
             "SessionState", "SessionSubmit", "SessionStop",
             "LoopAppOpen", "LoopAppEval", "LoopAppShot", "LoopAppState",
-            "LoopAppUndock", "LoopAppDock", "LoopAppInteract");
+            "LoopAppUndock", "LoopAppDock", "LoopAppInteract", "LoopAppKeyClose");
     }
 }

@@ -103,6 +103,7 @@ namespace OpenLoop.App
             _banner.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             _banner.Padding = new System.Windows.Forms.Padding(10, 6, 10, 6);
             _banner.Margin = new System.Windows.Forms.Padding(0);
+            _banner.Font = new System.Drawing.Font("Microsoft YaHei UI", 8F);
             _banner.BackColor = UiStyle.AutoInsertBack;
             _banner.ForeColor = UiStyle.Text;
             _banner.Visible = false;
@@ -117,7 +118,10 @@ namespace OpenLoop.App
             _text.ForeColor = UiStyle.Text;
             _text.AllowProportionalFont = true; // 目标正文用比例字体（FCTB 2.19.2 起必须显式开启，否则 SetFont 抛异常、整个会话页构造失败）
             _text.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
-            _text.Paddings = new System.Windows.Forms.Padding(2);
+            // 内边距与左侧边条按 DPI 在构造函数里设（设计器的固定像素在高 DPI 下等于贴边）
+            // 目标正文都是 markdown（system.md / AGENTS.md）：按 markdown 渲染，整篇一次着色（有代码围栏，只看可视区会串行）
+            _text.Language = FastColoredTextBoxNS.Text.Language.Markdown;
+            _text.HighlightingRangeType = FastColoredTextBoxNS.HighlightingRangeType.AllTextRange;
 
             _bar.Controls.Add(_lblTitle, 0, 0);
             _bar.Controls.Add(_segMode, 1, 0);

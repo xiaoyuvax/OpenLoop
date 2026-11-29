@@ -19,9 +19,9 @@ namespace OpenLoop.App
     public partial class MainForm
     {
         /// <summary>按会话 id 打开它自己的 LoopApp（应用不存在时不会凭空建）。</summary>
-        [PuppetAction(Desc = "打开某个会话自己的 LoopApp；sessionId 为空=当前会话")]
-        public OperationResult LoopAppOpenFor(string sessionId, string name)
-            => OnLoopAppBrowser(sessionId, browser => browser.LoopAppOpen(name));
+        [PuppetAction(Desc = "打开某个会话自己的 LoopApp；sessionId 为空=当前会话；window=dock|float|auto；closeKey 是独立窗口的关闭键")]
+        public OperationResult LoopAppOpenFor(string sessionId, string name, string window = null, string closeKey = null)
+            => OnLoopAppBrowser(sessionId, browser => browser.LoopAppOpen(name, window, closeKey));
 
         /// <summary>在某个会话自己的 LoopApp 里执行 JS。</summary>
         [PuppetAction(Desc = "在某个会话自己的 LoopApp 里执行 JS；sessionId 为空=当前会话")]
@@ -38,10 +38,10 @@ namespace OpenLoop.App
         public OperationResult LoopAppShotFor(string sessionId)
             => OnLoopAppBrowser(sessionId, browser => browser.LoopAppShot());
 
-        /// <summary>把某个会话自己的 LoopApp 搬进独立窗口。</summary>
-        [PuppetAction(Desc = "把某个会话自己的 LoopApp 搬进独立窗口；sessionId 为空=当前会话")]
-        public OperationResult LoopAppUndockFor(string sessionId)
-            => OnLoopAppBrowser(sessionId, browser => browser.LoopAppUndock());
+        /// <summary>把某个会话自己的 LoopApp 搬进独立窗口（可顺带指定关闭键）。</summary>
+        [PuppetAction(Desc = "把某个会话自己的 LoopApp 搬进独立窗口；sessionId 为空=当前会话；closeKey 是关闭键")]
+        public OperationResult LoopAppUndockFor(string sessionId, string closeKey = null)
+            => OnLoopAppBrowser(sessionId, browser => browser.LoopAppUndock(closeKey));
 
         /// <summary>把某个会话自己的 LoopApp 搬回右侧栏。</summary>
         [PuppetAction(Desc = "把某个会话自己的 LoopApp 搬回右侧栏；sessionId 为空=当前会话")]

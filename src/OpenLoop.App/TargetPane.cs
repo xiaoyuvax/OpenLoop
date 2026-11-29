@@ -108,10 +108,17 @@ namespace OpenLoop.App
         internal TargetPane()
         {
             InitializeComponent();
+            // 固定像素的内边距在高 DPI 下等于贴边：按 DPI 放大，并留一条左侧边条（只留边条，不显示行号）
+            _text.Paddings = new Padding(Dip(8), Dip(6), Dip(8), Dip(6));
+            _text.LeftPadding = Dip(16);   // 与聊天区同宽的 gutter（ChatFlowControl.FoldGutterWidth）
+            _text.IndentBackColor = UiStyle.Page;
+            _text.ServiceLinesColor = UiStyle.Border;
             // 面板被拆掉（切会话、关窗）时把 watcher 与防抖 Timer 一起收掉，否则后台还在跑
             Disposed += (_, _) => Shutdown();
             SizeChanged += (_, _) => FitBanner();
         }
+
+        private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
         internal string Kind => _spec?.Kind ?? "";
         internal string Title => _spec?.Title ?? "";
@@ -148,8 +155,9 @@ namespace OpenLoop.App
             _segMode.Visible = spec?.Actual != null;
             _actual = false;
             _segMode.SelectIndex = 0;
-            _banner.Visible = spec?.Candidate == true;
-            if (_banner.Visible) ShowBanner();
+            _banner.Visible = spec != null;
+            // 不能读 _banner.Visible 判断：Bind 时面板还在折叠的 SplitContainer 里，Visible 读到的是有效可见性 false
+            ShowBanner();
             _tips.SetToolTip(_lblTitle, Path);
             _expanded = true;
             Watch();
@@ -179,17 +187,27 @@ namespace OpenLoop.App
                && string.Equals(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase)
                && string.Equals(a.Path, b.Path, StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>A/B 评测模式：改动只落候选包，用浅黄底提示，别让人以为已经生效。</summary>
+        /// <summary>顶部浅黄提示条：面板只读、改动走对应命令；A/B 评测模式下另说候选包。</summary>
         private void ShowBanner()
         {
-            _banner.Text = "A/B 评测模式：改动只写入候选包，考核题更好才启用；正式文件与当前生效内容不变。";
+            if (_spec == null) return;
+            string command = _spec?.Kind == TargetSpec.AgentsKind
+                ? "/agentsmd <要求>（/agents 同义）"
+                : "/sysprompt <要求>";
+            // 两条途径都行：命令在面板里逐条改（多轮修订、确认后统一保存），或让 agent 直接改文件（watcher 同步过来）
+            _banner.Text = $"推荐在输入框用 {command} 让模型逐条修改，确认后再点保存统一生效；"
+                + "也可以让 agent 直接改这个文件，磁盘变动会同步到这里。"
+                + (_spec?.Candidate == true
+                    ? " A/B 评测模式：改动只写入候选包，考核题更好才启用；正式文件与当前生效内容不变。"
+                    : "");
             FitBanner();
         }
 
         /// <summary>面板是竖窄栏，提示按真实宽度折行量高度（与 HarnessView 同一做法）。</summary>
         private void FitBanner()
         {
-            if (!_banner.Visible) return;
+            // 同理不能读 _banner.Visible：展开前高度也要按真实宽度量好
+            if (_spec == null) return;
             int width = Math.Max(120, ClientSize.Width - _banner.Padding.Horizontal);
             int height = TextRenderer.MeasureText(
                 _banner.Text, _banner.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height;
@@ -250,10 +268,15 @@ namespace OpenLoop.App
 
         private void ShowBuffer(string text)
         {
-            if (string.Equals(_text.Text, text, StringComparison.Ordinal)) return;
-            int caret = _text.SelectionStart;
-            _text.Text = text ?? "";
-            _text.SelectionStart = Math.Min(caret, _text.Text.Length);
+            string value = text ?? "";
+            if (string.Equals(_text.Text, value, StringComparison.Ordinal)) return;
+            int caret = Math.Min(_text.SelectionStart, value.Length);
+            _text.Text = value;
+            // FCTB 的 Text setter 把选区留在正文末尾，SelectionStart 只挪 Start 不收起 End：
+            // 只设 Start 会让整篇变成选中态（蓝底），必须把长度一起清零；再滚到光标（首读=顶部）。
+            _text.SelectionStart = caret;
+            _text.SelectionLength = 0;
+            _text.DoSelectionVisible();
         }
 
         /// <summary>空面板要能一眼看出「读的是哪个文件」：指错路径或文件还没建时不该只有一片空白。</summary>
@@ -345,6 +368,7 @@ namespace OpenLoop.App
             var result = TargetText.Replace(Buffer, fromLine, toLine, text);
             if (!result.Ok) return Fail(result.Error);
             SetBuffer(result.Text);
+            RevealLines(fromLine, CountLines(text));
             return OperationResult.Success(null, new Dictionary<string, object>
             {
                 ["fromLine"] = fromLine,
@@ -356,7 +380,9 @@ namespace OpenLoop.App
         internal OperationResult Append(string text)
         {
             if (!Editable(out var error)) return error;
+            int start = Buffer.Length;
             SetBuffer(Buffer + Normalize(text ?? ""));
+            Reveal(start, Buffer.Length - start);
             return OperationResult.Success(null, new Dictionary<string, object>
             {
                 ["state"] = StateObject()
@@ -405,6 +431,46 @@ namespace OpenLoop.App
 
         private OperationResult Fail(string message)
             => OperationResult.Failure(message, new Dictionary<string, object> { ["state"] = StateObject() });
+
+        /// <summary>刚改的那段滚到可见并选中：面板只读，用户得一眼看到 agent 改在哪。</summary>
+        private void RevealLines(int fromLine, int lineCount)
+        {
+            string text = _text.Text;
+            int start = OffsetOfLine(text, fromLine);
+            int end = lineCount <= 0 ? start : OffsetOfLine(text, fromLine + lineCount);
+            Reveal(start, end - start);
+        }
+
+        private void Reveal(int start, int length)
+        {
+            if (IsDisposed) return;
+            int max = _text.Text.Length;
+            start = Math.Clamp(start, 0, max);
+            _text.SelectionStart = start;
+            _text.SelectionLength = Math.Clamp(length, 0, max - start);
+            _text.DoSelectionVisible();
+        }
+
+        /// <summary>1-based 行号 → 字符偏移；越界给正文末尾。</summary>
+        private static int OffsetOfLine(string text, int line)
+        {
+            int offset = 0;
+            for (int i = 1; i < line; i++)
+            {
+                int next = text.IndexOf('\n', offset);
+                if (next < 0) return text.Length;
+                offset = next + 1;
+            }
+            return Math.Min(offset, text.Length);
+        }
+
+        /// <summary>替换块落在缓冲里的行数（末尾换行只是块分隔符，不多算一行；与 TargetText.Block 同口径）。</summary>
+        private static int CountLines(string text)
+        {
+            string normalized = Normalize(text);
+            if (normalized.EndsWith('\n')) normalized = normalized[..^1];
+            return normalized.Length == 0 ? 0 : normalized.Split('\n').Length;
+        }
 
         private void SetBuffer(string text)
         {
@@ -488,8 +554,8 @@ namespace OpenLoop.App
         };
 
         /// <summary>
-        /// 启用提示（TCF）：面板打开期间拼在每条用户消息前，agent 的全部认知只来自这一块。
-        /// 动作清单从 B 面 manifest 生成，接口一改提示跟着变。
+        /// 启用提示（TCF）：只在用户用 /sysprompt、/agentsmd 带要求发消息时拼一次，
+        /// agent 的操作认知全来自这一块；动作清单从 B 面 manifest 生成，接口一改提示跟着变。
         /// </summary>
         internal string Prompt(string target)
         {

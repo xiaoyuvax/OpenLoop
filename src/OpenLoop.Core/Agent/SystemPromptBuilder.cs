@@ -98,8 +98,8 @@ namespace OpenLoop.Core.Agent
             if (!string.IsNullOrWhiteSpace(AgentIdentity.Id))
             {
                 string target = AgentIdentity.BoardTarget;
-                sb.AppendLine($"- 本机的多个会话共用同一张 Puppet 留言板（同一个 Puppet 实例里的多个会话，不是多个实例）：你的身份是 {AgentIdentity.Id}，宿主已替你报到并写明当前任务；其他会话也用 A-<会话id> / I-<会话id> 自我介绍。");
-                sb.AppendLine($"- 看在场会话与留言：Puppet(target=\"{target}\", action=\"book\") / Puppet(target=\"{target}\", action=\"chat\", tail=10)；任何 Puppet 响应也会附带 peers（在场会话）与 chat（最近一条）。");
+                sb.AppendLine($"- Worker 会话登记在 @A、Loop 会话登记在 @I；`book`/`chat` 合并两块板，只显示同工作区的会话。你的身份是 {AgentIdentity.Id}，宿主已替你报到并写明当前任务；其他会话也用 A-<会话id> / I-<会话id> 自我介绍。");
+                sb.AppendLine($"- 看在场会话与留言：Puppet(target=\"{target}\", action=\"book\") / Puppet(target=\"{target}\", action=\"chat\", tail=10)。");
                 sb.AppendLine($"- 发留言：Puppet(target=\"{target}\", action=\"say\", text=\"...\", to=\"A-xxxx\")；省略 to 即广播。只在需要别的会话协作/信息、或你的改动会影响它时发言，无关会话不要打扰。");
                 sb.AppendLine("- 定向（私信）两种写法：say 带 to，或在正文里 @ 对方的 id（@A-xxxx / @I-xxxx / 写前缀也认）；只有你与目标会话可见（别人查留言板看不到），并会作为「协作提示」直接推进同工作区目标的输入队列，它不必来读板。不带 to 和 @ 的一句是广播：要对方自己来读，没读到就错过。");
             }
@@ -115,7 +115,7 @@ namespace OpenLoop.Core.Agent
             var sb = new StringBuilder();
             sb.AppendLine("# 协作（分解与主控）");
             sb.AppendLine("- 任务足够大、能拆成互不依赖的几段时，用 CollabStart 分解并启动同工作区的协作会话；它们是平级会话，不是子 agent，没有父子调用栈。");
-            sb.AppendLine("- 每段可以沿用你已完成的上下文（同模型才复用前缀缓存），也可以用 context 另给一份更合适的背景；不共用你之后的对话。");
+            sb.AppendLine("- 每段可以沿用你已完成的上下文（同模型才复用前缀缓存），也可以用 context 另给一份更合适的背景；协作会话一律沿用你的模型与强度；不共用你之后的对话。");
             sb.AppendLine("- 一旦启动协作，你就不再自己动手：只做分解、监测与协调，通过 CollabMonitor 把会话 id 交给后台监测。");
             sb.AppendLine("- 监测汇报会作为仿用户消息进入你的队列（界面上用特殊底色标出）；有异常就 ReadSession 读它的轮次，或用 Puppet 留言直接问它。");
             sb.AppendLine("- 全部会话正常结束或不可恢复地异常中止后监测自动停止；你的最终答复要交代每段的结果与遗留问题。");

@@ -141,6 +141,14 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>会话在不在小账本里（工作区按路径同义比较）。</summary>
+        public static bool Contains(string workspace, string sessionId)
+            => List().Any(i => Same(i, workspace, sessionId));
+
+        /// <summary>工作区按路径同义比较 + 会话 id 相等的匹配谓词（供调用方 List 后自行筛选）。</summary>
+        public static bool Match(LoopRef item, string workspace, string sessionId)
+            => Same(item, workspace, sessionId);
+
         private static bool Same(LoopRef item, string workspace, string sessionId)
             => Paths.Same(item.Workspace, workspace)
                && string.Equals(item.SessionId, sessionId, StringComparison.Ordinal);

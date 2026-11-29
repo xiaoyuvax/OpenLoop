@@ -10,7 +10,7 @@ namespace OpenLoop.Core.OpenCode
             => approve == null
                 ? null
                 : permission => approve(new ApprovalRequest(
-                    KindFor(workspace, permission), "OpenCode", Describe(permission), "OpenCode"))
+                    KindFor(workspace, permission), permission.Action, Describe(permission), "OpenCode"))
                     != ApprovalDecision.Deny;
 
         public static ApprovalKind KindFor(string workspace, OpenCodePermission permission)
@@ -48,7 +48,8 @@ namespace OpenLoop.Core.OpenCode
                 ? " " + string.Join(", ", permission.Resources)
                 : "";
             string message = string.IsNullOrWhiteSpace(permission.Message) ? "" : $"（{permission.Message}）";
-            return permission.Action + resources + message;
+            // Tool 已带真实动作（permission.Action），正文不再重复一遍
+            return resources.TrimStart() + message;
         }
     }
 }

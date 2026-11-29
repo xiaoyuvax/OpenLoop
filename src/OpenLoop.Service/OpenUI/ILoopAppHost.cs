@@ -7,12 +7,12 @@ namespace OpenLoop.Service.OpenUI
     /// </summary>
     public interface ILoopAppHost
     {
-        Task<string> OpenAsync(string owner, string url, CancellationToken ct);
+        Task<string> OpenAsync(string owner, string url, string window, string closeKey, CancellationToken ct);
         Task<string> EvalAsync(string owner, string js, CancellationToken ct);
         Task<string> ReloadAsync(string owner, CancellationToken ct);
         Task<string> ShotAsync(string owner, CancellationToken ct);
         Task<string> StateAsync(string owner, CancellationToken ct);
-        Task<string> UndockAsync(string owner, CancellationToken ct);
+        Task<string> UndockAsync(string owner, string closeKey, CancellationToken ct);
         Task<string> DockAsync(string owner, CancellationToken ct);
         Task<string> InteractAsync(string owner, bool enabled, CancellationToken ct);
         Task<string> CloseAsync(string owner, CancellationToken ct);

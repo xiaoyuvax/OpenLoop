@@ -73,6 +73,69 @@ namespace OpenLoop.Service.OpenUI
         }
 
         /// <summary>
+        /// 把仓库自带的 openui 技能同步进技能库：技能资产是框架的一部分，迭代发布二进制时要一起发，
+        /// 否则部署态的 LoopApp 仍从旧技能副本取样式。覆盖同名文件，不删目标里多出来的文件。
+        /// </summary>
+        public static int SyncSkill(string sourceDir, string skillsRoot, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir))
+            {
+                error = "源技能目录不存在：" + sourceDir;
+                return 0;
+            }
+            if (FindRuntime(sourceDir) == null)
+            {
+                error = "源技能目录里没有资产库（references/runtime）：" + sourceDir;
+                return 0;
+            }
+
+            string name = Path.GetFileName(sourceDir.TrimEnd(Path.DirectorySeparatorChar));
+            string target = Path.Combine(skillsRoot ?? "", name);
+            int copied = 0;
+            try
+            {
+                foreach (string file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+                {
+                    string dest = Path.Combine(target, Path.GetRelativePath(sourceDir, file));
+                    if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string parent = Path.GetDirectoryName(dest);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                    File.Copy(file, dest, overwrite: true);
+                    copied++;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "同步技能失败：" + ex.Message;
+            }
+            return copied;
+        }
+
+        /// <summary>
+        /// 把技能里的运行时资产刷进已存在的应用目录：迭代换了 openui 之后，下次 open 就能看到新样式。
+        /// 只覆盖 runtime/，不碰 agent 写的 app.js / index.html。
+        /// </summary>
+        public static bool SyncRuntime(string appDir, string skillRoot, out string error)
+        {
+            error = null;
+            if (!Directory.Exists(appDir)) { error = "应用目录不存在：" + appDir; return false; }
+            string runtime = FindRuntime(skillRoot);
+            if (runtime == null) { error = "技能目录里没有资产库（references/runtime）：" + skillRoot; return false; }
+            try
+            {
+                CopyRuntime(runtime, Path.Combine(appDir, "runtime"));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "刷新运行时失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 建应用目录：复制运行时、写 app.json 与起步骨架。
         /// 已存在时只补缺的文件——不覆盖 agent 已经写的 app.js。
         /// </summary>

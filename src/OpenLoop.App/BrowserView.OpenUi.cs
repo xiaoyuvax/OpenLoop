@@ -30,6 +30,12 @@ namespace OpenLoop.App
         private bool _mapped;
         private string _shimId;
 
+        /// <summary>agent 本次显式指定的呈现方式（dock|float；空=按布局自动判定）。</summary>
+        private string _windowMode = "";
+
+        /// <summary>归一化后的独立窗口关闭键（如 <c>ctrl+w</c>；空=不设，关窗靠窗口 X）。</summary>
+        private string _closeKey = "";
+
         [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
         [PuppetIgnore] ILog IPuppet.AgentLog => AppLog.Log;
 
@@ -103,6 +109,8 @@ namespace OpenLoop.App
         {
             Submitted = false;
             _userDocked = false;
+            _windowMode = "";
+            _closeKey = "";
         }
 
         /// <summary>停止本会话当前轮。</summary>
@@ -116,8 +124,8 @@ namespace OpenLoop.App
         /// 打开本会话的一个 LoopApp。<paramref name="target"/> 收应用目录名，也收完整页面 URL
         /// （agent 手上常常是 <c>LoopAppPaths.Url(name)</c> 那个串，别让它因为多传了个 URL 就失败）。
         /// </summary>
-        [PuppetAction(Desc = "打开本会话的一个 LoopApp：name 是应用目录名（也接受页面 URL）")]
-        public OperationResult LoopAppOpen(string target)
+        [PuppetAction(Desc = "打开本会话的一个 LoopApp：name 是应用目录名（也接受页面 URL）；window=dock|float|auto；closeKey 是独立窗口的关闭键")]
+        public OperationResult LoopAppOpen(string target, string window = null, string closeKey = null)
         {
             string slug = SlugOf(target);
             if (string.IsNullOrWhiteSpace(_loopAppsRoot))
@@ -129,6 +137,8 @@ namespace OpenLoop.App
 
             string url = $"https://{VirtualHost}/{slug}/index.html";
             ResetSubmitted();
+            _windowMode = NormalizeWindowMode(window);
+            _closeKey = LoopAppKey.Normalize(closeKey);
             if (!Navigate(url, out string error)) return OperationResult.Failure(error);
             // LoopApp 是给人点的：打开即解锁（普通网页仍按原语义锁着）
             SetInteract(true);
@@ -179,11 +189,55 @@ namespace OpenLoop.App
         public string LoopAppState
             => $"{(_interact ? "unlocked" : "locked")} | {(IsUndocked ? "undocked" : "docked")} | {Url}";
 
-        [PuppetAction(Desc = "把本会话的 LoopApp 搬进独立窗口")]
-        public OperationResult LoopAppUndock()
+        [PuppetAction(Desc = "把本会话的 LoopApp 搬进独立窗口；closeKey 是关闭键（如 Ctrl+W）")]
+        public OperationResult LoopAppUndock(string closeKey = null)
         {
+            if (!string.IsNullOrWhiteSpace(closeKey)) _closeKey = LoopAppKey.Normalize(closeKey);
             Undock();
-            return OperationResult.Success("已搬进独立窗口");
+            ApplyCloseKey();
+            return OperationResult.Success(_closeKey.Length > 0
+                ? $"已搬进独立窗口，按 {_closeKey} 关闭"
+                : "已搬进独立窗口（关窗用窗口右上角的 X）");
+        }
+
+        /// <summary>
+        /// 关闭独立窗口并销毁页面：页面内的关闭按钮、注入的关闭键都走这里。
+        /// 关窗本身交给 <see cref="Undock"/> 挂的 FormClosed——销毁语义只写在那一处。
+        /// 不留 WebView2 在后台占内存，下次 open 重新建。
+        /// </summary>
+        [PuppetAction(Desc = "关闭独立窗口并销毁本页（释放 WebView2）；页面也可自己调")]
+        public OperationResult LoopAppKeyClose()
+        {
+            if (!IsUndocked) return OperationResult.Success("当前在侧栏，没有独立窗口");
+            CloseAndDispose();
+            return OperationResult.Success("已关闭独立窗口并销毁页面");
+        }
+
+        private void CloseAndDispose()
+        {
+            OnUi(() =>
+            {
+                if (IsUndocked) { _undocked.Close(); return; }
+                Touch();
+                (IdleExpired ?? CollapseRequested)?.Invoke();
+            });
+        }
+
+        /// <summary>
+        /// 把关闭键注入当前页面（导航完成与 undock 时各调一次）。
+        /// 页面自己不用写监听：注入的是捕获阶段 keydown，焦点在输入框里也收得到。
+        /// </summary>
+        private void ApplyCloseKey()
+        {
+            string script = LoopAppKey.Script(_closeKey);
+            if (script.Length == 0 || !IsLoopAppPage || !_ready) return;
+            Eval(script, out _, out _);
+        }
+
+        private static string NormalizeWindowMode(string mode)
+        {
+            string text = (mode ?? "").Trim().ToLowerInvariant();
+            return text is "dock" or "float" ? text : "";
         }
 
         [PuppetAction(Desc = "把独立窗口里的 LoopApp 搬回右侧栏")]

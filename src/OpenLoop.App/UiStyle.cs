@@ -99,6 +99,8 @@ namespace OpenLoop.App
             }
 
             AntdUI.Config.IsDark = theme == AppTheme.Dark;
+            // 失败轮正文前缀（与 A 侧落盘/通知同一口径）：ChatFlow 据此把「执行失败」染深红、整段弱化
+            ChatFlow.ChatTextStyler.FailurePrefix = OpenLoop.Core.Messages.ServerNotice.FailedPrefix;
             ApplyChatTheme(theme);
         }
 
@@ -121,7 +123,9 @@ namespace OpenLoop.App
                 ChatFore = Text,
                 ChatThinkingFore = Muted,
                 // 协作提示底色：Window 标准色 LightYellow；深色主题压暗一档，否则亮黄在暗底上刺眼
-                NoticeBack = dark ? Color.FromArgb(70, 62, 24) : Color.FromArgb(255, 255, 224)
+                NoticeBack = dark ? Color.FromArgb(70, 62, 24) : Color.FromArgb(255, 255, 224),
+                // 失败说明前缀「执行失败：」：浅色主题用深红，深色主题提亮一档（深红在暗底上看不清）
+                FailureFore = dark ? Color.FromArgb(0xF0, 0x8A, 0x7A) : Color.FromArgb(0x8B, 0x00, 0x00)
             });
         }
     }

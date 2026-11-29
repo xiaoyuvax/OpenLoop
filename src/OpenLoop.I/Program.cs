@@ -17,6 +17,12 @@ namespace OpenLoop.I
             loop.Iteration = iteration;
             // 自动迭代：启动就先看一次源码攒了多少提交（壳起来后读这份判据）
             _ = Task.Run(() => iteration.RefreshAutoIterateAsync());
+
+            // Loop 会话宿主：会话表与轮次循环跑在 I 里，壳与网页都只是轮询视图（与 A 的 WorkerSessionHost 对称）
+            var sessions = new LoopSessionHost { Loop = loop };
+            // 本进程的 Loop 会话在自己的留言板上取私信（私信写到 @I，收取全程进程内）
+            PeerInbox.Start("i", (id, text, tag) => sessions.EnqueueAuto(id, text, tag));
+
             string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             var ui = new WebUiHandler(key);
             using var puppet = new WebPuppet(key);
@@ -24,10 +30,10 @@ namespace OpenLoop.I
 
             return HeadlessHost.Run(BusRoles.I, "127.0.0.1:19181", args, bus =>
             {
-                bus.Busy = () => loop.IsBusy;
+                bus.Busy = () => loop.IsBusy || sessions.IsBusy;
                 bus.Use(puppet.HandleApi)
                    .Use(new SettingsApiHandler(key).Handle)
-                   .Use(new LoopApiHandler(loop, iteration, key).Handle)
+                   .Use(new LoopApiHandler(loop, iteration, key, sessions).Handle)
                    .Use(ui.Handle);
             });
         }

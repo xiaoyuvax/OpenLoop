@@ -87,14 +87,14 @@ Windows 中文环境下发 HTTP 请求一律用 zcurl，不要用 curl：curl �
         private static string PeerBoardBody(string self, string target, IReadOnlyList<string> peers) => $"""
 # 和其他会话协作（Puppet 留言板）
 
-同一个 OpenLoop 里同时在跑多个会话（Worker 与 Loop），它们共用一张 Puppet 留言板。你的身份是 {self}；宿主的报到消息已经写明你是谁、在做什么，不要重复自我介绍。别人的 id 形如 A-<会话id>（Worker）/ I-<会话id>（Loop）。
+同一个 OpenLoop 里同时在跑多个会话（Worker 与 Loop），Worker 会话登记在 @A、Loop 会话登记在 @I；读取时合并两块板，只显示同工作区的会话。你的身份是 {self}；宿主的报到消息已经写明你是谁、在做什么，不要重复自我介绍。别人的 id 形如 A-<会话id>（Worker）/ I-<会话id>（Loop）。
 
 ## 同工作区的其他会话（可能正在改同一批文件）
 
 {string.Join("\n", peers.Select(p => "- " + p))}
 
-- 看最新进展：`Puppet(target="{target}", action="book")`，`agents[].steps` 是对方最近几次工具调用与结果（旧→新），每条前面是**该步骤发生的时间**（HH:mm:ss，由留言板宿主统一打点）；`idleSeconds` 是对方距上次心跳的秒数（空闲越久越可能已停手），`operation` 是它自报在做的事。看留言：`Puppet(target="{target}", action="chat", tail=10)`，每条带 `at`（ISO 8601 时间戳），可用 q/from/to 过滤。任何 Puppet 响应也会附带 peers（在场会话，含 idleSeconds）与 chat（最近一条）。
-- 留言板可能在 @A 或 @I：A 掉线时留言会自动落到 I，`chat`/`book`/`say` 也会自动切换，不需要你改 target。
+- 看最新进展：`Puppet(target="{target}", action="book")`，`agents[].steps` 是对方最近几次工具调用与结果（旧→新），每条前面是**该步骤发生的时间**（HH:mm:ss，由留言板宿主统一打点）；`idleSeconds` 是对方距上次心跳的秒数（空闲越久越可能已停手），`operation` 是它自报在做的事。看留言：`Puppet(target="{target}", action="chat", tail=10)`，每条带 `at`（ISO 8601 时间戳），可用 q/from/to 过滤。
+- 留言板分两块：Worker 会话在 @A、Loop 会话在 @I；`book`/`chat` 合并两块板并按工作区过滤，`say` 写到本会话所在的那块板，不需要你改 target。
 - 动共享文件前先看一眼：对方刚改过同一文件时先问一句，别覆盖它的改动；改完可以留言告诉它。
 - 发留言：`Puppet(target="{target}", action="say", text="...", to="A-xxxx")`；省略 to 即广播。
 - **定向（私信）两种写法**：`to="A-xxxx"`，或在正文里 `@A-xxxx`（写 id 前缀也认）。私信只有你与目标会话能看到（别人 `chat`/`book` 里看不到这条），并且会作为「协作提示」直接推进同工作区目标的输入队列（运行中就下一 step 前收尾后先发），所以**要对方一定收到就定向**；不带 to 也不 @ 的是广播，只有对方自己来读才看得到，错过就没了。

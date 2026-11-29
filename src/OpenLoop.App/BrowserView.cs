@@ -145,26 +145,47 @@ namespace OpenLoop.App
                 _host.Controls.Remove(_web);
                 _web.Dock = DockStyle.Fill;
                 form.Controls.Add(_web);
-                form.FormClosed += (s, e) =>
-                {
-                    _undocked = null;
-                    if (IsDisposed) return;
-                    _host.Controls.Add(_web);
-                    _web.Dock = DockStyle.Fill;
-                    // 用户自己关窗 = 他要停靠：本次 LoopApp 期间不再按内容自动浮出去
-                    _userDocked = true;
-                    _autoUndocked = false;
-                };
+                form.FormClosed += (s, e) => OnUndockedClosed();
                 _undocked = form;
                 form.Show();
             });
+        }
+
+        /// <summary>
+        /// 独立窗口关掉之后：搬回侧栏，还是连页面一起销毁。
+        /// LoopApp 的独立窗口是一次性任务窗口，用户点 X 就是结束它——留着 WebView2 只占内存。
+        /// </summary>
+        private void OnUndockedClosed()
+        {
+            _undocked = null;
+            if (IsDisposed) return;
+
+            bool programmatic = _docking;   // 代码要求搬回侧栏（内容变窄 / 显式 dock），不是用户关窗
+            _docking = false;
+
+            // WebView2 先摘回侧栏：跟着 Form 一起 Dispose 会和视图自己的销毁路径打架
+            _host.Controls.Add(_web);
+            _web.Dock = DockStyle.Fill;
+            _autoUndocked = false;
+
+            // LoopApp 的独立窗口是一次性任务窗口：用户点 X 就是结束它，页面一起销毁
+            if (!programmatic && IsLoopAppPage)
+            {
+                Touch();
+                (IdleExpired ?? CollapseRequested)?.Invoke();
+                return;
+            }
+
+            if (!programmatic) _userDocked = true;   // 用户自己关窗 = 他要停靠：本次不再自动浮出
         }
 
         public void BringBack()
         {
             OnUi(() =>
             {
-                if (IsUndocked) _undocked.Close();
+                if (!IsUndocked) return;
+                _docking = true;
+                _undocked.Close();
             });
         }
 
@@ -259,6 +280,18 @@ namespace OpenLoop.App
                 }
 
                 var core = _web.CoreWebView2;
+                // 页面跟随壳的主题，而不是系统：WebView2 默认按系统配色（Auto），
+                // 系统深色 + 壳浅色时 LoopApp 的 prefers-color-scheme 会命中深色分支，整页发黑。
+                try
+                {
+                    core.Profile.PreferredColorScheme = UiStyle.Theme == AppTheme.Dark
+                        ? CoreWebView2PreferredColorScheme.Dark
+                        : CoreWebView2PreferredColorScheme.Light;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("设置页面配色失败：" + ex.Message);
+                }
                 core.SourceChanged += (s, e) => _txtUrl.Text = core.Source;
                 core.NavigationCompleted += (s, e) => OnNavigationCompleted();
                 // 站内 target=_blank 一律在本面板打开，免得弹出没有归属的窗口

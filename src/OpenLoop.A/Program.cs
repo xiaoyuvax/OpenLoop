@@ -21,8 +21,8 @@ namespace OpenLoop.A
             // 壳被强杀/崩溃时 A 在 1 秒内跟着退出：退出前把跑着的轮次落一次，别只留 1 分钟粒度的快照
             AppDomain.CurrentDomain.ProcessExit += (_, _) => sessions.PersistRunning();
             AppDomain.CurrentDomain.UnhandledException += (_, _) => sessions.PersistRunning();
-            // 本进程的 Worker 会话直收留言板私信（PeerDelivery 先试这里，失败再走 HTTP）
-            PeerDelivery.Local = (id, text, tag) => sessions.EnqueueAuto(id, text, tag);
+            // 本进程的 Worker 会话在自己的留言板上取私信（私信写到 @A，收取全程进程内）
+            PeerInbox.Start("a", (id, text, tag) => sessions.EnqueueAuto(id, text, tag));
             string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             var ui = new WebUiHandler(key);
             using var puppet = new WebPuppet(key);

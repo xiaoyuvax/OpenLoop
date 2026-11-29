@@ -17,6 +17,9 @@ namespace OpenLoop.App
         private AntdUI.Button _btnAgents;
         private AntdUI.Button _btnWorkspaceConfig;
         private AntdUI.Button _btnMode;
+        private AntdUI.Button _btnTriage;
+        private AntdUI.Button _btnSourceFindings;
+        private SunkenSeparator _sepLedger;
         private AntdUI.Label _lblCandidate;
         private AntdUI.Label _lblHint;
         private ToolTip _tips;
@@ -25,8 +28,6 @@ namespace OpenLoop.App
         {
             if (disposing)
             {
-                _cts?.Cancel();
-                _cts?.Dispose();
                 _tips?.Dispose();
                 if (components != null) components.Dispose();
             }
@@ -47,6 +48,9 @@ namespace OpenLoop.App
             _btnEvolve = new AntdUI.Button();
             _btnRollback = new AntdUI.Button();
             _btnRule = new AntdUI.Button();
+            _btnTriage = new AntdUI.Button();
+            _btnSourceFindings = new AntdUI.Button();
+            _sepLedger = new SunkenSeparator();
             _btnPrompt = new AntdUI.Button();
             _btnAgents = new AntdUI.Button();
             _btnWorkspaceConfig = new AntdUI.Button();
@@ -119,13 +123,33 @@ namespace OpenLoop.App
             _btnReport.Click += OnOpenReports;
 
             _btnEvolve.Name = "btnEvolve";
-            _btnEvolve.Text = Localization.T("Evolve");
+            _btnEvolve.Text = Localization.T("LedgerHarnessFindings");
             _btnEvolve.Radius = 8;
             _btnEvolve.Height = 34;
             _btnEvolve.Width = 236;
             _btnEvolve.IconSvg = UiIcons.Of(UiIcons.Refresh, UiStyle.Text);
             _btnEvolve.Margin = new Padding(0, 0, 0, 8);
             _btnEvolve.Click += OnEvolve;
+
+            // 「问题分诊」「源码问题」：打开问题账本并直接落到对应页签（未分诊 / 源码）。
+            // 不随 Harness 模式切换隐藏，且归入隔线下方——与对象编辑入口同属两种模式都有的固定入口
+            _btnTriage.Name = "btnTriage";
+            _btnTriage.Text = Localization.T("LedgerTriage");
+            _btnTriage.Radius = 8;
+            _btnTriage.Height = 34;
+            _btnTriage.Width = 236;
+            _btnTriage.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
+            _btnTriage.Margin = new Padding(0, 0, 0, 8);
+            _btnTriage.Click += OnOpenLedgerTab;
+
+            _btnSourceFindings.Name = "btnSourceFindings";
+            _btnSourceFindings.Text = Localization.T("LedgerSourceFindings");
+            _btnSourceFindings.Radius = 8;
+            _btnSourceFindings.Height = 34;
+            _btnSourceFindings.Width = 236;
+            _btnSourceFindings.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
+            _btnSourceFindings.Margin = new Padding(0, 0, 0, 8);
+            _btnSourceFindings.Click += OnOpenLedgerTab;
 
             _btnRollback.Name = "btnRollback";
             _btnRollback.Text = Localization.T("Rollback");
@@ -144,6 +168,16 @@ namespace OpenLoop.App
             _btnRule.IconSvg = UiIcons.Of(UiIcons.Plus, UiStyle.Text);
             _btnRule.Margin = new Padding(0, 0, 0, 4);
             _btnRule.Click += OnAddRule;
+
+            // 3D 凹陷分隔线（SunkenSeparator）：上 1px 暗线 = 凹槽阴影面，下 1px 亮线 = 受光面，
+            // 端头 smoothstep 渐隐。上半是评测/演进操作，下半是两种模式都有的固定入口
+            //（问题分诊 / 源码问题 / 对象编辑）。Tag="center" 让 FlowButtons.Center 把它相对按钮组居中
+            _sepLedger = new SunkenSeparator();
+            _sepLedger.Tag = "center";
+            _sepLedger.Height = 2;
+            _sepLedger.Width = 118;                 // 不超过按钮宽度（236）的一半
+            _sepLedger.BackColor = UiStyle.Surface;
+            _sepLedger.Margin = new Padding(59, 2, 59, 6);
 
             _btnPrompt.Name = "btnPrompt";
             _btnPrompt.Text = Localization.T("HarnessPromptObject");
@@ -201,6 +235,9 @@ namespace OpenLoop.App
             _flow.Controls.Add(_btnEvolve);
             _flow.Controls.Add(_btnRollback);
             _flow.Controls.Add(_btnRule);
+            _flow.Controls.Add(_sepLedger);
+            _flow.Controls.Add(_btnTriage);
+            _flow.Controls.Add(_btnSourceFindings);
             _flow.Controls.Add(_btnPrompt);
             _flow.Controls.Add(_btnAgents);
             _flow.Controls.Add(_btnWorkspaceConfig);

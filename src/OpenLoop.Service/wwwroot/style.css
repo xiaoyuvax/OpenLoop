@@ -50,11 +50,17 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-msg-user { align-items: flex-end; }
 /* 用户消息：整块靠右、宽度不超过一半，文字仍在块内左对齐 */
 .ol-msg-user .ol-body { max-width: 50%; text-align: left; }
-.ol-streaming { margin-top: 2px; color: #8c8c8c; font-size: 12px; }
+.ol-streaming { margin-top: 2px; color: #5f6e7e; font-size: 12px; }
 .ol-body {
   white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
   margin-top: 2px; color: rgba(0, 0, 0, .88);
 }
+/* 宿主声明类正文（失败原因、护栏收尾、预算/上限、空正文/拦截、停止/中断、压缩进度）
+   统一用强调色与模型正文区分（#5f6e7e = 原「执行失败：」后半段字色，与 WinForms ChatFlow 同一口径） */
+.ol-body.ol-failed { color: #5f6e7e; }
+.ol-body.ol-accent { color: #5f6e7e; }
+.ol-body .ol-notice-head { color: #5f6e7e; font-weight: 600; }
+.ol-body .ol-fail-mark { color: #8b0000; font-weight: 600; }
 .ol-tools {
   margin: 8px 0 0; padding: 8px 10px; background: #fafafa;
   border: 1px solid #f0f0f0; border-radius: 8px;

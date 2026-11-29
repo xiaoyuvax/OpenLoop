@@ -30,6 +30,9 @@ namespace OpenLoop.App
         /// <summary>用户自己关过独立窗口（或主动停靠）：这一页期间不再按内容自动浮出去。</summary>
         private bool _userDocked;
 
+        /// <summary>代码要求把独立窗口搬回侧栏（内容变窄 / 显式 dock）：这次关窗不销毁页面。</summary>
+        private bool _docking;
+
         /// <summary>最近一次被用到的时刻（导航、执行脚本、截图都记）。</summary>
         [PuppetIgnore] public DateTime LastUsedUtc => _lastUsedUtc;
 
@@ -82,7 +85,11 @@ namespace OpenLoop.App
         {
             if (IsDisposed) return;
             // 事件在 WebView2 的回调里：量 DOM 要跑脚本，等事件返回再量
-            RunLater(() => ApplyLayout(retry: true));
+            RunLater(() =>
+            {
+                ApplyLayout(retry: true);
+                ApplyCloseKey();
+            });
         }
 
         /// <summary>排到界面消息队列末尾（句柄还没建就直接跑，别把判定丢掉）。</summary>
@@ -94,8 +101,8 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 按 app.json 声明与 DOM 实测决定停靠还是独立窗口。
-        /// 声明优先（agent 显式写 float/dock 就照办），没声明就看内容多寡；用户自己关过窗就不再自动浮出。
+        /// 按 agent 指定（<c>window</c>）、app.json 声明与 DOM 实测决定停靠还是独立窗口。
+        /// agent 显式指定优先，其次看声明，没声明就看内容多寡；用户自己关过窗就不再自动浮出。
         /// </summary>
         /// <param name="retry">量不到内容（页面还在渲染）时补量一次：<c>ui.ready</c> 可能晚于导航完成。</param>
         private void ApplyLayout(bool retry = false)
@@ -105,27 +112,30 @@ namespace OpenLoop.App
             if (slug.Length == 0) return;
 
             var hint = LoopAppLayout.ReadHint(Path.Combine(_loopAppsRoot, slug, "app.json"));
-            var content = LoopAppLayout.ParseContent(
-                Eval(LoopAppLayout.MeasureScript, out string value, out _) ? value : null);
+            // agent 显式指定了停靠方式：不必量 DOM
+            var content = _windowMode.Length == 0
+                ? LoopAppLayout.ParseContent(
+                    Eval(LoopAppLayout.MeasureScript, out string value, out _) ? value : null)
+                : null;
 
-            if (hint == null && content == null)
+            if (_windowMode.Length == 0 && hint == null && content == null)
             {
                 // 页面还没画出来：半秒后只再量一次，别让判定变成轮询
                 if (retry) ScheduleLayoutRetry();
                 return;
             }
 
-            if (LoopAppLayout.PreferFloat(hint, content))
+            if (LoopAppLayout.PreferFloat(hint, content, _windowMode))
             {
                 if (IsUndocked) return;
                 ToFloat(hint?.Width ?? 0, hint?.Height ?? 0);
-                _autoUndocked = true;
+                _autoUndocked = _windowMode.Length == 0;
                 return;
             }
 
-            // 上次按内容搬出去、这次内容变窄了就搬回来；用户自己搬的不动
-            if (!_autoUndocked) return;
-            BringBack();
+            // 内容变窄了、或 agent 显式指定 dock：搬回来；用户自己搬的（非显式）不动
+            if (_windowMode.Length == 0 && !_autoUndocked) return;
+            if (IsUndocked) BringBack();
             _autoUndocked = false;
         }
 
@@ -168,6 +178,7 @@ namespace OpenLoop.App
             OnUi(() =>
             {
                 Navigate("about:blank", out _);
+                _docking = true;   // 收起不是销毁：实例留着等闲置回收
                 if (IsUndocked) _undocked.Close();
                 _autoUndocked = false;
                 Touch();

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OpenLoop.Core.Agent;
+using OpenLoop.Core.Tools;
 
 namespace OpenLoop.Core.Store
 {
@@ -164,7 +165,7 @@ namespace OpenLoop.Core.Store
             new FeatureRecord
             {
                 Id = MentionTurns, Kind = "limit", Source = "user", CreatedAt = Now(),
-                Problem = "@ 引用另一个会话时附带的轮数：少了看不懂，多了挤占本轮上下文。",
+                Problem = "@ 引用会话后，查阅工具（ReadSession）默认返回的轮数：少了看不懂，多了挤占本轮上下文。",
                 Payload = J(new { value = DefaultMentionTurns })
             },
             new FeatureRecord
@@ -364,6 +365,24 @@ namespace OpenLoop.Core.Store
                 return Math.Clamp(ValueOf(ledger.Current,
                     ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
                     WebFetches, fallback), 1, 100);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        /// <summary>会话查阅工具（ReadSession）默认返回的轮数：读工作区账本 limit.mention_turns，读不到用默认（只读，不建目录）。</summary>
+        public static int SessionReadTurnsOf(string workspace)
+        {
+            int fallback = DefaultMentionTurns;
+            if (string.IsNullOrWhiteSpace(workspace)) return fallback;
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                return Math.Clamp(ValueOf(ledger.Current,
+                    ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
+                    MentionTurns, fallback), 1, SessionQuery.MaxCount);
             }
             catch
             {

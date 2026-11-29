@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Bus;
@@ -24,7 +25,6 @@ namespace OpenLoop.Service.Web
             Endpoint = string.IsNullOrWhiteSpace(endpoint) ? Discover() : endpoint;
             _http = NewClient(Endpoint);
         }
-
         public string Endpoint { get; private set; }
 
         public static string Discover()
@@ -46,6 +46,34 @@ namespace OpenLoop.Service.Web
 
         public async Task<bool> StopEvolveAsync(string workspace, CancellationToken ct = default)
             => (await PostAsync<StopResult>("/api/loop/evolve/stop", new { workspace }, ct).ConfigureAwait(false))?.Stopped == true;
+
+        /// <summary>候选包状态：元数据 + 两侧评测进度（问题账本窗口轮询）。</summary>
+        public async Task<CandidateView> CandidateAsync(string workspace, CancellationToken ct = default)
+            => await SendAsync<CandidateView>(HttpMethod.Get,
+                "/api/loop/candidate?workspace=" + Uri.EscapeDataString(workspace ?? ""), null, ct).ConfigureAwait(false);
+
+        /// <summary>让 I 后台生成候选包（Loop 提议），立即返回 preparing 的元数据。</summary>
+        public async Task<CandidateMeta> PrepareCandidateAsync(
+            string workspace, string model, string effort, IEnumerable<string> findings,
+            CancellationToken ct = default)
+            => await PostAsync<CandidateMeta>("/api/loop/candidate/prepare",
+                new { workspace, model, effort, findings = findings?.ToList() ?? [] }, ct).ConfigureAwait(false);
+
+        /// <summary>启动一侧评测（baseline / candidate）；后台跑整套题。</summary>
+        public async Task<EvalRoleResult> StartEvalAsync(
+            string workspace, string role, CancellationToken ct = default)
+            => await PostAsync<EvalRoleResult>("/api/loop/candidate/run",
+                new { workspace, role }, ct).ConfigureAwait(false);
+
+        public async Task<bool> StopEvalAsync(
+            string workspace, string role, CancellationToken ct = default)
+            => (await PostAsync<StopResult>("/api/loop/candidate/stop",
+                new { workspace, role }, ct).ConfigureAwait(false))?.Stopped == true;
+
+        /// <summary>采纳候选包，返回新激活版本。</summary>
+        public async Task<int?> AdoptCandidateAsync(string workspace, CancellationToken ct = default)
+            => (await PostAsync<RollbackResult>("/api/loop/candidate/adopt",
+                new { workspace }, ct).ConfigureAwait(false))?.Version;
 
         public async Task<int?> RollbackAsync(string workspace, int? version = null, CancellationToken ct = default)
             => (await PostAsync<RollbackResult>("/api/loop/rollback", new { workspace, version }, ct).ConfigureAwait(false))?.Version;
@@ -226,6 +254,128 @@ namespace OpenLoop.Service.Web
         }
 
         public void Dispose() => _http.Dispose();
+
+        // ===== Loop 会话 API（/api/loop/sessions/*，与 WorkerApiClient 同形，壳剥离后的视图通道）=====
+
+        private static string SessionPath(string id) => "/api/loop/sessions/" + Uri.EscapeDataString(id ?? "");
+
+        /// <summary>I 的会话 API 是否可达（壳决定走远端还是回落本地运行时）。短超时专用客户端：I 挂起时不拖住发送。</summary>
+        public async Task<bool> SessionPingAsync(CancellationToken ct = default)
+        {
+            try
+            {
+                using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+                {
+                    BaseAddress = new Uri("http://" + Endpoint),
+                    Timeout = TimeSpan.FromSeconds(2)
+                };
+                if (!string.IsNullOrEmpty(_key))
+                    http.DefaultRequestHeaders.TryAddWithoutValidation(BusProtocol.KeyHeader, _key);
+                using var response = await http.GetAsync("/api/loop/sessions?summary=1", ct);
+                return response.IsSuccessStatusCode;
+            }
+            catch { return false; }
+        }
+
+        public async Task<List<LoopSessionSnapshot>> SessionListAsync(bool summary = false,
+            CancellationToken ct = default)
+            => await _http.GetFromJsonAsync<List<LoopSessionSnapshot>>(
+                   summary ? "/api/loop/sessions?summary=1" : "/api/loop/sessions", BusProtocol.Json, ct)
+               ?? [];
+
+        public async Task<LoopSessionSnapshot> SessionGetAsync(string id, CancellationToken ct = default)
+        {
+            using var response = await _http.GetAsync(SessionPath(id), ct);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<LoopSessionSnapshot>(BusProtocol.Json, ct);
+        }
+
+        /// <summary>带版本号轮询：I 侧版本没变回 304（Changed=false）；404 按「会话没了」返回 Changed=true + null。</summary>
+        public async Task<(bool Changed, LoopSessionSnapshot Snapshot)> SessionGetIfChangedAsync(
+            string id, long since, CancellationToken ct = default)
+        {
+            using var response = await _http.GetAsync(SessionPath(id) + "?since=" + since, ct);
+            if (response.StatusCode == HttpStatusCode.NotModified) return (false, null);
+            if (response.StatusCode == HttpStatusCode.NotFound) return (true, null);
+            response.EnsureSuccessStatusCode();
+            return (true, await response.Content.ReadFromJsonAsync<LoopSessionSnapshot>(BusProtocol.Json, ct));
+        }
+
+        public async Task<LoopSessionSnapshot> SessionCreateAsync(string id, string workspace, string model,
+            string effort, CancellationToken ct = default)
+            => await SessionPostAsync("/api/loop/sessions", new { id, workspace, model, effort }, ct);
+
+        public async Task<LoopSessionSnapshot> SessionSendAsync(string id, string tag, string text,
+            CancellationToken ct = default, bool immediate = false, string imageModel = null,
+            IReadOnlyList<string> paths = null, string context = null, string noticeKind = null)
+            => await SessionPostAsync(SessionPath(id) + "/messages",
+                new { tag, text, context, immediate, imageModel, paths = paths ?? [], noticeKind }, ct);
+
+        /// <summary>以「协作提示」身份给会话插一条消息（空闲直接开跑，运行中插队首先发）。</summary>
+        public async Task<LoopSessionSnapshot> SessionNoticeAsync(string id, string text, string tag = "puppet",
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/notice", new { text, tag }, ct);
+
+        /// <summary>操作排队项：action=send（立即发这一条）/ now（插到队首）/ 其它（移除）。</summary>
+        public async Task<LoopSessionSnapshot> SessionPendingAsync(string id, int index, string action = "remove",
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/pending", new { index, action }, ct);
+
+        public async Task<LoopSessionSnapshot> SessionStopAsync(string id, CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/stop", new { }, ct);
+
+        public async Task<LoopSessionSnapshot> SessionInterruptAsync(string id, bool on = true,
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/interrupt", new { on }, ct);
+
+        public async Task<LoopSessionSnapshot> SessionTruncateAsync(string id, int keep,
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/truncate", new { keep }, ct);
+
+        public async Task<LoopSessionSnapshot> SessionResumeAsync(string id, CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/resume", new { }, ct);
+
+        public async Task<LoopSessionSnapshot> SessionSetModelAsync(string id, string model, string effort,
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/model", new { model, effort }, ct);
+
+        /// <summary>0 = 拒绝，1 = 允许一次，2 = 同类后续都允许。</summary>
+        public async Task<LoopSessionSnapshot> SessionApproveAsync(string id, string promptId, int decision,
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/approval", new { id = promptId, decision }, ct);
+
+        /// <summary>/report 落账：只入 findings，不碰会话。</summary>
+        public async Task<(bool Ok, string Message)> SessionReportAsync(string id, string text,
+            CancellationToken ct = default)
+        {
+            using var response = await _http.PostAsJsonAsync(SessionPath(id) + "/report", new { text },
+                BusProtocol.Json, ct);
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<ReportResult>(BusProtocol.Json, ct);
+            return (result?.Ok ?? false, result?.Message ?? "");
+        }
+
+        public async Task SessionDeleteAsync(string id, CancellationToken ct = default)
+        {
+            using var response = await _http.DeleteAsync(SessionPath(id), ct);
+            if (response.StatusCode == HttpStatusCode.NotFound) return;
+            response.EnsureSuccessStatusCode();
+        }
+
+        private async Task<LoopSessionSnapshot> SessionPostAsync(string path, object body, CancellationToken ct)
+        {
+            using var response = await _http.PostAsJsonAsync(path, body, BusProtocol.Json, ct);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<LoopSessionSnapshot>(BusProtocol.Json, ct);
+        }
+
+        private sealed class ReportResult
+        {
+            public bool Ok { get; set; }
+            public string Message { get; set; }
+        }
 
         private sealed class StopResult
         {

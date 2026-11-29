@@ -78,8 +78,11 @@ namespace OpenLoop.Service.Worker
         /// <summary>I 给的账本投影；为空表示拿不到，本轮按全部关闭运行。</summary>
         public Loop.ActivationPayload Activation { get; set; }
 
-        /// <summary>协作宿主：开了协作才非空，工具据此给本会话挂 CollabStart/CollabMonitor/ReadSession。</summary>
+        /// <summary>协作宿主：开了协作才非空，工具据此给本会话挂 CollabStart/CollabMonitor。</summary>
         public ICollabHost Collab { get; set; }
+
+        /// <summary>会话查阅宿主：始终非空，@ 引用同工作区会话时模型用 ReadSession 按轮查（与协作开关无关）。</summary>
+        public ICollabHost SessionReader { get; set; }
     }
 
     public sealed class WorkerRunContext
@@ -109,6 +112,9 @@ namespace OpenLoop.Service.Worker
         public bool BudgetExhausted { get; set; }
         public bool StoppedByUser { get; set; }
         public bool StoppedByGuard { get; set; }
+
+        /// <summary>本轮开始前的工作区 git 快照（Loop 会话撤回用）；Worker 侧经 Started 回调取，不填。</summary>
+        public string Checkpoint { get; set; }
     }
 
     /// <summary>
@@ -155,7 +161,7 @@ namespace OpenLoop.Service.Worker
             else
                 AppLog.Warn("拿不到 I 的激活集，本轮按全部关闭运行：" + workspace);
             // 每轮重算同伴：同工作区有新会话加入时，这一轮的技能清单就会带上协作入口
-            var peers = OpenLoop.Service.Web.SessionBoard.Peers(workspace, AgentIdentity.Id);
+            var peers = OpenLoop.Service.Web.SessionBoard.Peers(workspace, AgentIdentity.Id, remote: true);
             skills = BuiltinSkills.Merge(skills, peers.Select(p => p.Summary()).ToList());
 
             if (skillProblems.Count > 0)
@@ -167,7 +173,8 @@ namespace OpenLoop.Service.Worker
                 plugins.Tools()
                     .Concat(OpenLoop.Service.Web.PuppetTools.For(
                         FeatureCatalog.PolicyOf(workspace).PuppetResultLimit))
-                    .Concat(CollabTools.For(request.Collab, request.SessionId))
+                    .Concat(CollabTools.For(request.Collab, request.SessionId, includeReadSession: false))
+                    .Concat(CollabTools.Read(request.SessionReader, request.SessionId))
                     .Concat(WorkerScopeRules.LoopApp(workspace, request.SessionId))
                     .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments)),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace));

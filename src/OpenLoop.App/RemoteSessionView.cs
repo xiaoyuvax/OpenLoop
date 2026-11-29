@@ -1,0 +1,258 @@
+using ChatFlow;
+using OpenLoop.Core.Messages;
+using OpenLoop.Service.Config;
+using OpenLoop.Service.Logging;
+using OpenLoop.Service.Storage;
+
+namespace OpenLoop.App.Remote
+{
+    /// <summary>远端会话的一轮投影的最小接口：Worker/Loop 快照的轮次字段同形状，映射逻辑共用这一份。</summary>
+    public interface IRemoteTurn
+    {
+        string User { get; }
+        string Assistant { get; }
+        string Reasoning { get; }
+        string ToolLines { get; }
+        string Timeline { get; }
+        int Steps { get; }
+        long Ms { get; }
+        bool Streaming { get; }
+        bool Notice { get; }
+        string NoticeKind { get; }
+        bool Superseded { get; }
+        string Status { get; }
+        string Checkpoint { get; }
+        List<LlmMessage> Transcript { get; }
+        List<(string Thinking, string Answer)> PhasePairs { get; }
+    }
+
+    /// <summary>远端会话快照的最小接口：轮次清单 + 审批 prompts + 排队投影。</summary>
+    public interface IRemoteSnapshot
+    {
+        int Revision { get; }
+        string State { get; }
+        string Outcome { get; }
+        decimal? Cost { get; }
+        int? ContextTokens { get; }
+        string TraceDirectory { get; }
+        IReadOnlyList<IRemoteTurn> Turns { get; }
+        IReadOnlyList<string> Pending { get; }
+        IReadOnlyList<bool> PendingAuto { get; }
+        IReadOnlyList<string> PendingNotice { get; }
+        IReadOnlyList<IRemotePrompt> Prompts { get; }
+    }
+
+    /// <summary>等待界面应答的审批/确认（Worker/Loop 同形状）。</summary>
+    public interface IRemotePrompt
+    {
+        string Id { get; }
+        string Kind { get; }
+        string Category { get; }
+        string Text { get; }
+        string Tool { get; }
+        string Detail { get; }
+        string Reason { get; }
+    }
+
+    /// <summary>远端视图需要的宿主能力（由 WinForms 视图实现：弹审批框、刷新聊天区、落盘等）。</summary>
+    public interface IRemoteViewHost
+    {
+        /// <summary>渲染用的对话书（壳本地镜像）。</summary>
+        ChatTurnBook Book { get; }
+
+        /// <summary>控制要不要展开思考区。</summary>
+        bool ThinkingExpandedByDefault { get; }
+
+        /// <summary>版本没变就不重绘（上次已应用的 Revision）。</summary>
+        long LastRevision { get; set; }
+
+        /// <summary>刷新聊天区（新增轮次后必调；纯流式更新走 UpdateStreamingMessage）。</summary>
+        void RefreshChatArea(bool structureChanged);
+
+        /// <summary>更新流式中的最后一条消息。</summary>
+        void UpdateStreamingTurn(string assistantText, bool force);
+
+        /// <summary>挂起的审批弹框（绝不阻塞轮询链）：答案经 answer 回调回给服务。</summary>
+        void AskApproval(IRemotePrompt prompt, Action<int> answer);
+
+        /// <summary>transcript 挂到 turn 上（撤回/上下文用）。</summary>
+        void AttachTranscript(ChatTurn turn, IReadOnlyList<LlmMessage> transcript);
+
+        /// <summary>checkpoint 记到 turn 上（撤回用）。</summary>
+        void RememberCheckpoint(ChatTurn turn, string checkpoint);
+    }
+
+    /// <summary>
+    /// 远端会话视图的共享逻辑：Worker（A / WorkerSessionHost）与 Loop（I / LoopSessionHost）各有一个
+    /// 同构的会话 API，壳的两种视图共用这一份「快照 → 本地对话」的映射、轮询与审批回填流程。
+    /// 角色差异只在三个抽象成员：怎么取快照（HTTP 调用）、怎么回答审批、当前会话 id。
+    /// </summary>
+    public abstract class RemoteSessionView
+    {
+        protected readonly IRemoteViewHost Host;
+        protected readonly Func<AppSettings> Settings;
+        private readonly HashSet<string> _answeredPrompts = new(StringComparer.Ordinal);
+        private readonly HashSet<ChatTurn> _attachedTranscripts = [];
+        private readonly Dictionary<ChatTurn, string> _rawAnswers = [];
+
+        protected RemoteSessionView(IRemoteViewHost host, Func<AppSettings> settings)
+        {
+            Host = host;
+            Settings = settings;
+        }
+
+        /// <summary>当前会话在远端的 id。</summary>
+        protected abstract string SessionId { get; }
+
+        /// <summary>取最新快照（GET；返回 null = 会话已不在远端）。</summary>
+        protected abstract Task<IRemoteSnapshot> GetAsync(CancellationToken ct);
+
+        /// <summary>带版本号的取快照（?since=revision，服务端 304 时返回 (false, null)）。</summary>
+        protected abstract Task<(bool Changed, IRemoteSnapshot Snapshot)> GetIfChangedAsync(
+            long since, CancellationToken ct);
+
+        /// <summary>回答一个审批/确认（0 = 拒绝，1 = 允许一次，2 = 同类后续都允许）。</summary>
+        protected abstract Task AnswerPromptAsync(IRemotePrompt prompt, int decision, CancellationToken ct);
+
+        /// <summary>流式期间把快照并进界面（补新轮次 + 更新最后一轮），返回是否新增了轮次。</summary>
+        public bool ApplySnapshot(IRemoteSnapshot snapshot)
+        {
+            if (snapshot == null) return false;
+            // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）
+            if (snapshot.Revision > 0)
+            {
+                if (snapshot.Revision == Host.LastRevision) return false;
+                Host.LastRevision = snapshot.Revision;
+            }
+
+            bool structure = false;
+            var turns = snapshot.Turns ?? [];
+            // 宿主消息（压缩进度等）没有用户消息，不对应远端轮次：映射时跳过，别把远端轮次错位贴到它上面
+            var local = Host.Book.Turns.Where(t => t.User != null).ToList();
+            while (local.Count < turns.Count)
+            {
+                var remote = turns[local.Count];
+                var added = new ChatTurn
+                {
+                    User = string.IsNullOrEmpty(remote.User) ? null : new ChatMessage("user", remote.User),
+                    Assistant = new ChatMessage("assistant", remote.Assistant ?? ""),
+                    Streaming = remote.Streaming,
+                    // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
+                    Notice = remote.Notice,
+                    NoticeKind = remote.NoticeKind ?? ""
+                };
+                added.ThinkingExpanded = Settings()?.ThinkingExpandedByDefault ?? false;
+                // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
+                if (added.User != null)
+                    added.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(added.UserText).Host;
+                Host.Book.AddTurn(added);
+                local.Add(added);
+                if (!string.IsNullOrEmpty(remote.Checkpoint)) Host.RememberCheckpoint(added, remote.Checkpoint);
+                structure = true;
+            }
+
+            for (int i = 0; i < turns.Count; i++)
+            {
+                var remote = turns[i];
+                var turn = local[i];
+                turn.ReasoningText = remote.Reasoning ?? "";
+                turn.ToolCallLines = remote.ToolLines ?? "";
+                turn.ToolTraceText = remote.ToolLines ?? "";
+                turn.TimelineText = remote.Timeline ?? "";
+                turn.Phases.Clear();
+                foreach (var (thinking, answer) in remote.PhasePairs ?? [])
+                    turn.Phases.Add((thinking, LlmTextSanitizer.StripSafetyLines(answer ?? "")));
+                turn.ToolStepCount = remote.Steps;
+                turn.ToolTotalMs = remote.Ms;
+                turn.Streaming = remote.Streaming;
+                // 等审批之类的即时状态：远端没有就清空，别让旧提示粘住
+                turn.ToolStatusText = string.IsNullOrEmpty(remote.Status) ? null : remote.Status;
+                if (!string.IsNullOrEmpty(remote.Checkpoint))
+                    Host.RememberCheckpoint(turn, remote.Checkpoint);
+                // 正文没变就别再清洗：StripSafetyLines 是整段复制 + 逐行正则，历史越长越贵
+                string raw = remote.Assistant ?? "";
+                bool changed = !_rawAnswers.TryGetValue(turn, out string lastRaw)
+                               || !string.Equals(lastRaw, raw, StringComparison.Ordinal);
+                if (changed)
+                {
+                    _rawAnswers[turn] = raw;
+                    turn.AssistantText = LlmTextSanitizer.StripSafetyLines(raw);
+                }
+                // transcript 收尾时再挂一次（流式中途只跟着正文变化走），避免每拍把所有历史重挂一遍
+                if (remote.Transcript is { Count: > 0 }
+                    && (changed || (!remote.Streaming && _attachedTranscripts.Add(turn))))
+                    Host.AttachTranscript(turn, remote.Transcript);
+            }
+
+            Host.RefreshChatArea(structure);
+            var last = Host.Book.Turns.LastOrDefault();
+            if (last != null) Host.UpdateStreamingTurn(last.AssistantText, structure);
+            return structure;
+        }
+
+        /// <summary>等这一轮跑完：流式期间把快照并进界面，返回最后一帧（两侧视图的轮询循环共用这一份）。</summary>
+        public async Task<IRemoteSnapshot> AwaitRunAsync(IRemoteSnapshot snapshot, CancellationToken ct)
+        {
+            while (IsRunning(snapshot))
+            {
+                await Task.Delay(250, ct);
+                // 带版本号轮询：服务端回 304 就沿用上一帧（整份轮次正文不序列化、不传输）
+                if (snapshot.Revision > 0)
+                {
+                    var (changed, next) = await GetIfChangedAsync(snapshot.Revision, ct);
+                    if (!changed) continue;
+                    snapshot = next ?? throw new InvalidOperationException("远端找不到这个会话");
+                }
+                else
+                {
+                    snapshot = await GetAsync(ct);
+                    if (snapshot == null) throw new InvalidOperationException("远端找不到这个会话");
+                }
+                AnswerPendingPrompts(snapshot, ct);
+                ApplySnapshot(snapshot);
+            }
+
+            return snapshot;
+        }
+
+        /// <summary>把快照里的待答审批挂出去：绝不 await（模态/等待会卡住整条轮询链）；60 秒没人答按拒绝。</summary>
+        public IRemoteSnapshot AnswerPendingPrompts(IRemoteSnapshot snapshot, CancellationToken ct)
+        {
+            foreach (var prompt in snapshot.Prompts ?? [])
+            {
+                if (prompt?.Id == null || !_answeredPrompts.Add(prompt.Id)) continue;
+                AskOrContinue(prompt, ct);
+            }
+            return snapshot;
+        }
+
+        private async void AskOrContinue(IRemotePrompt prompt, CancellationToken ct)
+        {
+            try
+            {
+                // 用户作答是异步的（弹框等点击）：TCS 等答案再回给服务端，否则 decision 恒 0（全按拒绝）
+                var decision = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Host.AskApproval(prompt, a => decision.TrySetResult(a));
+                int answer;
+                try
+                {
+                    // 与服务侧 Ask 的 60 秒窗口一致：没人答按拒绝，别让审批请求挂着不走
+                    answer = await decision.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
+                }
+                catch (TimeoutException)
+                {
+                    answer = 0;
+                }
+                await AnswerPromptAsync(prompt, answer, ct);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("审批回填失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>远端状态是不是还在跑（两侧的状态词同一套：running/done/interrupted/idle）。</summary>
+        protected static bool IsRunning(IRemoteSnapshot snapshot)
+            => snapshot != null && string.Equals(snapshot.State, "running", StringComparison.OrdinalIgnoreCase);
+    }
+}

@@ -24,7 +24,8 @@ namespace OpenLoop.App
     {
         private readonly List<TiledItem> _items = new();
         private readonly List<TileBox> _tiles = new();
-        /// <summary>轮询刷新标题/图标：正文的动态刷新走 Book.TurnChanged，不靠轮询。</summary>
+        /// <summary>轮询刷新标题/图标，并跟一次流式正文：真实簿在轮内改字段时不发 TurnChanged
+        /// （宿主直接调自己那份 ChatFlow 的 UpdateStreamingMessage），方块只能靠这个节拍读共享的轮次对象。</summary>
         private readonly System.Windows.Forms.Timer _tick = new() { Interval = 400 };
         private TiledItem _dragItem;
         private Point _dragFrom;
@@ -35,8 +36,11 @@ namespace OpenLoop.App
         /// <summary>方块被拖到视图外：server 判断是否落在标签头区，是则脱离。</summary>
         internal event Action<TiledItem, Point> DetachRequested;
 
-        /// <summary>拖出进行中：光标悬停的标签页（null = 标签栏外或平铺内）；宿主画高亮用。</summary>
-        internal event Action<AntdUI.TabPage> DetachHoverChanged;
+        /// <summary>
+        /// 拖出进行中：指针悬停的页签（null = 不在任何页签上）与是否在页签栏内（含页签之间的空白）。
+        /// 宿主据此区分两种落点：压在页签上 = 只高亮那个页签；压在栏内空白处 = 整条栏高亮。
+        /// </summary>
+        internal event Action<AntdUI.TabPage, bool> DetachHoverChanged;
 
         /// <summary>拖出进行中悬停的标签页：压住页签头 = 可脱离，指针切 Hand。</summary>
         private AntdUI.TabPage _detachHover;
@@ -212,7 +216,7 @@ namespace OpenLoop.App
             };
 
             // 正文：ChatFlow 绑定镜像簿（只含最新一轮），渲染体验与普通会话窗口一致
-            SyncMirror(tile, force: false);
+            SyncMirror(tile);
             var chat = new ChatFlowControl
             {
                 Dock = DockStyle.Fill,
@@ -330,8 +334,8 @@ namespace OpenLoop.App
                 SendFromTile(tile);
             };
 
-            // 真实簿变化（新轮次、流式输出）→ 立刻镜像进方块
-            EventHandler onBookChanged = (_, _) => SyncMirror(tile, force: true);
+            // 真实簿换轮（新轮次）→ 立刻镜像进方块；轮内流式由 400ms 节拍跟进
+            EventHandler onBookChanged = (_, _) => SyncMirror(tile);
             item.Book.TurnChanged += onBookChanged;
             tile.BookHandler = onBookChanged;
 
@@ -641,14 +645,14 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 把真实簿的最新一轮镜像进方块：轮次对象与真实簿共享，字段原地变化（流式）时
-        /// 靠 Book.TurnChanged 事件让 ChatFlow 重读；换轮次则整簿重挂。
+        /// 就地重绑方块那一行（顺带维持闪现节拍）；换轮次则整簿重挂。
         /// </summary>
-        private void SyncMirror(TileBox tile, bool force)
+        private void SyncMirror(TileBox tile)
         {
             if (tile.IsDisposed) return;
             if (tile.InvokeRequired)
             {
-                try { tile.BeginInvoke(new Action(() => SyncMirror(tile, force))); }
+                try { tile.BeginInvoke(new Action(() => SyncMirror(tile))); }
                 catch (ObjectDisposedException) { }
                 catch (InvalidOperationException) { }
                 return;
@@ -658,31 +662,34 @@ namespace OpenLoop.App
             var turn = book?.Turns.LastOrDefault(t => t.User != null) ?? book?.Turns.LastOrDefault();
             if (ReferenceEquals(turn, tile.Mirrored))
             {
-                if (force) tile.Mirror.RaiseChanged();   // 同一轮的字段在原地变：让 ChatFlow 重读同一对象
+                if (turn == null) return;
+                bool wasStreaming = tile.Streaming;
+                tile.Streaming = turn.Streaming;
+                if (turn.Streaming) tile.Chat?.UpdateStreamingMessage(turn, null);   // 原地重绑，别每拍整表重建
+                else if (wasStreaming) tile.Mirror.RaiseChanged();                   // 刚收尾：重排一次撤掉「工作中」指示行
                 return;
             }
             tile.Mirrored = turn;
+            tile.Streaming = turn?.Streaming == true;
             tile.Mirror.Clear();
             if (turn != null) tile.Mirror.AddTurn(turn);
         }
 
         /// <summary>
-        /// 拖动中的落点指示：平铺内换位高亮目标方块外框；拖出时把悬停的标签页报给宿主。
+        /// 拖动中的落点指示：平铺内换位高亮目标方块外框；拖出时把悬停的页签/是否在页签栏内报给宿主。
         /// </summary>
         private void UpdateDragTarget(Point screen)
         {
             var client = _host.PointToClient(screen);
             bool inside = _host.ClientRectangle.Contains(client);
             var box = inside ? _tiles.Find(t => t.Bounds.Contains(client)) : null;
+            // 拖出视图：压住页签头 = 悬停该页签；压在页签栏空白处 = header 为真、悬停页签为空
+            var hover = inside ? null : MainForm.HoveredTabAt(screen);
+            bool header = !inside && MainForm.TabHeaderAt(screen);
             if (ReferenceEquals(box, _dragTarget))
             {
                 // 方块没变也可能在标签栏上换页签：悬停目标照样上报
-                if (!inside)
-                {
-                    _detachHover = MainForm.HoveredTabAt(screen);
-                    DetachHoverChanged?.Invoke(_detachHover);
-                    Cursor = _detachHover != null ? Cursors.Hand : Cursors.SizeAll;
-                }
+                if (!inside) ReportDetachHover(hover, header);
                 return;
             }
             var old = _dragTarget;
@@ -690,11 +697,18 @@ namespace OpenLoop.App
             old?.Invalidate();
             box?.Invalidate();
             // 拖到视图外：目标方块不再高亮，标签栏落点交给宿主；拖回平铺内则取消指示
-            _detachHover = inside ? null : MainForm.HoveredTabAt(screen);
-            DetachHoverChanged?.Invoke(_detachHover);
-            // 指针由这里切（Capture 在本控件上，宿主改 Form.Cursor 不生效）：
-            // 压住页签头 = 可脱离（Hand），其余保持 SizeAll
-            Cursor = _detachHover != null ? Cursors.Hand : Cursors.SizeAll;
+            ReportDetachHover(hover, header);
+        }
+
+        /// <summary>
+        /// 上报拖出落点并切指针：指针由这里切（Capture 在本控件上，宿主改 Form.Cursor 不生效）。
+        /// 页签栏内（页签上或空白处）都是可落点，切 Hand；其余保持 SizeAll。
+        /// </summary>
+        private void ReportDetachHover(AntdUI.TabPage hover, bool header)
+        {
+            _detachHover = hover;
+            DetachHoverChanged?.Invoke(hover, header);
+            Cursor = hover != null || header ? Cursors.Hand : Cursors.SizeAll;
         }
 
         private void ClearDragTarget()
@@ -706,7 +720,7 @@ namespace OpenLoop.App
                 old.Invalidate();
             }
             _detachHover = null;
-            DetachHoverChanged?.Invoke(null);
+            DetachHoverChanged?.Invoke(null, false);
         }
 
         private void Drop(TiledItem item, Point screen)
@@ -744,7 +758,7 @@ namespace OpenLoop.App
             return dx * dx + dy * dy;
         }
 
-        /// <summary>标题/图标兜底；队列还没绑上（视图是后建的）就补绑一次。</summary>
+        /// <summary>标题/图标兜底；队列还没绑上（视图是后建的）就补绑一次；流式正文按节拍跟一次。</summary>
         private void RefreshContent()
         {
             foreach (var tile in _tiles)
@@ -755,6 +769,17 @@ namespace OpenLoop.App
                 string icon = item.Icon();
                 if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
                 if (tile.Queue == null) BindQueue(tile, tile.Popup);
+                SyncMirror(tile);
+            }
+        }
+
+        /// <summary>只刷方块头图标：标签页图标被收走后由宿主的呼吸节拍每 100ms 改一次，这里跟着取。</summary>
+        internal void RefreshIcons()
+        {
+            foreach (var tile in _tiles)
+            {
+                string icon = tile.Item.Icon();
+                if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
             }
         }
 
@@ -785,6 +810,8 @@ namespace OpenLoop.App
             public ChatTurnBook Mirror { get; } = new();
             /// <summary>上一次镜像进来的轮次：用于判断是原地变化还是换轮。</summary>
             public ChatTurn Mirrored { get; set; }
+            /// <summary>上一拍看到的流式状态：用于在收尾那一刻整表重排一次。</summary>
+            public bool Streaming { get; set; }
             /// <summary>本会话的排队队列（由真实视图注入）；null = 还没建视图或取不到。</summary>
             public PendingQueue Queue { get; set; }
             public PendingQueueView Popup { get; set; }

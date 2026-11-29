@@ -337,6 +337,29 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public async Task Snapshot_marks_queued_host_notice_with_its_kind()
+        {
+            WorkerRunRequest seen = null;
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = NewHost((request, ct) => { seen = request; return gate.Task; });
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "first");
+            await WaitAsync(() => seen != null);
+
+            // 自愈「继续」这类宿主消息走 noticeKind 排队（Auto=false）：界面靠 PendingNotice 才认得出、删得掉
+            host.Send(session.Id, "task", "继续", noticeKind: "host");
+
+            var snapshot = host.Get(session.Id);
+            Assert.Equal(new[] { "继续" }, snapshot.Pending);
+            Assert.False(Assert.Single(snapshot.PendingAuto));
+            Assert.Equal(new[] { "host" }, snapshot.PendingNotice);
+
+            gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+            await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
+        }
+
+        [Fact]
         public async Task Stop_cancels_the_run_and_keeps_the_queue()
         {
             int calls = 0;

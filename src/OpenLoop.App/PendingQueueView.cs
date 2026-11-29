@@ -10,7 +10,7 @@ namespace OpenLoop.App
     public partial class PendingQueueView : UserControl
     {
         private PendingQueue _queue;
-        private IReadOnlyList<string> _agentNotes = [];
+        private IReadOnlyList<(string Text, int Index)> _agentNotes = [];
 
         /// <summary>上次建行时的内容指纹：宿主高频 Sync 而内容没变就跳过重建。</summary>
         private string _syncSignature;
@@ -25,14 +25,17 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// agent 自动插入的消息（协作监测汇报）：只在本机队列栏里显示，不归本机队列管，
-        /// 所以没有编辑/删除/立即按钮，也不参与发送。
+        /// agent 自动插入的消息（协作监测汇报 / 宿主提示）：由 A 的队列提供，本机只显示不拥有，
+        /// 所以只有「删除」，没有编辑/立即；Index 是它在 A 队列里的位置。
         /// </summary>
-        public void SetAgentNotes(IReadOnlyList<string> notes)
+        public void SetAgentNotes(IReadOnlyList<(string Text, int Index)> notes)
         {
             _agentNotes = notes ?? [];
             Sync();
         }
+
+        /// <summary>点了自动行上的「删除」：宿主去 A 的队列里移除第 Index 条。</summary>
+        public event Action<int> AgentNoteRemoved;
 
         /// <summary>点了「编辑」：宿主把文本放回输入框，并把发送按钮改成「保存」。</summary>
         public event Action<PendingItem> EditRequested;
@@ -81,8 +84,8 @@ namespace OpenLoop.App
                 int count = _queue?.Count ?? 0;
                 _lblCount.Text = string.Format(Localization.T("PendingCount"), count);
                 // agent 自动插入的排在前面：用户一眼看出哪些不是自己敲的
-                foreach (string note in _agentNotes)
-                    _list.Controls.Add(CreateNoteRow(note));
+                foreach (var note in _agentNotes)
+                    _list.Controls.Add(CreateNoteRow(note.Text, note.Index));
                 if (_queue != null)
                     foreach (var item in _queue.Items)
                         _list.Controls.Add(CreateRow(item));
@@ -105,8 +108,8 @@ namespace OpenLoop.App
         {
             var sb = new StringBuilder();
             sb.Append(_queue?.Count ?? 0).Append('|').Append(_agentNotes.Count).Append('|');
-            foreach (string note in _agentNotes)
-                sb.Append(note).Append('\u001F');
+            foreach (var note in _agentNotes)
+                sb.Append(note.Index).Append(':').Append(note.Text).Append('\u001F');
             if (_queue != null)
                 foreach (var item in _queue.Items)
                     sb.Append(item.Auto ? 'a' : 'u')
@@ -116,20 +119,21 @@ namespace OpenLoop.App
             return sb.ToString();
         }
 
-        /// <summary>agent 自动插入的一行：特殊底色 + 自动图标，没有操作按钮。</summary>
-        private Control CreateNoteRow(string text)
+        /// <summary>agent 自动插入的一行：特殊底色 + 自动图标，只给「删除」（条目归 A 的队列所有）。</summary>
+        private Control CreateNoteRow(string text, int index)
         {
             var row = new TableLayoutPanel
             {
-                ColumnCount = 2,
+                ColumnCount = 3,
                 RowCount = 1,
                 Height = Dip(24),
                 Margin = new Padding(0, 0, 0, Dip(4)),
                 BackColor = UiStyle.AutoInsertBack,
-                Padding = new Padding(Dip(8), 0, Dip(8), 0)
+                Padding = new Padding(Dip(8), 0, Dip(2), 0)
             };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             var tag = AutoIcon();
@@ -149,8 +153,12 @@ namespace OpenLoop.App
             };
             _tips.SetToolTip(label, line);
 
+            var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
+            remove.Click += (_, _) => AgentNoteRemoved?.Invoke(index);
+
             row.Controls.Add(tag, 0, 0);
             row.Controls.Add(label, 1, 0);
+            row.Controls.Add(remove, 2, 0);
             return row;
         }
 

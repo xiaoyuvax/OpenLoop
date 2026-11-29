@@ -28,8 +28,8 @@ namespace OpenLoop.Service.Web
     }
 
     /// <summary>
-    /// 会话页 [Puppet] 的只读视图：同一时刻只有一块板——@A 可达就用 @A，A 不可达才落到 @I，
-    /// 两者都不在时用本进程兜底。板上的多个 agent 共用这一行对话；用户以 U 的身份参与。
+    /// 会话页 [Puppet] 的只读视图：Worker 会话在 @A、Loop 会话在 @I，两块板各一行；
+    /// 用户以 U 的身份在选中的那块板上参与。
     /// </summary>
     public static class PuppetBoard
     {
@@ -42,7 +42,7 @@ namespace OpenLoop.Service.Web
         private static List<PuppetSession> _sessions = [];
         private static DateTime _sessionsAt;
 
-        /// <summary>留言板只有一行：优先 @A，其次 @I，最后本进程兜底（2 秒缓存，刷新太频繁不能每次都打 HTTP）。</summary>
+        /// <summary>Worker 板与 Loop 板各一行（2 秒缓存，刷新太频繁不能每次都打 HTTP）；都不可达才用本进程兜底。</summary>
         public static IReadOnlyList<PuppetSession> Sessions()
         {
             lock (Gate)
@@ -52,8 +52,9 @@ namespace OpenLoop.Service.Web
 
             var result = new List<PuppetSession>();
             var hosts = SessionBoard.Hosts();
-            var host = hosts.FirstOrDefault(h => !h.Local) ?? hosts.FirstOrDefault();
-            if (host != null)
+            var boards = hosts.Where(h => !h.Local).ToList();
+            if (boards.Count == 0) boards = hosts.ToList();
+            foreach (var host in boards)
             {
                 var state = Read(host);
                 result.Add(Summarize(host.Name, state.Agents, state.Messages, DateTime.Now));
@@ -127,10 +128,12 @@ namespace OpenLoop.Service.Web
 
         internal sealed class BookAgent
         {
+            public string Host { get; set; }
             public string Id { get; set; }
             public string Purpose { get; set; }
             public string Operation { get; set; }
             public string[] Steps { get; set; } = [];
+            public int EstimatedWaitSeconds { get; set; }
             public DateTime LastActive { get; set; }
         }
 
@@ -138,6 +141,47 @@ namespace OpenLoop.Service.Web
         {
             public List<BookAgent> Agents { get; } = [];
             public List<PuppetMessage> Messages { get; } = [];
+        }
+
+        /// <summary>
+        /// 合并两块板：本进程板直接读 AgentBook，另一块走 HTTP（Worker 在 @A、Loop 在 @I）。
+        /// Puppet 工具的 book/chat 用它做同工作区视图。
+        /// </summary>
+        internal static (List<BookAgent> Agents, List<PuppetMessage> Messages) ReadAll()
+        {
+            var agents = new List<BookAgent>();
+            var messages = new List<PuppetMessage>();
+            foreach (var host in SessionBoard.Hosts())
+            {
+                if (SessionBoard.IsOwnBoard(host)) continue;
+                var state = Read(host);
+                agents.AddRange(state.Agents);
+                messages.AddRange(state.Messages);
+            }
+
+            string selfHost = (PuppetBridge.SelfRole ?? "").Trim().ToLowerInvariant() switch
+            {
+                "a" => "@A",
+                "i" => "@I",
+                _ => "@Local"
+            };
+            foreach (var a in AgentBook.GetAll(includeStale: true))
+                agents.Add(new BookAgent
+                {
+                    Host = selfHost, Id = a.Id, Purpose = a.Purpose, Operation = a.Operation,
+                    Steps = AgentBook.SnapshotSteps(a), EstimatedWaitSeconds = a.EstimatedWaitSeconds,
+                    LastActive = a.LastHeartbeatAt
+                });
+            foreach (var m in AgentBook.GetChat())
+                messages.Add(new PuppetMessage
+                {
+                    Host = selfHost, Seq = m.Seq, AgentId = m.AgentId, Text = m.Text, To = m.To, At = m.At
+                });
+
+            // 同一会话理论上只在一块板上；重复登记时保留先读到的那条
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            agents = agents.Where(a => !string.IsNullOrEmpty(a.Id) && seen.Add(a.Id)).ToList();
+            return (agents, messages);
         }
 
         private static BoardState Read(SessionBoard.BoardHost host)
@@ -148,8 +192,9 @@ namespace OpenLoop.Service.Web
                 foreach (var a in AgentBook.GetAll(includeStale: true))
                     state.Agents.Add(new BookAgent
                     {
-                        Id = a.Id, Purpose = a.Purpose, Operation = a.Operation,
-                        Steps = AgentBook.SnapshotSteps(a), LastActive = a.LastHeartbeatAt
+                        Host = host.Name, Id = a.Id, Purpose = a.Purpose, Operation = a.Operation,
+                        Steps = AgentBook.SnapshotSteps(a), EstimatedWaitSeconds = a.EstimatedWaitSeconds,
+                        LastActive = a.LastHeartbeatAt
                     });
                 foreach (var m in AgentBook.GetChat())
                     state.Messages.Add(new PuppetMessage
@@ -170,10 +215,12 @@ namespace OpenLoop.Service.Web
                         foreach (var step in s.EnumerateArray()) steps.Add(step.ToString());
                     state.Agents.Add(new BookAgent
                     {
+                        Host = host.Name,
                         Id = Text(item, "id"),
                         Purpose = Text(item, "purpose"),
                         Operation = Text(item, "operation"),
                         Steps = steps.ToArray(),
+                        EstimatedWaitSeconds = Int(item, "estimatedWaitSeconds"),
                         LastActive = Time(item, "lastActive")
                     });
                 }
@@ -225,6 +272,9 @@ namespace OpenLoop.Service.Web
             => TryGet(item, name, out var value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString() ?? ""
                 : "";
+
+        private static int Int(JsonElement item, string name)
+            => TryGet(item, name, out var value) && value.TryGetInt32(out int number) ? number : 0;
 
         private static DateTime Time(JsonElement item, string name)
             => DateTime.TryParse(Text(item, name), out var value) ? value : DateTime.MinValue;

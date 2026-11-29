@@ -30,12 +30,15 @@ namespace OpenLoop.Service.OpenUI
             "eval 在页面里执行 JS、reload 重新加载（改完文件用这个，不要用 location.reload()）、shot 截图、drain 取页面攒下的事件、" +
             "list 列已有应用。页面用 ui.submit 把数据作为一条用户消息送回本会话；" +
             "任务做完就 close（隐藏页面并收起「网页」标签，实例闲置到点自动销毁）。" +
-            "停靠还是独立窗口由页面内容自动决定（也可在 app.json 用 window: dock|float 覆盖）。" +
+            "停靠还是独立窗口默认按页面布局自动判定，open 时可用 window 指定；" +
+            "独立窗口的默认关法是右上角 X（关窗即销毁页面、释放内存）；也可用 closeKey 指定一个键代劳，别挑 Esc 这类容易误触的。" +
             "只在需要用户填表/看表/反复调视觉时用；一次问答用 AskUser。";
 
         public string ParamsSchema =>
             "action: create|open|eval|reload|shot|drain|state|list|close|undock|dock|interact（必填）; " +
             "name: string（应用名，create/open 必填）; title?: string（显示标题）; " +
+            "window?: dock|float|auto（open 时生效，默认 auto：按布局自动判定；横版/内容多→float，纵向小表单→dock）; " +
+            "closeKey?: string（open/undock 时生效，可选；独立窗口的关闭键，如 Ctrl+W——别用 Esc。按下即关窗并销毁页面）; " +
             "js?: string（eval 必填）; enabled?: bool（interact，默认 true）";
 
         public bool IsReadOnly => false;
@@ -52,7 +55,7 @@ namespace OpenLoop.Service.OpenUI
                     case "create": return Create(name, args.Str("title"));
                     case "list": return List();
                     case "state": return Ok(await _host.StateAsync(_owner, ct));
-                    case "open": return await OpenAppAsync(name, ct);
+                    case "open": return await OpenAppAsync(name, args.Str("window"), args.Str("closeKey"), ct);
                     case "eval":
                         {
                             string js = args.Str("js");
@@ -64,7 +67,7 @@ namespace OpenLoop.Service.OpenUI
                             "JSON.stringify(window.__openui ? window.__openui.events : [])", ct));
                     case "reload": return Ok(await _host.ReloadAsync(_owner, ct));
                     case "shot": return Ok(await _host.ShotAsync(_owner, ct));
-                    case "undock": return Ok(await _host.UndockAsync(_owner, ct));
+                    case "undock": return Ok(await _host.UndockAsync(_owner, args.Str("closeKey"), ct));
                     case "dock": return Ok(await _host.DockAsync(_owner, ct));
                     case "close": return Ok(await _host.CloseAsync(_owner, ct));
                     case "interact": return Ok(await _host.InteractAsync(_owner, args.Str("enabled") != "false", ct));
@@ -117,13 +120,16 @@ namespace OpenLoop.Service.OpenUI
             return AgentToolResult.Success(sb.ToString());
         }
 
-        private async Task<AgentToolResult> OpenAppAsync(string name, CancellationToken ct)
+        private async Task<AgentToolResult> OpenAppAsync(string name, string window, string closeKey, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(name)) return AgentToolResult.Failure("open 需要 name");
             string dir = LoopAppPaths.For(_workspace, name);
             if (!File.Exists(Path.Combine(dir, "index.html")))
                 return AgentToolResult.Failure($"还没有这个 LoopApp：{name}（先 create）");
-            return Ok(await _host.OpenAsync(_owner, LoopAppPaths.Url(name), ct));
+            // 迭代换过 openui 之后，老应用的 runtime/ 还是建它时那份；open 时刷新，页面用技能里的最新样式。
+            string skill = LoopAppPaths.FindSkill(_workspace, AppSettings.GlobalSkillsPath);
+            if (skill != null) LoopAppPaths.SyncRuntime(dir, skill, out _);
+            return Ok(await _host.OpenAsync(_owner, LoopAppPaths.Url(name), window, closeKey, ct));
         }
 
         private static AgentToolResult Ok(string result)

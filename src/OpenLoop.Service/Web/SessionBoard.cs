@@ -8,8 +8,9 @@ namespace OpenLoop.Service.Web
 {
     /// <summary>
     /// 会话在 Puppet 留言板上的登记、心跳、步骤与遗言。
-    /// 留言板默认落在 A 的 Puppet 实例：A 里的 Worker 会话直接写，壳里的 Loop 会话经 A 的 /agent/* 远程写。
-    /// A 掉线时写自动转投 I 的 Puppet（再不行用本进程留言板兜底），因此会话历史可能出现 @A 与 @I 两份。
+    /// Worker 会话登记在 A 的留言板、Loop 会话登记在 I 的留言板（各写自己进程内的 AgentBook）；
+    /// 读取（Peers / book / chat）合并两块板并按工作区过滤，所以同工作区的 Worker 与 Loop 互相可见。
+    /// 壳不登记会话：过渡期的本地 Loop 回退才经 /agent/* 远程写，优先 I- 对应的 @I。
     /// </summary>
     public static class SessionBoard
     {
@@ -50,13 +51,27 @@ namespace OpenLoop.Service.Web
                     list.Add(new BoardHost { Name = role == "a" ? "@A" : "@I", Endpoint = endpoint });
             }
 
-            // 壳里的 Loop 会话：A/I 都不在时用自己进程内的留言板
+            // 壳里的本地兜底板：A/I 都不在、或过渡期本地 Loop 回退时才有内容
             if (PuppetBridge.LocalHub != null
                 && !string.Equals(PuppetBridge.SelfRole, "a", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(PuppetBridge.SelfRole, "i", StringComparison.OrdinalIgnoreCase))
                 list.Add(new BoardHost { Name = "@Local" });
             return list;
         }
+
+        /// <summary>本进程登记的那块板：A 进程是 @A、I 进程是 @I；壳不登记（null）。</summary>
+        internal static string OwnBoard => (PuppetBridge.SelfRole ?? "").Trim().ToLowerInvariant() switch
+        {
+            "a" => "@A",
+            "i" => "@I",
+            _ => null
+        };
+
+        /// <summary>
+        /// 这块板是不是本进程自己的：自己的板直接读写本进程 AgentBook，不必再走一次 HTTP。
+        /// </summary>
+        internal static bool IsOwnBoard(BoardHost host)
+            => host == null || host.Local || string.Equals(host.Name, OwnBoard, StringComparison.Ordinal);
 
         /// <summary>读某个宿主的 /agent/*；本进程宿主不用 HTTP（返回 null，调用方直接读 AgentBook）。</summary>
         public static string GetFrom(BoardHost host, string path)
@@ -97,7 +112,7 @@ namespace OpenLoop.Service.Web
             string step = Clip(line.Trim(), 200);
             _ = Task.Run(() =>
             {
-                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, step, waitEst = RunningWaitSeconds }, out string host))
+                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, step, waitEst = RunningWaitSeconds }, agentId, out string host))
                     AgentBook.Heartbeat(agentId, null, null, RunningWaitSeconds, "openloop", step: step);
                 else
                     lock (Gate) HostOf[agentId] = host;
@@ -113,7 +128,7 @@ namespace OpenLoop.Service.Web
             if (string.IsNullOrWhiteSpace(agentId)) return;
             _ = Task.Run(() =>
             {
-                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, waitEst = 0 }, out string host))
+                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, waitEst = 0 }, agentId, out string host))
                     AgentBook.Heartbeat(agentId, null, null, 0, "openloop");
                 else
                     lock (Gate) HostOf[agentId] = host;
@@ -136,19 +151,15 @@ namespace OpenLoop.Service.Web
             if (ws.Length == 0) return [];
 
             var all = new List<PeerInfo>();
-            if (!remote)
-            {
-                all.AddRange(AgentBook.GetAll(includeStale: true).Select(ToPeer));
-            }
-            else
+            // 本进程自己的板：A 进程是 Worker 板、I 进程是 Loop 板
+            all.AddRange(AgentBook.GetAll(includeStale: true).Select(ToPeer));
+            // remote = 合并另一块板（Worker 在 @A、Loop 在 @I，同工作区的会话要互相看见）。
+            // A/I 里的会话由调用方显式传 true；测试默认只读本进程板，避免打到本机正在跑的 A/I。
+            if (remote)
             {
                 foreach (var host in Hosts())
                 {
-                    if (host.Local)
-                    {
-                        all.AddRange(AgentBook.GetAll(includeStale: true).Select(ToPeer));
-                        continue;
-                    }
+                    if (host.Local || IsOwnBoard(host)) continue;
                     string json = GetFrom(host, "/agent/book?includeStale=true");
                     if (string.IsNullOrWhiteSpace(json)) continue;
                     try
@@ -178,7 +189,7 @@ namespace OpenLoop.Service.Web
         }
 
         /// <summary>工作区比较只认路径形态：去掉尾部斜杠、统一成反斜杠（Web 壳传进来的可能是正斜杠）。</summary>
-        private static string Normalize(string path)
+        internal static string Normalize(string path)
             => (path ?? "").Trim().TrimEnd('\\', '/').Replace('/', '\\');
 
         private static PeerInfo ToPeer(Puppet.Core.AgentInfo a)
@@ -194,7 +205,7 @@ namespace OpenLoop.Service.Web
 
         private static void Send(string agentId, string purpose, string op, string say, bool remote, int waitEst = 0)
         {
-            if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, purpose, op, say, waitEst }, out string host))
+            if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, purpose, op, say, waitEst }, agentId, out string host))
                 AgentBook.Heartbeat(agentId, purpose, op, waitEst, "openloop", note: null, message: say);
             else
                 lock (Gate) HostOf[agentId] = host;
@@ -214,17 +225,24 @@ namespace OpenLoop.Service.Web
                 ? null
                 : Hosts().FirstOrDefault(h => string.Equals(h.Name, name, StringComparison.Ordinal));
             if (host != null && !host.Local && PostTo(host, "/agent/book/release", new { id = agentId, farewell })) return;
-            if (!PostAny("/agent/book/release", new { id = agentId, farewell }, out _))
+            if (!PostAny("/agent/book/release", new { id = agentId, farewell }, agentId, out _))
                 AgentBook.Leave(agentId, farewell);
         }
 
-        /// <summary>按 A → I 顺序投递，任意一个成功就停（A 掉线时自动落到 I）。</summary>
-        private static bool PostAny(string path, object body, out string hostName)
+        /// <summary>
+        /// 登记/心跳/遗言：自己的板（A→@A、I→@I）直接写本进程 AgentBook，不经 HTTP；
+        /// 只有跨服务兜底（壳的过渡期 Loop）才调对端 WebAPI。返回 true = 已写到 hostName 那块对端的板上。
+        /// </summary>
+        private static bool PostAny(string path, object body, string agentId, out string hostName)
         {
             hostName = null;
-            foreach (var host in Hosts())
+            string preferred = (agentId ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase) ? "@I" : "@A";
+            // 首选就是自己那块板：返回 false 让调用方落到本进程 AgentBook（绝不 HTTP 打自己）
+            if (string.Equals(preferred, OwnBoard, StringComparison.Ordinal)) return false;
+            foreach (var host in Hosts()
+                .Where(h => !h.Local && !IsOwnBoard(h))
+                .OrderBy(h => string.Equals(h.Name, preferred, StringComparison.Ordinal) ? 0 : 1))
             {
-                if (host.Local) continue;
                 if (!PostTo(host.Endpoint, path, body)) continue;
                 hostName = host.Name;
                 return true;

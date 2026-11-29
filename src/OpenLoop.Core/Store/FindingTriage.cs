@@ -10,9 +10,29 @@ namespace OpenLoop.Core.Store
         public string Id { get; init; }
         public string At { get; init; }
         public string Status { get; init; }
+
+        /// <summary>分诊改判的方向（harness/source/unknown）；没改判过为 null。</summary>
+        public string Target { get; init; }
+
         public string Batch { get; init; }
         public string Note { get; init; }
         public string By { get; init; }
+    }
+
+    /// <summary>一条 finding 加上它最后的处置状态（问题账本列表用）。</summary>
+    public sealed class FindingEntry
+    {
+        public FindingRecord Finding { get; init; }
+
+        /// <summary>有效方向：最后一次分诊改判优先，否则用 finding 落账时自报的 target。</summary>
+        public string Target { get; init; }
+
+        /// <summary>是否已经正式分诊过（triage.jsonl 里有带 target 的记录）。自报的 target 只是初判。</summary>
+        public bool Triaged { get; init; }
+
+        public string Status { get; init; } = FindingTriage.Open;
+        public string Batch { get; init; }
+        public string Note { get; init; }
     }
 
     /// <summary>
@@ -24,6 +44,7 @@ namespace OpenLoop.Core.Store
         public const string Open = "open";
         public const string Triaged = "triaged";
         public const string Dispatched = "dispatched";
+        public const string Processing = "processing";
         public const string Done = "done";
         public const string Dropped = "dropped";
 
@@ -48,7 +69,7 @@ namespace OpenLoop.Core.Store
 
         public static void Append(
             string workspace, string id, string status,
-            string batch = null, string note = null, string by = "loop")
+            string batch = null, string note = null, string by = "loop", string target = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("工作区与 finding id 不能为空");
@@ -58,6 +79,7 @@ namespace OpenLoop.Core.Store
                 id = id.Trim(),
                 at = DateTimeOffset.UtcNow.ToString("O"),
                 status = string.IsNullOrWhiteSpace(status) ? Open : status.Trim(),
+                target = string.IsNullOrWhiteSpace(target) ? null : target.Trim(),
                 batch,
                 note,
                 by = string.IsNullOrWhiteSpace(by) ? "loop" : by.Trim()
@@ -103,6 +125,40 @@ namespace OpenLoop.Core.Store
                 .Where(f => !status.TryGetValue(f.Id, out var s) || s == Open)
                 .ToList();
         }
+
+        /// <summary>全部 findings 加上各自最后状态（问题账本窗口直接列这个）。</summary>
+        public static IReadOnlyList<FindingEntry> Entries(string workspace)
+        {
+            var latest = new Dictionary<string, TriageRecord>(StringComparer.Ordinal);
+            // 方向与「是否分诊过」取历史里最后一条带 target 的记录（sticky）：
+            // processing/done 这类不带 target 的后续记录不该把之前判过的方向遮蔽掉，
+            // 否则条目会在账本「源码」栏与「未分诊」栏之间跳（AGENTS.md：triage.jsonl 里
+            // 有带 target 的记录就算分诊过）；显式改判（带 target）仍以最后一次为准。
+            var targetOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var record in Read(workspace))
+            {
+                latest[record.Id] = record;
+                if (!string.IsNullOrWhiteSpace(record.Target)) targetOf[record.Id] = record.Target;
+            }
+            return FindingsLog.Read(workspace).Select(f =>
+            {
+                latest.TryGetValue(f.Id, out var record);
+                targetOf.TryGetValue(f.Id, out var target);
+                return new FindingEntry
+                {
+                    Finding = f,
+                    Target = string.IsNullOrWhiteSpace(target) ? f.Target : target,
+                    Triaged = !string.IsNullOrWhiteSpace(target),
+                    Status = record?.Status ?? Open,
+                    Batch = record?.Batch,
+                    Note = record?.Note
+                };
+            }).ToList();
+        }
+
+        /// <summary>还没被处置的 findings（带有效方向）：分诊与派单按它过滤。</summary>
+        public static IReadOnlyList<FindingEntry> OpenEntries(string workspace)
+            => Entries(workspace).Where(e => e.Status == Open).ToList();
 
         /// <summary>把源码类 findings 写成交给下一次 Loop 会话处理的派单。</summary>
         // shortcut: 派单只写一次、处理完不回收，队列随批次累积；要清理时再加「处理完回写 done」

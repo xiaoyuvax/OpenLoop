@@ -55,6 +55,9 @@ namespace OpenLoop.App
         private AntdUI.Button _btnPrompt;
         private AntdUI.Button _btnAgents;
         private AntdUI.Button _btnWorkspaceConfig;
+    private AntdUI.Button _btnTriage;
+    private AntdUI.Button _btnSourceFindings;
+    private SunkenSeparator _sepLedger;
         private AntdUI.Button _btnMode;
         private AntdUI.Label _lblCandidate;
         private TableLayoutPanel _inputArea;
@@ -133,6 +136,9 @@ namespace OpenLoop.App
             _btnDrafts = new AntdUI.Button();
             _btnReport = new AntdUI.Button();
             _btnEvolve = new AntdUI.Button();
+            _btnTriage = new AntdUI.Button();
+            _btnSourceFindings = new AntdUI.Button();
+            _sepLedger = new SunkenSeparator();
             _btnRollback = new AntdUI.Button();
             _btnRule = new AntdUI.Button();
             _btnPrompt = new AntdUI.Button();
@@ -413,13 +419,32 @@ namespace OpenLoop.App
             _btnReport.Click += OnOpenReports;
 
             _btnEvolve.Name = "btnEvolve";
-            _btnEvolve.Text = Localization.T("Evolve");
+            _btnEvolve.Text = Localization.T("LedgerHarnessFindings");
             _btnEvolve.Radius = 8;
             _btnEvolve.Height = 34;
             _btnEvolve.Width = 236;
             _btnEvolve.IconSvg = UiIcons.Of(UiIcons.Refresh, UiStyle.Text);
             _btnEvolve.Margin = new Padding(0, 0, 0, 8);
             _btnEvolve.Click += OnEvolve;
+
+            // 「问题分诊」「源码问题」：与 Loop 侧 HarnessView 同一套，打开账本并直接落到对应页签
+            _btnTriage.Name = "btnTriage";
+            _btnTriage.Text = Localization.T("LedgerTriage");
+            _btnTriage.Radius = 8;
+            _btnTriage.Height = 34;
+            _btnTriage.Width = 236;
+            _btnTriage.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
+            _btnTriage.Margin = new Padding(0, 0, 0, 8);
+            _btnTriage.Click += OnOpenLedgerTab;
+
+            _btnSourceFindings.Name = "btnSourceFindings";
+            _btnSourceFindings.Text = Localization.T("LedgerSourceFindings");
+            _btnSourceFindings.Radius = 8;
+            _btnSourceFindings.Height = 34;
+            _btnSourceFindings.Width = 236;
+            _btnSourceFindings.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
+            _btnSourceFindings.Margin = new Padding(0, 0, 0, 8);
+            _btnSourceFindings.Click += OnOpenLedgerTab;
 
             _btnRollback.Name = "btnRollback";
             _btnRollback.Text = Localization.T("Rollback");
@@ -438,6 +463,16 @@ namespace OpenLoop.App
             _btnRule.IconSvg = UiIcons.Of(UiIcons.Plus, UiStyle.Text);
             _btnRule.Margin = new Padding(0, 0, 0, 4);
             _btnRule.Click += OnAddRule;
+
+            // 3D 凹陷分隔线（SunkenSeparator，与 Loop 侧 HarnessView 同一份样式）：上 1px 暗线 = 凹槽阴影面，
+            // 下 1px 亮线 = 受光面，端头 smoothstep 渐隐。上半是评测/演进操作，下半是两种模式都有的固定入口
+            //（问题分诊 / 源码问题 / 对象编辑）。Tag="center" 让 FlowButtons.Center 把它相对按钮组居中
+            _sepLedger = new SunkenSeparator();
+            _sepLedger.Tag = "center";
+            _sepLedger.Height = 2;
+            _sepLedger.Width = 118;                 // 不超过按钮宽度（236）的一半
+            _sepLedger.BackColor = UiStyle.Surface;
+            _sepLedger.Margin = new Padding(59, 2, 59, 6);   // 水平居中
 
             _btnPrompt.Name = "btnPrompt";
             _btnPrompt.Text = Localization.T("HarnessPromptObject");
@@ -558,6 +593,9 @@ namespace OpenLoop.App
             _loopFlow.Controls.Add(_btnEvolve);
             _loopFlow.Controls.Add(_btnRollback);
             _loopFlow.Controls.Add(_btnRule);
+            _loopFlow.Controls.Add(_sepLedger);
+            _loopFlow.Controls.Add(_btnTriage);
+            _loopFlow.Controls.Add(_btnSourceFindings);
             _loopFlow.Controls.Add(_btnPrompt);
             _loopFlow.Controls.Add(_btnAgents);
             _loopFlow.Controls.Add(_btnWorkspaceConfig);

@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
 using ChatFlow;
 using ChatMessage = ChatFlow.ChatMessage;
 using OpenLoop.Service.Loop;
@@ -50,6 +51,8 @@ namespace OpenLoop.App
         private bool _tabDragToTiled;
         /// <summary>拖出进行中：平铺视图报上来的悬停页签，画成可落点高亮（null = 不画）。</summary>
         private AntdUI.TabPage _tabDropTarget;
+        /// <summary>拖出进行中：指针压在页签栏的空白处（不在任何页签上）= 整条页签栏高亮。</summary>
+        private bool _tabBlankHover;
 
         /// <summary>
         /// 左键按下后指针下的页签：拖动高亮只看指针，不看是哪个控件持有 Capture。
@@ -80,8 +83,6 @@ namespace OpenLoop.App
             SurveyStore.Answered += OnSurveyAnswered;
             InitializeComponent();
             Icon = UiIcons.App;
-            // 本进程的 Loop 会话直收留言板私信（PeerDelivery 先试这里，失败再走 Puppet 端口）
-            global::OpenLoop.Service.Web.PeerDelivery.Local = (id, text, tag) => DeliverNotice("I-" + id, text, tag).Ok;
             // 异常退出前的兜底：Loop 的正文只有壳自己写（A 的 Persist 只管 Worker 会话）
             Program.EmergencySave = EmergencySave;
             _tabPulse.Tick += OnTabPulseTick;
@@ -94,6 +95,7 @@ namespace OpenLoop.App
                 var hit = _tabs.PointToClient(screen);
                 return _tabs.ContainsTabPage(hit.X, hit.Y);
             };
+            TabHeaderRequested = IsTabHeaderPoint;
             UiHeartbeat.Start();   // UI 线程心跳：卡死留痕
         }
 
@@ -114,10 +116,10 @@ namespace OpenLoop.App
 
         /// <summary>Puppet 用：读内存里某个会话最近的记录（Loop 的 ReadSession 工具走同一条实现）。</summary>
         public string SessionTurns(string title, int count = 6)
-            => ReadSessions(title, 0, count);
+            => ReadSessions(title, 0, 0, count, 0, null);
 
         /// <summary>按标题（再按 id 前缀）找会话；title 为空时列出打开的会话。</summary>
-        internal string ReadSessions(string title, int offset, int count)
+        internal string ReadSessions(string title, int offset, int step, int count, int steps, string query)
         {
             var loops = OnUi(() => _loops.Values.Select(e => e.View).Where(v => v != null).ToList());
             if (string.IsNullOrWhiteSpace(title))
@@ -125,14 +127,14 @@ namespace OpenLoop.App
                        + (loops.Count > 0 ? "\n\n" + LoopCollabHost.Listing(loops) : "");
             var session = FindByTitle(title)
                 ?? _sessions.FirstOrDefault(s => s.Id.StartsWith(title, StringComparison.OrdinalIgnoreCase));
-            if (session != null) return SessionMemoryTool.Describe(session, offset, count);
+            if (session != null) return SessionMemoryTool.Describe(session, offset, step, count, steps, query);
             var loop = loops.FirstOrDefault(v => string.Equals(v.SessionId, title, StringComparison.OrdinalIgnoreCase))
                 ?? loops.FirstOrDefault(v => v.SessionId.StartsWith(title, StringComparison.OrdinalIgnoreCase))
                 ?? loops.FirstOrDefault(v => string.Equals(LoopCollabHost.PlainTitle(v), title, StringComparison.OrdinalIgnoreCase));
             return loop == null
                 ? $"没有找到会话：{title}\n" + SessionMemoryTool.Listing(_sessions)
                   + (loops.Count > 0 ? "\n\n" + LoopCollabHost.Listing(loops) : "")
-                : LoopCollabHost.Describe(loop, offset, count);
+                : LoopCollabHost.Describe(loop, offset, step, count, steps, query);
         }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -165,7 +167,19 @@ namespace OpenLoop.App
             .Select(p => $"{p.Name}|{(string.IsNullOrWhiteSpace(p.Tag?.Kind) ? "插件" : p.Tag.Kind)}|{p.Tag?.BaseUrl}"));
 
         /// <summary>AntdUI 实际使用的字体（A 面自检用）。</summary>
-        public string UiFont => $"{AntdUI.Config.Font?.Name}|{AntdUI.Config.Font?.SizeInPoints}|{Font.Name}|{Font.SizeInPoints}";
+        public string UiFont
+        {
+            get
+            {
+                // AntdUI 2.4.21 起 Config.Font 标了 [Obsolete]（无说明、无替代）：
+                // ThemeConfig 只管配色、库里没有别的全局字体读口，属预告弃用。
+                // 读口保留到库提供替代 API，这里显式抑制 CS0612。
+#pragma warning disable CS0612
+                var font = AntdUI.Config.Font;
+#pragma warning restore CS0612
+                return $"{font?.Name}|{font?.SizeInPoints}|{Font.Name}|{Font.SizeInPoints}";
+            }
+        }
 
         public string Workspace => Active?.Workspace ?? "";
 
@@ -289,14 +303,14 @@ namespace OpenLoop.App
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool EvolveEnabled => Active?.View?.EvolveEnabled ?? false;
 
-        [PuppetAction(Desc = "对该会话发起一轮演进（走 I 的 /api/loop/evolve）")]
+        [PuppetAction(Desc = "打开该会话工作区的「问题账本」窗口（分诊 findings / 启动评测 / 采纳候选包）")]
         public OperationResult StartEvolve()
         {
             var view = Active?.View;
             if (view == null) return OperationResult.Failure("没有打开的会话");
-            if (!view.EvolveEnabled) return OperationResult.Failure("演进不可用：需要存在的工作区与已配置的模型端点");
+            if (!view.EvolveEnabled) return OperationResult.Failure("问题账本不可用：需要存在的工作区与已配置的模型端点");
             view.StartEvolve();
-            return OperationResult.Success("已请求演进");
+            return OperationResult.Success("已打开问题账本");
         }
 
         public OperationResult ShowDefinitions() => OnActive(v => v.ShowDefinitions(), "已打开定义");
@@ -582,7 +596,7 @@ namespace OpenLoop.App
             if (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)) id = id[2..];
             return OnUi(() =>
             {
-                // 关掉的标签页只是从标签栏移除，会话与视图继续存活（_loops 里保留条目），这里照样投得到
+                // BoardIdValue 是完整板 id（I-短id）：剥前缀的短 id 与完整 id 都要能对上
                 var view = _loops.Values.Select(e => e.View)
                     .FirstOrDefault(v => v != null && (string.Equals(v.BoardIdValue, id, StringComparison.OrdinalIgnoreCase) || string.Equals(v.BoardIdValue, agentId.Trim(), StringComparison.OrdinalIgnoreCase)));
                 if (view == null || view.IsDisposed) return OperationResult.Failure($"没有打开的 Loop 会话：{agentId}（壳里没有这个会话的页面，私信只留在留言板上）");
@@ -724,80 +738,6 @@ namespace OpenLoop.App
             view.Post(text, "feedback");
         }
 
-        /// <summary>
-        /// /sysprompt、/agentsmd 带要求：由本会话的旁路会话执行修改（同一条源会话复用同一条旁路会话）。
-        /// 先打开对应的 TCF 编辑工具再发要求；写盘仍只由用户点保存触发。
-        /// </summary>
-        private void OnTargetEditRequested(Session source, string kind, string request)
-            => OnTargetEditRequested(source?.Id, "worker", source?.Workspace, source?.Workspace,
-                kind, request, source?.View?.Model, source?.View?.Effort);
-
-        private void OnTargetEditRequested(LoopView source, string kind, string request)
-            => OnTargetEditRequested(source?.SessionId, "loop", source?.Workspace, source?.Workspace,
-                kind, request, source?.Model, source?.Effort,
-                // Loop 的 Prompt / AGENTS.md 在源码根，不在来源会话的项目工作区
-                targetWorkspace: global::OpenLoop.Service.Source.LoopScope.SourceRoot);
-
-        private void OnTargetEditRequested(string sourceId, string sourceRole, string workspace,
-            string sourceWorkspace, string kind, string request, string model, string effort,
-            string targetWorkspace = null)
-        {
-            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
-            {
-                AppNotify.warn(this, "Loop", Localization.T("工作目录不存在：") + workspace,
-                    AntdUI.TAlignFrom.TR, null, 3);
-                return;
-            }
-
-            var side = EnsureTargetSideSession(sourceId, sourceRole, workspace, sourceWorkspace,
-                kind, model, effort);
-            if (side == null) return;
-            ShowSession(side);
-            side.View.OpenTarget(kind, targetWorkspace);
-            side.View.ComposerText = request;
-            side.View.SendMode("task");
-        }
-
-        /// <summary>取（必要时新建）某个源会话的旁路会话：Worker 会话，用来跑目标编辑面。</summary>
-        private Session EnsureTargetSideSession(string sourceId, string sourceRole, string workspace,
-            string sourceWorkspace, string kind, string model, string effort)
-        {
-            sourceId ??= "";
-            // 已经在旁路会话里：就地改，不再派生新的旁路会话
-            if (string.Equals(sourceRole, "worker", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(SessionLineage.Get(sourceId)?.Purpose, SessionLineage.TargetEdit,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                var self = _sessions.FirstOrDefault(s =>
-                    string.Equals(s.Id, sourceId, StringComparison.OrdinalIgnoreCase));
-                if (self != null) return self;
-            }
-
-            if (sourceId.Length > 0)
-            {
-                var link = SessionLineage.Find(sourceId, SessionLineage.TargetEdit);
-                if (link != null && Paths.Same(link.Workspace, workspace))
-                {
-                    var existing = _sessions.FirstOrDefault(s =>
-                        string.Equals(s.Id, link.Id, StringComparison.OrdinalIgnoreCase));
-                    if (existing != null) return existing;
-                }
-            }
-
-            string title = Localization.T("旁路") + " · "
-                + (kind == TargetSpec.AgentsKind ? "AGENTS.md" : Localization.T("系统提示词"));
-            var session = CreateSession(workspace, title: title, titleManual: true);
-            var view = EnsureView(session);
-            if (!string.IsNullOrWhiteSpace(model))
-            {
-                view.SetModel(model);
-                view.SetEffort(effort);
-            }
-            LinkSession(session.Id, "worker", session.Workspace,
-                sourceId, sourceRole, sourceWorkspace, SessionLineage.TargetEdit, kind);
-            return session;
-        }
-
         /// <summary>登记衍生会话的源会话（回溯用）；没有源会话（如 Puppet 页）就不记。</summary>
         private static void LinkSession(string id, string role, string workspace,
             string sourceId, string sourceRole, string sourceWorkspace, string purpose, string target = null)
@@ -870,7 +810,6 @@ namespace OpenLoop.App
             view.NewSessionRequested += NewLoopSession;
             view.ComplaintRequested += text => PostComplaint(target, text, view.Model, view.Effort,
                 view.SessionId, "loop", target);
-            view.TargetEditRequested += (source, kind, request) => OnTargetEditRequested(source, kind, request);
             // 平铺方块放不下左右侧栏：要展开侧栏时先摘出平铺视图（延后一轮，别在方块输入框的按键事件里拆方块）
             view.NeedsFullView += () => PromoteFromTiledLater(view);
             // 协作：协作会话是同工作区、平级的其他 Loop 会话（不是子 agent）。
@@ -925,6 +864,7 @@ namespace OpenLoop.App
             // Loop 通知上的「打开会话」：页签关掉了就重新挂上再选中
             view.ActivatePage = () =>
             {
+                if (!_loops.ContainsKey(key)) return false;   // 会话已删：别再挂回一个孤儿页
                 if (page.Parent == null) _tabs.Pages.Add(page);
                 _tabs.SelectTab(page);
                 return true;
@@ -1674,7 +1614,6 @@ namespace OpenLoop.App
             foreach (var loop in _loops.Values) loop.View.Shutdown();
             foreach (var puppet in _puppets.Values) puppet.View.Shutdown();
             _workerClient?.Dispose();
-            global::OpenLoop.Service.Web.PeerDelivery.Local = null;
             PuppetHost.Stop();
             // 标题模型是网络调用：等够就收工，没回来就算了（不能为它拖住关闭）
             if (finalTitles.Count > 0)
@@ -1698,7 +1637,8 @@ namespace OpenLoop.App
         }
 
         private Session CreateSession(string workspace, string sessionId = null, string title = null,
-            DateTime? startedAt = null, DateTime? lastActiveAt = null, int steps = 0, bool titleManual = false)
+            DateTime? startedAt = null, DateTime? lastActiveAt = null, int steps = 0, bool titleManual = false,
+            bool cold = false)
         {
             workspace = Paths.Normalize(workspace);
             //同一目录的不同写法（盘符大小写、斜杠、尾分隔符）算同一个项目：复用既有写法，不再新增一条
@@ -1726,7 +1666,8 @@ namespace OpenLoop.App
                 StartedAt = startedAt ?? DateTime.Now,
                 LastActiveAt = lastActiveAt ?? startedAt ?? DateTime.Now,
                 Steps = steps,
-                ManualTitle = titleManual
+                ManualTitle = titleManual,
+                ColdHistory = cold
             };
             session.CustomTitle = title;
             session.Page = new AntdUI.TabPage
@@ -1761,7 +1702,6 @@ namespace OpenLoop.App
                 .ToList());
             view.StateChanged += OnSessionStateChanged;
             view.ComplaintRequested += OnComplaint;
-            view.TargetEditRequested += (source, kind, request) => OnTargetEditRequested(source, kind, request);
             view.ForkRequested += ForkSession;
             view.NewSessionRequested += NewSessionFrom;
             view.TransferToLoop = turns => TransferToLoop(session.Workspace, turns,
@@ -1774,6 +1714,7 @@ namespace OpenLoop.App
             // 会话通知上的「打开会话」：页签关掉了就重新挂上再选中
             view.ActivatePage = () =>
             {
+                if (!_sessions.Contains(session)) return false;   // 会话已删：别再挂回一个孤儿页
                 ShowSession(session);
                 return true;
             };
@@ -1805,6 +1746,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>重启后把上次的会话摆回会话页：会话文件按 工作目录+id 分桶，靠索引才找得回来。</summary>
+        /// <summary>壳进程启动时刻：会话列表据此区分「本次启动前活跃」的历史会话（灰图标）与本次活跃过的。</summary>
+        internal static readonly DateTime ProcessStart = System.Diagnostics.Process.GetCurrentProcess().StartTime;
+
         private void RestoreSessions()
         {
             try
@@ -1813,8 +1757,9 @@ namespace OpenLoop.App
                 {
                     if (_sessions.Any(s => s.Id == saved.Id)) continue;
                     if (!Directory.Exists(saved.Workspace)) continue;
+                    // 本次启动前活跃的历史会话：灰图标；打开时折叠区/代码块一律默认收起（ColdHistory）
                     CreateSession(saved.Workspace, saved.Id, saved.Title, saved.StartedAt, saved.LastActiveAt,
-                        saved.Steps, saved.TitleManual);
+                        saved.Steps, saved.TitleManual, cold: saved.LastActiveAt < ProcessStart);
                 }
             }
             catch (Exception ex)
@@ -2018,6 +1963,8 @@ namespace OpenLoop.App
                 if (created || stepsChanged) RefreshOverview();
                 //新会话可能在别的项目下；列表是按项目过滤的，不跳过去就等于「看不见」
                 if (newestWorkspace != null) _overview.FocusProject(newestWorkspace);
+
+                await SyncLoopSessionsAsync();
             }
             catch (Exception ex)
             {
@@ -2026,6 +1973,35 @@ namespace OpenLoop.App
             finally
             {
                 _syncingRemote = false;
+            }
+        }
+
+        /// <summary>
+        /// I 上的 Loop 会话同步：壳里打开着的 Loop 页发现 I 侧有外部来源的轮次（协作提示、
+        /// 网页、别的 agent 发起的），把视图接回去跟着跑到底（≙ Worker 侧的 SyncFromWorker 分支）。
+        /// </summary>
+        private async Task SyncLoopSessionsAsync()
+        {
+            if (_loops.Count == 0) return;
+            try
+            {
+                using var client = new LoopApiClient();
+                foreach (var brief in await client.SessionListAsync(summary: true))
+                {
+                    // 不能写 LoopSessionHost.Running：MainForm.OpenLoop 方法名把 Loop 命名空间遮住了
+                    if (brief?.Id == null || !string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase)) continue;
+                    var entry = _loops.Values.FirstOrDefault(e => e.View != null && e.View.SessionId == brief.Id);
+                    // 只同步打开着且空闲的页：页自己在跑（远端或本地发起）就不用接
+                    // （值元组无匹配时是 (null,null)，用 View 判空而不是 entry 判空）
+                    if (entry.View == null || entry.View.IsDisposed || entry.View.Busy) continue;
+                    var snapshot = await client.SessionGetAsync(brief.Id);
+                    if (snapshot != null) entry.View.SyncFromI(snapshot);
+                }
+            }
+            catch (Exception ex)
+            {
+                // I 没起/没开协作都很正常，静默；异常也别打断 Worker 侧同步
+                AppLog.Warn("同步 I 的 Loop 会话失败：" + ex.Message);
             }
         }
 
@@ -2162,6 +2138,77 @@ namespace OpenLoop.App
             view.SetEffort(source.Effort);
             if (!string.IsNullOrWhiteSpace(request)) view.Send(request);
         }
+
+        /// <summary>问题账本：起一个同工作区的 Loop 会话（可见、留历史），把要求发过去。</summary>
+        internal void OpenLedgerSession(string workspace, string title, string model, string effort, string prompt)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return;
+            var view = EnsureLoop(workspace, select: true, sessionId: "", title: title,
+                model: model, effort: effort, seedTitle: true);
+            view?.Post(prompt, "host");
+        }
+
+        /// <summary>
+        /// 问题账本：决策引擎分诊的留痕会话。判定结果先落成会话历史（用户打开就能看到
+        /// 「决策模型怎么判的」），只把需要复核的低置信度条目作为任务发给 agent。
+        /// </summary>
+        internal void OpenLedgerDecisionSession(string workspace, string model, string chatModel,
+            IReadOnlyList<(OpenLoop.Core.Store.FindingEntry Entry, string Choice, double? Confidence, string Error)> ok,
+            IReadOnlyList<(OpenLoop.Core.Store.FindingEntry Entry, string Choice, double? Confidence, string Error)> failed)
+        {
+            string stamp = DateTime.Now.ToString("HH:mm");
+            // 决策模型不能当聊天模型用：会话本身跑 chatModel，决策模型只出现在留痕正文里
+            var view = EnsureLoop(workspace, select: true, sessionId: "", title: "决策分诊 " + stamp,
+                model: string.IsNullOrWhiteSpace(chatModel) ? null : chatModel, effort: "", seedTitle: true);
+            if (view == null) return;
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"决策引擎（{model}，/v1/systemone choice）分诊结果 {DateTime.Now:HH:mm:ss}：");
+            sb.AppendLine();
+            foreach (var r in ok)
+                sb.AppendLine($"- {r.Entry.Finding.Id} → {r.Choice}"
+                    + (r.Confidence.HasValue ? $"（confidence={r.Confidence:0.00}）" : "")
+                    + $"：{r.Entry.Finding.Summary}");
+            foreach (var r in failed)
+                sb.AppendLine($"- {r.Entry.Finding.Id} → 调用失败：{r.Error}");
+            string transcript = sb.ToString();
+
+            // 落成历史轮（不发送）：决策模型不是聊天模型，不能在 chat 会话里跑；留痕靠这轮只读记录
+            string sessionId = view.SessionId;
+            var turns = new List<ChatTurn>
+            {
+                new()
+                {
+                    User = new ChatMessage("user", $"用决策引擎分诊这 {ok.Count + failed.Count} 条 findings"),
+                    Assistant = new ChatMessage("assistant", transcript),
+                    Notice = false
+                }
+            };
+            ChatStore.Save(workspace, turns, sessionId, chatModel ?? "", "");
+            ChatStore.Touch(workspace, sessionId, "决策分诊 " + stamp);
+
+            // 只有失败条目才需要 agent 接手（决策模型没给出方向）；已判的直接回写过账本
+            if (failed.Count > 0)
+            {
+                var ids = string.Join("、", failed.Select(f => f.Entry.Finding.Id));
+                view.Post($"决策引擎没能判定这些 findings（调用失败）：{ids}。请用文本模型逐条按标准分诊流程处理（MarkFinding 带 target 回写）。", "host");
+            }
+        }
+
+        /// <summary>问题账本：候选包生成后开两个可见会话，各跑一侧评测。</summary>
+        internal void OpenLedgerEvalSessions(string workspace, string model, string effort)
+        {
+            string stamp = DateTime.Now.ToString("HH:mm");
+            OpenLedgerSession(workspace, "评测 基线 " + stamp, model, effort, LedgerEvalPrompt("baseline"));
+            OpenLedgerSession(workspace, "评测 候选 " + stamp, model, effort, LedgerEvalPrompt("candidate"));
+        }
+
+        private static string LedgerEvalPrompt(string role) => $"""
+            你在「问题账本」启动的评测会话里，负责 {(role == "baseline" ? "基线" : "候选")} 一侧。
+            只做一件事：调用 RunEval(role="{role}")，等它返回。
+            不要自己读考核题、不要改题、不要改账本、不要改源码、不要开始迭代。
+            返回后用一两句话汇报通过数与未通过的题目。
+            """;
 
         /// <summary>
         /// Loop 页「转给 worker」：先把选中的对话落成新会话的历史，
@@ -2385,6 +2432,8 @@ namespace OpenLoop.App
             _tiledPage = page;
             _tabs.Pages.Add(page);
             view.SetItems(items);
+            // 页面刚被收走：按当前状态刷一次图标，跑着的会话要靠它把呼吸节拍器叫起来
+            foreach (var item in items) UpdateTabIcon(item.Page);
             _tabs.SelectTab(page);
             SaveOpenTabs();
         }
@@ -2394,12 +2443,17 @@ namespace OpenLoop.App
             if (_tiledPage != null) CloseTab(_tiledPage);
         }
 
-        /// <summary>平铺方块拖出中：悬停到哪个页签头就高亮哪个，离开标签栏就都取消。</summary>
+        /// <summary>
+        /// 平铺方块拖出中：压在某个页签上就高亮那个页签（松开落回成标签页），
+        /// 压在页签栏空白处就整条高亮（落点是这一整条），离开标签栏就都取消。
+        /// </summary>
         /// <remarks>指针由 TiledView 自己切（它持有 Capture，窗体级 Cursor 不生效）。</remarks>
-        private void OnTiledDetachHover(AntdUI.TabPage hover)
+        private void OnTiledDetachHover(AntdUI.TabPage hover, bool header)
         {
-            if (ReferenceEquals(_tabDropTarget, hover)) return;
+            bool blank = header && hover == null;
+            if (ReferenceEquals(_tabDropTarget, hover) && _tabBlankHover == blank) return;
             _tabDropTarget = hover;
+            _tabBlankHover = blank;
             InvalidateTabHeader();
         }
 
@@ -2513,6 +2567,11 @@ namespace OpenLoop.App
 
         /// <summary>HoveredTabAt 的实现（主窗体构造时把自己的 _tabs 转出来）。</summary>
         internal static Func<Point, AntdUI.TabPage> HoveredTabRequested;
+
+        /// <summary>落点是否在页签栏（含页签之间的空白）；平铺方块拖出时区分「空白处」与「某个页签」。</summary>
+        internal static Func<Point, bool> TabHeaderRequested;
+
+        internal static bool TabHeaderAt(Point screen) => TabHeaderRequested?.Invoke(screen) == true;
 
         /// <summary>落点在标签页头（选中页内容区之上）才算「拖到标签栏」。</summary>
         private bool IsTabHeaderPoint(Point screen)
@@ -2632,6 +2691,7 @@ namespace OpenLoop.App
             _tabDragToTiled = false;
             _tabDragActive = false;
             _tabDropTarget = null;
+            _tabBlankHover = false;
         }
 
         /// <summary>
@@ -2665,19 +2725,33 @@ namespace OpenLoop.App
             _tabDragToTiled = false;
             _tabDragActive = false;
             _tabDropTarget = null;
+            _tabBlankHover = false;
             _tabs.Invalidate();
             Cursor = Cursors.Default;
         }
 
         /// <summary>
-        /// 拖动落点的页签头高亮（画在 AntdUI 自绘之上）：
-        /// 拖普通标签进平铺 = 高亮「平铺视图」页签头；平铺方块拖出 = 高亮悬停的页签头。
+        /// 拖动落点的页签头高亮（画在 AntdUI 自绘之上），一进一出两种落点：
+        /// 平铺方块拖到页签栏空白处 = 整条页签栏高亮（松开就还原成普通标签页）；
+        /// 拖普通标签进平铺 / 方块落在某个页签上 = 只高亮那一个页签头。
         /// 页签矩形走 _tabs.Style.GetTabRect（AntdUI 每次布局后保存的绘制矩形，
         /// 含滚动偏移，与 ContainsTabPage 同一坐标系）。
         /// 方块拖出时按绘制那一刻的指针位置现算悬停页：不依赖 MouseMove 上报，也不怕事件丢。
         /// </summary>
         private void OnTabsPaintDropHint(object sender, AntdUI.DrawEventArgs e)
         {
+            // 拖出到页签栏空白处：整条铺半透明强调色（同页签高亮的强调色，压在文字上仍可读）
+            if (_tabBlankHover)
+            {
+                int header = _tabs.SelectedTab?.Top ?? 0;
+                if (header > 0)
+                {
+                    using var strip = new SolidBrush(Color.FromArgb(90, UiStyle.Accent));
+                    e.Canvas.Fill(strip, new Rectangle(0, 0, _tabs.ClientSize.Width, header));
+                }
+                return;
+            }
+
             AntdUI.TabPage hint = null;
             bool strong = false;
             if (_tabHover != null) { hint = _tabHover; strong = true; }        // 指针现算（拖动中最可靠）
@@ -2717,6 +2791,7 @@ namespace OpenLoop.App
                 // 与 OpenTiledView 收页同口径：会话页被收走就释放 WebView2，页面重开时由 ShowBrowser 重建
                 if (page.Tag is Session dropSession) dropSession.View?.CloseBrowserPage();
                 _tiled.Add(page.Tag, page);
+                UpdateTabIcon(page);
                 _tabs.SelectTab(_tiledPage);
                 SaveOpenTabs();
             }));
@@ -2788,18 +2863,38 @@ namespace OpenLoop.App
         private void OpenActiveTabs()
         {
             var selected = _tabs.SelectedTab;
+            // 平铺里已经摆着的会话不再开标签页：那会把它从平铺里摘出来
             foreach (var session in _sessions.Where(s => IsActiveTab(s.Page)).ToList())
-                if (session.Page.Parent == null) ShowSession(session);
+                if (session.Page.Parent == null && !InTiled(session)) ShowSession(session);
             foreach (var (view, page) in _loops.Values.ToList())
-                if (page.Parent == null && IsActiveTab(page))
+                if (page.Parent == null && IsActiveTab(page) && !InTiled(view))
                     EnsureLoop(view.Workspace, select: false, sessionId: view.SessionId);
             if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
         }
+
+        private bool InTiled(object owner) =>
+            _tiled != null && _tiled.Items.Any(i => ReferenceEquals(i.Owner, owner));
 
         private void CloseTabsWhere(Func<AntdUI.TabPage, bool> match)
         {
             foreach (var page in _tabs.Pages.ToList())
                 if (match(page)) CloseTab(page);
+            // 平铺方块没有标签页：同一批会话操作也要作用到方块上（会话本身仍在后台跑）
+            CloseTilesWhere(item => match(item.Page));
+        }
+
+        /// <summary>批量关掉平铺里的方块，等同关掉它们的标签页（会话继续在后台跑）。</summary>
+        private void CloseTilesWhere(Func<TiledItem, bool> match)
+        {
+            if (_tiled == null) return;
+            var items = _tiled.Items.Where(match).ToList();
+            if (items.Count == 0) return;
+            foreach (var item in items)
+            {
+                if (item.Owner is Session session) session.View?.CloseBrowserPage();
+                _tiled.Remove(item);
+            }
+            SaveOpenTabs();
         }
 
         private void RenameTab(AntdUI.TabPage page)
@@ -2844,12 +2939,16 @@ namespace OpenLoop.App
 
         private void CloseOthers(AntdUI.TabPage target)
         {
+            // 目标就是平铺页时，方块是它的内容，不算「其他页面」
+            if (target != _tiledPage) CloseTilesWhere(_ => true);
             foreach (var page in _tabs.Pages.ToList())
                 if (page != target && page != _overviewPage) CloseTab(page);
         }
 
         private void CloseAll()
         {
+            // 先收方块再关页：反过来的话关平铺页会把方块又还原成标签页
+            CloseTilesWhere(_ => true);
             foreach (var page in _tabs.Pages.ToList())
                 if (page != _overviewPage) CloseTab(page);
         }
@@ -2966,6 +3065,17 @@ namespace OpenLoop.App
                 if (!IsRunningTab(page)) continue;
                 any = true;
                 UpdateTabIcon(page);
+            }
+            // 平铺方块没有标签页：页面被收走后没人再刷它的图标，方块头会停在开始那一刻
+            if (_tiled != null)
+            {
+                foreach (var item in _tiled.Items)
+                {
+                    if (!IsRunningTab(item.Page)) continue;
+                    any = true;
+                    UpdateTabIcon(item.Page);
+                }
+                _tiled.RefreshIcons();
             }
             if (!any) _tabPulse.Stop();
         }

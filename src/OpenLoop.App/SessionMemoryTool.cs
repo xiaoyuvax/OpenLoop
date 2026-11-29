@@ -11,28 +11,32 @@ namespace OpenLoop.App
     /// </summary>
     internal sealed class SessionMemoryTool : ITool
     {
-        private readonly Func<string, int, int, string> _read;
+        private readonly Func<string, int, int, int, int, string, string> _read;
 
-        public SessionMemoryTool(Func<string, int, int, string> read) => _read = read;
+        public SessionMemoryTool(Func<string, int, int, int, int, string, string> read) => _read = read;
 
         public string Name => "ReadSession";
         public string Description =>
-            "读内存里打开的会话（/complain 定位问题先用它了解上下文；协作时也用它读协作会话）：" +
+            "查阅本工作区的会话（/complain 定位问题、协作、@ 引用后按需读）：" +
             "不给 session 时列出打开的会话与各自当前状态（运行中 / 已正常结束 / 异常结束及错误信息）；" +
-            "给了就按轮返回用户输入、工具调用与回复。会话已关闭时再用 ReadFile 读记录文件。";
+            "给了就按轮返回用户输入、工具步骤与回复。会话已关闭时再用 ReadFile 读记录文件。";
         public string ParamsSchema =>
-            "session: string 可选（会话标题或 id 前缀，省略=列出打开的会话）; " +
-            "offset: number 可选（从第几轮开始，1 起；省略=最近的若干轮）; " +
-            "count: number 可选（最多轮数，默认 10，上限 50）";
+            "session: string 可选（会话标题、id 或 id 前缀，省略=列出打开的会话）; " +
+            "offset: number 可选（从第几轮开始，1 起；省略=最近的 count 轮；有 query 时按命中条目计）; " +
+            "step: number 可选（每轮从第几步工具行开始，1 起，默认 1）; " +
+            "count: number 可选（最多轮数，默认 6，上限 50）; " +
+            "steps: number 可选（每轮最多几条工具步骤，默认 10，-1=全部）; " +
+            "query: string 可选（全文检索用户/工具/回复，告知命中轮数与处数）";
         public bool IsReadOnly => true;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
         {
             try
             {
-                string text = _read(args.Str("session"), args.Int("offset", 0), args.Int("count", 10));
+                string text = _read(args.Str("session"), args.Int("offset", 0), args.Int("step", 1),
+                    args.Int("count", 0), args.Int("steps", SessionQuery.DefaultSteps), args.Str("query"));
                 const int max = 12000;
-                if (text != null && text.Length > max) text = text[..max] + "\n…（已截断，继续读请设 offset）";
+                if (text != null && text.Length > max) text = text[..max] + "\n…（已截断：缩小 count 或按 offset 分段读）";
                 return Task.FromResult(AgentToolResult.Success(text ?? ""));
             }
             catch (Exception ex)
@@ -61,36 +65,16 @@ namespace OpenLoop.App
             return sb.ToString();
         }
 
-        /// <param name="offset">1 起；&lt;=0 表示「最近 count 轮」。</param>
-        internal static string Describe(Session session, int offset, int count)
-            => DescribeTurns(session.Title, LoopCollabHost.StateText(session.State),
-                session.Book.Turns, offset, count);
+        internal static string Describe(Session session, int offset, int step, int count, int steps, string query)
+            => SessionQuery.Render(session.Title, LoopCollabHost.StateText(session.State),
+                TurnsOf(session.Book.Turns), offset, step, count, steps, query);
 
-        /// <summary>按轮渲染一段对话（@ 引用与 ReadSession 共用同一段格式）。</summary>
-        internal static string DescribeTurns(string title, string state,
-            IReadOnlyList<ChatTurn> turns, int offset, int count)
-        {
-            turns ??= [];
-            if (turns.Count == 0) return $"会话「{title}」（{state}）还没有轮次。";
-
-            count = Math.Clamp(count, 1, 50);
-            if (offset > turns.Count) return $"会话「{title}」（{state}）共 {turns.Count} 轮，offset={offset} 超出范围。";
-            int start = offset > 0 ? offset : Math.Max(1, turns.Count - count + 1);
-            int end = Math.Min(turns.Count + 1, start + count);
-
-            var sb = new StringBuilder();
-            sb.AppendLine($"会话「{title}」第 {start}-{end - 1} 轮（共 {turns.Count} 轮，{state}）：");
-            for (int i = start; i < end; i++)
+        /// <summary>壳里的一轮投影成查阅工具的通用形状（与 Worker/Loop 宿主同一套渲染）。</summary>
+        internal static IReadOnlyList<SessionTurnText> TurnsOf(IEnumerable<ChatTurn> turns)
+            => (turns ?? []).Select(t => new SessionTurnText
             {
-                var turn = turns[i - 1];
-                sb.Append(i).Append(". 用户：").AppendLine(Cut(turn.UserText, 300));
-                if (!string.IsNullOrWhiteSpace(turn.ToolCallLines))
-                    sb.Append("   工具：").AppendLine(Cut(turn.ToolCallLines, 600));
-                sb.Append("   回复：").AppendLine(Cut(turn.AssistantText, 500));
-            }
-            if (end <= turns.Count) sb.Append("（还有 ").Append(turns.Count - end + 1).Append(" 轮，继续读请设 offset=").Append(end).Append('）');
-            return sb.ToString().TrimEnd();
-        }
+                User = t.UserText, Tools = t.ToolCallLines, Assistant = t.AssistantText
+            }).ToList();
 
         private static string Cut(string text, int max)
             => string.IsNullOrEmpty(text) || text.Length <= max ? text ?? "" : text[..max] + "…";
