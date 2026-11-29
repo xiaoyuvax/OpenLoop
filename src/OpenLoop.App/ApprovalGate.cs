@@ -1,5 +1,6 @@
 using System.Drawing;
 using OpenLoop.Core.Safety;
+using OpenLoop.Core.Store;
 
 namespace OpenLoop.App
 {
@@ -15,18 +16,27 @@ namespace OpenLoop.App
         private static readonly HashSet<ApprovalKind> Remembered_ = new();
 
         /// <summary>可跨线程调用：内部会转到 owner 的 UI 线程弹框。</summary>
-        public static ApprovalDecision Ask(Control owner, Func<AppSettings> settings, ApprovalRequest request)
+        public static ApprovalDecision Ask(Control owner, Func<AppSettings> settings, ApprovalRequest request,
+            string workspace = null)
         {
             var current = settings();
-            if (current.AutoApprove) return ApprovalDecision.AllowOnce;
-            if (Remembered(current, request.Kind)) return ApprovalDecision.AllowOnce;
+            if (current.AutoApprove || WorkspaceAllowed(workspace, request.Kind)
+                || Remembered(current, request.Kind)) return ApprovalDecision.AllowOnce;
 
             if (owner == null || owner.IsDisposed || !owner.IsHandleCreated) return ApprovalDecision.Deny;
-            if (owner.InvokeRequired) return (ApprovalDecision)owner.Invoke(new Func<ApprovalDecision>(() => Ask(owner, settings, request)));
+            if (owner.InvokeRequired) return (ApprovalDecision)owner.Invoke(new Func<ApprovalDecision>(() => Ask(owner, settings, request, workspace)));
             return Prompt(owner, settings, request);
         }
 
         private static bool Remembered(AppSettings settings, ApprovalKind kind) => Remembered_.Contains(kind);
+
+        /// <summary>工作区级的审批豁免（侧栏详情页的两个开关）。</summary>
+        private static bool WorkspaceAllowed(string workspace, ApprovalKind kind)
+        {
+            if (string.IsNullOrWhiteSpace(workspace)) return false;
+            var (outside, sensitive) = WorkspacePermissions.Get(workspace);
+            return kind == ApprovalKind.OutsideWorkspace ? outside : sensitive;
+        }
 
         private static ApprovalDecision Prompt(Control owner, Func<AppSettings> settings, ApprovalRequest request)
         {
@@ -56,10 +66,10 @@ namespace OpenLoop.App
         /// <summary>非模态审批：不阻塞 UI 线程（也就不阻塞 Worker 的快照轮询），结果走回调。
         /// 一直没人点就挂着；Worker 侧 60 秒超时按拒绝处理，对话框随后自动关掉。</summary>
         public static void AskNonBlocking(Control owner, Func<AppSettings> settings, ApprovalRequest request,
-            Action<ApprovalDecision> done)
+            Action<ApprovalDecision> done, string workspace = null)
         {
             var current = settings();
-            if (current.AutoApprove || Remembered(current, request.Kind))
+            if (current.AutoApprove || WorkspaceAllowed(workspace, request.Kind) || Remembered(current, request.Kind))
             {
                 done(ApprovalDecision.AllowOnce);
                 return;
@@ -71,7 +81,7 @@ namespace OpenLoop.App
             }
             if (owner.InvokeRequired)
             {
-                owner.BeginInvoke(new Action(() => AskNonBlocking(owner, settings, request, done)));
+                owner.BeginInvoke(new Action(() => AskNonBlocking(owner, settings, request, done, workspace)));
                 return;
             }
 

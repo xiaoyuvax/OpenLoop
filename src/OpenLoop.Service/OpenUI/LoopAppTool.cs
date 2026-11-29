@@ -82,6 +82,11 @@ namespace OpenLoop.Service.OpenUI
             }
         }
 
+        // 落盘在来源工作区的 .openloop/tmp 下；开发布局里文件工具的根是源码根，两者不同源。
+        private const string PathNote =
+            "路径说明：以上是绝对路径，可能不在文件工具的根下（OpenLoop 自身开发布局下文件工具按源码根解析），" +
+            "读写时直接用这个绝对路径，不要拼相对路径。";
+
         private AgentToolResult Create(string name, string title)
         {
             if (string.IsNullOrWhiteSpace(name)) return AgentToolResult.Failure("create 需要 name");
@@ -96,7 +101,7 @@ namespace OpenLoop.Service.OpenUI
 
             return AgentToolResult.Success(
                 $"已创建：{dir}\n入口：{LoopAppPaths.Url(name)}\n" +
-                "改 index.html / app.js 后用 LoopApp(reload) 重新加载");
+                "改 index.html / app.js 后用 LoopApp(reload) 重新加载\n\n" + PathNote);
         }
 
         /// <summary>
@@ -109,14 +114,14 @@ namespace OpenLoop.Service.OpenUI
             if (apps.Count == 0)
                 return AgentToolResult.Success(
                     $"还没有 LoopApp。\n落盘根：{LoopAppPaths.Root(_workspace)}\n" +
-                    "用 LoopApp(create, name) 建一个");
+                    "用 LoopApp(create, name) 建一个\n\n" + PathNote);
 
             var sb = new StringBuilder("本工作区的 LoopApp：\n");
             foreach (var app in apps)
                 sb.Append("- ").Append(app.Slug).Append("  「").Append(app.Title).Append("」\n")
                   .Append("  目录：").Append(app.Directory).Append('\n')
                   .Append("  改这个：").Append(Path.Combine(app.Directory, "app.js")).Append('\n');
-            sb.Append("落盘根：").Append(LoopAppPaths.Root(_workspace));
+            sb.Append("落盘根：").Append(LoopAppPaths.Root(_workspace)).Append("\n\n").Append(PathNote);
             return AgentToolResult.Success(sb.ToString());
         }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Wima.Web;
@@ -150,7 +151,8 @@ namespace OpenLoop.Service.Web
                     var body = ReadBody<NoticeRequest>(req);
                     var current = _host.Get(id);
                     if (body == null || current == null) return NotFound(req);
-                    var (ok, message) = Core.Store.FindingTriage.Report(current.Workspace, body.Text ?? "");
+                    var (ok, message) = OpenLoop.Service.Source.FindingReports.Report(
+                        current.Workspace, body.Text ?? "", current.Workspace);
                     return Json(req, new { ok, message }, ok ? 200 : 400);
                 }
                 case "stop":
@@ -183,6 +185,47 @@ namespace OpenLoop.Service.Web
                     if (!_host.SetModel(id, body.Model, body.Effort)) return NotFound(req);
                     if (!string.IsNullOrWhiteSpace(body.Model)) RecordRecent(body.Model);
                     return Json(req, _host.Get(id));
+                }
+                // 详情页上下文下拉：写逐模型覆盖（0 = 自动），与 WinForms 的 OnContextLimitChanged 同一条路
+                case "context":
+                {
+                    var body = ReadBody<ContextRequest>(req);
+                    var current = _host.Get(id);
+                    if (body == null || current == null)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var settings = AppSettings.Load();
+                    var props = settings.PropsFor(current.Model);
+                    if (body.Limit <= 0)
+                    {
+                        if (props != null) props.ContextLimit = 0;
+                    }
+                    else
+                    {
+                        if (props == null) settings.ModelProps[current.Model] = props = new ModelProps();
+                        props.ContextLimit = body.Limit;
+                    }
+                    settings.Save();
+                    return Json(req, _host.Get(id));
+                }
+                // 详情页工作区行的图标按钮：在本机文件管理器里打开该会话的工作区
+                case "open-workspace":
+                {
+                    var current = _host.Get(id);
+                    if (current == null || string.IsNullOrWhiteSpace(current.Workspace)
+                        || !Directory.Exists(current.Workspace))
+                        return Json(req, new { ok = false, error = "workspace missing" }, 400);
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo("explorer.exe", "\"" + current.Workspace + "\"")
+                        {
+                            UseShellExecute = true
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        return Json(req, new { ok = false, error = ex.Message }, 400);
+                    }
+                    return Json(req, new { ok = true });
                 }
                 case "approval":
                 {
@@ -261,6 +304,12 @@ namespace OpenLoop.Service.Web
         {
             public string Model { get; set; }
             public string Effort { get; set; }
+        }
+
+        private sealed class ContextRequest
+        {
+            /// <summary>上下文上限 token 数，0 = 自动（目录 / 内置表）。</summary>
+            public int Limit { get; set; }
         }
 
         private sealed class MessageRequest

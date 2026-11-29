@@ -71,14 +71,14 @@
 检查类型至少支持以上五种；未知类型视为该题失败。
 
 ### 4.5 `loop/findings.jsonl`
-一条 finding = 一条**尚未处置、且能分派到某个可改进对象**的观察。当场修好的、环境故障、一次性事故不写。
+一条 finding = 一条**尚未处置、且能分派到某个可改进对象**的观察。当场修好的、环境故障、一次性事故不写；有时效性的进度项也不写（「测试/构建未做」「视觉核对未做」「二进制未替换、等换版生效」——它们随下一次构建或换版自动失效，落账只会变成垃圾）。
 ```json
 {"id":"...","at":"...","source":"user|loop|worker",
  "target":"harness|source|unknown","object":"prompt|skill|rule|limit|guard|code|other",
  "kind":"access|claim|quality|review|other","severity":"info|warn|high",
  "summary":"...","evidence":"trace/<id>#4","suggestion":"..."}
 ```
-旧行没有 `source/target/object` 时按 `loop/unknown/other` 读。写入入口：Loop 的 `RecordFinding` 与用户命令 `/report`（WinForms 与 Web 同一落账入口 `FindingTriage.Report`）。
+旧行没有 `source/target/object` 时按 `loop/unknown/other` 读。写入入口：Loop 的 `RecordFinding`（只记 OpenLoop 工作区）、Worker 的 `RecordFinding`（只记本工作区项目）与 `ReportHost`（涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区，与用户渠道 `/complain`、`/report host` 平行），以及用户命令 `/report`（默认本工作区；`/report <工作区名>` 指定，`/report host` = OpenLoop 工作区；WinForms 与 Web 同一落账入口 `FindingTriage.Report`）。
 
 ### 4.5.1 `loop/triage.jsonl`（处置状态，追加式）
 ```json

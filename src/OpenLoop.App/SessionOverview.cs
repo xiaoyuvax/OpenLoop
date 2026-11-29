@@ -32,7 +32,7 @@ namespace OpenLoop.App
 
         /// <summary>上一次真正重建的项目菜单与表格行；相同就不动控件（切标签会连续触发两次刷新）。</summary>
         private List<string> _builtProjects = [];
-        private readonly List<(string Id, SessionState State, string Title, int Steps)> _shownRows = [];
+        private readonly List<(string Id, SessionState State, string Title, int Steps, int Waiting)> _shownRows = [];
 
         /// <summary>搜索框防抖：每敲一个字就整表重置重绘代价太大。</summary>
         private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 250 };
@@ -226,6 +226,7 @@ namespace OpenLoop.App
                     var row = _rows[i];
                     var shown = _shownRows[i];
                     if (shown.Id != row.Id || shown.State != row.State || shown.Steps != row.Steps
+                        || shown.Waiting != row.Waiting
                         || !string.Equals(shown.Title, row.Title, StringComparison.Ordinal))
                     {
                         same = false;
@@ -236,7 +237,7 @@ namespace OpenLoop.App
             if (!same)
             {
                 _shownRows.Clear();
-                foreach (var row in _rows) _shownRows.Add((row.Id, row.State, row.Title, row.Steps));
+                foreach (var row in _rows) _shownRows.Add((row.Id, row.State, row.Title, row.Steps, row.Waiting));
                 _table.DataSource = null;
                 _table.DataSource = _rows;
             }
@@ -296,7 +297,11 @@ namespace OpenLoop.App
             return AvatarColors[Math.Abs(hash) % AvatarColors.Length];
         }
 
-        private static AntdUI.CellBadge Badge(Session session) => session?.State switch
+        private static AntdUI.CellBadge Badge(Session session) =>
+            // 空闲但还有后台命令在跑：橙色「等待」，与标签页的等待时钟图标同义
+            session is { Waiting: > 0 } && session.State != SessionState.Running
+                ? new AntdUI.CellBadge(AntdUI.TState.Warn, Localization.T("等待"))
+                : session?.State switch
         {
             SessionState.Running => new AntdUI.CellBadge(AntdUI.TState.Processing),
             SessionState.Interrupted => new AntdUI.CellBadge(AntdUI.TState.Error),
@@ -394,8 +399,8 @@ namespace OpenLoop.App
         private void OnNewSession(object sender, EventArgs e)
         {
             if (_project == PuppetTag) return;
-            // [Loop] 页没有项目：新建的 Loop 会话工作区取安装目录；空 id = 开一个新的会话，不续用同工作区旧对话
-            if (_project == LoopTag) LoopRequested?.Invoke(SourceSync.InstallRoot, "");
+            // [Loop] 页没有项目：新建的 Loop 会话工作区取 OpenLoop 自身工作区（与 /complain、/report host 同一份账本）；空 id = 开新会话
+            if (_project == LoopTag) LoopRequested?.Invoke(OpenLoop.Service.Source.LoopScope.SourceRoot, "");
             else NewSessionRequested?.Invoke(_project);
         }
 

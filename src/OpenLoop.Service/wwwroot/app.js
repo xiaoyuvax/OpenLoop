@@ -59,6 +59,8 @@ const EN = {
   "状态": "Status",
   "工作区": "Workspace",
   "历史": "History",
+  "等待回调": "Awaiting callback",
+  "等待后台回调": "Waiting for a background command to call back",
   "会话私信": "Session DM",
   "Puppet 动作": "Puppet action",
   "宿主提示": "Host note",
@@ -69,6 +71,7 @@ const EN = {
   "全部模型": "All models",
   "附件最多 8 个": "At most 8 attachments",
   "请先停止当前任务，再压缩上下文": "Stop the current task before compacting context",
+  "Loop 会话暂不支持压缩上下文": "Compacting is not available for Loop sessions yet",
   "正在压缩上下文，最长约 2 分钟…": "Compacting context, up to ~2 minutes…",
   "没有可压缩的上下文": "Nothing to compact",
   "压缩失败：": "Compaction failed: ",
@@ -99,6 +102,11 @@ const EN = {
   "同类都允许": "Allow this kind",
   "已拒绝": "Denied",
   "拒绝": "Deny",
+  "已调整": "Rate updated",
+  "调整": "Adjust",
+  "是": "Yes",
+  "否": "No",
+  "已取消": "Cancelled",
   "排队": "Queued",
   "自动：agent 插入（立即发送）": "Auto: inserted by the agent (sent immediately)",
   "立即": "Now",
@@ -122,9 +130,14 @@ const EN = {
   "版本: ": "Version: ",
   " 特征 · ": " features · ",
   " 规则": " rules",
+  "Loop 会话": "Loop sessions",
   "努力": "Effort",
   "上下文": "Context",
   "成本": "Cost",
+  "打开工作区": "Open workspace",
+  "已打开工作区": "Workspace opened",
+  "已设置上下文上限": "Context limit updated",
+  "自动": "Auto",
   "读不到清单：": "Cannot read the list: ",
   "Puppet Action 清单 · 实例 ": "Puppet actions · instance ",
   " 个 action": " actions",
@@ -151,7 +164,7 @@ const EN = {
   "Harness 管当前工作区的五类对象：Prompt（系统提示词模板 + AGENTS.md）、Skill、Rule、Limit、Guard（含连接重试、免费额度恢复等自愈参数）；": "The Harness page manages this workspace's five object kinds: Prompt (system-prompt template + AGENTS.md), Skill, Rule, Limit and Guard (the guards carry connect retry, free-quota recovery and other self-healing parameters);",
   "改提示词与 AGENTS.md 在桌面壳里用 /sysprompt、/agentsmd 让模型改，用户不直接编辑文本。": "to change the system prompt or AGENTS.md, use /sysprompt or /agentsmd in the desktop shell and let the model edit it — you never edit the text yourself.",
   "演进是攒够证据后的一次集中分诊：harness 类出候选并过考核题，源码类写派单，未知留到下一批。": "Evolution is one batched triage once enough evidence accumulated: harness items become candidates judged by the eval tasks, source items become a work order, unknown items wait for the next batch.",
-  "观察用 /report <内容> 记入 findings，只落账、不立即处理。": "Record an observation with /report <text>; it only lands in findings and is not handled immediately.",
+  "观察用 /report [工作区名|host] <内容> 记入 findings，只落账、不立即处理。": "Record an observation with /report [workspace|host] <text>; it only lands in findings and is not handled immediately.",
   "模型（留空用默认）": "Model (blank = default)",
   "演进启动失败：": "Evolve failed to start: ",
   "自动演进已开启": "Auto-evolve on",
@@ -344,6 +357,16 @@ const EN = {
   " 个": "",
   "未就绪": "not ready",
   "会话：": "Sessions: ",
+  "缺少内容": "Nothing to record",
+  "记录失败：": "Report failed: ",
+  "立即发送：这条消息立刻发出并打断当前轮": "Send now: this message goes out immediately and interrupts the current turn",
+  "已切到 A/B 评测模式：Prompt 与 AGENTS.md 的改动先暂存为候选包": "Switched to A/B evaluation mode: changes to Prompt and AGENTS.md are staged as a candidate package",
+  "已切到用户直配模式：Prompt 与 AGENTS.md 的改动下一个会话直接生效": "Switched to direct mode: changes to Prompt and AGENTS.md take effect in the next session",
+  "模式：A/B 评测": "Mode: A/B evaluation",
+  "模式：用户直配": "Mode: direct",
+  "候选包待评估：": "Candidate pending evaluation: ",
+  "系统提示词": "System prompt",
+  "没有待评估的候选包": "No candidate pending evaluation",
 };
 const t = s => (LANG === 'en' ? (EN[s] ?? s) : s);
 
@@ -362,7 +385,7 @@ const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(bo
 
 // 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 只接自己能真正执行的，其余明确回绝，别把「/命令」当正文发给模型
 const WEB_COMMANDS = ['/compact'];
-const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/puppet', '/review', '/optimize'];
+const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/review', '/optimize'];
 const commandOf = text => {
   const m = /^(\S+)(?:\s|$)/.exec(text || '');
   return m ? m[1].toLowerCase() : '';
@@ -377,13 +400,23 @@ const stateDot = state => ({
   running: '#1677ff', done: '#52c41a', interrupted: '#ff4d4f', idle: '#bfbfbf'
 }[state] || '#bfbfbf');
 
-const Dot = ({ state }) => h('span', {
-  className: state === 'running' ? 'ol-dot-running' : undefined,
-  style: {
-    display: 'inline-block', width: 8, height: 8, borderRadius: 4,
-    background: stateDot(state), marginRight: 6, flex: 'none'
-  }
-});
+// 状态点：运行中呼吸、正常/中断/空闲取色。waiting（还有后台命令等回调）时换成「等待」图标：
+// 橙色圆环 + 状态色指针，既是叠加也是替换，空闲时一眼看出这个会话还会自己回来。
+const Dot = ({ state, waiting }) => waiting
+  ? h('span', {
+      title: t('等待后台回调'),
+      style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 10, height: 10, marginRight: 6, flex: 'none' }
+    },
+      h('svg', { width: 10, height: 10, viewBox: '0 0 24 24' },
+        h('circle', { cx: 12, cy: 12, r: 9, fill: 'none', stroke: '#faad14', strokeWidth: 3 }),
+        h('path', { d: 'M12 6v7l5 3', fill: 'none', stroke: stateDot(state), strokeWidth: 3, strokeLinecap: 'round' })))
+  : h('span', {
+      className: state === 'running' ? 'ol-dot-running' : undefined,
+      style: {
+        display: 'inline-block', width: 8, height: 8, borderRadius: 4,
+        background: stateDot(state), marginRight: 6, flex: 'none'
+      }
+    });
 
 const Muted = ({ children, style }) => h(Text, { type: 'secondary', style: { fontSize: 12, ...style } }, children);
 
@@ -528,11 +561,12 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
-                h(Dot, { state: s.state }),
+                h(Dot, { state: s.state, waiting: s.waiting > 0 && s.state !== 'running' }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
-              h('span', { style: { width: 90 } }, h(Muted, null, s.state || 'idle')),
+              h('span', { style: { width: 90 } }, h(Muted, null,
+                s.waiting > 0 && s.state !== 'running' ? t('等待回调') : (s.state || 'idle'))),
               h('span', { style: { width: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 h(Muted, null, s.workspace || '—'))))))));
 }
@@ -608,7 +642,9 @@ function Turn({ turn, bodyRef }) {
       : null);
 }
 
-function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot, onModel, onDelete, reloadModels }) {
+function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot, onModel, onDelete, reloadModels,
+  base = '/api/sessions', role = 'worker' }) {
+  const loop = role === 'loop';
   const [text, setText] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
@@ -627,9 +663,23 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const prevRun = useRef(null);   // 上一次快照的会话 id 与是否运行中：用来识别「本轮刚正常收尾」
   const fileInput = useRef(null);
 
+  // 提供商按模型 id 前缀推导（与下拉的过滤口径一致）
+  const providerForModel = (id) => {
+    const slash = (id || '').indexOf('/');
+    return slash > 0 ? id.slice(0, slash) : '';
+  };
+  const providerSession = useRef('');
+  // 会话带过来、还没落实到下拉里的提供商（null=没有待办）
+  const [wantProvider, setWantProvider] = useState(null);
+
   useEffect(() => {
     setModel(snapshot?.model || '');
     setEffort(snapshot?.effort || '');
+    // 换会话（/new、/fork、切会话）时提供商也跟着来源会话的模型走，此前一律停在「全部提供商」
+    if (snapshot?.id && providerSession.current !== snapshot.id) {
+      providerSession.current = snapshot.id;
+      setWantProvider(providerForModel(snapshot.model));
+    }
   }, [snapshot?.id, snapshot?.model, snapshot?.effort]);
 
   // 通知记录里标出来源会话：本页弹的消息都归这个会话，切走时恢复
@@ -677,6 +727,13 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     }
     return [...set].sort();
   }, [models]);
+
+  // 会话带过来的提供商在列表就绪后落实一次；列表里没有（插件/服务未就绪）就留在「全部提供商」
+  useEffect(() => {
+    if (wantProvider === null || !providers.length) return;
+    setWantProvider(null);
+    setProvider(providers.includes(wantProvider) ? wantProvider : '');
+  }, [providers, wantProvider]);
 
   const choices = useMemo(() => {
     const imageIds = new Set((images || []).map(m => m.id));
@@ -739,7 +796,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     if (running) return message.warning(t('请先停止当前任务，再压缩上下文'));
     const hide = message.loading(t('正在压缩上下文，最长约 2 分钟…'), 0);
     try {
-      const r = await post(`/api/sessions/${activeId}/compact`, {});
+      const r = await post(`${base}/${activeId}/compact`, {});
       hide();
       if (r?.ok) message.success(tf('已压缩上下文：{before} → {after} tokens', { before: r.before, after: r.after }));
       else message.warning(r?.error || t('没有可压缩的上下文'));
@@ -750,11 +807,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     if (!activeId) return;
     // 命令不走普通对话：/compact 直接执行；WinForms 才有的命令回绝并保留原文，免得模型收到一句看不懂的「/xxx」
     const command = value.startsWith('/') ? commandOf(value) : '';
+    if (loop && command === '/compact') { setText(''); return message.warning(t('Loop 会话暂不支持压缩上下文')); }
     if (WEB_COMMANDS.includes(command)) { setText(''); return compactContext(); }
     // /report：只落 findings（A 面同一落账入口），不启动会话、不触发演进
     if (command === '/report') {
       try {
-        const r = await post(`/api/sessions/${activeId}/report`, { text: value.slice(7).trim() });
+        const r = await post(`${base}/${activeId}/report`, { text: value.slice(7).trim() });
         setText('');
         if (r?.ok) message.success(r.message); else message.warning(r?.message || t('缺少内容'));
       } catch (e) { message.error(t('记录失败：') + e.message); }
@@ -765,19 +823,19 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     }
     if (!value && !files.length) {
       if (retry) {
-        try { await post(`/api/sessions/${activeId}/messages`, { text: t('继续'), tag: 'task' }); }
+        try { await post(`${base}/${activeId}/messages`, { text: t('继续'), tag: 'task' }); }
         catch (e) { message.error(t('发送失败：') + e.message); }
         return;
       }
       if (!running) return message.warning(t('输入框为空'));
-      try { await post(`/api/sessions/${activeId}/stop`); } catch (e) { message.error(t('停止失败：') + e.message); }
+      try { await post(`${base}/${activeId}/stop`); } catch (e) { message.error(t('停止失败：') + e.message); }
       return;
     }
     const attachments = files.map(f => ({ name: f.name, data: f.data }));
     setText('');
     setFiles([]);
     try {
-      await post(`/api/sessions/${activeId}/messages`,
+      await post(`${base}/${activeId}/messages`,
         { text: value, tag: 'task', immediate, imageModel, attachments });
       if (running) message.success(immediate ? t('已插队，本轮收尾后立刻发送') : t('已入队，本轮结束后发送'));
     } catch (e) { setText(value); setFiles(attachments); message.error(t('发送失败：') + e.message); }
@@ -785,7 +843,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
 
   const act = async (action, body, ok) => {
     if (!activeId) return;
-    try { await post(`/api/sessions/${activeId}/${action}`, body); if (ok) message.success(ok); }
+    try { await post(`${base}/${activeId}/${action}`, body); if (ok) message.success(ok); }
     catch (e) { message.error(t('失败：') + e.message); }
   };
 
@@ -794,7 +852,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     if (nextEffort !== undefined) setEffort(nextEffort);
     if (!activeId) return;
     try {
-      await post(`/api/sessions/${activeId}/model`, { model: id, effort: nextEffort !== undefined ? nextEffort : effort });
+      await post(`${base}/${activeId}/model`, { model: id, effort: nextEffort !== undefined ? nextEffort : effort });
       message.success(t('已切换模型'));
       if (reloadModels) reloadModels();   // 重拉一次，让「最近使用」跟上
     } catch (e) { message.error(t('切换失败：') + e.message); }
@@ -806,7 +864,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
     }
   },
-    h(Dot, { state: snapshot?.state }),
+    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting > 0 && snapshot?.state !== 'running' }),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
     h('div', { style: { flex: 1 } }),
@@ -824,7 +882,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
               { key: 'stop', label: t('停止当前轮'), disabled: !running },
               { key: 'interrupt', label: t('打断（下一 step 前收尾）'), disabled: !running },
               { key: 'resume', label: t('继续'), disabled: running },
-              { key: 'compact', label: t('压缩上下文'), disabled: running },
+              ...(loop ? [] : [{ key: 'compact', label: t('压缩上下文'), disabled: running }]),
               { type: 'divider' },
               { key: 'copy', label: t('复制工作区') }
             ],
@@ -852,15 +910,22 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
             key: i, turn: t,
             bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined
           })),
-    (snapshot?.prompts || []).map(p => h('div', { key: p.id, className: 'ol-prompt' },
+    (snapshot?.prompts || []).map(p => {
+      // 「继续/确认」类问题只要是/否两键；审批类才有「同类都允许」（与 WinForms 的弹框一致）
+      const isAsk = p.kind === 'continue';
+      const rate = p.category === 'rate';
+      return h('div', { key: p.id, className: 'ol-prompt' },
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div', { style: { fontWeight: 600, whiteSpace: 'pre-wrap' } },
-          (p.category ? '[' + p.category + '] ' : '') + (p.tool ? p.tool + t('：') : '') + (p.text || '')),
+          (p.category && !rate ? '[' + p.category + '] ' : '') + (p.tool ? p.tool + t('：') : '') + (p.text || '')),
         p.reason ? h(Muted, null, p.reason) : null),
       h(Space, { size: 4, style: { flex: 'none' } },
-        h(Button, { size: 'small', type: 'primary', onClick: () => act('approval', { id: p.id, decision: 1 }, t('已允许')) }, t('允许一次')),
-        h(Button, { size: 'small', onClick: () => act('approval', { id: p.id, decision: 2 }, t('已允许同类')) }, t('同类都允许')),
-        h(Button, { size: 'small', danger: true, onClick: () => act('approval', { id: p.id, decision: 0 }, t('已拒绝')) }, t('拒绝'))))));
+        h(Button, { size: 'small', type: 'primary', onClick: () => act('approval', { id: p.id, decision: 1 }, t(rate ? '已调整' : '已允许')) },
+          t(rate ? '调整' : isAsk ? '是' : '允许一次')),
+        isAsk ? null : h(Button, { size: 'small', onClick: () => act('approval', { id: p.id, decision: 2 }, t('已允许同类')) }, t('同类都允许')),
+        h(Button, { size: 'small', danger: true, onClick: () => act('approval', { id: p.id, decision: 0 }, t(isAsk ? '已取消' : '已拒绝')) },
+          t(isAsk ? '否' : '拒绝'))));
+    }));
 
   const pending = (snapshot?.pending || []).length
     ? h('div', { className: 'ol-pending' },
@@ -979,15 +1044,39 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     h(Muted, null, t('版本: ') + (snapshot?.activationVersion
       ? 'v' + snapshot.activationVersion + ' · ' + snapshot.featureCount + t(' 特征 · ') + snapshot.ruleCount + t(' 规则') : '—')));
 
+  // 与 WinForms 的 DetailRows 同序：工作区（名 + 打开按钮）/ 模型 / 强度 / 上下文（上限下拉）/ 成本 / 状态
+  const contextLimit = snapshot?.contextLimit || 0;
+  const contextChoices = [
+    { value: 0, label: t('自动') }, { value: 32768, label: '32K' }, { value: 65536, label: '64K' },
+    { value: 131072, label: '128K' }, { value: 200000, label: '200K' }, { value: 262144, label: '256K' },
+    { value: 524288, label: '512K' }, { value: 1000000, label: '1M' }
+  ];
+  const contextOptions = contextLimit > 0 && !contextChoices.some(c => c.value === contextLimit)
+    ? [...contextChoices, { value: contextLimit, label: contextLimit.toLocaleString() }]
+    : contextChoices;
+
   const detailSide = h('div', { style: { padding: 12, display: 'grid', gap: 6 } },
+    h(Muted, null, t('工作区')),
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+      h('span', {
+        title: snapshot?.workspace || '',
+        style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+      }, baseName(snapshot?.workspace) || '—'),
+      h(Button, {
+        size: 'small', type: 'text', title: t('打开工作区'),
+        onClick: () => act('open-workspace', null, t('已打开工作区'))
+      }, '📂')),
     h(Muted, null, t('模型')), h('div', { style: { wordBreak: 'break-all' } }, snapshot?.model || '—'),
     h(Muted, null, t('努力')), h('div', null, snapshot?.effort || 'Auto'),
     h(Muted, null, t('上下文')),
     h('div', null, (snapshot?.contextTokens != null ? snapshot.contextTokens.toLocaleString() : '—') + ' / '
       + (snapshot?.contextLimit > 0 ? snapshot.contextLimit.toLocaleString() : '—')),
+    h(Select, {
+      size: 'small', value: contextLimit, options: contextOptions, style: { width: 128 },
+      onChange: value => act('context', { limit: value }, t('已设置上下文上限'))
+    }),
     h(Muted, null, t('成本')), h('div', null, snapshot?.cost != null ? snapshot.cost.toFixed(4) : '—'),
-    h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'),
-    h(Muted, null, t('工作区')), h('div', { style: { wordBreak: 'break-all' } }, snapshot?.workspace || '—'));
+    h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'));
 
   const puppetAll = ((puppetSheet && puppetSheet.actions) || []).map(a => {
     const params = (a.parameters || []).slice()
@@ -1043,8 +1132,10 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     h('div', { style: { padding: 8, borderBottom: '1px solid #f0f0f0' } },
       h(Segmented, {
         block: true, size: 'small', value: sideTab, onChange: setSideTab,
-        options: [{ label: t('详情'), value: 'detail' }, { label: t('旁路'), value: 'btw' },
-          { label: 'Harness', value: 'loop' }, { label: 'Puppet', value: 'puppet' }]
+        options: loop
+          ? [{ label: t('详情'), value: 'detail' }, { label: 'Harness', value: 'loop' }]
+          : [{ label: t('详情'), value: 'detail' }, { label: t('旁路'), value: 'btw' },
+            { label: 'Harness', value: 'loop' }, { label: 'Puppet', value: 'puppet' }]
       })),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
       sideTab === 'loop' ? loopSide
@@ -1105,7 +1196,7 @@ function HarnessModeRow({ workspace, onMode }) {
         : t('没有待评估的候选包')) : null);
 }
 
-function LoopPage({ defaultWorkspace, shot, setShot }) {
+function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
   const [workspace, setWorkspace] = useState(localStorage.getItem('openloop.workspace') || defaultWorkspace || '');
   const [ledger, setLedger] = useState('');
   const [skills, setSkills] = useState([]);
@@ -1215,7 +1306,7 @@ function LoopPage({ defaultWorkspace, shot, setShot }) {
           + t('改提示词与 AGENTS.md 在桌面壳里用 /sysprompt、/agentsmd 让模型改，用户不直接编辑文本。')),
         h(Muted, { style: { display: 'block', margin: '0 0 8px' } },
           t('演进是攒够证据后的一次集中分诊：harness 类出候选并过考核题，源码类写派单，未知留到下一批。')
-          + t('观察用 /report <内容> 记入 findings，只落账、不立即处理。')),
+          + t('观察用 /report [工作区名|host] <内容> 记入 findings，只落账、不立即处理。')),
         h(Space, { wrap: true, style: { marginBottom: 6 } },
           h(Input, { value: model, onChange: e => setModel(e.target.value), placeholder: t('模型（留空用默认）'), style: { width: 280 } }),
           h(Button, {
@@ -1328,6 +1419,17 @@ function LoopPage({ defaultWorkspace, shot, setShot }) {
       }
     },
       h(Muted, null, t('工作区')), h('div', { style: { wordBreak: 'break-all' } }, workspace || '—'),
+      h(Muted, { style: { marginTop: 8 } }, t('Loop 会话')),
+      h('div', { className: 'ol-scroll', style: { maxHeight: 200, display: 'grid', gap: 2 } },
+        (sessions || []).length === 0
+          ? h(Muted, null, t('（无）'))
+          : (sessions || []).map(s => h('div', {
+              key: s.id, className: 'ol-item', style: { padding: '4px 8px' },
+              title: s.workspace || '', onClick: () => onOpen && onOpen(s.id)
+            },
+              h(Dot, { state: s.state, waiting: s.waiting > 0 && s.state !== 'running' }),
+              h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                s.title || s.model || s.id)))),
       h(Muted, { style: { marginTop: 8 } }, t('账本')), h('div', null, ledger || '—'),
       h(Muted, { style: { marginTop: 8 } }, t('技能')), h('div', null, skills.length ? skills.length + t(' 个启用') : t('（无）')),
       skills.length ? h('pre', { className: 'ol-tools', style: { maxHeight: 240 } }, skills.join('\n')) : null));
@@ -1417,7 +1519,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   const [providerIndex, setProviderIndex] = useState(0);
   const [modelInput, setModelInput] = useState('');
   const [propsModel, setPropsModel] = useState(null);
-  const [propsDraft, setPropsDraft] = useState({ name: '', contextLimit: 0 });
+  const [propsDraft, setPropsDraft] = useState({ name: '', contextLimit: 0, callsPerMinute: 0 });
   const [providerStatus, setProviderStatus] = useState('');
   const [skills, setSkills] = useState({ root: '', rows: [], error: '' });
   const [skillScope, setSkillScope] = useState('project');
@@ -1468,8 +1570,14 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       const modelProps = {};
       for (const [id, p] of Object.entries(draft.modelProps || {})) {
         if (!id) continue;
-        if ((p?.name || '') === '' && !p?.contextLimit) continue;
-        modelProps[id] = { name: p?.name || '', contextLimit: p?.contextLimit || 0 };
+        // 网页只编辑名称/上下文/调用频率，其余字段（类型等）原样带回，别在保存时丢掉
+        if ((p?.name || '') === '' && !p?.contextLimit && !p?.callsPerMinute && !p?.type) continue;
+        modelProps[id] = {
+          ...p,
+          name: p?.name || '',
+          contextLimit: p?.contextLimit || 0,
+          callsPerMinute: p?.callsPerMinute || 0
+        };
       }
       await post('/api/settings', { ...draft, modelProps });
       message.success(t('已保存'));
@@ -1546,14 +1654,25 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
 
   const openProps = id => {
     const p = draft?.modelProps?.[id];
-    setPropsDraft({ name: p?.name || '', contextLimit: p?.contextLimit || 0 });
+    setPropsDraft({
+      name: p?.name || '',
+      contextLimit: p?.contextLimit || 0,
+      callsPerMinute: p?.callsPerMinute || 0
+    });
     setPropsModel(id);
   };
 
   const applyProps = () => {
     setDraft(d => ({
       ...d,
-      modelProps: { ...(d.modelProps || {}), [propsModel]: { name: propsDraft.name.trim(), contextLimit: propsDraft.contextLimit || 0 } }
+      modelProps: {
+        ...(d.modelProps || {}),
+        [propsModel]: {
+          name: propsDraft.name.trim(),
+          contextLimit: propsDraft.contextLimit || 0,
+          callsPerMinute: propsDraft.callsPerMinute || 0
+        }
+      }
     }));
     setPropsModel(null);
   };
@@ -1777,8 +1896,8 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
                 onChange: e => setDisabled(id, !e.target.checked)
               }),
               h('span', { style: { flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis' } }, id),
-              modelProps[id]?.name || modelProps[id]?.contextLimit
-                ? h(Muted, null, `${modelProps[id]?.name || ''}${modelProps[id]?.contextLimit ? ' · ' + modelProps[id].contextLimit : ''}`)
+              modelProps[id]?.name || modelProps[id]?.contextLimit || modelProps[id]?.callsPerMinute
+                ? h(Muted, null, `${modelProps[id]?.name || ''}${modelProps[id]?.contextLimit ? ' · ' + modelProps[id].contextLimit : ''}${modelProps[id]?.callsPerMinute ? ' · ' + modelProps[id].callsPerMinute + ' ' + t('次/分') : ''}`)
                 : null,
               h(Button, { size: 'small', type: 'link', onClick: () => openProps(id) }, t('属性')),
               h(Button, { size: 'small', type: 'link', danger: true, onClick: () => removeModel(id) }, t('删除'))))))),
@@ -1934,6 +2053,10 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         h(Input, {
           value: String(propsDraft.contextLimit || ''), placeholder: t('上下文上限（token，0 表示自动）'),
           onChange: e => setPropsDraft(p => ({ ...p, contextLimit: parseInt(e.target.value, 10) || 0 }))
+        }),
+        h(Input, {
+          value: String(propsDraft.callsPerMinute || ''), placeholder: t('调用频率限制（次/分，0 表示不限制）'),
+          onChange: e => setPropsDraft(p => ({ ...p, callsPerMinute: parseInt(e.target.value, 10) || 0 }))
         }))));
 }
 
@@ -1943,6 +2066,7 @@ function App() {
   const [images, setImages] = useState([]);
   const [recent, setRecent] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [loopSessions, setLoopSessions] = useState([]);
   const [tabs, setTabs] = useState(() => {
     try { return JSON.parse(localStorage.getItem('openloop.tabs') || '[]'); } catch { return []; }
   });
@@ -1961,11 +2085,15 @@ function App() {
   const [newModel, setNewModel] = useState('');
   const [status, setStatus] = useState('');
 
-  const stateRef = useRef({ activeKey, snapshot, sessions, shot, tabs });
-  useEffect(() => { stateRef.current = { activeKey, snapshot, sessions, shot, tabs }; });
+  const stateRef = useRef({ activeKey, snapshot, sessions, loopSessions, shot, tabs });
+  useEffect(() => { stateRef.current = { activeKey, snapshot, sessions, loopSessions, shot, tabs }; });
   useEffect(() => { localStorage.setItem('openloop.tabs', JSON.stringify(tabs)); }, [tabs]);
 
-  const activeId = activeKey !== 'overview' && activeKey !== 'loop' ? activeKey : null;
+  // Loop 会话与 Worker 会话同屏但不同端点：标签键带 loop: 前缀，运行态在 I（LoopSessionHost）
+  const loopActive = activeKey.startsWith('loop:');
+  const activeId = activeKey !== 'overview' && activeKey !== 'loop'
+    ? (loopActive ? activeKey.slice(5) : activeKey) : null;
+  const activeBase = loopActive ? '/api/loop/sessions' : '/api/sessions';
 
   useEffect(() => {
     api('/api/settings').then(s => pickLanguage(s?.language)).catch(() => { /* 设置还没就绪就按系统的来 */ });
@@ -2016,17 +2144,35 @@ function App() {
     return () => { alive = false; };
   }, [caps?.worker]);
 
-  const openSession = async (id) => {
+  // Loop 会话列表：I 的 /api/loop/sessions（经 A 的代理，网页从哪个端口打开都能用）
+  useEffect(() => {
+    if (!caps?.loop) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const rows = await api('/api/loop/sessions');
+        if (alive) setLoopSessions(rows || []);
+      } catch { /* I 未就绪 */ }
+      if (alive) setTimeout(tick, 3000);
+    };
+    tick();
+    return () => { alive = false; };
+  }, [caps?.loop]);
+
+  const openSession = async (id, role = 'worker') => {
     if (!id) return;
-    setTabs(prev => prev.includes(id) ? prev : [...prev, id]);
-    setActiveKey(id);
+    const key = role === 'loop' ? 'loop:' + id : id;
+    const base = role === 'loop' ? '/api/loop/sessions' : '/api/sessions';
+    const list = role === 'loop' ? loopSessions : sessions;
+    setTabs(prev => prev.includes(key) ? prev : [...prev, key]);
+    setActiveKey(key);
     let data = null;
-    const row = stateRef.current.sessions.find(s => s.id === id);
+    const row = list.find(s => s.id === id);
     if (!row || row.live !== false) {
-      try { data = await api('/api/sessions/' + id); } catch { /* 只有索引里的历史会话 */ }
+      try { data = await api(base + '/' + id); } catch { /* 只有索引里的历史会话 */ }
     }
     if (!data) {
-      data = await post('/api/sessions', { id, workspace: row?.workspace || '', model: row?.model || '' });
+      data = await post(base, { id, workspace: row?.workspace || '', model: row?.model || '' });
     }
     setSnapshot(data);
     localStorage.setItem('openloop.session', id);
@@ -2034,19 +2180,21 @@ function App() {
   };
 
   useEffect(() => {
-    if (!activeId || !caps?.worker) return;
+    if (!activeId) return;
+    const base = activeBase;
     let alive = true;
     const tick = async () => {
       try {
-        const next = await api('/api/sessions/' + activeId);
+        const next = await api(base + '/' + activeId);
         if (alive && next) setSnapshot(next);
       } catch {
         // 只有「索引里有、宿主里没有」才从磁盘恢复；会话被删掉就别再 POST 把他救回来
-        const row = stateRef.current.sessions.find(s => s.id === activeId);
+        const row = (base === '/api/loop/sessions' ? stateRef.current.loopSessions : stateRef.current.sessions)
+          .find(s => s.id === activeId);
         if (!row) {
           if (alive) {
             setSnapshot(null);
-            setTabs(prev => prev.filter(t => t !== activeId));
+            setTabs(prev => prev.filter(t => t !== activeKey));
             setActiveKey('overview');
             setStatus(t('会话已删除：') + activeId);
           }
@@ -2054,7 +2202,7 @@ function App() {
         }
         if (row.live !== false) { if (alive) setTimeout(tick, 800); return; }
         try {
-          const again = await post('/api/sessions', { id: activeId, workspace: row.workspace || '', model: row.model || '' });
+          const again = await post(base, { id: activeId, workspace: row.workspace || '', model: row.model || '' });
           if (alive && again) { setSnapshot(again); setStatus(t('已重连 ') + activeId); }
         } catch (e) { if (alive) setStatus(t('会话读取失败：') + e.message); }
       }
@@ -2062,7 +2210,7 @@ function App() {
     };
     tick();
     return () => { alive = false; };
-  }, [activeId, caps?.worker]);
+  }, [activeId, activeBase, activeKey]);
 
   useEffect(() => {
     let alive = true;
@@ -2072,8 +2220,9 @@ function App() {
         await post('/api/puppet/state', {
           url: location.href,
           tab: s.activeKey,
-          sessionId: s.activeKey === 'overview' || s.activeKey === 'loop' ? '' : s.activeKey,
-          sessionCount: s.sessions.length,
+          sessionId: s.activeKey === 'overview' || s.activeKey === 'loop' ? ''
+            : (s.activeKey.startsWith('loop:') ? s.activeKey.slice(5) : s.activeKey),
+          sessionCount: s.sessions.length + s.loopSessions.length,
           sessionState: s.snapshot?.state || '',
           prompts: (s.snapshot?.prompts || []).length,
           pending: (s.snapshot?.pending || []).length,
@@ -2095,12 +2244,15 @@ function App() {
     return () => { alive = false; };
   }, []);
 
-  const deleteSession = async (id) => {
+  const deleteSession = async (id, role = 'worker') => {
+    const key = role === 'loop' ? 'loop:' + id : id;
+    const base = role === 'loop' ? '/api/loop/sessions' : '/api/sessions';
     try {
-      await api('/api/sessions/' + id, { method: 'DELETE' });
-      setTabs(prev => prev.filter(t => t !== id));
-      if (activeKey === id) { setActiveKey('overview'); setSnapshot(null); }
-      await reloadSessions();
+      await api(base + '/' + id, { method: 'DELETE' });
+      setTabs(prev => prev.filter(t => t !== key));
+      if (activeKey === key) { setActiveKey('overview'); setSnapshot(null); }
+      if (role === 'loop') setLoopSessions(prev => prev.filter(s => s.id !== id));
+      else await reloadSessions();
       message.success(t('已删除会话 ') + id);
     } catch (e) { message.error(t('删除失败：') + e.message); }
   };
@@ -2140,13 +2292,18 @@ function App() {
 
   // 标签栏右键（与 WinForms 壳同一组动作，同一套分组）：活动 = 正在跑的会话
   // 分组：打开/关闭非活动 → 批量关闭 → 隔线，可关闭的 Tab 菜单没有针对自己的项（Web Tab 本身只承担切换）
-  const isRunningTab = id => {
-    const row = sessions.find(s => s.id === id);
-    return (snapshot && snapshot.id === id ? snapshot.state : row?.state) === 'running';
+  const isRunningTab = key => {
+    const loop = key.startsWith('loop:');
+    const id = loop ? key.slice(5) : key;
+    const row = (loop ? loopSessions : sessions).find(s => s.id === id);
+    return (snapshot && snapshot.id === id && activeKey === key ? snapshot.state : row?.state) === 'running';
   };
   const onTabMenu = key => {
     if (key === 'openactive') {
-      const running = sessions.filter(s => s.state === 'running').map(s => s.id);
+      const running = [
+        ...sessions.filter(s => s.state === 'running').map(s => s.id),
+        ...loopSessions.filter(s => s.state === 'running').map(s => 'loop:' + s.id)
+      ];
       if (running.length === 0) return message.info(t('没有运行中的会话'));
       setTabs(prev => {
         const next = [...prev];
@@ -2154,13 +2311,14 @@ function App() {
         return next;
       });
     } else if (key === 'closenactive') {
-      if (sessions.length === 0) return message.warning(t('会话列表还没加载完'));
+      if (sessions.length === 0 && loopSessions.length === 0) return message.warning(t('会话列表还没加载完'));
       const keep = tabs.filter(isRunningTab);
       setTabs(keep);
       if (!keep.includes(activeKey) && activeKey !== 'overview' && activeKey !== 'loop') setActiveKey('overview');
     } else if (key === 'closeworker') {
-      setTabs([]);
-      if (activeKey !== 'overview' && activeKey !== 'loop') setActiveKey('overview');
+      const keep = tabs.filter(t => t.startsWith('loop:'));
+      setTabs(keep);
+      if (!keep.includes(activeKey) && activeKey !== 'overview' && activeKey !== 'loop') setActiveKey('overview');
     }
   };
   const tabMenu = id => ({
@@ -2182,15 +2340,19 @@ function App() {
   });
   const tabLabel = (label, id) => h(Dropdown, { trigger: ['contextMenu'], menu: tabMenu(id) }, label);
 
-  const sessionTab = id => {
-    const row = sessions.find(s => s.id === id);
-    const state = (snapshot && snapshot.id === id ? snapshot.state : row?.state) || 'idle';
+  const sessionTab = key => {
+    const loop = key.startsWith('loop:');
+    const id = loop ? key.slice(5) : key;
+    const row = (loop ? loopSessions : sessions).find(s => s.id === id);
+    const mine = snapshot && snapshot.id === id && activeKey === key;
+    const state = (mine ? snapshot.state : row?.state) || 'idle';
+    const waiting = (mine ? snapshot.waiting : row?.waiting) > 0 && state !== 'running';
     return {
-      key: id,
+      key,
       label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 200 } },
-        h(Dot, { state }),
+        h(Dot, { state, waiting }),
         h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-          snapshot && snapshot.id === id ? (snapshot.title || id) : (row?.title || row?.model || id))), id)
+          (mine ? (snapshot.title || id) : (row?.title || row?.model || id)))), key)
     };
   };
 
@@ -2210,12 +2372,16 @@ function App() {
       caps
     });
   } else if (activeKey === 'loop') {
-    page = h(LoopPage, { defaultWorkspace: caps?.workspace || '', shot, setShot });
+    page = h(LoopPage, {
+      defaultWorkspace: caps?.workspace || '', shot, setShot,
+      sessions: loopSessions, onOpen: id => openSession(id, 'loop')
+    });
   } else {
     page = h(SessionPage, {
       snapshot, models, recent, images, activeId, shot, setShot, reloadModels,
-      onModel: (m, e) => post(`/api/sessions/${activeId}/model`, { model: m, effort: e }),
-      onDelete: deleteSession
+      base: activeBase, role: loopActive ? 'loop' : 'worker',
+      onModel: (m, e) => post(`${activeBase}/${activeId}/model`, { model: m, effort: e }),
+      onDelete: id => deleteSession(id, loopActive ? 'loop' : 'worker')
     });
   }
 
@@ -2229,7 +2395,11 @@ function App() {
         h(Tabs, {
           type: 'editable-card', size: 'small', hideAdd: true,
           activeKey, items: tabItems,
-          onChange: key => { setActiveKey(key); if (key !== 'overview' && key !== 'loop') openSession(key); },
+          onChange: key => {
+            setActiveKey(key);
+            if (key === 'overview' || key === 'loop') return;
+            openSession(key.startsWith('loop:') ? key.slice(5) : key, key.startsWith('loop:') ? 'loop' : 'worker');
+          },
           onEdit: (key, action) => {
             if (action !== 'remove') return;
             setTabs(prev => prev.filter(t => t !== key));

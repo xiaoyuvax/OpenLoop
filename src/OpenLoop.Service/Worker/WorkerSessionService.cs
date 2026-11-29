@@ -83,6 +83,9 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>会话查阅宿主：始终非空，@ 引用同工作区会话时模型用 ReadSession 按轮查（与协作开关无关）。</summary>
         public ICollabHost SessionReader { get; set; }
+
+        /// <summary>Shell(background=true) 的落点：宿主盯着它，结束/超时后把结果作为宿主消息送回会话。</summary>
+        public Action<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; set; }
     }
 
     public sealed class WorkerRunContext
@@ -109,6 +112,9 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>模型结束原因（content_filter 等），界面据此解释空回复。</summary>
         public string FinishReason { get; set; }
+
+        /// <summary>本轮把命令交给了运行时后台（会被会话清理杀掉、不会回调）：宿主据此提醒模型改用 background=true。</summary>
+        public string NativeBackground { get; set; }
         public bool BudgetExhausted { get; set; }
         public bool StoppedByUser { get; set; }
         public bool StoppedByGuard { get; set; }
@@ -176,10 +182,21 @@ namespace OpenLoop.Service.Worker
                     .Concat(CollabTools.For(request.Collab, request.SessionId, includeReadSession: false))
                     .Concat(CollabTools.Read(request.SessionReader, request.SessionId))
                     .Concat(WorkerScopeRules.LoopApp(workspace, request.SessionId))
-                    .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments)),
-                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace));
+                    .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
+                    // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost
+                    .Concat([
+                        new OpenLoop.Core.Tools.Builtin.RecordFindingTool(
+                            workspace, source: "worker", projectScoped: true),
+                        // 问题账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）
+                        new OpenLoop.Core.Tools.Builtin.MarkFindingTool(workspace),
+                        // 涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区（与用户渠道 /complain、/report host 平行）
+                        new OpenLoop.Core.Tools.Builtin.ReportHostTool(OpenLoop.Service.Source.LoopScope.SourceRoot)
+                    ]),
+                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background);
 
             var trace = TraceWriter.Start(workspace, request.Tag, request.Text, request.Model);
+            // 原生 shell 被移到后台时留个记号：那个进程随会话清理被终止，本轮收尾后由宿主提醒模型
+            string nativeBackground = null;
             // 宿主接线（与 Loop/旁路共用 ReasonerWiring）：通报、原生工具、进度、软停止一次接全。
             ReasonerWiring.Attach(reasoner, new ReasonerWiring.Host
             {
@@ -189,6 +206,7 @@ namespace OpenLoop.Service.Worker
                 {
                     trace.NativeTool(tool);
                     request.Step?.Invoke(ReasonerWiring.NativeStep(tool));
+                    nativeBackground ??= NativeBackground.Label(tool.Tool, tool.Output);
                 },
                 ModelProgress = request.ModelProgress,
                 // 「立即」是一次调用内部的工具边界：整轮只在 RunAsync 外查停止太迟
@@ -292,6 +310,7 @@ namespace OpenLoop.Service.Worker
             }
             finally
             {
+                result.NativeBackground ??= nativeBackground;
                 // 失败/中断时 run.Transcript 拿不到：退回最后一次真正发出去的消息，
                 // 否则这一轮的上下文（含前面所有历史）全都丢了，下一轮只能当新对话。
                 if (result.Transcript == null && lastRequest != null)

@@ -1,4 +1,5 @@
 using System.Text;
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
 using OpenLoop.Service.Logging;
@@ -75,9 +76,10 @@ namespace OpenLoop.Service.Loop
                     }
                 }
 
-                string prompt = string.IsNullOrWhiteSpace(task.Context)
-                    ? task.Prompt
-                    : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt;
+                string prompt = CollabTools.Brief(AgentIdentity.IdForLoop(initiatorId, workspace))
+                    + (string.IsNullOrWhiteSpace(task.Context)
+                        ? task.Prompt
+                        : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt);
                 Send(id, "task", prompt);
 
                 sb.Append("- ").Append(id).Append(' ').AppendLine(task.Title);

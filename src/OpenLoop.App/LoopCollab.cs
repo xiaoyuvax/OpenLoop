@@ -16,6 +16,7 @@ namespace OpenLoop.App
         private readonly LoopView _initiator;
         private readonly Func<CollabTask, LoopView> _open;
         private readonly Func<IReadOnlyList<LoopView>> _peers;
+        private readonly Action<LoopView, IReadOnlyList<LoopView>> _grouped;
 
         /// <summary>本会话启动过的协作会话 id（CollabMonitor 省略 sessions 时盯这些）。</summary>
         private readonly List<string> _spawned = [];
@@ -23,11 +24,12 @@ namespace OpenLoop.App
         private readonly Dictionary<string, CancellationTokenSource> _loops = new(StringComparer.OrdinalIgnoreCase);
 
         public LoopCollabHost(LoopView initiator, Func<CollabTask, LoopView> open,
-            Func<IReadOnlyList<LoopView>> peers)
+            Func<IReadOnlyList<LoopView>> peers, Action<LoopView, IReadOnlyList<LoopView>> grouped = null)
         {
             _initiator = initiator;
             _open = open;
             _peers = peers;
+            _grouped = grouped;
         }
 
         public string StartCollab(string initiatorId, IReadOnlyList<CollabTask> tasks)
@@ -38,6 +40,7 @@ namespace OpenLoop.App
             var sb = new StringBuilder();
             sb.Append("已启动 ").Append(tasks.Count)
               .AppendLine(" 个协作会话（同工作区、平级的 Loop 会话；各自独立跑，不是你的子 agent）：");
+            var views = new List<LoopView>();
             foreach (var task in tasks)
             {
                 LoopView view;
@@ -57,14 +60,17 @@ namespace OpenLoop.App
                 }
 
                 _spawned.Add(view.SessionId);
-                string prompt = string.IsNullOrWhiteSpace(task.Context)
-                    ? task.Prompt
-                    : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt;
+                views.Add(view);
+                string prompt = CollabTools.Brief(_initiator.BoardIdValue)
+                    + (string.IsNullOrWhiteSpace(task.Context)
+                        ? task.Prompt
+                        : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt);
                 view.Post(prompt);
                 sb.Append("- ").Append(view.SessionId).Append(' ').Append(task.Title)
                   .Append("（模型 ").Append(view.Model).AppendLine("）");
             }
 
+            if (views.Count > 0) _grouped?.Invoke(_initiator, views);
             sb.Append("下一步：调用 CollabMonitor（省略 sessions 即盯这些会话），它们的进展会作为仿用户消息进入你的队列。");
             return sb.ToString();
         }
@@ -196,7 +202,7 @@ namespace OpenLoop.App
                 string assistant = last.AssistantText ?? "";
                 bool failed = OpenLoop.Core.Messages.ServerNotice.IsNotice(assistant);
                 string tail = !string.IsNullOrWhiteSpace(assistant) ? assistant : last.ToolCallLines;
-                return $"{StateTextOf(last, failed)} · {(failed ? "错误" : "结尾")}：" + Clip(tail ?? "", 200);
+                return $"{StateTextOf(last, failed)} · {(failed ? Localization.T("错误：") : Localization.T("结尾："))}" + Clip(tail ?? "", 200);
             }
             catch
             {
@@ -207,7 +213,7 @@ namespace OpenLoop.App
         private static string StateTextOf(ChatTurn last, bool failed)
         {
             // 空白正文按落盘时的补说明规则已是「已结束」口径；协作提示轮（Notice）没有正文不算失败
-            return failed ? "已停止/异常结束" : "已正常结束";
+            return failed ? Localization.T("已停止/异常结束") : Localization.T("已正常结束");
         }
 
         /// <summary>
@@ -308,10 +314,10 @@ namespace OpenLoop.App
         /// <summary>状态词：与 Worker 侧 CollabStatus.StateText 同一套说法。</summary>
         internal static string StateText(SessionState state) => state switch
         {
-            SessionState.Running => "运行中",
-            SessionState.Done => "已正常结束",
-            SessionState.Interrupted => "已停止/异常结束",
-            _ => "空闲（尚未开跑）"
+            SessionState.Running => Localization.T("运行中"),
+            SessionState.Done => Localization.T("已正常结束"),
+            SessionState.Interrupted => Localization.T("已停止/异常结束"),
+            _ => Localization.T("空闲（尚未开跑）")
         };
 
         internal static string Listing(IReadOnlyList<LoopView> views)

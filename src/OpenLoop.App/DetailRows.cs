@@ -5,9 +5,10 @@ using System.Windows.Forms;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 侧栏详情页信息区（工作区 / 模型 + 强度 / 上下文 / 成本 + 状态）的统一布局：
-    /// 两栏等宽、都左对齐，工作区与上下文各占一整行；文本单行省略、跟着容器宽度伸缩。
-    /// Worker（SessionView）与 Loop（LoopView）共用，免得两侧各摆一套、列宽与行高对不上。
+    /// 侧栏详情页信息区（工作区 / 模型 / 强度 / 上下文 / 成本 + 状态）的统一布局：
+    /// 工作区、模型、强度、上下文各占一整行、左对齐、单行省略；只有成本与状态两栏平分一行。
+    /// 工作区名后面的图标按钮、上下文后面的上限下拉都紧跟左侧文本。
+    /// Worker（SessionView）与 Loop（LoopView）共用，免得两侧各摆一套、行高对不上。
     /// 容器与 Controls.Add 仍写在各自 Designer 里（设计器兼容约定）。
     /// </summary>
     internal static class DetailRows
@@ -15,7 +16,7 @@ namespace OpenLoop.App
         internal const int WorkspaceRowHeight = 30;
         internal const int RowHeight = 26;
         internal const int ContextRowHeight = 32;
-        internal const int IconWidth = 30;
+        internal const int IconSize = 26;
         internal const int ContextWidth = 92;
 
         /// <summary>上下文上限下拉：0 = 自动（目录 / 内置表 / 默认），其余是固定窗口。</summary>
@@ -30,43 +31,66 @@ namespace OpenLoop.App
             ("1M", 1000000)
         ];
 
-        /// <summary>四行网格：工作区（整行）/ 模型 + 强度 / 上下文（整行）/ 成本 + 状态。</summary>
+        /// <summary>五行网格：工作区 / 模型 / 强度 / 上下文 / 成本 + 状态。</summary>
         internal static void ConfigureGrid(TableLayoutPanel grid)
         {
             grid.ColumnCount = 2;
-            grid.RowCount = 4;
+            grid.RowCount = 5;
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, WorkspaceRowHeight));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, RowHeight));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, ContextRowHeight));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, RowHeight));
-            grid.Margin = new Padding(0, 0, 0, 10);
+            for (int i = 0; i < 5; i++)
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0F));
+            grid.Margin = new Padding(0, 0, 0, 6);
             ApplyMetrics(grid);
         }
 
         /// <summary>
-        /// 行高与右列宽是运行时算出来的像素，必须按屏缩放；构造时控件可能还没拿到真实 DPI，
+        /// 行高与行内控件尺寸是运行时算出来的像素，必须按屏缩放；构造时控件可能还没拿到真实 DPI，
         /// 所以 Fit 每次布局都再核一遍（幂等）。
         /// </summary>
         private static void ApplyMetrics(TableLayoutPanel grid)
         {
-            int row = Dip(grid, RowHeight);
             int workspace = Dip(grid, WorkspaceRowHeight);
+            int row = Dip(grid, RowHeight);
             int context = Dip(grid, ContextRowHeight);
             grid.RowStyles[0].Height = workspace;
             grid.RowStyles[1].Height = row;
-            grid.RowStyles[2].Height = context;
-            grid.RowStyles[3].Height = row;
-            grid.Height = workspace + row + context + row;
-            if (grid.GetControlFromPosition(0, 0) is TableLayoutPanel ws)
+            grid.RowStyles[2].Height = row;
+            grid.RowStyles[3].Height = context;
+            grid.RowStyles[4].Height = row;
+            grid.Height = workspace + row + row + context + row;
+
+            if (grid.GetControlFromPosition(0, 0) is FlowLayoutPanel ws)
             {
-                ws.ColumnStyles[1].Width = Dip(grid, IconWidth);
-                if (ws.GetControlFromPosition(1, 0) is AntdUI.Button button)
-                    button.Size = new Size(Dip(grid, 26), Dip(grid, 26));
+                Hug(ws, workspace);
+                if (ws.Controls.Count > 1 && ws.Controls[1] is AntdUI.Button button)
+                {
+                    button.Size = new Size(Dip(grid, IconSize), Dip(grid, IconSize));
+                    button.Margin = new Padding(Dip(grid, 4), Math.Max(0, (workspace - button.Height) / 2), 0, 0);
+                }
             }
-            if (grid.GetControlFromPosition(0, 2) is TableLayoutPanel ctx)
-                ctx.ColumnStyles[1].Width = Dip(grid, ContextWidth);
+            if (grid.GetControlFromPosition(0, 3) is FlowLayoutPanel ctx)
+            {
+                Hug(ctx, context);
+                if (ctx.Controls.Count > 1 && ctx.Controls[1] is AntdUI.Select select)
+                {
+                    select.Size = new Size(Dip(grid, ContextWidth), Dip(grid, IconSize));
+                    select.Margin = new Padding(Dip(grid, 4), Math.Max(0, (context - select.Height) / 2), 0, 0);
+                }
+            }
+        }
+
+        /// <summary>行内首列标签按文本量宽（超出剩余宽度就省略），后面的控件因此紧贴文本。</summary>
+        private static void Hug(FlowLayoutPanel row, int height)
+        {
+            if (row.Controls.Count < 2 || row.Controls[0] is not AntdUI.Label label) return;
+            Control trailing = row.Controls[1];
+            label.Height = height;
+            int available = row.ClientSize.Width - trailing.Width - trailing.Margin.Horizontal;
+            if (available <= 0) return;
+            int preferred = TextRenderer.MeasureText(label.Text, label.Font).Width + Dip(label, 4);
+            int width = Math.Min(preferred, available);
+            if (label.Width != width) label.Width = width;
         }
 
         /// <summary>上面这些常量是 96 DPI 下的 DIP：运行时算出来的像素要自己按屏缩放。</summary>
@@ -85,40 +109,42 @@ namespace OpenLoop.App
             label.Margin = new Padding(0);
         }
 
-        /// <summary>工作区行：名字占满剩余宽度，纯图标按钮固定在右侧。</summary>
-        internal static void ConfigureWorkspaceRow(TableLayoutPanel row) => ConfigureRow(row, IconWidth);
-
-        internal static void ConfigureContextRow(TableLayoutPanel row) => ConfigureRow(row, ContextWidth);
-
-        private static void ConfigureRow(TableLayoutPanel row, int rightWidth)
+        /// <summary>紧跟后面控件的标签：宽度按文本算，不参与流式拉伸。</summary>
+        internal static void ConfigureHugLabel(AntdUI.Label label)
         {
-            row.ColumnCount = 2;
-            row.RowCount = 1;
-            row.Dock = DockStyle.Fill;
-            row.Margin = new Padding(0);
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(row, rightWidth)));
-            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            ConfigureLabel(label);
+            label.Dock = DockStyle.None;
         }
 
-        /// <summary>「打开工作区」的纯图标按钮：与同排文字等高，居中放在行尾。</summary>
+        /// <summary>行容器：标签与紧随其后的控件从左往右排，不换行、不滚动。</summary>
+        internal static void ConfigureRow(FlowLayoutPanel row)
+        {
+            row.FlowDirection = FlowDirection.LeftToRight;
+            row.WrapContents = false;
+            row.AutoScroll = false;
+            row.Dock = DockStyle.Fill;
+            row.Margin = new Padding(0);
+            row.Padding = new Padding(0);
+        }
+
+        /// <summary>「打开工作区」的纯图标按钮：与同排文字等高，紧贴工作区名。</summary>
         internal static void ConfigureIconButton(AntdUI.Button button)
         {
             button.Text = "";
             button.Ghost = true;
             button.Radius = 8;
-            button.Size = new Size(Dip(button, 26), Dip(button, 26));
-            button.Anchor = AnchorStyles.None;
-            button.Margin = new Padding(0);
+            button.Size = new Size(Dip(button, IconSize), Dip(button, IconSize));
+            button.Margin = new Padding(Dip(button, 4), 0, 0, 0);
         }
 
         internal static void ConfigureContextSelect(AntdUI.Select select)
         {
-            select.Dock = DockStyle.Fill;
+            select.Dock = DockStyle.None;
             select.Radius = 8;
             select.Font = new Font("Segoe UI", 9F);
             select.ListAutoWidth = true;
-            select.Margin = new Padding(0, Dip(select, 3), 0, Dip(select, 3));
+            select.Size = new Size(Dip(select, ContextWidth), Dip(select, IconSize));
+            select.Margin = new Padding(Dip(select, 4), 0, 0, 0);
             select.Items.Add(new AntdUI.SelectItem(Localization.T("ContextAuto")) { Tag = 0 });
             foreach (var (label, value) in ContextChoices)
                 select.Items.Add(new AntdUI.SelectItem(label) { Tag = value });
@@ -165,9 +191,9 @@ namespace OpenLoop.App
         internal static void Fit(TableLayoutPanel grid, FlowLayoutPanel flow)
         {
             if (grid == null || flow == null || grid.IsDisposed || flow.IsDisposed) return;
-            ApplyMetrics(grid);
             int width = flow.ClientSize.Width - flow.Padding.Horizontal - grid.Margin.Horizontal;
             if (width > 0 && grid.Width != width) grid.Width = width;
+            ApplyMetrics(grid);
         }
     }
 }

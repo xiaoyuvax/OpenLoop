@@ -119,7 +119,13 @@ namespace OpenLoop.App
         }
 
         /// <summary>按当前提供商与「只看免费」重填模型列表；返回实际选中的模型（原选择被筛掉时退到第一条）。</summary>
-        public string FillModels(string model)
+        public string FillModels(string model) => FillModels(model, keep: false);
+
+        /// <summary>
+        /// keep=true：程序性选中（/new、/fork 等复制来源会话参数）时原样保留该模型，
+        /// 即使它被「只看免费」或提供商过滤掉也补一条显式项——复制过来的参数不该被悄悄换掉。
+        /// </summary>
+        private string FillModels(string model, bool keep)
         {
             string result = model;
             Guard(() =>
@@ -135,7 +141,8 @@ namespace OpenLoop.App
 
                 ModelChoices.Fill(_model, models, settings);
 
-                if (provider == null && !string.IsNullOrWhiteSpace(result) && models.All(m => m.Id != result))
+                bool missing = !string.IsNullOrWhiteSpace(result) && models.All(m => m.Id != result);
+                if ((provider == null || keep) && missing)
                 {
                     var current = ModelCatalog.All.FirstOrDefault(m => m.Id == result);
                     _model.Items.Add(new AntdUI.SelectItem(current?.Name ?? result) { Tag = result });
@@ -143,7 +150,8 @@ namespace OpenLoop.App
 
                 // 该提供商没有可用模型时清空选中（保留旧 id 会变成 Items 里不存在的幽灵选中，下拉弹不出来）；
                 // 全部提供商（provider == null）时不随便换掉用户显式选的模型。占位提示项不作为选中值。
-                if (provider != null && models.All(m => m.Id != result) && result != "__notfree__")
+                if (keep && missing) { }
+                else if (provider != null && models.All(m => m.Id != result) && result != "__notfree__")
                     result = models.FirstOrDefault()?.Id is string first && first != "__notfree__" ? first : "";
                 else if (string.IsNullOrWhiteSpace(result) && models.Count > 0 && models[0].Id != "__notfree__")
                     result = models[0].Id;
@@ -153,15 +161,59 @@ namespace OpenLoop.App
             return result;
         }
 
-        /// <summary>程序性选中模型；当前提供商没有它时先退回「全部提供商」再重填。</summary>
+        /// <summary>
+        /// 程序性选中模型：先按模型反查它所属的提供商并选中，再按该提供商重填模型列表。
+        /// /new、/fork、转交、/complain 复制来源会话参数时走这里，提供商也跟着复制（此前只复制模型，
+        /// 提供商停在「全部提供商」）。
+        /// </summary>
         public string Select(string model)
         {
             if (string.IsNullOrWhiteSpace(model)) return model;
             string result = model.Trim();
-            var provider = _provider.SelectedValue as ProviderConfig;
-            if (provider != null && !(provider.Models ?? []).Contains(result, StringComparer.OrdinalIgnoreCase))
-                Guard(() => _provider.SelectedIndex = 0);
-            return FillModels(result);
+            SelectProviderFor(result);
+            return FillModels(result, keep: true);
+        }
+
+        /// <summary>按模型反查提供商并选中（第一个包含它的，与 AppSettings.ProviderFor 同口径）；不属于任何提供商就留在「全部提供商」。</summary>
+        public void SelectProviderFor(string model)
+        {
+            string name = null;
+            if (!string.IsNullOrWhiteSpace(model))
+            {
+                string id = model.Trim();
+                foreach (var (providerName, tag) in ProviderList.All(_settings?.Invoke()))
+                {
+                    if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
+                    {
+                        name = providerName;
+                        break;
+                    }
+                }
+            }
+            SelectProviderByName(name);
+        }
+
+        /// <summary>按名称选中提供商；name 为空或列表里没有就选中「全部提供商」（第 0 项）。</summary>
+        private void SelectProviderByName(string name)
+        {
+            Guard(() =>
+            {
+                int index = 0;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    for (int i = 1; i < _provider.Items.Count; i++)
+                    {
+                        if (_provider.Items[i] is AntdUI.SelectItem item
+                            && item.Tag is ProviderConfig provider
+                            && string.Equals(provider.Name, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            index = i;
+                            break;
+                        }
+                    }
+                }
+                _provider.SelectedIndex = index;
+            });
         }
 
         /// <summary>

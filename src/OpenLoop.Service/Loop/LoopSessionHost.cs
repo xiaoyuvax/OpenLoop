@@ -86,6 +86,10 @@ namespace OpenLoop.Service.Loop
         public string TraceDirectory { get; set; }
         public string Title { get; set; }
         public bool Live { get; set; }
+
+        /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
+        public int Waiting { get; set; }
+
         public string Outcome { get; set; }
         public decimal? Cost { get; set; }
         public int? ContextTokens { get; set; }
@@ -640,6 +644,7 @@ namespace OpenLoop.Service.Loop
             ContextTokens = session.ContextTokens,
             Steps = session.Steps,
             Live = true,
+            Waiting = session.Background.Count,
             Parent = ParentOf(session.Id)
         };
 
@@ -660,6 +665,7 @@ namespace OpenLoop.Service.Loop
             ContextLimit = ModelCatalog.ContextLimit(session.Model, session.Settings()),
             Steps = session.Steps,
             Live = true,
+            Waiting = session.Background.Count,
             Parent = ParentOf(session.Id),
             Turns = session.Turns.Select(t => new LoopTurn
             {
@@ -770,6 +776,12 @@ namespace OpenLoop.Service.Loop
             public List<LoopTurn> Turns { get; } = [];
             public List<PendingSend> Pending { get; } = [];
             public List<Prompt> Prompts { get; } = [];
+
+            /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
+            public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
+
+            /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
+            public bool BackgroundWarned { get; set; }
 
             public string State { get; set; } = Idle;
             public int Revision { get; set; }

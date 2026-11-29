@@ -6,7 +6,8 @@ namespace OpenLoop.Core.Store
 {
     /// <summary>
     /// 一条观察。只记「还没处置、且能分派到某个可改进对象」的问题；
-    /// 当场修好的、环境故障、一次性事故不写进来。
+    /// 当场修好的、环境故障、一次性事故不写进来；「测试未做」「视觉核对未做」
+    /// 「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项也不写。
     /// </summary>
     public sealed class FindingRecord
     {
@@ -30,8 +31,8 @@ namespace OpenLoop.Core.Store
     }
 
     /// <summary>
-    /// Loop 观察结论的 append-only 账：.openloop/loop/findings.jsonl。
-    /// 只追加，不修改账本与 trace；Worker 的工具看不到这个目录。
+    /// findings 的 append-only 账：.openloop/loop/findings.jsonl。
+    /// 只追加，不修改账本与 trace；Worker 与 Loop 各记本工作区（Loop 只记 OpenLoop 工作区）。
     /// 处置状态不原地改，另记在 <see cref="FindingTriage"/>。
     /// </summary>
     public static class FindingsLog

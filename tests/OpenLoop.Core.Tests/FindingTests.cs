@@ -1,4 +1,6 @@
 using OpenLoop.Core.Store;
+using OpenLoop.Core.Tools;
+using OpenLoop.Core.Tools.Builtin;
 using Xunit;
 
 namespace OpenLoop.Core.Tests;
@@ -122,5 +124,59 @@ public sealed class FindingTests : IDisposable
         Assert.Contains("B-1", text);
         Assert.Contains("行高算错", text);
         Assert.Contains("重算", text);
+    }
+
+    [Fact]
+    public void Report_can_target_a_named_workspace_or_host()
+    {
+        string current = Path.Combine(_root, "current");
+        string other = Path.Combine(_root, "other");
+        string host = Path.Combine(_root, "openloop");
+        string[] all = [current, other, host];
+
+        Assert.True(FindingTriage.Report(current, "/report other 行高算错", host, all).Ok);
+        Assert.Single(FindingsLog.Read(other));
+        Assert.Empty(FindingsLog.Read(current));
+
+        Assert.True(FindingTriage.Report(current, "/report host harness 思考链太快", host, all).Ok);
+        var finding = Assert.Single(FindingsLog.Read(host));
+        Assert.Equal(FindingTriage.Harness, finding.Target);
+
+        Assert.True(FindingTriage.Report(current, "/report 默认记本工作区", host, all).Ok);
+        Assert.Single(FindingsLog.Read(current));
+    }
+
+    [Fact]
+    public async Task ReportHost_writes_worker_finding_to_openloop_workspace()
+    {
+        string project = Path.Combine(_root, "project");
+        string host = Path.Combine(_root, "openloop");
+        var tool = new ReportHostTool(host);
+
+        var result = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["summary"] = "宿主提示词漏了收尾规则",
+            ["target"] = "harness",
+            ["object"] = "prompt"
+        }), default);
+
+        Assert.True(result.Ok, result.Error);
+        var finding = Assert.Single(FindingsLog.Read(host));
+        Assert.Equal("worker", finding.Source);
+        Assert.Equal(FindingTriage.Harness, finding.Target);
+        Assert.Equal("prompt", finding.Object);
+        Assert.Empty(FindingsLog.Read(project));
+    }
+
+    [Fact]
+    public async Task ReportHost_rejects_missing_summary_or_host()
+    {
+        var missing = await new ReportHostTool(Path.Combine(_root, "openloop"))
+            .ExecuteAsync(new ToolArgs(new Dictionary<string, object>()), default);
+        Assert.False(missing.Ok);
+
+        var noHost = await new ReportHostTool("")
+            .ExecuteAsync(new ToolArgs(new Dictionary<string, object> { ["summary"] = "x" }), default);
+        Assert.False(noHost.Ok);
     }
 }

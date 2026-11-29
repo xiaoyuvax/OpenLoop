@@ -4,7 +4,7 @@ using OpenLoop.Core.Store;
 namespace OpenLoop.Core.Tools.Builtin
 {
     /// <summary>
-    /// Loop 专用：回写一条 finding 的处置状态。
+    /// Loop 与 Worker 共用：回写本工作区一条 finding 的处置状态。
     /// 问题账本起的处理会话靠它把「已修 / 不做」记进 triage.jsonl，账本窗口刷新就能看到。
     /// </summary>
     public sealed class MarkFindingTool : ITool

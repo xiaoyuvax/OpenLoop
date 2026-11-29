@@ -14,6 +14,8 @@ namespace OpenLoop.App
         private AntdUI.Select _selCtx;
         private AntdUI.Label _lblType;
         private AntdUI.Select _selType;
+        private AntdUI.Label _lblRate;
+        private AntdUI.InputNumber _numRate;
         private AntdUI.Label _lblHint;
         private FlowLayoutPanel _buttons;
         private AntdUI.Button _btnCancel;
@@ -38,6 +40,8 @@ namespace OpenLoop.App
             _selCtx = new AntdUI.Select();
             _lblType = new AntdUI.Label();
             _selType = new AntdUI.Select();
+            _lblRate = new AntdUI.Label();
+            _numRate = new AntdUI.InputNumber();
             _lblHint = new AntdUI.Label();
             _buttons = new FlowLayoutPanel();
             _btnCancel = new AntdUI.Button();
@@ -47,9 +51,10 @@ namespace OpenLoop.App
 
             _root.Dock = DockStyle.Fill;
             _root.ColumnCount = 2;
-            _root.RowCount = 6;
+            _root.RowCount = 7;
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
@@ -63,7 +68,7 @@ namespace OpenLoop.App
             ConfigureLabel(_lblName, Localization.T("DisplayNameLabel"));
             ConfigureLabel(_lblCtx, Localization.T("Context"));
             ConfigureLabel(_lblType, Localization.T("ModelType"));
-
+            ConfigureLabel(_lblRate, Localization.T("ModelCallsPerMinute"));
             _txtId.Dock = DockStyle.Fill;
             _txtId.Radius = 8;
             _txtId.BorderWidth = 1;
@@ -83,6 +88,18 @@ namespace OpenLoop.App
             _selType.Dock = DockStyle.Fill;
             _selType.Radius = 8;
             _selType.Margin = new Padding(0, 6, 0, 6);
+
+            _numRate.Dock = DockStyle.Fill;
+            _numRate.Radius = 8;
+            _numRate.Minimum = 0;
+            _numRate.Maximum = 100000;
+            _numRate.Increment = 1;
+            _numRate.DecimalPlaces = 0;
+            _numRate.ShowControl = false;
+            _numRate.KeyboardModifyEnabled = false;
+            _numRate.WheelModifyEnabled = false;
+            _numRate.PlaceholderText = Localization.T("ModelCallsPerMinuteHint");
+            _numRate.Margin = new Padding(0, 6, 0, 6);
 
             _lblHint.AutoSize = false;
             _lblHint.Dock = DockStyle.Fill;
@@ -120,9 +137,11 @@ namespace OpenLoop.App
             _root.Controls.Add(_selCtx, 1, 2);
             _root.Controls.Add(_lblType, 0, 3);
             _root.Controls.Add(_selType, 1, 3);
-            _root.Controls.Add(_lblHint, 0, 4);
+            _root.Controls.Add(_lblRate, 0, 4);
+            _root.Controls.Add(_numRate, 1, 4);
+            _root.Controls.Add(_lblHint, 0, 5);
             _root.SetColumnSpan(_lblHint, 2);
-            _root.Controls.Add(_buttons, 0, 5);
+            _root.Controls.Add(_buttons, 0, 6);
             _root.SetColumnSpan(_buttons, 2);
 
             AutoScaleDimensions = new SizeF(7F, 17F);

@@ -25,6 +25,9 @@ namespace OpenLoop.App
         public static Color Loop { get; private set; } = Color.FromArgb(114, 46, 209);
         public static Color Puppet { get; private set; } = Color.FromArgb(19, 194, 194);
 
+        /// <summary>等待后台回调（时钟外环）：与 Web 壳同一颗橙色。</summary>
+        public static Color Wait { get; private set; } = Color.FromArgb(250, 173, 20);
+
         /// <summary>agent 自动插入的提示（协作提示 / 协作监测汇报）底色：Windows 标准色 LightYellow。</summary>
         public static Color AutoInsertBack { get; private set; } = Color.FromArgb(255, 255, 224);
 

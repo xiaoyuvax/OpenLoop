@@ -12,18 +12,24 @@ namespace OpenLoop.Core.Tools.Builtin
         private readonly WorkspaceScope _scope;
         private readonly ApprovalHandler _approve;
         private readonly bool _inheritEnvironment;
+        private readonly Action<BackgroundCommand> _background;
 
         public ShellTool(WorkspaceScope scope, ApprovalHandler approve = null,
-            bool inheritEnvironment = false)
+            bool inheritEnvironment = false, Action<BackgroundCommand> background = null)
         {
             _scope = scope;
             _approve = approve;
             _inheritEnvironment = inheritEnvironment;
+            _background = background;
         }
 
         public string Name => "Shell";
-        public string Description => "在工作目录内以 argv 方式执行命令（不经 shell）。危险命令被拒绝，风险命令需要用户批准；子进程不继承密钥。";
-        public string ParamsSchema => "argv: string[]（必需；argv[0] 是可执行文件，例如 [\"dotnet\",\"build\"]）; cwd: string 可选，默认工作目录; timeoutSeconds: number 可选，默认 60，最大 600";
+        public string Description => "在工作目录内以 argv 方式执行命令（不经 shell）。危险命令被拒绝，风险命令需要用户批准；子进程不继承密钥。"
+            + "长命令（构建、发布、测试）用 background=true：交给宿主在后台执行，完成或超时后以宿主消息回到本会话；"
+            + "运行时的原生 shell 移到后台的进程随本轮结束被清理，不会回来。";
+        public string ParamsSchema => "argv: string[]（必需；argv[0] 是可执行文件，例如 [\"dotnet\",\"build\"]）; cwd: string 可选，默认工作目录; "
+            + "timeoutSeconds: number 可选，默认 60，最大 600（background=true 时是等待上限，默认 600，最大 3600）; "
+            + "background: bool 可选，true=宿主后台执行并回调本会话（只有这个模式会回调）";
         public bool IsReadOnly => false;
 
         public async Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -57,6 +63,30 @@ namespace OpenLoop.Core.Tools.Builtin
                 var decision = _approve(new ApprovalRequest(ApprovalKind.SensitiveAction, Name, line, reason));
                 if (decision == ApprovalDecision.Deny)
                     return AgentToolResult.Failure($"用户拒绝执行：{line}");
+            }
+
+            if (args.Bool("background", false) && _background == null)
+                return AgentToolResult.Failure(
+                    "本会话没有后台回调通道，background=true 不可用；请去掉 background 前台执行，或把命令拆小。");
+
+            if (args.Bool("background", false))
+            {
+                int wait = Math.Clamp(args.Int("timeoutSeconds", BackgroundCommand.DefaultTimeoutSeconds),
+                    5, BackgroundCommand.MaxTimeoutSeconds);
+                BackgroundCommand command;
+                try
+                {
+                    command = BackgroundCommand.Start(argv, workingDir,
+                        Path.Combine(_scope.Root, ".openloop", "tmp", "background"), wait, _inheritEnvironment);
+                }
+                catch (Exception ex)
+                {
+                    return AgentToolResult.Failure("后台启动失败：" + ex.Message);
+                }
+
+                _background(command);
+                return AgentToolResult.Success(
+                    $"已交给宿主在后台执行（{command.Label}）。完成或超时（{wait} 秒）后会以宿主消息回到本会话，本轮可以先收尾。");
             }
 
             int timeoutSeconds = Math.Clamp(args.Int("timeoutSeconds", 60), 1, 600);

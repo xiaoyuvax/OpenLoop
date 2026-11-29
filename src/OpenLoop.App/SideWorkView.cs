@@ -501,7 +501,7 @@ namespace OpenLoop.App
         {
             // 旁路挂在某个会话页下：弹框带上该会话标题，多会话并发时可辨认
             request.Source = _hostTitle;
-            return ApprovalGate.Ask(this, _settings, request);
+            return ApprovalGate.Ask(this, _settings, request, _workspace);
         }
 
         private void Notify(string title, string text, bool error = false)

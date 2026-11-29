@@ -1,5 +1,6 @@
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Messages;
+using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Safety;
 using OpenLoop.Core.Skills;
 using OpenLoop.Core.Store;
@@ -27,10 +28,11 @@ namespace OpenLoop.Service.Loop
         private ApprovalDecision Approve(Session session, ApprovalRequest request, CancellationToken ct)
         {
             var settings = session.Settings();
+            var (outside, sensitive) = WorkspacePermissions.Get(session.Workspace);
             if (settings.AutoApprove) return ApprovalDecision.AllowOnce;
-            if (request.Kind == ApprovalKind.OutsideWorkspace && settings.AllowOutsideWorkspace)
+            if (request.Kind == ApprovalKind.OutsideWorkspace && (outside || settings.AllowOutsideWorkspace))
                 return ApprovalDecision.AllowOnce;
-            if (request.Kind == ApprovalKind.SensitiveAction && settings.AllowSensitiveActions)
+            if (request.Kind == ApprovalKind.SensitiveAction && (sensitive || settings.AllowSensitiveActions))
                 return ApprovalDecision.AllowOnce;
 
             return Ask(session, "approval", request.Kind == ApprovalKind.OutsideWorkspace ? "outside" : "sensitive",
@@ -159,6 +161,8 @@ namespace OpenLoop.Service.Loop
                 ImageModel = session.ImageModel,
                 Attachments = attachments ?? [],
                 History = history,
+                // 后台命令由宿主盯着：结束/超时后作为宿主消息回到本会话（与 Worker 侧同一套）
+                Background = command => TrackBackground(session, command),
                 Approve = approval => Approve(session, approval, cts.Token),
                 ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", cts.Token) > 0,
                 ShouldStop = () => ShouldStopRun(session),
@@ -362,6 +366,15 @@ namespace OpenLoop.Service.Loop
                 Changed?.Invoke(id);
                 Persist(session);
 
+                // 本轮把命令交给了运行时的后台（随会话清理被杀、不会回调）：提醒模型改用 background=true，
+                // 否则它会照着运行时那句「完成后会回来」向用户承诺一个不存在的回调。
+                if (!string.IsNullOrWhiteSpace(result.NativeBackground) && !session.BackgroundWarned)
+                {
+                    session.BackgroundWarned = true;
+                    EnqueueAuto(session, OpenLoop.Core.OpenCode.NativeBackground.Warning(result.NativeBackground),
+                        "host");
+                }
+
                 // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」
                 if (result.Outcome == "error"
                     && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
@@ -370,7 +383,90 @@ namespace OpenLoop.Service.Loop
                     FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
                         t => Send(id, "task", t, noticeKind: "host"));
                 }
+
+                // 429 复盘：与 Worker 侧同一口径，问过用户才回写该模型的调用频率
+                OfferCallRate(session, failedModel, result);
             });
+        }
+
+        /// <summary>错误文案里有调用频率建议时问用户要不要回写；答「是」才写设置并清掉本地记录。</summary>
+        private void OfferCallRate(Session session, string model, WorkerRunResult result)
+        {
+            if (result.Outcome != "error" || string.IsNullOrWhiteSpace(model)) return;
+            int suggested = CallRate.ReadSuggestion(result.ErrorMessage);
+            if (suggested <= 0) return;
+
+            var settings = AppSettings.Load();
+            int current = settings.CallsPerMinuteFor(model);
+            if (current == suggested) return;
+
+            string text = current > 0
+                ? $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制改成 {suggested} 次/分（当前 {current}）。现在改吗？"
+                : $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制设为 {suggested} 次/分（当前不限制）。现在改吗？";
+            // 仍是「是/否」确认（kind=continue），category=rate 只用来换界面的标题与按钮文案
+            if (Ask(session, "continue", "rate", text, "", "", "", CancellationToken.None) <= 0) return;
+
+            var props = settings.PropsFor(model);
+            if (props == null) settings.ModelProps[model] = props = new ModelProps();
+            props.CallsPerMinute = suggested;
+            settings.Save();
+            CallRate.Reset(model);
+            AppLog.Info($"按 429 复盘回写调用频率：{model} = {suggested} 次/分");
+        }
+
+        /// <summary>
+        /// 后台命令交给宿主盯：结束或超时后把结果作为宿主消息送回会话（空闲直接开跑，运行中排在队尾）。
+        /// 会话被删就丢弃结果——进程还在跑，但没有可送回的会话了。
+        /// </summary>
+        private void TrackBackground(Session session, OpenLoop.Core.Tools.Builtin.BackgroundCommand command)
+        {
+            lock (_lock)
+            {
+                session.Background.Add(command);
+                session.Revision++;
+            }
+            Changed?.Invoke(session.Id);
+
+            _ = Task.Run(async () =>
+            {
+                string text;
+                try
+                {
+                    text = await command.WaitAsync();
+                }
+                catch (Exception ex)
+                {
+                    text = "【后台回调】" + command.Label + " 收尾失败：" + ex.Message;
+                }
+
+                lock (_lock)
+                {
+                    session.Background.Remove(command);
+                    session.Revision++;
+                }
+                EnqueueAuto(session, text, "background");
+                Changed?.Invoke(session.Id);
+            });
+        }
+
+        /// <summary>
+        /// 宿主自动插入一条消息（后台回调）：空闲直接开跑，运行中/已暂停排在队尾。
+        /// 不走 <see cref="Send"/>：后台回调不是「用户又说话了」，不该解除暂停、也不该重置自愈重试。
+        /// </summary>
+        private bool EnqueueAuto(Session session, string text, string tag)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            lock (_lock)
+            {
+                session.Revision++;
+                if (session.State == Running || session.Paused)
+                    session.Pending.Add(new PendingSend { Text = text, Tag = tag, Auto = true, NoticeKind = tag });
+                else
+                    Start(session, tag, text, noticeKind: tag);
+            }
+
+            Changed?.Invoke(session.Id);
+            return true;
         }
 
         /// <summary>
@@ -386,9 +482,16 @@ namespace OpenLoop.Service.Loop
                 AgentIdentity.IdForLoop(session.Id, session.Workspace), "self", session.Workspace);
             var settings = request.Settings ?? new AppSettings();
             string workspace = request.Workspace?.Trim() ?? "";
-            // Loop 章程：只读来源会话的工作区与安装/配置路径，写只限配置/源码/安装路径
+            // /complain 的 Loop 会话建在 OpenLoop 工作区；来源会话（用户项目）只读，
+            // 从衍生关系里取（壳创建会话时登记）。
+            string sourceWorkspace = SessionLineage.Get(session.Id)?.SourceWorkspace;
+            if (string.IsNullOrWhiteSpace(sourceWorkspace)) sourceWorkspace = workspace;
+            // Loop 章程：只读来源会话的工作区与安装/配置路径，写只限本会话工作区（OpenLoop）
+            //（全局配置许可才放开工作区外写入；来源会话只写 .openloop/tmp）
+            var (outside, _) = WorkspacePermissions.Get(workspace);
             var (readScope, writeScope) = LoopScope.Create(
-                ask: approval => Approve(session, approval, ct), sessionWorkspace: workspace);
+                ask: approval => Approve(session, approval, ct), sessionWorkspace: sourceWorkspace,
+                allowOutside: settings.AutoApprove || settings.AllowOutsideWorkspace || outside);
 
             var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath);
             var policy = FeatureCatalog.PolicyOf(workspace);
@@ -406,10 +509,9 @@ namespace OpenLoop.Service.Loop
             else
                 AppLog.Warn("拿不到激活集，本轮按当前策略运行：" + workspace);
 
-            // 证据类工具（ReadEvidence/RecordFinding/MarkFinding/ProposeTask）挂在会话工作区的 .openloop 上：
-            // trace、chats 与问题账本都在这里；传 writeScope.Root（源码根）会读/写到另一份 findings.jsonl，
-            // 账本分诊会话就会「找不到这条 finding」（与壳内 LoopView 传 _workspace 同口径）。
-            string evidenceRoot = workspace.Length > 0 ? workspace : writeScope.Root;
+            // 证据类工具（ReadEvidence/RecordFinding/MarkFinding/ProposeTask）挂本 Loop 会话工作区的 .openloop：
+            // /complain 的会话已由壳建在 OpenLoop 工作区；来源会话的工作区只读，不把 OpenLoop 的问题记到用户项目账上。
+            string evidenceRoot = workspace;
             var tools = ToolRegistry.Loop(readScope, writeScope, evidenceRoot, request.Approve, activeSkills,
                 PuppetTools.For(policy.PuppetResultLimit)
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
@@ -426,6 +528,8 @@ namespace OpenLoop.Service.Loop
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);
 
             var trace = TraceWriter.Start(workspace, "loop", request.Text, request.Model);
+            // 原生 shell 被移到后台时留个记号：那个进程随会话清理被终止，本轮收尾后由宿主提醒模型
+            string nativeBackground = null;
             // 宿主接线（与 Worker/旁路共用 ReasonerWiring）：通报、原生工具、进度、软停止一次接全
             var reasoner = Reasoners.Create(settings, request.Model, request.Effort, writeScope.Root, request.Approve);
             ReasonerWiring.Attach(reasoner, new ReasonerWiring.Host
@@ -435,6 +539,7 @@ namespace OpenLoop.Service.Loop
                 {
                     trace.NativeTool(tool);
                     request.Step?.Invoke(ReasonerWiring.NativeStep(tool));
+                    nativeBackground ??= OpenLoop.Core.OpenCode.NativeBackground.Label(tool.Tool, tool.Output);
                 },
                 ModelProgress = null,
                 ShouldStop = request.ShouldStop
@@ -455,7 +560,7 @@ namespace OpenLoop.Service.Loop
                 LoopRolePrompt.Role, LoopRolePrompt.Rules,
                 settings.UseAgentsMd ? AgentsInstructions.Load(writeScope.Root, AppSettings.GlobalAgentsPath) : null,
                 writeScope.Root, LoopRolePrompt.Access,
-                appendix: LayoutGuide.Text(workspace, writeScope.Root));
+                appendix: LayoutGuide.Text(workspace, writeScope.Root, sourceWorkspace: sourceWorkspace));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(activeSkills, skillProblems);
@@ -525,6 +630,7 @@ namespace OpenLoop.Service.Loop
             {
                 trace.Dispose();
             }
+            result.NativeBackground ??= nativeBackground;
             return result;
         }
 

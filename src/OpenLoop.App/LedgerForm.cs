@@ -192,7 +192,7 @@ namespace OpenLoop.App
         private static string CandidateText(string workspace)
         {
             string summary = CandidateStore.Summary(workspace);
-            return string.IsNullOrEmpty(summary) ? "候选包：无（点「启动评测」生成）" : summary;
+            return string.IsNullOrEmpty(summary) ? Localization.T("LedgerCandidateNoneHint") : summary;
         }
 
         /// <summary>有效方向：最后一次分诊改判优先，否则用 finding 落账时自报的 target。</summary>
@@ -300,8 +300,8 @@ namespace OpenLoop.App
                 return;
             }
             if (MessageBox.Show(this,
-                    $"删除 {ids.Count} 条 findings？{Environment.NewLine}会记为「已放弃」并从列表移除，账本原文保留。",
-                    "删除 findings", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                    string.Format(Localization.T("LedgerDeleteConfirm"), ids.Count),
+                    Localization.T("LedgerDeleteTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 return;
             foreach (string id in ids)
                 FindingTriage.Append(_workspace, id, FindingTriage.Dropped, note: "用户删除", by: "user");
@@ -399,7 +399,7 @@ namespace OpenLoop.App
             if (!_busy) Reload();
         }
 
-        /// <summary>源码类：把勾选的 findings 交给一个新 Loop 会话处理（处理完由 MarkFinding 回写状态）。</summary>
+        /// <summary>源码类：把勾选的 findings 交给该工作区的一个新 Worker 会话处理（处理完由 MarkFinding 回写状态）。</summary>
         private void OnSourceStart(object sender, EventArgs e)
         {
             var ids = Checked(_lstSource);
@@ -429,8 +429,11 @@ namespace OpenLoop.App
                 FindingTriage.Append(_workspace, entry.Finding.Id, FindingTriage.Processing,
                     note: "已启动处理会话", by: "user");
 
-            host.OpenLedgerSession(_workspace, "处理源码 findings " + DateTime.Now.ToString("HH:mm"),
-                model, _effort, BuildProcessPrompt(entries));
+            string title = "处理源码 findings " + DateTime.Now.ToString("HH:mm");
+            string prompt = BuildProcessPrompt(entries);
+            // 账本是该工作区项目的内部设施：源码类 findings 一律由该项目的 Worker 会话处理。
+            // OpenLoop 自身的 findings 由 Loop 的演进/派单流程处理，不走这里。
+            host.OpenWorkerSession(_workspace, title, model, _effort, prompt);
             Log($"已启动处理会话：{entries.Count} 条（{string.Join("、", ids)}）");
             Reload();
         }
@@ -458,12 +461,19 @@ namespace OpenLoop.App
             sb.AppendLine("   确实不做或不该做的用 status=\"dropped\" 并说明原因。");
             sb.AppendLine("4. 不要提交、不要发布、不要替换二进制；迭代由用户另行发起。");
             sb.AppendLine("5. 处理不了的保留原状态并说明卡点。");
+            sb.AppendLine("6. 需要用户拍板的（是否大改/迁移/删除、部分还是全部、方案取舍、范围扩张）不要自己决定继续推进：");
+            sb.AppendLine("   该条保留原状态、不要标 done/dropped，在回复末尾逐条列出 finding id、要拍板的问题、可选方案与影响，");
+            sb.AppendLine("   等用户答复后再处理；本轮只把无争议的部分做完。");
+            sb.AppendLine("7. 条目多（≥6 条）且能拆成互不依赖的几段时，若本会话工具表里有 CollabStart，就按文件/模块分组并行：");
+            sb.AppendLine("   同一文件（或同一函数、同一配置项）的条目必须放同一组；每组一个协作会话，prompt 写清负责的 finding id、");
+            sb.AppendLine("   允许改的文件/目录、处理完调 MarkFinding 回写；起完调 CollabMonitor，你自己不再动手，只做协调与最终核对。");
+            sb.AppendLine("   没有 CollabStart 工具就按单会话顺序处理，不要假装分组。");
             return sb.ToString();
         }
 
         /// <summary>
-        /// 未分诊：优先走决策引擎（System One 契约直调，不跑 chat 会话），结果连同理由写进一个
-        /// 留痕 Loop 会话；决策模型未选/不可用/调用失败时回落文本模型会话逐条分诊。
+        /// 未分诊：优先走决策引擎（System One 契约直调，不跑 chat 会话），判定结果回写 triage 并留在账本日志；
+        /// 决策模型未选/不可用/调用失败时回落该工作区的 Worker 会话逐条分诊。
         /// </summary>
         private async void OnTriageStart(object sender, EventArgs e)
         {
@@ -500,15 +510,14 @@ namespace OpenLoop.App
                 Log("没有配置模型，无法启动分诊会话");
                 return;
             }
-            host.OpenLedgerSession(_workspace, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
-                model, _effort, BuildTriagePrompt(entries));
+            host.OpenWorkerSession(_workspace, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
+                model, _effort, BuildTriagePrompt(_workspace, entries));
             Log($"已启动分诊会话：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；模型 {model}（回落文本模型）");
         }
 
         /// <summary>
         /// 决策引擎分诊：逐条打 /v1/systemone（choice: harness / source / unknown），全部判完后
-        /// 开一个留痕 Loop 会话，把「问题 + 决策模型的判定 + 概率」写进去；MarkFinding 仍由该
-        /// 会话里的 agent 执行（决策模型本身不会调工具）。
+        /// 直接回写 triage（note 带判定与置信度），判定过程留在账本日志；决策模型本身不会调工具。
         /// </summary>
         private async Task TriageViaDecisionEngine(MainForm host, List<FindingEntry> entries, string model)
         {
@@ -545,8 +554,8 @@ namespace OpenLoop.App
                 // 决策引擎整体不可用：回落文本模型，并说明失败原因
                 Log("决策引擎调用全部失败（" + string.Join("；", failed.Select(f => f.Error).Distinct().Take(2)) + "），回落文本模型分诊");
                 if (_model.Length > 0)
-                    host.OpenLedgerSession(_workspace, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
-                        _model, _effort, BuildTriagePrompt(entries));
+                    host.OpenWorkerSession(_workspace, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
+                        _model, _effort, BuildTriagePrompt(_workspace, entries));
                 return;
             }
 
@@ -558,8 +567,14 @@ namespace OpenLoop.App
                     note: $"决策引擎 {model} 判定（confidence={r.Confidence?.ToString("0.00") ?? "—"}）", by: "decision-engine");
             }
 
-            // 留痕会话：把判定过程写进一个 Loop 会话，低置信度条目由 agent 复核后再 MarkFinding
-            host.OpenLedgerDecisionSession(_workspace, model, _model, ok, failed);
+            // 判定过程留在账本日志与各条的 note 里（triage.jsonl 永久可查），不再另起会话
+            foreach (var r in ok)
+                Log($"  {r.Entry.Finding.Id} → {r.Choice}"
+                    + (r.Confidence.HasValue ? $"（confidence={r.Confidence:0.00}）" : "")
+                    + $"：{r.Entry.Finding.Summary}");
+            foreach (var r in failed)
+                Log($"  {r.Entry.Finding.Id} → 调用失败：{r.Error}");
+            Reload();
             Log($"决策引擎分诊完成（{model}）：{ok.Count} 条已判方向"
                 + (failed.Count > 0 ? $"，{failed.Count} 条调用失败（未判）" : ""));
         }
@@ -567,7 +582,7 @@ namespace OpenLoop.App
         /// <summary>决策侧当前选中的模型 id；空 = 未选，分诊回落文本模型。</summary>
         private string DecisionModel => _decisionModel ?? "";
 
-        private static string BuildTriagePrompt(IReadOnlyList<FindingEntry> entries)
+        private static string BuildTriagePrompt(string workspace, IReadOnlyList<FindingEntry> entries)
         {
             var sb = new StringBuilder();
             sb.AppendLine("用户在「问题账本」里要求分诊这些 findings（还没正式分类，或只是落账时的自报），逐条判方向，一条一个对象：");
@@ -584,12 +599,13 @@ namespace OpenLoop.App
             }
             sb.AppendLine();
             sb.AppendLine("方向的判据：");
-            sb.AppendLine("- harness：问题出在 Prompt / AGENTS.md / 技能 / 规则 / 阈值参数 / 护栏 —— 只改工作区激活集或这些文本就能消除。");
-            sb.AppendLine("- source：问题出在源码（Core/Service/A/I/壳/组件）的缺陷或设计，要改代码。");
+            sb.AppendLine("- harness：问题出在本工作区项目的 Prompt / AGENTS.md / 技能 / 规则 / 阈值参数 / 护栏 —— 只改工作区激活集或这些文本就能消除。");
+            sb.AppendLine("- source：问题出在本工作区项目的源码（缺陷或设计），要改代码；不是 OpenLoop 自身的源码。");
             sb.AppendLine("- unknown：现有信息不足以判断；不要硬猜。");
             sb.AppendLine();
             sb.AppendLine("做法：");
-            sb.AppendLine("1. 判定前先读证据：ReadEvidence(path=\"loop/findings.jsonl\")，必要时看 loop/traces 与相关源码/配置。");
+            sb.AppendLine("1. 判定前先读证据：直接读 " + Path.Combine(workspace, ".openloop", "loop", "findings.jsonl")
+                + "，必要时看本工作区 .openloop/loop/traces 与项目源码/配置。");
             sb.AppendLine("2. 逐条调用 MarkFinding(id=\"F-xxx\", target=\"harness|source|unknown\", note=\"一句话理由\")；");
             sb.AppendLine("   不要同时给 status（还没修，条目要留在待处置）。");
             sb.AppendLine("3. 这一轮只判方向：不改代码、不改激活集、不提交、不发布、不替换二进制。");
@@ -673,7 +689,7 @@ namespace OpenLoop.App
                 Log("没有可采纳的候选包：" + (string.IsNullOrEmpty(summary) ? "先点「启动评测」" : summary));
                 return;
             }
-            if (MessageBox.Show(this, "采纳这个候选包？会写入新的激活版本（可回滚）。", "演进一轮",
+            if (MessageBox.Show(this, Localization.T("LedgerAdoptConfirm"), Localization.T("LedgerAdoptTitle"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
@@ -710,15 +726,16 @@ namespace OpenLoop.App
                 if (summary.Length > 90) summary = summary[..90] + "…";
                 string status = Entry.Status switch
                 {
-                    FindingTriage.Open => "待处置",
-                    FindingTriage.Processing => "处理中",
-                    FindingTriage.Dispatched => "已派单",
-                    FindingTriage.Triaged => "已分诊",
-                    FindingTriage.Done => "已处理",
-                    FindingTriage.Dropped => "已放弃",
+                    FindingTriage.Open => Localization.T("LedgerStatusOpen"),
+                    FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
+                    FindingTriage.Dispatched => Localization.T("LedgerStatusDispatched"),
+                    FindingTriage.Triaged => Localization.T("LedgerStatusTriaged"),
+                    FindingTriage.Done => Localization.T("LedgerStatusDone"),
+                    FindingTriage.Dropped => Localization.T("LedgerStatusDropped"),
                     _ => Entry.Status ?? ""
                 };
-                string direction = Entry.Triaged ? "" : " · 自报 " + (Entry.Target ?? FindingTriage.Unknown) + "（未分诊）";
+                string direction = Entry.Triaged ? ""
+                    : string.Format(Localization.T("LedgerSelfReported"), Entry.Target ?? FindingTriage.Unknown);
                 return $"{finding.Id} · {finding.Severity ?? "info"} · {finding.Object ?? "other"}"
                        + $" · {status}{direction} · {summary}";
             }

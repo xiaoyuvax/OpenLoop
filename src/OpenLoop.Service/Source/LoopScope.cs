@@ -50,11 +50,14 @@ namespace OpenLoop.Service.Source
         private static IEnumerable<string> ComponentFolders()
             => ComponentCatalog.Iterable().Select(s => s.Dir);
 
-        /// <param name="ask">越界写入的审批通道（模型位/工具位的用户确认）；为 null 时直接拒绝。</param>
+        /// <param name="ask">风险操作的审批通道（模型位/工具位的用户确认）；为 null 时直接拒绝。</param>
         /// <param name="writableComponents">额外可写的组件仓库；不传时按 <see cref="IterableComponents"/> 判定。</param>
         /// <param name="sessionWorkspace">本 Loop 会话来源会话的工作区（/complain、worker 转来）：额外只读。</param>
+        /// <param name="allowOutside">全局配置许可（设置页「允许访问工作区外」/自动审批/工作区级豁免）：
+        /// 为 true 才放开 OpenLoop 自身工作区之外的写入；默认拒绝，不弹审批。</param>
         public static (WorkspaceScope Read, WorkspaceScope Write) Create(
-            ApprovalHandler ask = null, IEnumerable<string> writableComponents = null, string sessionWorkspace = null)
+            ApprovalHandler ask = null, IEnumerable<string> writableComponents = null,
+            string sessionWorkspace = null, bool allowOutside = false)
         {
             string root = SourceRoot;
             var components = (writableComponents ?? IterableComponents()).ToList();
@@ -90,12 +93,14 @@ namespace OpenLoop.Service.Source
                         return ApprovalDecision.AllowAlways;
 
                     // 配置目录（含 logs/chats/runtime）、安装路径（源码、文档）与开发布局下的同级组件仓库可写；
-                    // 其它越界写一律拒绝
+                    // 其它越界写默认拒绝（Loop 不写别的工作区），只有全局配置许可时才放开
                     return Under(request.Detail, AppPaths.DataRoot)
                         || Under(request.Detail, SourceSync.InstallRoot)
                         || components.Any(c => Under(request.Detail, c))
                         ? ApprovalDecision.AllowAlways
-                        : ask?.Invoke(request) ?? ApprovalDecision.Deny;
+                        : allowOutside
+                            ? ApprovalDecision.AllowAlways
+                            : ApprovalDecision.Deny;
                 }
             };
 

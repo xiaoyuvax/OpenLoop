@@ -61,8 +61,8 @@ namespace OpenLoop.App
             _segMode.Dock = System.Windows.Forms.DockStyle.Fill;
             _segMode.Height = 28;
             _segMode.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
-            _segMode.Items.Add(new AntdUI.SegmentedItem { Text = "模板" });
-            _segMode.Items.Add(new AntdUI.SegmentedItem { Text = "实际" });
+            _segMode.Items.Add(new AntdUI.SegmentedItem { Text = Localization.T("TargetTabTemplate") });
+            _segMode.Items.Add(new AntdUI.SegmentedItem { Text = Localization.T("TargetTabActual") });
             _segMode.SelectIndex = 0;
             _segMode.SelectIndexChanged += OnModeChanged;
 
@@ -75,7 +75,7 @@ namespace OpenLoop.App
             _btnSave.Width = 28;
             _btnSave.Margin = new System.Windows.Forms.Padding(0);
             _btnSave.Click += OnSave;
-            _tips.SetToolTip(_btnSave, "无改动");
+            _tips.SetToolTip(_btnSave, Localization.T("TargetTipClean"));
 
             _btnUndock.Name = "targetUndock";
             _btnUndock.Ghost = true;
@@ -85,7 +85,7 @@ namespace OpenLoop.App
             _btnUndock.Width = 28;
             _btnUndock.Margin = new System.Windows.Forms.Padding(4, 0, 0, 0);
             _btnUndock.Click += OnUndock;
-            _tips.SetToolTip(_btnUndock, "独立窗口：正文与工具栏一起搬出去");
+            _tips.SetToolTip(_btnUndock, Localization.T("TargetTipUndock"));
 
             _btnClose.Name = "targetClose";
             _btnClose.Ghost = true;
@@ -95,7 +95,7 @@ namespace OpenLoop.App
             _btnClose.Width = 28;
             _btnClose.Margin = new System.Windows.Forms.Padding(4, 0, 0, 0);
             _btnClose.Click += OnClose;
-            _tips.SetToolTip(_btnClose, "关闭目标面板（有未保存改动会先问保存/放弃）");
+            _tips.SetToolTip(_btnClose, Localization.T("TargetTipClose"));
 
             _banner.Name = "targetBanner";
             _banner.Dock = System.Windows.Forms.DockStyle.Top;

@@ -27,8 +27,8 @@
         private PuppetActionView _puppetView;
         private LoopAppView _loopAppView;
         private TableLayoutPanel _detailGrid;
-        private TableLayoutPanel _rowWorkspace;
-        private TableLayoutPanel _rowContext;
+        private FlowLayoutPanel _rowWorkspace;
+        private FlowLayoutPanel _rowContext;
         private AntdUI.Label _lblDWorkspace;
         private AntdUI.Label _lblDModel;
         private AntdUI.Label _lblDEffort;
@@ -100,8 +100,8 @@
             _sideBtw = new SideWorkView();
             _fileView = new FilePreviewView();
             _detailGrid = new TableLayoutPanel();
-            _rowWorkspace = new TableLayoutPanel();
-            _rowContext = new TableLayoutPanel();
+            _rowWorkspace = new FlowLayoutPanel();
+            _rowContext = new FlowLayoutPanel();
             _lblDWorkspace = new AntdUI.Label();
             _lblDModel = new AntdUI.Label();
             _lblDEffort = new AntdUI.Label();
@@ -283,10 +283,10 @@
             _fileView.Visible = false;
 
             DetailRows.ConfigureGrid(_detailGrid);
-            DetailRows.ConfigureLabel(_lblDWorkspace);
+            DetailRows.ConfigureHugLabel(_lblDWorkspace);
             DetailRows.ConfigureLabel(_lblDModel);
             DetailRows.ConfigureLabel(_lblDEffort);
-            DetailRows.ConfigureLabel(_lblDCtx);
+            DetailRows.ConfigureHugLabel(_lblDCtx);
             DetailRows.ConfigureLabel(_lblDCost);
             DetailRows.ConfigureLabel(_lblDStatus);
             _lblDWorkspace.Text = Localization.T("Workspace") + ": —";
@@ -300,18 +300,18 @@
             _lblDWorkspace.ForeColor = UiStyle.Text;
             _lblDStatus.ForeColor = UiStyle.Text;
 
-            DetailRows.ConfigureWorkspaceRow(_rowWorkspace);
+            DetailRows.ConfigureRow(_rowWorkspace);
             DetailRows.ConfigureIconButton(_btnOpenWorkspace);
-            DetailRows.ConfigureContextRow(_rowContext);
+            DetailRows.ConfigureRow(_rowContext);
             DetailRows.ConfigureContextSelect(_selDCtx);
             _selDCtx.SelectedValueChanged += OnContextLimitChanged;
 
             _switchDOutside.CheckedChanged += OnDetailPermChanged;
             _switchDSensitive.CheckedChanged += OnDetailPermChanged;
 
-            PermissionRows.ConfigureLabel(_lblDOutside, "OutsideWrite");
+            PermissionRows.ConfigureLabel(_lblDOutside, "OutsideWriteWorkspace");
             PermissionRows.ConfigureSwitch(_switchDOutside);
-            PermissionRows.ConfigureLabel(_lblDSensitive, "Sensitive");
+            PermissionRows.ConfigureLabel(_lblDSensitive, "SensitiveWorkspace");
             PermissionRows.ConfigureSwitch(_switchDSensitive);
             PermissionRows.ConfigureBox(_permBox);
             PermissionRows.ConfigureRow(_permRowOutside);
@@ -323,18 +323,20 @@
             _permBox.Controls.Add(_permRowOutside);
             _permBox.Controls.Add(_permRowSensitive);
 
-            _rowWorkspace.Controls.Add(_lblDWorkspace, 0, 0);
-            _rowWorkspace.Controls.Add(_btnOpenWorkspace, 1, 0);
-            _rowContext.Controls.Add(_lblDCtx, 0, 0);
-            _rowContext.Controls.Add(_selDCtx, 1, 0);
+            _rowWorkspace.Controls.Add(_lblDWorkspace);
+            _rowWorkspace.Controls.Add(_btnOpenWorkspace);
+            _rowContext.Controls.Add(_lblDCtx);
+            _rowContext.Controls.Add(_selDCtx);
             _detailGrid.Controls.Add(_rowWorkspace, 0, 0);
             _detailGrid.SetColumnSpan(_rowWorkspace, 2);
             _detailGrid.Controls.Add(_lblDModel, 0, 1);
-            _detailGrid.Controls.Add(_lblDEffort, 1, 1);
-            _detailGrid.Controls.Add(_rowContext, 0, 2);
+            _detailGrid.SetColumnSpan(_lblDModel, 2);
+            _detailGrid.Controls.Add(_lblDEffort, 0, 2);
+            _detailGrid.SetColumnSpan(_lblDEffort, 2);
+            _detailGrid.Controls.Add(_rowContext, 0, 3);
             _detailGrid.SetColumnSpan(_rowContext, 2);
-            _detailGrid.Controls.Add(_lblDCost, 0, 3);
-            _detailGrid.Controls.Add(_lblDStatus, 1, 3);
+            _detailGrid.Controls.Add(_lblDCost, 0, 4);
+            _detailGrid.Controls.Add(_lblDStatus, 1, 4);
             _detailFlow.Controls.Add(_detailGrid);
             _detailFlow.Controls.Add(_btnIterate);
             _detailFlow.Controls.Add(_btnCommit);

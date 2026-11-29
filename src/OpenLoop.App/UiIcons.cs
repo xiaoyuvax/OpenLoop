@@ -140,6 +140,14 @@ namespace OpenLoop.App
 
         public static string Dot(Color color) => Of(DotShape, color);
 
+        /// <summary>
+        /// 等待后台回调：橙色时钟外环 + 状态色指针（叠加在会话状态上，Web 壳同一形状）。
+        /// 会话空闲但还有命令在后台跑时，标签页与列表用它代替状态点。
+        /// </summary>
+        public static string Wait(Color color) =>
+            $"<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9' fill='none' stroke='{Hex(UiStyle.Wait)}' stroke-width='3'/>"
+            + $"<path d='M12 6v7l5 3' fill='none' stroke='{Hex(color)}' stroke-width='3' stroke-linecap='round'/></svg>";
+
         /// <summary>呼吸动画的帧数：运行中的标签页图标在底色与本色之间来回渐变。</summary>
         public const int BreathFrames = 8;
 

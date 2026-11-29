@@ -52,7 +52,7 @@ namespace OpenLoop.App
                 if (string.IsNullOrWhiteSpace(target?.Title) || !HasToken(text, "@" + target.Title)) continue;
                 sb.AppendLine().Append("- 「").Append(target.Title).Append("」 · ").Append(target.Id)
                   .Append(" · ").Append(LoopCollabHost.StateText(target.State))
-                  .Append(" · ").Append(target.Turns).Append(" 轮");
+                  .Append(" · ").Append(target.Turns).Append(Localization.T(" 轮"));
             }
             if (sb.Length == 0) return "";
             return Localization.T("参考：用户 @ 引用了同工作区会话（内容没有复制进来，需要时用 ReadSession 工具按轮查阅）：")

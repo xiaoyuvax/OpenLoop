@@ -426,7 +426,7 @@ namespace OpenLoop.App
                 tile.Input.SelectionStart = text.Length;
                 tile.Input.Focus();
             }
-            NotifyUnhandled("平铺方块里的输入没发出去：这个会话的窗口没建出来，内容已留在输入框。");
+            NotifyUnhandled(Localization.T("TiledInputNotSent"));
         }
 
         /// <summary>
@@ -490,13 +490,13 @@ namespace OpenLoop.App
                     case Session session:
                         if (session.View == null && HostEnsureView != null) HostEnsureView(session);
                         if (session.View != null) onSession(session.View);
-                        else NotifyUnhandled("平铺方块里的动作没能执行：这个会话的窗口还没建好。");
+                        else NotifyUnhandled(Localization.T("TiledActionNoView"));
                         break;
                     case LoopView loop:
                         onLoop(loop);
                         break;
                     default:
-                        NotifyUnhandled("平铺方块里的动作没能执行：认不出这个会话。");
+                        NotifyUnhandled(Localization.T("TiledActionUnknown"));
                         break;
                 }
             });

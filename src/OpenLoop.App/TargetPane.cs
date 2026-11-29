@@ -16,6 +16,9 @@ namespace OpenLoop.App
         internal const string PromptKind = PromptCatalog.SystemKind;
         internal const string AgentsKind = PromptCatalog.AgentsKind;
 
+        /// <summary>OpenLoop 全局 AGENTS.md：不属于任何工作区，不登记账本、没有候选包。</summary>
+        internal const string GlobalAgentsKind = "globalagents";
+
         /// <summary>prompt | agents | …（以后：svg / gltf / web）。</summary>
         internal string Kind { get; init; }
         internal string Title { get; init; }
@@ -35,7 +38,7 @@ namespace OpenLoop.App
             return new()
             {
                 Kind = PromptCatalog.SystemKind,
-                Title = eval ? "系统提示词模板（候选）" : "系统提示词模板",
+                Title = eval ? Localization.T("TargetSystemTitleCandidate") : Localization.T("TargetSystemTitle"),
                 Path = PromptCatalog.EditingPath(workspace, PromptCatalog.SystemKind, seedSource),
                 Actual = () => NewestTracePrompt(actualWorkspace ?? workspace),
                 Candidate = eval
@@ -49,11 +52,20 @@ namespace OpenLoop.App
             return new()
             {
                 Kind = PromptCatalog.AgentsKind,
-                Title = eval ? "AGENTS.md（候选）" : "AGENTS.md",
+                Title = eval ? Localization.T("TargetAgentsTitleCandidate") : "AGENTS.md",
                 Path = PromptCatalog.EditingPath(workspace, PromptCatalog.AgentsKind, seedSource),
                 Candidate = eval
             };
         }
+
+        /// <summary>OpenLoop 全局 AGENTS.md（%APPDATA%\OpenLoop）：跨工作区，所有会话共用一份。</summary>
+        internal static TargetSpec GlobalAgents()
+            => new()
+            {
+                Kind = GlobalAgentsKind,
+                Title = Localization.T("TargetGlobalAgentsTitle"),
+                Path = OpenLoop.Service.Config.AppSettings.GlobalAgentsPath
+            };
 
         /// <summary>最近一次运行实际注入的系统提示词（trace 里落的 system.md）。</summary>
         internal static string NewestTracePrompt(string workspace)
@@ -143,7 +155,7 @@ namespace OpenLoop.App
                 Expand();
                 return true;
             }
-            if (!ResolveDirty("切换编辑目标")) return false;
+            if (!ResolveDirty(Localization.T("TargetActionSwitch"))) return false;
 
             Shutdown();
             // 已 undock 的正文控件在独立窗体里：换目标/收起前先关窗，让它回到面板
@@ -191,15 +203,15 @@ namespace OpenLoop.App
         private void ShowBanner()
         {
             if (_spec == null) return;
-            string command = _spec?.Kind == TargetSpec.AgentsKind
-                ? "/agentsmd <要求>（/agents 同义）"
-                : "/sysprompt <要求>";
+            string command = _spec?.Kind switch
+            {
+                TargetSpec.GlobalAgentsKind => Localization.T("TargetCommandGlobal"),
+                TargetSpec.AgentsKind => Localization.T("TargetCommandAgents"),
+                _ => Localization.T("TargetCommandSystem")
+            };
             // 两条途径都行：命令在面板里逐条改（多轮修订、确认后统一保存），或让 agent 直接改文件（watcher 同步过来）
-            _banner.Text = $"推荐在输入框用 {command} 让模型逐条修改，确认后再点保存统一生效；"
-                + "也可以让 agent 直接改这个文件，磁盘变动会同步到这里。"
-                + (_spec?.Candidate == true
-                    ? " A/B 评测模式：改动只写入候选包，考核题更好才启用；正式文件与当前生效内容不变。"
-                    : "");
+            _banner.Text = string.Format(Localization.T("TargetBanner"), command)
+                + (_spec?.Candidate == true ? Localization.T("TargetBannerCandidate") : "");
             FitBanner();
         }
 
@@ -284,7 +296,7 @@ namespace OpenLoop.App
         {
             if (_spec == null) return;
             string title = _spec.Title ?? "";
-            if (_baseline == null) title += "（文件不存在，保存时创建）";
+            if (_baseline == null) title += Localization.T("TargetFileMissing");
             _lblTitle.Text = title;
         }
 
@@ -332,7 +344,7 @@ namespace OpenLoop.App
         {
             bool actual = (e?.Value ?? 0) == 1;
             // 两页共用一个正文控件：有未保存改动时切到「实际」会把缓冲冲掉，先让用户处置
-            if (actual && IsDirty && !ResolveDirty("切到「实际」页"))
+            if (actual && IsDirty && !ResolveDirty(Localization.T("TargetActionActual")))
             {
                 _segMode.SelectIndex = 0;
                 return;
@@ -496,12 +508,12 @@ namespace OpenLoop.App
                 var current = TryReadRaw(_spec.Path);
                 if (current == null)
                 {
-                    SetFailed("磁盘文件正在被写，稍后再试");
+                    SetFailed(Localization.T("TargetDiskBusy"));
                     return false;
                 }
                 if (!SameHash(current.Value.Hash, _baseline))
                 {
-                    SetFailed("磁盘已被改动（不是面板读入的那份）：先 TargetReload 丢弃缓冲重读，再改");
+                    SetFailed(Localization.T("TargetDiskChanged"));
                     return false;
                 }
 
@@ -521,7 +533,7 @@ namespace OpenLoop.App
             }
             catch (Exception ex)
             {
-                SetFailed("保存失败：" + ex.Message);
+                SetFailed(string.Format(Localization.T("TargetSaveFailed"), ex.Message));
                 return false;
             }
         }
@@ -595,20 +607,20 @@ namespace OpenLoop.App
             {
                 case Pending:
                     _btnSave.IconSvg = UiIcons.Of(UiIcons.Clock, UiStyle.Accent);
-                    tip = "待确认保存（等用户点这里）";
+                    tip = Localization.T("TargetTipPending");
                     break;
                 case Failed:
                     _btnSave.IconSvg = UiIcons.Of(UiIcons.Warning, UiStyle.Error);
-                    tip = "保存失败：" + _lastError;
+                    tip = string.Format(Localization.T("TargetSaveFailed"), _lastError);
                     break;
                 case Dirty:
                     _btnSave.IconSvg = UiIcons.Of(UiIcons.Edit,
                         _diskChanged ? UiStyle.Error : UiStyle.Accent);
-                    tip = _diskChanged ? "有未保存的改动；磁盘已被外部改动，点击会被拒绝，先重读" : "有未保存的改动；点击立即保存到磁盘";
+                    tip = _diskChanged ? Localization.T("TargetTipDirtyDisk") : Localization.T("TargetTipDirty");
                     break;
                 default:
                     _btnSave.IconSvg = UiIcons.Of(UiIcons.Save, UiStyle.Muted);
-                    tip = "无改动";
+                    tip = Localization.T("TargetTipClean");
                     break;
             }
             _tips.SetToolTip(_btnSave, tip + "\n" + Path);
@@ -618,16 +630,16 @@ namespace OpenLoop.App
         {
             if (!IsDirty)
             {
-                _tips.Show("无改动", _btnSave);
+                _tips.Show(Localization.T("TargetTipClean"), _btnSave);
                 return;
             }
-            if (!TrySave()) MessageBox.Show(FindForm(), _lastError, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!TrySave()) MessageBox.Show(FindForm(), _lastError, Localization.T("保存失败"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         /// <summary>关闭面板：有未保存内容就壳自己三选一（保存 / 放弃 / 取消），不绕 agent。</summary>
         private void OnClose(object sender, EventArgs e)
         {
-            if (!ResolveDirty("关闭")) return;
+            if (!ResolveDirty(Localization.T("TargetActionClose"))) return;
             CloseRequested?.Invoke();
         }
 
@@ -636,12 +648,12 @@ namespace OpenLoop.App
         {
             if (!IsDirty) return true;
             var answer = MessageBox.Show(FindForm(),
-                $"「{Title}」有未保存的改动。\n\n是 = 保存后{action}\n否 = 放弃改动后{action}\n取消 = 先不{action}",
-                "未保存的改动", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+                string.Format(Localization.T("TargetUnsavedAsk"), Title, action),
+                Localization.T("TargetUnsavedTitle"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
             if (answer == DialogResult.Cancel) return false;
             if (answer == DialogResult.Yes && !TrySave())
             {
-                MessageBox.Show(FindForm(), _lastError, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(FindForm(), _lastError, Localization.T("保存失败"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
             // 放弃：缓冲回到磁盘内容（有未保存改动的状态随之清掉）

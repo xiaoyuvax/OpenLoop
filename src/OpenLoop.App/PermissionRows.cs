@@ -52,7 +52,7 @@ namespace OpenLoop.App
             box.AutoSize = false;
             box.Width = BoxWidth;
             box.Height = RowHeight * 2;
-            // 与上方按钮组留一段距离：这是一组全局设置，不是又一颗按钮
+            // 与上方按钮组留一段距离：这是一组工作区级设置，不是又一颗按钮
             box.Margin = new Padding(0, 16, 0, 0);
         }
 

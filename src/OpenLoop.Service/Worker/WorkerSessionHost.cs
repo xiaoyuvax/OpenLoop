@@ -1,5 +1,6 @@
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Messages;
+using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Safety;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools.Builtin;
@@ -87,6 +88,9 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>true=本进程内存里已有（可直接 GET）；false=只在 chats/ 索引里（要带 id POST 建会话）</summary>
         public bool Live { get; set; }
+
+        /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
+        public int Waiting { get; set; }
 
         /// <summary>最近一轮的结果：ok / budget / stopped / error。</summary>
         public string Outcome { get; set; }
@@ -311,7 +315,7 @@ namespace OpenLoop.Service.Worker
         }
 
         /// <summary>列表轮询用的轻量投影：只带状态，不带轮次正文。</summary>
-        private static WorkerSessionSnapshot brief(Session session) => new()
+        private WorkerSessionSnapshot brief(Session session) => new()
         {
             Id = session.Id,
             Workspace = session.Workspace,
@@ -325,7 +329,9 @@ namespace OpenLoop.Service.Worker
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
             Steps = session.Steps,
-            Live = true
+            Live = true,
+            Waiting = session.Background.Count,
+            Parent = ParentOf(session.Id)
         };
 
         public WorkerSessionSnapshot Get(string id)
@@ -862,6 +868,8 @@ namespace OpenLoop.Service.Worker
                 Collab = session.Settings().EnableCollab ? this : null,
                 // 会话查阅（ReadSession）始终可用：@ 引用同工作区会话后模型按轮查
                 SessionReader = this,
+                // 后台命令由宿主盯着：结束/超时后作为宿主消息回到本会话
+                Background = command => TrackBackground(session, command),
                 Tag = tag,
                 Text = text,
                 Context = context,
@@ -1114,6 +1122,15 @@ namespace OpenLoop.Service.Worker
                 Changed?.Invoke(id);
                 Persist(session);
 
+                // 本轮把命令交给了运行时的后台（随会话清理被杀、不会回调）：提醒模型改用 background=true，
+                // 否则它会照着运行时那句「完成后会回来」向用户承诺一个不存在的回调。
+                if (!string.IsNullOrWhiteSpace(result.NativeBackground) && !session.BackgroundWarned)
+                {
+                    session.BackgroundWarned = true;
+                    EnqueueAuto(id, OpenLoop.Core.OpenCode.NativeBackground.Warning(result.NativeBackground),
+                        "host", immediate: false);
+                }
+
                 // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」
                 if (result.Outcome == "error"
                     && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
@@ -1123,7 +1140,71 @@ namespace OpenLoop.Service.Worker
                     FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
                         text => Send(id, "task", text, noticeKind: "host"));
                 }
+
+                // 429 复盘：推理通道把「一分钟里实际打了几次」的建议值带在错误文案里，
+                // 问过用户才回写成该模型的调用频率（默认不限制，用户不点头就不改设置）
+                OfferCallRate(session, failedModel, result);
             });
+        }
+
+        /// <summary>
+        /// 后台命令交给宿主盯：结束或超时后把结果作为宿主消息送回会话（空闲直接开跑，运行中排在队尾）。
+        /// 会话被删就丢弃结果——进程还在跑，但没有可送回的会话了。
+        /// </summary>
+        private void TrackBackground(Session session, OpenLoop.Core.Tools.Builtin.BackgroundCommand command)
+        {
+            lock (_lock)
+            {
+                session.Background.Add(command);
+                session.Revision++;
+            }
+            Changed?.Invoke(session.Id);
+
+            _ = Task.Run(async () =>
+            {
+                string text;
+                try
+                {
+                    text = await command.WaitAsync();
+                }
+                catch (Exception ex)
+                {
+                    text = "【后台回调】" + command.Label + " 收尾失败：" + ex.Message;
+                }
+
+                lock (_lock)
+                {
+                    session.Background.Remove(command);
+                    session.Revision++;
+                }
+                EnqueueAuto(session.Id, text, "background", immediate: false);
+                Changed?.Invoke(session.Id);
+            });
+        }
+
+        /// <summary>错误文案里有调用频率建议时问用户要不要回写；答「是」才写设置并清掉本地记录。</summary>
+        private void OfferCallRate(Session session, string model, WorkerRunResult result)
+        {
+            if (result.Outcome != "error" || string.IsNullOrWhiteSpace(model)) return;
+            int suggested = CallRate.ReadSuggestion(result.ErrorMessage);
+            if (suggested <= 0) return;
+
+            var settings = AppSettings.Load();
+            int current = settings.CallsPerMinuteFor(model);
+            if (current == suggested) return;
+
+            string text = current > 0
+                ? $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制改成 {suggested} 次/分（当前 {current}）。现在改吗？"
+                : $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制设为 {suggested} 次/分（当前不限制）。现在改吗？";
+            // 仍是「是/否」确认（kind=continue），category=rate 只用来换界面的标题与按钮文案
+            if (Ask(session, "continue", "rate", text, "", "", "", CancellationToken.None) <= 0) return;
+
+            var props = settings.PropsFor(model);
+            if (props == null) settings.ModelProps[model] = props = new ModelProps();
+            props.CallsPerMinute = suggested;
+            settings.Save();
+            CallRate.Reset(model);
+            AppLog.Info($"按 429 复盘回写调用频率：{model} = {suggested} 次/分");
         }
 
         /// <summary>失败轮的正文：只写失败原因，跑了几步看思维链区（与 Loop 侧同一文案）。</summary>
@@ -1236,10 +1317,11 @@ namespace OpenLoop.Service.Worker
         private ApprovalDecision Approve(Session session, ApprovalRequest request, CancellationToken ct)
         {
             var settings = session.Settings();
+            var (outside, sensitive) = WorkspacePermissions.Get(session.Workspace);
             if (settings.AutoApprove) return ApprovalDecision.AllowOnce;
-            if (request.Kind == ApprovalKind.OutsideWorkspace && settings.AllowOutsideWorkspace)
+            if (request.Kind == ApprovalKind.OutsideWorkspace && (outside || settings.AllowOutsideWorkspace))
                 return ApprovalDecision.AllowOnce;
-            if (request.Kind == ApprovalKind.SensitiveAction && settings.AllowSensitiveActions)
+            if (request.Kind == ApprovalKind.SensitiveAction && (sensitive || settings.AllowSensitiveActions))
                 return ApprovalDecision.AllowOnce;
 
             return Ask(session, "approval", request.Kind == ApprovalKind.OutsideWorkspace ? "outside" : "sensitive",
@@ -1342,6 +1424,7 @@ namespace OpenLoop.Service.Worker
             FeatureCount = session.FeatureCount,
             RuleCount = session.RuleCount,
             Live = true,
+            Waiting = session.Background.Count,
             Turns = session.Turns.Select(t => new WorkerTurn
             {
                 User = t.User,
@@ -1408,6 +1491,12 @@ namespace OpenLoop.Service.Worker
             public List<WorkerTurn> Turns { get; } = [];
             public List<PendingSend> Pending { get; } = [];
             public List<Prompt> Prompts { get; } = [];
+
+            /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
+            public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
+
+            /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
+            public bool BackgroundWarned { get; set; }
 
             /// <summary>宸茬粡鎻愮ず杩囩殑鏂板悓浼翠細璇?id锛氬悓涓€涓悓浼村彧鍏ラ槦涓€娆★紝鍏嶅緱姣忚疆閮藉埛鎻愮ず銆?/summary>
             public HashSet<string> PeersAnnounced { get; } = new(StringComparer.Ordinal);

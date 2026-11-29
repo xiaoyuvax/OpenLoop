@@ -1,4 +1,5 @@
 using System.Text;
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
 using OpenLoop.Service.Config;
@@ -61,9 +62,10 @@ namespace OpenLoop.Service.Worker
                 });
                 ChatHistory.Touch(workspace, id, string.IsNullOrWhiteSpace(task.Title) ? null : task.Title, 0);
 
-                string prompt = string.IsNullOrWhiteSpace(task.Context)
-                    ? task.Prompt
-                    : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt;
+                string prompt = CollabTools.Brief(AgentIdentity.IdFor("A", initiatorId))
+                    + (string.IsNullOrWhiteSpace(task.Context)
+                        ? task.Prompt
+                        : "## 你被交代的上下文\n" + task.Context.Trim() + "\n\n## 你要做的\n" + task.Prompt);
                 Send(id, "task", prompt);
 
                 sb.Append("- ").Append(id).Append(' ').AppendLine(task.Title);
@@ -143,7 +145,7 @@ namespace OpenLoop.Service.Worker
         /// 当前轮在下一个 step 前收尾后先发它（汇报不该等整轮跑完）。界面据此用特殊底色区分
         /// 用户敲的与 agent 塞的。已停止（暂停）的会话只排队，不因监测汇报自己动起来。
         /// </summary>
-        public bool EnqueueAuto(string id, string text, string tag = "collab")
+        public bool EnqueueAuto(string id, string text, string tag = "collab", bool immediate = true)
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
             lock (_lock)
@@ -151,10 +153,16 @@ namespace OpenLoop.Service.Worker
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
                 session.Revision++;
                 if (session.State == Running || session.Paused)
-                    session.Pending.Insert(0, new PendingSend
+                {
+                    // 协作汇报要抢在下一 step 前送达（immediate）；后台回调、宿主提醒排在队尾，
+                    // 别顶掉用户已经排好的消息。
+                    var item = new PendingSend
                     {
-                        Text = text, Tag = tag ?? "collab", Auto = true, Immediate = true
-                    });
+                        Text = text, Tag = tag ?? "collab", Auto = true, Immediate = immediate
+                    };
+                    if (immediate) session.Pending.Insert(0, item);
+                    else session.Pending.Add(item);
+                }
                 else
                     Start(session, tag ?? "collab", text, noticeKind: tag ?? "collab");
             }

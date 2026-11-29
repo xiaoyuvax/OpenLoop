@@ -24,12 +24,15 @@ namespace OpenLoop.Service.Shell
         private const int FlapLimit = 3;
         private readonly object _lock = new();
         private readonly Action<string> _log;
+        private readonly bool _logToFile;
         private readonly VersionStore _store;
         private readonly string _runDir;
         private bool _stopping;
 
         public Supervisor(Action<string> log = null, VersionStore store = null, string runDir = null)
         {
+            // 没接日志回调的是无窗壳（OpenLoop.Shell）：没有控制台也没有 AppLog，只能自己写文件
+            _logToFile = log == null;
             _log = log ?? Console.WriteLine;
             _store = store ?? new VersionStore();
             _runDir = string.IsNullOrWhiteSpace(runDir)
@@ -65,10 +68,11 @@ namespace OpenLoop.Service.Shell
             return backup;
         }
 
-        /// <summary>监督日志同时进 logs/shell.log：GUI 壳没有控制台，出事只能靠文件。</summary>
+        /// <summary>监督日志：WinForms 壳把它接到 AppLog（logs\shell\OpenLoop_*.log），
+        /// 无窗壳没有别处落盘，仍自己写一份 logs\shell.log。</summary>
         private void Log(string message)
         {
-            Capture(RoleLog("shell"), message);
+            if (_logToFile) Capture(RoleLog("shell"), message);
             try { _log(message); } catch { }
         }
 
@@ -201,8 +205,8 @@ namespace OpenLoop.Service.Shell
 
             string log = RoleLog(role);
             Capture(log, $"[shell] {role} 启动 {exePath}（pid {process.Id}，{DateTime.Now:HH:mm:ss}）");
-            process.OutputDataReceived += (_, e) => { if (e.Data != null) Capture(log, e.Data); };
-            process.ErrorDataReceived += (_, e) => { if (e.Data != null) Capture(log, e.Data); };
+            process.OutputDataReceived += (_, e) => { if (e.Data != null && !NativeLogged(role, e.Data)) Capture(log, e.Data); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data != null && !NativeLogged(role, e.Data)) Capture(log, e.Data); };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
@@ -229,10 +233,33 @@ namespace OpenLoop.Service.Shell
             return null;
         }
 
-        /// <summary>A/I 的 stdout/stderr 落到 logs/&lt;role&gt;.log：GUI 壳没有控制台，不留日志就只能猜。</summary>
+        /// <summary>
+        /// A/I 的 stdout/stderr 落到 logs/&lt;role&gt;.log：GUI 壳没有控制台，不留日志就只能猜。
+        /// 应用日志本身走 Wima 的 Native 文件（logs\&lt;role&gt;\&lt;logger&gt;_&lt;yymmdd&gt;_&lt;HH&gt;.log，按小时），
+        /// 这里只补它们之外的东西：`[a] bus …`、握手、启动失败，以及只打控制台、没有 Native 文件的
+        /// ASP.NET 日志（Wima.Web 给它们建的是 Console 模式）。
+        /// </summary>
         // shortcut: 日志不轮转，长跑会一直涨；要控体积时再加按大小截断
         private static string RoleLog(string role)
             => Path.Combine(AppPaths.DataRoot, "logs", role + ".log");
+
+        /// <summary>
+        /// 这一行是不是已经落在 logs\&lt;role&gt;\ 的 Native 文件里了：Wima 的 Console 行形如
+        /// 「Logger\t时间\t级别\t…」，能反推出它该写进哪个文件；同名 logger 当小时的文件在，就说明有。
+        /// 不写死 logger 名单，以后加 logger 不用改这里。
+        /// </summary>
+        internal static bool NativeLogged(string role, string line)
+        {
+            string[] parts = line.Split('\t');
+            if (parts.Length < 3) return false;
+            string logger = parts[0], time = parts[1];
+            if (logger.Length == 0 || logger.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+            if (time.Length != 17 || time[2] != '-' || time[8] != ' ') return false;
+            if (parts[2] is not ("TRACE" or "DEBUG" or "INFO" or "WARN" or "ERROR" or "FATAL")) return false;
+            // 「26-11-29 10:43:10」→ OpenLoop_261129_10.log
+            string name = $"{logger}_{time.Substring(0, 2)}{time.Substring(3, 2)}{time.Substring(6, 2)}_{time.Substring(9, 2)}.log";
+            return File.Exists(Path.Combine(AppPaths.DataRoot, "logs", role, name));
+        }
 
         /// <summary>PE / ELF / shebang 才当可执行文件；坏包不交给操作系统，免得卡在 Process.Start 里。</summary>
         private static bool LooksRunnable(string path)

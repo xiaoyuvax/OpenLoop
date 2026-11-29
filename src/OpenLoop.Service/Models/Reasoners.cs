@@ -22,23 +22,37 @@ namespace OpenLoop.Service.Models
             {
                 OpenCodeHub.EnsureFresh();
                 string scope = string.IsNullOrWhiteSpace(workspace) ? settings.Workspace : workspace;
+                int perMinute = settings.CallsPerMinuteFor(model);
                 if (OpenCodeHub.Resolve(model) is { } reference)
                     return new OpenCodeReasoner(OpenCodeHub.RequireClient(), reference, scope, approve,
-                        keepTools: keepTools ?? OpenCodeHub.IsFree(model));
+                        keepTools: keepTools ?? OpenCodeHub.IsFree(model))
+                    {
+                        CallsPerMinute = perMinute
+                    };
 
                 // 目录还没加载好：首轮等就绪再调用，别把 opencode/* 的请求发到别的端点去换一个「模型不存在」。
                 string pendingId = model.Trim();
                 return new OpenCodeReasoner(ct => OpenCodeHub.WaitModelAsync(pendingId, ct), pendingId, scope,
-                    approve, () => keepTools ?? OpenCodeHub.IsFree(pendingId));
+                    approve, () => keepTools ?? OpenCodeHub.IsFree(pendingId))
+                {
+                    CallsPerMinute = perMinute
+                };
             }
 
             string pluginWorkspace = string.IsNullOrWhiteSpace(workspace) ? settings.Workspace : workspace;
+            int callsPerMinute = settings.CallsPerMinuteFor(model);
             if (PluginCatalog.TryProvider(pluginWorkspace, model, out var provider))
                 return new OpenAiCompatibleReasoner(
-                    provider.BaseUrl, provider.WireModel(model), provider.ResolveKey(), effort);
+                    provider.BaseUrl, provider.WireModel(model), provider.ResolveKey(), effort)
+                {
+                    CallsPerMinute = callsPerMinute
+                };
 
             var (baseUrl, apiKey) = settings.EndpointFor(model);
-            return new OpenAiCompatibleReasoner(baseUrl, model, apiKey, effort);
+            return new OpenAiCompatibleReasoner(baseUrl, model, apiKey, effort)
+            {
+                CallsPerMinute = callsPerMinute
+            };
         }
 
     }

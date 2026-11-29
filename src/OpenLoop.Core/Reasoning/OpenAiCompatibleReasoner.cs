@@ -73,6 +73,12 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>Request-level output token cap (max_tokens); <=0 means unlimited. Set by host from the task budget.</summary>
         public int MaxOutputTokens { get; set; }
 
+        /// <summary>
+        /// 调用频率限制（次/分，0 = 不限制）：发请求前在一分钟窗口里排队，避免把上游打到 429。
+        /// 由宿主从设置的逐模型覆盖读入（<see cref="CallRate"/>）。
+        /// </summary>
+        public int CallsPerMinute { get; set; }
+
         public OpenAiCompatibleReasoner(string baseUrl, string model, string apiKey, string effort = null)
         {
             if (string.IsNullOrWhiteSpace(baseUrl)) throw new ArgumentException("baseUrl 不能为空", nameof(baseUrl));
@@ -250,6 +256,9 @@ namespace OpenLoop.Core.Reasoning
                 HttpResponseMessage response;
                 try
                 {
+                    // 频率限制：窗口里打满了就先等，别把上游打到 429（0 = 不限制，直接放行）
+                    await CallRate.ThrottleAsync(_model, CallsPerMinute, ct).ConfigureAwait(false);
+                    CallRate.Record(_model);
                     response = await SendOnceAsync(factory, option, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -277,10 +286,13 @@ namespace OpenLoop.Core.Reasoning
                     throw new ToolsUnsupportedException();
                 }
 
+                // 429：记下来，好让随后的复盘算出一个「一分钟里实际打了几次」的建议值
+                if (code == 429) CallRate.NoteThrottled(_model);
+
                 switch (ClassifyStatus(code))
                 {
                     case StatusClass.NoRetry:
-                        throw ApiError(code, phrase, body);
+                        throw ApiError(code, phrase, body, code == 429 ? CallRate.Suggest(_model) : 0);
                     case StatusClass.ParamRetry when paramRetried++ > 0:
                         throw ApiError(code, phrase, body);
                 }
@@ -356,8 +368,13 @@ namespace OpenLoop.Core.Reasoning
         internal static int BackoffDelayMs(int attempt)
             => (int)Math.Min(30_000, 1000d * Math.Pow(2, Math.Clamp(attempt - 1, 0, 5)));
 
-        private static InvalidOperationException ApiError(int code, string phrase, string body)
-            => new($"模型接口返回 {code} {phrase}：{ErrorBrief(body)}");
+        private static InvalidOperationException ApiError(int code, string phrase, string body, int suggestedPerMinute = 0)
+        {
+            string text = $"模型接口返回 {code} {phrase}：{ErrorBrief(body)}";
+            // 429 的复盘建议跟着错误文案走：宿主读得出来就提示用户确认后回写设置
+            string hint = CallRate.SuggestionText(suggestedPerMinute);
+            return new InvalidOperationException(hint.Length == 0 ? text : text + "（" + hint + "）");
+        }
 
         /// <summary>网关错误体优先取 error.message（人话），拿不到再退回截断的原文。</summary>
         internal static string ErrorBrief(string body)

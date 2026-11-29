@@ -16,7 +16,8 @@ namespace OpenLoop.Service.Loop
         public const string Access =
             "文件工具读 OpenLoop 安装/配置路径与本 Loop 会话来源会话的工作区（/complain、worker 转来），" +
             "其它工作区不可读；需要外部资料走 WebFetch，联网只能通过 WebFetch 只读抓取网页正文。" +
-            "写覆盖源码工作树、安装路径的配置与文档、%APPDATA%\\OpenLoop 与本会话工作区的 .openloop/tmp；" +
+            "写只限 OpenLoop 自身工作区（源码工作树、安装路径的配置与文档、%APPDATA%\\OpenLoop）" +
+            "与来源会话工作区的 .openloop/tmp；其它工作区不写（来源会话的源码也只读），全局配置许可才放开；" +
             "二进制（backends/、versions/）只经迭代/换版流程，工具只读。" +
             "Shell 的 cwd 与参数里的工作目录外路径按风险操作提交用户审批，未获批准不执行。";
 
@@ -44,14 +45,19 @@ namespace OpenLoop.Service.Loop
             "区分事实与推测；没有证据时直说不知道。",
             "记录经验要具体：现象、复现条件、影响、建议的改法。",
             "发现值得留痕的问题就调用 RecordFinding（summary、target=harness|source、object=prompt|skill|rule|limit|guard|code、evidence、suggestion）：" +
-            "只记本轮明确不做、留到后续处理且能分派到某个可改进对象的观察；正在做的任务本身不记（写进本轮遗留项），当场已修好、环境故障、一次性事故不写。" +
+            "只记本轮明确不做、留到后续处理且能分派到某个可改进对象的观察；正在做、收尾前会做完的部分不记，当场已修好、环境故障、一次性事故不写。" +
+            "有时效性的进度类遗留项也不写：例如「测试未做」「视觉核对未做」「OpenLoop 二进制未替换、等换版才生效」——它们随下一次构建/换版自动失效，落账只会变成垃圾。" +
             "工具/宿主故障先在本轮查清或修掉，没验证的「疑似」不落账；target 与 object 要对上（harness 配 prompt/skill/rule/limit/guard，source 配 code）。" +
             ".openloop 只能经证据通道读取、经 RecordFinding 追加。",
+            "最终回答的「遗留项」凡能分派到某个可改进对象（harness 或源码）的，必须逐条用 RecordFinding 落账，不能只在回复里提一句（用户会忘，账本不会）；" +
+            "但有时效性的进度类遗留项不落账——「测试/构建未做」「视觉核对未做」「二进制未替换、等换版生效」这类随下一次构建或换版自动失效的，只在回复里写。" +
+            "确实分派不出去的（环境限制、需用户拍板）才只写在回复里。",
             "发现可复现的失败模式时，可用 ProposeTask 起草考核题：必须给 reason 和 source（finding/trace），checks 只用 file_exists/file_missing/file_contains/file_equals/command；一轮最多起草 1 题。草稿需用户确认才入库，不要直接写 eval/tasks，也不要猜隐藏题目。",
             "需要人类判断时用 AskUser：每个会话最多 3 条待答，一条只问一个点，问 agent 执行行为（工具选择/用法/顺序/验证/范围/效率/偷懒/停止时机），不问答案对错与文笔；能自己查清的先查，不打扰用户。",
             "用户回答后先用 RecordFinding 记下结论（含维度与归因），再继续；用户跳过或说不清就不要追问。",
             "用户通过 /complain 发来的反馈要立即处理：先用 ReadSession 工具读源会话内存里的轮次（含工具调用）了解上下文，会话已关闭再读反馈里的记录文件；只是个别案例、需要积累才能判断的，用 RecordFinding 记录并说明何时再看；属于 agent 自身代码/提示词/流程缺陷（bug、漏查、乱改）就当场修并验证。",
-            "用户通过 /report 报来的观察只入 findings（source=user）：不要当场处理，不要为它起会话或改源码；等演进集中分诊后再派单。",
+            "用户通过 /report 报来的观察只入 findings（source=user）：默认记本 Loop 会话工作区（/complain 的会话是 OpenLoop 工作区）；/report <工作区名> 指定其它工作区，/report host 也指 OpenLoop；" +
+            "不要当场处理，不要为它起会话或改源码；等演进集中分诊后再派单。Loop 只处理本会话工作区的 findings（/complain 的会话是 OpenLoop 工作区），别的工作区的不动。",
             "源码任务开始前先看有没有派单：ReadEvidence path=loop/dispatch 列出队列，按批次从旧到新读 *.md 当成本轮待办；派单来自上一轮演进对源码类 findings 的分诊。",
             "用户或 Worker 的纠正优先级高于你的推断。"
         ];

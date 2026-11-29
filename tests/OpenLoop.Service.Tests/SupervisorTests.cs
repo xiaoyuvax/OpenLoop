@@ -1,3 +1,4 @@
+using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
 using Xunit;
 
@@ -37,6 +38,35 @@ namespace OpenLoop.Service.Tests
                 _ => { }, new VersionStore(Path.Combine(_root, "versions")));
 
             Assert.Equal(Path.Combine(AppContext.BaseDirectory, "backends"), supervisor.RunDir);
+        }
+
+        /// <summary>
+        /// stdout 日志只补 Native 文件之外的裸行：Wima 的 Console 行已经在 logs\&lt;role&gt;\ 里有文件，
+        /// 再抄一遍就是两份（a.log 曾经 16MB，全是重复的 Kestrel 与 Puppet 行）。
+        /// </summary>
+        [Fact]
+        public void Wima_console_lines_are_not_copied_when_a_native_file_exists()
+        {
+            string dir = Path.Combine(AppPaths.DataRoot, "logs", "zz-supervisor-test");
+            Directory.CreateDirectory(dir);
+            string native = Path.Combine(dir, "OpenLoop_261129_10.log");
+            try
+            {
+                File.WriteAllText(native, "26-11-29 10:43:09\tINFO\t[LogMan:OpenLoop]\tON!\r\n");
+
+                Assert.True(Supervisor.NativeLogged("zz-supervisor-test", "OpenLoop\t26-11-29 10:43:09\tINFO\t[LogMan:OpenLoop]\tON!"));
+                // 同一 logger 但没有当小时的 Native 文件（例如那一路只打控制台）：要留
+                Assert.False(Supervisor.NativeLogged("zz-supervisor-test", "OpenLoop\t26-11-29 11:05:00\tINFO\t[LogMan:OpenLoop]\tON!"));
+                // 不是 Wima 的 Console 行（Kestrel 只有 Console、没有 Native 文件）：要留
+                Assert.False(Supervisor.NativeLogged("zz-supervisor-test", "Microsoft.AspNetCore.Server.Kestrel\t26-11-29 10:43:09\tERROR\t[13]\t[ApplicationError]\tboom"));
+                // 裸行（HeadlessHost 打的 bus / 握手）：要留
+                Assert.False(Supervisor.NativeLogged("zz-supervisor-test", "[a] bus 127.0.0.1:19180 · 协议 1 · 版本 0.1.82"));
+            }
+            finally
+            {
+                try { File.Delete(native); } catch { }
+                try { Directory.Delete(dir, true); } catch { }
+            }
         }
 
         public void Dispose()

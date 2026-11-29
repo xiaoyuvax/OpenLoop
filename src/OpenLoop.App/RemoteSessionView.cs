@@ -72,6 +72,9 @@ namespace OpenLoop.App.Remote
         /// <summary>更新流式中的最后一条消息。</summary>
         void UpdateStreamingTurn(string assistantText, bool force);
 
+        /// <summary>更新上下文占用（快照里的 ContextTokens；null = 无数据，界面显示「—」）。</summary>
+        void UpdateContext(int? tokens);
+
         /// <summary>挂起的审批弹框（绝不阻塞轮询链）：答案经 answer 回调回给服务。</summary>
         void AskApproval(IRemotePrompt prompt, Action<int> answer);
 
@@ -126,8 +129,9 @@ namespace OpenLoop.App.Remote
             }
 
             bool structure = false;
-            var turns = snapshot.Turns ?? [];
-            // 宿主消息（压缩进度等）没有用户消息，不对应远端轮次：映射时跳过，别把远端轮次错位贴到它上面
+            // 宿主消息（压缩进度等）没有用户消息：I 从对话文件重开会话时会把它们读成空 user 的轮次，
+            // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
+            var turns = (snapshot.Turns ?? []).Where(t => !string.IsNullOrEmpty(t.User)).ToList();
             var local = Host.Book.Turns.Where(t => t.User != null).ToList();
             while (local.Count < turns.Count)
             {
@@ -187,6 +191,7 @@ namespace OpenLoop.App.Remote
             Host.RefreshChatArea(structure);
             var last = Host.Book.Turns.LastOrDefault();
             if (last != null) Host.UpdateStreamingTurn(last.AssistantText, structure);
+            Host.UpdateContext(snapshot.ContextTokens);
             return structure;
         }
 

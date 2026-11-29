@@ -16,6 +16,12 @@ namespace OpenLoop.Service.Config
         public int ContextLimit { get; set; }
 
         /// <summary>
+        /// 调用频率限制（次/分）：发请求前在一分钟窗口里排队，0 = 不限制。
+        /// 默认不限制；被接口以 429 拒绝后由 <see cref="OpenLoop.Core.Reasoning.CallRate"/> 分析出建议值，问过用户才回写。
+        /// </summary>
+        public int CallsPerMinute { get; set; }
+
+        /// <summary>
         /// 模型类型：空 = 未判定（决策模型探测会试）；chat = 文本对话；decision = 决策模型。
         /// 用户手标的类型优先于探测结果，也用来跳过重复探测。
         /// </summary>
@@ -138,6 +144,9 @@ namespace OpenLoop.Service.Config
             return null;
         }
 
+        /// <summary>该模型的调用频率限制（次/分）；0 = 不限制（默认）。</summary>
+        public int CallsPerMinuteFor(string id) => Math.Max(0, PropsFor(id)?.CallsPerMinute ?? 0);
+
         /// <summary>记住的最近用过的模型条数上限（够排满各提供商的前三个）。</summary>
         private const int RecentLimit = 60;
 
@@ -194,10 +203,10 @@ namespace OpenLoop.Service.Config
         /// <summary>WebFetch 的联网策略：off（不提供）/ ask（每次审批）/ allow（直接抓取，默认）。</summary>
         public string WebFetchMode { get; set; } = "allow";
 
-        /// <summary>记住的审批：工作目录之外的访问后续都许可。</summary>
+        /// <summary>记住的审批（全局）：所有工作区的工作目录外访问都许可；工作区级豁免见 WorkspacePermissions。</summary>
         public bool AllowOutsideWorkspace { get; set; }
 
-        /// <summary>记住的审批：风险操作后续都许可。</summary>
+        /// <summary>记住的审批（全局）：所有工作区的风险操作都许可；工作区级豁免见 WorkspacePermissions。</summary>
         public bool AllowSensitiveActions { get; set; }
 
         /// <summary>是否把 AGENTS.md（全局 + 项目）注入系统提示词。</summary>

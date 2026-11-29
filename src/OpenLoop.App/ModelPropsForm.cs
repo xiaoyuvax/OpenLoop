@@ -29,11 +29,13 @@ namespace OpenLoop.App
         public ModelPropsForm() => InitializeComponent();
 
         /// <summary>模型 id、显示名称、已保存的上下文覆盖、类型；autoLimit 是当前自动解析出来的值。</summary>
-        public void Initialize(string modelId, string displayName, int contextLimit, int autoLimit, string type = "")
+        public void Initialize(string modelId, string displayName, int contextLimit, int autoLimit, string type = "",
+            int callsPerMinute = 0)
         {
             _txtId.Text = modelId ?? "";
             _txtName.Text = displayName ?? "";
             _autoText = autoLimit > 0 ? autoLimit.ToString("N0") : Localization.T("Unknown");
+            _numRate.Value = Math.Clamp(callsPerMinute, 0, 100000);
 
             foreach (var (label, value) in Choices)
                 _selCtx.Items.Add(new AntdUI.SelectItem(label) { Tag = value });
@@ -56,6 +58,9 @@ namespace OpenLoop.App
         public int ContextLimit => _selCtx.SelectedValue is int value ? value : 0;
 
         public string ModelType => _selType.SelectedValue as string ?? "";
+
+        /// <summary>调用频率限制（次/分）；0 = 不限制。</summary>
+        public int CallsPerMinute => Math.Max(0, (int)_numRate.Value);
 
         private void UpdateHint()
         {

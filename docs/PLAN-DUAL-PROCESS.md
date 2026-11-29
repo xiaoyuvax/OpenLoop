@@ -556,7 +556,7 @@ OpenLoop.A.exe --eval-run <spec.json> --out <dir>    # 跑一题、出 final.md 
   （记 `current.json`、清交接单、剪旧目录），起不来就退回原来的可执行文件并记 rollback；
   同一角色 10 分钟内更新超过 2 次直接跳过（记账 `skipped`）；更新期间屏蔽该角色的 Exited 重入；
 - A/I 启动参数加 `--version-dir`，写进 `runtime/<role>.json` 的 `dir`，对端据此定位可执行文件；
-- 子进程 stdout/stderr 落 `logs/<role>.log`，壳自己的监督日志落 `logs/shell.log`（GUI 壳没有控制台）；
+- 子进程 stdout/stderr 落 `logs/<role>.log`（只收 Wima 未落盘的裸行），壳自己的监督日志走 `logs\shell\OpenLoop_*.log`（GUI 壳没有控制台）；
 - 坏包不交给操作系统执行：`Spawn` 先验 PE/ELF/shebang 头，不是可执行文件直接判失败走回滚
   （踩过：`Process.Start` 打开非 PE 文件在本机会卡住不返回）；
 - `OpenLoop.A.exe --eval-run <spec.json> --out <dir>`：spec 带 workspace/model/激活集/题目，
@@ -716,6 +716,8 @@ OpenLoop.A.exe --eval-run <spec.json> --out <dir>    # 跑一题、出 final.md 
 
 未做 / 已知：
 
+- 「事件驱动、可自主启动」只覆盖**演进**：**观察轮**仍由人工发起（用户消息、`/complain`、转交、Puppet），
+  DrainSpool 收到新 run 不会自己开观察会话；要后台观察得另加触发（见 `AGENTS.md`「定位」一节）；
 - 没跑出一次**成功**的自动轮（撞 429），成功轮的证据仍来自手动触发那几次；
 - 自动轮用 `settings.model` 的默认模型，没有「只许免费档」的硬限制；WinForms 也还没有开关，
   要开就编辑 `settings.json`（默认关就是怕不打招呼地花钱）。

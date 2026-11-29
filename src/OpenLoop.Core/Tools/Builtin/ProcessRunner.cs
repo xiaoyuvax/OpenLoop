@@ -21,23 +21,8 @@ namespace OpenLoop.Core.Tools.Builtin
             IReadOnlyList<string> argv, string workingDirectory, int timeoutSeconds, CancellationToken ct,
             bool inheritEnvironment = false)
         {
-            // PATH 里的 npm 垫片（ocr、npx…）只补扩展名找不到，CreateProcess 直接报「找不到文件」
-            var (fileName, prefix, resolveError) = ExecutableResolver.Resolve(
-                argv[0], argv.Skip(1).ToList());
-            if (resolveError != null) return AgentToolResult.Failure("拒绝执行：" + resolveError);
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = fileName,
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (string arg in prefix) psi.ArgumentList.Add(arg);
-            for (int i = 1; i < argv.Count; i++) psi.ArgumentList.Add(argv[i]);
-            ChildEnvironment.Apply(psi, inheritEnvironment);
+            var psi = CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string resolveError);
+            if (psi == null) return AgentToolResult.Failure("拒绝执行：" + resolveError);
 
             using var process = new Process { StartInfo = psi };
             var stdout = new MemoryStream();
@@ -116,5 +101,34 @@ namespace OpenLoop.Core.Tools.Builtin
         /// <summary>子进程原始字节 → 文本：BOM / 严格 UTF-8 / 系统 ANSI 依次判定。</summary>
         private static string Decode(MemoryStream stream)
             => stream == null || stream.Length == 0 ? "" : TextCodec.Decode(stream.ToArray()).Text;
+
+        /// <summary>同步与后台执行共用的启动信息；解析失败返回 null 并给出原因。</summary>
+        internal static ProcessStartInfo CreateStartInfo(IReadOnlyList<string> argv, string workingDirectory,
+            bool inheritEnvironment, out string error)
+        {
+            error = null;
+            // PATH 里的 npm 垫片（ocr、npx…）只补扩展名找不到，CreateProcess 直接报「找不到文件」
+            var (fileName, prefix, resolveError) = ExecutableResolver.Resolve(
+                argv[0], argv.Skip(1).ToList());
+            if (resolveError != null)
+            {
+                error = resolveError;
+                return null;
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string arg in prefix) psi.ArgumentList.Add(arg);
+            for (int i = 1; i < argv.Count; i++) psi.ArgumentList.Add(argv[i]);
+            ChildEnvironment.Apply(psi, inheritEnvironment);
+            return psi;
+        }
     }
 }

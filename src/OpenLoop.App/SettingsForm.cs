@@ -53,6 +53,7 @@ namespace OpenLoop.App
                 {
                     Name = pair.Value?.Name ?? "",
                     ContextLimit = pair.Value?.ContextLimit ?? 0,
+                    CallsPerMinute = pair.Value?.CallsPerMinute ?? 0,
                     Type = pair.Value?.Type ?? ""
                 };
 
@@ -446,7 +447,7 @@ namespace OpenLoop.App
             using var form = new ModelPropsForm();
             // 自动值按「不带用户覆盖」算，否则打开属性页会把自己的值当成基准。
             form.Initialize(id, current?.Name ?? "", current?.ContextLimit ?? 0, ModelCatalog.ContextLimit(id),
-                current?.Type ?? "");
+                current?.Type ?? "", current?.CallsPerMinute ?? 0);
             if (form.ShowDialog(this) != DialogResult.OK) return;
 
             string newId = form.ModelId;
@@ -464,8 +465,15 @@ namespace OpenLoop.App
                 if (_disabled.Remove(id)) _disabled.Add(newId);
             }
 
-            var props = new ModelProps { Name = form.DisplayName, ContextLimit = form.ContextLimit, Type = form.ModelType };
-            if (props.Name.Length == 0 && props.ContextLimit <= 0 && props.Type.Length == 0) _modelProps.Remove(newId);
+            var props = new ModelProps
+            {
+                Name = form.DisplayName,
+                ContextLimit = form.ContextLimit,
+                Type = form.ModelType,
+                CallsPerMinute = form.CallsPerMinute
+            };
+            if (props.Name.Length == 0 && props.ContextLimit <= 0 && props.Type.Length == 0
+                && props.CallsPerMinute <= 0) _modelProps.Remove(newId);
             else _modelProps[newId] = props;
 
             ReloadModelList(provider);

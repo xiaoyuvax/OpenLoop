@@ -159,7 +159,13 @@ namespace OpenLoop.App
             _chat.FlashInterval = FlashIntervalMs(session.Workspace);   // 工具闪现区节拍（账本可演化）
             _chat.Bind(session.Book);
             SelectEffort(_effort);
-            FillModels();
+            // 会话恢复的模型可能属于某个提供商：提供商下拉也跟着选中它（此前一律停在「全部提供商」）。
+            // 先填好提供商列表再按模型反查，否则 Items 还是空的；用 Select 原样保留模型，不退回该提供商的第一条。
+            _picker.FillProviders();
+            _model = _picker.Select(_model);
+            FillImages();
+            // 服务型插件/dsh 还在后台起进程：就绪后再补一次全量重填（Initialize 里不再走 FillModels）
+            PluginRefill.WhenReady(this, FillModels);
             SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort);
             AttachmentsUi.EnableDrop(_inputArea, AddDroppedFiles);
             _pending.Bind(_queue);
@@ -199,8 +205,8 @@ namespace OpenLoop.App
             _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
             _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
             _tips.SetToolTip(_lblTasks, Localization.T("点击查看考核题"));
-            _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteHint"));
-            _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveHint"));
+            _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteWorkspaceHint"));
+            _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveWorkspaceHint"));
             _sideBtw.Initialize(session.Workspace, settings);
             _sideBtw.ActivatePage = () => ActivatePage?.Invoke() ?? false;
             _sideBtw.HostTitle = Session.Title;
@@ -300,7 +306,7 @@ namespace OpenLoop.App
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string PendingSummary => string.Join("\n",
             _queue.Items.Select(i => (i.Immediate ? Localization.T("[立即] ") : Localization.T("[等本轮] "))
-                + (i.Text.Length > 0 ? i.Text : "📎 附件")));
+                + (i.Text.Length > 0 ? i.Text : Localization.T("AttachmentFallback"))));
 
         /// <summary>A 面驱动：移除第 index 个排队请求。</summary>
         public void RemovePending(int index)
@@ -469,6 +475,9 @@ namespace OpenLoop.App
         }
 
         private void UpdateSideVisibility(int index)
+            => UiTiming.Measure("侧栏切页", () => UpdateSideVisibilityCore(index));
+
+        private void UpdateSideVisibilityCore(int index)
         {
             _detailFlow.Visible = index == 0;
             _sideBtw.Visible = index == 1;
@@ -627,20 +636,22 @@ namespace OpenLoop.App
         internal void OpenTarget(string kind, string targetWorkspace = null)
         {
             string workspace = targetWorkspace ?? Session?.Workspace ?? "";
-            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
+            if (kind != TargetSpec.GlobalAgentsKind
+                && (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)))
             {
-                Notify("请选择工作目录", "工作目录不存在：" + workspace, error: true);
+                Notify(Localization.T("请选择工作目录"), Localization.T("工作目录不存在：") + workspace, error: true);
                 return;
             }
 
             TargetSpec spec;
             try
             {
-                spec = kind == TargetSpec.AgentsKind ? TargetSpec.Agents(workspace) : TargetSpec.Prompt(workspace);
+                spec = kind == TargetSpec.GlobalAgentsKind ? TargetSpec.GlobalAgents()
+                    : kind == TargetSpec.AgentsKind ? TargetSpec.Agents(workspace) : TargetSpec.Prompt(workspace);
             }
             catch (Exception ex)
             {
-                Notify("打不开目标", ex.Message, error: true);
+                Notify(Localization.T("SessionTargetOpenFailed"), ex.Message, error: true);
                 return;
             }
 
@@ -660,6 +671,8 @@ namespace OpenLoop.App
         /// <summary>模板改了要登记成账本特征并激活，否则 ActiveTemplate 回退内置默认。</summary>
         private void SyncTarget(string kind, string workspace)
         {
+            // 全局 AGENTS.md 跨工作区，不是本工作区的 Harness 对象：不登记账本
+            if (kind == TargetSpec.GlobalAgentsKind) return;
             try
             {
                 // A/B 评测模式下改的是候选包：未过考核不登记、不激活
@@ -686,16 +699,19 @@ namespace OpenLoop.App
                 _targetSplit.SplitterDistance = distance;
         }
 
-        /// <summary>/sysprompt、/agentsmd（/agents 同义）：识别命令并切出要求。</summary>
-        internal static bool TargetCommand(string text, out bool agents, out string request)
+        /// <summary>/sysprompt、/agentsmd（/agents 同义）、/globalagents：识别命令并切出要求。</summary>
+        internal static bool TargetCommand(string text, out string kind, out string request)
         {
-            agents = false;
+            kind = "";
             request = "";
             string command = IsCommand(text, "/sysprompt") ? "/sysprompt"
+                : IsCommand(text, "/globalagents") ? "/globalagents"
                 : IsCommand(text, "/agentsmd") ? "/agentsmd"
                 : IsCommand(text, "/agents") ? "/agents" : null;
             if (command == null) return false;
-            agents = command != "/sysprompt";
+            kind = command == "/sysprompt" ? TargetSpec.PromptKind
+                : command == "/globalagents" ? TargetSpec.GlobalAgentsKind
+                : TargetSpec.AgentsKind;
             request = text[command.Length..].Trim();
             return true;
         }
@@ -714,6 +730,11 @@ namespace OpenLoop.App
         }
 
         internal static void ApplySplit(
+            SplitContainer split, bool vertical, int panel1Min, int panel2Min, int targetPanel2)
+            => UiTiming.Measure("侧栏布局",
+                () => ApplySplitCore(split, vertical, panel1Min, panel2Min, targetPanel2));
+
+        private static void ApplySplitCore(
             SplitContainer split, bool vertical, int panel1Min, int panel2Min, int targetPanel2)
         {
             int total = vertical ? split.Width : split.Height;
@@ -779,6 +800,9 @@ namespace OpenLoop.App
         }
 
         private void OnToggleSide(object sender, EventArgs e)
+            => UiTiming.Measure(_upperSplit.Panel2Collapsed ? "打开右侧栏" : "收起右侧栏", ToggleSide);
+
+        private void ToggleSide()
         {
             bool opening = _upperSplit.Panel2Collapsed;
             if (opening)
@@ -841,20 +865,23 @@ namespace OpenLoop.App
         /// <summary>
         /// 直配模式下候选包、考核题、评估报告、回滚都不是本轮的形态，留着重只会误导，整组收起；
         /// 切回 A/B 评测时原样放出（与 Loop 侧的 Harness 页同一套判据）。
-        /// 问题账本两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
+        /// 「Harness问题」也只属于评测：harness 类 finding 只能走演进比选后再更新，直配下没有这条路。
+        /// 问题账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
             _lblTasks.Visible = eval;
             _btnDrafts.Visible = eval;
             _btnReport.Visible = eval;
+            _btnEvolve.Visible = eval;
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
+            _sepLedger.Visible = eval; // 上半组全收起时留一条孤立分隔线只会让人以为少了个入口
         }
 
         private static string DescribeKind(string kind)
-            => kind == PromptCatalog.AgentsKind ? "AGENTS.md" : "系统提示词";
+            => kind == PromptCatalog.AgentsKind ? "AGENTS.md" : Localization.T("SystemPromptName");
 
         private void OnToggleMode(object sender, EventArgs e)
         {
@@ -874,6 +901,9 @@ namespace OpenLoop.App
 
 
         private void ApplyDetail()
+            => UiTiming.Measure("ApplyDetail", ApplyDetailCore);
+
+        private void ApplyDetailCore()
         {
             string effort = _effort switch
             {
@@ -895,16 +925,16 @@ namespace OpenLoop.App
             _lblDCost.Text = Localization.T("Cost") + ": " + _lblCost.Text.Replace(Localization.T("Cost") + ": ", "");
             _lblDStatus.Text = Localization.T("Status") + ": " + _lblStatus.Text.Replace(Localization.T("Status") + ": ", "");
             RefreshDetailPerm();
+            DetailRows.Fit(_detailGrid, _detailFlow);
         }
 
-        /// <summary>详情页的审批开关：反映全局设置（AllowOutsideWorkspace / AllowSensitiveActions）。</summary>
+        /// <summary>详情页的审批开关：只作用于本会话工作区（全局开关在设置里）。</summary>
         private void RefreshDetailPerm()
         {
-            var settings = _settings();
-            if (settings == null) return;
+            var (outside, sensitive) = WorkspacePermissions.Get(Session?.Workspace?.Trim() ?? "");
             _suspendPermEvents = true;
-            _switchDOutside.Checked = settings.AllowOutsideWorkspace;
-            _switchDSensitive.Checked = settings.AllowSensitiveActions;
+            _switchDOutside.Checked = outside;
+            _switchDSensitive.Checked = sensitive;
             _suspendPermEvents = false;
         }
 
@@ -912,13 +942,11 @@ namespace OpenLoop.App
 
         private void OnDetailPermChanged(object sender, EventArgs e)
         {
-            if (_suspendPermEvents || _settings == null) return;
-            var settings = _settings();
-            if (settings == null) return;
-            settings.AllowOutsideWorkspace = _switchDOutside.Checked;
-            settings.AllowSensitiveActions = _switchDSensitive.Checked;
-            try { settings.Save(); }
-            catch (Exception ex) { AppLog.Warn("保存审批设置失败：" + ex.Message); }
+            if (_suspendPermEvents) return;
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(workspace)) return;
+            try { WorkspacePermissions.Set(workspace, _switchDOutside.Checked, _switchDSensitive.Checked); }
+            catch (Exception ex) { AppLog.Warn("保存工作区审批设置失败：" + ex.Message); }
         }
 
         private void OnInputKeyDown(object sender, KeyEventArgs e)
@@ -984,9 +1012,10 @@ namespace OpenLoop.App
         {
             ("/btw", Localization.T("在右侧栏用当前上下文跑一个只读旁路任务")),
             ("/complain", Localization.T("把对 Worker 表现的不满发给 Loop（不附上下文，Loop 按需读源会话）")),
-            ("/report", Localization.T("把一条值得改进的观察记入 findings（不立即处理，演进时分诊）")),
+            ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）")),
+            ("/globalagents", Localization.T("/globalagents <要求>：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
             ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新会话（可继续对话）并跳转")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
@@ -997,7 +1026,7 @@ namespace OpenLoop.App
         /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
         private static readonly HashSet<string> FullViewCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/sysprompt", "/agents", "/agentsmd", "/puppet", "/fork"
+            "/btw", "/sysprompt", "/agents", "/agentsmd", "/globalagents", "/puppet", "/fork"
         };
 
         /// <summary>
@@ -1333,18 +1362,18 @@ namespace OpenLoop.App
                 SyncInterrupt();
                 // 本轮可能早在编辑时就收尾了（队列因搁置取不到东西）：保存后补发
                 if (!removed && !_running) DrainQueue();
-                return (true, removed ? "已移除排队项" : "已更新排队项");
+                return (true, Localization.T(removed ? "SessionQueueRemoved" : "SessionQueueUpdated"));
             }
 
             // /sysprompt、/agentsmd：打开左栏目标面板；带要求时把要求当普通消息发给本会话，
             // 由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）
-            if (TargetCommand(text, out bool agents, out string request))
+            if (TargetCommand(text, out string kind, out string request))
             {
-                OpenTarget(agents ? TargetSpec.AgentsKind : TargetSpec.PromptKind);
+                OpenTarget(kind);
                 if (request.Length == 0)
                 {
                     _txtInput.Clear();
-                    return (true, "已打开目标面板");
+                    return (true, Localization.T("SessionTargetOpened"));
                 }
                 text = TargetDirective() + "\n\n" + request;
             }
@@ -1353,12 +1382,12 @@ namespace OpenLoop.App
             if (TryRunCommand(text))
             {
                 _txtInput.Clear();
-                return (true, "已执行命令");
+                return (true, Localization.T("SessionCommandExecuted"));
             }
             //命令写了但没写请求：只提示，不要把「/btw」本身当任务发出去
             if (IsCommand(text, "/btw") || IsCommand(text, "/complain") || IsCommand(text, "/report")
                 || IsCommand(text, "/fork"))
-                return (false, "命令缺少内容，没有发送");
+                return (false, Localization.T("SessionCommandEmpty"));
 
             //「/技能名 请求…」展开成让 Worker 先读技能再执行的任务，后面按普通输入发送/排队
             text = SlashCommands.SkillTask(text, _skillCommands) ?? text;
@@ -1371,7 +1400,7 @@ namespace OpenLoop.App
                 {
                     _queue.Paused = true;
                     StopRun();
-                    return (true, "已停止当前轮");
+                    return (true, Localization.T("SessionRunStopped"));
                 }
                 // 排队项现在也能带附件（路径存在队列项里，发送时再读），运行中不再拒收
                 var pendingFiles = _attachments.ToList();
@@ -1384,14 +1413,14 @@ namespace OpenLoop.App
                 }
                 SetMode("task");
                 if (item != null && item.Immediate) OnImmediateRequested(item);
-                return (true, immediate ? "已插队，本轮收尾后立刻发送" : "已入队，本轮结束后发送");
+                return (true, Localization.T(immediate ? "SessionQueuedNextStep" : "SessionQueuedAfterTurn"));
             }
 
-            if (text.Length == 0 && _attachments.Count == 0) return (false, "输入框为空");
+            if (text.Length == 0 && _attachments.Count == 0) return (false, Localization.T("SessionInputEmpty"));
             var files = _attachments.ToList();
             SendTask(_mode, text, files, fromComposer: true);
             SetMode("task");
-            return (true, "已发送");
+            return (true, Localization.T("SessionSent"));
         }
 
         private void OnSendClick(object sender, EventArgs e)
@@ -2020,7 +2049,16 @@ namespace OpenLoop.App
             if (IsDisposed) return;
             _picker.FillProviders();
             _model = _picker.FillModels(_model);
+            FillImages();
 
+            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次
+            PluginRefill.WhenReady(this, FillModels);
+        }
+
+        /// <summary>生图模型下拉按「只看免费」重填；程序性恢复参数时模型侧走 Select，生图侧单独调这里。</summary>
+        private void FillImages()
+        {
+            if (IsDisposed) return;
             _fillingImages = true;
             try
             {
@@ -2038,9 +2076,6 @@ namespace OpenLoop.App
             {
                 _fillingImages = false;
             }
-
-            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次
-            PluginRefill.WhenReady(this, FillModels);
         }
 
         private void UpdateContext(int? tokens)
@@ -2052,7 +2087,7 @@ namespace OpenLoop.App
                 : 0F;
             _ctx.Value = ratio;
             _ctx.Text = tokens.HasValue ? $"{ratio * 100F:0}%" : "—";
-            _lblDCtx.Text = Localization.T("Context") + ": " + (tokens.HasValue ? tokens.Value.ToString("N0") : "—");
+            _lblDCtx.Text = Localization.T("Context") + ": " + (tokens.HasValue ? tokens.Value.ToString("N0") + "/" : "—");
             _fillingContext = true;
             try { DetailRows.ShowContext(_selDCtx, limit); }
             finally { _fillingContext = false; }
@@ -2151,7 +2186,7 @@ namespace OpenLoop.App
             _queue.Paused = false;   // 用户又发了一条：停止留下的暂停到此为止，本轮收尾后队列照常续发
             SetRunning(true);
             SetState(SessionState.Running);
-            _lblStatus.Text = Localization.T("Status") + ": 运行中…";
+            _lblStatus.Text = Localization.T("Status") + ": " + Localization.T("运行中…");
             SetTrace(workspace, "");
             // 新会话：等 5 秒让主会话先跑起来，再用这条需求自动起个标题（失败静默、不重试）
             if (UserTurnCount == 0 && !Session.ManualTitle && string.IsNullOrWhiteSpace(Session.CustomTitle))
@@ -2363,11 +2398,13 @@ namespace OpenLoop.App
             }
 
             bool structure = false;
-            // 宿主消息（压缩进度）没有用户消息，不对应 A 的快照轮次：映射时跳过，别把远端轮次错位贴到它上面
+            // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，
+            // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
+            var turns = snapshot.Turns.Where(t => !string.IsNullOrEmpty(t.User)).ToList();
             var local = Session.Book.Turns.Where(t => t.User != null).ToList();
-            while (local.Count < snapshot.Turns.Count)
+            while (local.Count < turns.Count)
             {
-                var remote = snapshot.Turns[local.Count];
+                var remote = turns[local.Count];
                 var added = new ChatTurn
                 {
                     User = string.IsNullOrEmpty(remote.User) ? null : new ChatMessage("user", remote.User),
@@ -2387,9 +2424,9 @@ namespace OpenLoop.App
                 structure = true;
             }
 
-            for (int i = 0; i < snapshot.Turns.Count; i++)
+            for (int i = 0; i < turns.Count; i++)
             {
-                var remote = snapshot.Turns[i];
+                var remote = turns[i];
                 var turn = local[i];
                 turn.ReasoningText = remote.Reasoning ?? "";
                 turn.ToolCallLines = remote.ToolLines ?? "";
@@ -2452,7 +2489,7 @@ namespace OpenLoop.App
             if (snapshot.State == WorkerSessionHost.Running)
             {
                 ApplySnapshot(snapshot);
-                _lblStatus.Text = Localization.T("Status") + ": 运行中…";
+                _lblStatus.Text = Localization.T("Status") + ": " + Localization.T("运行中…");
                 SetState(SessionState.Running);
                 SetRunning(true);
                 _ = TrackExternalAsync(snapshot);
@@ -2488,7 +2525,9 @@ namespace OpenLoop.App
             {
                 if (prompt.Kind == "continue")
                 {
-                    int answer = AskOnUi(prompt.Text) ? 1 : 0;
+                    // 429 复盘这类「改不改设置」的确认换个标题，别一律写「继续？」（category=rate）
+                    string title = prompt.Category == "rate" ? Localization.T("调整调用频率？") : null;
+                    int answer = AskOnUi(prompt.Text, title) ? 1 : 0;
                     await client.ApproveAsync(Session.Id, prompt.Id, answer, ct);
                     return;
                 }
@@ -2498,7 +2537,7 @@ namespace OpenLoop.App
                 // 多个会话并发跑时弹框必须能看出是谁在问（2026-11-26 用户反馈）
                 ApprovalGate.AskNonBlocking(this, _settings,
                     new ApprovalRequest(kind, prompt.Tool, prompt.Detail, prompt.Reason, Session.Title),
-                    d => decision.TrySetResult(d));
+                    d => decision.TrySetResult(d), Session.Workspace);
                 await client.ApproveAsync(Session.Id, prompt.Id, (int)await decision.Task, ct);
             }
             catch (Exception ex)
@@ -2543,7 +2582,7 @@ namespace OpenLoop.App
                     var current = ledger.Activations().LastOrDefault();
                     if (current == null)
                     {
-                        def = "def: —（首次运行后初始化）";
+                        def = Localization.T("LedgerDefEmpty");
                     }
                     else
                     {
@@ -2555,13 +2594,13 @@ namespace OpenLoop.App
                         def = $"def: v{current.Version} · {current.Features.Count} {features} · {ruleCount} {rules}  ›";
                     }
                     tasks = tasksLabel + $": {TaskSet.Load(ledger.EvalDir).Tasks.Count} {tasksUnit}  ›";
-                    tip = "点击查看考核题\n" + Path.Combine(ledger.EvalDir, "tasks");
+                    tip = Localization.T("LedgerTasksTip") + "\n" + Path.Combine(ledger.EvalDir, "tasks");
                     drafts = TaskDrafts.PendingCount(workspace);
                     reports = EvalReportStore.List(workspace).Count;
                 }
                 catch (Exception ex)
                 {
-                    def = "def: 读取失败：" + ex.Message;
+                    def = Localization.T("LedgerDefReadFailed") + ex.Message;
                     tasks = tasksLabel + ": —";
                 }
                 ApplyLedger(def, tasks, tip, drafts, reports, version);
@@ -2664,7 +2703,7 @@ namespace OpenLoop.App
                 sb.AppendLine($"当前版本 v{current.Version} · {current.At} · {current.By}");
                 if (!string.IsNullOrWhiteSpace(current.Note)) sb.AppendLine(current.Note);
                 sb.AppendLine();
-                sb.AppendLine($"已启用（{current.Features.Count}）");
+                sb.AppendLine(string.Format(Localization.T("ActiveSetEnabled"), current.Features.Count));
                 foreach (var reference in current.Features)
                 {
                     if (reference?.Id == null) continue;
@@ -2672,12 +2711,12 @@ namespace OpenLoop.App
                     sb.AppendLine();
                     sb.AppendLine($"[{feature?.Kind ?? "?"}] {reference.Id}");
                     if (!string.IsNullOrWhiteSpace(feature?.Problem))
-                        sb.AppendLine("  问题：" + feature.Problem);
+                        sb.AppendLine("  " + Localization.T("FeatureProblem") + feature.Problem);
                     string payload = PayloadText(feature);
                     if (!string.IsNullOrWhiteSpace(payload))
-                        sb.AppendLine("  内容：" + payload);
+                        sb.AppendLine("  " + Localization.T("FeaturePayload") + payload);
                     if (reference.Params is { Count: > 0 })
-                        sb.AppendLine("  参数：" + string.Join(", ",
+                        sb.AppendLine("  " + Localization.T("FeatureParams") + string.Join(", ",
                             reference.Params.Select(p => $"{p.Key}={p.Value}")));
                 }
 
@@ -2688,12 +2727,12 @@ namespace OpenLoop.App
                 if (dormant.Count > 0)
                 {
                     sb.AppendLine();
-                    sb.AppendLine($"未启用（{dormant.Count}）");
+                    sb.AppendLine(string.Format(Localization.T("ActiveSetDormant"), dormant.Count));
                     foreach (var feature in dormant)
                         sb.AppendLine($"[{feature.Kind}] {feature.Id}");
                 }
 
-                ShowText("特征与规则", sb.ToString());
+                ShowText(Localization.T("FeaturesTitle"), sb.ToString());
             }
             catch (Exception ex)
             {
@@ -2716,17 +2755,17 @@ namespace OpenLoop.App
                 var ledger = Ledger.Open(workspace);
                 var tasks = TaskSet.Load(ledger.EvalDir);
                 var sb = new StringBuilder();
-                sb.AppendLine("目录：" + Path.Combine(ledger.EvalDir, "tasks"));
-                sb.AppendLine($"共 {tasks.Tasks.Count} 道");
+                sb.AppendLine(Localization.T("EvalTasksDir") + Path.Combine(ledger.EvalDir, "tasks"));
+                sb.AppendLine(string.Format(Localization.T("EvalTaskCount"), tasks.Tasks.Count));
                 foreach (var task in tasks.Tasks)
                 {
                     sb.AppendLine();
-                    sb.AppendLine($"{task.Id}  [{task.Source}]  检查 {task.Checks.Count} 项");
+                    sb.AppendLine(string.Format(Localization.T("EvalTaskLine"), task.Id, task.Source, task.Checks.Count));
                     if (!string.IsNullOrWhiteSpace(task.Problem)) sb.AppendLine(task.Problem);
-                    if (!string.IsNullOrWhiteSpace(task.Prompt)) sb.AppendLine("提示：" + task.Prompt);
+                    if (!string.IsNullOrWhiteSpace(task.Prompt)) sb.AppendLine(Localization.T("EvalTaskPrompt") + task.Prompt);
                 }
 
-                ShowText("考核题", sb.ToString());
+                ShowText(Localization.T("EvalTasksTitle"), sb.ToString());
             }
             catch (Exception ex)
             {
@@ -2831,12 +2870,12 @@ namespace OpenLoop.App
             string model = _model?.Trim() ?? "";
             var (baseUrl, _) = settings.EndpointFor(model);
             if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(model))
-                return "缺少接口配置，未试跑基线。";
+                return Localization.T("BaselineNoEndpoint");
 
             var ledger = Ledger.Open(workspace);
             var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
             var activation = ledger.Current;
-            if (activation == null) return "没有激活版本，未试跑基线。";
+            if (activation == null) return Localization.T("BaselineNoActivation");
 
             var runner = new AgentTaskRunner(
                 _ => Reasoners.Create(settings, model, _effort, workspace),
@@ -2902,7 +2941,7 @@ namespace OpenLoop.App
 
             int target = currentVersion - 1;
             if (MessageBox.Show(FindForm(),
-                    $"退回 v{target}？会写成 v{currentVersion + 1}，旧版本文件不动。",
+                    string.Format(Localization.T("RollbackAsk"), target, currentVersion + 1),
                     Localization.T("回滚"), MessageBoxButtons.YesNo) != DialogResult.Yes)
                 return;
 
@@ -3038,7 +3077,9 @@ namespace OpenLoop.App
         {
             var turn = e.Turn;
             if (turn == null) return;
-            string text = $"用户：\n{turn.UserText}\n\nAI：\n{turn.AssistantText}".Trim();
+            string userLabel = Localization.T("ChatCopyUserLabel");
+            string aiLabel = Localization.T("ChatCopyAiLabel");
+            string text = $"{userLabel}\n{turn.UserText}\n\n{aiLabel}\n{turn.AssistantText}".Trim();
             if (text.Length == 0) return;
             try { Clipboard.SetText(text); } catch { }
         }
@@ -3085,7 +3126,7 @@ namespace OpenLoop.App
             {
                 string user = t.UserText?.Trim() ?? "";
                 string ai = t.AssistantText?.Trim() ?? "";
-                return (user.Length == 0 ? "" : "用户：\n" + user)
+                return (user.Length == 0 ? "" : Localization.T("用户：") + "\n" + user)
                        + (ai.Length == 0 ? "" : (user.Length == 0 ? "" : "\n\n") + "AI：\n" + ai);
             }).Where(block => block.Length > 0));
             if (text.Length == 0) return;
@@ -3112,8 +3153,7 @@ namespace OpenLoop.App
                 return;
             }
             if (MessageBox.Show(this,
-                    $"删除选中的 {turns.Count} 组对话？\n"
-                    + "会从对话记录里删掉，不能恢复；之后的 KV cache 前缀也会从这里断开。",
+                    string.Format(Localization.T("DeleteTurnsAsk"), turns.Count),
                     Localization.T("删除对话"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 return;
 
@@ -3144,14 +3184,17 @@ namespace OpenLoop.App
 
             int count = turns.Count - index;
             if (MessageBox.Show(this,
-                    $"将撤回从所选对话到最新一条的全部 {count} 组对话，并恢复这些对话写入过的文件。确定？",
+                    string.Format(Localization.T("UndoTurnsAsk"), count),
                     Localization.T("撤回对话"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 return;
 
-            // 服务端也删：只删本地的话，下一次发送拿到快照会把撤回的轮次重新补回来（看起来像两对重复对话）
+            // 服务端也删：只删本地的话，下一次发送拿到快照会把撤回的轮次重新补回来（看起来像两对重复对话）。
+            // 本地宿主消息行（User 为空）A 那边没有，按服务端口径数选中轮之前的用户轮数
+            int keep = 0;
+            for (int i = 0; i < index; i++) if (turns[i].User != null) keep++;
             try
             {
-                await Client.TruncateAsync(Session.Id, index);
+                await Client.TruncateAsync(Session.Id, keep);
             }
             catch (Exception ex)
             {
@@ -3164,7 +3207,7 @@ namespace OpenLoop.App
             // 还原前会先把「当前」工作树存成 pre-restore ref：并发会话的未提交改动可从它取回（F-4fd76382）
             string backupRef = null;
             bool restoreFailed = hasSnapshot && !Snapshots.Restore(Session.Workspace, checkpoint, out backupRef);
-            if (restoreFailed) errors.Add("git 快照恢复失败");
+            if (restoreFailed) errors.Add(Localization.T("SnapshotRestoreFailed"));
             else if (backupRef != null) AppLog.Info("还原前工作树已备份到 " + backupRef);
 
             var remove = new HashSet<ChatTurn>(turns.Skip(index));
@@ -3182,10 +3225,10 @@ namespace OpenLoop.App
                 _txtInput.Focus();
             }
 
-            string message = $"已撤回 {remove.Count} 组对话"
-                + (restoreFailed ? "" : hasSnapshot ? "，工作区已还原（.gitignore 除外）" : "（该轮没有可用快照，未还原文件）");
+            string message = string.Format(Localization.T("UndoDone"), remove.Count)
+                + (restoreFailed ? "" : hasSnapshot ? Localization.T("UndoRestored") : Localization.T("UndoNoSnapshot"));
             if (errors.Count > 0)
-                message += "\n未完全恢复：" + string.Join("；", errors.Take(3));
+                message += "\n" + Localization.T("UndoPartial") + string.Join("；", errors.Take(3));
             Notify(Localization.T("撤回完成"), message, errors.Count > 0);
         }
 
@@ -3208,9 +3251,10 @@ namespace OpenLoop.App
                 fields.Add(new OpenLoop.Core.Store.SurveyFieldRecord
                 {
                     Key = "verdict",
-                    Label = "你觉得这一步怎么样？",
+                    Label = Localization.T("SurveyVerdictLabel"),
                     Kind = "choice",
-                    Options = ["合理", "有问题", "说不清"]
+                    Options = [Localization.T("SurveyOptionGood"), Localization.T("SurveyOptionBad"),
+                        Localization.T("SurveyOptionUnclear")]
                 });
 
             var record = OpenLoop.Core.Store.SurveyStore.Add(
@@ -3272,18 +3316,20 @@ namespace OpenLoop.App
         private void OnSurveySubmitted(object sender, ChatSurveyEventArgs e)
         {
             string summary = e.Answers.Count == 0
-                ? "已提交"
+                ? Localization.T("SurveySubmitted")
                 : string.Join(" · ", e.Answers.Select(kv => kv.Value));
             OpenLoop.Core.Store.SurveyStore.Answer(Session.Workspace, Session.Id, e.Survey.Id, summary);
         }
 
-        private bool AskOnUi(string message)
+        private bool AskOnUi(string message) => AskOnUi(message, null);
+
+        private bool AskOnUi(string message, string title)
         {
             if (IsDisposed || !IsHandleCreated) return false;
             if (InvokeRequired)
-                return (bool)Invoke(new Func<bool>(() => AskOnUi(message)));
+                return (bool)Invoke(new Func<bool>(() => AskOnUi(message, title)));
             var owner = FindForm();
-            return MessageBox.Show(owner, message, Localization.T("继续？"), MessageBoxButtons.YesNo) == DialogResult.Yes;
+            return MessageBox.Show(owner, message, title ?? Localization.T("继续？"), MessageBoxButtons.YesNo) == DialogResult.Yes;
         }
 
         /// <summary>平铺视图方块读的排队队列：与输入框上方队列栏同一份。</summary>

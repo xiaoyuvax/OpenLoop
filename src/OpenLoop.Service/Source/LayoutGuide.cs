@@ -9,7 +9,8 @@ namespace OpenLoop.Service.Source
     /// </summary>
     public static class LayoutGuide
     {
-        public static string Text(string sessionWorkspace, string sourceRoot, string installRoot = null)
+        public static string Text(string loopWorkspace, string sourceRoot, string installRoot = null,
+            string sourceWorkspace = null)
         {
             if (string.IsNullOrWhiteSpace(sourceRoot)) return "";
 
@@ -19,7 +20,8 @@ namespace OpenLoop.Service.Source
                 : installRoot.Trim());
             string clone = Path.Combine(install, "src", "openloop");
             bool dev = !SamePath(root, clone);
-            string workspace = string.IsNullOrWhiteSpace(sessionWorkspace) ? "" : Path.GetFullPath(sessionWorkspace.Trim());
+            string workspace = string.IsNullOrWhiteSpace(loopWorkspace) ? "" : Path.GetFullPath(loopWorkspace.Trim());
+            string source = string.IsNullOrWhiteSpace(sourceWorkspace) ? workspace : Path.GetFullPath(sourceWorkspace.Trim());
             string tempRoot = workspace.Length > 0 ? Path.Combine(workspace, ".openloop", "tmp") : Path.Combine(root, ".openloop", "tmp");
             string parent = Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar)) ?? root;
 
@@ -35,8 +37,9 @@ namespace OpenLoop.Service.Source
             sb.AppendLine($"- 文件工具（读/写/列表）的根 = 源码根 {root}，相对路径按它解析；路径一律以 SourceSync.SourceRoot / ComponentRoot / InstallRoot 为准，不要写死。");
             if (workspace.Length > 0)
             {
-                sb.AppendLine($"- 本会话的来源会话工作区 = {workspace}，是**另一个根**：trace、chats、问题账本与 LoopApp（{Path.Combine(workspace, ".openloop", "tmp", "LoopApps")} 下的 <slug>）都挂在这里；跨根操作一律写绝对路径，{Path.Combine(workspace, ".openloop", "tmp")} 的越界写自动放行。");
-                sb.AppendLine($"- 工作区级运行态（findings/triage/dispatch、harness 激活集与候选、prompts）在 {Path.Combine(workspace, ".openloop")} 下；源码根自己的 .openloop 是另一份，别混用。");
+                sb.AppendLine($"- 本 Loop 会话工作区 = {workspace}：findings/triage/dispatch、harness 激活集与候选、prompts 都在 {Path.Combine(workspace, ".openloop")} 下；临时产物在 {tempRoot}。");
+                if (!SamePath(source, workspace))
+                    sb.AppendLine($"- 来源会话工作区 = {source}，只读（它的源码与 .openloop 运行态都不写）；只有 {Path.Combine(source, ".openloop", "tmp")} 的越界写自动放行（附件/生图产物）。");
             }
             sb.AppendLine($"- 项目约定 AGENTS.md = {Path.Combine(root, "AGENTS.md")}（本会话注入的就是这份）；全局约定 = %APPDATA%\\OpenLoop\\AGENTS.md；配置与运行态在 %APPDATA%\\OpenLoop（settings.json、logs、chats、runtime、skills、versions）。");
             sb.AppendLine($"- 临时文件一律放 {tempRoot}（附件 attachments、生图 images、LoopApp LoopApps），不要写到仓库根、%TEMP% 或用户目录。");

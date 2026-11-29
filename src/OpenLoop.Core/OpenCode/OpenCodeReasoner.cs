@@ -19,6 +19,8 @@ namespace OpenLoop.Core.OpenCode
     {
         private OpenCodeClient _client;
         private OpenCodeModelRef _model;
+        /// <summary>模型 id（opencode/&lt;model&gt;@&lt;provider&gt;）：调用频率记录按它归账。</summary>
+        private string _modelId;
         private readonly string _workspace;
         private readonly Func<OpenCodePermission, bool> _decide;
         private bool _keepTools;
@@ -52,6 +54,7 @@ namespace OpenLoop.Core.OpenCode
 
         private OpenCodeReasoner(string modelId, string workspace, ApprovalHandler approve, bool keepTools)
         {
+            _modelId = modelId?.Trim() ?? "";
             _workspace = string.IsNullOrWhiteSpace(workspace) ? Environment.CurrentDirectory : workspace;
             _decide = OpenCodePermissions.Decider(_workspace, approve);
             _keepTools = keepTools;
@@ -69,6 +72,12 @@ namespace OpenLoop.Core.OpenCode
 
         /// <summary>宿主请求软停止：一次调用内部的多个原生工具之间也据此收尾。</summary>
         public Func<bool> ShouldStop { get; set; }
+
+        /// <summary>
+        /// 调用频率限制（次/分，0 = 不限制）：发请求前在一分钟窗口里排队，避免把上游打到 429。
+        /// 由宿主从设置的逐模型覆盖读入（与 OpenAI 兼容通道同一份 <see cref="CallRate"/>）。
+        /// </summary>
+        public int CallsPerMinute { get; set; }
 
         /// <summary>清掉遗留的临时会话（上次进程超时/被杀没删掉的）；不 await，不影响本轮。</summary>
         public Task SweepStaleSessions()
@@ -220,6 +229,9 @@ namespace OpenLoop.Core.OpenCode
             {
                 probes = 0;
                 probeStop = false;
+                // 频率限制：窗口里打满了就先等，别把上游打到 429（0 = 不限制，直接放行）
+                await CallRate.ThrottleAsync(_modelId, CallsPerMinute, ct).ConfigureAwait(false);
+                CallRate.Record(_modelId);
                 try
                 {
                     return await RetryConnectAsync(
@@ -227,6 +239,14 @@ namespace OpenLoop.Core.OpenCode
                             timeoutSeconds: _idleSeconds, decide: decide, keepTools: _keepTools, attachments: attachments,
                             onNativeTool: nativeSink, ct: ct, onNotice: OnNotice, shouldStop: HostStopped),
                         ct, onRestart);
+                }
+                catch (Exception ex) when (IsThrottled(ex))
+                {
+                    // 429 复盘：记下来，好让宿主算出一个「一分钟里实际打了几次」的建议值
+                    CallRate.NoteThrottled(_modelId);
+                    string hint = CallRate.SuggestionText(CallRate.Suggest(_modelId));
+                    if (hint.Length == 0) throw;
+                    throw new InvalidOperationException(ex.Message + "（" + hint + "）", ex);
                 }
                 catch (OpenCodeStalledException)
                 {
@@ -331,6 +351,21 @@ namespace OpenLoop.Core.OpenCode
         /// <summary>500/504：重试次数有上限的那一类，不是连接层失败。</summary>
         internal static bool IsLimitedRetry(Exception ex) =>
             ex is OpenCodeHttpException http && LimitedRetryStatuses.Contains(http.Status);
+
+        /// <summary>
+        /// 上游以限流拒绝（429 / rate limit / too many requests / 免费额度耗尽）：
+        /// 交给 <see cref="CallRate"/> 复盘，算出的建议值跟着错误文案走。
+        /// </summary>
+        internal static bool IsThrottled(Exception ex) =>
+            ex is OpenCodeHttpException { Status: 429 }
+            || ex is InvalidOperationException
+               && ThrottleSignals.Any(signal => ex.Message.Contains(signal, StringComparison.OrdinalIgnoreCase));
+
+        // OpenCode 把上游限流包成一段文本（provider.free-limit / rate limit / too many requests），没有错误码可用。
+        private static readonly string[] ThrottleSignals =
+        [
+            "429", "rate limit", "too many requests", "free-limit", "quota", "usage limit", "额度"
+        ];
 
         /// <summary>
         /// 把一次调用里的原生工具与中间正文还原成历史消息：每次原生调用补一行 tool-call 和一行

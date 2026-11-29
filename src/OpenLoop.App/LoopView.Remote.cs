@@ -46,6 +46,13 @@ namespace OpenLoop.App
             if (last != null) _chat.UpdateStreamingMessage(last, assistantText, force: force);
         }
 
+        void IRemoteViewHost.UpdateContext(int? tokens)
+        {
+            if (_contextTokens == tokens) return;
+            _contextTokens = tokens;
+            ApplyDetail();
+        }
+
         void IRemoteViewHost.AskApproval(Remote.IRemotePrompt prompt, Action<int> answer)
             => AnswerRemotePromptUi(prompt, answer);
 
@@ -275,7 +282,9 @@ namespace OpenLoop.App
         {
             if (prompt.Kind == "continue")
             {
-                answer(AskOnUi(prompt.Text) ? 1 : 0);
+                // 429 复盘这类「改不改设置」的确认换个标题，别一律写「继续执行？」（category=rate）
+                string title = prompt.Category == "rate" ? Localization.T("调整调用频率？") : null;
+                answer(AskOnUi(prompt.Text, title) ? 1 : 0);
                 return;
             }
 
@@ -284,7 +293,7 @@ namespace OpenLoop.App
                 : OpenLoop.Core.Safety.ApprovalKind.SensitiveAction;
             ApprovalGate.AskNonBlocking(this, _settings,
                 new OpenLoop.Core.Safety.ApprovalRequest(kind, prompt.Tool, prompt.Detail, prompt.Reason, Title),
-                d => answer((int)d));
+                d => answer((int)d), _workspace);
         }
 
         /// <summary>远端模式的停止：转投 API 硬停远端轮次，并取消本地轮询循环（AwaitRemoteRunAsync 的 token）。</summary>

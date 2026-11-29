@@ -1,7 +1,5 @@
 # OpenLoop 开发约定
 
-> 通用规则（编码、PS/cmd 陷阱、提交纪律、dry-run、文档只写已验证等）见全局 `%APPDATA%\OpenLoop\AGENTS.md`（`AppSettings.GlobalAgentsPath`）；本文件只记本项目特有约定。
-
 ## 定位
 
 - OpenLoop 是一个自演进 agent 设施：**Worker（前台）** 面向用户干活，**Loop（后台）** 是 OpenLoop 自己的 Worker——开发与维护它的源码、编排二进制迭代，并观察 Worker 与用户判定来演进工作区 Harness 参数。
@@ -16,8 +14,8 @@
 - **Web 壳（`src/OpenLoop.Service/wwwroot`）与 WinForms 壳（`src/OpenLoop.App`）同样要保持对齐**：同一功能在两侧都要有，Web 的布局与交互尽量按 WinForms 的布局（左项目/会话、中对话、右详情/预览、顶部状态与模型）还原，不要各写一套信息架构。
 - **Harness 是工作区级的五类对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**；Limit/Guard 含自愈参数（连接重试、免费额度恢复、退化输出、参数修复）。激活集与二进制分开管理（`.openloop/` 存运行态），同一二进制在不同工作区可以是不同形态。
 - **演进 = 非即时集中分析**：findings 与运行证据先攒着，到点集中分诊一次，判 `harness / source / unknown`；harness 类出激活集候选并过 Gate，source 类写 `loop/dispatch/<batch>.md` 派单，状态记 `loop/triage.jsonl`（追加式，按 id 取最后一条）。`/report` 只落账、不触发演进。
-- **问题账本（`LedgerForm`）是演进的可视化流程设施**（Harness 页与 Worker/Loop 会话的「问题账本」按钮打开）：findings 分 `源码 / Harness 方案 / 未分诊` 三栏（未分诊在最前），每栏都有类型/状态/级别筛选与搜索框、全选与删除（删除 = 记为 `dropped` 并从列表隐去，`findings.jsonl` 原文保留），勾选支持 Shift 连选；顶部工具栏（提供商 / 模型 / 只看免费 / 推理强度）指定本窗口启动的处理与评测会话用哪个模型，不写回设置；可勾选、刷新、看统计。未分诊栏「启动分诊」起一个同工作区可见的 Loop 会话判方向（`MarkFinding` 带 `target` 回写，状态留 open）；**落账时自报的 target 只是初判**：`triage.jsonl` 里没有带 target 的记录就不算分诊过，条目留在未分诊栏、可被重新判方向。源码栏「启动处理会话」起一个同工作区可见的 Loop 会话（提示词带 finding id，处理完用 `MarkFinding` 回写 done/dropped）；Harness 栏「启动评测」让 I 生成候选包（`CandidateStore`，**只有一份**，重复评测覆盖它），再起两个可见评测会话各调 `RunEval(baseline|candidate)`，两侧都返回且候选严格更好才可采纳；「演进一轮」由用户采纳（激活版本 + 裁决 + 评估报告 + 本轮 findings 标 done）。自动演进只生成候选包，不自动评测/采纳。窗口只是流程设施，所有动作都能手工完成。
-- **findings 只记「尚未处置、且能分派到某个对象」的观察**（当场修好的写进回复/提交）；用户入口是 `/report [harness|prompt|skill|rule|limit|guard|code] <观察>`，WinForms 与 Web 共用 `FindingTriage.Report`。
+- **问题账本（`LedgerForm`）是演进的可视化流程设施**（Worker 壳的 Harness 页与 Worker 会话的「问题账本」按钮打开；账本只属于该工作区项目，不跨工作区）：findings 分 `源码 / Harness 方案 / 未分诊` 三栏（未分诊在最前），每栏都有类型/状态/级别筛选与搜索框、全选与删除（删除 = 记为 `dropped` 并从列表隐去，`findings.jsonl` 原文保留），勾选支持 Shift 连选；顶部工具栏（提供商 / 模型 / 只看免费 / 推理强度）指定本窗口启动的处理与评测会话用哪个模型，不写回设置；可勾选、刷新、看统计。未分诊栏「启动分诊」起一个同工作区可见的 Worker 会话判方向（`MarkFinding` 带 `target` 回写，状态留 open；提示词让 agent 直接读该工作区的 `.openloop/loop/findings.jsonl`，Worker 没有证据通道工具）；**落账时自报的 target 只是初判**：`triage.jsonl` 里没有带 target 的记录就不算分诊过，条目留在未分诊栏、可被重新判方向。源码栏「启动处理会话」一律起该工作区的 Worker 会话（提示词带 finding id，处理完用 `MarkFinding` 回写 done/dropped；账本是该工作区项目的内部设施，源码类 findings 指该项目的源码，与 OpenLoop 自身无关，OpenLoop 的 findings 由 Loop 的演进/派单处理）；Harness 栏「启动评测」让 I 生成候选包（`CandidateStore`，**只有一份**，重复评测覆盖它），再起两个可见评测会话各调 `RunEval(baseline|candidate)`（`RunEval` 只在 I 上，评测对象仍是该工作区项目的 Harness），两侧都返回且候选严格更好才可采纳；「演进一轮」由用户采纳（激活版本 + 裁决 + 评估报告 + 本轮 findings 标 done）。自动演进只生成候选包，不自动评测/采纳。窗口只是流程设施，所有动作都能手工完成。
+- **findings 只记「尚未处置、且能分派到某个对象」的观察**（当场修好的写进回复/提交；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建或换版即失效的进度项也只在回复里写）；用户入口是 `/report [<工作区名>|host] [harness|prompt|skill|rule|limit|guard|code] <观察>`：默认记本工作区，工作区名默认取文件夹名、重名时用父目录前缀区分（`old/veniceman`），`host` = 当前 OpenLoop 实例自己的工作区；WinForms 与 Web 共用 `FindingTriage.Report`。Worker 与 Loop 都只处理本工作区的 findings：Worker 用 `RecordFinding` 记本工作区项目的问题；涉及 OpenLoop（宿主 agent）自身的改进用 `ReportHost` 呈递给 OpenLoop 工作区（agent 渠道，与用户的 `/complain`、`/report host` 平行）；Loop 只写 OpenLoop 工作区（全局配置许可或来源会话 `.openloop/tmp` 除外）。各项目工作区的 Harness 配置与账本操作互相独立，只有 `/complain`（用户）与 `ReportHost`（agent）两条渠道从项目工作区指向 OpenLoop。
 - **TargetCentricSession**：会话可绑定一个唯一编辑目标（系统提示词模板 `prompts/system.md` 与 `AGENTS.md`；以后可扩到 SVG/网页等）。实现是 `TargetPane` + `TargetSpec`（Kind/Title/Path/Actual），左栏呈现、文件 watcher 驱动刷新、可 undock 成独立窗体；用户用聊天让模型改、模型落盘，用户不直接改文本。加新目标类型 = 新 Kind + 呈现控件 + Bind，不改会话主流程。入口 `/sysprompt <要求>`、`/agentsmd <要求>`（`/agents` 同义），Worker 与 Loop 窗口同一套语义，**只改本会话工作区**的 `.openloop/prompts/system.md` 与 `AGENTS.md`（工作区 system 模板替换内置默认；工作区 AGENTS.md 追加在全局约定之后），不碰 OpenLoop 全局提示词/AGENTS.md。带要求时先在本会话打开对应编辑器，再把要求作为普通消息发给本会话，由模型经 Target* 动作逐条改；编辑只在内存，用户点保存才落盘，可多轮修订（不再另起旁路会话）。不带要求只在本会话打开编辑器。系统提示词模板按内容哈希登记为账本 `kind=prompt` 特征，未登记的内容不采用。
 - **会话衍生关系**：`/complain`、`/fork`、`/new`、转交、协作、目标编辑旁路创建的会话都经 `SessionLineage`（`%APPDATA%\OpenLoop\chats\lineage.json`）登记「衍生会话 → 源会话」一条边（Id / Role / Workspace / SourceId / SourceRole / SourceWorkspace / Purpose / Target），按衍生会话 id upsert；`Get`/`Find`/`Derived` 供回溯与复用。新增衍生关系只加 `Purpose` 常量，不改读写路径。
 - **TargetCentricFacility（TCF）**：左栏编辑器这类工具的统称——面向用户的文本多轮可视化编辑交互，对同一数据做多轮雕塑性修改。性质类似内建 Tool 但**不常设**：内建于壳、只有壳支持才启用、不进提示词与常设工具表——**未启用时 agent 不知道它存在**；agent 的认知来自宿主临时插入的消息（文件路径 + 属性/接口指南）。agent 经 Puppet A/B 面的专用属性（长度/行数/脏标志/保存路径等）与 Action（区段读写、替换、插入、删除、尾部追加、撤回、保存）操作编辑器本体；编辑只在壳内存、实时可见，用户确认前不落盘；关闭=隐藏（内容驻留内存），有未保存内容时通知 agent 询问用户保存或放弃。保存路径放 tooltip，保存状态用图标+色彩复用保存按钮，工具栏按钮一律图标化（省多语种文案）。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
@@ -50,6 +48,7 @@
 - **进程是 `SystemAware`**：窗口矩形能按目标屏换算正确，但内容仍按系统 DPI 渲染，跨到别的 DPI 屏会由 DWM 呈缩放画面（偏大/模糊都在这一层）。要彻底对齐得改 `ApplicationHighDpiMode=PerMonitorV2`，会动全局布局，需单独验证。
 - **只用 Puppet 调试**：禁止 UIAutomation、`SendKeys`、`keybd_event`、模拟鼠标/拖动、系统级截屏——会抢焦点、误触菜单。要画面用 `CaptureAction`（应用内截图，不抢输入）；要状态用 `/agent/get`、`/agent/state`、`/appagent/state/*`、`/agent/logs`。Puppet 缺能力时在宿主加公开方法/属性，不要用 UI 自动化绕过。
 - **key 落在共享配置文件里**：`%APPDATA%\OpenLoop\puppet.key`（用户目录，不进仓库）。启动时优先取环境变量 `OPENLOOP_PUPPET_KEY`（并同步写回该文件），否则读文件，都没有就生成一个；**其他 agent 直接读这个文件**拿 key，不必再向用户要、也不必注入环境变量。
+- **日志只有一个根：`%APPDATA%\OpenLoop\logs`**，每个角色一个子目录，只有这三类文件：`logs\shell|a|i\OpenLoop_<yymmdd>_<HH>.log`（应用日志，`AppLog`/`LogRole.Use`，`AppLog.cs:33`，`LogMode.Native` 按小时分文件）、`logs\exit.log` 与 `logs\ui-heartbeat-<日期>.log`（壳的同步留痕：启动/退出/上次会话的卡死区间、UI 线程心跳 5 秒一行）、`logs\<role>.log`（`Supervisor` 捕获子进程 stdout/stderr 里的裸行：`[a] bus …`、握手、`Console.WriteLine` 与 Kestrel 打到控制台的那些；Wima 自己已落盘的行不再抄一遍，`AlreadyNative`）。`Puppet`/`PuppetWebServer`/`OpenLoop` 三个 logger 各自按小时写在同目录，都是 WimaLogger 的 Native 输出。早先 `LogRole` 按 `Environment.CurrentDirectory` 拼目录，从别的目录启动就会写进那棵树的 `logs\`（仓库根、各工作区里各一份，`D:\PUB\OpenLoop\logs`、`VeniceMan\logs` 就是这么来的）；现在固定 `AppPaths.DataRoot`。查日志先看 `logs\<role>\` 里当小时的 `OpenLoop_*.log`，`<role>.log` 只补壳侧信息与进程没进 Wima 之前的输出。
 - **启动后先验 Puppet 再干活**：9090 常被 VeniceMan 占用、会自动后移到 9091+，逐个探测 9090-9099 找监听端口，用 `%APPDATA%\OpenLoop\puppet.key` 里的 key 调 `zcurl registry`（GET /agent/registry），返回 200 才算可用；没有监听端口说明启动失败，看 `/agent/logs`（`?name=OpenLoop`）或进程日志，不要靠界面肉眼判断。
 - 调用时用 `export ZCURL_KEY=$(cat "$APPDATA/OpenLoop/puppet.key")`（或 `--key`）传入。**不要**把 key 复制进工作区、文档或提交。
 - **多 agent 并发共用同一个 Puppet（常态）**：Agent 侧直接用 `Puppet` 工具——宿主已代报身份、响应自动附 `peers`/`chat`，`say` 带 `to` 即定向投递，不要手写身份参数。只有裸 zcurl 脚本才按 `GET /agent/docs` 带 `agentId`/`agentPurpose`/`agentOp`/`agentWaitEst` 与 `agentDone`；写操作先 `POST /agent/lock/acquire` 再显式 release，读操作不锁（`get`/`state`/`logs`/`CaptureAction`）。换 key 安全（同伴能读到新 key），危险的是重启进程——先 `GET /agent/book` 确认没有同伴。
@@ -71,6 +70,7 @@
 
 - 设置页「协作」打开后，Worker 与 Loop 会话都多三个工具：`CollabStart`（分解任务并起若干**同工作区、平级**的协作会话）、`CollabMonitor`（交出会话 id，开始后台轮询）、`ReadSession`（读协作会话的轮次与当前状态：进行中 / 已正常结束 / 异常结束及错误信息）。两侧语义一致：Worker 的协作会话是同工作区的其他 Worker 会话（A 侧落盘，A 重启后探活接管），Loop 的协作会话是同工作区的其他 Loop 会话（壳内视图，壳重启后由发起方重新 `CollabMonitor`）。
 - 发起方启动协作后不再自己动手，只做分解、监测与协调；协作会话不是子 agent，没有父子调用栈，只在同一工作区各干一段。
+- 协作分组按文件/模块聚簇：会改同一文件（或同一函数、同一配置项）的条目放同一组，各组负责范围写进 prompt。宿主给每个协作会话注入同一段「协作约定」（`CollabTools.Brief`）：开工前 Puppet 广播负责范围、只改自己范围内、跨范围先私信协商、冲突报主控裁决；协作会话之间可以互相 `ReadSession` 读轮次、`Puppet` 留言协调（`ReadSession` 始终可用，不限发起方）。
 - 监测汇报经 `WorkerSessionHost.EnqueueAuto` 作为仿用户消息插进发起方队列，`WorkerSessionSnapshot.PendingAuto` 标出哪几条是自动插入的；自动消息一律按「立即」入队（当前轮在下一个 step 前收尾后先发，不等整轮跑完），WinForms 队列栏与 Web 都用特殊底色 + 自动图标区分。
 - 协作会话默认沿用发起方已完成的轮次（同模型才复用前缀缓存），也可由发起方用 `context` 另给上下文；协作会话一律沿用发起方的模型与强度（`CollabTask` 没有 model 参数）。轮询间隔见设置页「协作」（`CollabPollSeconds`）。全部会话结束或不可恢复地中止后监测自动停止，协作登记随 `.json` 落盘（A 重启后探活接管续跑监测；Loop 侧壳重启后按同一份 sidecar 补记收尾并清档案）。暂不支持跨工作区。
 - **留言板分两块：Worker 会话登记在 @A、Loop 会话（跑在 I）登记在 @I**：各写自己进程内的 `AgentBook`；`SessionBoard.Peers` 与 Puppet 工具的 `book`/`chat` 合并两块板并按工作区过滤（同工作区的 Worker 与 Loop 互相可见），`say` 只写本会话所在的那块板。壳不登记会话，过渡期的本地 Loop 回退才经 `/agent/*` 远程写（I- 先投 @I）。
@@ -117,6 +117,7 @@
 ## 工程规则
 
 - **宿主接线层共用 `ReasonerWiring`**（Service/Models）：OnNotice / OnNativeTool / OnProgress / ShouldStop 接线与原生工具步骤记录只在这一份；Worker、Loop、旁路、演进 runner 都经 `ReasonerWiring.Attach`。新增通知通道只改这里。
+- **长命令一律走 `Shell background=true`（宿主回调）**：`BackgroundCommand` 起进程、输出落 `.openloop/tmp/background`，宿主盯到结束或 `timeoutSeconds`（默认 600，最大 3600）后把结果（成败/耗时/输出尾部；超时则说明仍在跑、PID 与日志路径、不会再自动回来）作为宿主消息 `EnqueueAuto` 回会话，空闲即开新轮。会话空闲但还有命令在跑时 `Waiting>0`：标签页换成等待时钟图标（`UiIcons.Wait`），会话列表状态徽标显示橙色「等待」，Web 壳同一语义。运行时（OpenCode）原生 shell 移到后台的进程随本轮结束被清理，`NativeBackground` 检测到后提醒模型改用这个模式。没有回调通道的会话（旁路等）传 `background=true` 直接失败，不静默退回前台。
 - **模型选择控件共用 `ModelPicker`**（`src/OpenLoop.App/ModelPicker.cs`）：提供商 / 模型 / 只看免费 / 推理强度的填表、过滤与程序性选中只在这一份，Worker、Loop、新建会话、问题账本各自只留布局和「选中后做什么」（落设置、刷新上下文与生图模型等）；新增用到这组控件的页面直接复用，不要再抄一份 FillModels。
 - **读写分离**：只读方法不得写盘/建目录（判据：让它返回空，程序还能不能跑——能跑就不该「确保存在」）；「确保存在」由显式写入口承担。
 - 请求体构建抽成 `internal` 纯函数并单测，不在 async 方法里内联拼字典；可空字段条件写入（`JsonIgnoreCondition.WhenWritingNull` 不作用于 `Dictionary` 的值）。
@@ -126,10 +127,6 @@
 - **openui 资产改动必须同步改壳里的指纹**：`src/OpenUI/skills/openui` 不是版本节点（没有 `<Version>`），内容指纹记在 `src/OpenLoop.App/OpenUiAssets.cs` 的 `Hash`；改该目录任何文件后编一次，`OpenLoop.App.csproj` 的 `VerifyOpenUiAssetsGate`（`InitialTargets`，同一套算法）会报错并给出新指纹，替换即可（不替换就编译不过，这是硬约束，不靠约定）。指纹进壳源码 → 壳内容指纹变化 → 壳 patch 升版 → 迭代不再判「没有部件需要更新」，末尾的 `openui` 步骤把技能覆盖同步到 `%APPDATA%\OpenLoop\skills\openui`（`LoopAppPaths.SyncSkill`）；既有应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。无窗口迭代把这批 openui 改动视作本轮计划内（`IterationRunner.UnexpectedChanges`）。同步步骤本身是二进制里的代码，加它的那一轮仍由旧二进制执行（下一轮才发）；跳过迭代直接跑工作树时需手工同步一次（2026-11-27 反馈：app 里是旧 css）。**Web 壳不用这套门禁**：它的 openui 资产随 `wwwroot` 一起部署，没有独立换版校验。
 - **临时文件一律放 `.openloop/tmp/`**（实际位置见系统提示词「布局与路径」；已 gitignore，可按用途分子目录）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，**禁止写到仓库根、`%TEMP%`、用户目录或其它位置**；要留档的内容写进 docs/ 或代码注释，不要留在临时目录。
 
-## 设计器兼容（强制）
-
-- 每个 Form/UserControl 必须有 `.cs` + `.Designer.cs`；字段声明、创建、属性设置、`Controls.Add` 全在 `InitializeComponent` 内。构造函数只调 `InitializeComponent()`，运行时初始化走 `Initialize(...)`。
-
 ## AGENTS.md 与提示词
 
-- `<workspace>/AGENTS.md` 在每次任务开始时作为系统提示词的「项目约定」注入（`AgentsInstructions.Load`，上限 32KB）。本文件即 OpenLoop 自身的项目约定，保持短、可执行。
+- `<workspace>/AGENTS.md` 在每次任务开始时作为系统提示词的「项目约定」注入；全局 `%APPDATA%\OpenLoop\AGENTS.md` 一并注入为「全局约定」并在前（`AgentsInstructions.Load`，合并后上限 32KB）。跨工作区通用规则放全局文件，本文件只记 OpenLoop 自身约定，保持短、可执行。

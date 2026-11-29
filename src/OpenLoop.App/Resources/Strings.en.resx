@@ -64,9 +64,6 @@
   <data name="AddModelBody" xml:space="preserve">
     <value>Add model "{0}" to "{1}"?</value>
   </data>
-  <data name="AgentBack" xml:space="preserve">
-    <value>← Back</value>
-  </data>
   <data name="AgentsHint" xml:space="preserve">
     <value>Inject global and project AGENTS.md into the system prompt</value>
   </data>
@@ -290,18 +287,6 @@ Allow?</value>
   <data name="EvalReports" xml:space="preserve">
     <value>Eval reports</value>
   </data>
-  <data name="Evolve" xml:space="preserve">
-    <value>Evolve one round</value>
-  </data>
-  <data name="EvolveFailed" xml:space="preserve">
-    <value>Evolution failed</value>
-  </data>
-  <data name="EvolveIdle" xml:space="preserve">
-    <value>Ready</value>
-  </data>
-  <data name="EvolveRunning" xml:space="preserve">
-    <value>Running</value>
-  </data>
   <data name="Features" xml:space="preserve">
     <value>features</value>
   </data>
@@ -310,9 +295,6 @@ Allow?</value>
   </data>
   <data name="FetchFailed" xml:space="preserve">
     <value>Fetch failed</value>
-  </data>
-  <data name="FetchFreeModels" xml:space="preserve">
-    <value>Free models</value>
   </data>
   <data name="FetchingModels" xml:space="preserve">
     <value>Fetching models…</value>
@@ -352,9 +334,6 @@ Allow?</value>
   </data>
   <data name="GeneralNote" xml:space="preserve">
     <value>Theme and language apply after restarting OpenLoop; full access, auto approve, auto evolve and auto iterate apply immediately.</value>
-  </data>
-  <data name="HarnessAdopted" xml:space="preserve">
-    <value>Replaced</value>
   </data>
   <data name="HarnessContentLabel" xml:space="preserve">
     <value>Content: </value>
@@ -404,9 +383,6 @@ Allow?</value>
   <data name="HarnessSwitchedEval" xml:space="preserve">
     <value>Switched to A/B eval mode: prompt edits are staged as a candidate until the eval says they are better.</value>
   </data>
-  <data name="HarnessKept" xml:space="preserve">
-    <value>Kept</value>
-  </data>
   <data name="HarnessNeedEndpointAndModel" xml:space="preserve">
     <value>Set the base URL and model in Settings first.</value>
   </data>
@@ -421,9 +397,6 @@ Allow?</value>
   </data>
   <data name="HarnessNoEndpointBaseline" xml:space="preserve">
     <value>Missing endpoint configuration; the baseline was not run.</value>
-  </data>
-  <data name="HarnessNoModel" xml:space="preserve">
-    <value>Pick a model in Settings first.</value>
   </data>
   <data name="HarnessParamsLabel" xml:space="preserve">
     <value>Params: </value>
@@ -448,9 +421,6 @@ Allow?</value>
   </data>
   <data name="HarnessRollbackTitle" xml:space="preserve">
     <value>Roll back</value>
-  </data>
-  <data name="HarnessScore" xml:space="preserve">
-    <value>candidate {0}/{1}, baseline {2}/{3}</value>
   </data>
   <data name="HarnessTaskCount" xml:space="preserve">
     <value>{0} tasks</value>
@@ -759,9 +729,6 @@ Iterate with the local code anyway?</value>
   <data name="LoopHint" xml:space="preserve">
     <value>Talk to the Loop: share friction, complaints or improvement ideas (Enter=send after this step, Ctrl+Enter=send after this turn, Shift+Enter=soft newline)</value>
   </data>
-  <data name="LoopSubtitle" xml:space="preserve">
-    <value>Observe the Worker and user verdicts, accumulate the next version</value>
-  </data>
   <data name="MenuAbout" xml:space="preserve">
     <value>About</value>
   </data>
@@ -867,9 +834,6 @@ Iterate with the local code anyway?</value>
   <data name="ModelSearchHint" xml:space="preserve">
     <value>Type to search models; click Add to include one</value>
   </data>
-  <data name="ModeTask" xml:space="preserve">
-    <value>Task</value>
-  </data>
   <data name="LedgerCleanupDone" xml:space="preserve">
     <value>Clean up done</value>
   </data>
@@ -879,9 +843,6 @@ Iterate with the local code anyway?</value>
   <data name="LedgerCleanupConfirm" xml:space="preserve">
     <value>Clean up {1} done finding(s) in the {0} tab?
 They will be marked as dropped and hidden (the log file keeps the original records, but they cannot be shown again).</value>
-  </data>
-  <data name="LedgerHideDone" xml:space="preserve">
-    <value>Hide done</value>
   </data>
   <data name="LedgerNoDone" xml:space="preserve">
     <value>No done findings in the {0} tab</value>
@@ -955,20 +916,8 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="OnlyGlobalNoWorkspace" xml:space="preserve">
     <value> (no workspace open; global only)</value>
   </data>
-  <data name="OpenCodeApproval" xml:space="preserve">
-    <value>Permission approval</value>
-  </data>
-  <data name="OpenCodeHint" xml:space="preserve">
-    <value>When delegating to OpenCode, every action is approved by this app</value>
-  </data>
-  <data name="OpenCodeNote" xml:space="preserve">
-    <value>The service is discovered via ~/.local/state/opencode/service.json; it is not listed until ready.</value>
-  </data>
   <data name="OpenFolder" xml:space="preserve">
     <value>Open report folder</value>
-  </data>
-  <data name="OpenLoopChat" xml:space="preserve">
-    <value>Open Loop chat</value>
   </data>
   <data name="OpenPluginFolder" xml:space="preserve">
     <value>Open folder</value>
@@ -980,13 +929,13 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>Outside-workspace writes</value>
   </data>
   <data name="OutsideWriteHint" xml:space="preserve">
-    <value>When on, writes outside the workspace are approved silently, for all sessions</value>
+    <value>When on, outside-workspace writes are approved silently in every workspace</value>
   </data>
   <data name="Sensitive" xml:space="preserve">
     <value>Risky actions</value>
   </data>
   <data name="SensitiveHint" xml:space="preserve">
-    <value>When on, dangerous commands and similar risky actions are approved silently</value>
+    <value>When on, dangerous commands and similar risky actions are approved silently in every workspace</value>
   </data>
   <data name="PickDraft" xml:space="preserve">
     <value>Pick a draft on the left.</value>
@@ -1059,9 +1008,6 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="ProjectOpencode" xml:space="preserve">
     <value>Project .opencode</value>
-  </data>
-  <data name="Projects" xml:space="preserve">
-    <value>Projects</value>
   </data>
   <data name="Properties" xml:space="preserve">
     <value>Properties</value>
@@ -1297,59 +1243,11 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="Start" xml:space="preserve">
     <value>Start</value>
   </data>
-  <data name="StateDone" xml:space="preserve">
-    <value>Done</value>
-  </data>
-  <data name="StateIdle" xml:space="preserve">
-    <value>Pending</value>
-  </data>
-  <data name="StateInterrupted" xml:space="preserve">
-    <value>Interrupted</value>
-  </data>
-  <data name="StateRunning" xml:space="preserve">
-    <value>Running</value>
-  </data>
   <data name="Status" xml:space="preserve">
     <value>Status</value>
   </data>
-  <data name="StatusAdopted" xml:space="preserve">
-    <value>: adopted v{0}</value>
-  </data>
-  <data name="StatusEvolveFailed" xml:space="preserve">
-    <value>Evolve failed</value>
-  </data>
-  <data name="StatusKeptOld" xml:space="preserve">
-    <value>: kept the previous version</value>
-  </data>
-  <data name="StatusPaused" xml:space="preserve">
-    <value>Paused</value>
-  </data>
-  <data name="StatusPreparing" xml:space="preserve">
-    <value>: preparing…</value>
-  </data>
-  <data name="StatusPreparingPhase" xml:space="preserve">
-    <value>preparing…</value>
-  </data>
-  <data name="StatusProposing" xml:space="preserve">
-    <value>Proposing…</value>
-  </data>
-  <data name="StatusProposingPhase" xml:space="preserve">
-    <value>proposing…</value>
-  </data>
-  <data name="StatusReviewing" xml:space="preserve">
-    <value>Reviewing {0} tasks ({1} runs)…</value>
-  </data>
-  <data name="StatusRolledBack" xml:space="preserve">
-    <value>Rolled back to v{0} (new version v{1})</value>
-  </data>
   <data name="StatusRolledBackTo" xml:space="preserve">
     <value>: rolled back to v{0} (new version v{1})</value>
-  </data>
-  <data name="StatusStopped" xml:space="preserve">
-    <value>: stopped</value>
-  </data>
-  <data name="StatusThinking" xml:space="preserve">
-    <value>Thinking…</value>
   </data>
   <data name="Steps" xml:space="preserve">
     <value>steps</value>
@@ -1365,9 +1263,6 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="TabGeneral" xml:space="preserve">
     <value>General</value>
-  </data>
-  <data name="TabLoop" xml:space="preserve">
-    <value>Loop</value>
   </data>
   <data name="TabModels" xml:space="preserve">
     <value>Models</value>
@@ -1402,9 +1297,6 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="ThemeAccent" xml:space="preserve">
     <value>Accent color</value>
   </data>
-  <data name="ThemeChanged" xml:space="preserve">
-    <value>Saved. Restart OpenLoop to apply.</value>
-  </data>
   <data name="ThemeDark" xml:space="preserve">
     <value>Dark</value>
   </data>
@@ -1422,9 +1314,6 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="ToolsNote" xml:space="preserve">
     <value>Intranet and loopback addresses are refused; only text/HTML/JSON/XML, 2 MB per page, 6000 chars by default. Applies to both Worker and Loop.</value>
-  </data>
-  <data name="Trace" xml:space="preserve">
-    <value>trace</value>
   </data>
   <data name="Uninstall" xml:space="preserve">
     <value>Uninstall</value>
@@ -1553,7 +1442,7 @@ The whole folder will be deleted and cannot be restored:
     <value>Read-only · not started</value>
   </data>
   <data name="在输入框里用 /btw &lt;请求&gt; 跑一个只读的旁路任务" xml:space="preserve">
-    <value>Run a read-only side task from the composer with /btw &lt;request&gt;</value>
+    <value>Use /btw &lt;request&gt; in the input box to run a read-only side task</value>
   </data>
   <data name="等当前旁路任务结束再发。" xml:space="preserve">
     <value>Wait for the current side task to finish.</value>
@@ -1753,9 +1642,6 @@ The whole folder will be deleted and cannot be restored:
   <data name="编辑" xml:space="preserve">
     <value>Edit</value>
   </data>
-  <data name="立即" xml:space="preserve">
-    <value>Now</value>
-  </data>
   <data name="自动：agent 插入（立即发送）" xml:space="preserve">
     <value>Auto: inserted by the agent (sent immediately)</value>
   </data>
@@ -1839,12 +1725,6 @@ The whole folder will be deleted and cannot be restored:
   </data>
   <data name="请选择项目或新建项目" xml:space="preserve">
     <value>Select a project or create a new one</value>
-  </data>
-  <data name="【引用会话「" xml:space="preserve">
-    <value>[Referenced session "</value>
-  </data>
-  <data name="参考上下文（用户 @ 引用的同工作区会话）：" xml:space="preserve">
-    <value>Referenced context (same-workspace sessions the user @-mentioned):</value>
   </data>
   <data name="内容为空，没有提交" xml:space="preserve">
     <value>Content is empty, nothing submitted</value>
@@ -1954,16 +1834,6 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="RemoveAttachmentAsk" xml:space="preserve">
     <value>Remove attachment "{0}"?</value>
-  </data>
-  <data name="暂无对话" xml:space="preserve">
-    <value>No conversation yet</value>
-  </data>
-  <data name="思考中…" xml:space="preserve">
-    <value>Thinking…</value>
-  </data>
-  <data name="TiledUserPrefix" xml:space="preserve">
-    <value>User: 
-</value>
   </data>
   <data name="移除项目" xml:space="preserve">
     <value>Remove project</value>
@@ -2091,9 +1961,6 @@ Click Unlock above to use it yourself</value>
   <data name="已记录" xml:space="preserve">
     <value>Recorded</value>
   </data>
-  <data name="自动（目录 / 内置表）" xml:space="preserve">
-    <value>Auto (catalog / built-in table)</value>
-  </data>
   <data name="工作目录不存在：" xml:space="preserve">
     <value>Working directory does not exist: </value>
   </data>
@@ -2120,15 +1987,6 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="读取失败" xml:space="preserve">
     <value>Read failed</value>
-  </data>
-  <data name="先在设置里选择模型。" xml:space="preserve">
-    <value>Pick a model in Settings first.</value>
-  </data>
-  <data name="未更替" xml:space="preserve">
-    <value>Not adopted</value>
-  </data>
-  <data name="已更替" xml:space="preserve">
-    <value>Adopted</value>
   </data>
   <data name="演进失败" xml:space="preserve">
     <value>Evolution failed</value>
@@ -2165,6 +2023,9 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="撤回完成" xml:space="preserve">
     <value>Revert finished</value>
+  </data>
+  <data name="调整调用频率？" xml:space="preserve">
+    <value>Adjust the call rate?</value>
   </data>
   <data name="继续？" xml:space="preserve">
     <value>Continue?</value>
@@ -2415,14 +2276,8 @@ Restore failed</value>
   <data name="把对 Worker 表现的不满发给 Loop（不附上下文，Loop 按需读源会话）" xml:space="preserve">
     <value>Send a complaint about the Worker's behavior to the Loop (no context attached; the Loop reads the source session as needed)</value>
   </data>
-  <data name="把一条值得改进的观察记入 findings（不立即处理，演进时分诊）" xml:space="preserve">
-    <value>Record an improvement observation as a finding (not handled immediately; triaged during evolution)</value>
-  </data>
-  <data name="打开目标会话：左栏显示系统提示词模板，用聊天让 agent 改" xml:space="preserve">
-    <value>Open on the target session: the system prompt template shows on the left; ask the agent to edit it in chat</value>
-  </data>
-  <data name="打开目标会话：左栏显示 AGENTS.md，用聊天让 agent 改" xml:space="preserve">
-    <value>Open on the target session: AGENTS.md shows on the left; ask the agent to edit it in chat</value>
+  <data name="把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）" xml:space="preserve">
+    <value>Record an observation in findings: /report [workspace|host] text (defaults to this workspace; handled later)</value>
   </data>
   <data name="把较早的对话压缩成摘要，省下上下文" xml:space="preserve">
     <value>Compact earlier turns into a summary to save context</value>
@@ -2431,7 +2286,7 @@ Restore failed</value>
     <value>Pick a turn (inclusive), fork its context into a new session (keeps chatting) and jump to it</value>
   </data>
   <data name="打开右侧 Puppet Action 清单；/puppet &lt;action&gt; &lt;参数&gt; 直接执行" xml:space="preserve">
-    <value>Open the Puppet action list in the right panel; /puppet &lt;action&gt; &lt;params&gt; runs one directly</value>
+    <value>Open the Puppet action list on the right; /puppet &lt;action&gt; &lt;args&gt; runs one directly</value>
   </data>
   <data name="开一个新会话，沿用当前的模型与强度" xml:space="preserve">
     <value>Start a new session with the current model and effort</value>
@@ -2453,9 +2308,6 @@ Restore failed</value>
   </data>
   <data name="自动更新完成" xml:space="preserve">
     <value>Auto-update finished</value>
-  </data>
-  <data name="壳：" xml:space="preserve">
-    <value>Shell: </value>
   </data>
   <data name="配置写入本地。" xml:space="preserve">
     <value>Saved locally.</value>
@@ -2485,9 +2337,6 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="更新源码、放弃迭代，或用 Puppet 自愈。" xml:space="preserve">
     <value>Update the sources, skip iteration, or heal it through Puppet.</value>
-  </data>
-  <data name="无需升版" xml:space="preserve">
-    <value>No bump needed</value>
   </data>
   <data name="上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。" xml:space="preserve">
     <value>The last shell update did not complete: the previous version is still running. Run the iteration again.</value>
@@ -2596,5 +2445,490 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="ContextLimitHint" xml:space="preserve">
     <value>Pick the context window for this model (Auto = catalog / built-in)</value>
+  </data>
+  <data name=" 轮" xml:space="preserve">
+    <value> turns</value>
+  </data>
+  <data name=")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数）。" xml:space="preserve">
+    <value>); you can also set offset (first turn), step (first step within each turn), steps (tool steps per turn, -1 = all), query (full-text search over user / tool / reply, returns hit turns and hit count).</value>
+  </data>
+  <data name="/agentsmd &lt;要求&gt;：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）" xml:space="preserve">
+    <value>/agentsmd &lt;request&gt;: change AGENTS.md from a side session (no request = open the editor)</value>
+  </data>
+  <data name="/globalagents &lt;要求&gt;：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）" xml:space="preserve">
+    <value>/globalagents &lt;request&gt;: change the global AGENTS.md (no request = open the editor)</value>
+  </data>
+  <data name="/loopapp &lt;描述&gt;：由本会话生成一个 LoopApp 单页界面（表格/表单/图表等）" xml:space="preserve">
+    <value>/loopapp &lt;description&gt;: generate a single-page LoopApp UI in this session (table / form / chart)</value>
+  </data>
+  <data name="/loopapp 后面要描述需要的界面，例如：/loopapp 一个展示本会话工具调用耗时的表格。" xml:space="preserve">
+    <value>/loopapp needs a description of the UI, e.g. /loopapp a table of this session's tool call timings.</value>
+  </data>
+  <data name="/sysprompt &lt;要求&gt;：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）" xml:space="preserve">
+    <value>/sysprompt &lt;request&gt;: change the system prompt template from a side session (no request = open the editor)</value>
+  </data>
+  <data name="ActiveSetDormant" xml:space="preserve">
+    <value>Not enabled ({0})</value>
+  </data>
+  <data name="ActiveSetEnabled" xml:space="preserve">
+    <value>Enabled ({0})</value>
+  </data>
+  <data name="AttachmentFallback" xml:space="preserve">
+    <value>📎 attachment</value>
+  </data>
+  <data name="BaselineNoActivation" xml:space="preserve">
+    <value>No active version; baseline was not attempted.</value>
+  </data>
+  <data name="BaselineNoEndpoint" xml:space="preserve">
+    <value>Missing endpoint configuration; baseline was not attempted.</value>
+  </data>
+  <data name="ChatCopyAiLabel" xml:space="preserve">
+    <value>AI:</value>
+  </data>
+  <data name="ChatCopyUserLabel" xml:space="preserve">
+    <value>User:</value>
+  </data>
+  <data name="DeleteTurnsAsk" xml:space="preserve">
+    <value>Delete the selected {0} conversation pairs?
+They are removed from the chat record and cannot be recovered; the KV cache prefix breaks here.</value>
+  </data>
+  <data name="EvalTaskCount" xml:space="preserve">
+    <value>{0} tasks total</value>
+  </data>
+  <data name="EvalTaskLine" xml:space="preserve">
+    <value>{0}  [{1}]  {2} checks</value>
+  </data>
+  <data name="EvalTaskPrompt" xml:space="preserve">
+    <value>Prompt: </value>
+  </data>
+  <data name="EvalTasksDir" xml:space="preserve">
+    <value>Directory: </value>
+  </data>
+  <data name="EvalTasksTitle" xml:space="preserve">
+    <value>Eval tasks</value>
+  </data>
+  <data name="FeatureParams" xml:space="preserve">
+    <value>Params: </value>
+  </data>
+  <data name="FeaturePayload" xml:space="preserve">
+    <value>Content: </value>
+  </data>
+  <data name="FeatureProblem" xml:space="preserve">
+    <value>Problem: </value>
+  </data>
+  <data name="FeaturesTitle" xml:space="preserve">
+    <value>Features and rules</value>
+  </data>
+  <data name="Harness 方案" xml:space="preserve">
+    <value>Harness plan</value>
+  </data>
+  <data name="LedgerAdoptConfirm" xml:space="preserve">
+    <value>Adopt this candidate? A new active version is written (rollback is available).</value>
+  </data>
+  <data name="LedgerAdoptTitle" xml:space="preserve">
+    <value>Evolve</value>
+  </data>
+  <data name="LedgerCandidateNoneHint" xml:space="preserve">
+    <value>Candidate: none (click "Start evaluation" to create one)</value>
+  </data>
+  <data name="LedgerDefEmpty" xml:space="preserve">
+    <value>def: — (initialized on first run)</value>
+  </data>
+  <data name="LedgerDefReadFailed" xml:space="preserve">
+    <value>def: read failed: </value>
+  </data>
+  <data name="LedgerDeleteConfirm" xml:space="preserve">
+    <value>Delete {0} findings? They are marked as dropped and removed from the list; the ledger keeps the original text.</value>
+  </data>
+  <data name="LedgerDeleteTitle" xml:space="preserve">
+    <value>Delete findings</value>
+  </data>
+  <data name="LedgerSelfReported" xml:space="preserve">
+    <value> · self-reported {0} (not triaged)</value>
+  </data>
+  <data name="LedgerStatusDispatched" xml:space="preserve">
+    <value>Dispatched</value>
+  </data>
+  <data name="LedgerStatusDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="LedgerStatusDropped" xml:space="preserve">
+    <value>Dropped</value>
+  </data>
+  <data name="LedgerStatusOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="LedgerStatusProcessing" xml:space="preserve">
+    <value>In progress</value>
+  </data>
+  <data name="LedgerStatusTriaged" xml:space="preserve">
+    <value>Triaged</value>
+  </data>
+  <data name="LedgerTasksTip" xml:space="preserve">
+    <value>Click to view eval tasks</value>
+  </data>
+  <data name="Loop「{0}」" xml:space="preserve">
+    <value>Loop "{0}"</value>
+  </data>
+  <data name="ModelCallsPerMinute" xml:space="preserve">
+    <value>Calls per minute</value>
+  </data>
+  <data name="ModelCallsPerMinuteHint" xml:space="preserve">
+    <value>0 = unlimited</value>
+  </data>
+  <data name="OutsideWriteWorkspace" xml:space="preserve">
+    <value>Outside writes (this workspace)</value>
+  </data>
+  <data name="OutsideWriteWorkspaceHint" xml:space="preserve">
+    <value>Applies to this workspace only; the global switch in Settings covers every workspace</value>
+  </data>
+  <data name="RollbackAsk" xml:space="preserve">
+    <value>Roll back to v{0}? It is written as v{1}; existing version files stay untouched.</value>
+  </data>
+  <data name="SensitiveWorkspace" xml:space="preserve">
+    <value>Risky actions (this workspace)</value>
+  </data>
+  <data name="SensitiveWorkspaceHint" xml:space="preserve">
+    <value>Applies to this workspace only; the global switch in Settings covers every workspace</value>
+  </data>
+  <data name="SessionCommandEmpty" xml:space="preserve">
+    <value>Command has no content; nothing was sent</value>
+  </data>
+  <data name="SessionCommandExecuted" xml:space="preserve">
+    <value>Command executed</value>
+  </data>
+  <data name="SessionInputEmpty" xml:space="preserve">
+    <value>Input is empty</value>
+  </data>
+  <data name="SessionQueueRemoved" xml:space="preserve">
+    <value>Queue item removed</value>
+  </data>
+  <data name="SessionQueueUpdated" xml:space="preserve">
+    <value>Queue item updated</value>
+  </data>
+  <data name="SessionQueuedAfterTurn" xml:space="preserve">
+    <value>Queued; sent after this run ends</value>
+  </data>
+  <data name="SessionQueuedNextStep" xml:space="preserve">
+    <value>Queued; sent right after this run ends</value>
+  </data>
+  <data name="SessionRunStopped" xml:space="preserve">
+    <value>Current run stopped</value>
+  </data>
+  <data name="SessionSent" xml:space="preserve">
+    <value>Sent</value>
+  </data>
+  <data name="SessionTargetOpenFailed" xml:space="preserve">
+    <value>Cannot open target</value>
+  </data>
+  <data name="SessionTargetOpened" xml:space="preserve">
+    <value>Target pane opened</value>
+  </data>
+  <data name="SnapshotRestoreFailed" xml:space="preserve">
+    <value>git snapshot restore failed</value>
+  </data>
+  <data name="SurveyOptionBad" xml:space="preserve">
+    <value>Problematic</value>
+  </data>
+  <data name="SurveyOptionGood" xml:space="preserve">
+    <value>Reasonable</value>
+  </data>
+  <data name="SurveyOptionUnclear" xml:space="preserve">
+    <value>Not sure</value>
+  </data>
+  <data name="SurveySubmitted" xml:space="preserve">
+    <value>Submitted</value>
+  </data>
+  <data name="SurveyVerdictLabel" xml:space="preserve">
+    <value>How was this step?</value>
+  </data>
+  <data name="SystemPromptName" xml:space="preserve">
+    <value>System prompt</value>
+  </data>
+  <data name="TargetActionActual" xml:space="preserve">
+    <value>switch to the Actual tab</value>
+  </data>
+  <data name="TargetActionClose" xml:space="preserve">
+    <value>close</value>
+  </data>
+  <data name="TargetActionSwitch" xml:space="preserve">
+    <value>switch the editing target</value>
+  </data>
+  <data name="TargetAgentsTitleCandidate" xml:space="preserve">
+    <value>AGENTS.md (candidate)</value>
+  </data>
+  <data name="TargetBanner" xml:space="preserve">
+    <value>Recommended: use {0} in the composer and let the model edit item by item, then click Save to apply. An agent may also edit this file directly; disk changes sync here.</value>
+  </data>
+  <data name="TargetBannerCandidate" xml:space="preserve">
+    <value> A/B evaluation mode: edits go only to the candidate package and apply only if it scores better; the live file and active set stay unchanged.</value>
+  </data>
+  <data name="TargetCommandAgents" xml:space="preserve">
+    <value>/agentsmd &lt;requirement&gt; (/agents is the same)</value>
+  </data>
+  <data name="TargetCommandGlobal" xml:space="preserve">
+    <value>/globalagents &lt;requirement&gt;</value>
+  </data>
+  <data name="TargetCommandSystem" xml:space="preserve">
+    <value>/sysprompt &lt;requirement&gt;</value>
+  </data>
+  <data name="TargetDiskBusy" xml:space="preserve">
+    <value>The file is being written; try again shortly</value>
+  </data>
+  <data name="TargetDiskChanged" xml:space="preserve">
+    <value>The file changed on disk (not the version loaded here): call TargetReload to discard the buffer and reload before editing</value>
+  </data>
+  <data name="TargetFileMissing" xml:space="preserve">
+    <value> (file not found; created on save)</value>
+  </data>
+  <data name="TargetGlobalAgentsTitle" xml:space="preserve">
+    <value>Global AGENTS.md</value>
+  </data>
+  <data name="TargetSaveFailed" xml:space="preserve">
+    <value>Save failed: {0}</value>
+  </data>
+  <data name="TargetSystemTitle" xml:space="preserve">
+    <value>System prompt template</value>
+  </data>
+  <data name="TargetSystemTitleCandidate" xml:space="preserve">
+    <value>System prompt template (candidate)</value>
+  </data>
+  <data name="TargetTabActual" xml:space="preserve">
+    <value>Actual</value>
+  </data>
+  <data name="TargetTabTemplate" xml:space="preserve">
+    <value>Template</value>
+  </data>
+  <data name="TargetTipClean" xml:space="preserve">
+    <value>No changes</value>
+  </data>
+  <data name="TargetTipClose" xml:space="preserve">
+    <value>Close the target pane (asks to save or discard unsaved changes)</value>
+  </data>
+  <data name="TargetTipDirty" xml:space="preserve">
+    <value>Unsaved changes; click to save to disk now</value>
+  </data>
+  <data name="TargetTipDirtyDisk" xml:space="preserve">
+    <value>Unsaved changes; the file changed on disk, saving will be refused until you reload</value>
+  </data>
+  <data name="TargetTipPending" xml:space="preserve">
+    <value>Waiting for confirmation (the user clicks here)</value>
+  </data>
+  <data name="TargetTipUndock" xml:space="preserve">
+    <value>Separate window: text and toolbar move together</value>
+  </data>
+  <data name="TargetUnsavedAsk" xml:space="preserve">
+    <value>"{0}" has unsaved changes.
+
+Yes = save, then {1}
+No = discard changes, then {1}
+Cancel = do not {1}</value>
+  </data>
+  <data name="TargetUnsavedTitle" xml:space="preserve">
+    <value>Unsaved changes</value>
+  </data>
+  <data name="TiledActionNoView" xml:space="preserve">
+    <value>Action from the tiled box could not run: this session's window is not ready.</value>
+  </data>
+  <data name="TiledActionUnknown" xml:space="preserve">
+    <value>Action from the tiled box could not run: unrecognized session.</value>
+  </data>
+  <data name="TiledInputNotSent" xml:space="preserve">
+    <value>Input in the tiled box was not sent: this session's window is not ready; the text is left in the input box.</value>
+  </data>
+  <data name="UndoDone" xml:space="preserve">
+    <value>Withdrew {0} conversation pairs</value>
+  </data>
+  <data name="UndoNoSnapshot" xml:space="preserve">
+    <value> (no snapshot for that turn; files were not restored)</value>
+  </data>
+  <data name="UndoPartial" xml:space="preserve">
+    <value>Not fully restored: </value>
+  </data>
+  <data name="UndoRestored" xml:space="preserve">
+    <value>; workspace restored (except .gitignore)</value>
+  </data>
+  <data name="UndoTurnsAsk" xml:space="preserve">
+    <value>Withdraw all {0} conversation pairs from the selected one to the latest, and restore the files those turns wrote. Continue?</value>
+  </data>
+  <data name="Worker「{0}」的旁路" xml:space="preserve">
+    <value>Side work of Worker "{0}"</value>
+  </data>
+  <data name="不变" xml:space="preserve">
+    <value>keep</value>
+  </data>
+  <data name="会真的从历史里删掉，不能恢复；之后的 KV cache 前缀也会从这里断开、后面要重算。" xml:space="preserve">
+    <value>They are removed from history for good; the KV cache prefix breaks here and later turns are recomputed.</value>
+  </data>
+  <data name="全部状态" xml:space="preserve">
+    <value>All states</value>
+  </data>
+  <data name="全部类型" xml:space="preserve">
+    <value>All types</value>
+  </data>
+  <data name="全部级别" xml:space="preserve">
+    <value>All severities</value>
+  </data>
+  <data name="决策引擎" xml:space="preserve">
+    <value>Decision engine</value>
+  </data>
+  <data name="决策模型" xml:space="preserve">
+    <value>Decision model</value>
+  </data>
+  <data name="分诊优先用该模型；未选回落文本模型" xml:space="preserve">
+    <value>Preferred model for triage; falls back to the text model when unset</value>
+  </data>
+  <data name="删除 {0} 个会话？对话记录会一并删除，不能恢复。" xml:space="preserve">
+    <value>Delete {0} sessions? Their chat history is deleted too and cannot be recovered.</value>
+  </data>
+  <data name="删除选中的 {0} 组对话？" xml:space="preserve">
+    <value>Delete the selected {0} turns?</value>
+  </data>
+  <data name="刷新状态" xml:space="preserve">
+    <value>Refresh status</value>
+  </data>
+  <data name="升版" xml:space="preserve">
+    <value>bump</value>
+  </data>
+  <data name="协作：" xml:space="preserve">
+    <value>Collab: </value>
+  </data>
+  <data name="参考：用户 @ 引用了同工作区会话（内容没有复制进来，需要时用 ReadSession 工具按轮查阅）：" xml:space="preserve">
+    <value>Reference: the user @-mentioned sessions in the same workspace (their content was not copied in; read them by turn with ReadSession when needed):</value>
+  </data>
+  <data name="启动分诊" xml:space="preserve">
+    <value>Start triage</value>
+  </data>
+  <data name="启动处理会话" xml:space="preserve">
+    <value>Start fix session</value>
+  </data>
+  <data name="启动评测" xml:space="preserve">
+    <value>Start evaluation</value>
+  </data>
+  <data name="处理中" xml:space="preserve">
+    <value>In progress</value>
+  </data>
+  <data name="将撤回从所选对话到最新一条的全部 {0} 组对话，并把源码工作区还原到该轮开始前（含新建的未跟踪文件，.gitignore 的除外；工作区外的写入不还原）。确定？" xml:space="preserve">
+    <value>Revert all {0} turns from the selected one to the newest, and restore the source workspace to how it was before that turn (including new untracked files except .gitignore; writes outside the workspace are not restored). Continue?</value>
+  </data>
+  <data name="已停止/异常结束" xml:space="preserve">
+    <value>stopped / aborted</value>
+  </data>
+  <data name="已分诊" xml:space="preserve">
+    <value>Triaged</value>
+  </data>
+  <data name="已处理" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="已提交" xml:space="preserve">
+    <value>Committed</value>
+  </data>
+  <data name="已提交并推送" xml:space="preserve">
+    <value>Committed and pushed</value>
+  </data>
+  <data name="已正常结束" xml:space="preserve">
+    <value>finished</value>
+  </data>
+  <data name="已派单" xml:space="preserve">
+    <value>Dispatched</value>
+  </data>
+  <data name="待处置" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="提交未全部成功：" xml:space="preserve">
+    <value>Commit did not fully succeed: </value>
+  </data>
+  <data name="搜索编号 / 摘要 / 证据" xml:space="preserve">
+    <value>Search id / summary / evidence</value>
+  </data>
+  <data name="未分诊" xml:space="preserve">
+    <value>Untriaged</value>
+  </data>
+  <data name="未找到表格" xml:space="preserve">
+    <value>No table found</value>
+  </data>
+  <data name="清理已处理" xml:space="preserve">
+    <value>Clear done</value>
+  </data>
+  <data name="演进一轮" xml:space="preserve">
+    <value>Evolve a round</value>
+  </data>
+  <data name="状态: 运行中…" xml:space="preserve">
+    <value>Status: running…</value>
+  </data>
+  <data name="用户：" xml:space="preserve">
+    <value>User: </value>
+  </data>
+  <data name="移除项目“{0}”？" xml:space="preserve">
+    <value>Remove project "{0}"?</value>
+  </data>
+  <data name="空闲（尚未开跑）" xml:space="preserve">
+    <value>idle (not started)</value>
+  </data>
+  <data name="结尾：" xml:space="preserve">
+    <value>end: </value>
+  </data>
+  <data name="网页页未激活：先调 OpenBrowser 切到网页页再截图" xml:space="preserve">
+    <value>Web page not active: call OpenBrowser to switch to the web page before taking a screenshot</value>
+  </data>
+  <data name="该项目下 {1} 个会话及其对话记录会一并删除，不能恢复。" xml:space="preserve">
+    <value>Its {1} sessions and their chat history are deleted too and cannot be recovered.</value>
+  </data>
+  <data name="调用示例：ReadSession(session=&quot;&lt;标题或 id&gt;&quot;, count=" xml:space="preserve">
+    <value>Example: ReadSession(session=&quot;&lt;title or id&gt;&quot;, count=</value>
+  </data>
+  <data name="跳过 " xml:space="preserve">
+    <value>Skipped </value>
+  </data>
+  <data name="运行中" xml:space="preserve">
+    <value>running</value>
+  </data>
+  <data name="运行中…" xml:space="preserve">
+    <value>Running…</value>
+  </data>
+  <data name="还原前的工作树已存为 " xml:space="preserve">
+    <value>The pre-revert working tree was saved as </value>
+  </data>
+  <data name="这一条里没有可展示的 markdown 表格。" xml:space="preserve">
+    <value>This entry has no markdown table to show.</value>
+  </data>
+  <data name="迭代失败：" xml:space="preserve">
+    <value>Iteration failed: </value>
+  </data>
+  <data name="迭代完成：" xml:space="preserve">
+    <value>Iteration done: </value>
+  </data>
+  <data name="错误：" xml:space="preserve">
+    <value>error: </value>
+  </data>
+  <data name="问题账本" xml:space="preserve">
+    <value>Issue ledger</value>
+  </data>
+  <data name="隐藏已处理" xml:space="preserve">
+    <value>Hide done</value>
+  </data>
+  <data name="（Loop 会话结束）" xml:space="preserve">
+    <value>(Loop session ended)</value>
+  </data>
+  <data name="（Loop 会话被关闭，任务未完成）" xml:space="preserve">
+    <value>(Loop session was closed before the task finished)</value>
+  </data>
+  <data name="（若期间别的会话改过同一文件，可从它取回）" xml:space="preserve">
+    <value> (retrieve from it if another session changed the same file)</value>
+  </data>
+  <data name="源码已累积 {0} 次提交，{1} 秒后自动更新 A/I" xml:space="preserve">
+    <value>Source has accumulated {0} commits; A/I will auto-update in {1} seconds</value>
+  </data>
+  <data name="源码 {0} 高于运行版本 {1}，可以迭代。" xml:space="preserve">
+    <value>Source {0} is newer than running version {1}; you can iterate.</value>
+  </data>
+  <data name="源码 {0} 低于运行版本 {1}：" xml:space="preserve">
+    <value>Source {0} is older than running version {1}: </value>
+  </data>
+  <data name="无法连接 Loop（I）：" xml:space="preserve">
+    <value>Cannot reach Loop (I): </value>
+  </data>
+  <data name="等待" xml:space="preserve">
+    <value>Waiting</value>
   </data>
 </root>

@@ -188,21 +188,67 @@ namespace OpenLoop.Core.Store
             return path;
         }
 
-        /// <summary>/report 的唯一落账入口：解析可选前缀后追加 findings，不触发演进。</summary>
-        public static (bool Ok, string Message) Report(string workspace, string text)
+        /// <summary>
+        /// /report 的唯一落账入口：先解析可选的工作区名（默认本工作区，host = OpenLoop 自身工作区），
+        /// 再解析类型前缀，追加 findings；不触发演进。
+        /// </summary>
+        public static (bool Ok, string Message) Report(
+            string workspace, string text,
+            string hostWorkspace = null, IEnumerable<string> workspaces = null)
         {
-            var (target, objectKind, summary) = ParseReport(text);
+            string body = StripCommand(text);
+            string targetWorkspace = workspace;
+            if (TakeWorkspace(body, workspaces, hostWorkspace, out string resolved, out string remaining))
+            {
+                targetWorkspace = resolved;
+                body = remaining;
+            }
+
+            var (target, objectKind, summary) = ParseReport(body);
             if (summary.Length == 0) return (false, "缺少内容");
+            if (string.IsNullOrWhiteSpace(targetWorkspace)) return (false, "没有可写入的工作区");
+
             try
             {
-                string id = FindingsLog.Append(workspace, summary,
+                string id = FindingsLog.Append(targetWorkspace, summary,
                     source: "user", target: target, objectKind: objectKind);
-                return (true, $"已记录 {id}（不立即处理，演进时分诊）");
+                string where = WorkspaceNames.NameOf(targetWorkspace, workspaces);
+                return (true, $"已记录 {id} 到 {where}（不立即处理，演进时分诊）");
             }
             catch (Exception ex)
             {
                 return (false, "记录失败：" + ex.Message);
             }
+        }
+
+        private static string StripCommand(string text)
+        {
+            string body = (text ?? "").Trim();
+            if (body.StartsWith("/report", StringComparison.OrdinalIgnoreCase))
+                body = body[7..].Trim();
+            return body;
+        }
+
+        /// <summary>
+        /// 取开头的第一个词当工作区名；解析不到（或它就是类型前缀）时不消费。
+        /// host 无论后面有没有内容都消费，/report host 会落到「缺少内容」而不是记一条叫 host 的观察。
+        /// </summary>
+        private static bool TakeWorkspace(string body, IEnumerable<string> workspaces, string hostWorkspace,
+            out string workspace, out string remaining)
+        {
+            workspace = null;
+            remaining = body;
+            if (string.IsNullOrEmpty(body)) return false;
+
+            int space = body.IndexOf(' ');
+            string token = space < 0 ? body : body[..space];
+            string rest = space < 0 ? "" : body[(space + 1)..].Trim();
+            string resolved = WorkspaceNames.Resolve(token, workspaces, hostWorkspace);
+            if (resolved == null) return false;
+
+            workspace = resolved;
+            remaining = rest;
+            return true;
         }
 
         /// <summary>

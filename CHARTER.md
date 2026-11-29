@@ -23,7 +23,9 @@ Loop 的写权限**只限**：
 1. OpenLoop 的配置目录（`%APPDATA%\OpenLoop`，`versions/` 除外）；
 2. OpenLoop 的源码仓库工作树（`<安装>/src/openloop` 与同级组件仓库）——Loop 对它负完全管理责任，目标是可用性、可维护性、可迭代性；
 3. 安装路径下的配置与文档（`<安装>` 根下的 json / md 等非二进制文件）；
-4. 本会话工作区里 Loop 自己的临时目录（`.openloop/tmp`：附件、生图等产物）。
+4. 来源会话工作区里的临时目录（`.openloop/tmp`：附件、生图等产物）。
+
+其它工作区默认不写（来源会话的源码也只读）；全局配置许可才放开。
 
 二进制（`backends/`、`versions/`）只经迭代/换版流程产出与替换，Loop 的工具只读。
 
@@ -89,10 +91,11 @@ Loop 的**读**权限只限：
 ## 5. Loop 会话
 
 - 每个项目可以有一段对应的 Loop 会话，讨论该项目的 OpenLoop 改进（Complaints、Opinion、观察结论）。
+- `/complain` 起的 Loop 会话建在 OpenLoop 工作区，来源会话的工作区只读；Loop 只写 OpenLoop 自身工作区（全局配置许可除外），也只处理本会话工作区的 findings。
 - 会话右侧栏的 **Harness 页**管理与该工作区相关的五类可演进对象（Prompt / Skill / Rule / Limit / Guard），以及考核题草稿与报告；可触发演进/回滚。Worker 与 Loop 会话各挂一份，入口与文案一致。
 - 会话里可以读证据、读源码、**写配置/源码/安装路径**；写路径之外一律按审批处理。
 - 会话产出应落到账本/提案（RecordFinding、ProposeTask），而不只是留在对话里。
-- **findings 只记「还没处置、且能分派到某个对象」的观察**（source/target/object 三字段定性）；当场修好的问题写进回复或提交，不进 findings。用户可用 `/report [harness|prompt|skill|rule|limit|guard|code] <观察>` 直接投一条，只落账、不启动会话、不触发演进。
+- **findings 只记「还没处置、且能分派到某个对象」的观察**（source/target/object 三字段定性）；当场修好的问题写进回复或提交，不进 findings；有时效性的进度项（「测试/构建未做」「视觉核对未做」「二进制未替换等换版」）也不进——下次构建或换版即失效。用户可用 `/report [工作区名|host] [harness|prompt|skill|rule|limit|guard|code] <观察>` 直接投一条（默认记本工作区；工作区名重名时用父目录前缀区分，`host` = OpenLoop 工作区），只落账、不启动会话、不触发演进。
 - 处置状态记在 `loop/triage.jsonl`（追加式，按 id 取最后一条），一次演进对应一个批次。
 - `/debug` 已并入 `/complain`：同一条路径起 Loop 会话，Loop 用 `ReadSession`（会话关闭后读记录文件）自行取上下文，不再另附最近几轮。
 - 改系统提示词模板与 `AGENTS.md` 走 **TargetCentricSession**：`/sysprompt`、`/agentsmd` 打开目标模式，左栏呈现、聊天驱动模型落盘，模板变更登记进账本（`kind=prompt`，内容哈希为版本）。

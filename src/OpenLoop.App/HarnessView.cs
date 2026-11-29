@@ -134,16 +134,19 @@ namespace OpenLoop.App
         /// <summary>
         /// 直配模式下这些都不是本轮的形态，留着重只会误导：候选包、题目草稿、评估报告、回滚全收起。
         /// 切回 A/B 评测时原样放出来。
-        /// 问题账本两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
+        /// 「Harness问题」也只属于评测：harness 类 finding 只能走演进比选后再更新，直配下没有这条路。
+        /// 问题账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
             _lblTasks.Visible = eval;
             _btnDrafts.Visible = eval;
             _btnReport.Visible = eval;
+            _btnEvolve.Visible = eval;
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
+            _sepLedger.Visible = eval; // 上半组全收起时留一条孤立分隔线只会让人以为少了个入口
         }
 
         private static string DescribeKind(string kind)

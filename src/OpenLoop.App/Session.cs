@@ -20,6 +20,10 @@ namespace OpenLoop.App
         public string Id { get; init; } = Guid.NewGuid().ToString("N")[..8];
         public ChatTurnBook Book { get; } = new();
         public SessionState State { get; set; } = SessionState.Idle;
+
+        /// <summary>还在等回调的后台命令数（Shell background=true）：空闲时标签页与列表显示「等待回调」。</summary>
+        public int Waiting { get; set; }
+
         /// <summary>冷加载历史（灰图标 = 本次启动前活跃的会话）：打开时轮次一律默认折叠，降低历史渲染量。
         /// 会话重新活跃（发消息/收到外部输入）后置回 false，新内容恢复默认展开策略。</summary>
         public bool ColdHistory { get; set; }
