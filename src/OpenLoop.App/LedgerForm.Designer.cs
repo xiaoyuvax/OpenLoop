@@ -16,6 +16,7 @@ namespace OpenLoop.App
         private AntdUI.Switch _freeSwitch;
         private AntdUI.Label _lblFree;
         private AntdUI.Select _selEffort;
+        private AntdUI.Label _lblModel;
         private AntdUI.Label _lblDecision;
         private AntdUI.Select _selDecisionProvider;
         private AntdUI.Select _selDecisionModel;
@@ -47,10 +48,15 @@ namespace OpenLoop.App
         private CheckedListBox _lstSource;
         private CheckedListBox _lstHarness;
         private CheckedListBox _lstUnknown;
-        private FlowLayoutPanel _barSource;
-        private FlowLayoutPanel _barHarness;
-        private FlowLayoutPanel _barUnknown;
-        private TableLayoutPanel _harnessBar;
+        private TableLayoutPanel _barSource;
+        private TableLayoutPanel _barHarness;
+        private TableLayoutPanel _barUnknown;
+        private FlowLayoutPanel _groupSourceLeft;
+        private FlowLayoutPanel _groupSourceRight;
+        private FlowLayoutPanel _groupHarnessLeft;
+        private FlowLayoutPanel _groupHarnessRight;
+        private FlowLayoutPanel _groupUnknownLeft;
+        private FlowLayoutPanel _groupUnknownRight;
         private AntdUI.Button _btnSelectAllSource;
         private AntdUI.Button _btnSelectAllHarness;
         private AntdUI.Button _btnSelectAllUnknown;
@@ -96,6 +102,7 @@ namespace OpenLoop.App
             _freeSwitch = new AntdUI.Switch();
             _lblFree = new AntdUI.Label();
             _selEffort = new AntdUI.Select();
+            _lblModel = new AntdUI.Label();
             _lblDecision = new AntdUI.Label();
             _selDecisionProvider = new AntdUI.Select();
             _selDecisionModel = new AntdUI.Select();
@@ -127,10 +134,15 @@ namespace OpenLoop.App
             _lstSource = new CheckedListBox();
             _lstHarness = new CheckedListBox();
             _lstUnknown = new CheckedListBox();
-            _barSource = new FlowLayoutPanel();
-            _barHarness = new FlowLayoutPanel();
-            _barUnknown = new FlowLayoutPanel();
-            _harnessBar = new TableLayoutPanel();
+            _barSource = new TableLayoutPanel();
+            _barHarness = new TableLayoutPanel();
+            _barUnknown = new TableLayoutPanel();
+            _groupSourceLeft = new FlowLayoutPanel();
+            _groupSourceRight = new FlowLayoutPanel();
+            _groupHarnessLeft = new FlowLayoutPanel();
+            _groupHarnessRight = new FlowLayoutPanel();
+            _groupUnknownLeft = new FlowLayoutPanel();
+            _groupUnknownRight = new FlowLayoutPanel();
             _btnSelectAllSource = new AntdUI.Button();
             _btnSelectAllHarness = new AntdUI.Button();
             _btnSelectAllUnknown = new AntdUI.Button();
@@ -189,6 +201,14 @@ namespace OpenLoop.App
             _modelBar.WrapContents = false;
             _modelBar.Margin = new Padding(0, 2, 0, 0);
 
+            // 与下方「决策引擎」同一位置、同一字号：两行模型各自带一个说明标签，语义与视觉对齐
+            _lblModel.Name = "ledgerModelLabel";
+            _lblModel.AutoSize = true;
+            _lblModel.Text = Localization.T("处理引擎");
+            _lblModel.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            _lblModel.ForeColor = UiStyle.Text;
+            _lblModel.Margin = new Padding(0, 7, 8, 0);
+
             _selProvider.Name = "ledgerProvider";
             _selProvider.Width = 160;
             _selProvider.Height = 30;
@@ -234,6 +254,7 @@ namespace OpenLoop.App
             _selEffort.SelectedIndex = 0;
             _selEffort.SelectedValueChanged += OnEffortChanged;
 
+            _modelBar.Controls.Add(_lblModel);
             _modelBar.Controls.Add(_selProvider);
             _modelBar.Controls.Add(_selModel);
             _modelBar.Controls.Add(_freeSwitch);
@@ -304,6 +325,9 @@ namespace OpenLoop.App
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = new Font("Segoe UI", 9F);
             _tabs.Margin = new Padding(0, 4, 0, 6);
+            // 页签自绘：系统默认绘制下「哪一页被选中」几乎看不出来，选中页签的标题改由 OnDrawTab 用强调色画
+            _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
+            _tabs.DrawItem += OnDrawTab;
 
             _tabUnknown.Text = Localization.T("未分诊");
             _tabUnknown.Padding = new Padding(6);
@@ -558,31 +582,34 @@ namespace OpenLoop.App
                 list.ItemCheck += OnItemCheck;
             }
 
-            _barSource.Dock = DockStyle.Fill;
-            _barSource.FlowDirection = FlowDirection.LeftToRight;
-            _barSource.WrapContents = false;
-            _barSource.Margin = new Padding(0);
+            // 底部操作条：常用/主操作靠右（右手鼠标），全选、删除等不常用与敏感操作靠左（远离鼠标本能落点）。
+            // 每栏都是三格：左组（AutoSize）· 中间弹性空档 · 右组（AutoSize）。
+            foreach (var bar in new[] { _barSource, _barHarness, _barUnknown })
+            {
+                bar.Dock = DockStyle.Fill;
+                bar.ColumnCount = 3;
+                bar.RowCount = 1;
+                bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+                bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+                bar.Margin = new Padding(0);
+            }
 
-            _barHarness.AutoSize = true;
-            _barHarness.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            _barHarness.Anchor = AnchorStyles.Left;
-            _barHarness.FlowDirection = FlowDirection.LeftToRight;
-            _barHarness.WrapContents = false;
-            _barHarness.Margin = new Padding(0);
-
-            // 候选包状态与按钮同一行：按钮在左、状态占满剩下的宽度（太长就省略）
-            _harnessBar.Dock = DockStyle.Fill;
-            _harnessBar.ColumnCount = 2;
-            _harnessBar.RowCount = 1;
-            _harnessBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            _harnessBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _harnessBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _harnessBar.Margin = new Padding(0);
-
-            _barUnknown.Dock = DockStyle.Fill;
-            _barUnknown.FlowDirection = FlowDirection.LeftToRight;
-            _barUnknown.WrapContents = false;
-            _barUnknown.Margin = new Padding(0);
+            foreach (var group in new[] { _groupSourceLeft, _groupSourceRight, _groupHarnessLeft, _groupHarnessRight, _groupUnknownLeft, _groupUnknownRight })
+            {
+                group.AutoSize = true;
+                group.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                group.WrapContents = false;
+                group.Margin = new Padding(0);
+            }
+            _groupSourceLeft.FlowDirection = FlowDirection.LeftToRight;
+            _groupHarnessLeft.FlowDirection = FlowDirection.LeftToRight;
+            _groupUnknownLeft.FlowDirection = FlowDirection.LeftToRight;
+            // 右组从右往左排：第一个加进去的贴最右，加序即「主操作在前」
+            _groupSourceRight.FlowDirection = FlowDirection.RightToLeft;
+            _groupHarnessRight.FlowDirection = FlowDirection.RightToLeft;
+            _groupUnknownRight.FlowDirection = FlowDirection.RightToLeft;
 
             _btnSelectAllSource.Text = Localization.T("全选");
             _btnSelectAllSource.Radius = 8;
@@ -722,28 +749,38 @@ namespace OpenLoop.App
             _txtLog.BorderStyle = BorderStyle.FixedSingle;
             _txtLog.Margin = new Padding(0, 2, 0, 0);
 
-            _barSource.Controls.Add(_btnSelectAllSource);
-            _barSource.Controls.Add(_chkHideDoneSource);
-            _barSource.Controls.Add(_btnCleanupSource);
-            _barSource.Controls.Add(_btnDeleteSource);
-            _barSource.Controls.Add(_btnSourceStart);
-            _barSource.Controls.Add(_btnSourceRefresh);
+            // 左组从左往右：删除（最敏感、离右手最远）→ 全选 → 隐藏已处理 → 清理已处理
+            _groupSourceLeft.Controls.Add(_btnDeleteSource);
+            _groupSourceLeft.Controls.Add(_btnSelectAllSource);
+            _groupSourceLeft.Controls.Add(_chkHideDoneSource);
+            _groupSourceLeft.Controls.Add(_btnCleanupSource);
+            _groupSourceRight.Controls.Add(_btnSourceStart);
+            _groupSourceRight.Controls.Add(_btnSourceRefresh);
+            _barSource.Controls.Add(_groupSourceLeft, 0, 0);
+            _barSource.Controls.Add(_groupSourceRight, 2, 0);
 
-            _barHarness.Controls.Add(_btnSelectAllHarness);
-            _barHarness.Controls.Add(_chkHideDoneHarness);
-            _barHarness.Controls.Add(_btnCleanupHarness);
-            _barHarness.Controls.Add(_btnDeleteHarness);
-            _barHarness.Controls.Add(_btnEvalStart);
-            _barHarness.Controls.Add(_btnAdopt);
-            _barHarness.Controls.Add(_btnHarnessRefresh);
+            _groupHarnessLeft.Controls.Add(_btnDeleteHarness);
+            _groupHarnessLeft.Controls.Add(_btnSelectAllHarness);
+            _groupHarnessLeft.Controls.Add(_chkHideDoneHarness);
+            _groupHarnessLeft.Controls.Add(_btnCleanupHarness);
+            _groupHarnessRight.Controls.Add(_btnAdopt);
+            _groupHarnessRight.Controls.Add(_btnEvalStart);
+            _groupHarnessRight.Controls.Add(_btnHarnessRefresh);
+            _barHarness.Controls.Add(_groupHarnessLeft, 0, 0);
+            _barHarness.Controls.Add(_lblCandidate, 1, 0);
+            _barHarness.Controls.Add(_groupHarnessRight, 2, 0);
 
-            _barUnknown.Controls.Add(_btnSelectAllUnknown);
-            _barUnknown.Controls.Add(_btnDeleteUnknown);
-            _barUnknown.Controls.Add(_btnTriageStart);
-            _barUnknown.Controls.Add(_btnUnknownRefresh);
+            _groupUnknownLeft.Controls.Add(_btnDeleteUnknown);
+            _groupUnknownLeft.Controls.Add(_btnSelectAllUnknown);
+            _groupUnknownRight.Controls.Add(_btnTriageStart);
+            _groupUnknownRight.Controls.Add(_btnUnknownRefresh);
+            _barUnknown.Controls.Add(_groupUnknownLeft, 0, 0);
+            _barUnknown.Controls.Add(_groupUnknownRight, 2, 0);
 
-            _harnessBar.Controls.Add(_barHarness, 0, 0);
-            _harnessBar.Controls.Add(_lblCandidate, 1, 0);
+            // 右组从右往左排，间距要放在左边（右组最外侧贴边，不留空）
+            foreach (var button in new[] { _btnSourceStart, _btnSourceRefresh, _btnAdopt, _btnEvalStart,
+                                           _btnHarnessRefresh, _btnTriageStart, _btnUnknownRefresh })
+                button.Margin = new Padding(8, 6, 0, 0);
 
             _pageSource.Controls.Add(_filterSource, 0, 0);
             _pageSource.Controls.Add(_lstSource, 0, 1);
@@ -751,7 +788,7 @@ namespace OpenLoop.App
 
             _pageHarness.Controls.Add(_filterHarness, 0, 0);
             _pageHarness.Controls.Add(_lstHarness, 0, 1);
-            _pageHarness.Controls.Add(_harnessBar, 0, 2);
+            _pageHarness.Controls.Add(_barHarness, 0, 2);
 
             _pageUnknown.Controls.Add(_filterUnknown, 0, 0);
             _pageUnknown.Controls.Add(_lstUnknown, 0, 1);
@@ -776,7 +813,9 @@ namespace OpenLoop.App
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Surface;
             ClientSize = new Size(1000, 720);
-            MinimumSize = new Size(760, 520);
+            // Harness 栏左侧组（删除/全选/隐藏/清理 408 DIP）+ 右侧组（演进/评测/刷新 375 DIP）合计约 783 DIP，
+            // 决策引擎那一行（含末尾提示文字）约 830 DIP；窗口再窄两组会叠在一起、提示文字被裁，最小宽度按后者给足
+            MinimumSize = new Size(900, 520);
             StartPosition = FormStartPosition.CenterParent;
             Text = Localization.T("问题账本");
 

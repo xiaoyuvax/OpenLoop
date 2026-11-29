@@ -20,6 +20,32 @@ namespace OpenLoop.Core.Agent
         }
     }
 
+    /// <summary>
+    /// 宿主在运行中插入的消息（后台命令结果等）：每个 step 边界取一次，追加给模型、本轮继续。
+    /// 放在 StopStep 之后：用户点了停止，插入的消息不该把这一轮又拉起来。
+    /// </summary>
+    internal sealed class InboxStep : IAgentStep
+    {
+        public string Name => "inbox";
+
+        public Task<AgentStepResult> RunAsync(AgentState state, AgentRunContext context, CancellationToken ct)
+        {
+            var messages = context.Inbox?.Invoke();
+            if (messages == null || messages.Count == 0)
+                return Task.FromResult(AgentStepResult.Pass);
+
+            var effects = new List<IAgentEffect>(messages.Count);
+            foreach (var message in messages)
+            {
+                if (message == null) continue;
+                // 后台命令的结果回来了：销账，模型从此可以把这次命令当「已完成」来汇报
+                if (message.BackgroundLabel is { Length: > 0 } label) state.PendingBackground.Remove(label);
+                effects.Add(new AppendMessageEffect(message.Role, message.Content, message.Attachments));
+            }
+            return Task.FromResult(AgentStepResult.Continue(effects.ToArray()));
+        }
+    }
+
     public sealed class CompressionStep : IAgentStep
     {
         public string Name => "compression";
@@ -355,7 +381,12 @@ namespace OpenLoop.Core.Agent
                 string errorOut = null;
                 if (toolResult.Ok)
                 {
-                    state.AnyToolSucceeded = true;
+                    // 只受理、未完成（后台命令）不算「工具成功执行过」：否则模型拿到 ACK 就宣称发布完成，
+                    // ClaimGuard 也拦不住——它分不清「交付受理」和「命令成功」。
+                    if (toolResult.Pending)
+                        state.PendingBackground.Add(toolResult.PendingLabel ?? call.Tool);
+                    else
+                        state.AnyToolSucceeded = true;
                     dataOut = ToolText.Clip(toolResult.Data, context.Policy.ToolResultLimit);
                     if (repairNote != null) dataOut = repairNote + "\n" + dataOut;
                 }
@@ -678,7 +709,8 @@ namespace OpenLoop.Core.Agent
                     new SetGuardedStopEffect()));
             }
 
-            if (context.Policy.ClaimGuard && state.ClaimNudges < 2 && !state.AnyToolSucceeded
+            if (context.Policy.ClaimGuard && state.ClaimNudges < 2
+                && !state.AnyToolSucceeded && state.PendingBackground.Count == 0
                 && !state.StepLimitReached && AgentLoop.LooksLikeCompletionClaim(content))
             {
                 state.ClaimNudges++;
@@ -687,6 +719,22 @@ namespace OpenLoop.Core.Agent
                     state.ClaimNudges == 1
                         ? "（系统提示）你这条回复声称已经完成了某个操作，但本轮没有任何工具成功执行。不要谎报完成：需要执行就输出一行 tool-call: {\"tool\":\"工具名\",\"args\":{...}}；确实不需要工具（纯回答/说明）就重写答案，明确说明「未执行任何操作」，且不要再出现「已写入/已修改/已完成」这类说法。"
                         : "（系统提示·强制）你又一次声称完成了操作，但没有任何工具成功执行。这是最后一次纠正：要么本条只输出 tool-call 去真正执行，要么把答案里所有「已完成/已写入/已修改/已生成」改写成「未执行」，并说明原因。")));
+            }
+
+            // 后台命令只拿到了受理确认：命令还在跑，不能当成「已完成」。
+            // 判据是 PendingBackground（受理时记、回调回来时由宿主经 Inbox 销账），与 AnyToolSucceeded 无关——
+            // 后台命令本来就不置 AnyToolSucceeded（见 ToolDispatchStep）。
+            if (context.Policy.ClaimGuard && state.ClaimNudges < 2
+                && state.PendingBackground.Count > 0
+                && !state.StepLimitReached && AgentLoop.LooksLikeCompletionClaim(content))
+            {
+                state.ClaimNudges++;
+                state.Result.Guards.ClaimNudges++;
+                return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                    "（系统提示）这些后台命令还没有结果，你只是收到了「已受理」的确认："
+                    + string.Join("、", state.PendingBackground.Take(3))
+                    + "。不要在它们回来之前宣称已经完成。要么继续做别的、等宿主把结果送回来；"
+                    + "要么先读它们的输出文件确认进度，再说明当前状态（把「已完成」改成「已提交、结果待回」）。")));
             }
 
             // 自造收尾标记（如 [failed]/[done]）不是协议：轻提示一次，防止残留正文显示给用户

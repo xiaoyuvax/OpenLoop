@@ -31,5 +31,11 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>需要宿主确认时调用；返回 false 表示停止。为 null 时直接停止。</summary>
         public Func<string, bool> ConfirmContinue { get; init; }
+
+        /// <summary>
+        /// 运行中由宿主插入的消息（后台命令结果等）：每个 step 边界取一次，非空就追加给模型、本轮继续。
+        /// 宿主据此把「后台回调」送进正在跑的轮次，而不是等这一轮收尾后另起一轮——那时结果往往已经过期。
+        /// </summary>
+        public Func<IReadOnlyList<LlmMessage>> Inbox { get; init; }
     }
 }

@@ -3,6 +3,8 @@ using OpenLoop.Core.Agent;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
 using OpenLoop.Service.Logging;
+using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Source;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Web;
 using OpenLoop.Service.Worker;
@@ -120,23 +122,162 @@ namespace OpenLoop.Service.Loop
         {
             IReadOnlyList<LoopSessionSnapshot> peers;
             lock (_lock)
+                // 不只限本会话工作区：/complain 的来源会话可能是别的工作区里的 Loop 会话，
+                // 读范围按 InReadScope（沿衍生关系回溯）判，不在这里按工作区裁掉（F-73bb7db9）。
                 peers = _sessions.Values
-                    .Where(s => string.Equals(s.Workspace, WorkspaceOf(initiatorId), StringComparison.OrdinalIgnoreCase)
-                                && !string.Equals(s.Id, initiatorId, StringComparison.OrdinalIgnoreCase))
+                    .Where(s => !string.Equals(s.Id, initiatorId, StringComparison.OrdinalIgnoreCase))
                     .Select(snapshot).ToList();
+            peers = peers.Where(s => InReadScope(initiatorId, s.Workspace)).ToList();
 
-            if (string.IsNullOrWhiteSpace(sessionId)) return Listing(peers);
+            if (string.IsNullOrWhiteSpace(sessionId)) return Listing(peers) + WorkerListing(initiatorId);
 
-            var match = peers.FirstOrDefault(v => string.Equals(v.Id, sessionId, StringComparison.OrdinalIgnoreCase))
-                        ?? peers.FirstOrDefault(v => v.Id.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase))
-                        ?? peers.FirstOrDefault(v => string.Equals(v.Title, sessionId, StringComparison.OrdinalIgnoreCase))
-                        ?? peers.FirstOrDefault(v => !string.IsNullOrEmpty(v.Title)
-                            && v.Title.Contains(sessionId, StringComparison.OrdinalIgnoreCase));
-            if (match == null) return $"没有找到会话：{sessionId}\n" + Listing(peers);
+            // 先按 id / id 前缀查本进程的 Loop 会话（协作会话），再查 Worker 会话——
+            // /complain 的来源会话跑在 A，本进程的会话表里根本没有它（F-73bb7db9）。
+            var byId = peers.FirstOrDefault(v => string.Equals(v.Id, sessionId, StringComparison.OrdinalIgnoreCase))
+                       ?? peers.FirstOrDefault(v => v.Id.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
+            if (byId != null)
+                return RenderLoop(byId, offset, step, count, steps, query);
 
-            count = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(match.Workspace);
+            // 再按标题：来源会话是 Worker（/complain 一个 Worker 会话）时先查 Worker 会话——
+            // 消息里给的标题就是它的，标题相同也可能撞上某个 Loop 会话（F-73bb7db9）。
+            bool workerSource = SourceIsWorker(initiatorId);
+            if (workerSource)
+            {
+                string fromWorker = WorkerRead(initiatorId, sessionId, offset, step, count, steps, query);
+                if (fromWorker != null) return fromWorker;
+            }
+
+            var byTitle = peers.FirstOrDefault(v => string.Equals(v.Title, sessionId, StringComparison.OrdinalIgnoreCase));
+            if (byTitle != null)
+                return RenderLoop(byTitle, offset, step, count, steps, query);
+
+            if (!workerSource)
+            {
+                string worker = WorkerRead(initiatorId, sessionId, offset, step, count, steps, query);
+                if (worker != null) return worker;
+            }
+
+            var match = peers.FirstOrDefault(v => !string.IsNullOrEmpty(v.Title)
+                && v.Title.Contains(sessionId, StringComparison.OrdinalIgnoreCase));
+            if (match == null)
+                return $"没有找到会话：{sessionId}\n" + Listing(peers)
+                       + WorkerListing(initiatorId);
+            return RenderLoop(match, offset, step, count, steps, query);
+        }
+
+        private static string RenderLoop(LoopSessionSnapshot match,
+            int offset, int step, int count, int steps, string query)
+        {
+            int take = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(match.Workspace);
             return SessionQuery.Render(match.Title ?? match.Id, CollabStatus.StateText(match.State),
-                Project(match.Turns), offset, step, count, steps, query);
+                Project(match.Turns), offset, step, take, steps, query);
+        }
+
+        /// <summary>
+        /// 按 Worker 会话读：找到就返回渲染结果，没有这个会话返回 null（继续查 Loop 会话）。
+        /// 读边界照样生效：只给读范围内的内容，别的项目的会话只给标题。
+        /// </summary>
+        private string WorkerRead(string initiatorId, string sessionId,
+            int offset, int step, int count, int steps, string query)
+        {
+            try
+            {
+                var reader = new WorkerSessionReader(WorkerSessions);
+                return reader.Read(sessionId, Workspace => InReadScope(initiatorId, Workspace),
+                    offset, step, count, steps, query);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读 Worker 会话失败（只查 Loop 会话）：" + ex.Message);
+                return null;
+            }
+        }
+
+        private string WorkerListing(string initiatorId)
+        {
+            try
+            {
+                // 只列读范围内的（本会话工作区 + 来源会话工作区），其余工作区报个数量就够：
+                // 用户项目一多，整份索引列出来只会淹掉模型。
+                var rows = new WorkerSessionReader(WorkerSessions).Rows();
+                var visible = rows.Where(r => InReadScope(initiatorId, r.Workspace)).ToList();
+                string text = WorkerSessionReader.Listing(visible, _ => true);
+                int hidden = rows.Count - visible.Count;
+                if (hidden > 0)
+                    text += $"\n（另有 {hidden} 个其它工作区的 Worker 会话未列出）";
+                return string.IsNullOrWhiteSpace(text) ? "" : "\n\n" + text;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("列 Worker 会话失败：" + ex.Message);
+                return "";
+            }
+        }
+
+        private static bool SameWorkspace(string left, string right)
+        {
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
+            try
+            {
+                return string.Equals(Path.GetFullPath(left.Trim()).TrimEnd('\\', '/'),
+                    Path.GetFullPath(right.Trim()).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>来源会话是 Worker 会话（沿衍生关系回溯，Loop 转发过来的也认）：标题优先查 A。</summary>
+        private static bool SourceIsWorker(string initiatorId)
+        {
+            string id = initiatorId;
+            for (int hop = 0; hop < 4 && !string.IsNullOrWhiteSpace(id); hop++)
+            {
+                var link = SessionLineage.Get(id);
+                if (link == null) return false;
+                if (string.Equals(link.SourceRole, "worker", StringComparison.OrdinalIgnoreCase)) return true;
+                id = link.SourceId;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 读范围：本 Loop 会话工作区、来源会话的工作区（沿衍生关系回溯，最多 4 跳——
+        /// /complain 可能来自另一个 Loop 会话，真正的来源会话在它自己的来源工作区里）、
+        /// 以及安装/配置路径（与 LoopScope 同一口径）。
+        /// </summary>
+        private bool InReadScope(string initiatorId, string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(workspace)) return false;
+            if (SameWorkspace(workspace, WorkspaceOf(initiatorId))) return true;
+
+            string id = initiatorId;
+            for (int hop = 0; hop < 4 && !string.IsNullOrWhiteSpace(id); hop++)
+            {
+                var link = SessionLineage.Get(id);
+                if (link == null) break;
+                if (SameWorkspace(workspace, link.SourceWorkspace)) return true;
+                id = link.SourceId;
+            }
+
+            return Under(workspace, AppPaths.DataRoot) || Under(workspace, SourceSync.InstallRoot);
+        }
+
+        private static bool Under(string path, string root)
+        {
+            if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(root)) return false;
+            try
+            {
+                string full = Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar);
+                string prefix = Path.GetFullPath(root.Trim()).TrimEnd(Path.DirectorySeparatorChar);
+                return full.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                       || full.StartsWith(prefix + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static IReadOnlyList<SessionTurnText> Project(IEnumerable<LoopTurn> turns)
@@ -147,7 +288,10 @@ namespace OpenLoop.Service.Loop
 
         private string WorkspaceOf(string sessionId)
         {
-            lock (_lock) return _sessions.TryGetValue(sessionId ?? "", out var s) ? s.Workspace : null;
+            lock (_lock)
+                if (_sessions.TryGetValue(sessionId ?? "", out var s)) return s.Workspace;
+            // I 重启后会话是懒建的（壳还没来轮询）：工作区从衍生关系补，否则读范围与同伴清单都空
+            return SessionLineage.Get(sessionId)?.Workspace;
         }
 
         /// <summary>发起方会话重建（I 重启后的探活接管）时接着盯上次登记的协作。</summary>

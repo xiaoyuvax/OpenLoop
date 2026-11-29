@@ -22,5 +22,11 @@ namespace OpenLoop.Core.Messages
 
         /// <summary>本条消息附带的附件（当前只用于 tool-result 行；清空即丢弃附件）。</summary>
         public List<ToolAttachment> Attachments { get; set; }
+
+        /// <summary>
+        /// 非空 = 这条消息是某个后台命令的结果（值是命令 label）：宿主据此销掉「已受理未完成」的挂起项。
+        /// 只在进程内传递，不上线（线上它就是一条普通 user 消息）。
+        /// </summary>
+        public string BackgroundLabel { get; set; }
     }
 }

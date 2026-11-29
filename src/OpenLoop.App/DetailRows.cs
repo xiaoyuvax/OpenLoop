@@ -18,6 +18,7 @@ namespace OpenLoop.App
         internal const int ContextRowHeight = 32;
         internal const int IconSize = 26;
         internal const int ContextWidth = 92;
+        internal const int GridGap = 8;
 
         /// <summary>上下文上限下拉：0 = 自动（目录 / 内置表 / 默认），其余是固定窗口。</summary>
         internal static readonly (string Label, int Value)[] ContextChoices =
@@ -31,16 +32,25 @@ namespace OpenLoop.App
             ("1M", 1000000)
         ];
 
-        /// <summary>五行网格：工作区 / 模型 / 强度 / 上下文 / 成本 + 状态。</summary>
+        /// <summary>
+        /// 六行网格：工作区 / 模型 / 强度 / 上下文 / 成本 + 状态 / 留白行。
+        /// 与下方按钮组的间隔用最后一行空行给，不用 Margin：Margin 会被缩放与重排改大，
+        /// 而 0 怎么乘都还是 0，间隔因此不会随 resize 变成一大片空白。
+        /// </summary>
         internal static void ConfigureGrid(TableLayoutPanel grid)
         {
             grid.ColumnCount = 2;
-            grid.RowCount = 5;
+            grid.RowCount = 6;
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0F));
-            grid.Margin = new Padding(0, 0, 0, 6);
+            // 有人（缩放的往返、容器重排）给网格写 Margin 就立刻清零：间隔由最后一行空行承担，
+            // 一旦 Margin 被写成几百像素，按钮组会被顶到侧栏底部之外、逼出滚动条，而且不会自己恢复。
+            grid.MarginChanged += (_, _) =>
+            {
+                if (grid.Margin != Padding.Empty) grid.Margin = Padding.Empty;
+            };
             ApplyMetrics(grid);
         }
 
@@ -50,15 +60,21 @@ namespace OpenLoop.App
         /// </summary>
         private static void ApplyMetrics(TableLayoutPanel grid)
         {
+            // Margin 恒为 0：与下方按钮组的间隔交给最后一行空行（Height 是绝对值，每次布局重设）。
+            // 之前把间隔写在 Margin 上，布局/缩放的往返会把它改大，按钮组被顶到下方很远，
+            // 侧栏一 resize 就出现滚动条；0 怎么缩放都还是 0，间隔不会失控。
+            if (grid.Margin != Padding.Empty) grid.Margin = Padding.Empty;
             int workspace = Dip(grid, WorkspaceRowHeight);
             int row = Dip(grid, RowHeight);
             int context = Dip(grid, ContextRowHeight);
+            int gap = Dip(grid, GridGap);
             grid.RowStyles[0].Height = workspace;
             grid.RowStyles[1].Height = row;
             grid.RowStyles[2].Height = row;
             grid.RowStyles[3].Height = context;
             grid.RowStyles[4].Height = row;
-            grid.Height = workspace + row + row + context + row;
+            grid.RowStyles[5].Height = gap;
+            grid.Height = workspace + row + row + context + row + gap;
 
             if (grid.GetControlFromPosition(0, 0) is FlowLayoutPanel ws)
             {

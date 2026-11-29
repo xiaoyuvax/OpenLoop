@@ -85,8 +85,15 @@ namespace OpenLoop.Core.Tools.Builtin
                 }
 
                 _background(command);
-                return AgentToolResult.Success(
-                    $"已交给宿主在后台执行（{command.Label}）。完成或超时（{wait} 秒）后会以宿主消息回到本会话，本轮可以先收尾。");
+                // 日志路径必须给出来：宿主通知一旦没送到（会话被删、进程重启），模型还能自己读输出，
+                // 不必靠猜路径重跑一遍（实测重跑过一次 40 秒的测试）。
+                // 用 Accepted 而不是 Success：受理不等于完成，不能让 ClaimGuard 把这句 ACK 当成「已执行」。
+                return AgentToolResult.Accepted(
+                    $"已交给宿主在后台执行（{command.Label}）。这是受理确认，不是执行结果："
+                    + $"完成或超时（{wait} 秒）后会以宿主消息回到本会话（本轮还在跑就直接插进本轮，本轮已收尾则另起一轮）。"
+                    + $"输出写到 {command.StdOutPath}，stderr 写到 {command.StdErrPath}。"
+                    + "在结果回来之前，不要宣称命令已经成功。",
+                    command.Label);
             }
 
             int timeoutSeconds = Math.Clamp(args.Int("timeoutSeconds", 60), 1, 600);

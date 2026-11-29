@@ -1,0 +1,192 @@
+using System.Text;
+using OpenLoop.Core.Store;
+using OpenLoop.Core.Tools;
+using OpenLoop.Service.Bus;
+using OpenLoop.Service.Logging;
+using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Storage;
+using OpenLoop.Service.Web;
+using OpenLoop.Service.Worker;
+
+namespace OpenLoop.Service.Loop
+{
+    /// <summary>
+    /// Worker 会话的只读数据源：A 进程内存里的会话优先——运行中的轮次、排队、审批都是实时状态，
+    /// 磁盘上只有按分钟节流的中途快照；A 不在线时退回 chats 索引与对话文件。
+    /// </summary>
+    public interface IWorkerSessionSource
+    {
+        /// <summary>summary 形状的会话清单（状态与步数，不带轮次正文）。</summary>
+        IReadOnlyList<WorkerSessionSnapshot> List();
+
+        /// <summary>一个会话的完整快照；A 不认识它（冷启动后没打开过）时返回 null。</summary>
+        WorkerSessionSnapshot Get(string id);
+    }
+
+    /// <summary>
+    /// 走 <see cref="WorkerApiClient"/>（与壳访问 A 同一组端点）。A 没在跑时直接不查：
+    /// 单次 HTTP 超时 30 秒，ReadSession 不该为「A 不在」把整轮卡住。
+    /// </summary>
+    public sealed class WorkerApiSessionSource : IWorkerSessionSource
+    {
+        private readonly Func<WorkerApiClient> _factory;
+        private WorkerApiClient _client;
+
+        public WorkerApiSessionSource(Func<WorkerApiClient> factory = null) => _factory = factory;
+
+        private WorkerApiClient Client => _client ??= _factory?.Invoke() ?? new WorkerApiClient();
+
+        public static bool Alive
+            => RuntimeInfo.TryLoad(AppPaths.RuntimeFile(BusRoles.A)) is { IsAlive: true };
+
+        public IReadOnlyList<WorkerSessionSnapshot> List()
+        {
+            if (!Alive) return [];
+            try
+            {
+                return Await(Client.ListAsync(summary: true), []);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读 A 的会话列表失败（改用磁盘索引）：" + ex.Message);
+                return [];
+            }
+        }
+
+        public WorkerSessionSnapshot Get(string id)
+        {
+            if (!Alive || string.IsNullOrWhiteSpace(id)) return null;
+            try
+            {
+                return Await(Client.GetAsync(id), null);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读 A 的会话快照失败：" + id + " · " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 工具执行是同步的，A 侧偶尔会有慢请求（例如 /compact 在等一次模型摘要）：
+        /// 最多等 10 秒就退回磁盘，别让 ReadSession 把整轮卡 30 秒。
+        /// </summary>
+        private static T Await<T>(Task<T> task, T fallback)
+        {
+            try
+            {
+                if (!task.Wait(TimeSpan.FromSeconds(10)))
+                {
+                    AppLog.Warn("读 A 的会话超时（10 秒），改用磁盘索引");
+                    return fallback;
+                }
+                return task.Result;
+            }
+            catch (AggregateException ex) when (ex.InnerException != null)
+            {
+                // 拆掉 AggregateException：调用方按普通异常记日志，别把「请求失败」写成「读超时」
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Loop 的 ReadSession 在 Worker 侧的投影：Loop 会话跑在 I，/complain 的来源会话跑在 A，
+    /// 只看本进程的会话表永远找不到它（F-73bb7db9）。
+    /// </summary>
+    public sealed class WorkerSessionReader
+    {
+        private readonly IWorkerSessionSource _live;
+
+        public WorkerSessionReader(IWorkerSessionSource live) => _live = live;
+
+        /// <summary>A 内存里的会话 + chats 索引里 A 还不认识的那些（冷启动后没打开过的），按 id 去重。</summary>
+        public IReadOnlyList<WorkerSessionSnapshot> Rows()
+        {
+            var rows = _live?.List()?.Where(r => r != null && !string.IsNullOrWhiteSpace(r.Id)).ToList() ?? [];
+            var seen = new HashSet<string>(rows.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var entry in ChatHistory.Index())
+                {
+                    if (string.IsNullOrEmpty(entry?.Id) || !seen.Add(entry.Id)) continue;
+                    if (string.IsNullOrWhiteSpace(entry.Workspace) || !Directory.Exists(entry.Workspace)) continue;
+                    if (!File.Exists(ChatHistory.PathFor(entry.Workspace, entry.Id))) continue;
+                    rows.Add(new WorkerSessionSnapshot
+                    {
+                        Id = entry.Id,
+                        Workspace = entry.Workspace,
+                        Title = entry.Title,
+                        State = WorkerSessionHost.Idle,
+                        Steps = entry.Steps,
+                        Live = false
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读会话索引失败（Worker 会话清单不完整）：" + ex.Message);
+            }
+            return rows;
+        }
+
+        /// <summary>清单行：读范围内的给状态与步数，别的工作区只给标题（与 LoopScope 的读边界同口径）。</summary>
+        public static string Listing(IReadOnlyList<WorkerSessionSnapshot> rows, Func<string, bool> canRead)
+        {
+            if (rows == null || rows.Count == 0) return "";
+            var sb = new StringBuilder("Worker 会话（跑在 A；session 可填标题、id 或 id 前缀）：");
+            foreach (var s in rows)
+            {
+                sb.AppendLine();
+                sb.Append("- ").Append(string.IsNullOrWhiteSpace(s.Title) ? s.Id : s.Title)
+                  .Append(" · ").Append(s.Id);
+                if (canRead == null || canRead(s.Workspace))
+                    sb.Append(" · ").Append(CollabStatus.StateText(s.State))
+                      .Append(" · ").Append(s.Steps).Append(" 步");
+                else
+                    sb.Append(" · 不在读范围（").Append(s.Workspace).Append("）");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>按标题 / id / id 前缀找并渲染；没有这个会话返回 null（调用方拼 Loop 自己的清单）。</summary>
+        public string Read(string title, Func<string, bool> canRead,
+            int offset, int step, int count, int steps, string query)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return null;
+
+            var rows = Rows();
+            var match = rows.FirstOrDefault(s => string.Equals(s.Id, title, StringComparison.OrdinalIgnoreCase))
+                        ?? rows.FirstOrDefault(s =>
+                            s.Id.StartsWith(title, StringComparison.OrdinalIgnoreCase))
+                        ?? rows.FirstOrDefault(s => string.Equals(s.Title, title, StringComparison.OrdinalIgnoreCase))
+                        ?? rows.FirstOrDefault(s => !string.IsNullOrEmpty(s.Title)
+                            && s.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+            if (match == null) return null;
+            if (canRead != null && !canRead(match.Workspace))
+                return $"会话「{match.Title ?? match.Id}」的工作区不在读范围，只给标题：{match.Workspace}";
+
+            // A 内存里的实时状态优先；A 不认识它（冷启动 / 已重启）时回读对话文件
+            var live = _live?.Get(match.Id);
+            var turns = live != null
+                ? Project(live.Turns)
+                : Project(ChatHistory.Read(match.Workspace, match.Id));
+            int take = count > 0 ? count : FeatureCatalog.SessionReadTurnsOf(match.Workspace);
+            return SessionQuery.Render(match.Title ?? match.Id,
+                CollabStatus.StateText(live?.State ?? match.State), turns, offset, step, take, steps, query);
+        }
+
+        private static IReadOnlyList<SessionTurnText> Project(IEnumerable<WorkerTurn> turns)
+            => (turns ?? []).Select(t => new SessionTurnText
+            {
+                User = t.User, Tools = t.ToolLines, Assistant = t.Assistant
+            }).ToList();
+
+        private static IReadOnlyList<SessionTurnText> Project(IEnumerable<ChatEntry> entries)
+            => (entries ?? []).Select(e => new SessionTurnText
+            {
+                User = e.User, Tools = e.ToolLines, Assistant = e.Assistant
+            }).ToList();
+    }
+}

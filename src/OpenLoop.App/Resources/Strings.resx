@@ -2772,6 +2772,9 @@
   <data name="决策引擎" xml:space="preserve">
     <value>决策引擎</value>
   </data>
+  <data name="处理引擎" xml:space="preserve">
+    <value>处理引擎</value>
+  </data>
   <data name="决策模型" xml:space="preserve">
     <value>决策模型</value>
   </data>

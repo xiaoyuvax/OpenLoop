@@ -145,6 +145,100 @@ namespace OpenLoop.Core.Tests
             Assert.Contains("beta", starts);
         }
 
+        [Fact]
+        public async Task Host_message_arriving_mid_run_joins_the_current_turn()
+        {
+            // 后台回调在运行中到达时必须插进当前轮，不能等这一轮收尾后另起一轮：
+            // 实测 48 秒的测试回调排了 12 分钟，之后又白跑一整轮（用户反馈）。
+            var inbox = new Queue<OpenLoop.Core.Messages.LlmMessage>();
+            // 工具执行时把回调塞进来：下一次模型请求就该看到它
+            var tool = new FakeTool
+            {
+                Handler = _ =>
+                {
+                    inbox.Enqueue(new OpenLoop.Core.Messages.LlmMessage("user", "【后台回调】dotnet test\n已结束：exit=0"));
+                    return AgentToolResult.Success("ok");
+                }
+            };
+            var reasoner = new ScriptedReasoner(Loops.Call("echo"), "完成");
+            var loop = Loops.Build(tool, reasoner);
+
+            var result = await loop.RunAsync([], "做点事",
+                inbox: () => inbox.Count == 0 ? null : new[] { inbox.Dequeue() });
+
+            Assert.Equal(2, reasoner.Calls.Count);
+            // 回调出现在第二次请求里，且仍是同一轮（没有另起一轮）
+            Assert.Contains(reasoner.Calls[1], m => m.Content.Contains("【后台回调】"));
+            Assert.Equal("完成", result.FinalAnswer);
+        }
+
+        [Fact]
+        public async Task Host_message_is_dropped_when_the_model_already_finished()
+        {
+            // 模型在这一步就收尾时本轮已经结束：插不进本轮的消息由宿主放回队列，
+            // 状态机这边不能把「没人取」当成错误，也不能再拉起一次推理。
+            var tool = new FakeTool();
+            var reasoner = new ScriptedReasoner("完成");
+            var loop = Loops.Build(tool, reasoner);
+
+            int taken = 0;
+            var result = await loop.RunAsync([], "做点事", inbox: () =>
+            {
+                taken++;
+                return null;
+            });
+
+            Assert.Equal("完成", result.FinalAnswer);
+            Assert.Equal(1, reasoner.Calls.Count);
+            Assert.True(taken >= 1);
+        }
+
+        [Fact]
+        public async Task Background_ack_does_not_count_as_a_successful_tool()
+        {
+            // 后台命令的 tool-result 只是受理确认：不能置 AnyToolSucceeded，
+            // 否则模型拿到 ACK 就宣称「发布完成」，ClaimGuard 也拦不住。
+            var tool = new FakeTool
+            {
+                Handler = _ => AgentToolResult.Accepted("已交给宿主在后台执行（dotnet publish）", "dotnet publish")
+            };
+            var reasoner = new ScriptedReasoner(Loops.Call("echo"), "已生成产物，发布完成");
+            var loop = Loops.Build(tool, reasoner);
+
+            var result = await loop.RunAsync([], "发布");
+
+            // 被拦下重写：模型不能把「已受理」说成「已生成」
+            Assert.True(result.Guards.ClaimNudges >= 1);
+            Assert.True(reasoner.Calls.Count > 2, $"应当追加纠正轮，实际 {reasoner.Calls.Count} 次请求");
+        }
+
+        [Fact]
+        public async Task Background_callback_clears_the_pending_marker()
+        {
+            // 回调回来（Inbox 里的消息带 BackgroundLabel）之后，挂起项销账，模型可以正常汇报完成
+            var inbox = new Queue<OpenLoop.Core.Messages.LlmMessage>();
+            var tool = new FakeTool
+            {
+                Handler = _ =>
+                {
+                    inbox.Enqueue(new OpenLoop.Core.Messages.LlmMessage("user", "【后台回调】dotnet publish\n已结束：exit=0")
+                    {
+                        BackgroundLabel = "dotnet publish"
+                    });
+                    return AgentToolResult.Accepted("已交给宿主在后台执行（dotnet publish）", "dotnet publish");
+                }
+            };
+            var reasoner = new ScriptedReasoner(Loops.Call("echo"), "发布完成");
+            var loop = Loops.Build(tool, reasoner);
+
+            var result = await loop.RunAsync([], "发布",
+                inbox: () => inbox.Count == 0 ? null : new[] { inbox.Dequeue() });
+
+            // 挂起项已销账：这次「发布完成」不再被 ClaimGuard 拦
+            Assert.Equal(0, result.Guards.ClaimNudges);
+            Assert.Equal("发布完成", result.FinalAnswer);
+        }
+
         private sealed class DelegateStep : IAgentStep
         {
             private readonly Func<AgentState, AgentRunContext, AgentStepResult> _run;

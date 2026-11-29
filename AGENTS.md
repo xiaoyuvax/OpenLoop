@@ -116,8 +116,9 @@
 
 ## 工程规则
 
+- **ReadSession 跨进程读 Worker 会话**：Loop 跑在 I，`/complain` 的来源会话跑在 A，只查本进程会话表永远找不到（实测「没有找到会话」，只能退回读几十 MB 的 chats 文件）。`LoopSessionHost.ReadSession` 经 `WorkerSessions`（`IWorkerSessionSource`，`src\OpenLoop.Service\Loop\WorkerSessionReader.cs`）先读 A 的 `/api/sessions` 实时快照（运行中轮次、状态、步数都是最新的），A 不在线或超时（10 秒）才退回 `chats/index.json` + 对话文件；读边界仍按 `LoopScope`（本会话工作区 + 沿 `SessionLineage` 回溯的来源工作区 + 安装/配置路径），范围外只给标题。壳内 Loop（`LoopView.ReadSessions`）用同一份 `WorkerSessionReader` 补壳内存里没有的会话。新增会话查阅路径一律走它，不要各写一套「先内存再文件」的判据。
 - **宿主接线层共用 `ReasonerWiring`**（Service/Models）：OnNotice / OnNativeTool / OnProgress / ShouldStop 接线与原生工具步骤记录只在这一份；Worker、Loop、旁路、演进 runner 都经 `ReasonerWiring.Attach`。新增通知通道只改这里。
-- **长命令一律走 `Shell background=true`（宿主回调）**：`BackgroundCommand` 起进程、输出落 `.openloop/tmp/background`，宿主盯到结束或 `timeoutSeconds`（默认 600，最大 3600）后把结果（成败/耗时/输出尾部；超时则说明仍在跑、PID 与日志路径、不会再自动回来）作为宿主消息 `EnqueueAuto` 回会话，空闲即开新轮。会话空闲但还有命令在跑时 `Waiting>0`：标签页换成等待时钟图标（`UiIcons.Wait`），会话列表状态徽标显示橙色「等待」，Web 壳同一语义。运行时（OpenCode）原生 shell 移到后台的进程随本轮结束被清理，`NativeBackground` 检测到后提醒模型改用这个模式。没有回调通道的会话（旁路等）传 `background=true` 直接失败，不静默退回前台。
+- **长命令一律走 `Shell background=true`（宿主回调）**：`BackgroundCommand` 起进程、输出落 `.openloop/tmp/background`，宿主盯到结束或 `timeoutSeconds`（默认 600，最大 3600）后把结果（成败/耗时/输出尾部；超时则说明仍在跑、PID 与日志路径、不会再自动回来）作为宿主消息送回会话。**落点看会话状态**：正在跑这一轮就插进当前轮（`WorkerRunRequest.Inbox` → `AgentRunContext.Inbox` → 状态机 `InboxStep`，每个 step 边界取一次，下一次模型请求就带上它），只有空闲才另起一轮（`EnqueueAuto`）；等这一轮收尾再另起一轮会让结果过期（实测 48 秒的测试回调排了 12 分钟、之后又白跑一整轮）。已交给本轮、却没换来下一次请求的消息由收尾路径 `RequeueUnsent` 放回队列，不许静默丢弃。会话空闲但还有命令在跑时 `Waiting>0`：标签页换成等待时钟图标（`UiIcons.Wait`），会话列表状态徽标显示橙色「等待」，Web 壳同一语义。运行时（OpenCode）原生 shell 移到后台的进程随本轮结束被清理，`NativeBackground` 检测到后提醒模型改用这个模式。没有回调通道的会话（旁路等）传 `background=true` 直接失败，不静默退回前台。
 - **模型选择控件共用 `ModelPicker`**（`src/OpenLoop.App/ModelPicker.cs`）：提供商 / 模型 / 只看免费 / 推理强度的填表、过滤与程序性选中只在这一份，Worker、Loop、新建会话、问题账本各自只留布局和「选中后做什么」（落设置、刷新上下文与生图模型等）；新增用到这组控件的页面直接复用，不要再抄一份 FillModels。
 - **读写分离**：只读方法不得写盘/建目录（判据：让它返回空，程序还能不能跑——能跑就不该「确保存在」）；「确保存在」由显式写入口承担。
 - 请求体构建抽成 `internal` 纯函数并单测，不在 async 方法里内联拼字典；可空字段条件写入（`JsonIgnoreCondition.WhenWritingNull` 不作用于 `Dictionary` 的值）。

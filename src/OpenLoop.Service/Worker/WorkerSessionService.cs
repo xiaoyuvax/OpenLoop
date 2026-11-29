@@ -84,8 +84,14 @@ namespace OpenLoop.Service.Worker
         /// <summary>会话查阅宿主：始终非空，@ 引用同工作区会话时模型用 ReadSession 按轮查（与协作开关无关）。</summary>
         public ICollabHost SessionReader { get; set; }
 
-        /// <summary>Shell(background=true) 的落点：宿主盯着它，结束/超时后把结果作为宿主消息送回会话。</summary>
+        /// <summary>Shell(background=true) 的落点：宿主盯着它，结束/超时后把结果送回会话。</summary>
         public Action<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; set; }
+
+        /// <summary>
+        /// 运行中由宿主插入的消息（后台回调等）：每个 step 边界取一次，非空就追加给模型、本轮继续。
+        /// 为 null 时宿主消息只能等这一轮收尾后另起一轮。
+        /// </summary>
+        public Func<IReadOnlyList<LlmMessage>> Inbox { get; set; }
     }
 
     public sealed class WorkerRunContext
@@ -265,7 +271,8 @@ namespace OpenLoop.Service.Worker
                             lastRequest = messages;
                             request.ContextTokens?.Invoke(tokens);
                             trace.Request(messages, tokens);
-                        }),
+                        },
+                        request.Inbox),
                     ct);
 
                 string answer = request.FormatAnswer?.Invoke(run.FinalAnswer, run.FinishReason)

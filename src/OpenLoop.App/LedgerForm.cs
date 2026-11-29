@@ -707,6 +707,37 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 页签自绘：系统默认绘制下三栏页签几乎分不出哪一页被选中。
+        /// 选中页签用强调色标题 + 底部强调色下划线，未选中的用正文色、浅灰底。
+        /// 只换颜色不改字重：页签宽度是系统按常规字重算的，加粗会溢出被裁。
+        /// </summary>
+        private void OnDrawTab(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _tabs.TabPages.Count) return;
+            var g = e.Graphics;
+            bool selected = e.Index == _tabs.SelectedIndex;
+            var bounds = e.Bounds;
+
+            using (var back = new SolidBrush(selected ? UiStyle.Surface : UiStyle.SecondaryBack))
+                g.FillRectangle(back, bounds);
+            using (var line = new Pen(UiStyle.Border))
+                g.DrawLine(line, bounds.Right - 1, bounds.Top + 4, bounds.Right - 1, bounds.Bottom - 4);
+
+            int bar = Math.Max(1, (int)Math.Round(2 * DeviceDpi / 96.0));
+            if (selected)
+            {
+                using var accent = new SolidBrush(UiStyle.Accent);
+                g.FillRectangle(accent, bounds.Left, bounds.Bottom - bar, bounds.Width - 1, bar);
+            }
+
+            // 页签宽度由系统按常规字重的标题算出来，再加粗会溢出被裁，所以只换颜色，不改字重
+            var text = _tabs.TabPages[e.Index].Text ?? "";
+            TextRenderer.DrawText(g, text, _tabs.Font, bounds,
+                selected ? UiStyle.Accent : UiStyle.Text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+
         private void Log(string text)
         {
             if (string.IsNullOrWhiteSpace(text) || IsDisposed) return;

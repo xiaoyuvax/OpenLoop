@@ -1,5 +1,6 @@
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Loop;
+using OpenLoop.Service.Worker;
 using Xunit;
 
 namespace OpenLoop.Service.Tests
@@ -145,6 +146,49 @@ namespace OpenLoop.Service.Tests
                 Assert.Equal("m-init", k.Model);
                 Assert.Equal("high", k.Effort);
             });
+        }
+
+        [Fact]
+        public void ReadSession_Finds_Worker_Session_From_Injected_Source()
+        {
+            // /complain 的来源会话跑在 A：本宿主的会话表里没有它，得经注入的数据源读（F-73bb7db9）
+            var host = new LoopSessionHost
+            {
+                WorkerSessions = new StubWorkerSessions
+                {
+                    Rows = [new WorkerSessionSnapshot
+                    {
+                        Id = "w-src01", Workspace = _workspace, Title = "发布并核对产物",
+                        State = WorkerSessionHost.Running, Live = true
+                    }],
+                    Full = new Dictionary<string, WorkerSessionSnapshot>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["w-src01"] = new WorkerSessionSnapshot
+                        {
+                            Id = "w-src01", Workspace = _workspace, Title = "发布并核对产物",
+                            State = WorkerSessionHost.Running, Live = true,
+                            Turns = [new WorkerTurn { User = "后台回调怎么来的", Assistant = "正在查" }]
+                        }
+                    }
+                }
+            };
+            host.Create(_workspace, "m1", "", Settings, id: "loop-src01");
+
+            string text = host.ReadSession("loop-src01", "发布并核对产物", 0, 1, 0, 10, null);
+
+            Assert.Contains("运行中", text);
+            Assert.Contains("后台回调怎么来的", text);
+        }
+
+        private sealed class StubWorkerSessions : IWorkerSessionSource
+        {
+            public IReadOnlyList<WorkerSessionSnapshot> Rows { get; init; } = [];
+            public Dictionary<string, WorkerSessionSnapshot> Full { get; init; } =
+                new(StringComparer.OrdinalIgnoreCase);
+
+            public IReadOnlyList<WorkerSessionSnapshot> List() => Rows;
+            public WorkerSessionSnapshot Get(string id)
+                => Full.TryGetValue(id ?? "", out var snapshot) ? snapshot : null;
         }
 
         [Fact]

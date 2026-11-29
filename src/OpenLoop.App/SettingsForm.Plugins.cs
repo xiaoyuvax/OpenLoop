@@ -35,6 +35,7 @@ namespace OpenLoop.App
             _plugins.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _plugins.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _plugins.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            // 说明文字长度随文案与窗口宽度变：行高在 FitPluginsHint 里按实测高度写回，不钉死（钉死会把末几行裁掉）
             _plugins.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
 
             var header = new TableLayoutPanel
@@ -138,10 +139,15 @@ namespace OpenLoop.App
                 Dock = DockStyle.Fill,
                 Font = new Font("Segoe UI", 8.5F),
                 ForeColor = UiStyle.Muted,
-                AutoEllipsis = true,
+                AutoSize = false,
+                AutoEllipsis = false,
+                TextMultiLine = true,
                 Margin = new Padding(0, 4, 0, 0),
                 Text = Localization.T("PluginsNote")
             };
+            // 说明文字有几行随窗口宽度变：按实际宽度量一次高度，行高跟着走（钉死高度会裁掉末几行）
+            _plugins.SizeChanged += (_, _) => FitPluginsHint();
+            _lblPluginsHint.TextChanged += (_, _) => FitPluginsHint();
 
             buttons.Controls.Add(_btnPluginAdd);
             buttons.Controls.Add(_btnPluginEdit);
@@ -155,6 +161,25 @@ namespace OpenLoop.App
             _plugins.Controls.Add(buttons, 0, 2);
             _plugins.Controls.Add(_lblPluginsHint, 0, 3);
             page.Controls.Add(_plugins);
+            FitPluginsHint();
+        }
+
+        /// <summary>说明文字按当前宽度重排并量出高度：行高随文字行数走，窄窗口下也不会被裁。</summary>
+        private void FitPluginsHint()
+        {
+            if (_lblPluginsHint == null || _plugins == null || _plugins.IsDisposed) return;
+            int width = _plugins.ClientSize.Width - _plugins.Padding.Horizontal;
+            if (width <= 0) return;
+            int height = TextRenderer.MeasureText(
+                _lblPluginsHint.Text ?? "",
+                _lblPluginsHint.Font,
+                new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak).Height;
+            height = Math.Max(18, height + 2);
+            // 标签是 Dock=Fill，高度由行高决定；写回行高即可，标签本身跟着走
+            var row = _plugins.RowStyles.Count > 3 ? _plugins.RowStyles[3] : null;
+            int rowHeight = height + _lblPluginsHint.Margin.Vertical;
+            if (row != null && Math.Abs(row.Height - rowHeight) > 0.5f) row.Height = rowHeight;
         }
 
         private void OnPluginRefresh(object sender, EventArgs e) => _ = LoadPluginsAsync();

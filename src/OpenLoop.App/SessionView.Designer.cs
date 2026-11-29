@@ -474,15 +474,16 @@ namespace OpenLoop.App
             _btnRule.Margin = new Padding(0, 0, 0, 4);
             _btnRule.Click += OnAddRule;
 
-            // 3D 凹陷分隔线（SunkenSeparator，与 Loop 侧 HarnessView 同一份样式）：上 1px 暗线 = 凹槽阴影面，
-            // 下 1px 亮线 = 受光面，端头 smoothstep 渐隐。上半是评测/演进操作，下半是两种模式都有的固定入口
-            //（问题分诊 / 源码问题 / 对象编辑）。Tag="center" 让 FlowButtons.Center 把它相对按钮组居中
+            // 3D 下沉凹槽分隔线（SunkenSeparator，与 Loop 侧 HarnessView 同一份样式）：上缘 1px 暗面（背光）、
+            // 中间槽底、下缘 1px 亮面（受光），端头 smoothstep 渐隐。上半是评测/演进操作，下半是两种模式都有的固定入口
+            //（问题分诊 / 源码问题 / 对象编辑）。Tag="center" 让 FlowButtons.Center 把它相对按钮组居中。
+            // 尺寸由控件自己按 DPI 算（DipWidth 118 DIP、Thickness 6 物理像素），这里不要再写死 Width/Height
             _sepLedger = new SunkenSeparator();
             _sepLedger.Tag = "center";
-            _sepLedger.Height = 2;
-            _sepLedger.Width = 118;                 // 不超过按钮宽度（236）的一半
+            _sepLedger.DipWidth = 118;              // 不超过按钮宽度（236）的一半
+            _sepLedger.Thickness = 6;
             _sepLedger.BackColor = UiStyle.Surface;
-            _sepLedger.Margin = new Padding(59, 2, 59, 6);   // 水平居中
+            _sepLedger.Margin = new Padding(59, 4, 59, 8);   // 水平居中
 
             _btnPrompt.Name = "btnPrompt";
             _btnPrompt.Text = Localization.T("HarnessPromptObject");

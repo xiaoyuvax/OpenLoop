@@ -69,7 +69,8 @@ namespace OpenLoop.Core.Agent
             Action<string> onDelta = null,
             Action<string> onReasoning = null,
             Action onRestart = null,
-            Action<IReadOnlyList<LlmMessage>, int> onRequest = null)
+            Action<IReadOnlyList<LlmMessage>, int> onRequest = null,
+            Func<IReadOnlyList<LlmMessage>> inbox = null)
         {
             // 直连通道能声明工具表就走原生调用；网关不认 tools 时它会自己退回文本协议。
             // 放在这里而不是构造函数：同一个 reasoner 可能被不同 scope 的 loop 复用。
@@ -88,7 +89,8 @@ namespace OpenLoop.Core.Agent
                 OnStep = _onStep,
                 OnToolStart = _onToolStart,
                 OnRequest = onRequest,
-                ConfirmContinue = _confirmContinue
+                ConfirmContinue = _confirmContinue,
+                Inbox = inbox
             };
         }
 
@@ -100,14 +102,16 @@ namespace OpenLoop.Core.Agent
         /// <param name="onDelta">正文流式增量（null 时不走流式通道）。</param>
         /// <param name="onReasoning">推理通道流式增量，供宿主实时显示思考内容。</param>
         /// <param name="onRestart">流式断流整轮重发前调用，供宿主清掉半截输出。</param>
+        /// <param name="inbox">运行中由宿主插入的消息（后台回调等）：每个 step 边界取一次，非空就追加给模型继续本轮。</param>
         public async Task<AgentRunResult> RunAsync(
             IReadOnlyList<LlmMessage> history, string userMessage,
             CancellationToken ct = default, int contextLimit = 0, Func<bool> shouldStop = null,
             Action<string> onDelta = null, Action<string> onReasoning = null, Action onRestart = null,
-            Action<IReadOnlyList<LlmMessage>, int> onRequest = null)
+            Action<IReadOnlyList<LlmMessage>, int> onRequest = null,
+            Func<IReadOnlyList<LlmMessage>> inbox = null)
         {
             var state = CreateState(history, userMessage);
-            var context = CreateContext(contextLimit, shouldStop, onDelta, onReasoning, onRestart, onRequest);
+            var context = CreateContext(contextLimit, shouldStop, onDelta, onReasoning, onRestart, onRequest, inbox);
             var result = await CreateMachine().RunAsync(state, context, ct);
             result.Transcript = state.Messages;
             return result;

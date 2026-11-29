@@ -122,6 +122,9 @@ namespace OpenLoop.App
                     UpdateAttachments();
                 }
                 _remoteMode = true;
+                // 进远端模式前的本地打断状态 I 并不知道：复位后由 SyncInterrupt 按当前队列重推一次
+                _interruptOn = null;
+                SyncInterrupt();
                 Remote.ApplySnapshot(new LoopRemoteSnapshot(snapshot));
                 SaveLoopChat();
 
@@ -242,8 +245,11 @@ namespace OpenLoop.App
                 Remote.ApplySnapshot(new LoopRemoteSnapshot(snapshot));
                 _lblStatus.Text = Localization.T("状态: 运行中…");
                 SetState(SessionState.Running);
-                SetRunning(true);
+                // 先认远端模式再置忙：SetRunning(true) 里的 SyncInterrupt 要按远端口径把
+                // 队列里已有的「立即」项推给 I（I 自己也知道它有一轮在跑）
                 _remoteMode = true;
+                _interruptOn = null;
+                SetRunning(true);
                 string failure = null;
                 LoopSessionSnapshot final = snapshot;
                 try

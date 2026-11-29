@@ -54,6 +54,12 @@ namespace OpenLoop.Core.Agent
         public int ClaimNudges { get; set; }
         public int MarkerNudges { get; set; }
         public bool AnyToolSucceeded { get; set; }
+
+        /// <summary>
+        /// 已受理、还没回结果的后台命令（label）：回调回来时由宿主经 <see cref="AgentRunContext.Inbox"/> 销账。
+        /// 非空时模型不能把「命令还在跑」说成「已经完成」（见 ClaimGuard）。
+        /// </summary>
+        public HashSet<string> PendingBackground { get; } = new(StringComparer.Ordinal);
         public int EmptyRetries { get; set; }
 
         /// <summary>步数上限已自动追加的次数。</summary>

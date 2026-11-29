@@ -29,6 +29,7 @@ namespace OpenLoop.App
         private bool _registered;
         private bool _mapped;
         private string _shimId;
+        private System.Windows.Forms.Timer _collapseTimer;
 
         /// <summary>agent 本次显式指定的呈现方式（dock|float；空=按布局自动判定）。</summary>
         private string _windowMode = "";
@@ -95,7 +96,39 @@ namespace OpenLoop.App
             if (handler == null) return OperationResult.Failure("这个浏览器没有绑定会话");
             string message = handler(text.Trim());
             Submitted = true;
+            CollapseAfterSubmit();
             return OperationResult.Success(message ?? "已提交", new { accepted = true });
+        }
+
+        /// <summary>
+        /// 页面交回数据后立刻收起网页页：用户点完按钮看到窗口自己消失，才算「提交生效」。
+        /// 只等轮次收尾再收（<see cref="Submitted"/> 那条路）在长轮次里等于没反应——
+        /// 2026-11-29 实测：用户点了确认按钮，窗口不关、会话也没动静，以为接线坏了。
+        /// 延后一拍再收：回执要先送到页面，按钮才来得及变成「已提交」。
+        /// </summary>
+        private void CollapseAfterSubmit()
+        {
+            if (IsDisposed || _collapseTimer != null) return;
+            var timer = new System.Windows.Forms.Timer { Interval = 250 };
+            _collapseTimer = timer;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                timer.Dispose();
+                if (ReferenceEquals(_collapseTimer, timer)) _collapseTimer = null;
+                if (!IsDisposed) HideAndCollapse();
+            };
+            timer.Start();
+        }
+
+        /// <summary>撤掉还没到点的「提交后收起」（新一轮任务开始时用）。</summary>
+        private void CancelCollapseAfterSubmit()
+        {
+            var timer = _collapseTimer;
+            _collapseTimer = null;
+            if (timer == null) return;
+            timer.Stop();
+            timer.Dispose();
         }
 
         /// <summary>
@@ -107,6 +140,7 @@ namespace OpenLoop.App
         /// <summary>新一轮任务开始（打开 LoopApp）：清掉上一轮的提交标记与「用户已停靠」的意愿。</summary>
         private void ResetSubmitted()
         {
+            CancelCollapseAfterSubmit();
             Submitted = false;
             _userDocked = false;
             _windowMode = "";
@@ -395,31 +429,37 @@ namespace OpenLoop.App
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object) return (true, body, null);
 
-                if (root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.False)
-                {
-                    string err = root.TryGetProperty("err", out var e) && e.ValueKind == JsonValueKind.String
-                        ? e.GetString() : "调用失败";
-                    return (false, null, err);
-                }
+                if (Prop(root, "ok") is { ValueKind: JsonValueKind.False })
+                    return (false, null, Str(root, "err") ?? "调用失败");
 
-                if (!root.TryGetProperty("result", out var result)) return (true, null, null);
+                if (Prop(root, "result") is not { } result) return (true, null, null);
 
                 if (result.ValueKind == JsonValueKind.Object)
                 {
-                    // OperationResult → {ok, message, data}：页面只关心 ok 与 data
-                    if (result.TryGetProperty("ok", out var rok) && rok.ValueKind == JsonValueKind.False)
-                    {
-                        string msg = result.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
-                            ? m.GetString() : "调用失败";
-                        return (false, null, msg);
-                    }
-                    string data = result.TryGetProperty("data", out var d) ? d.GetRawText() : null;
+                    // OperationResult → {Ok, Message, Data}（Puppet 用 JsonConvert 默认序列化，字段是 PascalCase）；
+                    // 必须两种大小写都认：只认小写会把失败当成功、把数据吞成 null（2026-11-29 实测：
+                    // 页面提交失败时既不报错也不提交，用户看到的是「点了没反应」）。
+                    if (Prop(result, "ok") is { ValueKind: JsonValueKind.False })
+                        return (false, null, Str(result, "message") ?? Str(result, "err") ?? "调用失败");
+                    string data = Prop(result, "data") is { } d ? d.GetRawText() : null;
                     return (true, data, null);
                 }
 
                 return (true, result.ValueKind == JsonValueKind.String ? result.GetString() : result.GetRawText(), null);
             }
         }
+
+        /// <summary>按名字取属性，camelCase / PascalCase 都认（Puppet 的 OperationResult 用 PascalCase）。</summary>
+        private static JsonElement? Prop(JsonElement obj, string name)
+        {
+            if (obj.TryGetProperty(name, out var exact)) return exact;
+            foreach (var p in obj.EnumerateObject())
+                if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p.Value;
+            return null;
+        }
+
+        private static string Str(JsonElement obj, string name)
+            => Prop(obj, name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
 
         private void Reply(string id, bool ok, string data, string error)
         {

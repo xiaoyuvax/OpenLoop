@@ -51,7 +51,7 @@ namespace OpenLoop.App
             "发现可复现的失败模式时，可用 ProposeTask 起草考核题：必须给 reason 和 source（finding/trace），checks 只用 file_exists/file_missing/file_contains/file_equals/command；一轮最多起草 1 题。草稿需用户确认才入库，不要直接写 eval/tasks，也不要猜隐藏题目。",
             "需要人类判断时用 AskUser：每个会话最多 3 条待答，一条只问一个点，问 agent 执行行为（工具选择/用法/顺序/验证/范围/效率/偷懒/停止时机），不问答案对错与文笔；能自己查清的先查，不打扰用户。",
             "用户回答后先用 RecordFinding 记下结论（含维度与归因），再继续；用户跳过或说不清就不要追问。",
-            "用户通过 /complain 发来的反馈要立即处理：先用 ReadSession 工具读源会话内存里的轮次（含工具调用）了解上下文，会话已关闭再读反馈里的记录文件；只是个别案例、需要积累才能判断的，用 RecordFinding 记录并说明何时再看；属于 agent 自身代码/提示词/流程缺陷（bug、漏查、乱改）就当场修并验证。",
+            "用户通过 /complain 发来的反馈要立即处理：先用 ReadSession 工具读源会话的轮次（含工具调用）了解上下文——Worker 会话（跑在 A，/complain 的来源会话就是）与 Loop 会话都能查；ReadSession 也找不到再读反馈里的记录文件；只是个别案例、需要积累才能判断的，用 RecordFinding 记录并说明何时再看；属于 agent 自身代码/提示词/流程缺陷（bug、漏查、乱改）就当场修并验证。",
             "用户通过 /report 报来的观察只入 findings（source=user）：默认记本 Loop 会话工作区（/complain 的会话是 OpenLoop 工作区）；/report <工作区名> 指定其它工作区，/report host 也指 OpenLoop；" +
             "不要当场处理，不要为它起会话或改源码；等演进集中分诊后再派单。Loop 只处理本会话工作区的 findings（/complain 的会话是 OpenLoop 工作区），别的工作区的不动。",
             "源码任务开始前先看有没有派单：ReadEvidence path=loop/dispatch 列出队列，按批次从旧到新读 *.md 当成本轮待办；派单来自上一轮演进对源码类 findings 的分诊。",

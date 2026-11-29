@@ -144,6 +144,27 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Interrupt_route_flips_the_host_soft_stop_flag()
+        {
+            // 壳的「立即」在远端模式靠这个端点把打断推给 I：没有它，排队项永远等不到 step 边界，
+            // 只能等整轮跑完才发（用户反馈：步数一直涨，步后立即消息一直不发出）。
+            var host = new LoopSessionHost();
+            var handler = Handler(host);
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-int001","workspace":"{{_workspace}}","model":"m","effort":""}""");
+
+            // 空闲会话：打断只是置标记，不改状态（I 开下一轮会自己清）
+            // Json() 不显式设状态码（按 Buffer 补 200），与 Get_supports_since_revision_304 同一口径
+            var on = Call(handler, "POST", "/api/loop/sessions/loop-int001/interrupt", """{"on":true}""");
+            Assert.True(on.Response.StatusCode is 0 or 200, "expected 200, got " + on.Response.StatusCode);
+            Assert.Equal("loop-int001", Snapshot(on).Id);
+
+            var off = Call(handler, "POST", "/api/loop/sessions/loop-int001/interrupt", """{"on":false}""");
+            Assert.True(off.Response.StatusCode is 0 or 200, "expected 200, got " + off.Response.StatusCode);
+            Assert.Equal("loop-int001", Snapshot(off).Id);
+        }
+
+        [Fact]
         public void Without_session_host_the_routes_return_404()
         {
             // LoopApiHandler 兼容旧构造（无会话宿主）：会话路由整体 404，演进路由不受影响

@@ -603,8 +603,6 @@ function Turn({ turn, bodyRef }) {
   const noticeLabel = turn.noticeKind === 'mention' ? t('会话私信')
     : turn.noticeKind === 'puppet' ? t('Puppet 动作')
     : turn.noticeKind === 'host' ? t('宿主提示') : t('协作提示');
-  // 只有别的 agent 发来的协作提示才染答复轮思考区；宿主提示（host）与用户反馈（feedback）按普通轮次显示
-  const noticeTintsThinking = !!turn.notice && turn.noticeKind !== 'host' && turn.noticeKind !== 'feedback';
   // 失败说明（A 侧拼的「执行失败：…」）不是模型正文：整段弱化、前缀深红，与 WinForms ChatFlow 同一口径
   const failPrefix = '执行失败：';
   const failed = (turn.assistant || '').startsWith(failPrefix);
@@ -632,10 +630,8 @@ function Turn({ turn, bodyRef }) {
       turn.assistant ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
         bodyChildren) : null,
       turn.streaming ? h('div', { className: 'ol-streaming' }, turn.status || t('输出中…')) : null,
-      // 协作提示的答复轮：思考区铺淡黄底（与提示同一格式、用户可整块跳过），正文保持默认底色
-      turn.reasoning ? h('details', {
-        className: 'ol-details' + (noticeTintsThinking ? ' ol-notice-think' : '') + (noticeTintsThinking && !turn.assistant ? ' ol-notice-think-first' : '')
-      },
+      // 思考区一律默认样式（宿主消息之后的答复轮也不沿用提示行的淡黄底）
+      turn.reasoning ? h('details', { className: 'ol-details' },
         h('summary', null, t('思考')),
         h('pre', null, turn.reasoning)) : null,
       (turn.timeline || turn.toolLines) ? h('pre', { className: 'ol-tools' }, turn.timeline || turn.toolLines) : null)

@@ -125,6 +125,12 @@ namespace OpenLoop.Service.Loop
         /// </summary>
         public LoopService Loop { get; set; }
 
+        /// <summary>
+        /// Worker 会话的只读数据源（A 进程内存优先）：ReadSession 要能找到 /complain 的来源会话——
+        /// 它跑在 A，不在本宿主的会话表里（F-73bb7db9）。I 接线时注入，测试可给假实现。
+        /// </summary>
+        public IWorkerSessionSource WorkerSessions { get; set; }
+
         /// <summary>会话有任何变化时触发（参数是会话 id）。可能在线程池线程上触发。</summary>
         public event Action<string> Changed;
 
@@ -779,6 +785,12 @@ namespace OpenLoop.Service.Loop
 
             /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
             public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
+
+            /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项。</summary>
+            public List<(string Text, string Label)> Inbox { get; } = [];
+
+            /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回队列。</summary>
+            public List<(string Text, string Label)> InboxHanded { get; } = [];
 
             /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
             public bool BackgroundWarned { get; set; }

@@ -44,9 +44,15 @@ namespace OpenLoop.App
     });
   }
 
-  // openui.js 如果还没加载（或加载失败），至少留一个能提交数据的入口
+  // openui.js 如果还没加载（或加载失败），至少留一个能提交数据的入口。
+  // 页面忘了引 runtime/openui.js 是常见情况：没有 submit 兜底，点按钮会抛 TypeError、既不提交也不关窗，
+  // 而页面上看不出任何异常（实测 2026-11-29）。
   window.ui = window.ui || {};
   if (!window.ui.call) window.ui.call = call;
+  if (!window.ui.submit) window.ui.submit = function (payload, text) {
+    var body = text || (typeof payload === 'string' ? payload : JSON.stringify(payload));
+    return call('SessionSubmit', { text: body, tag: 'task' });
+  };
 })();
 """;
 

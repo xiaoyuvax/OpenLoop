@@ -1,0 +1,127 @@
+using OpenLoop.Service.Loop;
+using OpenLoop.Service.Storage;
+using OpenLoop.Service.Worker;
+using Xunit;
+
+namespace OpenLoop.Service.Tests
+{
+    /// <summary>
+    /// Loop 的 ReadSession 要能找到跑在 A 里的 Worker 会话（/complain 的来源会话）：
+    /// 内存优先、A 不在线退回对话文件、读范围外的只给标题（F-73bb7db9）。
+    /// </summary>
+    [Collection("chat-index")]
+    public class WorkerSessionReaderTests : IDisposable
+    {
+        private sealed class FakeSource : IWorkerSessionSource
+        {
+            public List<WorkerSessionSnapshot> Rows { get; } = [];
+            public Dictionary<string, WorkerSessionSnapshot> Full { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+            public IReadOnlyList<WorkerSessionSnapshot> List() => Rows;
+
+            public WorkerSessionSnapshot Get(string id)
+                => Full.TryGetValue(id ?? "", out var snapshot) ? snapshot : null;
+        }
+
+        private readonly string _previous;
+        private readonly string _dir;
+        private readonly string _workspace =
+            Path.Combine(Path.GetTempPath(), "openloop-reader-" + Guid.NewGuid().ToString("N")[..8]);
+
+        public WorkerSessionReaderTests()
+        {
+            _previous = ChatHistory.Root;
+            _dir = Path.Combine(Path.GetTempPath(), "openloop-reader-chats-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_dir);
+            Directory.CreateDirectory(_workspace);
+            ChatHistory.Root = _dir;
+        }
+
+        public void Dispose()
+        {
+            ChatHistory.Root = _previous;
+            try { Directory.Delete(_dir, true); } catch { }
+            try { Directory.Delete(_workspace, true); } catch { }
+        }
+
+        [Fact]
+        public void Reads_live_worker_session_from_memory()
+        {
+            var source = new FakeSource();
+            source.Rows.Add(new WorkerSessionSnapshot
+            {
+                Id = "w-live", Workspace = _workspace, Title = "发布并核对产物",
+                State = WorkerSessionHost.Running, Live = true
+            });
+            source.Full["w-live"] = new WorkerSessionSnapshot
+            {
+                Id = "w-live", Workspace = _workspace, Title = "发布并核对产物",
+                State = WorkerSessionHost.Running, Live = true,
+                Turns = [new WorkerTurn { User = "后台回调怎么来的", Assistant = "正在查" }]
+            };
+
+            var reader = new WorkerSessionReader(source);
+            string text = reader.Read("发布并核对产物", _ => true, 0, 1, 0, 10, null);
+
+            Assert.NotNull(text);
+            Assert.Contains("运行中", text);
+            Assert.Contains("后台回调怎么来的", text);
+        }
+
+        [Fact]
+        public void Falls_back_to_chat_file_when_a_forgot_the_session()
+        {
+            // A 冷启动后内存里没有它（Live=false），对话文件在：ReadSession 照样读得到
+            ChatHistory.Write(_workspace, "w-cold", [new ChatEntry { User = "旧问题", Assistant = "旧回答" }]);
+            var source = new FakeSource();
+            source.Rows.Add(new WorkerSessionSnapshot
+            {
+                Id = "w-cold", Workspace = _workspace, State = WorkerSessionHost.Idle
+            });
+
+            var reader = new WorkerSessionReader(source);
+            string text = reader.Read("w-cold", _ => true, 0, 1, 0, 10, null);
+
+            Assert.NotNull(text);
+            Assert.Contains("旧问题", text);
+            Assert.Contains("旧回答", text);
+        }
+
+        [Fact]
+        public void Out_of_scope_workspace_only_gets_the_title()
+        {
+            var source = new FakeSource();
+            source.Rows.Add(new WorkerSessionSnapshot
+            {
+                Id = "w-other", Workspace = @"C:\elsewhere", Title = "别的项目"
+            });
+
+            var reader = new WorkerSessionReader(source);
+            string text = reader.Read("别的项目", _ => false, 0, 1, 0, 10, null);
+
+            Assert.NotNull(text);
+            Assert.Contains("不在读范围", text);
+            Assert.DoesNotContain("轮（", text);
+        }
+
+        [Fact]
+        public void Unknown_title_returns_null_so_caller_can_try_loop_sessions()
+        {
+            var reader = new WorkerSessionReader(new FakeSource());
+            Assert.Null(reader.Read("没有这条", _ => true, 0, 1, 0, 10, null));
+        }
+
+        [Fact]
+        public void Rows_merge_index_entries_a_does_not_know()
+        {
+            ChatHistory.Write(_workspace, "w-index", [new ChatEntry { User = "历史会话" }]);
+            ChatHistory.Touch(_workspace, "w-index", "历史会话", steps: 3);
+
+            var rows = new WorkerSessionReader(new FakeSource()).Rows();
+
+            var row = Assert.Single(rows, r => r.Id == "w-index");
+            Assert.False(row.Live);
+            Assert.Equal(_workspace, row.Workspace);
+        }
+    }
+}

@@ -23,8 +23,9 @@ namespace OpenLoop.App
             // 任务做完收起（LoopApp 自己按内容决定停靠/独立窗口）；收起的实例闲置到点才销毁
             browser.CollapseRequested = CollapseBrowserPage;
             browser.IdleExpired = CloseBrowserPage;
-            // 页面点按钮 = 用户点发送：默认等本轮，不打断 agent 正在做的事
-            browser.SubmitHandler = text => SubmitFromPage(text, immediate: false);
+            // 页面点按钮 = 用户点发送，而且是一次确认：走「立即」，本轮在下一个 step 前收尾后先发这一条。
+            // 用「等本轮」在长轮次里等于没反馈（用户点了确认，会话里半天没动静，2026-11-29 实测）。
+            browser.SubmitHandler = text => SubmitFromPage(text, immediate: true);
         }
 
         /// <summary>

@@ -2772,6 +2772,9 @@ Cancel = do not {1}</value>
   <data name="决策引擎" xml:space="preserve">
     <value>Decision engine</value>
   </data>
+  <data name="处理引擎" xml:space="preserve">
+    <value>Processing engine</value>
+  </data>
   <data name="决策模型" xml:space="preserve">
     <value>Decision model</value>
   </data>

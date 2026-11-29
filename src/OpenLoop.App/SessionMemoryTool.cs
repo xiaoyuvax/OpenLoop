@@ -19,7 +19,8 @@ namespace OpenLoop.App
         public string Description =>
             "查阅本工作区的会话（/complain 定位问题、协作、@ 引用后按需读）：" +
             "不给 session 时列出打开的会话与各自当前状态（运行中 / 已正常结束 / 异常结束及错误信息）；" +
-            "给了就按轮返回用户输入、工具步骤与回复。会话已关闭时再用 ReadFile 读记录文件。";
+            "给了就按轮返回用户输入、工具步骤与回复。Worker 会话（跑在 A，例如 /complain 的来源会话）也能查：" +
+            "壳里没打开时先读 A 内存里的实时轮次，A 不在线再回读对话文件。";
         public string ParamsSchema =>
             "session: string 可选（会话标题、id 或 id 前缀，省略=列出打开的会话）; " +
             "offset: number 可选（从第几轮开始，1 起；省略=最近的 count 轮；有 query 时按命中条目计）; " +

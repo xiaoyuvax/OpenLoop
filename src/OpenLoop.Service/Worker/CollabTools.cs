@@ -510,6 +510,7 @@ namespace OpenLoop.Service.Worker
         public string Name => "ReadSession";
         public string Description =>
             "查阅本工作区的会话：不给 session 时列出会话（id、标题、状态、轮数）；给了就按轮返回用户输入、工具步骤与回复。" +
+            "Worker 会话（跑在 A，例如 /complain 的来源会话）与 Loop 会话都能查，Worker 侧优先读 A 内存里的实时轮次，A 不在线退回对话文件。" +
             "用 offset/count 定位轮次，step/steps 定位每轮的工具步骤（精确到步），query 做全文检索（用户/工具/回复）并告知命中轮数与处数。";
         public string ParamsSchema =>
             "session: string 可选（会话 id、id 前缀或标题；省略=列清单）; " +

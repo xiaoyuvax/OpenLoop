@@ -51,7 +51,8 @@ namespace OpenLoop.App
             _lblTitle.TextAlign = ContentAlignment.MiddleLeft;
             _lblTitle.Margin = new Padding(0);
 
-            // AntdUI.Column.Width 是 DIP，由控件自己按 DPI 缩放
+            // AntdUI.Column.Width 是 DIP，由控件自己按 DPI 缩放。
+            // 列宽跟内容、表宽跟窗体：Fill 模式按各列内容宽度等比撑满表格；内容总宽超过表宽时才出横向滚动条。
             _table.Name = "tblNotifications";
             _table.Dock = DockStyle.Fill;
             _table.Font = new Font("Microsoft YaHei UI", 9F);
@@ -61,11 +62,12 @@ namespace OpenLoop.App
             _table.MultipleRows = false;
             _table.ShowTip = true;
             _table.EmptyText = Localization.T("NotificationEmpty");
+            _table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
             _table.Margin = new Padding(0, 4, 0, 6);
-            _table.Columns.Add(new AntdUI.Column("Time", Localization.T("NotificationTime")) { Width = "150" });
-            _table.Columns.Add(new AntdUI.Column("Level", Localization.T("NotificationLevel")) { Width = "64" });
-            _table.Columns.Add(new AntdUI.Column("Source", Localization.T("NotificationSource")) { Width = "190" });
-            _table.Columns.Add(new AntdUI.Column("Title", Localization.T("NotificationTitle")) { Width = "150" });
+            _table.Columns.Add(new AntdUI.Column("Time", Localization.T("NotificationTime")) { MinWidth = "130" });
+            _table.Columns.Add(new AntdUI.Column("Level", Localization.T("NotificationLevel")) { MinWidth = "56" });
+            _table.Columns.Add(new AntdUI.Column("Source", Localization.T("NotificationSource")) { MinWidth = "120" });
+            _table.Columns.Add(new AntdUI.Column("Title", Localization.T("NotificationTitle")) { MinWidth = "110" });
             _table.Columns.Add(new AntdUI.Column("Text", Localization.T("NotificationMessage")));
 
             _buttons.Dock = DockStyle.Fill;

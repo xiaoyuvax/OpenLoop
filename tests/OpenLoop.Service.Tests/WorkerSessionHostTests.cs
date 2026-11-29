@@ -337,6 +337,79 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public async Task Background_callback_arriving_mid_run_joins_the_current_turn()
+        {
+            // 用户反馈：48 秒的 dotnet test 回调在运行中的会话里排了 12 分钟，之后又白开一整轮。
+            // 运行中到达的宿主消息必须插进当前轮（Inbox），不进排队队列、也不另起一轮。
+            WorkerRunRequest seen = null;
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = NewHost((request, ct) => { seen = request; return gate.Task; });
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "first");
+            await WaitAsync(() => seen != null);
+
+            Assert.True(host.Deliver(session.Id, "【后台回调】dotnet test\n已结束：exit=0"));
+            var snapshot = host.Get(session.Id);
+            Assert.Empty(snapshot.Pending);
+            Assert.Equal(WorkerSessionHost.Running, snapshot.State);
+
+            // 下一个 step 边界就能取到它（本轮的 Inbox），下一次模型请求带的就是这条
+            var inbox = seen.Inbox();
+            Assert.Single(inbox, m => m.Content.Contains("【后台回调】"));
+
+            gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+            await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
+            // 已送达的回调不再回到队列
+            Assert.Empty(host.Get(session.Id).Pending);
+        }
+
+        [Fact]
+        public async Task Background_callback_is_requeued_when_the_turn_ends_before_sending_it()
+        {
+            // 回调刚好在模型收尾这一步到达：本轮已结束，插不进去，但绝不能静默丢掉。
+            WorkerRunRequest seen = null;
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = NewHost((request, ct) => { seen = request; return gate.Task; });
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "first");
+            await WaitAsync(() => seen != null);
+
+            // 回调在这一步到达，宿主把它交给本轮；模型紧接着就收尾，没换来下一次请求
+            Assert.True(host.Deliver(session.Id, "【后台回调】dotnet test\n已结束：exit=0"));
+            Assert.Single(seen.Inbox(), m => m.Content.Contains("【后台回调】"));
+            gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+            // 本轮已结束：回调放回队列后按宿主提示立刻发下一轮（结果新鲜，不必等用户再说话）
+            await WaitAsync(() =>
+            {
+                var turns = host.Get(session.Id).Turns;
+                return turns.Count >= 2 && turns[^1].User.Contains("【后台回调】");
+            });
+            Assert.True(host.Get(session.Id).Turns[^1].Notice);
+        }
+
+        [Fact]
+        public async Task Background_callback_starts_a_turn_when_the_session_is_idle()
+        {
+            int calls = 0;
+            WorkerRunRequest seen = null;
+            var host = NewHost((request, ct) =>
+            {
+                seen = request;
+                Interlocked.Increment(ref calls);
+                return Task.FromResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+            });
+            var session = NewSession(host);
+
+            Assert.True(host.Deliver(session.Id, "【后台回调】dotnet build\n已结束：exit=0"));
+            await WaitAsync(() => calls >= 1 && host.Get(session.Id).State == WorkerSessionHost.Done);
+
+            Assert.Equal("【后台回调】dotnet build\n已结束：exit=0", seen.Text);
+            Assert.True(host.Get(session.Id).Turns.Last().Notice);
+        }
+
+        [Fact]
         public async Task Snapshot_marks_queued_host_notice_with_its_kind()
         {
             WorkerRunRequest seen = null;

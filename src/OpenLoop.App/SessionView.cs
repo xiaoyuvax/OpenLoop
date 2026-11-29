@@ -1724,7 +1724,7 @@ namespace OpenLoop.App
             var sb = new StringBuilder();
             sb.Append("[用户反馈] 对 ").Append(role).Append(" 表现不满（会话「")
                 .Append(title).Append("」）：").AppendLine(complaint);
-            sb.Append("需要轮次与工具细节时用 ReadSession 工具读内存会话（session=\"").Append(title)
+            sb.Append("需要轮次与工具细节时用 ReadSession 工具读源会话（session=\"").Append(title)
                 .AppendLine("\"，offset/count 可选）。");
             if (!string.IsNullOrWhiteSpace(historyPath))
                 sb.Append("会话已关闭时再读文件：").AppendLine(historyPath);

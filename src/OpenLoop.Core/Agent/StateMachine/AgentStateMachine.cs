@@ -92,6 +92,7 @@ namespace OpenLoop.Core.Agent
             new ToolBudgetStep(),
             new ResponseGuardStep(),
             new StopStep(),
+            new InboxStep(),
             new CompressionStep(),
             new InferenceStep(),
         ];

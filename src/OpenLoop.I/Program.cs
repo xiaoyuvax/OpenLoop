@@ -19,7 +19,12 @@ namespace OpenLoop.I
             _ = Task.Run(() => iteration.RefreshAutoIterateAsync());
 
             // Loop 会话宿主：会话表与轮次循环跑在 I 里，壳与网页都只是轮询视图（与 A 的 WorkerSessionHost 对称）
-            var sessions = new LoopSessionHost { Loop = loop };
+            // ReadSession 要能找到跑在 A 里的 Worker 会话（/complain 的来源会话）：A 内存优先，A 不在线退回磁盘索引
+            var sessions = new LoopSessionHost
+            {
+                Loop = loop,
+                WorkerSessions = new WorkerApiSessionSource()
+            };
             // 本进程的 Loop 会话在自己的留言板上取私信（私信写到 @I，收取全程进程内）
             PeerInbox.Start("i", (id, text, tag) => sessions.EnqueueAuto(id, text, tag));
 

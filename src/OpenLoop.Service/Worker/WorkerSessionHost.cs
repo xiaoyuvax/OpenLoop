@@ -868,8 +868,10 @@ namespace OpenLoop.Service.Worker
                 Collab = session.Settings().EnableCollab ? this : null,
                 // 会话查阅（ReadSession）始终可用：@ 引用同工作区会话后模型按轮查
                 SessionReader = this,
-                // 后台命令由宿主盯着：结束/超时后作为宿主消息回到本会话
+                // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮）
                 Background = command => TrackBackground(session, command),
+                // 运行中到达的宿主消息（后台回调等）：每个 step 边界插进当前轮，不等这一轮收尾
+                Inbox = () => TakeInbox(session),
                 Tag = tag,
                 Text = text,
                 Context = context,
@@ -968,6 +970,8 @@ namespace OpenLoop.Service.Worker
                         promptTokens = tokens;
                         liveTokens = 0;
                         session.ContextTokens = tokens;
+                        // 这次请求确实带上了已交给本轮的宿主消息：算送达，收尾时不再放回队列
+                        session.InboxHanded.Clear();
                         session.Revision++;
                     }
                 },
@@ -1093,6 +1097,9 @@ namespace OpenLoop.Service.Worker
                     session.Revision++;
                     failedModel = session.Model;
 
+                    // 已交给本轮、但没换来下一次请求的宿主消息（模型正好在这一步收尾）：放回队列，别让回调静默消失
+                    RequeueUnsent(session);
+
                     // 失败轮（接口报错/额度耗尽）不收尾排队：等有新输入激活会话后队列才按规则继续
                     if (result.Outcome != "error" && !session.Paused && session.Pending.Count > 0)
                     {
@@ -1148,8 +1155,10 @@ namespace OpenLoop.Service.Worker
         }
 
         /// <summary>
-        /// 后台命令交给宿主盯：结束或超时后把结果作为宿主消息送回会话（空闲直接开跑，运行中排在队尾）。
-        /// 会话被删就丢弃结果——进程还在跑，但没有可送回的会话了。
+        /// 后台命令交给宿主盯：结束或超时后把结果送回会话。
+        /// 会话正在跑这一轮就把结果插进当前轮（下一个 step 边界喂给模型）——等这一轮收尾再另起一轮，
+        /// 结果往往已经过期（实测：48 秒的测试回调排了 12 分钟，之后又白跑一整轮）。
+        /// 会话空闲才另起一轮；已删除的会话丢弃结果（进程还在跑，但没有可送回的会话了）。
         /// </summary>
         private void TrackBackground(Session session, OpenLoop.Core.Tools.Builtin.BackgroundCommand command)
         {
@@ -1177,9 +1186,85 @@ namespace OpenLoop.Service.Worker
                     session.Background.Remove(command);
                     session.Revision++;
                 }
-                EnqueueAuto(session.Id, text, "background", immediate: false);
+
+                if (!Deliver(session.Id, text, command.Label)) return;
                 Changed?.Invoke(session.Id);
             });
+        }
+
+        /// <summary>
+        /// 宿主消息的落点：正在跑就插进当前轮（见 <see cref="Session.Inbox"/>），
+        /// 否则按宿主提示另起一轮/排队。返回 false = 会话已不存在。
+        /// </summary>
+        /// <param name="label">非空 = 某个后台命令的结果：模型侧据此销掉「已受理未完成」的挂起项。</param>
+        internal bool Deliver(string id, string text, string label = null)
+        {
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                if (session.State == Running)
+                {
+                    session.Inbox.Add((text, label));
+                    session.Revision++;
+                    return true;
+                }
+            }
+            return EnqueueAuto(id, text, "background", immediate: false);
+        }
+
+        /// <summary>
+        /// 把待插的宿主消息交给当前轮（每个 step 边界问一次）。交出去的消息记在 InboxHanded：
+        /// 只有真正发出下一次模型请求才算送达，收尾时仍未送达的要放回队列（见 <see cref="RequeueUnsent"/>）。
+        /// </summary>
+        private List<LlmMessage> TakeInbox(Session session)
+        {
+            lock (_lock)
+            {
+                if (session.Inbox.Count == 0) return null;
+                var texts = session.Inbox.ToList();
+                session.Inbox.Clear();
+                session.InboxHanded.AddRange(texts);
+                session.Revision++;
+                var turn = session.Turns.LastOrDefault();
+                if (turn != null)
+                {
+                    foreach (var (text, _) in texts)
+                    {
+                        string line = BackgroundLine(text);
+                        turn.ToolLines = AppendToolLine(turn.ToolLines, line);
+                        (turn.TimelineRun ??= new RunTimeline()).Tool(line);
+                    }
+                }
+                return texts.Select(t => new LlmMessage("user", t.Text) { BackgroundLabel = t.Label }).ToList();
+            }
+        }
+
+        /// <summary>宿主消息在工具行里的一行摘要：首行（【后台回调】label）+ 结果行，去掉输出尾部。</summary>
+        private static string BackgroundLine(string text)
+        {
+            var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            string head = lines.Length > 0 ? lines[0].TrimEnd('\r') : "【后台回调】";
+            string status = lines.Length > 1 ? lines[1].TrimEnd('\r') : "";
+            return status.Length == 0 ? head : head + " · " + status;
+        }
+
+        /// <summary>
+        /// 收尾时把还没送出去的宿主消息放回队列：本轮已结束，不能再插回这一轮；
+        /// 既包括「已交给本轮、但没来得及换来下一次请求」的，也包括刚落到 Inbox 还没被取走的
+        /// （回调线程可能在收尾前一刻才看到 Running）。
+        /// </summary>
+        private static void RequeueUnsent(Session session)
+        {
+            var texts = new List<(string Text, string Label)>(session.InboxHanded.Count + session.Inbox.Count);
+            texts.AddRange(session.InboxHanded);
+            texts.AddRange(session.Inbox);
+            session.InboxHanded.Clear();
+            session.Inbox.Clear();
+            foreach (var (text, _) in texts)
+                session.Pending.Add(new PendingSend
+                {
+                    Text = text, Tag = "background", Auto = true, NoticeKind = "background"
+                });
         }
 
         /// <summary>错误文案里有调用频率建议时问用户要不要回写；答「是」才写设置并清掉本地记录。</summary>
@@ -1494,6 +1579,12 @@ namespace OpenLoop.Service.Worker
 
             /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
             public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
+
+            /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项。</summary>
+            public List<(string Text, string Label)> Inbox { get; } = [];
+
+            /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回 <see cref="Inbox"/>。</summary>
+            public List<(string Text, string Label)> InboxHanded { get; } = [];
 
             /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
             public bool BackgroundWarned { get; set; }

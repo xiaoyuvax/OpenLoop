@@ -52,8 +52,14 @@ namespace OpenLoop.App
             box.AutoSize = false;
             box.Width = BoxWidth;
             box.Height = RowHeight * 2;
-            // 与上方按钮组留一段距离：这是一组工作区级设置，不是又一颗按钮
-            box.Margin = new Padding(0, 16, 0, 0);
+            // 与上方按钮组之间只留按钮自己的下边距：上下 Margin 恒为 0（左右由 FlowButtons.Center 摆）。
+            // Margin 一旦被布局/缩放往返改大，这组开关会被顶到侧栏底部之外，逼出滚动条。
+            box.Margin = Padding.Empty;
+            box.MarginChanged += (_, _) =>
+            {
+                if (box.Margin.Top == 0 && box.Margin.Bottom == 0) return;
+                box.Margin = new Padding(box.Margin.Left, 0, box.Margin.Right, 0);
+            };
         }
 
         /// <summary>单行容器：说明占满剩余宽度，开关固定在右侧 44 宽。</summary>

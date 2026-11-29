@@ -37,6 +37,10 @@ namespace OpenLoop.App
         private string _sourceWorkspace = "";
         /// <summary>本地回退轮还没回调的后台命令（I 侧自己跟踪它那份）。</summary>
         private readonly List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> _background = [];
+        /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮，不等这一轮收尾。</summary>
+        private readonly List<(string Text, string Label)> _inbox = [];
+        /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回队列。</summary>
+        private readonly List<(string Text, string Label)> _inboxHanded = [];
         private string _sessionId = LoopRef.LegacyId;
         private string _model = "";
         private string _effort = "";
@@ -83,6 +87,12 @@ namespace OpenLoop.App
 
         /// <summary>「立即」标记：当前轮在下一个 step 前收尾（进行中的工具不打断）。</summary>
         private bool _interrupt;
+
+        /// <summary>壳最后一次告诉 I 的打断状态（null = 不知道，下次同步一律重推）；远端模式下本地标记不起作用，必须推给 I（F-95845efd）。</summary>
+        private bool? _interruptOn;
+
+        /// <summary>打断/收回按点击顺序串起来：连点「立即→等本轮」时两条请求不能反序到达，否则打断收不回来。</summary>
+        private Task _interruptChain = Task.CompletedTask;
 
         /// <summary>用户动作计数（发消息、停、换模型、关页都会加）：免费额度自愈据此判断用户动没动过这个会话。</summary>
         private int _userEpoch;
@@ -237,6 +247,13 @@ namespace OpenLoop.App
         internal Func<IReadOnlyList<Session>> Sessions { get; set; }
 
         /// <summary>
+        /// Worker 会话的只读数据源（A 进程内存优先）：壳内 Loop 也要能读跑在 A 的 Worker 会话，
+        /// 与 I 里的 LoopSessionHost 同一份实现（F-73bb7db9）。
+        /// </summary>
+        private OpenLoop.Service.Loop.IWorkerSessionSource WorkerSessions { get; } =
+            new OpenLoop.Service.Loop.WorkerApiSessionSource();
+
+        /// <summary>
         /// ReadSession：只放开读范围内的会话（章程 §2 的读边界照样生效），
         /// 别的项目的会话只给标题，不给内容。
         /// 协作打开时也覆盖同工作区的其他 Loop 会话（协作会话就是它们），与 Worker 的读法对齐。
@@ -254,7 +271,7 @@ namespace OpenLoop.App
                 : [];
 
             if (string.IsNullOrWhiteSpace(title))
-                return SessionMemoryTool.Listing(sessions)
+                return SessionMemoryTool.Listing(sessions) + WorkerListing(read)
                        + (peers.Count > 0 ? "\n\n" + LoopCollabHost.Listing(peers) : "");
 
             var session = sessions.FirstOrDefault(s => string.Equals(s.Title, title, StringComparison.OrdinalIgnoreCase))
@@ -266,13 +283,54 @@ namespace OpenLoop.App
                 return SessionMemoryTool.Describe(session, offset, step, count, steps, query);
             }
 
+            // 壳内存里没有它：可能是跑在 A 里、壳没打开过的 Worker 会话（/complain 的来源会话就是）。
+            // A 内存优先（运行中的实时轮次），A 不在线退回对话文件（F-73bb7db9）。
+            string worker = WorkerRead(title, read, offset, step, count, steps, query);
+            if (worker != null) return worker;
+
             var peer = peers.FirstOrDefault(v => string.Equals(v.SessionId, title, StringComparison.OrdinalIgnoreCase))
                        ?? peers.FirstOrDefault(v => v.SessionId.StartsWith(title, StringComparison.OrdinalIgnoreCase))
                        ?? peers.FirstOrDefault(v => string.Equals(LoopCollabHost.PlainTitle(v), title, StringComparison.OrdinalIgnoreCase));
             if (peer == null)
-                return $"没有找到会话：{title}\n" + SessionMemoryTool.Listing(sessions)
+                return $"没有找到会话：{title}\n" + SessionMemoryTool.Listing(sessions) + WorkerListing(read)
                        + (peers.Count > 0 ? "\n\n" + LoopCollabHost.Listing(peers) : "");
             return LoopCollabHost.Describe(peer, offset, step, count, steps, query);
+        }
+
+        /// <summary>
+        /// 按 Worker 会话读（跑在 A 的会话，例如 /complain 的来源会话）：找到就返回渲染结果，没有返回 null。
+        /// 读边界照样生效：不在读范围的会话只给标题。
+        /// </summary>
+        private string WorkerRead(string title, OpenLoop.Core.Tools.WorkspaceScope read,
+            int offset, int step, int count, int steps, string query)
+        {
+            try
+            {
+                return new OpenLoop.Service.Loop.WorkerSessionReader(WorkerSessions)
+                    .Read(title, workspace => read.TryResolve(workspace, out _, out _),
+                        offset, step, count, steps, query);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读 Worker 会话失败（只查本进程会话）：" + ex.Message);
+                return null;
+            }
+        }
+
+        private string WorkerListing(OpenLoop.Core.Tools.WorkspaceScope read)
+        {
+            try
+            {
+                var rows = new OpenLoop.Service.Loop.WorkerSessionReader(WorkerSessions).Rows()
+                    .Where(r => read.TryResolve(r.Workspace, out _, out _)).ToList();
+                string text = OpenLoop.Service.Loop.WorkerSessionReader.Listing(rows, _ => true);
+                return string.IsNullOrWhiteSpace(text) ? "" : "\n\n" + text;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("列 Worker 会话失败：" + ex.Message);
+                return "";
+            }
         }
 
         /// <summary>/fork：把当前 Loop 对话复制进一个新 Loop 会话，并把新请求发出去。</summary>
@@ -669,8 +727,8 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// I 不可用时的本地回退轮：Shell(background=true) 交给本页盯着，结束或超时后
-        /// 以宿主消息回到本会话（与 I 侧 TrackBackground 同一套语义）。
+        /// I 不可用时的本地回退轮：Shell(background=true) 交给本页盯着，结束或超时后送回本会话。
+        /// 运行中直接插进当前轮（下一个 step 边界喂给模型）；空闲才按宿主提示另起一轮（与 I 侧同一套语义）。
         /// </summary>
         private void TrackBackground(OpenLoop.Core.Tools.Builtin.BackgroundCommand command)
         {
@@ -691,8 +749,92 @@ namespace OpenLoop.App
 
                 lock (_background) _background.Remove(command);
                 SetWaiting();
-                EnqueueAuto(text, "background");
+                Deliver(text, command.Label);
             });
+        }
+
+        /// <summary>
+        /// 宿主消息的落点（与 I 侧 <c>Deliver</c> 同一口径）：正在跑就插进当前轮，否则按宿主提示另起一轮。
+        /// 在界面线程判定：_running 与收尾逻辑都在界面线程上跑，判定与收尾不会交错
+        /// （在工具线程上读 _running 可能读到刚过期的一拍，消息就永远等不到投递）。
+        /// </summary>
+        private void Deliver(string text, string label = null)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action(() => Deliver(text, label))); }
+                catch (InvalidOperationException) { }
+                return;
+            }
+
+            if (_running)
+            {
+                lock (_inbox) _inbox.Add((text, label));
+                return;
+            }
+            EnqueueAuto(text, "background");
+        }
+
+        /// <summary>
+        /// 把待插的宿主消息交给当前轮（每个 step 边界问一次）。交出去的消息记在 _inboxHanded：
+        /// 只有真正发出下一次模型请求才算送达，收尾时仍未送达的放回队列（见 <see cref="RequeueUnsentInbox"/>）。
+        /// 回调行同时写进本轮的工具行（与 I/Worker 侧同一处显示），用户看得见「这一轮里插进来一条回调」。
+        /// </summary>
+        private List<LlmMessage> TakeInbox(ChatTurn turn)
+        {
+            List<(string Text, string Label)> texts;
+            lock (_inbox)
+            {
+                if (_inbox.Count == 0) return null;
+                texts = _inbox.ToList();
+                _inbox.Clear();
+                _inboxHanded.AddRange(texts);
+            }
+
+            RunOnUi(() =>
+            {
+                foreach (var (text, _) in texts)
+                {
+                    string line = BackgroundLine(text);
+                    turn.ToolCallLines = string.IsNullOrEmpty(turn.ToolCallLines)
+                        ? line
+                        : turn.ToolCallLines + "\n" + line;
+                    turn.ToolTraceText = turn.ToolCallLines;
+                    turn.ToolsFinished();
+                }
+                RefreshChat();
+            });
+            return texts.Select(t => new LlmMessage("user", t.Text) { BackgroundLabel = t.Label }).ToList();
+        }
+
+        /// <summary>宿主消息在工具行里的一行摘要：首行（【后台回调】label）+ 结果行，去掉输出尾部。</summary>
+        private static string BackgroundLine(string text)
+        {
+            var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            string head = lines.Length > 0 ? lines[0].TrimEnd('\r') : "【后台回调】";
+            string status = lines.Length > 1 ? lines[1].TrimEnd('\r') : "";
+            return status.Length == 0 ? head : head + " · " + status;
+        }
+
+        /// <summary>
+        /// 收尾时把还没送出去的宿主消息放回队列：本轮已结束，不能再插回这一轮；
+        /// 既包括「已交给本轮、但没来得及换来下一次请求」的，也包括刚落到 Inbox 还没被取走的
+        /// （回调线程可能在收尾前一刻才看到 Running）。
+        /// </summary>
+        private void RequeueUnsentInbox()
+        {
+            lock (_inbox)
+            {
+                var texts = new List<(string Text, string Label)>(_inboxHanded.Count + _inbox.Count);
+                texts.AddRange(_inboxHanded);
+                texts.AddRange(_inbox);
+                _inboxHanded.Clear();
+                _inbox.Clear();
+                foreach (var (text, _) in texts)
+                    _queue.Add(text, "background", PendingMode.AfterTurn, auto: true);
+            }
+            _pending.Sync();
         }
 
         /// <summary>等待数变化要刷新标签页图标（StateChanged 的订阅者会重画图标与列表）。</summary>
@@ -894,6 +1036,10 @@ namespace OpenLoop.App
         {
             if (!await RemoteAvailableAsync())
             {
+                // I 不可达：这一轮在壳里跑，本地 _interrupt 才起作用；远端标记必须复位，
+                // 否则 SyncInterrupt 会把打断推给一个并没有在跑这一轮的 I
+                _remoteMode = false;
+                _interruptOn = null;
                 SendLocalAsync(text, fromInput, notice, noticeKind, pendingFiles, fromComposer);
                 return;
             }
@@ -1277,12 +1423,15 @@ namespace OpenLoop.App
                         {
                             _promptTokens = tokens;
                             _liveTokens = 0;
+                            // 这次请求确实带上了已交给本轮的宿主消息：算送达，收尾时不再放回队列
+                            lock (_inbox) _inboxHanded.Clear();
                             RunOnUi(() =>
                             {
                                 _contextTokens = tokens;
                                 ApplyDetail();
                             });
-                        }),
+                        },
+                        () => TakeInbox(turn)),
                     ct);
 
                 FlushAnswer();
@@ -1377,6 +1526,8 @@ namespace OpenLoop.App
                 // 正常收尾就是轮后：上一轮「停止」留下的暂停不该再挡住队列；失败轮照旧等新输入
                 // 页面交回数据了：这一轮就是那个 LoopApp 的任务，收尾时把网页页收起来
                 CollapseBrowserIfDone();
+                // 已交给本轮、但没换来下一次请求的宿主消息（模型正好在这一步收尾）：放回队列，别让回调静默消失
+                RequeueUnsentInbox();
                 if (outcome is "ok" or "budget") _queue.Paused = false;
                 if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
                 // 立即发送顶替了这一轮：收尾后优先把那条消息发出去（失败轮不发，与失败轮不续发队列同一口径）
@@ -2902,6 +3053,13 @@ namespace OpenLoop.App
         {
             _running = running;
             if (running) SetState(SessionState.Running);
+            // 打断状态跟着忙闲走：这一轮收尾后本地标记与推给 I 的状态一起复位（I 开下一轮也会自己清）
+            if (!running)
+            {
+                _interrupt = false;
+                _interruptOn = null;
+            }
+            else SyncInterrupt();
             _harness.SetBusy(running);   // Harness 页的演进按钮跟着会话忙闲走
             UpdateSendButton();
         }
@@ -2962,7 +3120,39 @@ namespace OpenLoop.App
         }
 
         /// <summary>打断状态以队列为准，与 Worker 的 SessionView.SyncInterrupt 同一语义。</summary>
-        private void SyncInterrupt() => _interrupt = _running && _queue.AnyImmediate;
+        private void SyncInterrupt()
+        {
+            bool on = _running && _queue.AnyImmediate;
+            _interrupt = on;
+            // 远端模式：这一轮跑在 I，本地标记它看不见——必须把打断推过去，
+            // 否则「立即」项永远等不到 step 边界，只能等整轮跑完才发（F-95845efd）。
+            if (_remoteMode) RequestInterrupt(on);
+        }
+
+        /// <summary>把打断/收回推给 I：按点击顺序串起来，连点「立即→等本轮」时两条请求不能反序到达。</summary>
+        private void RequestInterrupt(bool on = true)
+        {
+            if (_interruptOn == on) return;
+            _interruptOn = on;
+            var client = SessionClient;
+            string id = _sessionId;
+            _interruptChain = ChainInterruptAsync(_interruptChain, client, id, on);
+        }
+
+        private async Task ChainInterruptAsync(Task previous, OpenLoop.Service.Web.LoopApiClient client, string id, bool on)
+        {
+            await previous;
+            try
+            {
+                await client.SessionInterruptAsync(id, on);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("打断当前轮失败：" + ex.Message);
+                // 没送到就别说自己送到了：下一次同步按队列重推（否则「立即」项会一直等到整轮跑完）
+                _interruptOn = null;
+            }
+        }
 
         /// <summary>
         /// 队列行的「立即发送」（✈）：这条消息立刻发出并打断当前轮。
