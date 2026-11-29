@@ -74,8 +74,8 @@ namespace OpenLoop.Service.Web
             => host == null || host.Local || string.Equals(host.Name, OwnBoard, StringComparison.Ordinal);
 
         /// <summary>读某个宿主的 /agent/*；本进程宿主不用 HTTP（返回 null，调用方直接读 AgentBook）。</summary>
-        public static string GetFrom(BoardHost host, string path)
-            => host == null || host.Local ? null : GetFrom(host.Endpoint, path);
+        public static string GetFrom(BoardHost host, string path, TimeSpan? timeout = null)
+            => host == null || host.Local ? null : GetFrom(host.Endpoint, path, timeout);
 
         /// <summary>只往指定宿主发：在 Puppet 视图里回到一个 @I 的会话，不能又转投 @A。</summary>
         public static bool PostTo(BoardHost host, string path, object body)
@@ -160,7 +160,9 @@ namespace OpenLoop.Service.Web
                 foreach (var host in Hosts())
                 {
                     if (host.Local || IsOwnBoard(host)) continue;
-                    string json = GetFrom(host, "/agent/book?includeStale=true");
+                    // 开轮路径上要读对端那块板：对端换版/卡住时只等 2 秒，读不到就当没有同伴，
+                    // 别把会话开轮拖在对端的 HTTP 上（HttpClient 自己的超时是 5 秒）。
+                    string json = GetFrom(host, "/agent/book?includeStale=true", TimeSpan.FromSeconds(2));
                     if (string.IsNullOrWhiteSpace(json)) continue;
                     try
                     {
@@ -250,13 +252,16 @@ namespace OpenLoop.Service.Web
             return false;
         }
 
-        private static string GetFrom(string endpoint, string path)
+        private static string GetFrom(string endpoint, string path, TimeSpan? timeout = null)
         {
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + path);
                 request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + PuppetBridge.Key);
-                using var response = Http.Send(request);
+                // 开轮路径上要读对端那块板（Peers），对端正在换版/卡住时不能把开轮拖住：
+                // 调用方给的超时比自己那份 HttpClient 的 5 秒更紧，超时就当读不到同伴。
+                using var cts = timeout is { } t ? new CancellationTokenSource(t) : null;
+                using var response = cts == null ? Http.Send(request) : Http.Send(request, cts.Token);
                 if (!response.IsSuccessStatusCode) return null;
                 using var reader = new StreamReader(response.Content.ReadAsStream(), Encoding.UTF8);
                 return reader.ReadToEnd();

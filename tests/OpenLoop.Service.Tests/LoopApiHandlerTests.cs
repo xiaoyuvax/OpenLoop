@@ -195,6 +195,23 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Reconnect_uses_the_workspace_registered_for_the_session()
+        {
+            // 重连（客户端带了 workspace）不能把既有会话挪到别的工作区：以会话自己登记的为准。
+            // 这条防的是「Loop 会话被客户端传来的项目工作区改写」。
+            var host = new LoopSessionHost();
+            var handler = Handler(host);
+            Call(handler, "POST", "/api/loop/sessions",
+                $$"""{"id":"loop-ws0001","workspace":"{{_workspace}}","model":"m","effort":""}""");
+
+            // 客户端再用别的工作区来重连（例如网页 localStorage 里留着别的项目）
+            var again = Call(handler, "POST", "/api/loop/sessions",
+                """{"id":"loop-ws0001","workspace":"D:\\some\\other\\project","model":"m","effort":""}""");
+
+            Assert.Equal(_workspace, Snapshot(again).Workspace);
+        }
+
+        [Fact]
         public void Without_session_host_the_routes_return_404()
         {
             // LoopApiHandler 兼容旧构造（无会话宿主）：会话路由整体 404，演进路由不受影响

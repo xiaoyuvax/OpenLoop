@@ -174,6 +174,14 @@ namespace OpenLoop.App
             return FillModels(result, keep: true);
         }
 
+        /// <summary>
+        /// 程序性设模型的通用入口：有值就按它反查提供商并原样保留（<see cref="Select"/>），
+        /// 没有值就按当前提供商普通重填一次（下拉不会是空的）。
+        /// 各页面「恢复/默认模型」一律走这里，别再自己决定该 FillModels 还是 Select。
+        /// </summary>
+        public string SelectOrFill(string model)
+            => string.IsNullOrWhiteSpace(model) ? FillModels("") : Select(model);
+
         /// <summary>按模型反查提供商并选中（第一个包含它的，与 AppSettings.ProviderFor 同口径）；不属于任何提供商就留在「全部提供商」。</summary>
         public void SelectProviderFor(string model)
         {
@@ -194,16 +202,20 @@ namespace OpenLoop.App
         }
 
         /// <summary>按名称选中提供商；name 为空或列表里没有就选中「全部提供商」（第 0 项）。</summary>
-        private void SelectProviderByName(string name)
+        private void SelectProviderByName(string name) => SelectByName(_provider, name);
+
+        /// <summary>在某个「提供商」下拉里按名称选中；name 为空或列表里没有就选中第 0 项（「全部提供商」）。</summary>
+        private void SelectByName(AntdUI.Select select, string name)
         {
+            if (select == null) return;
             Guard(() =>
             {
                 int index = 0;
                 if (!string.IsNullOrWhiteSpace(name))
                 {
-                    for (int i = 1; i < _provider.Items.Count; i++)
+                    for (int i = 1; i < select.Items.Count; i++)
                     {
-                        if (_provider.Items[i] is AntdUI.SelectItem item
+                        if (select.Items[i] is AntdUI.SelectItem item
                             && item.Tag is ProviderConfig provider
                             && string.Equals(provider.Name, name, StringComparison.OrdinalIgnoreCase))
                         {
@@ -212,7 +224,7 @@ namespace OpenLoop.App
                         }
                     }
                 }
-                _provider.SelectedIndex = index;
+                select.SelectedIndex = index;
             });
         }
 
@@ -244,7 +256,35 @@ namespace OpenLoop.App
                 provider.SelectedIndex = 0;
             });
 
-            return FillDecisionModels(saved);
+            // 恢复的历史决策模型（或默认挑的第一条）通常属于某个提供商：先按它反查选中提供商，
+            // 再按该提供商重填一次，让「提供商」选框与「模型」选框一致（与文本侧 Select 同一口径）
+            string result = FillDecisionModels(saved);
+            if (!string.IsNullOrWhiteSpace(result))
+            {
+                SelectDecisionProviderFor(result);
+                if (_decisionProvider?.SelectedValue is ProviderConfig) result = FillDecisionModels(result);
+            }
+            return result;
+        }
+
+        /// <summary>按决策模型反查决策提供商并选中（第一个包含它的）；不属于任何提供商就留在「全部提供商」。</summary>
+        private void SelectDecisionProviderFor(string model)
+        {
+            string name = null;
+            if (!string.IsNullOrWhiteSpace(model) && _decisionProvider != null)
+            {
+                string id = model.Trim();
+                var settings = _settings?.Invoke();
+                foreach (var (providerName, tag) in ProviderList.All(settings))
+                {
+                    if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
+                    {
+                        name = providerName;
+                        break;
+                    }
+                }
+            }
+            SelectByName(_decisionProvider, name);
         }
 
         private AntdUI.Select _decisionProvider;

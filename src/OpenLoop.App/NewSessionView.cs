@@ -50,7 +50,9 @@ namespace OpenLoop.App
             _picker.OnlyFree = settings?.OnlyFreeModels ?? true;
 
             FillProviders();
-            FillModels();
+            // 默认模型（最近用过的第一条 / 设置里上次选的）可能属于某个提供商：提供商下拉同步反查选中，
+            // 再按该提供商重填列表，否则停在「全部提供商」，要用户自己再对一次（与 SessionView / LoopView 同一口径）
+            _model = _picker.SelectOrFill(_model);
             SelectEffort(_effort);
             FillProjects();
             SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort, _selProject);

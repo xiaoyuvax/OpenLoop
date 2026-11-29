@@ -41,6 +41,33 @@ namespace OpenLoop.Service.Tests
             Assert.DoesNotContain("来源会话工作区", text);
         }
 
+        /// <summary>
+        /// 来源会话的工作区不能盖掉本 Loop 会话的工作区：派生会话的工作区由它自己的值决定，
+        /// 来源那一行必须明确标成只读的检视对象。
+        /// </summary>
+        [Fact]
+        public void Text_keeps_the_loop_workspace_and_marks_the_source_read_only()
+        {
+            string text = LayoutGuide.Text(@"D:\PUB\OpenLoop\src\openloop", @"D:\PUB\OpenLoop\src\openloop",
+                @"C:\Apps\OpenLoop", sourceWorkspace: @"C:\Users\me\source\repos\VeniceMan");
+
+            Assert.Contains(@"本 Loop 会话工作区 = D:\PUB\OpenLoop\src\openloop", text);
+            Assert.Contains(@"来源会话工作区 = C:\Users\me\source\repos\VeniceMan，只读", text);
+            Assert.Contains("工作区是只读的检视对象", text);
+        }
+
+        [Fact]
+        public void Text_flags_a_session_workspace_that_is_not_the_source_root()
+        {
+            // 旧版本把 /complain 派生的 Loop 会话建在源会话的项目工作区：这种会话要被告知按 OpenLoop 工作区读证据、记 findings
+            string text = LayoutGuide.Text(@"C:\Users\me\source\repos\VeniceMan", @"D:\PUB\OpenLoop\src\openloop",
+                @"C:\Apps\OpenLoop", sourceWorkspace: @"C:\Users\me\source\repos\VeniceMan");
+
+            Assert.Contains(@"本 Loop 会话工作区 = C:\Users\me\source\repos\VeniceMan", text);
+            Assert.Contains("不是源码根", text);
+            Assert.Contains("不要往这个项目的账上记", text);
+        }
+
         [Fact]
         public void Text_is_empty_without_a_source_root()
             => Assert.Equal("", LayoutGuide.Text(@"D:\PUB\OpenLoop", ""));

@@ -78,6 +78,9 @@ namespace OpenLoop.App
         /// <summary>3 秒一次的同步和打开会话都复用它：每次 new 一个客户端等于每次新建 HttpClient。</summary>
         private WorkerApiClient _workerClient;
 
+        /// <summary>Loop 侧的同一个道理：3 秒一次的 Loop 会话同步若每次 new，会反复丢弃连接池。</summary>
+        private LoopApiClient _loopClient = null;
+
         public MainForm()
         {
 
@@ -118,6 +121,9 @@ namespace OpenLoop.App
         private Session Active => (_tabs.SelectedTab as AntdUI.TabPage)?.Tag as Session;
         private Session Current => Active ?? _lastSession;
         private WorkerApiClient Worker => _workerClient ??= new WorkerApiClient();
+
+        /// <summary>Loop 会话的长期客户端（3 秒同步用）：与 <see cref="Worker"/> 同一条理由。</summary>
+        private LoopApiClient LoopClient => _loopClient ??= new LoopApiClient();
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int SessionCount => _sessions.Count;
@@ -626,7 +632,7 @@ namespace OpenLoop.App
             return OperationResult.Success("已停止 Loop 当前轮");
         }
 
-        [PuppetAction(Desc = "打开某个工作区的 Loop 页；workspace 省略 = 最近一个会话的工作区")]
+        [PuppetAction(Desc = "打开某个工作区的 Loop 页；workspace 省略 = OpenLoop 自身工作区（Loop 会话恒属该工作区）")]
         public OperationResult OpenLoop(string workspace = null)
         {
             var view = EnsureLoop(workspace, select: true);
@@ -742,7 +748,7 @@ namespace OpenLoop.App
             string sourceId = null, string sourceRole = null, string sourceWorkspace = null)
         {
             // /complain 是跨工作区的：Loop 会话建在 OpenLoop 工作区，来源会话的工作区只读
-            string host = global::OpenLoop.Service.Source.LoopScope.SourceRoot;
+            string host = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             var view = EnsureLoop(host, select: false, sessionId: "",
                 title: Localization.T("反馈 ") + DateTime.Now.ToString("HH:mm"), model: model, effort: effort,
                 seedTitle: true, sourceWorkspace: workspace);
@@ -780,7 +786,7 @@ namespace OpenLoop.App
             string model = null, string effort = null, bool seedTitle = false, string sourceWorkspace = null)
         {
             string target = workspace;
-            if (string.IsNullOrWhiteSpace(target)) target = _lastSession?.Workspace;
+            if (string.IsNullOrWhiteSpace(target)) target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(target)) target = _settings.Projects.FirstOrDefault();
             if (string.IsNullOrWhiteSpace(target) || !Directory.Exists(target))
             {
@@ -1628,6 +1634,7 @@ namespace OpenLoop.App
             foreach (var loop in _loops.Values) loop.View.Shutdown();
             foreach (var puppet in _puppets.Values) puppet.View.Shutdown();
             _workerClient?.Dispose();
+            _loopClient?.Dispose();
             PuppetHost.Stop();
             // 标题模型是网络调用：等够就收工，没回来就算了（不能为它拖住关闭）
             if (finalTitles.Count > 0)
@@ -2019,7 +2026,8 @@ namespace OpenLoop.App
             if (_loops.Count == 0) return;
             try
             {
-                using var client = new LoopApiClient();
+                // 复用一个客户端：每 3 秒 new 一个会反复丢弃连接池、每次都重读 bus key
+                var client = LoopClient;
                 foreach (var brief in await client.SessionListAsync(summary: true))
                 {
                     if (brief?.Id == null) continue;
@@ -2126,7 +2134,9 @@ namespace OpenLoop.App
         private void ForkLoop(LoopView source, string request, ChatTurn upTo)
         {
             if (source == null || string.IsNullOrWhiteSpace(request)) return;
-            string workspace = source.Workspace;
+            // Loop 会话的工作区永远是 OpenLoop 自身工作区（LoopScope.SessionWorkspace）：
+            // 分叉只继承来源 Loop 会话的上下文与参数，不把它的（或它来源会话的）工作区当成新会话的工作区
+            string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(workspace) || source.Turns.Count == 0)
             {
                 AppNotify.warn(this, "Loop", Localization.T("没有可复制的对话。"), AntdUI.TAlignFrom.TR, null, 3);
@@ -2137,7 +2147,8 @@ namespace OpenLoop.App
             // 分叉沿用源 Loop 会话的模型与强度
             ChatStore.Save(workspace, ForkTurns(source.Turns, upTo).Select(CloneTurn).ToList(), id, source.Model, source.Effort);
             ChatStore.Touch(workspace, id, Localization.T("分叉 ") + DateTime.Now.ToString("HH:mm"));
-            var forked = EnsureLoop(workspace, select: true, sessionId: id, model: source.Model, effort: source.Effort);
+            var forked = EnsureLoop(workspace, select: true, sessionId: id, model: source.Model, effort: source.Effort,
+                sourceWorkspace: source.Workspace);
             if (forked == null) return;
             LinkSession(forked.SessionId, "loop", forked.Workspace,
                 source.SessionId, "loop", source.Workspace, SessionLineage.Fork);
@@ -2172,8 +2183,12 @@ namespace OpenLoop.App
         /// <summary>Loop 的 /new：开一个空 Loop 会话，沿用当前模型与强度；带请求就顺手发出去（notice=true 时按宿主提示发）。</summary>
         private void NewLoopSession(LoopView source, string request, bool notice = false)
         {
-            if (source == null || string.IsNullOrWhiteSpace(source.Workspace)) return;
-            var view = EnsureLoop(source.Workspace, select: true, sessionId: "");
+            if (source == null) return;
+            // 新 Loop 会话的工作区仍是 OpenLoop 自身工作区（与源会话属于哪个工作区无关）；
+            // 源会话的工作区只作为只读来源登记
+            string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(target)) return;
+            var view = EnsureLoop(target, select: true, sessionId: "", sourceWorkspace: source.Workspace);
             if (view == null) return;
             LinkSession(view.SessionId, "loop", view.Workspace,
                 source.SessionId, "loop", source.Workspace, SessionLineage.New);
@@ -2255,17 +2270,21 @@ namespace OpenLoop.App
             string model = null, string effort = null, string sourceId = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || turns == null || turns.Count == 0) return false;
-            workspace = Paths.Normalize(workspace);
+            // 转交只把对话正文带过去：新 Loop 会话的工作区仍是 OpenLoop 自身工作区，
+            // 来源 Worker 会话的工作区降为只读来源（写进衍生关系，不写进新会话的 workspace）
+            string source = Paths.Normalize(workspace);
+            string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(target)) return false;
             string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
             string title = Localization.T("转交 ") + DateTime.Now.ToString("HH:mm");
             // 沿用来源 Worker 会话的模型与强度：Loop 打开时按这份记录恢复
-            ChatStore.Save(workspace, turns.Select(CloneTurn).ToList(), id, model, effort);
+            ChatStore.Save(target, turns.Select(CloneTurn).ToList(), id, model, effort);
             // Loop 会话只登记在 loops.json：写 chats/index.json 会让它被当成 Worker 会话恢复出来
-            LoopIndex.Rename(workspace, id, title, seed: true);
-            var view = EnsureLoop(workspace, true, id, model: model, effort: effort);
+            LoopIndex.Rename(target, id, title, seed: true);
+            var view = EnsureLoop(target, true, id, model: model, effort: effort, sourceWorkspace: source);
             if (view == null) return false;
             LinkSession(view.SessionId, "loop", view.Workspace,
-                sourceId, "worker", workspace, SessionLineage.Transfer);
+                sourceId, "worker", source, SessionLineage.Transfer);
             return true;
         }
 
@@ -3096,24 +3115,28 @@ namespace OpenLoop.App
         private void UpdateTabIcon(AntdUI.TabPage page)
         {
             if (page == null) return;
+            string svg = null;
             switch (page.Tag)
             {
                 case Session session:
-                    page.IconSvg = session.State == SessionState.Running
+                    svg = session.State == SessionState.Running
                         ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
                         : session.Waiting > 0
                             ? UiIcons.Wait(StateColor(session.State))
                             : UiIcons.Dot(StateColor(session.State));
                     break;
                 case LoopView loop:
-                    page.IconSvg = loop.Waiting > 0 && loop.State != SessionState.Running
+                    svg = loop.Waiting > 0 && loop.State != SessionState.Running
                         ? UiIcons.Wait(StateColor(loop.State))
                         : FeatureIcon(UiIcons.Loop, UiStyle.Loop, loop.State);
                     break;
                 case PuppetView puppet:
-                    page.IconSvg = FeatureIcon(UiIcons.List, UiStyle.Puppet, puppet.State);
+                    svg = FeatureIcon(UiIcons.List, UiStyle.Puppet, puppet.State);
                     break;
             }
+            // 只有图标真的变了才赋值：10Hz 的呼吸节拍里，赋一个相同字符串也会让控件重解析 SVG、整块重绘
+            if (svg != null && !string.Equals(page.IconSvg, svg, StringComparison.Ordinal))
+                page.IconSvg = svg;
             if (IsRunningTab(page) && !_tabPulse.Enabled) _tabPulse.Start();
         }
 
@@ -3314,10 +3337,11 @@ namespace OpenLoop.App
         /// </summary>
         private void OpenSettingsAssistant(string page)
         {
-            // 首次配置时往往还没有任何项目：用配置目录当工作区（Loop 的读边界本来就包含它）
-            string workspace = Current?.Workspace ?? _lastSession?.Workspace
-                ?? _settings.Projects.FirstOrDefault()
-                ?? global::OpenLoop.Service.Runtime.AppPaths.DataRoot;
+            // Loop 会话的工作区永远是 OpenLoop 自身工作区；当前项目只读，不当作配置会话的工作区
+            string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(workspace))
+                workspace = Current?.Workspace ?? _settings.Projects.FirstOrDefault()
+                    ?? global::OpenLoop.Service.Runtime.AppPaths.DataRoot;
             var view = EnsureLoop(workspace, select: true, sessionId: "",
                 title: Localization.T("配置 ") + DateTime.Now.ToString("HH:mm"), seedTitle: true);
             view?.Post(SettingsPrompt(page), "host");
@@ -3343,7 +3367,12 @@ namespace OpenLoop.App
                 return;
             }
 
-            var view = EnsureLoop(target, select: true, sessionId: "", title: title, seedTitle: true);
+            // Loop 会话的工作区永远是 OpenLoop 自身工作区；被配置的那个工作区写进 prompt
+            //（HarnessPrompt 里带绝对路径），同时作为只读来源登记
+            string host = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(host)) return;
+            var view = EnsureLoop(host, select: true, sessionId: "", title: title, seedTitle: true,
+                sourceWorkspace: target);
             view?.Post(prompt, "host");
         }
 

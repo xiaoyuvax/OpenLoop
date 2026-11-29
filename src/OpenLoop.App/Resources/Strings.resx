@@ -2027,6 +2027,12 @@
   <data name="调整调用频率？" xml:space="preserve">
     <value>调整调用频率？</value>
   </data>
+  <data name="限流生效" xml:space="preserve">
+    <value>限流生效</value>
+  </data>
+  <data name="限流生效：该模型每分钟最多 {0} 次，本次为此等待了 {1} 秒。不需要限流可在设置 → 模型属性里把「调用频率」改成 0。" xml:space="preserve">
+    <value>限流生效：该模型每分钟最多 {0} 次，本次为此等待了 {1} 秒。不需要限流可在设置 → 模型属性里把「调用频率」改成 0。</value>
+  </data>
   <data name="继续？" xml:space="preserve">
     <value>继续？</value>
   </data>

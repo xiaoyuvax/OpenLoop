@@ -18,6 +18,11 @@ namespace OpenLoop.Core.Agent
 
         private readonly List<Block> _blocks = [];
 
+        /// <summary>Render() 的缓存：内容没变（<see cref="Version"/> 没动）就复用上次拼好的文本。</summary>
+        private readonly object _renderGate = new();
+        private int _renderVersion = -1;
+        private string _renderCache;
+
         /// <summary>内容变更计数：宿主据此判断分段要不要重建（SyncPhases 的脏标记）。</summary>
         public int Version { get; private set; }
 
@@ -62,14 +67,21 @@ namespace OpenLoop.Core.Agent
         /// <summary>按发生顺序拼成文本（只含思维与工具，正文另走分段渲染）；工具块用空行隔开。</summary>
         public string Render()
         {
-            var sb = new StringBuilder();
-            foreach (var block in _blocks)
+            // 会话快照每 250ms 投影一次全部历史轮：内容没变就别重复拼接（长会话里这是实打实的 GC 压力）
+            lock (_renderGate)
             {
-                if (block.Answer) continue;
-                if (sb.Length > 0) sb.Append("\n\n");
-                sb.Append(block.Text.ToString().TrimEnd());
+                if (_renderVersion == Version && _renderCache != null) return _renderCache;
+                var sb = new StringBuilder();
+                foreach (var block in _blocks)
+                {
+                    if (block.Answer) continue;
+                    if (sb.Length > 0) sb.Append("\n\n");
+                    sb.Append(block.Text.ToString().TrimEnd());
+                }
+                _renderCache = sb.ToString();
+                _renderVersion = Version;
+                return _renderCache;
             }
-            return sb.ToString();
         }
 
         /// <summary>

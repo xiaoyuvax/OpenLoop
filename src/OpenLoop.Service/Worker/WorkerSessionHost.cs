@@ -103,6 +103,17 @@ namespace OpenLoop.Service.Worker
         /// <summary>最后一轮的步数：会话列表靠它显示步数，不必拉全文。</summary>
         public int Steps { get; set; }
 
+        /// <summary>
+        /// 本地限流拦下请求的次数（每拦一次 +1）：界面拿它判断有没有新的限流要弹通知。
+        /// 只在配置了「次/分」的模型上才会增长。
+        /// </summary>
+        public int ThrottleSeq { get; set; }
+
+        /// <summary>最近一次本地限流：模型、配置的次/分、这轮等了多久（毫秒）。Seq 为 0 时无意义。</summary>
+        public string ThrottleModel { get; set; }
+        public int ThrottlePerMinute { get; set; }
+        public int ThrottleWaitedMs { get; set; }
+
         public List<WorkerTurn> Turns { get; set; } = [];
 
         /// <summary>排队中的文本；与 <see cref="PendingAuto"/> 一一对应。</summary>
@@ -270,6 +281,16 @@ namespace OpenLoop.Service.Worker
             session.ModelChanged = entries.Any(e => !string.IsNullOrWhiteSpace(e?.Model)
                 && !string.Equals(e.Model, session.Model, StringComparison.OrdinalIgnoreCase));
 
+            // 上下文上限存进会话：快照（每 250ms 一次）只读字段，不再按模型去查设置与上限表
+            try
+            {
+                session.ContextLimit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.Settings());
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("计算上下文上限失败：" + ex.Message);
+            }
+
             lock (_lock) _sessions[session.Id] = session;
             // A 重启后会话是懒建的：上次登记的协作监测在这里接着跑
             ResumeCollab(session.Id, session.Workspace);
@@ -295,8 +316,8 @@ namespace OpenLoop.Service.Worker
                         if (!string.IsNullOrWhiteSpace(entry.Title)) row.Title = entry.Title;
                         continue;
                     }
-                    if (!Directory.Exists(entry.Workspace)) continue;
-                    if (!File.Exists(ChatHistory.PathFor(entry.Workspace, entry.Id))) continue;
+                    if (!ChatHistory.WorkspaceExists(entry.Workspace)) continue;
+                    if (!ChatHistory.Exists(entry.Workspace, entry.Id)) continue;
                     rows.Add(new WorkerSessionSnapshot
                     {
                         Id = entry.Id,
@@ -342,6 +363,8 @@ namespace OpenLoop.Service.Worker
 
         public bool SetModel(string id, string model, string effort = null)
         {
+            Func<AppSettings> settings;
+            string currentModel;
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
@@ -349,7 +372,27 @@ namespace OpenLoop.Service.Worker
                 if (effort != null) session.Effort = effort;
                 session.UserEpoch++;
                 session.Revision++;
+                settings = session.Settings;
+                currentModel = session.Model;
             }
+
+            // 上限随模型走：换模型时重算一次并存进会话，别让快照再按模型查设置
+            // （见 Session.ContextLimit 的说明）。读设置在锁外做，别把磁盘 IO 带进全局锁。
+            int limit;
+            try
+            {
+                limit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(currentModel, settings?.Invoke());
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("计算上下文上限失败：" + ex.Message);
+                limit = 0;
+            }
+            if (limit > 0)
+                lock (_lock)
+                {
+                    if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
+                }
 
             Changed?.Invoke(id);
             return true;
@@ -881,6 +924,18 @@ namespace OpenLoop.Service.Worker
                 Approve = approval => Approve(session, approval, cts.Token),
                 ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", cts.Token) > 0,
                 ShouldStop = () => ShouldStopRun(session),
+                // 本地限流拦下请求：记进会话（Seq 自增），界面轮询时据此弹通知
+                Throttled = (throttledModel, perMinute, waited) =>
+                {
+                    lock (_lock)
+                    {
+                        session.ThrottleSeq++;
+                        session.ThrottleModel = throttledModel;
+                        session.ThrottlePerMinute = perMinute;
+                        session.ThrottleWaitedMs = (int)Math.Round(waited.TotalMilliseconds);
+                        session.Revision++;
+                    }
+                },
                 StopSource = () =>
                 {
                     lock (_lock)
@@ -1503,7 +1558,9 @@ namespace OpenLoop.Service.Worker
             Outcome = session.Outcome,
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
-            ContextLimit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.Settings()),
+            ContextLimit = session.ContextLimit > 0
+                ? session.ContextLimit
+                : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.Settings()),
             Steps = session.Steps,
             ActivationVersion = session.ActivationVersion,
             FeatureCount = session.FeatureCount,
@@ -1535,6 +1592,10 @@ namespace OpenLoop.Service.Worker
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
             PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),
             Parent = ParentOf(session.Id),
+            ThrottleSeq = session.ThrottleSeq,
+            ThrottleModel = session.ThrottleModel,
+            ThrottlePerMinute = session.ThrottlePerMinute,
+            ThrottleWaitedMs = session.ThrottleWaitedMs,
             Prompts = session.Prompts.Select(p => new WorkerPromptView
             {
                 Id = p.Id,
@@ -1618,6 +1679,19 @@ namespace OpenLoop.Service.Worker
 
             /// <summary>上一次中途快照的时间；与 <see cref="CheckpointEvery"/> 一起做节流。</summary>
             public DateTime LastCheckpointAt { get; set; }
+
+            /// <summary>本地限流拦下请求的计数与最近一次详情（界面按 Seq 判断有没有新的要弹通知）。</summary>
+            public int ThrottleSeq { get; set; }
+            public string ThrottleModel { get; set; }
+            public int ThrottlePerMinute { get; set; }
+            public int ThrottleWaitedMs { get; set; }
+
+            /// <summary>
+            /// 上下文上限：建会话 / 换模型时算一次存下来。
+            /// 快照每 250ms 投影一次，之前每次都要按模型去查设置（进而读 settings.json）与上限表，
+            /// 那是在宿主全局锁里的同步磁盘 IO。设置改动在 <see cref="SetModel"/> 与开轮路径刷新。
+            /// </summary>
+            public int ContextLimit { get; set; }
 
             /// <summary>中途快照的节流间隔：开轮时从账本读一次（limit.checkpoint_interval），别每步都读文件。</summary>
             public TimeSpan CheckpointEvery { get; set; } = ChatHistory.DefaultCheckpointInterval;

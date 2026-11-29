@@ -2027,6 +2027,12 @@ Click Unlock above to use it yourself</value>
   <data name="调整调用频率？" xml:space="preserve">
     <value>Adjust the call rate?</value>
   </data>
+  <data name="限流生效" xml:space="preserve">
+    <value>Rate limit active</value>
+  </data>
+  <data name="限流生效：该模型每分钟最多 {0} 次，本次为此等待了 {1} 秒。不需要限流可在设置 → 模型属性里把「调用频率」改成 0。" xml:space="preserve">
+    <value>Rate limit active: this model allows at most {0} calls per minute; this call waited {1} s. If you don't need it, set “Calls per minute” to 0 in Settings → Model properties.</value>
+  </data>
   <data name="继续？" xml:space="preserve">
     <value>Continue?</value>
   </data>

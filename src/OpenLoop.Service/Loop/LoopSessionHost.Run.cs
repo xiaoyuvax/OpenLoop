@@ -580,23 +580,25 @@ namespace OpenLoop.Service.Loop
 
             var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath);
             var policy = FeatureCatalog.PolicyOf(workspace);
-            // 每轮重算同伴：同工作区有新会话加入时，技能清单带上协作入口
-            var peers = SessionBoard.Peers(workspace, AgentIdentity.Id, remote: true);
-            var activeSkills = BuiltinSkills.Merge(
-                SkillCatalog.Active(null, null, skillCatalog, out var skillProblems),
-                peers.Select(p => p.Summary()).ToList());
-            if (skillProblems.Count > 0)
-                AppLog.Warn("技能不可用：" + string.Join("；", skillProblems));
-
+            // 激活集先取：技能与策略都从同一份激活集来（与 Worker 的 WorkerSessionService 同口径）。
+            // 此前这里用 Active(null, null, …) 传空激活集，导致工作区里启用的 openui / ponytail 等技能
+            // 对 Loop 全部不可见——Loop 拿得到 LoopApp 工具，却看不到 openui 的用法（2026-11-29 实测）。
             var activation = Loop?.LoadActivation(workspace);
             if (activation?.Activation != null)
                 policy = FeatureCatalog.PolicyFrom(activation.Activation, activation.Features);
             else
                 AppLog.Warn("拿不到激活集，本轮按当前策略运行：" + workspace);
 
-            // 证据类工具（ReadEvidence/RecordFinding/MarkFinding/ProposeTask）挂本 Loop 会话工作区的 .openloop：
-            // /complain 的会话已由壳建在 OpenLoop 工作区；来源会话的工作区只读，不把 OpenLoop 的问题记到用户项目账上。
-            string evidenceRoot = workspace;
+            // 每轮重算同伴：同工作区有新会话加入时，技能清单带上协作入口
+            var peers = SessionBoard.Peers(workspace, AgentIdentity.Id, remote: true);
+            var activeSkills = ActiveSkills(activation, skillCatalog, peers, out var skillProblems);
+            if (skillProblems.Count > 0)
+                AppLog.Warn("技能不可用：" + string.Join("；", skillProblems));
+
+            // 证据类工具（ReadEvidence/RecordFinding/MarkFinding/ProposeTask）挂 OpenLoop 自身工作区的 .openloop：
+// Loop 只处理 OpenLoop 的 findings。会话自己的 workspace 才是它该用的工作区（历史上被建成项目工作区的
+// 遗留会话也一样）——绝不因为会话挂错了工作区，就把 OpenLoop 的问题记到用户项目账上。
+            string evidenceRoot = string.IsNullOrWhiteSpace(LoopScope.SourceRoot) ? workspace : LoopScope.SourceRoot;
             var tools = ToolRegistry.Loop(readScope, writeScope, evidenceRoot, request.Approve, activeSkills,
                 PuppetTools.For(policy.PuppetResultLimit)
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
@@ -627,6 +629,18 @@ namespace OpenLoop.Service.Loop
                     nativeBackground ??= OpenLoop.Core.OpenCode.NativeBackground.Label(tool.Tool, tool.Output);
                 },
                 ModelProgress = null,
+                // 本地限流拦下请求：记进会话（Seq 自增），界面轮询时据此弹通知
+                Throttled = (throttledModel, perMinute, waited) =>
+                {
+                    lock (_lock)
+                    {
+                        session.ThrottleSeq++;
+                        session.ThrottleModel = throttledModel;
+                        session.ThrottlePerMinute = perMinute;
+                        session.ThrottleWaitedMs = (int)Math.Round(waited.TotalMilliseconds);
+                        session.Revision++;
+                    }
+                },
                 ShouldStop = request.ShouldStop
             });
 
@@ -718,6 +732,28 @@ namespace OpenLoop.Service.Loop
             }
             result.NativeBackground ??= nativeBackground;
             return result;
+        }
+
+        /// <summary>
+        /// 本轮可用的技能：从激活集里取（与 Worker 的 <c>WorkerSessionService</c> 同口径），再并上内置技能。
+        ///
+        /// 这里曾经写成 <c>SkillCatalog.Active(null, null, …)</c>——传空激活集等于「工作区里启用的技能
+        /// 一个都不给 Loop」，但 LoopApp 工具照旧挂着，于是 Loop 拿得到工具却看不到 openui 的用法
+        /// （2026-11-29 实测：Loop 只能自己去源码目录翻 SKILL.md）。
+        /// 没有激活集时退回「只有内置技能」，不把未登记的内容塞进提示词。
+        /// </summary>
+        internal static IReadOnlyList<SkillInfo> ActiveSkills(
+            ActivationPayload activation, IReadOnlyList<SkillInfo> catalog,
+            IReadOnlyList<PeerInfo> peers, out IReadOnlyList<string> problems)
+        {
+            IReadOnlyList<SkillInfo> skills = [];
+            problems = [];
+            if (activation?.Activation != null)
+            {
+                skills = SkillCatalog.Active(activation.Activation,
+                    activation.Features ?? new Dictionary<string, FeatureRecord>(), catalog, out problems);
+            }
+            return BuiltinSkills.Merge(skills, peers?.Select(p => p.Summary()).ToList());
         }
 
         /// <summary>

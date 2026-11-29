@@ -40,6 +40,14 @@ namespace OpenLoop.App.Remote
         IReadOnlyList<bool> PendingAuto { get; }
         IReadOnlyList<string> PendingNotice { get; }
         IReadOnlyList<IRemotePrompt> Prompts { get; }
+
+        /// <summary>本地限流拦下请求的次数（每拦一次 +1）；视图拿它与上次相比判断要不要弹通知。</summary>
+        int ThrottleSeq { get; }
+
+        /// <summary>最近一次本地限流：模型、配置的次/分、等待毫秒。Seq 为 0 时无意义。</summary>
+        string ThrottleModel { get; }
+        int ThrottlePerMinute { get; }
+        int ThrottleWaitedMs { get; }
     }
 
     /// <summary>等待界面应答的审批/确认（Worker/Loop 同形状）。</summary>
@@ -83,6 +91,12 @@ namespace OpenLoop.App.Remote
 
         /// <summary>checkpoint 记到 turn 上（撤回用）。</summary>
         void RememberCheckpoint(ChatTurn turn, string checkpoint);
+
+        /// <summary>
+        /// 本地限流拦下了一次请求：弹通知告诉用户限流正在生效（可决定要不要关掉），
+        /// 附上模型、配置的次/分与实际等待时间。
+        /// </summary>
+        void OnThrottled(string model, int perMinute, int waitedMs);
     }
 
     /// <summary>
@@ -97,6 +111,10 @@ namespace OpenLoop.App.Remote
         private readonly HashSet<string> _answeredPrompts = new(StringComparer.Ordinal);
         private readonly HashSet<ChatTurn> _attachedTranscripts = [];
         private readonly Dictionary<ChatTurn, string> _rawAnswers = [];
+        /// <summary>已经通报过的那一次限流序号（快照每 250ms 来一次，只弹新发生的）。</summary>
+        private int _throttleSeen;
+        /// <summary>第一帧只对齐序号不弹：重开一个早先被限流过的会话时不该立刻弹通知。</summary>
+        private bool _throttlePrimed;
 
         protected RemoteSessionView(IRemoteViewHost host, Func<AppSettings> settings)
         {
@@ -126,6 +144,19 @@ namespace OpenLoop.App.Remote
             {
                 if (snapshot.Revision == Host.LastRevision) return false;
                 Host.LastRevision = snapshot.Revision;
+            }
+
+            // 本地限流拦下了请求：每发生一次就通报一次（序号只在内存里增长，视图从 0 起算）。
+            // 第一帧只对齐序号：重开一个早先被限流过的会话不该立刻弹通知。
+            if (!_throttlePrimed)
+            {
+                _throttlePrimed = true;
+                _throttleSeen = snapshot.ThrottleSeq;
+            }
+            else if (snapshot.ThrottleSeq > _throttleSeen)
+            {
+                _throttleSeen = snapshot.ThrottleSeq;
+                Host.OnThrottled(snapshot.ThrottleModel, snapshot.ThrottlePerMinute, snapshot.ThrottleWaitedMs);
             }
 
             bool structure = false;

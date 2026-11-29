@@ -21,6 +21,17 @@ namespace OpenLoop.App
         public static void error(Form owner, string title, string text, TAlignFrom align, Font font, int? time)
             => Toast(owner, title, text, true, TType.Error, align, font, time, null, null);
 
+        /// <summary>
+        /// 本地限流拦下了一次请求：告诉用户限流正在生效、拦了多久、在哪儿能关掉。
+        /// 不做成「是/否」弹框（限流可能每分钟都发生），但保留在通知记录里可回看。
+        /// </summary>
+        public static void Throttled(Form owner, string source, string model, int perMinute, int waitedMs)
+        {
+            string text = string.Format(Localization.T("限流生效：该模型每分钟最多 {0} 次，本次为此等待了 {1} 秒。不需要限流可在设置 → 模型属性里把「调用频率」改成 0。"),
+                perMinute, Math.Max(0.1, Math.Round(waitedMs / 1000.0, 1)));
+            Toast(owner, Localization.T("限流生效"), text, true, TType.Warn, TAlignFrom.TR, null, 12, null, source);
+        }
+
         private static void Toast(Form owner, string title, string text, bool error, TType type,
             TAlignFrom align, Font font, int? time, Func<bool> open, string source)
         {

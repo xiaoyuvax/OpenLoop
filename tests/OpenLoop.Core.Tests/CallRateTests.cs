@@ -65,6 +65,18 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task ThrottleReturnsWaitedTimeForHostNotice()
+        {
+            // 宿主据此判断「限流真的拦下了请求」要不要弹通知：没等 = 0，等过 = 正数
+            CallRate.Reset("rate-g");
+            CallRate.Record("rate-g");
+            Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-g", 10));
+
+            // 不限流时永远不通报（0 = 不限制）
+            Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-g", 0));
+        }
+
+        [Fact]
         public async Task ThrottleDoesNotWaitWhenUnlimited()
         {
             CallRate.Reset("rate-e");

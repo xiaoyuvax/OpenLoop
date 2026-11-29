@@ -90,7 +90,8 @@ Loop 的**读**权限只限：
 
 ## 5. Loop 会话
 
-- 每个项目可以有一段对应的 Loop 会话，讨论该项目的 OpenLoop 改进（Complaints、Opinion、观察结论）。
+- Loop 会话属于 OpenLoop 自身，不按用户项目分：同一工作区（OpenLoop 源码工作树）下可以有多段 Loop 会话（`loop-*`），讨论的都是 OpenLoop 自身的改进（Complaints、Opinion、观察结论）；要看某个项目，就用 `/complain`、转交把那个项目带进来当只读来源。
+- **Loop 会话的工作区恒为 OpenLoop 自身工作区**（`LoopScope.SessionWorkspace` = 源码工作树）：`/complain`、`/new`、`/fork`、转交、设置与 Harness 助手起的 Loop 会话都建在这里。衍生会话属于哪个工作区只看它自己的 `workspace`，**不从源会话推**——源会话的工作区只是**只读**的检视对象（写只写的它的 `.openloop/tmp`）。例外只有显式点名工作区的入口（问题账本的评测会话按被评测工作区建）。
 - `/complain` 起的 Loop 会话建在 OpenLoop 工作区，来源会话的工作区只读；Loop 只写 OpenLoop 自身工作区（全局配置许可除外），也只处理本会话工作区的 findings。
 - 会话右侧栏的 **Harness 页**管理与该工作区相关的五类可演进对象（Prompt / Skill / Rule / Limit / Guard），以及考核题草稿与报告；可触发演进/回滚。Worker 与 Loop 会话各挂一份，入口与文案一致。
 - 会话里可以读证据、读源码、**写配置/源码/安装路径**；写路径之外一律按审批处理。

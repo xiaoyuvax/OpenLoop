@@ -383,8 +383,8 @@ namespace OpenLoop.App
         private void OnNewSession(object sender, EventArgs e)
         {
             if (_project == PuppetTag) return;
-            // [Loop] 页没有项目：新建的 Loop 会话工作区取 OpenLoop 自身工作区（与 /complain、/report host 同一份账本）；空 id = 开新会话
-            if (_project == LoopTag) LoopRequested?.Invoke(OpenLoop.Service.Source.LoopScope.SourceRoot, "");
+            // [Loop] 页没有项目：新建的 Loop 会话工作区永远是 OpenLoop 自身工作区（与 /complain、/report host 同一份账本）；空 id = 开新会话
+            if (_project == LoopTag) LoopRequested?.Invoke(OpenLoop.Service.Source.LoopScope.SessionWorkspace, "");
             else NewSessionRequested?.Invoke(_project);
         }
 

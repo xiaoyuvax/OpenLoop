@@ -52,6 +52,10 @@ namespace OpenLoop.App
         /// <summary>上一次并进界面的 A 快照版本；相同就整段跳过（轮询 4 次/秒，历史越长越贵）。</summary>
         private int _snapshotRevision = -1;
 
+        /// <summary>已通报过的限流序号；第一帧只对齐序号（重开早先被限流过的会话不弹通知）。</summary>
+        private int _throttleSeq;
+        private bool _throttlePrimed;
+
         /// <summary>每轮上次清洗过的原始正文；原样没变就不再跑正则、不再重挂 transcript。</summary>
         private readonly Dictionary<ChatTurn, string> _rawAnswers = [];
 
@@ -2441,6 +2445,19 @@ namespace OpenLoop.App
                 _snapshotRevision = snapshot.Revision;
             }
 
+            // 本地限流拦下了请求：每发生一次弹一次通知（用户据此决定要不要关掉限流）。
+            // 第一帧只对齐序号：重开一个早先被限流过的会话不该立刻弹通知。
+            if (!_throttlePrimed)
+            {
+                _throttlePrimed = true;
+                _throttleSeq = snapshot.ThrottleSeq;
+            }
+            else if (snapshot.ThrottleSeq > _throttleSeq)
+            {
+                _throttleSeq = snapshot.ThrottleSeq;
+                NotifyThrottled(snapshot.ThrottleModel, snapshot.ThrottlePerMinute, snapshot.ThrottleWaitedMs);
+            }
+
             bool structure = false;
             // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，
             // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
@@ -2597,6 +2614,14 @@ namespace OpenLoop.App
             // 会话相关通知留久一点（默认 6 秒），点「打开会话」跳到本会话并随手关掉通知
             AppNotify.Show(form, title, text, error, ActivatePage,
                 error ? AntdUI.TType.Error : AntdUI.TType.Success, Session.Title);
+        }
+
+        /// <summary>本地限流拦下了请求：弹通知告诉用户限流正在生效（可决定要不要关掉）。</summary>
+        private void NotifyThrottled(string model, int perMinute, int waitedMs)
+        {
+            var form = FindForm();
+            if (form == null) return;
+            AppNotify.Throttled(form, Session.Title, model, perMinute, waitedMs);
         }
 
         private int _ledgerVersion;

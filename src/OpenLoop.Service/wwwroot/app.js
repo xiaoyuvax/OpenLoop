@@ -382,6 +382,20 @@ async function api(path, options = {}) {
 }
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
 
+// 带版本号轮询：带上 since 时服务端在版本没变时回 304（整份轮次正文不序列化、不传输）。
+// 与 WinForms 的 GetIfChangedAsync 同一口径；这里要多认一个状态码，所以不走 api()。
+async function apiSince(path, since) {
+  const res = await fetch(since ? path + '?since=' + since : path, { headers: { 'Content-Type': 'application/json' } });
+  if (res.status === 304) return { changed: false, data: null };
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text;
+    try { const j = JSON.parse(text); msg = j.error || j.message || text; } catch { /* 非 JSON 错误体 */ }
+    throw new Error(msg || ('HTTP ' + res.status));
+  }
+  return { changed: true, data: text ? JSON.parse(text) : null };
+}
+
 // 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 只接自己能真正执行的，其余明确回绝，别把「/命令」当正文发给模型
 const WEB_COMMANDS = ['/compact'];
 const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/review', '/optimize'];
@@ -658,8 +672,16 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const prevRun = useRef(null);   // 上一次快照的会话 id 与是否运行中：用来识别「本轮刚正常收尾」
   const fileInput = useRef(null);
 
-  // 提供商按模型 id 前缀推导（与下拉的过滤口径一致）
+  // 提供商：优先用 /api/models 给的归属（设置里登记的提供商、插件分组；
+  // 与 WinForms 按 ProviderConfig.Models 反查同一口径），没有再按模型 id 前缀推导
+  const providerOwners = useMemo(() => {
+    const map = new Map();
+    for (const m of models) if (m.provider) map.set(m.id, m.provider);
+    return map;
+  }, [models]);
   const providerForModel = (id) => {
+    const owner = providerOwners.get(id);
+    if (owner) return owner;
     const slash = (id || '').indexOf('/');
     return slash > 0 ? id.slice(0, slash) : '';
   };
@@ -670,7 +692,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   useEffect(() => {
     setModel(snapshot?.model || '');
     setEffort(snapshot?.effort || '');
-    // 换会话（/new、/fork、切会话）时提供商也跟着来源会话的模型走，此前一律停在「全部提供商」
+    // 换会话（/new、/fork、切会话）时提供商也跟着来源会话的模型走，此前一律停在「全部提供商」。
+    // 与 WinForms 同一口径：会话自己恢复的模型也要反查到提供商（不再只认模型 id 前缀）
     if (snapshot?.id && providerSession.current !== snapshot.id) {
       providerSession.current = snapshot.id;
       setWantProvider(providerForModel(snapshot.model));
@@ -717,8 +740,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const providers = useMemo(() => {
     const set = new Set();
     for (const m of models) {
-      const slash = m.id.indexOf('/');
-      if (slash > 0) set.add(m.id.slice(0, slash));
+      const owner = m.provider || '';
+      if (owner) set.add(owner);
+      else {
+        const slash = m.id.indexOf('/');
+        if (slash > 0) set.add(m.id.slice(0, slash));
+      }
     }
     return [...set].sort();
   }, [models]);
@@ -734,7 +761,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     const imageIds = new Set((images || []).map(m => m.id));
     const list = models
       .filter(m => !imageIds.has(m.id))
-      .filter(m => (!freeOnly || m.free) && (!provider || m.id.startsWith(provider + '/')))
+      .filter(m => (!freeOnly || m.free) && (!provider || providerForModel(m.id) === provider))
       .map(m => ({ value: m.id, label: m.name }));
     // 与 WinForms 一致：最近用过的置顶，用分组标题隔开（各自带一行文字，比纯色块更清楚）
     const rank = new Map(recent.map((id, i) => [id, i]));
@@ -747,9 +774,11 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     ];
   }, [models, recent, freeOnly, provider, images]);
 
+  // 生图模型与 WinForms 同一口径：只按「只看免费」过滤，不跟提供商走
+  // （跟了会出现「切了提供商 → 生图下拉被清空、按钮消失」）
   const imageChoices = useMemo(() => (images || [])
-    .filter(m => (!freeOnly || m.free) && (!provider || m.id.startsWith(provider + '/')))
-    .map(m => ({ value: m.id, label: m.name || m.id })), [images, freeOnly, provider]);
+    .filter(m => !freeOnly || m.free)
+    .map(m => ({ value: m.id, label: m.name || m.id })), [images, freeOnly]);
 
   useEffect(() => {
     if (imageChoices.some(m => m.value === imageModel)) return;
@@ -2085,6 +2114,22 @@ function App() {
   useEffect(() => { stateRef.current = { activeKey, snapshot, sessions, loopSessions, shot, tabs }; });
   useEffect(() => { localStorage.setItem('openloop.tabs', JSON.stringify(tabs)); }, [tabs]);
 
+  // 本地限流拦下请求（throttleSeq 每次 +1）：弹一次通知，让用户知道限流在生效、可在设置里关掉。
+  // 换会话时先对齐序号：打开一个早先被限流过的会话不该立刻弹通知。
+  const throttleSeq = useRef(0);
+  const throttlePrimed = useRef(false);
+  useEffect(() => { throttlePrimed.current = false; throttleSeq.current = 0; }, [activeKey]);
+  const noteThrottle = next => {
+    const seq = next?.throttleSeq || 0;
+    if (!throttlePrimed.current) { throttlePrimed.current = true; throttleSeq.current = seq; return; }
+    if (seq <= throttleSeq.current) return;
+    throttleSeq.current = seq;
+    message.warning(tf('限流生效：{model} 每分钟最多 {n} 次，本次为此等待了 {s} 秒。不需要限流可在设置 → 模型属性里把「调用频率」改成 0。', {
+      model: next.throttleModel || '', n: next.throttlePerMinute || 0,
+      s: Math.max(0.1, Math.round((next.throttleWaitedMs || 0) / 100) / 10)
+    }), 8);
+  };
+
   // Loop 会话与 Worker 会话同屏但不同端点：标签键带 loop: 前缀，运行态在 I（LoopSessionHost）
   const loopActive = activeKey.startsWith('loop:');
   const activeId = activeKey !== 'overview' && activeKey !== 'loop'
@@ -2181,8 +2226,10 @@ function App() {
     let alive = true;
     const tick = async () => {
       try {
-        const next = await api(base + '/' + activeId);
-        if (alive && next) setSnapshot(next);
+        // 带版本号：没变就 304，省掉整份轮次正文的序列化与传输（与 WinForms 同一口径）
+        const since = stateRef.current.snapshot?.revision;
+        const r = await apiSince(base + '/' + activeId, since);
+        if (alive && r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); }
       } catch {
         // 只有「索引里有、宿主里没有」才从磁盘恢复；会话被删掉就别再 POST 把他救回来
         const row = (base === '/api/loop/sessions' ? stateRef.current.loopSessions : stateRef.current.sessions)
@@ -2210,31 +2257,37 @@ function App() {
 
   useEffect(() => {
     let alive = true;
+    // 页面状态每秒上报一次：内容没变就别发（指纹去重），页面在后台时降到 5 秒一次。
+    // 这只是给 Puppet 的观测钩子，不是业务数据，少发几拍不影响任何流程。
+    let lastState = '';
     const tick = async () => {
       const s = stateRef.current;
-      try {
-        await post('/api/puppet/state', {
-          url: location.href,
-          tab: s.activeKey,
-          sessionId: s.activeKey === 'overview' || s.activeKey === 'loop' ? ''
-            : (s.activeKey.startsWith('loop:') ? s.activeKey.slice(5) : s.activeKey),
-          sessionCount: s.sessions.length + s.loopSessions.length,
-          sessionState: s.snapshot?.state || '',
-          prompts: (s.snapshot?.prompts || []).length,
-          pending: (s.snapshot?.pending || []).length,
-          width: window.innerWidth,
-          height: window.innerHeight,
-          dpr: window.devicePixelRatio || 1,
-          captureEnabled: s.shot
-        });
-      } catch { /* 旧宿主没有钩子 */ }
+      const body = {
+        url: location.href,
+        tab: s.activeKey,
+        sessionId: s.activeKey === 'overview' || s.activeKey === 'loop' ? ''
+          : (s.activeKey.startsWith('loop:') ? s.activeKey.slice(5) : s.activeKey),
+        sessionCount: s.sessions.length + s.loopSessions.length,
+        sessionState: s.snapshot?.state || '',
+        prompts: (s.snapshot?.prompts || []).length,
+        pending: (s.snapshot?.pending || []).length,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        dpr: window.devicePixelRatio || 1,
+        captureEnabled: s.shot
+      };
+      const fingerprint = JSON.stringify(body);
+      if (fingerprint !== lastState || s.shot) {
+        lastState = fingerprint;
+        try { await post('/api/puppet/state', body); } catch { /* 旧宿主没有钩子 */ }
+      }
       if (s.shot) {
         try {
           const pending = await api('/api/puppet/pending');
           if (pending) await post('/api/puppet/shot', { id: pending.id, png: await capturePage(pending) });
         } catch (e) { setStatus(t('Puppet 截图失败：') + e.message); }
       }
-      if (alive) setTimeout(tick, 1000);
+      if (alive) setTimeout(tick, document.hidden ? 5000 : 1000);
     };
     tick();
     return () => { alive = false; };

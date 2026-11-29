@@ -26,6 +26,12 @@ namespace OpenLoop.Service.Models
 
             /// <summary>软停止：一次调用内部的多个原生工具之间也据此收尾。</summary>
             public Func<bool> ShouldStop;
+
+            /// <summary>
+            /// 本地限流真的拦下了请求（模型、次/分、等了多久）：宿主据此给用户弹通知，
+            /// 让用户知道限流在生效、可以决定要不要关掉它。
+            /// </summary>
+            public Action<string, int, TimeSpan> Throttled;
         }
 
         /// <summary>接好所有可选通道；返回传入的 reasoner（便于内联使用）。</summary>
@@ -43,10 +49,12 @@ namespace OpenLoop.Service.Models
             {
                 if (host.ModelProgress != null) openCode.OnProgress = host.ModelProgress;
                 if (host.ShouldStop != null) openCode.ShouldStop = host.ShouldStop;
+                if (host.Throttled != null) openCode.OnThrottled = host.Throttled;
             }
-            else if (reasoner is OpenAiCompatibleReasoner direct && host.ModelProgress != null)
+            else if (reasoner is OpenAiCompatibleReasoner direct)
             {
-                direct.OnProgress = host.ModelProgress;
+                if (host.ModelProgress != null) direct.OnProgress = host.ModelProgress;
+                if (host.Throttled != null) direct.OnThrottled = host.Throttled;
             }
 
             return reasoner;

@@ -67,6 +67,25 @@ ui.h('div.card', '文本', { onclick })        // 错：props 必须在 children
 
 500 行一次性渲染会卡。用分页（`rows.slice(page * 50, page * 50 + 50)`）或只渲染可见窗口。
 
+### 12. canvas 位图尺寸与显示尺寸是两回事
+
+`canvas.width/height` 设的是**位图**尺寸，元素在页面上的大小由 **CSS** 决定（`style.width/height` 或样式表）。只改前者，元素仍按旧 CSS 尺寸显示：位图被拉伸/压缩，或者「参数调大了、画面没变，只是下方多出一块空白」。
+
+做参数化预览、放大对照这类页面时**两个都要设**：
+
+```js
+cv.width = 295;                       // 位图
+cv.height = p.thickness;              // 位图（按参数变）
+cv.style.width = '295px';             // 显示
+cv.style.height = p.thickness + 'px'; // 显示（跟着一起变）
+```
+
+改完用 `getComputedStyle(cv).height` 与 `cv.height` 各读一次，两个值都对上才算生效（DPR ≠ 1 时两者本来就不相等，比的是「改参数后有没有跟着变」）。
+
+### 13. 验证视觉别靠反复 open
+
+`LoopApp(open)` 每调一次，用户就看到窗口弹一次。页面已经开着时，`LoopApp(reload)` / `LoopApp(eval, ...)` / `LoopApp(shot)` 都会把它显示出来——不需要再 open。自己检查用 `eval` 读数、`shot` 看画面；只有真要请用户看/点时开一次，并在回复里说明。
+
 ## 自检：agent 看不见画面怎么办
 
 你只有 DOM 断言。在 `app.js` 末尾写：

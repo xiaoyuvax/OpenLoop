@@ -17,11 +17,22 @@ description: 用 OpenUI 在壳的内嵌浏览器里即时生成图形界面（Lo
 | 需要反复迭代视觉（「再紧凑点」「换个布局」） | LoopApp |
 | 操作流程（向导、多步确认） | LoopApp |
 | 对某个文件多轮雕塑性编辑 | LoopApp 可以做；只有宿主消息启用了左栏编辑器（TCF）时才交给它 |
+| 一次定值（用户已给具体数值/方案，只是要落地） | **直接用**，不要开 LoopApp |
 | 只是回答 / 解释 | 直接说 |
 
 判断标准：**如果用户要盯着它点十下以上，就用 LoopApp；只点一下，别用。**
+成本要说清：开一次 LoopApp 至少值一轮往返（建页面 → 开 → 用户点 → 提交 → 你读），反复调参还会更多轮。**需要用户连续调参（预计 ≥3 次往返）才值得开**；一次定值用 `AskUser` 问一句、或直接按用户给的数值改代码。
 LoopApp 通常用于一次性任务，但多轮迭代雕塑同一个页面正是它的本职；壳内建的目标
 编辑器（TCF）不进提示词——宿主消息显式启用它时才由它接管，你平时不需要知道。
+
+## 应用命名
+
+`create` 时给的名字会变成目录名（`.openloop/tmp/LoopApps/<slug>/`）和默认窗口标题，**一个应用只用一个名字**：
+
+- 同一件事的多轮迭代**不要 create 新名字**——继续改原来那个目录，用 `LoopApp(list)` 找回路径。
+- 名字要能让人一眼认出是什么（`隔线参数`、`订单核对`），不要用 `bridge-check` 这类只有你自己懂的名字给用户看。
+- 临时自检页（桥接线探针之类）单独起名，用完 `LoopApp(close)` 收起，别和正式页面混用同一个 slug。
+- 标题与目录名保持一致，别让用户在标题栏看到一个名字、你在回复里叫另一个名字。
 
 ## 五步
 
@@ -29,11 +40,11 @@ LoopApp 通常用于一次性任务，但多轮迭代雕塑同一个页面正是
 1. LoopApp(create, "订单核对")     → 建目录 + 复制运行时，返回路径
 2. WriteFile index.html / app.js   → 只写结构 + 逻辑
 3. LoopApp(open, "订单核对")       → 壳右侧弹出
-4. 改 app.js → LoopApp(eval, "location.reload()") → 看效果
+4. 改 app.js → LoopApp(reload) → 看效果
 5. 用户点「提交」→ 数据作为一条消息进本会话 → 你下一轮读到
 ```
 
-`create` 只在第一次用；后续迭代就是第 4 步。任务做完调 `LoopApp(close)` 收起页面（见下）。
+`create` 只在第一次用；后续迭代就是第 4 步。任务确实做完时调 `LoopApp(close)` 收起页面；但页面只要 `ui.submit` 过，壳自己就会收（见下），不必你手动收。
 
 ## 停靠还是独立窗口
 
@@ -58,9 +69,21 @@ LoopApp 通常用于一次性任务，但多轮迭代雕塑同一个页面正是
 
 ## 收尾：close
 
-页面 `ui.submit` 过、这一轮跑完，壳会自动收起网页页（隐藏页面 → 关掉独立窗口 → 收起「网页」标签），实例留着，闲置 30 分钟（账本 `limit.browser_idle`，按工作区可配）才销毁。你也可以在任务确实做完时直接 `LoopApp(close)`。
+**页面 `ui.submit` 一成功，壳立刻收**：约 250 ms 后隐藏页面 → 关掉独立窗口 → 收起「网页」标签（不是等这一轮跑完）。实例留着，闲置 30 分钟（账本 `limit.browser_idle`，按工作区可配）才销毁。所以你**不需要**在提交后再补一个 `LoopApp(close)`——提交成功即等于收尾。
+
+`LoopApp(close)` 用在另一种情形：这一轮的任务确实做完了、但页面从没提交过（纯展示页），并且你确认用户不需要再点。
+
+三种「结束」不要混：
+
+| 动作 | 结果 | 什么时候用 |
+|---|---|---|
+| 页面 `ui.submit` | 数据入队 + 自动收起，实例留着 | 用户填完/选完，正常收尾 |
+| `LoopApp(close)` | 收起标签、关窗口，实例留着 | 纯展示页做完，用户不必再点 |
+| 独立窗口右上角 X（或 `closeKey`） | **销毁页面与 WebView2**，下次 open 重建 | 用户自己关，不需要你管 |
 
 别把「用户还在看」的页面收掉：只有在确认这一轮就是它的任务、且不需要用户继续点时才 close。
+
+**验证视觉不要靠反复 `open`。** 窗口每弹一次都是打断用户：读数用 `LoopApp(eval, ...)`，看画面用 `LoopApp(shot)`，改文件后 `LoopApp(reload)` 生效即可——页面已经开着的时候，`reload`/`eval`/`shot` 都会自动把它显示出来，不需要再 open 一次。需要用户看效果时开一次、说清「请看这个窗口」，别在每轮开头都重开一遍。
 
 ## 最小可用应用
 
@@ -155,7 +178,9 @@ CSS 里有：`page / row / stack / grid.c2..c4 / card / stat / btn(.primary .gho
 - `ui.submit(payload)` — 把数据作为一条用户消息放进本会话队列，agent 下一轮读到。用于「用户填完了」。
 - `ui.emit(type, payload)` — 只攒在页面里；agent 调 `LoopApp(drain)` 取走。用于记录操作轨迹这类不必立刻唤醒的事。
 
-**agent → 页面**：改文件 + `LoopApp(eval, "location.reload()")`。
+**不要用 `ui.submit` 做自测。** 它会起一轮真实的模型请求（真花钱、真占轮次）。想验证桥通不通，用 `ui.call('SessionState')` 读一下状态就够；真要端到端验证提交，明确知道会多一轮，并在提交内容里写清「这是探针」，别让用户以为是自己的输入。
+
+**agent → 页面**：改文件 + `LoopApp(reload)`。
 
 ## 视觉规范（跟着做就好看）
 
@@ -175,7 +200,7 @@ CSS 里有：`page / row / stack / grid.c2..c4 / card / stat / btn(.primary .gho
 
 ## 陷阱
 
-1. **别把整页 HTML 塞进 `eval`。** `eval` 只用来 `location.reload()` 或读状态；渲页面靠改文件。
+1. **别把整页 HTML 塞进 `eval`。** `eval` 只用来读状态或调 `ui.*`；渲页面靠改文件 + `LoopApp(reload)`。**也别用 `location.reload()`**——脚本触发的 reload 在 WebView2 里会被静默丢弃（页面时间戳不动，你会以为改了没生效）。
 2. **`ui.submit` 会唤醒 agent。** 用户点一次提交就会起一轮；别在 `mousemove`、滚动这类高频事件里调。重复提交要自己禁用按钮。
 3. **页面看不到工作区文件。** 它只能读自己目录下的东西（`data.json`、`assets/`）。需要数据就由 agent 写进 `data.json`。
 4. **`index.html` 必须引 `./runtime/openui.js`（且在 `app.js` 之前）。** 漏了它 `ui.h`/`ui.mount` 全是 `undefined`，页面空白、点按钮抛 `TypeError`；壳只兜底 `ui.call`/`ui.submit`，不补渲染函数。写完先 `LoopApp(eval, "typeof ui.submit + '/' + typeof ui.h")` 核一眼。
@@ -187,9 +212,11 @@ CSS 里有：`page / row / stack / grid.c2..c4 / card / stat / btn(.primary .gho
 
 ```
 改 app.js（WriteFile 或局部替换）
-→ LoopApp(eval, "location.reload()")
+→ LoopApp(reload)          ← 不要用 location.reload()，会被静默丢弃
 → 需要确认结构：LoopApp(eval, "JSON.stringify(ui.report())")
 → 需要给用户看：LoopApp(shot)
 ```
+
+页面已经开着时 `reload`/`eval`/`shot` 都会自动把它显示出来，**不要每轮再 open 一次**——窗口反复弹出会打断用户。
 
 视觉类改动（间距、颜色、布局）一轮改到位再看；交互类改动一轮只改一处，否则出错时定位不到。

@@ -473,6 +473,16 @@ namespace OpenLoop.Core.Agent
         public static string CutToolCallText(string modelOutput)
         {
             if (string.IsNullOrWhiteSpace(modelOutput)) return "";
+            // 绝大多数 delta 的正文里既没有 '<'、'['，也没有 "tool"/"工具调用"：
+            // 协议片段与 [final] 都不可能出现，直接返回（省掉两次整串正则替换与全文匹配）。
+            // 流式期间这段每个 delta 都跑，长正文时是实打实的分配与 CPU 开销。
+            // IndexOf 只扫描不分配，代价远低于 MaskCodeSpans 的两次整串替换。
+            if (modelOutput.IndexOf('<') < 0 && modelOutput.IndexOf('[') < 0
+                && modelOutput.IndexOf("tool", StringComparison.OrdinalIgnoreCase) < 0
+                && modelOutput.IndexOf("工具调用", StringComparison.Ordinal) < 0
+                && modelOutput.IndexOf("函数调用", StringComparison.Ordinal) < 0)
+                return modelOutput.TrimEnd();
+
             var match = ProtocolFragmentRegex.Match(MaskCodeSpans(modelOutput));
             string text = match.Success ? modelOutput[..match.Index].TrimEnd() : modelOutput;
             return CutProtocolPrefix(CutFinalMarker(text));

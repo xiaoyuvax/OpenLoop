@@ -45,6 +45,10 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<bool> PendingAuto => _s.PendingAuto;
         public IReadOnlyList<string> PendingNotice => _s.PendingNotice;
         public IReadOnlyList<IRemotePrompt> Prompts => (_s.Prompts ?? []).Select(p => new WorkerRemotePrompt(p)).ToList();
+        public int ThrottleSeq => _s.ThrottleSeq;
+        public string ThrottleModel => _s.ThrottleModel;
+        public int ThrottlePerMinute => _s.ThrottlePerMinute;
+        public int ThrottleWaitedMs => _s.ThrottleWaitedMs;
     }
 
     public sealed class WorkerRemotePrompt : IRemotePrompt
@@ -101,6 +105,10 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<bool> PendingAuto => _s.PendingAuto;
         public IReadOnlyList<string> PendingNotice => _s.PendingNotice;
         public IReadOnlyList<IRemotePrompt> Prompts => (_s.Prompts ?? []).Select(p => new LoopRemotePrompt(p)).ToList();
+        public int ThrottleSeq => _s.ThrottleSeq;
+        public string ThrottleModel => _s.ThrottleModel;
+        public int ThrottlePerMinute => _s.ThrottlePerMinute;
+        public int ThrottleWaitedMs => _s.ThrottleWaitedMs;
     }
 
     public sealed class LoopRemotePrompt : IRemotePrompt

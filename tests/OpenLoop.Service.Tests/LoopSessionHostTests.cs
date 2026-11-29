@@ -250,5 +250,49 @@ namespace OpenLoop.Service.Tests
             // ResumeCollab 在 Create 内部触发；不抛异常即接管成功（监测循环在后台）
             Assert.NotNull(host2.Get("loop-init02"));
         }
+
+        [Fact]
+        public void ActiveSkills_Takes_Skills_From_The_Activation_Set()
+        {
+            // 回归：Loop 曾经用 Active(null, null, …) 取技能，激活集里启用的技能对 Loop 全部不可见——
+            // Loop 拿得到 LoopApp 工具，却看不到 openui 的用法（2026-11-29 实测）。
+            string skillsRoot = Path.Combine(_workspace, ".openloop", "skills", "demo");
+            Directory.CreateDirectory(skillsRoot);
+            File.WriteAllText(Path.Combine(skillsRoot, "SKILL.md"),
+                "---\nname: demo-skill\ndescription: 做演示\n---\n# 正文", new System.Text.UTF8Encoding(false));
+
+            var ledger = OpenLoop.Core.Store.Ledger.Open(_workspace);
+            ledger.EnsureInitialized();
+            var catalog = OpenLoop.Core.Skills.SkillCatalog.Load(_workspace);
+            OpenLoop.Core.Skills.SkillCatalog.RegisterFeatures(ledger, catalog);
+
+            var feature = Assert.Single(ledger.Features(), f => f.Kind == "skill");
+            var activation = ledger.Activate(
+                [.. ledger.Current.Features, new OpenLoop.Core.Store.FeatureRef { Id = feature.Id }],
+                "test", "enable skill");
+            var payload = new OpenLoop.Service.Loop.ActivationPayload
+            {
+                Activation = activation,
+                Features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal)
+            };
+
+            var active = LoopSessionHost.ActiveSkills(payload, catalog, null, out var problems);
+
+            Assert.Empty(problems);
+            Assert.Contains(active, s => s.Name == "demo-skill");
+        }
+
+        [Fact]
+        public void ActiveSkills_Without_Activation_Keeps_Only_Builtins()
+        {
+            var catalog = OpenLoop.Core.Skills.SkillCatalog.Load(_workspace);
+
+            var active = LoopSessionHost.ActiveSkills(null, catalog, null, out var problems);
+
+            Assert.Empty(problems);
+            Assert.DoesNotContain(active, s => s.Name == "demo-skill");
+            // 只剩内置技能：不依赖 zcurl 是否在 PATH / 中文环境，避免这条断言在别的机器上飘
+            Assert.All(active, s => Assert.StartsWith("builtin/", s.Source ?? ""));
+        }
     }
 }

@@ -364,7 +364,7 @@ namespace OpenLoop.App
                     if (item == null || string.IsNullOrEmpty(item.Id) || string.IsNullOrEmpty(item.Workspace)) continue;
                     // Loop 会话归 loops.json 管；旧版「转交」等写进这份索引的 loop id 不再当 Worker 会话恢复
                     if (IsLoopSessionId(item.Id)) continue;
-                    if (!File.Exists(ChatHistory.PathFor(item.Workspace, item.Id))) continue;
+                    if (!ChatHistory.Exists(item.Workspace, item.Id)) continue;
                     // 旧索引没有 CreatedAt：退回 UpdatedAt（至少不是重复同一时刻）
                     var created = item.CreatedAt == default ? item.UpdatedAt : item.CreatedAt;
                     result.Add(new SavedSession(item.Id, item.Workspace, item.Title ?? "",

@@ -78,11 +78,13 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>
         /// 发请求前的节流：窗口里已经打满 <paramref name="perMinute"/> 次就等到最早那次滑出窗口。
         /// <paramref name="perMinute"/> &lt;= 0 表示不限制，直接返回。
+        /// 返回这次真的等了多少（没等为 <see cref="TimeSpan.Zero"/>）：调用方据此通报宿主「限流生效了」。
         /// </summary>
-        public static async Task ThrottleAsync(string model, int perMinute, CancellationToken ct = default)
+        public static async Task<TimeSpan> ThrottleAsync(string model, int perMinute, CancellationToken ct = default)
         {
-            if (perMinute <= 0 || string.IsNullOrWhiteSpace(model)) return;
+            if (perMinute <= 0 || string.IsNullOrWhiteSpace(model)) return TimeSpan.Zero;
 
+            var total = TimeSpan.Zero;
             for (int round = 0; round < MaxWaits; round++)
             {
                 TimeSpan wait;
@@ -90,13 +92,15 @@ namespace OpenLoop.Core.Reasoning
                 {
                     var calls = CallsFor(model);
                     Prune(calls);
-                    if (calls.Count < perMinute) return;
+                    if (calls.Count < perMinute) break;
                     wait = calls[0] + Window - DateTime.UtcNow;
                 }
                 if (wait <= TimeSpan.Zero) continue;
                 if (wait > MaxWait) wait = MaxWait;
                 await Task.Delay(wait, ct).ConfigureAwait(false);
+                total += wait;
             }
+            return total;
         }
 
         /// <summary>清掉一个模型的记录（测试与「用户改了频率设置」时用）。</summary>

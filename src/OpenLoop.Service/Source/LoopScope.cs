@@ -14,6 +14,21 @@ namespace OpenLoop.Service.Source
         /// <summary>Loop 的临时产物目录（附件、生图等）：受保护目录里唯一可读写的子路径。</summary>
         private const string TempDir = ".openloop/tmp";
 
+        /// <summary>
+        /// Loop 会话的规范工作区 = OpenLoop 自身工作区（源码工作树）。
+        /// 从一个会话派生出来的 Loop 会话（/complain、转交、/new、/fork、设置与 Harness 助手）一律建在这里：
+        /// 衍生会话属于哪个工作区看它自己的 workspace，不从源会话推——源会话的工作区只读。
+        /// 例外只有显式点名工作区的入口（问题账本的评测会话按被评测的工作区建），那条路径直接传 workspace。
+        /// </summary>
+        public static string SessionWorkspace
+        {
+            get
+            {
+                string root = SourceRoot;
+                return string.IsNullOrWhiteSpace(root) || !Directory.Exists(root) ? AppPaths.DataRoot : root;
+            }
+        }
+
         /// <summary>运行中的二进制目录：只读，换版由迭代流程与壳完成。</summary>
         private static string BinariesDir => Path.Combine(SourceSync.InstallRoot, "backends");
 

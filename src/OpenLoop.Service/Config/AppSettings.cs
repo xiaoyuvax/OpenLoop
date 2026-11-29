@@ -243,8 +243,9 @@ namespace OpenLoop.Service.Config
         {
             try
             {
-                if (!File.Exists(FilePath)) return Migrate(new AppSettings());
-                var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath),
+                string path = FilePath;
+                if (!File.Exists(path)) return Migrate(new AppSettings());
+                var settings = JsonSerializer.Deserialize<AppSettings>(ReadText(path),
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new AppSettings();
                 return Migrate(settings);
             }
@@ -278,6 +279,49 @@ namespace OpenLoop.Service.Config
                 });
             }
             return settings;
+        }
+
+        /// <summary>
+        /// settings.json 的进程内读缓存：文件路径 + 最后写入时间 + 长度没变就直接用上次的文本。
+        /// 会话快照会反复取设置（/api/sessions 每次轮询、每个打开着的会话每 250ms 一次），
+        /// 每拍都 File.Exists + ReadAllText 是热路径上的同步磁盘 IO；写入口（Save）与文件变化都会失效。
+        /// 只缓存文本、每次仍反序列化成新对象：调用方会就地改字段再 Save，不能共享实例。
+        /// </summary>
+        private static readonly object FileTextGate = new();
+        private static (string Path, DateTime WriteAt, long Length, string Text) _fileText;
+
+        private static string ReadText(string path)
+        {
+            DateTime writeAt;
+            long length;
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) return File.ReadAllText(path);
+                writeAt = info.LastWriteTimeUtc;
+                length = info.Length;
+            }
+            catch (IOException)
+            {
+                return File.ReadAllText(path);
+            }
+
+            lock (FileTextGate)
+            {
+                if (_fileText.Path != null && _fileText.Path == path
+                    && _fileText.WriteAt == writeAt && _fileText.Length == length)
+                    return _fileText.Text;
+            }
+
+            string text = File.ReadAllText(path);
+            lock (FileTextGate) _fileText = (path, writeAt, length, text);
+            return text;
+        }
+
+        /// <summary>写完盘让读缓存立刻失效：紧接着的 Load 不该再读到旧文本。</summary>
+        private static void InvalidateText()
+        {
+            lock (FileTextGate) _fileText = default;
         }
 
         /// <summary>找到包含该模型的提供商。</summary>
@@ -321,6 +365,7 @@ namespace OpenLoop.Service.Config
             File.WriteAllText(FilePath,
                 JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }),
                 new UTF8Encoding(false));
+            InvalidateText();
             // shortcut: Unix 无 DPAPI，密钥退化为 0600 设置文件；等接入系统 keyring 再换。
             if (!OperatingSystem.IsWindows())
             {

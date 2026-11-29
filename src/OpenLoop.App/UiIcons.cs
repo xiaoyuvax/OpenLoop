@@ -151,10 +151,22 @@ namespace OpenLoop.App
         /// <summary>呼吸动画的帧数：运行中的标签页图标在底色与本色之间来回渐变。</summary>
         public const int BreathFrames = 8;
 
+        /// <summary>
+        /// 呼吸帧的进程内缓存：标签页节拍是 10Hz，每个运行中的页签每拍都要一串 SVG，
+        /// 不缓存的话每秒要现算十几次颜色混合 + 字符串拼接（页签一多就是纯 UI 线程浪费）。
+        /// 相位只取 <see cref="BreathFrames"/> 个值，配色种类又很少，命中率接近 100%。
+        /// </summary>
+        private static readonly Dictionary<(string Template, Color Color, int Phase), string> BreathCache = new();
+
         public static string Breath(string template, Color color, int phase)
         {
-            double wave = (Math.Sin(2 * Math.PI * (phase % BreathFrames) / BreathFrames) + 1) / 2;
-            return Of(template, Mix(UiStyle.Surface, color, 0.3 + 0.7 * wave));
+            var key = (template ?? "", color, phase % BreathFrames);
+            if (BreathCache.TryGetValue(key, out var cached)) return cached;
+
+            double wave = (Math.Sin(2 * Math.PI * key.Item3 / BreathFrames) + 1) / 2;
+            string svg = Of(template, Mix(UiStyle.Surface, color, 0.3 + 0.7 * wave));
+            BreathCache[key] = svg;
+            return svg;
         }
 
         private static Color Mix(Color back, Color color, double ratio) => Color.FromArgb(

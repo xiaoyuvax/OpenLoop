@@ -23,7 +23,7 @@ namespace OpenLoop.App
         /// <c>src/OpenUI/skills/openui</c> 整个目录的指纹，见 <see cref="Compute"/>。
         /// 改了该目录里任何文件（含新增/删除）都要重算并替换这个值。
         /// </summary>
-        public const string Hash = "a16da0032e40f69420d7209c6dd73e30ef86a86dd1660f5483910c35ddb2fe9f";
+        public const string Hash = "457caddf312d7fefc05dd95891f9a04844814afa88c762a2f62aafbb132eb26c";
 
         /// <summary>
         /// 目录指纹：文件按相对路径（'/' 分隔）Ordinal 排序，拼「相对路径\n文件 SHA256 小写 hex\n」，

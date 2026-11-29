@@ -72,6 +72,12 @@ namespace OpenLoop.Service.Worker
         public Action<AgentStepRecord> Step { get; set; }
         public Action<OpenAiCompatibleReasoner.ReasonerProgress> ModelProgress { get; set; }
 
+        /// <summary>
+        /// 本地限流真把请求拦下来了（模型、次/分、等了多久）：宿主记进会话，界面据此弹通知，
+        /// 让用户知道限流在生效、可以决定要不要关掉它。
+        /// </summary>
+        public Action<string, int, TimeSpan> Throttled { get; set; }
+
         /// <summary>空回复兜底文案由调用方决定（本地化留在界面层）。</summary>
         public Func<string, string, string> FormatAnswer { get; set; }
 
@@ -215,6 +221,9 @@ namespace OpenLoop.Service.Worker
                     nativeBackground ??= NativeBackground.Label(tool.Tool, tool.Output);
                 },
                 ModelProgress = request.ModelProgress,
+                // 本地限流拦下请求：记进会话，界面轮询时据此弹通知（限流在生效，可决定要不要关掉）
+                Throttled = (throttledModel, perMinute, waited) =>
+                    request.Throttled?.Invoke(throttledModel, perMinute, waited),
                 // 「立即」是一次调用内部的工具边界：整轮只在 RunAsync 外查停止太迟
                 ShouldStop = request.ShouldStop
             });

@@ -57,6 +57,10 @@ namespace OpenLoop.App
             _lblTitle.Text = Localization.T("问题账本") + " · " + _workspace;
             _picker.OnlyFree = _settings?.Invoke()?.OnlyFreeModels ?? true;
             _picker.SelectEffort(_effort);
+            // 处理会话用的模型（来自当前会话/设置）可能属于某个提供商：先填好提供商列表，再按模型反查选中，
+            // 与 SessionView / LoopView / 新建会话同一口径（FillModels 只按当前提供商重填列表，不会反查）
+            _picker.FillProviders();
+            _picker.SelectProviderFor(_model);
             FillModels();
             // 决策引擎：先读各提供商 /models 声明的输出模态，再按名称疑似与小型提供商逐个探测
             // /systemone（免费/极少请求），发现的合并进 DecisionModels；

@@ -237,6 +237,7 @@ namespace OpenLoop.Service.Storage
                         File.WriteAllText(temp, JsonSerializer.Serialize(list, Json), new UTF8Encoding(false));
                         File.Move(temp, path, true);
                         InvalidateReadCache(path);
+                        lock (ExistsGate) ExistsCache[path] = (DateTime.UtcNow, true);
                     }
                     finally
                     {
@@ -283,6 +284,7 @@ namespace OpenLoop.Service.Storage
                 {
                     string path = PathFor(workspace, kind);
                     if (File.Exists(path)) File.Delete(path);
+                    lock (ExistsGate) ExistsCache.Remove(path);
                     if (!string.IsNullOrWhiteSpace(kind)) Forget(kind);
                 }
             }
@@ -306,12 +308,60 @@ namespace OpenLoop.Service.Storage
 
         public static string IndexPath => Path.Combine(Dir, "index.json");
 
+        /// <summary>
+        /// 索引的进程内缓存：路径 + 写入时间 + 长度没变就直接用上次解析的结果。
+        /// /api/sessions 每 3 秒被壳与网页各拉一次，每次都整份反序列化 index.json（会话越多越大）。
+        /// 写入口（Mutate/Delete）与文件变化都会让缓存失效。
+        /// </summary>
+        private static readonly object IndexCacheGate = new();
+        private static (string Path, DateTime At, long Length, List<ChatIndexEntry> Items) _indexCache;
+
+        private static void InvalidateIndexCache()
+        {
+            lock (IndexCacheGate) _indexCache = default;
+        }
+
         public static IReadOnlyList<ChatIndexEntry> Index()
         {
             try
             {
-                if (!File.Exists(IndexPath)) return [];
-                return JsonSerializer.Deserialize<List<ChatIndexEntry>>(File.ReadAllText(IndexPath, Encoding.UTF8), Json)
+                string path = IndexPath;
+                DateTime at;
+                long length;
+                try
+                {
+                    var info = new FileInfo(path);
+                    if (!info.Exists) return [];
+                    at = info.LastWriteTimeUtc;
+                    length = info.Length;
+                }
+                catch (IOException)
+                {
+                    return ReadIndex(path);
+                }
+
+                lock (IndexCacheGate)
+                {
+                    if (_indexCache.Path == path && _indexCache.At == at && _indexCache.Length == length)
+                        return _indexCache.Items;
+                }
+
+                var items = ReadIndex(path);
+                lock (IndexCacheGate) _indexCache = (path, at, length, items);
+                return items;
+            }
+            catch
+            {
+                return [];
+            }
+        }
+
+        private static List<ChatIndexEntry> ReadIndex(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return [];
+                return JsonSerializer.Deserialize<List<ChatIndexEntry>>(File.ReadAllText(path, Encoding.UTF8), Json)
                        ?? [];
             }
             catch
@@ -388,6 +438,51 @@ namespace OpenLoop.Service.Storage
             return filled;
         }
 
+        /// <summary>
+        /// 「这份对话文件还在不在」：索引里的每一条都要 stat 一次，而 /api/sessions 每 3 秒被
+        /// 壳与网页各拉一次。结果按文件缓存 5 分钟（写入/删除时顺手更新），
+        /// 换版/重启后本来就是冷缓存，删会话走 Delete → Forget，不依赖这里发现。
+        /// </summary>
+        private static readonly object ExistsGate = new();
+        private static readonly Dictionary<string, (DateTime At, bool Exists)> ExistsCache =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>工作目录是否还在：同一批索引条目共享少数几个工作区，逐条 stat 目录没必要。</summary>
+        private static readonly Dictionary<string, (DateTime At, bool Exists)> DirCache =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly TimeSpan ExistsTtl = TimeSpan.FromMinutes(5);
+
+        public static bool Exists(string workspace, string kind)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(kind)) return false;
+            string path = PathFor(workspace, kind);
+            lock (ExistsGate)
+            {
+                if (ExistsCache.TryGetValue(path, out var hit) && DateTime.UtcNow - hit.At < ExistsTtl)
+                    return hit.Exists;
+            }
+
+            bool exists = File.Exists(path);
+            lock (ExistsGate) ExistsCache[path] = (DateTime.UtcNow, exists);
+            return exists;
+        }
+
+        /// <summary>工作目录是否存在（带缓存：会话清单每拍逐条判断一次）。</summary>
+        public static bool WorkspaceExists(string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(workspace)) return false;
+            lock (ExistsGate)
+            {
+                if (DirCache.TryGetValue(workspace, out var hit) && DateTime.UtcNow - hit.At < ExistsTtl)
+                    return hit.Exists;
+            }
+
+            bool exists = Directory.Exists(workspace);
+            lock (ExistsGate) DirCache[workspace] = (DateTime.UtcNow, exists);
+            return exists;
+        }
+
         /// <summary>把「读 index.json → 改 → 写新文件替换」整段放进跨进程锁里。</summary>
         private static void Mutate(Func<List<ChatIndexEntry>, List<ChatIndexEntry>> change)
         {
@@ -397,7 +492,9 @@ namespace OpenLoop.Service.Storage
                 try
                 {
                     locked = EnterIndexMutex();
-                    var all = change(Index().ToList());
+                    // 写路径直接读盘，不用 Index() 的缓存：调用方会在返回的条目上就地改字段，
+                    // 万一写盘失败不能让缓存跟着变脏。
+                    var all = change(ReadIndex(IndexPath).ToList());
 
                     Directory.CreateDirectory(Dir);
                     string temp = $"{IndexPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
@@ -405,6 +502,7 @@ namespace OpenLoop.Service.Storage
                     {
                         File.WriteAllText(temp, JsonSerializer.Serialize(all, Json), new UTF8Encoding(false));
                         File.Move(temp, IndexPath, true);
+                        InvalidateIndexCache();
                     }
                     finally
                     {

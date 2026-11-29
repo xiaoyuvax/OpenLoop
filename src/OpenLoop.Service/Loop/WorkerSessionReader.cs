@@ -135,8 +135,8 @@ namespace OpenLoop.Service.Loop
                 foreach (var entry in ChatHistory.Index())
                 {
                     if (string.IsNullOrEmpty(entry?.Id) || !seen.Add(entry.Id)) continue;
-                    if (string.IsNullOrWhiteSpace(entry.Workspace) || !Directory.Exists(entry.Workspace)) continue;
-                    if (!File.Exists(ChatHistory.PathFor(entry.Workspace, entry.Id))) continue;
+                    if (string.IsNullOrWhiteSpace(entry.Workspace) || !ChatHistory.WorkspaceExists(entry.Workspace)) continue;
+                    if (!ChatHistory.Exists(entry.Workspace, entry.Id)) continue;
                     rows.Add(new WorkerSessionSnapshot
                     {
                         Id = entry.Id,

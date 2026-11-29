@@ -38,8 +38,17 @@ namespace OpenLoop.Service.Source
             if (workspace.Length > 0)
             {
                 sb.AppendLine($"- 本 Loop 会话工作区 = {workspace}：findings/triage/dispatch、harness 激活集与候选、prompts 都在 {Path.Combine(workspace, ".openloop")} 下；临时产物在 {tempRoot}。");
+                if (!SamePath(workspace, root))
+                    sb.AppendLine("- 上面这一行的值不是源码根：一种是「问题账本」按被评测工作区起的评测会话，另一种是旧版本遗留的派生会话"
+                        + "（旧版会把 /complain 等派生会话建在源会话的工作区）。处理遗留会话时按 OpenLoop 工作区（源码根 / 配置目录）读证据、记 findings，"
+                        + "不要往这个项目的账上记；要彻底纠正就用 [Loop] 页新建一条会话重来。");
                 if (!SamePath(source, workspace))
+                {
                     sb.AppendLine($"- 来源会话工作区 = {source}，只读（它的源码与 .openloop 运行态都不写）；只有 {Path.Combine(source, ".openloop", "tmp")} 的越界写自动放行（附件/生图产物）。");
+                    sb.AppendLine("- 来源会话的工作区是只读的检视对象，不决定本会话的工作区（本会话工作区只看上面那行自己的值）："
+                        + "从 /complain、转交、/new、/fork、设置与 Harness 助手派生的 Loop 会话都建在 OpenLoop 自身工作区，"
+                        + "别把来源路径当成本会话工作区，也不要把 findings / 账本记到它名下（那会记到用户项目账上）。");
+                }
             }
             sb.AppendLine($"- 项目约定 AGENTS.md = {Path.Combine(root, "AGENTS.md")}（本会话注入的就是这份）；全局约定 = %APPDATA%\\OpenLoop\\AGENTS.md；配置与运行态在 %APPDATA%\\OpenLoop（settings.json、logs、chats、runtime、skills、versions）。");
             sb.AppendLine($"- 临时文件一律放 {tempRoot}（附件 attachments、生图 images、LoopApp LoopApps），不要写到仓库根、%TEMP% 或用户目录。");

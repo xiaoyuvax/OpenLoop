@@ -320,6 +320,28 @@ namespace OpenLoop.Service.Web
             => req.Queries?[name] ?? "";
 
         /// <summary>
+        /// 新建 / 重连 Loop 会话时它自己的工作区。
+        /// 重连接回已登记过的会话时以运行时快照 / loops.json 记录为准（客户端传来的只当提示），
+        /// 别的路径不许把既有会话挪到别的工作区；新会话用请求里的值——壳的创建入口保证它建在
+        /// OpenLoop 自身工作区（<see cref="LoopScope.SessionWorkspace"/>），传输层不越权改写调用方的工作区。
+        /// </summary>
+        private string LoopWorkspaceOf(string requested, string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return FirstNonEmpty(requested, LoopScope.SessionWorkspace);
+
+            if (_sessions?.Get(id) is { } live && !string.IsNullOrWhiteSpace(live.Workspace))
+                return live.Workspace;
+
+            string saved = LoopSessionHost.LoopLedgerList()
+                .FirstOrDefault(l => string.Equals(l.Id, id, StringComparison.OrdinalIgnoreCase))
+                .Workspace;
+            return FirstNonEmpty(saved, requested, LoopScope.SessionWorkspace);
+        }
+
+        private static string FirstNonEmpty(params string[] values)
+            => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
+
+        /// <summary>
         /// /api/loop/sessions/*：Loop 会话的会话 API，逐条镜像 WorkerApiHandler 的 /api/sessions/*。
         /// parts: api / loop / sessions [/ {id} [/ {action}]]。
         /// </summary>
@@ -334,8 +356,8 @@ namespace OpenLoop.Service.Web
             {
                 var body = ReadBody<SessionsRequest>(req);
                 if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
-                var snapshot = _sessions.Create(body.Workspace ?? "", body.Model ?? "", body.Effort ?? "",
-                    AppSettings.Load, body.Id);
+                var snapshot = _sessions.Create(LoopWorkspaceOf(body.Workspace, body.Id), body.Model ?? "",
+                    body.Effort ?? "", AppSettings.Load, body.Id);
                 return Json(req, snapshot, 201);
             }
 

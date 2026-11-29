@@ -60,6 +60,13 @@ namespace OpenLoop.App
 
         void IRemoteViewHost.RememberCheckpoint(ChatTurn turn, string checkpoint)
             => _turnCheckpoints[turn] = checkpoint;
+
+        /// <summary>本地限流拦下了请求：弹通知告诉用户限流正在生效（可决定要不要关掉）。</summary>
+        void IRemoteViewHost.OnThrottled(string model, int perMinute, int waitedMs)
+        {
+            var form = FindForm();
+            if (form != null) AppNotify.Throttled(form, _lblTitle.Text, model, perMinute, waitedMs);
+        }
         /// <summary>
         /// 发送入口（远端模式，≙ SessionView.SendTask）：文本交给 I 的会话表，自己不再跑 Agent。
         /// noticeKind 非空 = 宿主消息（协作提示/自愈「继续」）：不折叠样式会丢，必须独立于 tag 传递。

@@ -79,6 +79,12 @@ namespace OpenLoop.Core.OpenCode
         /// </summary>
         public int CallsPerMinute { get; set; }
 
+        /// <summary>
+        /// 本地限流真的把请求拦下来时回调（模型 id、次/分、这轮等了多久）。
+        /// 宿主据此弹通知：限流正在生效，用户才知道要不要关掉它。
+        /// </summary>
+        public Action<string, int, TimeSpan> OnThrottled { get; set; }
+
         /// <summary>清掉遗留的临时会话（上次进程超时/被杀没删掉的）；不 await，不影响本轮。</summary>
         public Task SweepStaleSessions()
             => _client?.SweepStaleSessionsAsync(CancellationToken.None) ?? Task.CompletedTask;
@@ -230,7 +236,9 @@ namespace OpenLoop.Core.OpenCode
                 probes = 0;
                 probeStop = false;
                 // 频率限制：窗口里打满了就先等，别把上游打到 429（0 = 不限制，直接放行）
-                await CallRate.ThrottleAsync(_modelId, CallsPerMinute, ct).ConfigureAwait(false);
+                // 真等过就通报宿主：限流正在起作用，用户据此决定要不要关掉它
+                TimeSpan throttled = await CallRate.ThrottleAsync(_modelId, CallsPerMinute, ct).ConfigureAwait(false);
+                if (throttled > TimeSpan.Zero) OnThrottled?.Invoke(_modelId, CallsPerMinute, throttled);
                 CallRate.Record(_modelId);
                 try
                 {

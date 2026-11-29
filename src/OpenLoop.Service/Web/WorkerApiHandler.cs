@@ -42,20 +42,47 @@ namespace OpenLoop.Service.Web
             {
                 if (Models.OpenCodeHub.Models.Count == 0) Models.OpenCodeHub.EnsureFresh();
                 var settings = AppSettings.Load();
-                var catalog = new List<(string Id, string Name, bool Free, int Context)>();
+                var catalog = new List<(string Id, string Name, bool Free, int Context, string Provider)>();
                 foreach (var m in Models.OpenCodeHub.Models)
                     if (!string.IsNullOrWhiteSpace(m?.Id) && !settings.ModelDisabled(m.Id))
-                        catalog.Add((m.Id, m.Name ?? m.Id, m.IsFree, m.ContextLength));
+                        catalog.Add((m.Id, m.Name ?? m.Id, m.IsFree, m.ContextLength, ""));
                 var seen = new HashSet<string>(catalog.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
                 // 插件贡献的模型与设置页「模型」同源：停用的不出现在下拉里
                 using (var plugins = Plugins.PluginCatalog.Load(settings?.Workspace ?? ""))
+                {
                     foreach (string modelId in plugins.Models())
                         if (!settings.ModelDisabled(modelId) && seen.Add(modelId))
-                            catalog.Add((modelId, modelId, true, 0));
+                            catalog.Add((modelId, modelId, true, 0, ""));
+                    // 插件贡献的提供商要按它的分组给出归属，否则模型 id 不带斜杠时前端认不出提供商
+                    var groups = plugins.ProviderGroups();
+                    for (int i = 0; i < catalog.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(catalog[i].Provider)) continue;
+                        foreach (var (groupName, models) in groups)
+                        {
+                            if (!models.Contains(catalog[i].Id, StringComparer.OrdinalIgnoreCase)) continue;
+                            catalog[i] = (catalog[i].Id, catalog[i].Name, catalog[i].Free, catalog[i].Context, groupName);
+                            break;
+                        }
+                    }
+                }
+                // 设置里登记的提供商同样给出归属（与 WinForms 的 ProviderFor 反查同一口径）。
+                // 逐模型调 ProviderFor 是 O(模型 × 提供商 × 每家模型)：数百模型时每次开页都跑一遍，
+                // 先建一次 model → provider 反查表（同名模型取第一个登记的提供商，与 ProviderFor 一致）。
+                var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var provider in settings.Providers)
+                    foreach (string modelId in provider.Models ?? [])
+                        if (!string.IsNullOrWhiteSpace(modelId)) owners.TryAdd(modelId, provider.Name ?? "");
+                for (int i = 0; i < catalog.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(catalog[i].Provider)) continue;
+                    if (owners.TryGetValue(catalog[i].Id, out string owner))
+                        catalog[i] = (catalog[i].Id, catalog[i].Name, catalog[i].Free, catalog[i].Context, owner);
+                }
                 return Json(req, new
                 {
                     models = catalog
-                        .Select(m => new { id = m.Id, name = m.Name, free = m.Free, context = m.Context })
+                        .Select(m => new { id = m.Id, name = m.Name, free = m.Free, context = m.Context, provider = m.Provider })
                         .ToArray(),
                     images = Media.MediaModels.ImageModels(settings)
                         .Select(m => new { id = m.Id, name = m.Name ?? m.Id, free = m.IsFree })

@@ -62,7 +62,7 @@ namespace OpenLoop.Core.Store
         {
             var list = new List<FeatureRecord>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var entry in ReadEntries())
+            foreach (var entry in ReadEntries(LedgerPath))
             {
                 if (entry.Kind != "feature") continue;
                 var record = entry.Body.Deserialize<FeatureRecord>(Json);
@@ -96,7 +96,38 @@ namespace OpenLoop.Core.Store
             return list;
         }
 
-        public ActivationRecord Current => Activations().LastOrDefault();
+        private IReadOnlyList<ActivationRecord> ActivationsCached()
+        {
+            // defs 目录很小（只留当前 + 上一版），但 Current 与 Activations() 在界面与开轮路径
+            // 被反复调用：按目录 mtime 缓存一次解析结果，避免每次读+解析全部版本文件。
+            DateTime at;
+            try
+            {
+                at = Directory.Exists(DefsDir) ? Directory.GetLastWriteTimeUtc(DefsDir) : DateTime.MinValue;
+            }
+            catch (IOException)
+            {
+                at = DateTime.MinValue;
+            }
+
+            lock (CacheGate)
+            {
+                if (_activationsAt == at && _activations != null) return _activations;
+            }
+
+            var list = Activations();
+            lock (CacheGate)
+            {
+                _activations = list;
+                _activationsAt = at;
+            }
+            return list;
+        }
+
+        private IReadOnlyList<ActivationRecord> _activations;
+        private DateTime _activationsAt = DateTime.MinValue;
+
+        public ActivationRecord Current => ActivationsCached().LastOrDefault();
 
         public void AppendFeature(FeatureRecord feature)
         {
@@ -225,7 +256,7 @@ namespace OpenLoop.Core.Store
         public IReadOnlyList<VerdictRecord> Verdicts()
         {
             var list = new List<VerdictRecord>();
-            foreach (var entry in ReadEntries())
+            foreach (var entry in ReadEntries(LedgerPath))
             {
                 if (entry.Kind != "verdict") continue;
                 var record = entry.Body.Deserialize<VerdictRecord>(Json);
@@ -248,7 +279,7 @@ namespace OpenLoop.Core.Store
         public IReadOnlyList<RunRecord> Runs()
         {
             var list = new List<RunRecord>();
-            foreach (var entry in ReadEntries())
+            foreach (var entry in ReadEntries(LedgerPath))
             {
                 if (entry.Kind != "run") continue;
                 var record = entry.Body.Deserialize<RunRecord>(Json);
@@ -277,6 +308,11 @@ namespace OpenLoop.Core.Store
                 throw new InvalidOperationException($"版本 v{record.Version} 已存在，不能覆盖");
             Directory.CreateDirectory(DefsDir);
             File.WriteAllText(path, JsonSerializer.Serialize(record, Json), new UTF8Encoding(false));
+            lock (CacheGate)
+            {
+                _activations = null;
+                _activationsAt = DateTime.MinValue;
+            }
         }
 
         private void Append(string kind, object body)
@@ -284,22 +320,69 @@ namespace OpenLoop.Core.Store
             Directory.CreateDirectory(Root);
             string line = JsonSerializer.Serialize(new { kind, body }, LineJson);
             File.AppendAllText(LedgerPath, line + "\n", new UTF8Encoding(false));
+            lock (CacheGate) LedgerCache.Remove(LedgerPath);
         }
 
-        private IEnumerable<(string Kind, JsonElement Body)> ReadEntries()
+        /// <summary>
+        /// 账本读取缓存：append-only 文件，越用越长，而 Features()/Verdicts()/Runs() 与
+        /// PolicyOf/CheckpointIntervalOf 这类「读一个 limit」的调用每次都要整文件重解析。
+        /// 按「路径 + 长度 + 最后写入时间」判同一份内容；追加时清掉对应条目。
+        /// Ledger 是轻量对象（每次 Open 都 new 一个），所以缓存必须放静态。
+        /// </summary>
+        private static readonly object CacheGate = new();
+        private static readonly Dictionary<string, (long Length, DateTime At, List<(string Kind, JsonElement Body)> Entries)>
+            LedgerCache = new(StringComparer.OrdinalIgnoreCase);
+
+        private List<(string Kind, JsonElement Body)> ReadEntries(string path)
         {
-            if (!File.Exists(LedgerPath)) yield break;
-            foreach (string line in File.ReadAllLines(LedgerPath, Encoding.UTF8))
+            long length;
+            DateTime at;
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) return [];
+                length = info.Length;
+                at = info.LastWriteTimeUtc;
+            }
+            catch (IOException)
+            {
+                return ParseEntries(path);
+            }
+
+            lock (CacheGate)
+            {
+                if (LedgerCache.TryGetValue(path, out var hit) && hit.Length == length && hit.At == at)
+                    return hit.Entries;
+            }
+
+            var entries = ParseEntries(path);
+            lock (CacheGate) LedgerCache[path] = (length, at, entries);
+            return entries;
+        }
+
+        private static List<(string Kind, JsonElement Body)> ParseEntries(string path)
+        {
+            var list = new List<(string Kind, JsonElement Body)>();
+            if (!File.Exists(path)) return list;
+            foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
-                using var doc = JsonDocument.Parse(line);
-                var root = doc.RootElement;
-                string kind = root.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
-                    ? k.GetString()
-                    : null;
-                if (kind == null || !root.TryGetProperty("body", out var body)) continue;
-                yield return (kind, body.Clone());
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement;
+                    string kind = root.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
+                        ? k.GetString()
+                        : null;
+                    if (kind == null || !root.TryGetProperty("body", out var body)) continue;
+                    list.Add((kind, body.Clone()));
+                }
+                catch (JsonException)
+                {
+                    // 半行（写入被打断）跳过，别让整份账本读不出来
+                }
             }
+            return list;
         }
 
         private static string Now() => DateTimeOffset.UtcNow.ToString("O");
