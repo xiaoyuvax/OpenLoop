@@ -58,9 +58,10 @@ namespace OpenLoop.App
             _picker.OnlyFree = _settings?.Invoke()?.OnlyFreeModels ?? true;
             _picker.SelectEffort(_effort);
             FillModels();
-            // 决策引擎：探测各提供商的 /systemone/models 专用清单（GET，免费），发现的合并进 DecisionModels；
+            // 决策引擎：先读各提供商 /models 声明的输出模态，再按名称疑似与小型提供商逐个探测
+            // /systemone（免费/极少请求），发现的合并进 DecisionModels；
             // 下拉候选 = 登记清单 ∩ 可用模型，默认选中用户上次手动选过的（Settings.DecisionModel）
-            _ = DecisionEngine.ProbeAllAsync(_settings?.Invoke()).ContinueWith(
+            _ = DecisionEngine.DetectAsync(_settings?.Invoke()).ContinueWith(
                 _ => BeginInvoke(new Action(() => { if (!IsDisposed) _decisionModel = _picker.FillDecision(
                     _selDecisionProvider, _selDecisionModel, _decisionFreeSwitch,
                     _settings?.Invoke()?.DecisionModel); })),

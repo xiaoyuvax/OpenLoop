@@ -852,6 +852,18 @@ Iterate with the local code anyway?</value>
   <data name="ModelPropsTitle" xml:space="preserve">
     <value>Model properties</value>
   </data>
+  <data name="ModelType" xml:space="preserve">
+    <value>Model type</value>
+  </data>
+  <data name="ModelTypeAuto" xml:space="preserve">
+    <value>Auto (detect)</value>
+  </data>
+  <data name="ModelTypeChat" xml:space="preserve">
+    <value>Chat</value>
+  </data>
+  <data name="ModelTypeDecision" xml:space="preserve">
+    <value>Decision model</value>
+  </data>
   <data name="ModelSearchHint" xml:space="preserve">
     <value>Type to search models; click Add to include one</value>
   </data>
@@ -2578,5 +2590,11 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="HarnessConfigPrompt" xml:space="preserve">
     <value>Harness settings</value>
+  </data>
+  <data name="ContextAuto" xml:space="preserve">
+    <value>Auto (catalog / built-in)</value>
+  </data>
+  <data name="ContextLimitHint" xml:space="preserve">
+    <value>Pick the context window for this model (Auto = catalog / built-in)</value>
   </data>
 </root>

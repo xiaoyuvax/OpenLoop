@@ -1,6 +1,6 @@
 namespace OpenLoop.App
 {
-    /// <summary>单个模型的属性页：id / 显示名称 / 上下文上限（保存到设置的逐模型覆盖）。</summary>
+    /// <summary>单个模型的属性页：id / 显示名称 / 上下文上限 / 类型（保存到设置的逐模型覆盖）。</summary>
     partial class ModelPropsForm
     {
         private System.ComponentModel.IContainer components = null;
@@ -12,6 +12,8 @@ namespace OpenLoop.App
         private AntdUI.Input _txtName;
         private AntdUI.Label _lblCtx;
         private AntdUI.Select _selCtx;
+        private AntdUI.Label _lblType;
+        private AntdUI.Select _selType;
         private AntdUI.Label _lblHint;
         private FlowLayoutPanel _buttons;
         private AntdUI.Button _btnCancel;
@@ -34,6 +36,8 @@ namespace OpenLoop.App
             _txtName = new AntdUI.Input();
             _lblCtx = new AntdUI.Label();
             _selCtx = new AntdUI.Select();
+            _lblType = new AntdUI.Label();
+            _selType = new AntdUI.Select();
             _lblHint = new AntdUI.Label();
             _buttons = new FlowLayoutPanel();
             _btnCancel = new AntdUI.Button();
@@ -43,9 +47,10 @@ namespace OpenLoop.App
 
             _root.Dock = DockStyle.Fill;
             _root.ColumnCount = 2;
-            _root.RowCount = 5;
+            _root.RowCount = 6;
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
@@ -57,6 +62,7 @@ namespace OpenLoop.App
             ConfigureLabel(_lblId, Localization.T("ModelIdLabel"));
             ConfigureLabel(_lblName, Localization.T("DisplayNameLabel"));
             ConfigureLabel(_lblCtx, Localization.T("Context"));
+            ConfigureLabel(_lblType, Localization.T("ModelType"));
 
             _txtId.Dock = DockStyle.Fill;
             _txtId.Radius = 8;
@@ -73,6 +79,10 @@ namespace OpenLoop.App
             _selCtx.Dock = DockStyle.Fill;
             _selCtx.Radius = 8;
             _selCtx.Margin = new Padding(0, 6, 0, 6);
+
+            _selType.Dock = DockStyle.Fill;
+            _selType.Radius = 8;
+            _selType.Margin = new Padding(0, 6, 0, 6);
 
             _lblHint.AutoSize = false;
             _lblHint.Dock = DockStyle.Fill;
@@ -108,15 +118,17 @@ namespace OpenLoop.App
             _root.Controls.Add(_txtName, 1, 1);
             _root.Controls.Add(_lblCtx, 0, 2);
             _root.Controls.Add(_selCtx, 1, 2);
-            _root.Controls.Add(_lblHint, 0, 3);
+            _root.Controls.Add(_lblType, 0, 3);
+            _root.Controls.Add(_selType, 1, 3);
+            _root.Controls.Add(_lblHint, 0, 4);
             _root.SetColumnSpan(_lblHint, 2);
-            _root.Controls.Add(_buttons, 0, 4);
+            _root.Controls.Add(_buttons, 0, 5);
             _root.SetColumnSpan(_buttons, 2);
 
             AutoScaleDimensions = new SizeF(7F, 17F);
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Surface;
-            ClientSize = new Size(620, 360);
+            ClientSize = new Size(620, 400);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;

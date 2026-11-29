@@ -43,11 +43,17 @@ namespace OpenLoop.Core.Agent
             _skills = skills;
         }
 
-        public string BuildSystemPrompt(string role = null, IReadOnlyList<string> rules = null, string instructions = null, string workspace = null, string access = null, string template = null)
-            => SystemPromptBuilder.Build(
+        /// <param name="appendix">宿主追加的固定分节（如 Loop 的布局与路径）：模板改不掉，拼在提示词末尾。</param>
+        public string BuildSystemPrompt(string role = null, IReadOnlyList<string> rules = null, string instructions = null, string workspace = null, string access = null, string template = null, string appendix = null)
+        {
+            string prompt = SystemPromptBuilder.Build(
                 _tools.Tools, _policy.MaxSteps, role, rules, instructions, _skills, workspace, access,
                 template ?? Store.PromptCatalog.ActiveTemplate(workspace),
                 nativeTools: UsesNativeTools);
+            return string.IsNullOrWhiteSpace(appendix)
+                ? prompt
+                : prompt.TrimEnd() + "\n\n" + appendix.Trim() + "\n";
+        }
 
         /// <summary>直连通道（OpenAI 兼容 JSON）走原生工具调用；其余通道（opencode、dsh、外部进程）仍是文本协议。</summary>
         internal bool UsesNativeTools => _reasoner is OpenAiCompatibleReasoner;

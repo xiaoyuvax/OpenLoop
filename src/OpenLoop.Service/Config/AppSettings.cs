@@ -14,6 +14,12 @@ namespace OpenLoop.Service.Config
 
         /// <summary>上下文窗口（token）；0 表示自动（目录 / 内置表 / 默认值）。</summary>
         public int ContextLimit { get; set; }
+
+        /// <summary>
+        /// 模型类型：空 = 未判定（决策模型探测会试）；chat = 文本对话；decision = 决策模型。
+        /// 用户手标的类型优先于探测结果，也用来跳过重复探测。
+        /// </summary>
+        public string Type { get; set; } = "";
     }
 
     /// <summary>

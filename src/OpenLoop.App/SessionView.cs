@@ -196,6 +196,8 @@ namespace OpenLoop.App
                 _loopClient?.Dispose();
             };
             _tips.SetToolTip(_lblDef, Localization.T("点击查看特征与规则"));
+            _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
+            _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
             _tips.SetToolTip(_lblTasks, Localization.T("点击查看考核题"));
             _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteHint"));
             _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveHint"));
@@ -880,6 +882,14 @@ namespace OpenLoop.App
                 "high" => Localization.T("EffortHigh"),
                 _ => Localization.T("EffortAuto")
             };
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            _lblDWorkspace.Text = Localization.T("Workspace") + ": " + DetailRows.WorkspaceName(workspace);
+            if (_detailWorkspace != workspace)
+            {
+                // ApplyDetail 跟着状态文本高频调用，tooltip 只在路径变了才重设
+                _detailWorkspace = workspace;
+                _tips.SetToolTip(_lblDWorkspace, workspace);
+            }
             _lblDModel.Text = Localization.T("Model") + ": " + (string.IsNullOrWhiteSpace(_model) ? "—" : _model);
             _lblDEffort.Text = Localization.T("Effort") + ": " + effort;
             _lblDCost.Text = Localization.T("Cost") + ": " + _lblCost.Text.Replace(Localization.T("Cost") + ": ", "");
@@ -1939,7 +1949,11 @@ namespace OpenLoop.App
 
         /// <summary>侧栏按钮组水平居中：FlowLayoutPanel 只按 Margin 摆放，宽度变化后重算左右留白。</summary>
         private void OnFlowLayout(object sender, LayoutEventArgs e)
-            => FlowButtons.Center(sender as FlowLayoutPanel);
+        {
+            FlowButtons.Center(sender as FlowLayoutPanel);
+            // 详情页信息网格跟着侧栏宽度伸缩（FlowLayoutPanel 不替子控件拉伸）
+            if (ReferenceEquals(sender, _detailFlow)) DetailRows.Fit(_detailGrid, _detailFlow);
+        }
 
         private void FitLoopLabels()
         {
@@ -2038,43 +2052,33 @@ namespace OpenLoop.App
                 : 0F;
             _ctx.Value = ratio;
             _ctx.Text = tokens.HasValue ? $"{ratio * 100F:0}%" : "—";
-            _lblDCtx.Text = Localization.T("Context") + $": {(tokens.HasValue ? tokens.Value.ToString("N0") : "—")} / {limit:N0}";
+            _lblDCtx.Text = Localization.T("Context") + ": " + (tokens.HasValue ? tokens.Value.ToString("N0") : "—");
+            _fillingContext = true;
+            try { DetailRows.ShowContext(_selDCtx, limit); }
+            finally { _fillingContext = false; }
             ApplyDetail();
         }
 
-        /// <summary>点详情栏的上下文数值：下拉选常用窗口，写进设置里的逐模型覆盖（下次运行生效）。</summary>
-        private void OnEditContext(object sender, EventArgs e)
-        {
-            if (string.IsNullOrWhiteSpace(_model)) return;
-            int current = _settings().PropsFor(_model)?.ContextLimit ?? 0;
-            var items = new List<AntdUI.IContextMenuStripItem>
-            {
-                new AntdUI.ContextMenuStripItem(Localization.T("自动（目录 / 内置表）")) { ID = "0", Checked = current == 0 }
-            };
-            foreach (var (label, value) in ContextChoices)
-                items.Add(new AntdUI.ContextMenuStripItem(label) { ID = value.ToString(), Checked = current == value });
-            AntdUI.ContextMenuStrip.open(_lblDCtx, selected => ApplyContextLimit(selected?.ID), items.ToArray());
-        }
+        private bool _fillingContext;
 
-        private static readonly (string Label, int Value)[] ContextChoices =
-        [
-            ("32K", 32768),
-            ("64K", 65536),
-            ("128K", 131072),
-            ("200K", 200000),
-            ("256K", 262144),
-            ("512K", 524288),
-            ("1M", 1000000)
-        ];
+        /// <summary>详情页工作区行的 tooltip 缓存：只在路径变了才重设，免得高频 ApplyDetail 把 tooltip 顶掉。</summary>
+        private string _detailWorkspace = "";
 
-        private void ApplyContextLimit(string id)
+        /// <summary>详情页的上下文下拉：写进设置里的逐模型覆盖，0 = 自动（目录 / 内置表）。</summary>
+        private void OnContextLimitChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            if (!int.TryParse(id, out int value) || string.IsNullOrWhiteSpace(_model)) return;
+            if (_fillingContext || string.IsNullOrWhiteSpace(_model)) return;
+            int value = DetailRows.SelectedContext(_selDCtx);
             Persist(s =>
             {
                 var props = s.PropsFor(_model);
+                if (value <= 0)
+                {
+                    if (props != null) props.ContextLimit = 0;
+                    return;
+                }
                 if (props == null) s.ModelProps[_model] = props = new ModelProps();
-                props.ContextLimit = Math.Max(0, value);
+                props.ContextLimit = value;
             });
             UpdateContext(_ctxTokens);
         }

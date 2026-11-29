@@ -3218,6 +3218,8 @@ namespace OpenLoop.App
                 {
                     _settings.Save();
                     ModelCatalog.Set(ModelCatalog.All.ToList());
+                    // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
+                    _ = DecisionEngine.DetectAsync(_settings, force: true);
                     AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
                         AntdUI.TAlignFrom.TR, null, 2);
                 }

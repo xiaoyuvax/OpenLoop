@@ -708,6 +708,7 @@ namespace OpenLoop.App
             _lstModels.Margin = new Padding(0, 2, 0, 0);
             _lstModels.CheckOnClick = true;
             _lstModels.ItemCheck += OnModelChecked;
+            _lstModels.SelectedIndexChanged += OnModelSelected;
             _lstModels.DoubleClick += OnModelProps;
 
             _models.Controls.Add(_lblProvider, 0, 0);

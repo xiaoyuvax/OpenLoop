@@ -1195,7 +1195,8 @@ namespace OpenLoop.App
                 settings.UseAgentsMd
                     ? AgentsInstructions.Load(root, AppSettings.GlobalAgentsPath)
                     : null,
-                root, LoopPrompt.Access);
+                root, LoopPrompt.Access,
+                appendix: OpenLoop.Service.Source.LayoutGuide.Text(_workspace, root));
             history.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
 
@@ -1669,30 +1670,47 @@ namespace OpenLoop.App
             _ctx.Value = ratio;
             _ctx.Text = _contextTokens.HasValue ? $"{ratio * 100F:0}%" : "—";
 
+            _lblDWorkspace.Text = Localization.T("Workspace") + ": " + DetailRows.WorkspaceName(_workspace);
+            if (_detailWorkspace != _workspace)
+            {
+                // ApplyDetail 跟着状态文本高频调用，tooltip 只在路径变了才重设
+                _detailWorkspace = _workspace;
+                _tips.SetToolTip(_lblDWorkspace, _workspace);
+            }
             _lblDModel.Text = Localization.T("Model") + ": " + (string.IsNullOrWhiteSpace(_model) ? "—" : _model);
             _lblDEffort.Text = Localization.T("Effort") + ": " + effort;
             _lblDCtx.Text = Localization.T("Context") + ": "
-                + (_contextTokens.HasValue ? _contextTokens.Value.ToString("N0") : "—")
-                + " / " + contextLimit.ToString("N0");
+                + (_contextTokens.HasValue ? _contextTokens.Value.ToString("N0") : "—");
+            _fillingContext = true;
+            try { DetailRows.ShowContext(_selDCtx, contextLimit); }
+            finally { _fillingContext = false; }
             _lblDCost.Text = Localization.T("Cost") + ": " + _lastCost;
             _lblDStatus.Text = Localization.T("Status") + ": " + status;
             RefreshDetailPerm();
-            // 模型名与状态行可能很长（提供商前缀 + 后缀）：按换行重算高度，别裁成一行
-            int detailWidth = Math.Max(Dip(120), _detailFlow.ClientSize.Width - Dip(28));
-            FitWrapped(_lblDModel, detailWidth);
-            FitWrapped(_lblDStatus, detailWidth);
         }
 
-        /// <summary>多行说明标签按换行宽度重新量高度：AutoSize 只量单行，长句会被裁掉（F-20ed0f28）。</summary>
-        private void FitWrapped(Control label, int width)
+        private bool _fillingContext;
+
+        /// <summary>详情页工作区行的 tooltip 缓存：只在路径变了才重设，免得高频 ApplyDetail 把 tooltip 顶掉。</summary>
+        private string _detailWorkspace = "";
+
+        /// <summary>详情页的上下文下拉：写进设置里的逐模型覆盖，0 = 自动（目录 / 内置表）。</summary>
+        private void OnContextLimitChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
-            label.MaximumSize = new Size(width, 0);
-            label.Width = width;
-            label.Height = TextRenderer.MeasureText(
-                label.Text,
-                label.Font,
-                new Size(width, int.MaxValue),
-                TextFormatFlags.WordBreak).Height;
+            if (_fillingContext || string.IsNullOrWhiteSpace(_model)) return;
+            int value = DetailRows.SelectedContext(_selDCtx);
+            Persist(s =>
+            {
+                var props = s.PropsFor(_model);
+                if (value <= 0)
+                {
+                    if (props != null) props.ContextLimit = 0;
+                    return;
+                }
+                if (props == null) s.ModelProps[_model] = props = new ModelProps();
+                props.ContextLimit = value;
+            });
+            ApplyDetail();
         }
 
         /// <summary>详情页的审批开关：反映全局设置（AllowOutsideWorkspace / AllowSensitiveActions）。</summary>
@@ -1730,7 +1748,11 @@ namespace OpenLoop.App
 
         /// <summary>侧栏按钮组水平居中：FlowLayoutPanel 只按 Margin 摆放，宽度变化后重算左右留白。</summary>
         private void OnFlowLayout(object sender, LayoutEventArgs e)
-            => FlowButtons.Center(sender as FlowLayoutPanel);
+        {
+            FlowButtons.Center(sender as FlowLayoutPanel);
+            // 详情页信息网格跟着侧栏宽度伸缩（FlowLayoutPanel 不替子控件拉伸）
+            if (ReferenceEquals(sender, _detailFlow)) DetailRows.Fit(_detailGrid, _detailFlow);
+        }
 
         /// <summary>详情页的「打开工作区」：用资源管理器打开本 Loop 会话的工作区。</summary>
         private void OnOpenWorkspace(object sender, EventArgs e)

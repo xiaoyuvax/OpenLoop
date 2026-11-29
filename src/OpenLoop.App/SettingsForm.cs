@@ -49,7 +49,12 @@ namespace OpenLoop.App
             foreach (string id in _source.DisabledModels ?? [])
                 if (!string.IsNullOrWhiteSpace(id)) _disabled.Add(id.Trim());
             foreach (var pair in _source.ModelProps ?? [])
-                _modelProps[pair.Key] = new ModelProps { Name = pair.Value?.Name ?? "", ContextLimit = pair.Value?.ContextLimit ?? 0 };
+                _modelProps[pair.Key] = new ModelProps
+                {
+                    Name = pair.Value?.Name ?? "",
+                    ContextLimit = pair.Value?.ContextLimit ?? 0,
+                    Type = pair.Value?.Type ?? ""
+                };
 
             _filling = true;
             _cboLanguage.SelectedValue = _source.Language ?? "";
@@ -72,6 +77,8 @@ namespace OpenLoop.App
             _loaded = _providers.FirstOrDefault();
             LoadProvider(_loaded);
             _ = LoadPluginProvidersAsync();
+            // 打开设置页也顺手辨认一次决策模型（30 秒节流，已明确类型的模型会跳过）
+            _ = DecisionEngine.DetectAsync(_source);
         }
 
         public AppSettings Result { get; private set; }
@@ -339,6 +346,13 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>选中模型时顺手辨认类型（后台尽力而为，不阻塞设置页；已明确类型的模型会跳过）。</summary>
+        private void OnModelSelected(object sender, EventArgs e)
+        {
+            if (_filling || _listing) return;
+            _ = DecisionEngine.DetectAsync(_source);
+        }
+
         /// <summary>勾选=进模型下拉；取消勾选只停用，不删配置（插件模型也一样）。</summary>
         private void OnModelChecked(object sender, ItemCheckEventArgs e)
         {
@@ -431,7 +445,8 @@ namespace OpenLoop.App
             _modelProps.TryGetValue(id, out var current);
             using var form = new ModelPropsForm();
             // 自动值按「不带用户覆盖」算，否则打开属性页会把自己的值当成基准。
-            form.Initialize(id, current?.Name ?? "", current?.ContextLimit ?? 0, ModelCatalog.ContextLimit(id));
+            form.Initialize(id, current?.Name ?? "", current?.ContextLimit ?? 0, ModelCatalog.ContextLimit(id),
+                current?.Type ?? "");
             if (form.ShowDialog(this) != DialogResult.OK) return;
 
             string newId = form.ModelId;
@@ -449,8 +464,8 @@ namespace OpenLoop.App
                 if (_disabled.Remove(id)) _disabled.Add(newId);
             }
 
-            var props = new ModelProps { Name = form.DisplayName, ContextLimit = form.ContextLimit };
-            if (props.Name.Length == 0 && props.ContextLimit <= 0) _modelProps.Remove(newId);
+            var props = new ModelProps { Name = form.DisplayName, ContextLimit = form.ContextLimit, Type = form.ModelType };
+            if (props.Name.Length == 0 && props.ContextLimit <= 0 && props.Type.Length == 0) _modelProps.Remove(newId);
             else _modelProps[newId] = props;
 
             ReloadModelList(provider);
@@ -737,6 +752,17 @@ namespace OpenLoop.App
 
             CommitProvider(_loaded);
             SavePluginProviders();
+            // 设置页打开期间探测出的类型一并保留：逐模型覆盖里还没标类型的，用探测结果补上
+            foreach (var pair in _source.ModelProps ?? [])
+            {
+                string type = pair.Value?.Type ?? "";
+                if (string.IsNullOrWhiteSpace(type)) continue;
+                if (_modelProps.TryGetValue(pair.Key, out var props))
+                {
+                    if (string.IsNullOrWhiteSpace(props.Type)) props.Type = type;
+                }
+                else _modelProps[pair.Key] = new ModelProps { Type = type };
+            }
             var first = _providers.FirstOrDefault(p => p.Models.Count > 0) ?? _providers.FirstOrDefault();
 
             Result = new AppSettings
@@ -769,6 +795,8 @@ namespace OpenLoop.App
                 ReasoningEffort = _source.ReasoningEffort,
                 LoopCommand = _source.LoopCommand,
                 ModelProps = new Dictionary<string, ModelProps>(_modelProps, StringComparer.OrdinalIgnoreCase),
+                DecisionModels = [.. (_source.DecisionModels ?? [])],
+                DecisionModel = _source.DecisionModel ?? "",
                 DisabledModels = [.. _disabled],
                 Providers = _providers
             };

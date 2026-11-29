@@ -3,22 +3,25 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OpenLoop.Service.Config;
+using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
 
 namespace OpenLoop.App
 {
     /// <summary>
     /// 决策引擎（System One 契约）：发现 + 调用。
-    /// 发现走 GET {base}/systemone/models（决策模型专用清单，免费只读），探测到就写进
-    /// settings.DecisionModels——不再按名字猜（Jev/Clef/Laya 这些名字本身看不出是不是决策模型）。
+    /// 发现分三步：/models 清单声明的输出模态（免费、权威）→ 名称像决策模型的先探测 →
+    /// 清单不报类型且模型很少的提供商逐个打 /systemone 确认；大目录的其余模型靠手动类型。
+    /// 探测结果写进 settings.DecisionModels 与 ModelProps.Type，已明确类型的模型不再重复探测。
     /// 调用走 POST {base}/systemone：一个 state、多个 typed questions、一次往返，
     /// 返回带校准概率的 choice；没有这个端点的提供商不参与决策分诊。
     /// </summary>
     internal static class DecisionEngine
     {
-        private static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false })
+        // 外部提供商走系统代理（VPN 开着时 mihomo 就是唯一出口）；环回地址不在这里请求。
+        private static readonly HttpClient Http = new()
         {
-            Timeout = TimeSpan.FromSeconds(15)
+            Timeout = TimeSpan.FromSeconds(20)
         };
 
         private static readonly JsonSerializerOptions Json = new()
@@ -27,64 +30,147 @@ namespace OpenLoop.App
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
         };
 
-        /// <summary>本次进程内已探测到的决策模型（provider 名 → id 集合）；探测失败/未探测为空。</summary>
-        public static IReadOnlySet<string> Discovered => _discovered;
-        private static HashSet<string> _discovered = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>清单不报类型时，只有模型很少的提供商才逐个探测未知模型；大目录靠名称疑似 + 手动类型。</summary>
+        private const int ProbeLimit = 16;
 
-        /// <summary>探测过的提供商（避免每次打开账本都重新打列表接口）。</summary>
-        private static readonly HashSet<string> _probed = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly object Sync = new();
+        private static Task _inflight = Task.CompletedTask;
+        private static DateTime _lastRun = DateTime.MinValue;
 
         /// <summary>
-        /// 对每个提供商探测决策模型专用清单：GET {base}/systemone/models（也试 {base}/v1/systemone/models）。
-        /// 只发 GET、不调模型，不产生费用。发现的 id 合并进 settings.DecisionModels 并落盘。
+        /// 探测决策模型（只发 GET /models 与 /systemone 的小请求，不跑 chat）。
+        /// 打开问题账本、在设置页选中模型都会触发；30 秒内的重复触发直接复用上一次结果，
+        /// 正在探测时返回同一个任务——调用方等它完成再刷新下拉，不会拿到「已跳过」的空结果。
         /// </summary>
-        public static async Task ProbeAllAsync(AppSettings settings)
+        public static Task DetectAsync(AppSettings settings, bool force = false)
         {
-            if (settings == null) return;
-            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var provider in settings.Providers ?? [])
+            if (settings == null) return Task.CompletedTask;
+            lock (Sync)
             {
-                string baseUrl = provider.BaseUrl?.Trim()?.TrimEnd('/');
-                if (string.IsNullOrWhiteSpace(baseUrl) || !_probed.Add(provider.Name)) continue;
-
-                string key = AppSettings.ResolveKey(provider);
-                // BaseUrl 可能没有 /v1（也可能填错）：没有 /v1 才再试带 /v1 的清单
-                bool hasV1 = Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)
-                    && uri.AbsolutePath.Contains("/v1", StringComparison.OrdinalIgnoreCase);
-                foreach (string url in new[]
+                if (!force && DateTime.UtcNow - _lastRun < TimeSpan.FromSeconds(30)) return _inflight;
+                if (!_inflight.IsCompleted)
                 {
-                    baseUrl + "/systemone/models",
-                    hasV1 ? null : baseUrl + "/v1/systemone/models"
-                })
-                {
-                    if (url == null) continue;
-                    var ids = await ListAsync(url, key);
-                    if (ids == null) continue;
-                    foreach (string id in ids) found.Add(id);
-                    break;   // 该提供商认这个前缀，不再试别的
+                    // force 且正在探测：等这一轮结束再用新设置（保存设置后 settings 实例会被替换）
+                    if (!force) return _inflight;
+                    _inflight = RunAfterAsync(_inflight, settings);
+                    return _inflight;
                 }
-            }
-
-            if (found.Count == 0) return;
-            _discovered = found;
-            // 探测到的合并进登记清单（并集），下一次打开不用再等探测
-            var merged = new List<string>(settings.DecisionModels ?? []);
-            bool changed = false;
-            foreach (string id in found)
-                if (!merged.Contains(id, StringComparer.OrdinalIgnoreCase)) { merged.Add(id); changed = true; }
-            if (changed)
-            {
-                settings.DecisionModels = merged;
-                settings.Save();
+                _lastRun = DateTime.UtcNow;
+                _inflight = RunAsync(settings);
+                return _inflight;
             }
         }
 
-        /// <summary>清单接口：返回模型 id 列表；端点不存在（404/405）或失败返回 null。</summary>
-        private static async Task<List<string>> ListAsync(string url, string key)
+        private static async Task RunAfterAsync(Task previous, AppSettings settings)
+        {
+            try { await previous.ConfigureAwait(false); } catch { }
+            await RunAsync(settings).ConfigureAwait(false);
+        }
+
+        private static async Task RunAsync(AppSettings settings)
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                await DetectCoreAsync(settings);
+            }
+            catch
+            {
+                // 探测是尽力而为：网络/格式问题都不该影响界面
+            }
+        }
+
+        private static async Task DetectCoreAsync(AppSettings settings)
+        {
+            // 清单里声明的输出模态：decision = 决策模型，chat = 已明确不是，未声明的留给探测
+            var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var provider in settings.Providers ?? [])
+            {
+                string baseUrl = provider.BaseUrl?.Trim()?.TrimEnd('/');
+                if (string.IsNullOrWhiteSpace(baseUrl)) continue;
+                var listed = await ListAsync(baseUrl, AppSettings.ResolveKey(provider));
+                if (listed == null) continue;
+                foreach (var (id, kind) in listed) known[id] = kind;
+            }
+
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var registered = new HashSet<string>(settings.DecisionModels ?? [], StringComparer.OrdinalIgnoreCase);
+            bool changed = false;
+
+            foreach (var provider in settings.Providers ?? [])
+            {
+                var suspects = new List<string>();
+                var others = new List<string>();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string raw in provider.Models ?? [])
+                {
+                    string id = raw?.Trim();
+                    if (string.IsNullOrEmpty(id) || !seen.Add(id) || settings.ModelDisabled(id)) continue;
+                    if (MediaModels.IsImageModel(id)) continue;
+
+                    if (registered.Contains(id)) { found.Add(id); continue; }
+                    string type = (settings.PropsFor(id)?.Type ?? "").Trim();
+                    if (type.Equals("decision", StringComparison.OrdinalIgnoreCase)) { found.Add(id); continue; }
+                    if (type.Equals("chat", StringComparison.OrdinalIgnoreCase)) continue;
+                    // 清单已声明 decision 的直接采信；声明 chat 但名字像决策模型（路由器清单可能标错）仍先探
+                    if (known.TryGetValue(id, out string kind) && kind == "decision") { found.Add(id); continue; }
+                    if (ModelKinds.IsDecisionName(id)) { suspects.Add(id); continue; }
+                    if (known.ContainsKey(id)) continue;   // 清单已声明 chat，不用探测
+                    others.Add(id);
+                }
+
+                // 名字疑似的最先探；其余未知模型只在模型很少的提供商逐个探，避免一次几十上百个付费请求。
+                // shortcut: 大目录里的非疑似决策模型靠手动类型标记，等 /models 报类型再自动识别。
+                var candidates = suspects;
+                if (others.Count <= ProbeLimit) candidates.AddRange(others);
+                foreach (string id in candidates.OrderBy(id => id, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (found.Contains(id)) continue;
+                    switch (await ProbeAsync(provider, id))
+                    {
+                        case ProbeKind.Decision:
+                            found.Add(id);
+                            SetType(settings, id, "decision");
+                            changed = true;
+                            break;
+                        case ProbeKind.Chat:
+                            SetType(settings, id, "chat");
+                            changed = true;
+                            break;
+                        case ProbeKind.NoEndpoint:
+                            goto nextProvider;
+                    }
+                }
+            nextProvider:;
+            }
+
+            settings.DecisionModels ??= [];
+            foreach (string id in found)
+                if (!settings.DecisionModels.Contains(id, StringComparer.OrdinalIgnoreCase))
+                {
+                    settings.DecisionModels.Add(id);
+                    changed = true;
+                }
+            if (changed) settings.Save();
+        }
+
+        private static void SetType(AppSettings settings, string id, string type)
+        {
+            settings.ModelProps ??= new Dictionary<string, ModelProps>(StringComparer.OrdinalIgnoreCase);
+            var props = settings.PropsFor(id);
+            if (props == null)
+            {
+                props = new ModelProps();
+                settings.ModelProps[id.Trim()] = props;
+            }
+            props.Type = type;
+        }
+
+        /// <summary>清单接口：返回 (id, 输出模态推出的类型)；拿不到清单返回 null。</summary>
+        private static async Task<List<(string Id, string Kind)>> ListAsync(string baseUrl, string key)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/models");
                 if (!string.IsNullOrWhiteSpace(key))
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
                 using var response = await Http.SendAsync(request);
@@ -93,19 +179,86 @@ namespace OpenLoop.App
                 using var doc = JsonDocument.Parse(body);
                 if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
                     return null;
-                var ids = new List<string>();
+
+                var models = new List<(string, string)>();
                 foreach (var item in data.EnumerateArray())
                 {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
                     string id = item.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String
                         ? idEl.GetString()
-                        : (item.ValueKind == JsonValueKind.String ? item.GetString() : null);
-                    if (!string.IsNullOrWhiteSpace(id)) ids.Add(id.Trim());
+                        : null;
+                    string kind = string.IsNullOrWhiteSpace(id) ? null : ModelKinds.Read(item);
+                    if (kind != null) models.Add((id.Trim(), kind));
                 }
-                return ids;
+                return models;
             }
             catch
             {
-                return null;   // 没有这个端点 / 网络不通：该提供商不参与，静默
+                return null;
+            }
+        }
+
+        private enum ProbeKind { Decision, Chat, Inconclusive, NoEndpoint }
+
+        /// <summary>
+        /// 打一次最小的 /systemone choice 请求判断模型是不是决策模型。
+        /// 200 且有 answers.*.choice = 是；404/405 = 提供商没有这个端点；
+        /// 400/422 = 该模型不接受 System One 请求；其余（鉴权、限流、超时）不下结论。
+        /// </summary>
+        private static async Task<ProbeKind> ProbeAsync(ProviderConfig provider, string model)
+        {
+            string baseUrl = provider.BaseUrl?.Trim()?.TrimEnd('/');
+            if (string.IsNullOrWhiteSpace(baseUrl)) return ProbeKind.Inconclusive;
+
+            var payload = new
+            {
+                model,
+                state = "OpenLoop 决策引擎连通性探测。",
+                questions = new Dictionary<string, object>
+                {
+                    ["probe"] = new
+                    {
+                        type = "choice",
+                        instructions = "这条 state 是否在描述一次连通性探测？",
+                        criteria = new Dictionary<string, string> { ["yes"] = "是", ["no"] = "否" }
+                    }
+                }
+            };
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/systemone")
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(payload, Json), Encoding.UTF8, "application/json")
+                };
+                string key = AppSettings.ResolveKey(provider);
+                if (!string.IsNullOrWhiteSpace(key))
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                using var response = await Http.SendAsync(request, cts.Token);
+                string body = await response.Content.ReadAsStringAsync(cts.Token);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("answers", out var answers) && answers.ValueKind == JsonValueKind.Object)
+                        foreach (var item in answers.EnumerateObject())
+                            if (item.Value.ValueKind == JsonValueKind.Object
+                                && item.Value.TryGetProperty("choice", out var choice)
+                                && choice.ValueKind == JsonValueKind.String)
+                                return ProbeKind.Decision;
+                    return ProbeKind.Inconclusive;
+                }
+
+                int code = (int)response.StatusCode;
+                if (code is 404 or 405) return ProbeKind.NoEndpoint;
+                // 400/422 = 该模型不接受 System One 请求（有的提供商返回空 body），明确不是决策模型
+                if (code is 400 or 422) return ProbeKind.Chat;
+                return ProbeKind.Inconclusive;
+            }
+            catch
+            {
+                return ProbeKind.Inconclusive;
             }
         }
 

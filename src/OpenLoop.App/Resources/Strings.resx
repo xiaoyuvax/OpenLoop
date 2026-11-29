@@ -852,6 +852,18 @@
   <data name="ModelPropsTitle" xml:space="preserve">
     <value>模型属性</value>
   </data>
+  <data name="ModelType" xml:space="preserve">
+    <value>模型类型</value>
+  </data>
+  <data name="ModelTypeAuto" xml:space="preserve">
+    <value>自动（探测）</value>
+  </data>
+  <data name="ModelTypeChat" xml:space="preserve">
+    <value>文本对话</value>
+  </data>
+  <data name="ModelTypeDecision" xml:space="preserve">
+    <value>决策模型</value>
+  </data>
   <data name="ModelSearchHint" xml:space="preserve">
     <value>输入搜索模型；点添加加入列表</value>
   </data>
@@ -2578,5 +2590,11 @@
   </data>
   <data name="HarnessConfigPrompt" xml:space="preserve">
     <value>Harness 配置</value>
+  </data>
+  <data name="ContextAuto" xml:space="preserve">
+    <value>自动（目录 / 内置表）</value>
+  </data>
+  <data name="ContextLimitHint" xml:space="preserve">
+    <value>下拉修改当前模型的上下文上限（自动 = 按目录 / 内置表）</value>
   </data>
 </root>

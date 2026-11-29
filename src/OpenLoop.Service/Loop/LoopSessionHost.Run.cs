@@ -454,7 +454,8 @@ namespace OpenLoop.Service.Loop
             string systemPrompt = loop.BuildSystemPrompt(
                 LoopRolePrompt.Role, LoopRolePrompt.Rules,
                 settings.UseAgentsMd ? AgentsInstructions.Load(writeScope.Root, AppSettings.GlobalAgentsPath) : null,
-                writeScope.Root, LoopRolePrompt.Access);
+                writeScope.Root, LoopRolePrompt.Access,
+                appendix: LayoutGuide.Text(workspace, writeScope.Root));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(activeSkills, skillProblems);

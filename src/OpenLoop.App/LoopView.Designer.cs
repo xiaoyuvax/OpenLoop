@@ -26,12 +26,16 @@
         private FilePreviewView _fileView;
         private PuppetActionView _puppetView;
         private LoopAppView _loopAppView;
+        private TableLayoutPanel _detailGrid;
+        private TableLayoutPanel _rowWorkspace;
+        private TableLayoutPanel _rowContext;
+        private AntdUI.Label _lblDWorkspace;
         private AntdUI.Label _lblDModel;
         private AntdUI.Label _lblDEffort;
         private AntdUI.Label _lblDCtx;
+        private AntdUI.Select _selDCtx;
         private AntdUI.Label _lblDCost;
         private AntdUI.Label _lblDStatus;
-        private AntdUI.Label _lblDPath;
         private AntdUI.Label _lblDOutside;
         private AntdUI.Switch _switchDOutside;
         private AntdUI.Label _lblDSensitive;
@@ -95,12 +99,16 @@
             _detailFlow = new FlowLayoutPanel();
             _sideBtw = new SideWorkView();
             _fileView = new FilePreviewView();
+            _detailGrid = new TableLayoutPanel();
+            _rowWorkspace = new TableLayoutPanel();
+            _rowContext = new TableLayoutPanel();
+            _lblDWorkspace = new AntdUI.Label();
             _lblDModel = new AntdUI.Label();
             _lblDEffort = new AntdUI.Label();
             _lblDCtx = new AntdUI.Label();
+            _selDCtx = new AntdUI.Select();
             _lblDCost = new AntdUI.Label();
             _lblDStatus = new AntdUI.Label();
-            _lblDPath = new AntdUI.Label();
             _lblDOutside = new AntdUI.Label();
             _switchDOutside = new AntdUI.Switch();
             _lblDSensitive = new AntdUI.Label();
@@ -274,53 +282,29 @@
             _fileView.Dock = DockStyle.Fill;
             _fileView.Visible = false;
 
-            // 多行说明：AutoSize 只按单行量高度，长模型名/状态会被裁成一行（F-20ed0f28）；
-            // 高由 ApplyDetail 里的 FitWrapped 按换行重算（与 SessionView 详情页同一控件口径：AntdUI.Label）
-            _lblDModel.AutoSize = false;
-            _lblDModel.Width = 260;
-            _lblDModel.MaximumSize = new Size(260, 0);
+            DetailRows.ConfigureGrid(_detailGrid);
+            DetailRows.ConfigureLabel(_lblDWorkspace);
+            DetailRows.ConfigureLabel(_lblDModel);
+            DetailRows.ConfigureLabel(_lblDEffort);
+            DetailRows.ConfigureLabel(_lblDCtx);
+            DetailRows.ConfigureLabel(_lblDCost);
+            DetailRows.ConfigureLabel(_lblDStatus);
+            _lblDWorkspace.Text = Localization.T("Workspace") + ": —";
+            _lblDWorkspace.ShowTooltip = false;   // 用 _tips 显示全路径，不要 AntdUI 自己的全文 tooltip
             _lblDModel.Text = Localization.T("Model") + ": —";
-            _lblDModel.Font = new Font("Segoe UI", 9F);
-            _lblDModel.ForeColor = UiStyle.Text;
-            _lblDModel.Margin = new Padding(0, 2, 0, 8);
-
-            _lblDEffort.AutoSize = true;
             _lblDEffort.Text = Localization.T("Effort") + ": —";
-            _lblDEffort.Font = new Font("Segoe UI", 9F);
-            _lblDEffort.ForeColor = UiStyle.Muted;
-            _lblDEffort.Margin = new Padding(0, 0, 0, 8);
-
-            _lblDCtx.AutoSize = true;
             _lblDCtx.Text = Localization.T("Context") + ": —";
-            _lblDCtx.Font = new Font("Segoe UI", 9F);
-            _lblDCtx.ForeColor = UiStyle.Muted;
-            _lblDCtx.Margin = new Padding(0, 0, 0, 8);
-
-            _lblDCost.AutoSize = true;
             _lblDCost.Text = Localization.T("Cost") + ": —";
-            _lblDCost.Font = new Font("Segoe UI", 9F);
-            _lblDCost.ForeColor = UiStyle.Muted;
-            _lblDCost.Margin = new Padding(0, 0, 0, 8);
-
-            _lblDStatus.AutoSize = false;
-            _lblDStatus.Width = 260;
-            _lblDStatus.MaximumSize = new Size(260, 0);
             _lblDStatus.Text = Localization.T("Status") + ": —";
-            _lblDStatus.Font = new Font("Segoe UI", 9F);
+            _lblDModel.ForeColor = UiStyle.Text;
+            _lblDWorkspace.ForeColor = UiStyle.Text;
             _lblDStatus.ForeColor = UiStyle.Text;
-            _lblDStatus.Margin = new Padding(0, 0, 0, 8);
 
-            _lblDPath.AutoSize = false;
-            _lblDPath.Width = 260;
-            _lblDPath.Height = 30;
-            _lblDPath.Text = "";
-            _lblDPath.Font = new Font("Segoe UI", 8.5F);
-            _lblDPath.ForeColor = UiStyle.Muted;
-            _lblDPath.PrefixSvg = UiIcons.Of(UiIcons.Folder, UiStyle.Muted);
-            _lblDPath.TextAlign = ContentAlignment.MiddleLeft;
-            _lblDPath.AutoEllipsis = true;
-            _lblDPath.IconGap = 6;
-            _lblDPath.Margin = new Padding(0, 0, 0, 8);
+            DetailRows.ConfigureWorkspaceRow(_rowWorkspace);
+            DetailRows.ConfigureIconButton(_btnOpenWorkspace);
+            DetailRows.ConfigureContextRow(_rowContext);
+            DetailRows.ConfigureContextSelect(_selDCtx);
+            _selDCtx.SelectedValueChanged += OnContextLimitChanged;
 
             _switchDOutside.CheckedChanged += OnDetailPermChanged;
             _switchDSensitive.CheckedChanged += OnDetailPermChanged;
@@ -339,17 +323,23 @@
             _permBox.Controls.Add(_permRowOutside);
             _permBox.Controls.Add(_permRowSensitive);
 
-            _detailFlow.Controls.Add(_lblDModel);
-            _detailFlow.Controls.Add(_lblDEffort);
-            _detailFlow.Controls.Add(_lblDCtx);
-            _detailFlow.Controls.Add(_lblDCost);
-            _detailFlow.Controls.Add(_lblDStatus);
-            _detailFlow.Controls.Add(_lblDPath);
+            _rowWorkspace.Controls.Add(_lblDWorkspace, 0, 0);
+            _rowWorkspace.Controls.Add(_btnOpenWorkspace, 1, 0);
+            _rowContext.Controls.Add(_lblDCtx, 0, 0);
+            _rowContext.Controls.Add(_selDCtx, 1, 0);
+            _detailGrid.Controls.Add(_rowWorkspace, 0, 0);
+            _detailGrid.SetColumnSpan(_rowWorkspace, 2);
+            _detailGrid.Controls.Add(_lblDModel, 0, 1);
+            _detailGrid.Controls.Add(_lblDEffort, 1, 1);
+            _detailGrid.Controls.Add(_rowContext, 0, 2);
+            _detailGrid.SetColumnSpan(_rowContext, 2);
+            _detailGrid.Controls.Add(_lblDCost, 0, 3);
+            _detailGrid.Controls.Add(_lblDStatus, 1, 3);
+            _detailFlow.Controls.Add(_detailGrid);
             _detailFlow.Controls.Add(_btnIterate);
             _detailFlow.Controls.Add(_btnCommit);
             _detailFlow.Controls.Add(_btnPush);
             _detailFlow.Controls.Add(_btnRollback);
-            _detailFlow.Controls.Add(_btnOpenWorkspace);
             // 审批豁免是全局设置、不是动作按钮：放在按钮组下方，单独一组
             _detailFlow.Controls.Add(_permBox);
 
@@ -563,13 +553,10 @@
             _btnRollback.Click += OnRollbackClick;
 
             _btnOpenWorkspace.Name = "btnOpenWorkspace";
-            _btnOpenWorkspace.Text = Localization.T("OpenWorkspace");
-            _btnOpenWorkspace.Radius = 8;
-            _btnOpenWorkspace.Height = 34;
-            _btnOpenWorkspace.Width = 236;
             _btnOpenWorkspace.IconSvg = UiIcons.Of(UiIcons.Folder, UiStyle.Text);
-            _btnOpenWorkspace.Margin = new Padding(0, 4, 0, 8);
             _btnOpenWorkspace.Click += OnOpenWorkspace;
+            _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
+            _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
 
             _lblStatus.AutoSize = true;
             _lblStatus.Text = "";

@@ -16,12 +16,20 @@ namespace OpenLoop.App
             ("1M", 1000000)
         ];
 
+        /// <summary>模型类型：空 = 未判定（决策模型探测会试），chat = 文本对话，decision = 决策模型。</summary>
+        private static readonly (string Label, string Value)[] TypeChoices =
+        [
+            (Localization.T("ModelTypeAuto"), ""),
+            (Localization.T("ModelTypeChat"), "chat"),
+            (Localization.T("ModelTypeDecision"), "decision")
+        ];
+
         private string _autoText = "";
 
         public ModelPropsForm() => InitializeComponent();
 
-        /// <summary>模型 id、显示名称、已保存的上下文覆盖；autoLimit 是当前自动解析出来的值。</summary>
-        public void Initialize(string modelId, string displayName, int contextLimit, int autoLimit)
+        /// <summary>模型 id、显示名称、已保存的上下文覆盖、类型；autoLimit 是当前自动解析出来的值。</summary>
+        public void Initialize(string modelId, string displayName, int contextLimit, int autoLimit, string type = "")
         {
             _txtId.Text = modelId ?? "";
             _txtName.Text = displayName ?? "";
@@ -33,6 +41,12 @@ namespace OpenLoop.App
             _selCtx.SelectedIndex = index >= 0 ? index : 0;
             _selCtx.SelectedIndexChanged += (_, _) => UpdateHint();
             UpdateHint();
+
+            foreach (var (label, value) in TypeChoices)
+                _selType.Items.Add(new AntdUI.SelectItem(label) { Tag = value });
+            int typeIndex = Array.FindIndex(TypeChoices,
+                c => c.Value == (type ?? "").Trim().ToLowerInvariant());
+            _selType.SelectedIndex = typeIndex >= 0 ? typeIndex : 0;
         }
 
         public string ModelId => _txtId.Text.Trim();
@@ -40,6 +54,8 @@ namespace OpenLoop.App
         public string DisplayName => _txtName.Text.Trim();
 
         public int ContextLimit => _selCtx.SelectedValue is int value ? value : 0;
+
+        public string ModelType => _selType.SelectedValue as string ?? "";
 
         private void UpdateHint()
         {

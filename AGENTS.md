@@ -1,12 +1,12 @@
 # OpenLoop 开发约定
 
-> 通用规则（编码、PS/cmd 陷阱、提交纪律、dry-run、文档只写已验证等）见全局 `..\AGENTS.md`；本文件只记本项目特有约定。
+> 通用规则（编码、PS/cmd 陷阱、提交纪律、dry-run、文档只写已验证等）见全局 `%APPDATA%\OpenLoop\AGENTS.md`（`AppSettings.GlobalAgentsPath`）；本文件只记本项目特有约定。
 
 ## 定位
 
 - OpenLoop 是一个自演进 agent 设施：**Worker（前台）** 面向用户干活，**Loop（后台）** 是 OpenLoop 自己的 Worker——开发与维护它的源码、编排二进制迭代，并观察 Worker 与用户判定来演进工作区 Harness 参数。
 - Worker 与 Loop 各自是独立进程（A / I，同一个壳拉起与收摊），活动周期不同：Worker 跟任务走，Loop 由事件驱动（**演进**由 DrainSpool 攒够新证据后自动启动、跑到结束条件；**观察/开发轮**仍由人工发起——用户消息、/complain、转交或 Puppet，无人触发时 Loop 不自己开观察轮）。
-- Loop 的工区 = 部署态（安装根：`src/` 克隆、`backends/`、`versions/`）+ 开发态（源码仓库与同级组件），两种布局等效、路径由 `SourceSync` 解析；源码有完全管理权，二进制只读（只经迭代/换版流程改）。
+- Loop 的工区 = 部署态 + 开发态两种布局（等效）：具体路径以系统提示词「布局与路径」一节为准，本文件只记规则；源码有完全管理权，二进制只读（只经迭代/换版流程改）。
 - **每次只迭代一个角色**：迭代 Worker 时 Loop 不变，反之亦然；两者二进制可以分别替换（`versions/<role>/`），但协议号必须对齐，替换只能走「登记 → 交接 → 重启 → 回滚」。
 - **Worker 与 Loop 的 harness（agent 中性的控制逻辑）及壳 UI 的基本功能始终保持一致对齐**：只有角色/功能区分造成的合理差异可以例外；改一侧时同步检查另一侧。
 - **Worker 与 Loop 的会话窗口按同一套界面操作体验实现**：输入框与排队队列（Enter/Ctrl+Enter/Shift+Enter 语义、「立即/等本轮」、编辑/删除、Stop 后暂停续发）、停止/打断、附件、模型选择、右侧预览等操作，两侧行为、提示文案与状态复位必须一致；允许的差异只有角色本身造成的部分——刻意的视觉识别设计，以及工具/能力范围（如 Loop 的迭代、仓库动作）不同。改一侧的交互语义时，另一侧同轮对齐（含 Web 壳同一功能的对应文案）。
@@ -23,17 +23,11 @@
 - **TargetCentricFacility（TCF）**：左栏编辑器这类工具的统称——面向用户的文本多轮可视化编辑交互，对同一数据做多轮雕塑性修改。性质类似内建 Tool 但**不常设**：内建于壳、只有壳支持才启用、不进提示词与常设工具表——**未启用时 agent 不知道它存在**；agent 的认知来自宿主临时插入的消息（文件路径 + 属性/接口指南）。agent 经 Puppet A/B 面的专用属性（长度/行数/脏标志/保存路径等）与 Action（区段读写、替换、插入、删除、尾部追加、撤回、保存）操作编辑器本体；编辑只在壳内存、实时可见，用户确认前不落盘；关闭=隐藏（内容驻留内存），有未保存内容时通知 agent 询问用户保存或放弃。保存路径放 tooltip，保存状态用图标+色彩复用保存按钮，工具栏按钮一律图标化（省多语种文案）。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
 - **Harness 两种生效方式**（`HarnessMode`，`loop/harness.json` 存 mode，Harness 页与 Web 同一颗切换按钮）：`direct` = 用户直配，Prompt / `AGENTS.md` 改了下个会话直接生效；`eval` = A/B 评测，改动先落候选包 `.openloop/eval/candidates/pending/`（编辑面换成候选文件，左栏标题带「（候选）」），演进时叠到候选激活集上过考核题，严格更好才 `CommitPending` 覆盖正式文件。候选未采纳前正式文件与当前激活集都不变。
 
-## 部署布局与开发布局（路径必读，别靠试错）
-
-- 两种布局等效、路径一律由 `SourceSync` 解析，不要写死：**开发布局**是源码仓库根（当前目录有 `OpenLoop.slnx`）；**部署布局**是安装根 `<安装根>\src\openloop\`（源码克隆与二进制放在一起）。Loop 的文件工具（读/写/列表）根 = `LoopScope.SourceRoot`（源码根），与「会话工作区」是两个不同的根。
-- **会话工作区 ≠ 源码根**：/complain、用户转交的会话带一个「来源会话工作区」（如 `D:\PUB\OpenLoop`），证据类工具（trace/chats/账本）挂在那里，LoopApp 也落在 `<会话工作区>\.openloop\tmp\LoopApps\<slug>\`。相对路径按源码根解析，所以用相对路径读 `.openloop/...` 会指到源码根下那份（不存在或不是同一个）——**跨根操作一律用绝对路径**，`<会话工作区>\.openloop\tmp` 的越界写会自动放行。
-- 拿不准「某个相对路径到底指哪」时，先用只读工具列一下父目录确认，不要连续试错。
-
 ## 构建与验证
 
 - 构建：`dotnet build OpenLoop.slnx`
 - Core 测试：`dotnet test tests\OpenLoop.Core.Tests`
-- ChatFlow 测试：`dotnet test ..\ChatFlow\ChatFlow.Tests`（跨仓库引用）。同级组件检出在 `..\<组件>`（= `src\<组件>`），不是 `D:\PUB\<组件>`；改了组件源码（`ProjectReference` 走源码）要一起编消费方（`src\OpenLoop.App`/`src\OpenLoop.Service`），只编组件不算验证接口。
+- ChatFlow 测试：`dotnet test ..\ChatFlow\ChatFlow.Tests`（跨仓库引用）。同级组件在源码根上一级的 `..\<组件>`，不是 `D:\PUB\<组件>`；改了组件源码（`ProjectReference` 走源码）要一起编消费方（`src\OpenLoop.App`/`src\OpenLoop.Service`），只编组件不算验证接口。
 - ChatFlow 多目标框架（net7~net10）：构建不要带 `-f`，否则 `net7.0` 的 `#if` 分支漏编。
 - `dotnet build`/`dotnet test` 的 stdout 在中文 Windows 是本地码页（工具里看是乱码）：判成败只看退出码。
 - Web 壳前端改完跑 `node --check src\OpenLoop.Service\wwwroot\app.js`。
@@ -127,10 +121,10 @@
 - **读写分离**：只读方法不得写盘/建目录（判据：让它返回空，程序还能不能跑——能跑就不该「确保存在」）；「确保存在」由显式写入口承担。
 - 请求体构建抽成 `internal` 纯函数并单测，不在 async 方法里内联拼字典；可空字段条件写入（`JsonIgnoreCondition.WhenWritingNull` 不作用于 `Dictionary` 的值）。
 - WinForms 菜单不要在 `Closed` 里同步 `Dispose`（`ModalMenuFilter` 还会访问句柄，抛 `ObjectDisposedException` 崩进程），用 `BeginInvoke` 延后销毁。
-- A/I 二进制一律从安装目录 `backends\` 启动；`%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha>\` 只是存档与回退源，每角色只留当前 + 上一版（壳启动与换版后各清一次）。换版 = 存档 → 覆盖 `backends\`（旧文件先备份）→ 重启；起不来用备份还原。
+- **换版**：`backends\` 放当前版本，`versions\<role>\` 只留当前 + 上一版（壳启动与换版后各清一次）；换版 = 存档 → 覆盖 `backends\`（旧文件先备份）→ 重启，起不来用备份还原。
 - 参与迭代的外部组件在仓库根 `components.json`（url / 检出目录 / 程序集 / 版本号文件 / `consumers` / `packageId`+`packageVersion`）；清单缺失或漏项按内置官方组件兜底（临时组件不进兜底）。换 fork 只改该组件的 `url`，由 Loop 代改；`consumers` 没写对，组件会判成「走包」而不参与迭代。源码拉不到时按 `packageId` 走包（消费方 csproj 按 `-p:OpenLoopPkg_<包id去标点>` 注入条件引用），本轮不参与迭代；`packageVersion` 只是下限，实际取 nuget.org 上 >= 它的最高稳定版，最新版编不过就退回它。没有 `packageId` 是硬失败，留给用户处理。
 - **openui 资产改动必须同步改壳里的指纹**：`src/OpenUI/skills/openui` 不是版本节点（没有 `<Version>`），内容指纹记在 `src/OpenLoop.App/OpenUiAssets.cs` 的 `Hash`；改该目录任何文件后编一次，`OpenLoop.App.csproj` 的 `VerifyOpenUiAssetsGate`（`InitialTargets`，同一套算法）会报错并给出新指纹，替换即可（不替换就编译不过，这是硬约束，不靠约定）。指纹进壳源码 → 壳内容指纹变化 → 壳 patch 升版 → 迭代不再判「没有部件需要更新」，末尾的 `openui` 步骤把技能覆盖同步到 `%APPDATA%\OpenLoop\skills\openui`（`LoopAppPaths.SyncSkill`）；既有应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。无窗口迭代把这批 openui 改动视作本轮计划内（`IterationRunner.UnexpectedChanges`）。同步步骤本身是二进制里的代码，加它的那一轮仍由旧二进制执行（下一轮才发）；跳过迭代直接跑工作树时需手工同步一次（2026-11-27 反馈：app 里是旧 css）。**Web 壳不用这套门禁**：它的 openui 资产随 `wwwroot` 一起部署，没有独立换版校验。
-- **临时文件一律放工作区 `.openloop/tmp/`**（已 gitignore，可按用途分子目录，如 `.openloop/tmp/attachments`、`.openloop/tmp/images`）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，**禁止写到仓库根、`%TEMP%`、用户目录或其它位置**；要留档的内容写进 docs/ 或代码注释，不要留在临时目录。
+- **临时文件一律放 `.openloop/tmp/`**（实际位置见系统提示词「布局与路径」；已 gitignore，可按用途分子目录）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，**禁止写到仓库根、`%TEMP%`、用户目录或其它位置**；要留档的内容写进 docs/ 或代码注释，不要留在临时目录。
 
 ## 设计器兼容（强制）
 

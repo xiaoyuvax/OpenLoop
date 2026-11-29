@@ -28,10 +28,15 @@ namespace OpenLoop.App
         private PuppetActionView _puppetView;
         private LoopAppView _loopAppView;
         private BrowserView _browser;
+        private TableLayoutPanel _detailGrid;
+        private TableLayoutPanel _rowWorkspace;
+        private TableLayoutPanel _rowContext;
         private AntdUI.Button _btnOpenWorkspace;
+        private AntdUI.Label _lblDWorkspace;
         private AntdUI.Label _lblDModel;
         private AntdUI.Label _lblDEffort;
         private AntdUI.Label _lblDCtx;
+        private AntdUI.Select _selDCtx;
         private AntdUI.Label _lblDCost;
         private AntdUI.Label _lblDStatus;
     private AntdUI.Label _lblDOutside;
@@ -114,10 +119,15 @@ namespace OpenLoop.App
             _loopFlow = new FlowLayoutPanel();
             _btnPendingSurveys = new AntdUI.Button();
             _detailFlow = new FlowLayoutPanel();
+            _detailGrid = new TableLayoutPanel();
+            _rowWorkspace = new TableLayoutPanel();
+            _rowContext = new TableLayoutPanel();
             _btnOpenWorkspace = new AntdUI.Button();
+            _lblDWorkspace = new AntdUI.Label();
             _lblDModel = new AntdUI.Label();
             _lblDEffort = new AntdUI.Label();
             _lblDCtx = new AntdUI.Label();
+            _selDCtx = new AntdUI.Select();
             _lblDCost = new AntdUI.Label();
             _lblDStatus = new AntdUI.Label();
             _lblDOutside = new AntdUI.Label();
@@ -511,39 +521,29 @@ namespace OpenLoop.App
             _lblCandidate.ForeColor = UiStyle.Muted;
             _lblCandidate.Margin = new Padding(0, 2, 0, 6);
 
-            _lblDModel.AutoSize = true;
+            DetailRows.ConfigureGrid(_detailGrid);
+            DetailRows.ConfigureLabel(_lblDWorkspace);
+            DetailRows.ConfigureLabel(_lblDModel);
+            DetailRows.ConfigureLabel(_lblDEffort);
+            DetailRows.ConfigureLabel(_lblDCtx);
+            DetailRows.ConfigureLabel(_lblDCost);
+            DetailRows.ConfigureLabel(_lblDStatus);
+            _lblDWorkspace.Text = Localization.T("Workspace") + ": —";
+            _lblDWorkspace.ShowTooltip = false;   // 用 _tips 显示全路径，不要 AntdUI 自己的全文 tooltip
             _lblDModel.Text = Localization.T("Model") + ": —";
-            _lblDModel.Font = new Font("Segoe UI", 9F);
-            _lblDModel.ForeColor = UiStyle.Text;
-            _lblDModel.MaximumSize = new Size(260, 0);
-            _lblDModel.Margin = new Padding(0, 2, 0, 8);
-
-            _lblDEffort.AutoSize = true;
             _lblDEffort.Text = Localization.T("Effort") + ": —";
-            _lblDEffort.Font = new Font("Segoe UI", 9F);
-            _lblDEffort.ForeColor = UiStyle.Muted;
-            _lblDEffort.Margin = new Padding(0, 0, 0, 8);
-
-            _lblDCtx.AutoSize = true;
             _lblDCtx.Text = Localization.T("Context") + ": —";
-            _lblDCtx.Font = new Font("Segoe UI", 9F);
-            _lblDCtx.ForeColor = UiStyle.Muted;
-            _lblDCtx.Margin = new Padding(0, 0, 0, 8);
-            _lblDCtx.Cursor = Cursors.Hand;
-            _lblDCtx.Click += OnEditContext;
-
-            _lblDCost.AutoSize = true;
             _lblDCost.Text = Localization.T("Cost") + ": —";
-            _lblDCost.Font = new Font("Segoe UI", 9F);
-            _lblDCost.ForeColor = UiStyle.Muted;
-            _lblDCost.Margin = new Padding(0, 0, 0, 8);
-
-            _lblDStatus.AutoSize = true;
             _lblDStatus.Text = Localization.T("Status") + ": —";
-            _lblDStatus.Font = new Font("Segoe UI", 9F);
+            _lblDModel.ForeColor = UiStyle.Text;
+            _lblDWorkspace.ForeColor = UiStyle.Text;
             _lblDStatus.ForeColor = UiStyle.Text;
-            _lblDStatus.MaximumSize = new Size(260, 0);
-            _lblDStatus.Margin = new Padding(0, 0, 0, 8);
+
+            DetailRows.ConfigureWorkspaceRow(_rowWorkspace);
+            DetailRows.ConfigureIconButton(_btnOpenWorkspace);
+            DetailRows.ConfigureContextRow(_rowContext);
+            DetailRows.ConfigureContextSelect(_selDCtx);
+            _selDCtx.SelectedValueChanged += OnContextLimitChanged;
 
             _switchDOutside.CheckedChanged += OnDetailPermChanged;
             _switchDSensitive.CheckedChanged += OnDetailPermChanged;
@@ -573,12 +573,7 @@ namespace OpenLoop.App
             _btnPendingSurveys.Click += OnOpenPendingSurveys;
 
             _btnOpenWorkspace.Name = "btnOpenWorkspace";
-            _btnOpenWorkspace.Text = Localization.T("OpenWorkspace");
-            _btnOpenWorkspace.Radius = 8;
-            _btnOpenWorkspace.Height = 34;
-            _btnOpenWorkspace.Width = 236;
             _btnOpenWorkspace.IconSvg = UiIcons.Of(UiIcons.Folder, UiStyle.Text);
-            _btnOpenWorkspace.Margin = new Padding(0, 4, 0, 8);
             _btnOpenWorkspace.Click += OnOpenWorkspace;
 
             _loopFlow.Controls.Add(_btnPendingSurveys);
@@ -603,12 +598,19 @@ namespace OpenLoop.App
             // 说明文字放最后：所有按钮之下，占住底部空白区
             _loopFlow.Controls.Add(_lblEvolveHint);
 
-            _detailFlow.Controls.Add(_lblDModel);
-            _detailFlow.Controls.Add(_lblDEffort);
-            _detailFlow.Controls.Add(_lblDCtx);
-            _detailFlow.Controls.Add(_lblDCost);
-            _detailFlow.Controls.Add(_lblDStatus);
-            _detailFlow.Controls.Add(_btnOpenWorkspace);
+            _rowWorkspace.Controls.Add(_lblDWorkspace, 0, 0);
+            _rowWorkspace.Controls.Add(_btnOpenWorkspace, 1, 0);
+            _rowContext.Controls.Add(_lblDCtx, 0, 0);
+            _rowContext.Controls.Add(_selDCtx, 1, 0);
+            _detailGrid.Controls.Add(_rowWorkspace, 0, 0);
+            _detailGrid.SetColumnSpan(_rowWorkspace, 2);
+            _detailGrid.Controls.Add(_lblDModel, 0, 1);
+            _detailGrid.Controls.Add(_lblDEffort, 1, 1);
+            _detailGrid.Controls.Add(_rowContext, 0, 2);
+            _detailGrid.SetColumnSpan(_rowContext, 2);
+            _detailGrid.Controls.Add(_lblDCost, 0, 3);
+            _detailGrid.Controls.Add(_lblDStatus, 1, 3);
+            _detailFlow.Controls.Add(_detailGrid);
             // 审批豁免是全局设置、不是动作按钮：放在按钮组下方，单独一组
             _detailFlow.Controls.Add(_permBox);
 

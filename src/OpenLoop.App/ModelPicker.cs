@@ -10,13 +10,27 @@ namespace OpenLoop.App
     /// </summary>
     internal static class DecisionModels
     {
-        /// <summary>设置里登记的决策模型 id 列表（不区分大小写去重）。</summary>
+        /// <summary>设置里登记的决策模型 id 列表（不区分大小写去重）；逐模型类型优先：decision 补进来，chat 排除。</summary>
         public static List<string> Registered(AppSettings settings)
-            => (settings?.DecisionModels ?? [])
+        {
+            var ids = (settings?.DecisionModels ?? [])
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Select(id => id.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            foreach (var pair in settings?.ModelProps ?? [])
+            {
+                string type = (pair.Value?.Type ?? "").Trim();
+                if (type.Equals("decision", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!ids.Contains(pair.Key, StringComparer.OrdinalIgnoreCase)) ids.Add(pair.Key.Trim());
+                }
+                else if (type.Equals("chat", StringComparison.OrdinalIgnoreCase))
+                {
+                    ids.RemoveAll(id => string.Equals(id, pair.Key, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+            return ids.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
 
         /// <summary>可用模型里被登记为决策模型的那些（沿用 ModelChoices 的来源与免费判定）。</summary>
         public static List<ModelInfo> All(AppSettings settings, bool onlyFree)
