@@ -11,6 +11,10 @@ namespace OpenLoop.App
     {
         public static List<ModelInfo> Build(AppSettings settings, bool onlyFree)
         {
+            // OpenCode 目录还没加载好（opencode 刚重启、壳刚起）时按需触发一次后台刷新：下拉重建
+            // 会再进来命中新目录，不用用户手动重启壳/重开页面。30 秒节流，刷新完成走 Changed 事件。
+            if (OpenCodeHub.Models.Count == 0) OpenCodeHub.EnsureFresh();
+
             var catalog = ModelCatalog.All;
             var result = new List<ModelInfo>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

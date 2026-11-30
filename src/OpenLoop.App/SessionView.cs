@@ -205,9 +205,12 @@ namespace OpenLoop.App
             _chat.SurveySkipped += (_, _) => { };
             LoadSurveys();
             ModelCatalog.Changed += OnCatalogChanged;
+            // OpenCode 目录异步刷新（Build 里 EnsureFresh 触发）：就绪/重刷后重填下拉
+            OpenLoop.Service.Models.OpenCodeHub.Changed += OnCatalogChanged;
             Disposed += (_, _) =>
             {
                 ModelCatalog.Changed -= OnCatalogChanged;
+                OpenLoop.Service.Models.OpenCodeHub.Changed -= OnCatalogChanged;
                 _targetPane.Shutdown();
                 _client?.Dispose();
                 _loopClient?.Dispose();
@@ -543,7 +546,8 @@ namespace OpenLoop.App
             }
             // 走右侧旁路：旁路有自己的 agent 上下文，LoopApp 工具已注入（owner = 本会话 id，共享右侧栏浏览器），
             // 让旁路用 LoopApp(table=...) 直接渲染，主会话不被打断。
-            RunSideWork(LoopAppTableRequest(table));
+            // 与 /loopapp 同一口径：请求由壳生成（不是用户敲的），按宿主消息样式展示。
+            RunSideWork(LoopAppTableRequest(table), hostNotice: true);
         }
 
         /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>
@@ -1216,7 +1220,7 @@ namespace OpenLoop.App
             _txtInput.Focus();
         }
 
-        private void RunSideWork(string request)
+        private void RunSideWork(string request, bool hostNotice = false)
         {
             if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
             ShowSidePage(1);
@@ -1229,7 +1233,7 @@ namespace OpenLoop.App
                 SideWorkEvicted?.Invoke(Session.Workspace, previous, _sideBtw.Model, _sideBtw.Effort, Session.Id);
                 _sideBtw.Reset();
             }
-            _sideBtw.Run(request, BuildHistory());
+            _sideBtw.Run(request, BuildHistory(), hostNotice);
         }
 
         private void OnSummarize(object sender, EventArgs e) => _ = SummarizeTitleAsync(force: true);

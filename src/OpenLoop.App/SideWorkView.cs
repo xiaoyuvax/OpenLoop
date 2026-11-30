@@ -131,8 +131,9 @@ namespace OpenLoop.App
         /// <summary>免费额度自愈读的用户动作计数；这个旁路已关/已销毁返回 null（自愈据此收工）。</summary>
         private int? UserEpochOf() => _closed || IsDisposed ? null : _userEpoch;
 
-        /// <summary>用给定上下文跑一次旁路任务；结果只落在本视图。</summary>
-        public async void Run(string text, IReadOnlyList<LlmMessage> context)
+        /// <summary>用给定上下文跑一次旁路任务；结果只落在本视图。
+        /// hostNotice = 宿主生成的请求（如表格标签点击）：界面按「宿主提示」折成一行、淡黄底，不冒充用户输入。</summary>
+        public async void Run(string text, IReadOnlyList<LlmMessage> context, bool hostNotice = false)
         {
             if (_running)
             {
@@ -218,7 +219,9 @@ namespace OpenLoop.App
             {
                 User = new ChatMessage("user", text),
                 Assistant = new ChatMessage("assistant", ""),
-                Streaming = true
+                Streaming = true,
+                Notice = hostNotice,
+                NoticeKind = hostNotice ? "host" : ""
             };
 
             _book.AddTurn(turn);
@@ -438,7 +441,7 @@ namespace OpenLoop.App
                     FreeLimitRecovery.TryStart(_recoveryKey, model, UserEpochOf, _ =>
                     {
                         if (UserEpochOf() == null) return false;
-                        RunOnUi(() => Run(text, context));
+                        RunOnUi(() => Run(text, context, hostNotice));
                         return true;
                     }, _recoveryKey);
                 }

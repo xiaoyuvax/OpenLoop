@@ -274,9 +274,11 @@ namespace OpenLoop.App
         {
             var (baseUrl, key) = settings.EndpointFor(model);
             string endpoint = baseUrl?.Trim()?.TrimEnd('/') + "/systemone";
+            // 同一模型登记在多个提供商时模型 id 带 @提供商（如 d3@AMD），上游端点只认裸 id，发出前剥掉
+            string payloadModel = settings.BareModel(model);
             var payload = new
             {
-                model,
+                model = payloadModel,
                 state,
                 questions = new Dictionary<string, object>
                 {

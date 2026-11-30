@@ -109,10 +109,23 @@ namespace OpenLoop.Service.Models
                     try
                     {
                         var catalogue = await LoadCatalogueAsync(endpoint, ct);
-                        _models = catalogue.Models;
-                        _byId = catalogue.ById;
-                        UiProviderConfig.BaseUrl = endpoint.Url;
-                        UiProviderConfig.Models = catalogue.Models.Select(m => m.Id).ToList();
+                        // 目录为空视为「服务还在初始化/半死」：不更新为 Ready，保留旧状态，
+                        // 让 EnsureFresh 还能重试；否则 opencode 刚重启时 /api/model 空 data
+                        // 会把 Ready + 空目录的假就绪写死，之后再也不重刷，模型下拉永远空。
+                        if (catalogue.Models.Count == 0)
+                        {
+                            AppLog.Warn("OpenCode 模型目录为空（服务可能仍在启动），保持未就绪");
+                        }
+                        else
+                        {
+                            _models = catalogue.Models;
+                            _byId = catalogue.ById;
+                            UiProviderConfig.BaseUrl = endpoint.Url;
+                            UiProviderConfig.Models = catalogue.Models.Select(m => m.Id).ToList();
+                            _endpoint = endpoint;
+                            if (previous?.Status != endpoint.Status)
+                                AppLog.Info($"OpenCode 服务：{endpoint.Status} {endpoint.Url}");
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -124,11 +137,11 @@ namespace OpenLoop.Service.Models
                     _models = [];
                     _byId = new Dictionary<string, OpenCodeModelRef>(StringComparer.OrdinalIgnoreCase);
                     UiProviderConfig.Models = [];
+                    _endpoint = endpoint;
+                    if (previous?.Status != endpoint.Status)
+                        AppLog.Info($"OpenCode 服务：{endpoint.Status} {endpoint.Url}");
                 }
 
-                _endpoint = endpoint;
-                if (previous?.Status != endpoint.Status)
-                    AppLog.Info($"OpenCode 服务：{endpoint.Status} {endpoint.Url}");
                 Changed?.Invoke();
             }
             catch (Exception ex)

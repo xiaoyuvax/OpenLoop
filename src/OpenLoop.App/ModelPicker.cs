@@ -37,10 +37,19 @@ namespace OpenLoop.App
         {
             var ids = Registered(settings);
             if (ids.Count == 0) return [];
-            var registered = ids.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // 同一模型登记在多个提供商时 ModelChoices.Build 会给 id 加 @提供商 后缀（如 d3@AMD），
+            // 过滤必须按裸 id 比较，否则带 @ 的决策模型一条都列不出来（AMD/AMD2/AMD3 同登记 d3 即触发）
+            var registered = ids.Select(BareId).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return ModelChoices.Build(settings, onlyFree)
-                .Where(m => registered.Contains(m.Id))
+                .Where(m => registered.Contains(BareId(m.Id)))
                 .ToList();
+        }
+
+        /// <summary>剥掉 ModelChoices 加的 @提供商 后缀；模型名本身不含 @（opencode/x@opencode 是完整 id，剥后仍与登记一致）。</summary>
+        internal static string BareId(string id)
+        {
+            int at = id.LastIndexOf('@');
+            return at > 0 ? id[..at] : id;
         }
     }
 
@@ -264,8 +273,10 @@ namespace OpenLoop.App
                 provider.Items.Add(new AntdUI.SelectItem(Localization.T("AllProviders")) { Tag = null });
                 foreach (var (name, tag) in ProviderList.All(settings))
                 {
+                    // 带 @提供商 的决策模型按裸 id 归它的提供商（AMD/AMD2/AMD3 同登记 d3 时三家的 d3@AMD 都要能列出）
                     if (DecisionModels.All(settings, onlyFree)
-                        .Any(m => (tag?.Models ?? []).Contains(m.Id, StringComparer.OrdinalIgnoreCase)))
+                        .Any(m => (tag?.Models ?? []).Contains(m.Id, StringComparer.OrdinalIgnoreCase)
+                            || (tag?.Models ?? []).Contains(DecisionModels.BareId(m.Id), StringComparer.OrdinalIgnoreCase)))
                         provider.Items.Add(new AntdUI.SelectItem(name) { Tag = tag });
                 }
                 provider.SelectedIndex = 0;
@@ -319,7 +330,9 @@ namespace OpenLoop.App
                 if (provider != null)
                 {
                     var ids = new HashSet<string>(provider.Models ?? [], StringComparer.OrdinalIgnoreCase);
-                    models = models.Where(m => ids.Contains(m.Id)).ToList();
+                    // 同款判定：模型 id 带 @提供商 时按裸 id 与提供商清单比对（ModelChoices.Build 同口径），
+                    // 否则选中 AMD 提供商时 AMD 的 d3@AMD 会被 FilterByProvider 判定不属于任何提供商而滤掉
+                    models = models.Where(m => ids.Contains(m.Id) || ids.Contains(DecisionModels.BareId(m.Id))).ToList();
                 }
 
                 _decisionModelSelect.Items.Clear();
