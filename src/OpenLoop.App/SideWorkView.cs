@@ -57,6 +57,9 @@ namespace OpenLoop.App
 
         /// <summary>宿主注入：旁路所属会话的标题，审批弹框标注来源用。</summary>
         internal string HostTitle { get; set; }
+        /// <summary>宿主注入：旁路所属会话 id；LoopApp 工具按它打开这个会话的网页页（与主会话同一道门）。</summary>
+        internal string OwnerId { get; set; } = "";
+
         private string _hostTitle => HostTitle ?? "";
 
         /// <summary>侧栏切到别的页时暂停渲染（旁路照常跑，数据照常写；切回来按最新数据重建）。
@@ -205,7 +208,7 @@ namespace OpenLoop.App
                 fullAccess ? _ => OpenLoop.Core.Safety.ApprovalDecision.AllowOnce : AskApproval;
             scope.Approve = approve;
             var tools = ToolRegistry.Workspace(scope, approve, skills, fullAccess,
-                null,
+                WorkerScopeRules.LoopApp(_workspace, OwnerId),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(_workspace));
             TraceWriter trace;
             try

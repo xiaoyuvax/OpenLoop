@@ -19,6 +19,9 @@ namespace OpenLoop.App
         /// <summary>OpenLoop 全局 AGENTS.md：不属于任何工作区，不登记账本、没有候选包。</summary>
         internal const string GlobalAgentsKind = "globalagents";
 
+        /// <summary>工作区里的普通文本文件（如 docs 下的设计文档）：只在本工作区内打开，不登记账本。</summary>
+        internal const string FileKind = "file";
+
         /// <summary>prompt | agents | …（以后：svg / gltf / web）。</summary>
         internal string Kind { get; init; }
         internal string Title { get; init; }
@@ -67,6 +70,28 @@ namespace OpenLoop.App
                 Path = OpenLoop.Service.Config.AppSettings.GlobalAgentsPath
             };
 
+        /// <summary>
+        /// 工作区里的普通文本文件：标题是文件名，没有「实际」页（磁盘就是它的实际形态）。
+        /// 只接受工作区内的路径——目标面板能把内容存回磁盘，不能借它写工作区外。
+        /// </summary>
+        internal static TargetSpec File(string workspace, string path)
+        {
+            string full = System.IO.Path.GetFullPath(path ?? "");
+            string root = System.IO.Path.GetFullPath(workspace ?? "").TrimEnd(System.IO.Path.DirectorySeparatorChar);
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(root))
+                throw new ArgumentException(Localization.T("TargetFileOutside"), path);
+            if (!full.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException(Localization.T("TargetFileOutside"), path);
+            if (!System.IO.File.Exists(full))
+                throw new ArgumentException(Localization.T("TargetFileNotFound"), path);
+            return new()
+            {
+                Kind = FileKind,
+                Title = System.IO.Path.GetFileName(full),
+                Path = full
+            };
+        }
+
         /// <summary>最近一次运行实际注入的系统提示词（trace 里落的 system.md）。</summary>
         internal static string NewestTracePrompt(string workspace)
         {
@@ -76,10 +101,10 @@ namespace OpenLoop.App
                 if (!Directory.Exists(dir)) return null;
                 var latest = Directory.GetDirectories(dir)
                     .OrderByDescending(d => System.IO.Path.GetFileName(d), StringComparer.Ordinal)
-                    .FirstOrDefault(d => File.Exists(System.IO.Path.Combine(d, "system.md")));
+                    .FirstOrDefault(d => System.IO.File.Exists(System.IO.Path.Combine(d, "system.md")));
                 return latest == null
                     ? null
-                    : File.ReadAllText(System.IO.Path.Combine(latest, "system.md"), Encoding.UTF8);
+                    : System.IO.File.ReadAllText(System.IO.Path.Combine(latest, "system.md"), Encoding.UTF8);
             }
             catch
             {
@@ -203,6 +228,13 @@ namespace OpenLoop.App
         private void ShowBanner()
         {
             if (_spec == null) return;
+            if (_spec.Kind == TargetSpec.FileKind)
+            {
+                // 普通文件没有对应的聊天命令：改动只经模型的目标动作，用户确认后保存
+                _banner.Text = Localization.T("TargetBannerFile");
+                FitBanner();
+                return;
+            }
             string command = _spec?.Kind switch
             {
                 TargetSpec.GlobalAgentsKind => Localization.T("TargetCommandGlobal"),

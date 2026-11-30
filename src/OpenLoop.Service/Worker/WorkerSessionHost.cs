@@ -32,6 +32,14 @@ namespace OpenLoop.Service.Worker
         public bool Streaming { get; set; }
         public bool Failed { get; set; }
 
+        /// <summary>这一轮实际调用的模型与强度（开轮时从会话抄下来）：中途改模型只影响下一轮，
+        /// 详情页靠它显示正在跑的那一轮真正在用的参数。</summary>
+        public string Model { get; set; } = "";
+        public string Effort { get; set; } = "";
+
+        /// <summary>这一轮开始时的上下文窗口（与 Model 同源）。</summary>
+        public int ContextLimit { get; set; }
+
         /// <summary>即时状态（例如「等待审批：shell …」）：运行中显示在对话尾部，结束时清空。</summary>
         public string Status { get; set; } = "";
 
@@ -54,6 +62,10 @@ namespace OpenLoop.Service.Worker
         /// <summary>被排队里的「立即」消息顶替（不是用户停止）：正文为空时不补占位说明，下一轮就是那条新消息。</summary>
         public bool Superseded { get; set; }
 
+        /// <summary>这一轮运行期间插进来的宿主消息（后台回调 / 同伴播报）：界面按宿主提示折成一行，
+        /// 不占轮次、也不进模型上下文（模型侧已经按 transcript 的 user 消息收到）。</summary>
+        public List<ChatNoteEntry> Notes { get; set; } = [];
+
         /// <summary>这一轮结束时的完整消息（含工具调用/结果），用于下一轮的上下文。</summary>
         public List<LlmMessage> Transcript { get; set; }
     }
@@ -72,6 +84,13 @@ namespace OpenLoop.Service.Worker
         public string Workspace { get; set; }
         public string Model { get; set; }
         public string Effort { get; set; }
+
+        /// <summary>正在跑的那一轮实际调用的模型/强度/上下文窗口；不在跑时为空。详情页在跑时以它为准，
+        /// 不能显示模型下拉里刚改却被下一轮才采用的值。</summary>
+        public string ActiveModel { get; set; } = "";
+        public string ActiveEffort { get; set; } = "";
+        public int ActiveContextLimit { get; set; }
+
         public string State { get; set; }
         public int Revision { get; set; }
         public bool Paused { get; set; }
@@ -255,6 +274,10 @@ namespace OpenLoop.Service.Worker
                     Reasoning = entry.Reasoning ?? "",
                     ToolLines = entry.ToolLines ?? "",
                     Timeline = entry.Timeline ?? "",
+                    // 宿主消息的折叠样式随对话落盘：不读回来，重开会话后整条回调就退化成用户自己的消息
+                    Notice = entry.Notice,
+                    NoticeKind = entry.NoticeKind ?? "",
+                    Notes = entry.Notes ?? [],
                     Phases = entry.Phases?.Select(p => new WorkerPhase
                     {
                         Thinking = p?.Thinking ?? "",
@@ -785,7 +808,7 @@ namespace OpenLoop.Service.Worker
             // 同伴提示截断、收尾后又立刻续跑一轮（F-e5cec5a7）；也不能排在队尾，
             // 长轮次要等整轮跑完才发，多步之后模型仍不知道有同伴在动。
             session.Inbox.Add((OpenLoop.Service.Web.SessionBoard.PeerNotice(
-                fresh.Select(p => p.Summary()).ToList()), null));
+                fresh.Select(p => p.Summary()).ToList()), null, "collab"));
             session.Revision++;
         }
 
@@ -893,6 +916,9 @@ namespace OpenLoop.Service.Worker
             var turn = new WorkerTurn
             {
                 User = text, Streaming = true,
+                Model = session.Model,
+                Effort = session.Effort,
+                ContextLimit = session.ContextLimit,
                 Notice = !string.IsNullOrWhiteSpace(noticeKind),
                 NoticeKind = noticeKind ?? ""
             };
@@ -1285,7 +1311,7 @@ namespace OpenLoop.Service.Worker
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
                 if (session.State == Running)
                 {
-                    session.Inbox.Add((text, label));
+                    session.Inbox.Add((text, label, "background"));
                     session.Revision++;
                     return true;
                 }
@@ -1309,24 +1335,12 @@ namespace OpenLoop.Service.Worker
                 var turn = session.Turns.LastOrDefault();
                 if (turn != null)
                 {
-                    foreach (var (text, _) in texts)
-                    {
-                        string line = BackgroundLine(text);
-                        turn.ToolLines = AppendToolLine(turn.ToolLines, line);
-                        (turn.TimelineRun ??= new RunTimeline()).Tool(line);
-                    }
+                    // 宿主消息只落宿主提示行（界面折成一行、淡黄底），不冒充工具调用行
+                    foreach (var (text, _, kind) in texts)
+                        turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = kind ?? "background" });
                 }
                 return texts.Select(t => new LlmMessage("user", t.Text) { BackgroundLabel = t.Label }).ToList();
             }
-        }
-
-        /// <summary>宿主消息在工具行里的一行摘要：首行（【后台回调】label）+ 结果行，去掉输出尾部。</summary>
-        private static string BackgroundLine(string text)
-        {
-            var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            string head = lines.Length > 0 ? lines[0].TrimEnd('\r') : "【后台回调】";
-            string status = lines.Length > 1 ? lines[1].TrimEnd('\r') : "";
-            return status.Length == 0 ? head : head + " · " + status;
         }
 
         /// <summary>
@@ -1336,12 +1350,15 @@ namespace OpenLoop.Service.Worker
         /// </summary>
         private static void RequeueUnsent(Session session)
         {
-            var texts = new List<(string Text, string Label)>(session.InboxHanded.Count + session.Inbox.Count);
+            var texts = new List<(string Text, string Label, string Kind)>(session.InboxHanded.Count + session.Inbox.Count);
             texts.AddRange(session.InboxHanded);
             texts.AddRange(session.Inbox);
             session.InboxHanded.Clear();
             session.Inbox.Clear();
-            foreach (var (text, _) in texts)
+            // 这些消息这回没送进模型：随轮次的显示也一起撤掉，下一轮按宿主提示重新落一条
+            var requeued = new HashSet<string>(texts.Select(t => t.Text ?? ""), StringComparer.Ordinal);
+            session.Turns.LastOrDefault()?.Notes.RemoveAll(n => requeued.Contains(n.Text ?? ""));
+            foreach (var (text, _, _) in texts)
                 session.Pending.Add(new PendingSend
                 {
                     Text = text, Tag = "background", Auto = true, NoticeKind = "background"
@@ -1431,6 +1448,7 @@ namespace OpenLoop.Service.Worker
                     Superseded = t.Superseded,
                     Notice = t.Notice,
                     NoticeKind = t.NoticeKind,
+                    Notes = t.Notes?.ToList(),
                     Model = session.Model,
                     Effort = session.Effort,
                     // 中途快照：这一轮还在跑，读回来据此区分「跑到一半崩了」与「真的什么都没产出」
@@ -1549,12 +1567,25 @@ namespace OpenLoop.Service.Worker
         {
             int perMinute = CallRate.PerMinute(session.Model);
             if (perMinute <= 0) perMinute = session.ThrottlePerMinute;
+            // 限流等待开始/结束要让客户端换帧：正文可能一字未变（Revision 不动），
+            // 客户端会因为 304 / 版本未变直接丢掉这一帧，「工作中…↔限流中…」就永远不翻。
+            bool waiting = CallRate.IsWaiting(session.Model);
+            if (waiting != session.ThrottleWaiting)
+            {
+                session.ThrottleWaiting = waiting;
+                session.Revision++;
+            }
+            // 正在跑的那一轮实际用的参数（会话上的 Model/Effort 可能已被下一条消息改成别的）
+            var active = session.State == Running ? session.Turns.LastOrDefault(t => t.Streaming) : null;
             return new()
         {
             Id = session.Id,
             Workspace = session.Workspace,
             Model = session.Model,
             Effort = session.Effort,
+            ActiveModel = active?.Model ?? "",
+            ActiveEffort = active?.Effort ?? "",
+            ActiveContextLimit = active?.ContextLimit ?? 0,
             ImageModel = session.ImageModel,
             State = session.State,
             Revision = session.Revision,
@@ -1591,7 +1622,8 @@ namespace OpenLoop.Service.Worker
                 Checkpoint = t.Checkpoint,
                 FinishReason = t.FinishReason,
                 Notice = t.Notice,
-                NoticeKind = t.NoticeKind
+                NoticeKind = t.NoticeKind,
+                Notes = t.Notes?.ToList() ?? []
             }).ToList(),
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
@@ -1650,11 +1682,12 @@ namespace OpenLoop.Service.Worker
             /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
             public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
 
-            /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项。</summary>
-            public List<(string Text, string Label)> Inbox { get; } = [];
+            /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项，
+            /// Kind 决定界面按哪种宿主提示显示。</summary>
+            public List<(string Text, string Label, string Kind)> Inbox { get; } = [];
 
             /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回 <see cref="Inbox"/>。</summary>
-            public List<(string Text, string Label)> InboxHanded { get; } = [];
+            public List<(string Text, string Label, string Kind)> InboxHanded { get; } = [];
 
             /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
             public bool BackgroundWarned { get; set; }
@@ -1697,6 +1730,9 @@ namespace OpenLoop.Service.Worker
             public string ThrottleModel { get; set; }
             public int ThrottlePerMinute { get; set; }
             public int ThrottleWaitedMs { get; set; }
+
+            /// <summary>上次投影给客户端的等待状态：翻转时推一下 Revision，否则正文没变时客户端不会换帧。</summary>
+            public bool ThrottleWaiting { get; set; }
 
             /// <summary>
             /// 上下文上限：建会话 / 换模型时算一次存下来。

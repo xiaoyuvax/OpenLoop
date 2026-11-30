@@ -49,14 +49,17 @@ namespace OpenLoop.App
             => JsonSerializer.Serialize(TargetPaneFor(null)?.StateObject() ?? EmptyTargetState());
 
         /// <summary>在会话左栏打开目标面板；空 sessionId = 当前标签页。</summary>
-        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|globalagents；空 sessionId=当前标签页")]
-        public OperationResult TargetOpen(string sessionId, string kind = TargetSpec.GlobalAgentsKind)
+        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|globalagents|file；file 需给 path（本工作区内的文件）；空 sessionId=当前标签页")]
+        public OperationResult TargetOpen(string sessionId, string kind = TargetSpec.GlobalAgentsKind, string path = null)
         {
             kind = string.IsNullOrWhiteSpace(kind) ? TargetSpec.GlobalAgentsKind : kind.Trim().ToLowerInvariant();
-            if (kind != TargetSpec.PromptKind && kind != TargetSpec.AgentsKind && kind != TargetSpec.GlobalAgentsKind)
-                return OperationResult.Failure("kind 只支持 prompt / agents / globalagents");
+            if (kind != TargetSpec.PromptKind && kind != TargetSpec.AgentsKind
+                && kind != TargetSpec.GlobalAgentsKind && kind != TargetSpec.FileKind)
+                return OperationResult.Failure("kind 只支持 prompt / agents / globalagents / file");
+            if (kind == TargetSpec.FileKind && string.IsNullOrWhiteSpace(path))
+                return OperationResult.Failure("file 目标需要 path（本工作区内的文件）");
 
-            var pane = OpenTargetFor(sessionId, kind);
+            var pane = OpenTargetFor(sessionId, kind, path);
             if (pane == null)
                 return OperationResult.Failure(
                     string.IsNullOrWhiteSpace(sessionId) ? "没有打开的会话" : $"找不到会话 {sessionId} 的目标面板",
@@ -66,15 +69,15 @@ namespace OpenLoop.App
         }
 
         /// <summary>按 id 找到会话并打开目标面板（先 Worker 再 Loop）；空 id = 当前标签页。</summary>
-        private TargetPane OpenTargetFor(string sessionId, string kind)
+        private TargetPane OpenTargetFor(string sessionId, string kind, string path = null)
         {
             if (string.IsNullOrWhiteSpace(sessionId))
             {
                 var current = Current?.View;
-                if (current != null) { current.OpenTarget(kind); return current.TargetPane; }
+                if (current != null) { current.OpenTarget(kind, path: path); return current.TargetPane; }
                 var anyLoop = _loops.Values.Select(e => e.View).FirstOrDefault(v => v != null);
                 if (anyLoop == null) return null;
-                anyLoop.OpenTarget(kind);
+                anyLoop.OpenTarget(kind, path);
                 return anyLoop.TargetPane;
             }
 
@@ -84,14 +87,14 @@ namespace OpenLoop.App
             {
                 var view = EnsureView(session);
                 if (view == null) return null;
-                view.OpenTarget(kind);
+                view.OpenTarget(kind, path: path);
                 return view.TargetPane;
             }
 
             var loop = _loops.Values.FirstOrDefault(e => e.View != null
                 && string.Equals(e.View.SessionId, sessionId, StringComparison.OrdinalIgnoreCase));
             if (loop.View == null) return null;
-            loop.View.OpenTarget(kind);
+            loop.View.OpenTarget(kind, path);
             return loop.View.TargetPane;
         }
 

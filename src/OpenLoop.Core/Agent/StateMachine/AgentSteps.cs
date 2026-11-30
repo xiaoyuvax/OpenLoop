@@ -90,7 +90,8 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>
         /// 阶段 2：对中间段的 tool-result 消息按内容类型抽提（JSON/日志/搜索/diff/配置）。
-        /// 只要抽提后有真收益（TypeCompressor 内判），就替换这些消息；否则返回 null 走原路径。
+        /// 只压 data 正文、保留 tool-result 信封与附件——整条消息换成裸文本会破坏模型看到的配对格式。
+        /// 一条都没压下来就返回 null，交给模型摘要路径。
         /// </summary>
         private static List<LlmMessage> TypeCompressStep(IReadOnlyList<LlmMessage> messages)
         {
@@ -99,20 +100,49 @@ namespace OpenLoop.Core.Agent
             int changed = 0;
             foreach (var m in messages)
             {
-                if (AgentContext.IsToolResult(m) && !string.IsNullOrEmpty(m.Content))
+                if (AgentContext.IsToolResult(m) && TryCompressToolResult(m.Content, out string replaced))
                 {
-                    string compressed = TypeCompressor.Compress(m.Content);
-                    if (compressed != null)
+                    rebuilt.Add(new LlmMessage(m.Role, replaced)
                     {
-                        rebuilt.Add(new LlmMessage(m.Role, compressed));
-                        changed++;
-                        continue;
-                    }
+                        Attachments = m.Attachments,
+                        BackgroundLabel = m.BackgroundLabel
+                    });
+                    changed++;
+                    continue;
                 }
                 rebuilt.Add(m);
             }
-            if (changed == 0) return null;
-            return rebuilt;
+            return changed == 0 ? null : rebuilt;
+        }
+
+        /// <summary>拆出 data 正文交给 <see cref="TypeCompressor"/>；压不动返回 false。</summary>
+        private static bool TryCompressToolResult(string content, out string replaced)
+        {
+            replaced = null;
+            const string prefix = "tool-result:";
+            if (content == null || !content.StartsWith(prefix, StringComparison.Ordinal)) return false;
+
+            JsonElement root;
+            try
+            {
+                using var doc = JsonDocument.Parse(content[prefix.Length..].Trim());
+                root = doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (!root.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True) return false;
+            if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String) return false;
+
+            string compressed = TypeCompressor.Compress(data.GetString());
+            if (compressed == null) return false;
+
+            replaced = prefix + " " + JsonSerializer.Serialize(
+                new { ok = true, data = compressed }, AgentLoop.ToolResultJson);
+            return true;
         }
 
         /// <summary>
@@ -864,7 +894,7 @@ namespace OpenLoop.Core.Agent
 
             // 正文为空也要给一句可操作的提示：留一条空白回复等于静默中断。
             return Task.FromResult(AgentStepResult.Complete(new SetFinalAnswerEffect(
-                GuardStopText.Answer(content, finishReason), finishReason)));
+                GuardStopText.Answer(content, finishReason, state), finishReason)));
         }
     }
 }

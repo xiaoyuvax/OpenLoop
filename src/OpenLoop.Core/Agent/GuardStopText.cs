@@ -32,17 +32,22 @@ namespace OpenLoop.Core.Agent
             return sb.ToString();
         }
 
-        /// <summary>最终正文为空时的兜底：宁可给一句可操作的提示，也不要留一条空白回复。</summary>
-        public static string Answer(string content, string finishReason)
+        /// <summary>
+        /// 最终正文为空时的兜底：宁可给一句可操作的提示，也不要留一条空白回复。
+        /// 已经跑过工具时补上已执行步骤——空正文常发生在几十步之后，只说「没有返回正文」等于把进度全丢了。
+        /// </summary>
+        public static string Answer(string content, string finishReason, AgentState state = null)
         {
             if (!string.IsNullOrWhiteSpace(content)) return content.Trim();
             bool blocked = finishReason != null
                 && (finishReason.Contains("content_filter", System.StringComparison.OrdinalIgnoreCase)
                     || finishReason.Contains("refusal", System.StringComparison.OrdinalIgnoreCase)
                     || finishReason.Contains("blocked", System.StringComparison.OrdinalIgnoreCase));
-            return blocked
+            string text = blocked
                 ? "模型这次被安全策略拦下了（没有返回正文）。换个说法再试，或换一个模型。"
                 : "模型这次没有返回正文。直接说「继续」会接着做；也可以换一个模型，或把任务拆小一点。";
+            if (state?.Result?.Steps is { Count: > 0 }) text += "\n\n" + Progress(state);
+            return text;
         }
 
         /// <summary>已执行进度：用户判断「值不值得继续」靠它，不能只丢一句「已停止」。</summary>

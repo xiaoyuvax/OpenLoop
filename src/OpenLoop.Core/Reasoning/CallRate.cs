@@ -120,6 +120,7 @@ namespace OpenLoop.Core.Reasoning
         /// 发请求前的节流：窗口里已经打满 <paramref name="perMinute"/> 次就等到最早那次滑出窗口。
         /// <paramref name="perMinute"/> &lt;= 0 表示不限制，直接返回。
         /// 返回这次真的等了多少（没等为 <see cref="TimeSpan.Zero"/>）：调用方据此通报宿主「限流生效了」。
+        /// 放行时在这里把本次调用一并登记（与检查同一把锁），调用方无需再调 <see cref="Record"/>。
         /// 用户点了「跳过限流」时正在进行的等待立刻结束，直接放行。
         /// </summary>
         public static async Task<TimeSpan> ThrottleAsync(string model, int perMinute, CancellationToken ct = default)
@@ -139,10 +140,19 @@ namespace OpenLoop.Core.Reasoning
                     TimeSpan wait;
                     lock (Gate)
                     {
-                        if (SkipUntil.TryGetValue(key, out var until) && until > DateTime.UtcNow) break;
                         var calls = CallsFor(key);
                         Prune(calls);
-                        if (calls.Count < perMinute) break;
+                        if (SkipUntil.TryGetValue(key, out var until) && until > DateTime.UtcNow)
+                        {
+                            calls.Add(DateTime.UtcNow);   // 跳过限流也记一次真实调用
+                            break;
+                        }
+                        if (calls.Count < perMinute)
+                        {
+                            // 检查与登记在同一把锁里：并发会话不会同时看到「还没满」而一起越过阈值
+                            calls.Add(DateTime.UtcNow);
+                            break;
+                        }
                         wait = calls[0] + Window - DateTime.UtcNow;
                     }
                     if (wait <= TimeSpan.Zero) continue;

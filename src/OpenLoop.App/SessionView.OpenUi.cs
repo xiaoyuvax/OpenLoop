@@ -46,7 +46,9 @@ namespace OpenLoop.App
             if (item.Immediate) OnImmediateRequested(item);
             else if (!_running) DrainQueue();
 
-            return _running ? Localization.T("已入队，本轮结束后发送") : Localization.T("已发送");
+            return _running
+                ? Localization.T(immediate ? "已提交，本轮收尾后发送" : "已入队，本轮结束后发送")
+                : Localization.T("已发送");
         }
 
         /// <summary>页面能看到的队列长度（与队列控件同一口径）。</summary>

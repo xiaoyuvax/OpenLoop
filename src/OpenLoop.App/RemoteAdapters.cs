@@ -25,6 +25,8 @@ namespace OpenLoop.App.Remote
         public List<LlmMessage> Transcript => _t.Transcript;
         public List<(string Thinking, string Answer)> PhasePairs =>
             _t.Phases?.Select(p => (p.Thinking, p.Answer)).ToList();
+        public IReadOnlyList<(string Text, string Kind)> Notes =>
+            _t.Notes?.Select(n => (n.Text, n.Kind)).ToList() ?? [];
     }
 
     public sealed class WorkerRemoteSnapshot : IRemoteSnapshot
@@ -36,6 +38,9 @@ namespace OpenLoop.App.Remote
         public WorkerSessionSnapshot Underlying => _s;
         public int Revision => _s.Revision;
         public string State => _s.State;
+        public string ActiveModel => _s.ActiveModel ?? "";
+        public string ActiveEffort => _s.ActiveEffort ?? "";
+        public int ActiveContextLimit => _s.ActiveContextLimit;
         public string Outcome => _s.Outcome;
         public decimal? Cost => _s.Cost;
         public int? ContextTokens => _s.ContextTokens;
@@ -88,6 +93,8 @@ namespace OpenLoop.App.Remote
         public List<LlmMessage> Transcript => _t.Transcript;
         public List<(string Thinking, string Answer)> PhasePairs =>
             _t.Phases?.Select(p => (p.Thinking, p.Answer)).ToList();
+        public IReadOnlyList<(string Text, string Kind)> Notes =>
+            _t.Notes?.Select(n => (n.Text, n.Kind)).ToList() ?? [];
     }
 
     public sealed class LoopRemoteSnapshot : IRemoteSnapshot
@@ -99,6 +106,9 @@ namespace OpenLoop.App.Remote
         public LoopSessionSnapshot Underlying => _s;
         public int Revision => _s.Revision;
         public string State => _s.State;
+        public string ActiveModel => _s.ActiveModel ?? "";
+        public string ActiveEffort => _s.ActiveEffort ?? "";
+        public int ActiveContextLimit => _s.ActiveContextLimit;
         public string Outcome => _s.Outcome;
         public decimal? Cost => _s.Cost;
         public int? ContextTokens => _s.ContextTokens;

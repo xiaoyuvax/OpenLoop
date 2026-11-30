@@ -1,4 +1,5 @@
 using OpenLoop.Core.Messages;
+using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Safety;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Storage;
@@ -50,6 +51,42 @@ namespace OpenLoop.Service.Tests
         private WorkerSessionSnapshot NewSession(WorkerSessionHost host)
             => host.Create(_workspace, "openrouter/free", "", () => new AppSettings());
 
+        /// <summary>
+        /// 限流真在等时，快照要带 ThrottleWaiting（界面据此把「工作中…」换成「限流中…」），
+        /// 并且换帧要靠 Revision —— 正文一字未变，不推 Revision 客户端会按 304 丢掉这一帧。
+        /// </summary>
+        [Fact]
+        public async Task Throttle_wait_is_visible_in_snapshot_and_bumps_revision()
+        {
+            string model = "throttle-" + Guid.NewGuid().ToString("N");
+            const int perMinute = 30;
+            for (int i = 0; i < perMinute; i++) CallRate.Record(model);
+
+            var host = new WorkerSessionHost((_, _) => new TaskCompletionSource<WorkerRunResult>().Task);
+            var session = host.Create(_workspace, model, "", () => new AppSettings(), "thr00001");
+            int before = host.Get(session.Id).Revision;
+            Assert.False(host.Get(session.Id).ThrottleWaiting);
+            try
+            {
+                using var cts = new CancellationTokenSource();
+                var waiting = CallRate.ThrottleAsync(model, perMinute, cts.Token);
+
+                await WaitAsync(() => host.Get(session.Id).ThrottleWaiting);
+                var during = host.Get(session.Id);
+                Assert.Equal(perMinute, during.ThrottlePerMinute);
+                Assert.Equal(0, during.ThrottleRemaining);
+                Assert.True(during.Revision > before, "限流开始要推 Revision，否则 304 会吞掉这一帧");
+
+                cts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+                await WaitAsync(() => !host.Get(session.Id).ThrottleWaiting);
+            }
+            finally
+            {
+                CallRate.Reset(model);
+            }
+        }
+
         private static async Task WaitAsync(Func<bool> condition, int timeoutMs = 3000)
         {
             var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -88,6 +125,35 @@ namespace OpenLoop.Service.Tests
             finally
             {
                 AgentBook.Release(peer);
+                gate.TrySetResult(new WorkerRunResult { Outcome = "ok" });
+            }
+        }
+
+        [Fact]
+        public async Task Snapshot_reports_the_running_turns_model_not_the_selected_one()
+        {
+            var gate = new TaskCompletionSource<WorkerRunResult>();
+            try
+            {
+                var host = NewHost((request, ct) => gate.Task);
+                var session = host.Create(_chats, "model-a", "low", () => new AppSettings());
+                host.Send(session.Id, "task", "先做我的");
+                await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Running);
+
+                // 中途换模型只影响下一轮：快照仍按正在跑的那一轮显示（详情页据此）
+                Assert.True(host.SetModel(session.Id, "model-b", "high"));
+                var running = host.Get(session.Id);
+                Assert.Equal("model-b", running.Model);
+                Assert.Equal("high", running.Effort);
+                Assert.Equal("model-a", running.ActiveModel);
+                Assert.Equal("low", running.ActiveEffort);
+
+                gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+                await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
+                Assert.Equal("", host.Get(session.Id).ActiveModel);
+            }
+            finally
+            {
                 gate.TrySetResult(new WorkerRunResult { Outcome = "ok" });
             }
         }
@@ -361,6 +427,11 @@ namespace OpenLoop.Service.Tests
             // 下一个 step 边界就能取到它（本轮的 Inbox），下一次模型请求带的就是这条
             var inbox = seen.Inbox();
             Assert.Single(inbox, m => m.Content.Contains("【后台回调】"));
+
+            // 回调落在本轮轮次的宿主提示行里（界面折成一行、淡黄底），不冒充工具调用行
+            var note = Assert.Single(host.Get(session.Id).Turns[^1].Notes);
+            Assert.Equal("background", note.Kind);
+            Assert.DoesNotContain("【后台回调】", host.Get(session.Id).Turns[^1].ToolLines ?? "");
 
             gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
             await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);

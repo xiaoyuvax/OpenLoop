@@ -27,7 +27,7 @@ namespace OpenLoop.Core.Tools
             {
                 string dir = SessionCacheDir(workspaceRoot, sessionId);
                 Directory.CreateDirectory(dir);
-                string file = Path.Combine(dir, "out-" + DateTime.Now.ToString("HHmmssfff") + ".txt");
+                string file = Path.Combine(dir, "out-" + DateTime.Now.Ticks + ".txt");
                 File.WriteAllText(file, text ?? "", new UTF8Encoding(false));
                 return file;
             }

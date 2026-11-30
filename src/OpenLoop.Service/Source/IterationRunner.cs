@@ -30,6 +30,9 @@ namespace OpenLoop.Service.Source
         /// <summary>壳的发布目录；有值就说明最后还需要重启壳。</summary>
         public string ShellDir { get; set; }
 
+        /// <summary>本轮计划（哪些角色升版/重编）：结果窗口重启后仍要能说清「改了什么」。</summary>
+        public List<RolePlan> Plan { get; set; }
+
         public List<Iteration.Step> Steps { get; set; } = [];
     }
 
@@ -525,11 +528,55 @@ namespace OpenLoop.Service.Source
             sb.AppendLine($"版本 {report.Version} · {report.At}");
             sb.AppendLine(report.Ok ? "结果：成功" : "结果：失败");
             if (report.ShellRestarted) sb.AppendLine("壳：已重启到新版本");
-            if (report.RolledBack) sb.AppendLine("已回退到迭代前的版本");
-            sb.AppendLine("步骤：");
-            foreach (var step in report.Steps) sb.AppendLine("  " + step);
+            if (report.RolledBack) sb.AppendLine("已自动回退到迭代前的版本");
+
+            if (report.Plan != null)
+            {
+                var updates = report.Plan.Where(p => p.Update).ToList();
+                sb.AppendLine("本轮更新：");
+                if (updates.Count == 0) sb.AppendLine("  没有版本变化");
+                foreach (var p in updates)
+                    sb.AppendLine($"  {p.Label} {p.Current} → {p.Target}（{(p.Current == p.Target ? "重编" : "升版")}）");
+            }
+
+            if (report.Steps.Count > 0)
+            {
+                int ok = report.Steps.Count(s => s.Ok);
+                sb.AppendLine($"步骤：共 {report.Steps.Count} 步，成功 {ok}、失败 {report.Steps.Count - ok}");
+                foreach (var step in report.Steps)
+                {
+                    sb.AppendLine($"  {(step.Ok ? "✓" : "✗")} {StepText(step.Name)}");
+                    foreach (string line in (step.Detail ?? "")
+                                 .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        sb.AppendLine("      " + line);
+                }
+            }
             return sb.ToString().TrimEnd();
         }
+
+        /// <summary>步骤名翻成用户能读的话：内部名是 build / publish a / restart i 这类英文短名。</summary>
+        private static string StepText(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            if (name.StartsWith("publish ", StringComparison.Ordinal)) return "发布 " + RoleText(name[8..]);
+            if (name.StartsWith("restart ", StringComparison.Ordinal)) return "重启 " + RoleText(name[8..]);
+            if (name.StartsWith("stage ", StringComparison.Ordinal)) return "登记 " + RoleText(name[6..]);
+            return name switch
+            {
+                "build" => "编译",
+                "update i" => "由新 A 更新 I",
+                "rollback" => "回退到迭代前的版本",
+                _ => name
+            };
+        }
+
+        private static string RoleText(string role) => role switch
+        {
+            "a" => "A（Worker）",
+            "i" => "I（Loop）",
+            "shell" => "壳",
+            _ => role
+        };
 
         /// <summary>把壳的发布产物放到 versions/shell/&lt;版本-sha8&gt;；运行目录等最后一步再覆盖。</summary>
         public static async Task<Iteration.Step> PublishShellAsync(

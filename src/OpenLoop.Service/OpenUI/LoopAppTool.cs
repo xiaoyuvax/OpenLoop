@@ -155,8 +155,30 @@ namespace OpenLoop.Service.OpenUI
         public static IEnumerable<ITool> For(string workspace, string owner)
         {
             if (string.IsNullOrWhiteSpace(owner)) return [];
-            if (string.IsNullOrWhiteSpace(PuppetBridge.ShellEndpoint) && PuppetBridge.SelfRole != "shell") return [];
-            return [new LoopAppTool(workspace, owner, new ShellLoopAppHost(owner))];
+            // 没连上壳时不能静默消失：模型只会反复撞「未知工具：LoopApp」，看不到原因。
+            if (string.IsNullOrWhiteSpace(PuppetBridge.ShellEndpoint) && PuppetBridge.SelfRole != "shell")
+                return [new LoopAppUnavailableTool()];
+            string imagesDir = string.IsNullOrWhiteSpace(workspace)
+                ? null
+                : Path.Combine(workspace, ".openloop", "tmp", "images");
+            return [new LoopAppTool(workspace, owner, new ShellLoopAppHost(owner, imagesDir))];
         }
+    }
+
+    /// <summary>壳不可达时的占位：保留工具名，调用时明确说清原因，别让模型在「未知工具」上空转。</summary>
+    internal sealed class LoopAppUnavailableTool : ITool
+    {
+        public string Name => "LoopApp";
+
+        public string Description =>
+            "当前的 LoopApp 不可用（这个进程没有连上桌面壳）。本会话显示不了页面；请直接用文本回复，或用 AskUser 问用户。";
+
+        public string ParamsSchema => "action: string（必填；此时无论传什么都会返回不可用原因）";
+
+        public bool IsReadOnly => true;
+
+        public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
+            => Task.FromResult(AgentToolResult.Failure(
+                "LoopApp 不可用：这个进程没有连上桌面壳，内嵌浏览器只存在于桌面壳里。本会话不能显示页面——请直接用文本回复，或用 AskUser 问用户。"));
     }
 }

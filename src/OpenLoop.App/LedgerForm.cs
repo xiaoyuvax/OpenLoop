@@ -530,15 +530,16 @@ namespace OpenLoop.App
         {
             if (_busy) return;
             var ids = Checked(_lstUnknown);
+            // 已处理的条目也能分诊：它们在未分诊栏一直堆着，终态应该落进源码/Harness 栏
             var entries = FindingTriage.Entries(_workspace)
-                .Where(entry => entry.Status is null or FindingTriage.Open or FindingTriage.Processing)
+                .Where(entry => entry.Status != FindingTriage.Dropped)
                 .Where(entry => !entry.Triaged)
                 .Where(entry => ids.Count == 0 || ids.Contains(entry.Finding.Id))
                 .OrderBy(entry => entry.Finding.Id, StringComparer.Ordinal)
                 .ToList();
             if (entries.Count == 0)
             {
-                Log("没有待分诊的 findings（未分诊栏里没有状态为待处置的条目）");
+                Log("没有待分诊的 findings（未分诊栏是空的）");
                 SyncTriageButton();
                 return;
             }
@@ -656,8 +657,9 @@ namespace OpenLoop.App
             sb.AppendLine();
             foreach (var entry in entries)
             {
-                sb.Append("- ").Append(entry.Finding.Id).Append(" [")
-                  .Append(entry.Finding.Object ?? "other").Append("] ")
+                sb.Append("- ").Append(entry.Finding.Id)
+                  .Append(entry.Status == FindingTriage.Done ? "（已处理）" : "")
+                  .Append(" [").Append(entry.Finding.Object ?? "other").Append("] ")
                   .AppendLine(entry.Finding.Summary);
                 if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
                     sb.Append("  证据：").AppendLine(entry.Finding.Evidence);
@@ -687,7 +689,7 @@ namespace OpenLoop.App
                 sb.AppendLine("1. 判定前先读证据：直接读 " + Path.Combine(workspace, ".openloop", "loop", "findings.jsonl")
                     + "，必要时看本工作区 .openloop/loop/traces 与项目源码/配置。");
             sb.AppendLine("2. 归属核对后属于本工作区的，逐条调用 MarkFinding(id=\"F-xxx\", target=\"harness|source|unknown\", note=\"一句话理由\")；");
-            sb.AppendLine("   不要同时给 status（还没修，条目要留在待处置）。");
+            sb.AppendLine("   不要同时给 status（分诊只判方向：待处置的留着，已处理的保持 done）。");
             if (!loop)
                 sb.AppendLine("   归属核对后判为「非本工作区」的：不调 target，直接 MarkFinding(id, status=\"dropped\", note=\"转呈 OpenLoop 工作区\"或\"不属于本工作区项目\")；涉及 OpenLoop 自身的先用 ReportHost 转呈。");
             sb.AppendLine("3. 这一轮只判方向：不改代码、不改激活集、不提交、不发布、不替换二进制。");

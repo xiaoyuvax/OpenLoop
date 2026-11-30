@@ -52,6 +52,27 @@ namespace OpenLoop.App
             ApplyDetail();
         }
 
+        /// <summary>正在跑的那一轮实际用的模型参数：详情页据此显示，同轮改下拉不影响它。</summary>
+        void IRemoteViewHost.UpdateActiveModel(string model, string effort, int contextLimit)
+        {
+            model ??= "";
+            effort ??= "";
+            int limit = model.Length > 0 ? contextLimit : 0;
+            if (string.Equals(_activeModel, model, StringComparison.Ordinal)
+                && string.Equals(_activeEffort, effort, StringComparison.Ordinal)
+                && _activeContextLimit == limit)
+            {
+                // 每拍都核一次：运行中手动改了模型下拉，下一拍就会被拉回实际在用的模型
+                SyncPickerModel();
+                return;
+            }
+            _activeModel = model;
+            _activeEffort = effort;
+            _activeContextLimit = limit;
+            SyncPickerModel();
+            ApplyDetail();
+        }
+
         void IRemoteViewHost.AskApproval(Remote.IRemotePrompt prompt, Action<int> answer)
             => AnswerRemotePromptUi(prompt, answer);
 
@@ -71,7 +92,8 @@ namespace OpenLoop.App
         /// <summary>限流状态：把「工作中…」指示行换成「限流中…」，带规则与剩余配额提示。</summary>
         void IRemoteViewHost.OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds)
         {
-            bool active = waiting || skipSeconds > 0;
+            // 只在真的卡在限流等待里才换标签：等待一结束（请求已经发出）就回「工作中…」。
+            bool active = waiting;
             _chat.SetThinkingThrottle(active,
                 active ? ThrottleStatus.Hint(waiting, perMinute, remaining, skipSeconds) : null);
         }
@@ -242,7 +264,6 @@ namespace OpenLoop.App
             SaveLoopChat();
             _ = RefreshRepoActionsAsync();
             if (outcome is "ok" or "budget") _queue.Paused = false;
-            CollapseBrowserIfDone();
             if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
             if (_sendNowPending && outcome != "error" && !IsDisposed && IsHandleCreated)
                 BeginInvoke(new Action(SendNowFlush));

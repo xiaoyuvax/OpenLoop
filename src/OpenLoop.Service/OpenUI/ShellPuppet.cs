@@ -15,7 +15,10 @@ namespace OpenLoop.Service.OpenUI
     {
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
-        public static async Task<string> InvokeAsync(string instance, string method, object[] args, CancellationToken ct)
+        /// <param name="clip">true（默认）把结果截到 4000 字符；二进制产物（截图）必须传 false，
+        /// 否则 base64 被截断后仍是「成功」，调用方拿到的图片根本打不开。</param>
+        public static async Task<string> InvokeAsync(string instance, string method, object[] args, CancellationToken ct,
+            bool clip = true)
         {
             string body = JsonSerializer.Serialize(args ?? []);
 
@@ -24,7 +27,7 @@ namespace OpenLoop.Service.OpenUI
                 var response = await hub.CallAsync("POST", "/agent/invoke",
                     new Dictionary<string, object> { ["name"] = instance, ["method"] = method },
                     args ?? []);
-                return Unwrap(response.Status, response.Body);
+                return Unwrap(response.Status, response.Body, clip);
             }
 
             string endpoint = PuppetBridge.ShellEndpoint;
@@ -47,24 +50,25 @@ namespace OpenLoop.Service.OpenUI
             string text = await http.Content.ReadAsStringAsync(ct);
             if (!http.IsSuccessStatusCode)
                 throw new InvalidOperationException($"HTTP {(int)http.StatusCode}：{Clip(text)}");
-            return Unwrap((int)http.StatusCode, text);
+            return Unwrap((int)http.StatusCode, text, clip);
         }
 
         /// <summary>A 面返回 <c>{ok, result, err}</c>：失败抛，成功取 result。</summary>
-        private static string Unwrap(int status, string body)
+        private static string Unwrap(int status, string body, bool clip = true)
         {
+            string Reduce(string text) => clip ? Clip(text) : text;
             if (string.IsNullOrWhiteSpace(body)) return "";
             JsonDocument doc;
             try { doc = JsonDocument.Parse(body); }
             catch (JsonException)
             {
-                return status is 200 or 204 ? Clip(body) : throw new InvalidOperationException(Clip(body));
+                return status is 200 or 204 ? Reduce(body) : throw new InvalidOperationException(Clip(body));
             }
 
             using (doc)
             {
                 var root = doc.RootElement;
-                if (root.ValueKind != JsonValueKind.Object) return Clip(body);
+                if (root.ValueKind != JsonValueKind.Object) return Reduce(body);
                 if (root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
                 {
                     string err = root.TryGetProperty("err", out var e) && e.ValueKind == JsonValueKind.String
@@ -75,10 +79,10 @@ namespace OpenLoop.Service.OpenUI
                 if (root.TryGetProperty("result", out var result))
                 {
                     return result.ValueKind == JsonValueKind.String
-                        ? Clip(result.GetString())
-                        : Clip(result.GetRawText());
+                        ? Reduce(result.GetString())
+                        : Reduce(result.GetRawText());
                 }
-                return Clip(body);
+                return Reduce(body);
             }
         }
 

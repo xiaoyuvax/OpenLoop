@@ -122,6 +122,9 @@ namespace OpenLoop.Service.Loop
             var turn = new LoopTurn
             {
                 User = text, Streaming = true,
+                Model = session.Model,
+                Effort = session.Effort,
+                ContextLimit = session.ContextLimit,
                 Notice = !string.IsNullOrWhiteSpace(noticeKind),
                 NoticeKind = noticeKind ?? ""
             };
@@ -453,7 +456,7 @@ namespace OpenLoop.Service.Loop
                 if (!_sessions.TryGetValue(id ?? "", out session)) return false;
                 if (session.State == Running)
                 {
-                    session.Inbox.Add((text, label));
+                    session.Inbox.Add((text, label, "background"));
                     session.Revision++;
                     return true;
                 }
@@ -477,24 +480,12 @@ namespace OpenLoop.Service.Loop
                 var turn = session.Turns.LastOrDefault();
                 if (turn != null)
                 {
-                    foreach (var (text, _) in texts)
-                    {
-                        string line = BackgroundLine(text);
-                        turn.ToolLines = AppendToolLine(turn.ToolLines, line);
-                        (turn.TimelineRun ??= new RunTimeline()).Tool(line);
-                    }
+                    // 宿主消息只落宿主提示行（界面折成一行、淡黄底），不冒充工具调用行
+                    foreach (var (text, _, kind) in texts)
+                        turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = kind ?? "background" });
                 }
                 return texts.Select(t => new LlmMessage("user", t.Text) { BackgroundLabel = t.Label }).ToList();
             }
-        }
-
-        /// <summary>宿主消息在工具行里的一行摘要：首行（【后台回调】label）+ 结果行，去掉输出尾部。</summary>
-        private static string BackgroundLine(string text)
-        {
-            var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            string head = lines.Length > 0 ? lines[0].TrimEnd('\r') : "【后台回调】";
-            string status = lines.Length > 1 ? lines[1].TrimEnd('\r') : "";
-            return status.Length == 0 ? head : head + " · " + status;
         }
 
         /// <summary>
@@ -504,12 +495,15 @@ namespace OpenLoop.Service.Loop
         /// </summary>
         private static void RequeueUnsent(Session session)
         {
-            var texts = new List<(string Text, string Label)>(session.InboxHanded.Count + session.Inbox.Count);
+            var texts = new List<(string Text, string Label, string Kind)>(session.InboxHanded.Count + session.Inbox.Count);
             texts.AddRange(session.InboxHanded);
             texts.AddRange(session.Inbox);
             session.InboxHanded.Clear();
             session.Inbox.Clear();
-            foreach (var (text, _) in texts)
+            // 这些消息这回没送进模型：随轮次的显示也一起撤掉，下一轮按宿主提示重新落一条
+            var requeued = new HashSet<string>(texts.Select(t => t.Text ?? ""), StringComparer.Ordinal);
+            session.Turns.LastOrDefault()?.Notes.RemoveAll(n => requeued.Contains(n.Text ?? ""));
+            foreach (var (text, _, _) in texts)
                 session.Pending.Add(new PendingSend
                 {
                     Text = text, Tag = "background", Auto = true, NoticeKind = "background"
@@ -596,9 +590,12 @@ namespace OpenLoop.Service.Loop
                         includeReadSession: false))
                     .Concat(CollabTools.Read(this, session.Id))
                     // LoopApp：与 Worker 同一份工具，owner 是本 Loop 会话
-                    .Concat(WorkerScopeRules.LoopApp(workspace, session.Id)),
+                    .Concat(WorkerScopeRules.LoopApp(workspace, session.Id))
+                    // 问题账本起的评测会话要调 RunEval：没有候选包时它自己会失败，普通会话用不上
+                    .Concat(EvalTools.For(workspace)),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
-                background: null, readFileBoost: settings.ReadFileBoost);
+                background: null, readFileBoost: settings.ReadFileBoost,
+                collectOutput: settings.ToolOutputCompress);
 
             string checkpoint = Snapshots.Create(writeScope.Root, "loop");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);
@@ -642,10 +639,9 @@ namespace OpenLoop.Service.Loop
                 onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
                 confirmContinue: request.ConfirmContinue,
                 skills: activeSkills,
-                hooks: extensions.Hooks().Concat(
-                    settings.ToolOutputCompress
-                        ? [new OpenLoop.Core.Tools.OutputCompressHook(workspace, session.Id, true)]
-                        : []).ToList());
+                hooks: extensions.Hooks().Append(
+                    new OpenLoop.Core.Tools.OutputCompressHook(
+                        workspace, session.Id, settings.ToolOutputCompress)).ToList());
 
             // 约定按实际动手的目录（源码根）取 AGENTS.md：Loop 从 /complain 起时会话工作区是别人的项目
             // 环境自足：缺口写进提示词的固定分节（与 Worker 侧同一份判定与文案）
@@ -748,6 +744,11 @@ namespace OpenLoop.Service.Loop
             {
                 skills = SkillCatalog.Active(activation.Activation,
                     activation.Features ?? new Dictionary<string, FeatureRecord>(), catalog, out problems);
+                // 引用在、解析全空：以前会静默给一个空技能表，只能等用户撞上「未知技能」（F-4b2ec62e）
+                int referenced = activation.Activation.Features?
+                    .Count(f => f?.Id != null && f.Id.StartsWith(SkillCatalog.FeaturePrefix, StringComparison.Ordinal)) ?? 0;
+                if (skills.Count == 0 && referenced > 0)
+                    problems = [.. problems, $"激活集登记了 {referenced} 个技能，本轮可用 0 个"];
             }
             return BuiltinSkills.Merge(skills, peers?.Select(p => p.Summary()).ToList());
         }
@@ -807,6 +808,7 @@ namespace OpenLoop.Service.Loop
                     Superseded = t.Superseded,
                     Notice = t.Notice,
                     NoticeKind = t.NoticeKind,
+                    Notes = t.Notes?.ToList(),
                     Model = session.Model,
                     Effort = session.Effort,
                     // 中途快照：这一轮还在跑，读回来据此区分「跑到一半崩了」与「真的什么都没产出」

@@ -41,13 +41,11 @@ namespace OpenLoop.Core.Tools
         {
             if (rawBytes <= 0) return;
             if (outBytes < 0) outBytes = 0;
-            long savedBytes = Math.Max(0, rawBytes - outBytes);
             var entry = new Entry(
                 DateTimeOffset.UtcNow.ToString("O"),
                 tool ?? "?", kind ?? "?", applied,
                 rawBytes, outBytes,
-                Agent.AgentContext.EstimateTokens(Blank(savedBytes)),
-                Agent.AgentContext.EstimateTokens(Blank(0)));
+                ApproxTokens(rawBytes), ApproxTokens(outBytes));
 
             lock (_gate)
             {
@@ -57,9 +55,8 @@ namespace OpenLoop.Core.Tools
             AppendToDisk(workspaceRoot, entry);
         }
 
-        // token 估算按「压缩掉的字节」折算：用全空格文本近似（英文约 4 字节/token、中文偏保守）
-        private static string Blank(long bytes)
-            => new string(' ', (int)Math.Min(int.MaxValue, Math.Max(0, bytes)));
+        // 4 字节/token 的粗估（ASCII 常见值；中文偏保守，宁可低估节省）
+        private static long ApproxTokens(long bytes) => (bytes + 3) / 4;
 
         private static void AppendToDisk(string workspaceRoot, Entry entry)
         {

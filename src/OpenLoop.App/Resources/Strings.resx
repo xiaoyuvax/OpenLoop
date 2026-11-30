@@ -560,6 +560,15 @@
   <data name="IterPushFailed" xml:space="preserve">
     <value>（推送失败：{0}）</value>
   </data>
+  <data name="IterPushOrigin" xml:space="preserve">
+    <value>origin</value>
+  </data>
+  <data name="IterPushMirror" xml:space="preserve">
+    <value>镜像</value>
+  </data>
+  <data name="IterPushPartial" xml:space="preserve">
+    <value>已提交，但有远端推送失败（见上方）</value>
+  </data>
   <data name="IterNoteNoGit" xml:space="preserve">
     <value>没有找到 git：编译、提交与换版都依赖它。先安装 git 并加进 PATH，重启 OpenLoop 后迭代窗口才可用。</value>
   </data>
@@ -2468,7 +2477,7 @@
     <value>更新源码、放弃迭代，或用 Puppet 自愈。</value>
   </data>
   <data name="IterNoteSourceOlderChoice" xml:space="preserve">
-    <value>保持现状（继续用本地代码迭代），或以当前二进制为参考自愈补源码（反编译现有 exe，会消耗大量 token）。</value>
+    <value>保持现状（继续用本地代码迭代），或以当前二进制为参考自愈补源码（反编译现有 exe，会消耗大量 token；该选项目前没有自动化路径，需要人工执行）。</value>
   </data>
   <data name="上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。" xml:space="preserve">
     <value>上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。</value>
@@ -2794,6 +2803,15 @@
   </data>
   <data name="TargetAgentsTitleCandidate" xml:space="preserve">
     <value>AGENTS.md（候选）</value>
+  </data>
+  <data name="TargetBannerFile" xml:space="preserve">
+    <value>左栏上的内容由模型经目标动作逐条修改，确认后点保存写入文件；也可以让 agent 直接改这个文件（磁盘变动会同步到这里）。</value>
+  </data>
+  <data name="TargetFileOutside" xml:space="preserve">
+    <value>只能打开本工作区内的文件：</value>
+  </data>
+  <data name="TargetFileNotFound" xml:space="preserve">
+    <value>文件不存在：</value>
   </data>
   <data name="TargetBanner" xml:space="preserve">
     <value>推荐在输入框用 {0} 让模型逐条修改，确认后再点保存统一生效；也可以让 agent 直接改这个文件，磁盘变动会同步到这里。</value>

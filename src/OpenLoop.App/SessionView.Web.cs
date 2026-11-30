@@ -28,16 +28,5 @@ namespace OpenLoop.App
             browser.MarkCollapsed();
             ShowSidePage(selected == BrowserPage ? 0 : Math.Max(0, selected > BrowserPage ? selected - 1 : selected));
         }
-
-        /// <summary>
-        /// 本轮结束时调用：页面已经把数据交回来了（<c>ui.submit</c>），任务就算做完，
-        /// 不必再占着侧栏——隐藏页面、关独立窗口、收起标签，一套做完。
-        /// </summary>
-        private void CollapseBrowserIfDone()
-        {
-            var browser = _browser;
-            if (browser == null || IsDisposed || !browser.Submitted) return;
-            browser.HideAndCollapse();
-        }
     }
 }

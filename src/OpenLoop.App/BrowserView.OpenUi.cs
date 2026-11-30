@@ -95,15 +95,14 @@ namespace OpenLoop.App
             var handler = SubmitHandler;
             if (handler == null) return OperationResult.Failure("这个浏览器没有绑定会话");
             string message = handler(text.Trim());
-            Submitted = true;
             CollapseAfterSubmit();
             return OperationResult.Success(message ?? "已提交", new { accepted = true });
         }
 
         /// <summary>
         /// 页面交回数据后立刻收起网页页：用户点完按钮看到窗口自己消失，才算「提交生效」。
-        /// 只等轮次收尾再收（<see cref="Submitted"/> 那条路）在长轮次里等于没反应——
-        /// 2026-11-29 实测：用户点了确认按钮，窗口不关、会话也没动静，以为接线坏了。
+        /// 只等轮次收尾再收在长轮次里等于没反应——2026-11-29 实测：用户点了确认按钮，
+        /// 窗口不关、会话也没动静，以为接线坏了。
         /// 延后一拍再收：回执要先送到页面，按钮才来得及变成「已提交」。
         /// </summary>
         private void CollapseAfterSubmit()
@@ -131,17 +130,10 @@ namespace OpenLoop.App
             timer.Dispose();
         }
 
-        /// <summary>
-        /// 页面提交过数据（LoopApp 的任务做完了）：宿主在本轮收尾时收起网页页。
-        /// 下一次 LoopAppOpen 会清掉它——新一轮任务又从这里开始。
-        /// </summary>
-        [PuppetIgnore] public bool Submitted { get; private set; }
-
-        /// <summary>新一轮任务开始（打开 LoopApp）：清掉上一轮的提交标记与「用户已停靠」的意愿。</summary>
+        /// <summary>新一轮任务开始（打开 LoopApp）：清掉上一轮没到点的收起与「用户已停靠」的意愿。</summary>
         private void ResetSubmitted()
         {
             CancelCollapseAfterSubmit();
-            Submitted = false;
             _userDocked = false;
             _windowMode = "";
             _closeKey = "";

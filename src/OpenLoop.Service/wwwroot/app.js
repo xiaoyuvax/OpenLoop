@@ -653,6 +653,66 @@ function throttleHint(x) {
   return lines.join('\n');
 }
 
+// markdown 表格：与 WinForms ChatMarkdown.FindTables 同一判据（表头与分隔线都含 |、列数相同、≥2 列、跳过围栏代码块），
+// Web 壳没有 LoopApp，直接就地渲染成真表格（桌面壳是 gutter 标签 → LoopApp 呈现）。
+function splitMarkdownTables(text) {
+  const lines = String(text || '').split('\n');
+  const cells = line => {
+    let s = line.trim();
+    if (s.startsWith('|')) s = s.slice(1);
+    if (s.endsWith('|')) s = s.slice(0, -1);
+    return s.split('|').map(c => c.trim());
+  };
+  const sep = cells => cells.length >= 2 && cells.every(c => /^:?-{3,}:?$/.test(c));
+  const parts = [];
+  let buf = [];
+  let fence = false;
+  const flush = () => { if (buf.length) { parts.push({ table: false, text: buf.join('\n') }); buf = []; } };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; buf.push(line); continue; }
+    if (!fence && line.includes('|') && i + 1 < lines.length && sep(cells(lines[i + 1]))) {
+      const head = cells(line);
+      const rows = [];
+      let j = i + 2;
+      for (; j < lines.length && lines[j].includes('|'); j++) {
+        const row = cells(lines[j]);
+        if (row.length !== head.length) break;
+        rows.push(row);
+      }
+      if (head.length >= 2) {
+        flush();
+        parts.push({ table: true, head, rows });
+        i = j - 1;
+        continue;
+      }
+    }
+    buf.push(line);
+  }
+  flush();
+  return parts;
+}
+
+function MdTable({ part }) {
+  const columns = part.head.map((c, i) => ({ title: c || ' ', dataIndex: 'c' + i, key: 'c' + i, ellipsis: true }));
+  const data = part.rows.map((row, i) => {
+    const item = { key: i };
+    row.forEach((v, j) => { item['c' + j] = v; });
+    return item;
+  });
+  return h('div', { className: 'ol-md-table' },
+    h(Table, { size: 'small', bordered: true, pagination: false, columns, dataSource: data, scroll: { x: 'max-content' } }));
+}
+
+function renderBodyText(text) {
+  if (!text.includes('|')) return text;
+  const parts = splitMarkdownTables(text);
+  if (!parts.some(p => p.table)) return text;
+  return parts.map((p, i) => p.table
+    ? h(MdTable, { key: 'tbl' + i, part: p })
+    : h('span', { key: 'txt' + i }, p.text));
+}
+
 function Turn({ turn, bodyRef, throttle, onSkip }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines);
@@ -664,6 +724,13 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
   const noticeLabel = turn.noticeKind === 'mention' ? t('会话私信')
     : turn.noticeKind === 'puppet' ? t('Puppet 动作')
     : turn.noticeKind === 'host' ? t('宿主提示') : t('协作提示');
+  // 轮内插进来的宿主消息（后台回调等）：与 WinForms 同一套宿主提示折行，紧跟用户消息
+  const notes = turn.notes || [];
+  const noteSummary = (n) => {
+    const label = n.kind === 'collab' ? t('协作提示') : n.kind === 'host' ? t('宿主提示') : '';
+    const first = (n.text || '').split('\n')[0];
+    return label ? label + ' · ' + first : first;
+  };
   // 失败说明（A 侧拼的「执行失败：…」）不是模型正文：整段弱化、前缀深红，与 WinForms ChatFlow 同一口径
   const failPrefix = '执行失败：';
   const failed = (turn.assistant || '').startsWith(failPrefix);
@@ -675,7 +742,7 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     ? [h('span', { key: 'fail', className: 'ol-fail-mark' }, failPrefix), turn.assistant.slice(failPrefix.length)]
     : notice
       ? [h('span', { key: 'head', className: 'ol-notice-head' }, notice.head), notice.rest]
-      : turn.assistant;
+      : renderBodyText(turn.assistant);
   return h('div', { className: 'ol-turn' },
     // 协作提示（agent 自动插入的仿用户消息）：折叠成一行标题 + 淡黄底，详情点开看
     turn.notice ? h('details', { className: 'ol-details ol-notice' },
@@ -684,6 +751,9 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },
         h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
         h('pre', null, host)) : null,
+    notes.map((n, i) => h('details', { key: 'note' + i, className: 'ol-details ol-notice' },
+      h('summary', null, noteSummary(n)),
+      h('pre', null, n.text || ''))),
     (!turn.notice && userBody) ? h('div', { className: 'ol-msg ol-msg-user' },
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
@@ -742,19 +812,32 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     return slash > 0 ? id.slice(0, slash) : '';
   };
   const providerSession = useRef('');
+  // 上次为哪个「显示中的模型」反查过提供商：只在显示模型/会话变了才重查，不跟用户的提供商选择打架
+  const shownModelRef = useRef('');
   // 会话带过来、还没落实到下拉里的提供商（null=没有待办）
   const [wantProvider, setWantProvider] = useState(null);
 
+  // 底部模型/强度下拉跟着「正在跑的那一轮实际用的」走（WinForms 同一口径）：
+  // 运行中显示运行轮模型，中途手动选的下一拍被拉回；轮间回到用户所选。
   useEffect(() => {
-    setModel(snapshot?.model || '');
-    setEffort(snapshot?.effort || '');
-    // 换会话（/new、/fork、切会话）时提供商也跟着来源会话的模型走，此前一律停在「全部提供商」。
-    // 与 WinForms 同一口径：会话自己恢复的模型也要反查到提供商（不再只认模型 id 前缀）
-    if (snapshot?.id && providerSession.current !== snapshot.id) {
-      providerSession.current = snapshot.id;
-      setWantProvider(providerForModel(snapshot.model));
+    const active = snapshot?.activeModel || '';
+    setModel(active || snapshot?.model || '');
+    setEffort((active ? snapshot?.activeEffort : snapshot?.effort) || '');
+    // 开跑 / 收尾 / 中途被拉回：提供商按实际显示的模型反查（与 WinForms 程序性选中同一口径）
+    const shown = active || snapshot?.model || '';
+    if (shown && (providerSession.current !== (snapshot?.id || '') || shownModelRef.current !== shown)) {
+      providerSession.current = snapshot?.id || '';
+      shownModelRef.current = shown;
+      setWantProvider(providerForModel(shown));
     }
-  }, [snapshot?.id, snapshot?.model, snapshot?.effort]);
+  }, [snapshot?.id, snapshot?.model, snapshot?.effort, snapshot?.activeModel, snapshot?.activeEffort]);
+
+  // 运行中用户改了提供商：每拍拉回运行轮实际在用的提供商
+  useEffect(() => {
+    if (!snapshot?.activeModel) return;
+    const want = providerForModel(snapshot.activeModel);
+    if (want && provider !== want) setProvider(want);
+  }, [snapshot?.activeModel, provider]);
 
   // 通知记录里标出来源会话：本页弹的消息都归这个会话，切走时恢复
   useEffect(() => {
@@ -928,6 +1011,13 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   };
 
   const pickModel = async (id, nextEffort) => {
+    // 运行中只能看不能改：立刻回到运行轮实际在用的模型/强度，也不发给服务端（与 WinForms 同一口径）
+    if (snapshot?.activeModel) {
+      setModel(snapshot.activeModel);
+      setEffort(snapshot.activeEffort || '');
+      setWantProvider(providerForModel(snapshot.activeModel));
+      return;
+    }
     setModel(id);
     if (nextEffort !== undefined) setEffort(nextEffort);
     if (!activeId) return;
@@ -990,8 +1080,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         : (snapshot.turns || []).map((t, i) => h(Turn, {
             key: i, turn: t,
             bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined,
-            // 限流中：末尾指示行换成「限流中…」，悬停看规则与剩余配额，点开可跳过 N 分钟
-            throttle: snapshot && (snapshot.throttleWaiting || snapshot.throttleSkipSeconds > 0)
+            // 限流中：只在真的卡在等待里才换标签（等待结束、请求发出后回「输出中…」），
+            // 悬停看规则与剩余配额，点开可跳过 N 分钟
+            throttle: snapshot && snapshot.throttleWaiting
               ? {
                   waiting: !!snapshot.throttleWaiting,
                   perMinute: snapshot.throttlePerMinute || 0,
@@ -1136,7 +1227,10 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       ? 'v' + snapshot.activationVersion + ' · ' + snapshot.featureCount + t(' 特征 · ') + snapshot.ruleCount + t(' 规则') : '—')));
 
   // 与 WinForms 的 DetailRows 同序：工作区（名 + 打开按钮）/ 模型 / 强度 / 上下文（上限下拉）/ 成本 / 状态
-  const contextLimit = snapshot?.contextLimit || 0;
+  // 模型/强度/窗口以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮（activeModel 空 = 没在跑）
+  const activeModel = snapshot?.activeModel || '';
+  const activeEffort = activeModel ? (snapshot?.activeEffort || '') : (snapshot?.effort || '');
+  const contextLimit = (activeModel ? snapshot?.activeContextLimit : 0) || snapshot?.contextLimit || 0;
   const contextChoices = [
     { value: 0, label: t('自动') }, { value: 32768, label: '32K' }, { value: 65536, label: '64K' },
     { value: 131072, label: '128K' }, { value: 200000, label: '200K' }, { value: 262144, label: '256K' },
@@ -1157,11 +1251,11 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         size: 'small', type: 'text', title: t('打开工作区'),
         onClick: () => act('open-workspace', null, t('已打开工作区'))
       }, '📂')),
-    h(Muted, null, t('模型')), h('div', { style: { wordBreak: 'break-all' } }, snapshot?.model || '—'),
-    h(Muted, null, t('努力')), h('div', null, snapshot?.effort || 'Auto'),
+    h(Muted, null, t('模型')), h('div', { style: { wordBreak: 'break-all' } }, activeModel || snapshot?.model || '—'),
+    h(Muted, null, t('努力')), h('div', null, activeEffort || 'Auto'),
     h(Muted, null, t('上下文')),
     h('div', null, (snapshot?.contextTokens != null ? snapshot.contextTokens.toLocaleString() : '—') + ' / '
-      + (snapshot?.contextLimit > 0 ? snapshot.contextLimit.toLocaleString() : '—')),
+      + (contextLimit > 0 ? contextLimit.toLocaleString() : '—')),
     h(Select, {
       size: 'small', value: contextLimit, options: contextOptions, style: { width: 128 },
       onChange: value => act('context', { limit: value }, t('已设置上下文上限'))

@@ -7,6 +7,13 @@ namespace OpenLoop.Service.Tests
     public class GitServiceTests
     {
         [Fact]
+        public void TargetLabel_strips_scheme_and_git_suffix()
+        {
+            Assert.Equal("gitee.com/user/OpenLoop", GitService.TargetLabel("https://gitee.com/user/OpenLoop.git"));
+            Assert.Equal("git@github.com:user/OpenLoop", GitService.TargetLabel("git@github.com:user/OpenLoop"));  // 非 URL 原样保留
+        }
+
+        [Fact]
         public void ParsePorcelain_keeps_renames_to_the_new_path_only()
         {
             var files = GitService.ParsePorcelain(" M a.cs\0R  new.cs\0old.cs\0?? b.txt\0");

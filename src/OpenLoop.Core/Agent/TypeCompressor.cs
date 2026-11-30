@@ -203,15 +203,16 @@ namespace OpenLoop.Core.Agent
                     sb.AppendLine(l);
                     perHunk = 0;
                 }
-                else if (perHunk < 6 && (l.StartsWith("+", StringComparison.Ordinal)
-                           || l.StartsWith("-", StringComparison.Ordinal)))
+                else if (l.StartsWith("diff ", StringComparison.Ordinal) || l.StartsWith("Index:", StringComparison.Ordinal)
+                         || l.StartsWith("--- ", StringComparison.Ordinal) || l.StartsWith("+++ ", StringComparison.Ordinal))
+                {
+                    sb.AppendLine(l);
+                }
+                // hunk 内原样保留前 6 行（上下文/增/删都算）：只留 +/- 会看不出改动落在哪段代码里
+                else if (perHunk < 6)
                 {
                     sb.AppendLine(l);
                     perHunk++;
-                }
-                else if (l.StartsWith("diff ", StringComparison.Ordinal) || l.StartsWith("Index:", StringComparison.Ordinal))
-                {
-                    sb.AppendLine(l);
                 }
             }
             return sb.ToString();

@@ -278,7 +278,7 @@ namespace OpenLoop.Core.Reasoning
                     string rateKey = string.IsNullOrWhiteSpace(RateKey) ? _model : RateKey;
                     TimeSpan throttled = await CallRate.ThrottleAsync(rateKey, CallsPerMinute, ct).ConfigureAwait(false);
                     if (throttled > TimeSpan.Zero) OnThrottled?.Invoke(_model, CallsPerMinute, throttled);
-                    CallRate.Record(rateKey);
+                    // 调用已在 ThrottleAsync 内与检查一起原子登记，这里不再单独 Record
                     response = await SendOnceAsync(factory, option, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)

@@ -427,6 +427,7 @@ namespace OpenLoop.Service.Loop
                 if (!string.IsNullOrWhiteSpace(version)) job.State.Version = version;
                 job.State.Report ??= new IterationReport { Workspace = job.State.Workspace, Version = job.State.Version };
                 job.State.Report.Before ??= job.Before;
+                if (job.State.Report.Plan == null && job.Plan.Count > 0) job.State.Report.Plan = [.. job.Plan];
                 job.State.Report.Ok = job.State.Ok;
                 job.State.Report.Version = job.State.Version;
                 // 步骤行一直攒在 State.Steps（换 I 重建进程后 Report.Steps 已丢失）：

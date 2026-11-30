@@ -47,6 +47,29 @@ namespace OpenLoop.Service.Web
                     if (!string.IsNullOrWhiteSpace(m?.Id) && !settings.ModelDisabled(m.Id))
                         catalog.Add((m.Id, m.Name ?? m.Id, m.IsFree, m.ContextLength, ""));
                 var seen = new HashSet<string>(catalog.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+                // 设置里登记的提供商模型（AMD/AMD2 这类自定义提供商）也要出现在 Web 下拉里：
+                // 同名模型登记在多个提供商时带 @提供商，与 WinForms 的 ModelChoices 同一规则，
+                // 否则第二个提供商的同名模型永远选不到（F-94675eb0）。
+                var ownerCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var provider in settings.Providers)
+                    foreach (string raw in provider.Models ?? [])
+                        if (!string.IsNullOrWhiteSpace(raw))
+                            ownerCount[raw.Trim()] = ownerCount.GetValueOrDefault(raw.Trim()) + 1;
+                foreach (var provider in settings.Providers)
+                {
+                    foreach (string raw in provider.Models ?? [])
+                    {
+                        if (string.IsNullOrWhiteSpace(raw)) continue;
+                        string bare = raw.Trim();
+                        string choiceId = ownerCount[bare] > 1 ? bare + "@" + (provider.Name ?? "") : bare;
+                        if (settings.ModelDisabled(choiceId) || !seen.Add(choiceId)) continue;
+                        var known = Models.ModelCatalog.All.FirstOrDefault(m =>
+                            string.Equals(m.Id, bare, StringComparison.OrdinalIgnoreCase));
+                        catalog.Add(known == null
+                            ? (choiceId, choiceId, bare.Contains("free", StringComparison.OrdinalIgnoreCase), 0, provider.Name ?? "")
+                            : (choiceId, known.Name ?? choiceId, known.IsFree, known.ContextLength, provider.Name ?? ""));
+                    }
+                }
                 // 插件贡献的模型与设置页「模型」同源：停用的不出现在下拉里
                 using (var plugins = Plugins.PluginCatalog.Load(settings?.Workspace ?? ""))
                 {

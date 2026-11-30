@@ -58,6 +58,17 @@ namespace OpenLoop.Service.Source
         public bool Ok { get; set; }
         public string Commit { get; set; }
         public bool Pushed { get; set; }
+
+        /// <summary>逐个远端（origin + 镜像）的推送结果，界面按它展示各组件双推状态。</summary>
+        public List<GitPushOutcome> Pushes { get; set; } = [];
+        public string Error { get; set; }
+    }
+
+    public sealed class GitPushOutcome
+    {
+        public string Target { get; set; }
+        public bool Mirror { get; set; }
+        public bool Ok { get; set; }
         public string Error { get; set; }
     }
 
@@ -175,6 +186,13 @@ namespace OpenLoop.Service.Source
             foreach (string target in targets)
             {
                 var push = Git(root, ["push", target, "HEAD"], TimeSpan.FromMinutes(2));
+                outcome.Pushes.Add(new GitPushOutcome
+                {
+                    Target = target,
+                    Mirror = outcome.Pushes.Count > 0,
+                    Ok = push.Ok,
+                    Error = push.Ok ? null : FirstLine(push.Error)
+                });
                 if (!push.Ok) failures.Add($"{target}：{FirstLine(push.Error)}");
             }
             outcome.Pushed = failures.Count == 0;
@@ -204,6 +222,16 @@ namespace OpenLoop.Service.Source
             {
                 return "";
             }
+        }
+
+        /// <summary>推送目标在界面上的短名：去掉协议与 .git 后缀，保留 host/路径。</summary>
+        public static string TargetLabel(string url)
+        {
+            string text = (url ?? "").Trim();
+            int scheme = text.IndexOf("://", StringComparison.Ordinal);
+            if (scheme >= 0) text = text[(scheme + 3)..];
+            if (text.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) text = text[..^4];
+            return text.TrimEnd('/');
         }
 
         internal static GitRepoStatus ReadRepo(string id, string root)

@@ -560,6 +560,15 @@ Allow?</value>
   <data name="IterPushFailed" xml:space="preserve">
     <value> (push failed: {0})</value>
   </data>
+  <data name="IterPushOrigin" xml:space="preserve">
+    <value>origin</value>
+  </data>
+  <data name="IterPushMirror" xml:space="preserve">
+    <value>mirror</value>
+  </data>
+  <data name="IterPushPartial" xml:space="preserve">
+    <value>Committed, but some remotes rejected the push (see above)</value>
+  </data>
   <data name="IterPushBlocked" xml:space="preserve">
     <value>Push unavailable (local copy only): </value>
   </data>
@@ -1413,6 +1422,12 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="ToolOutputCompressHint" xml:space="preserve">
     <value>When on, large outputs from Shell/Grep/WebFetch (over 4096 bytes) are archived locally instead of being truncated into context; the reply keeps head/tail, error lines, stats and the cache path, and you can ReadFile the cached file for more. High-redundancy content (JSON/logs/diffs/search results) is compressed by type and stays reversible. Saves 60-95% tokens on JSON/logs, near-lossless on plain text.</value>
+  </data>
+  <data name="TokenStatsEmpty" xml:space="preserve">
+    <value>(No token-saving stats yet: press Refresh Stats. The probe always records — on means actual savings, off means theoretical savings.)</value>
+  </data>
+  <data name="RefreshStats" xml:space="preserve">
+    <value>Refresh stats</value>
   </data>
   <data name="Uninstall" xml:space="preserve">
     <value>Uninstall</value>
@@ -2462,7 +2477,7 @@ Restarting the shell now interrupts them. Continue anyway?</value>
     <value>Update the sources, skip iteration, or heal it through Puppet.</value>
   </data>
   <data name="IterNoteSourceOlderChoice" xml:space="preserve">
-    <value>Keep the current state (iterate from the local code), or heal the sources against the running binary (decompile the existing exe; costs a lot of tokens).</value>
+    <value>Keep the current state (iterate from the local code), or heal the sources against the running binary (decompile the existing exe; costs a lot of tokens — no automated path yet, it has to be done manually).</value>
   </data>
   <data name="上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。" xml:space="preserve">
     <value>The last shell update did not complete: the previous version is still running. Run the iteration again.</value>
@@ -2788,6 +2803,15 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   </data>
   <data name="TargetAgentsTitleCandidate" xml:space="preserve">
     <value>AGENTS.md (candidate)</value>
+  </data>
+  <data name="TargetBannerFile" xml:space="preserve">
+    <value>The content on the left is revised by the model through target actions; click save to write it back. The agent can also edit the file directly (disk changes sync into this pane).</value>
+  </data>
+  <data name="TargetFileOutside" xml:space="preserve">
+    <value>Only files inside this workspace can be opened: </value>
+  </data>
+  <data name="TargetFileNotFound" xml:space="preserve">
+    <value>File not found: </value>
   </data>
   <data name="TargetBanner" xml:space="preserve">
     <value>Recommended: use {0} in the composer and let the model edit item by item, then click Save to apply. An agent may also edit this file directly; disk changes sync here.</value>

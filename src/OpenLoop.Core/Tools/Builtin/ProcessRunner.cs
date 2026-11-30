@@ -17,9 +17,10 @@ namespace OpenLoop.Core.Tools.Builtin
         /// </summary>
         public static readonly AsyncLocal<Action<string>> Progress = new();
 
+        /// <param name="retainChars">成功输出保留的字符数：开启工具输出压缩时放宽，让收编拿到完整输出（下游 ToolText.Clip 仍封顶）。</param>
         public static async Task<AgentToolResult> RunAsync(
             IReadOnlyList<string> argv, string workingDirectory, int timeoutSeconds, CancellationToken ct,
-            bool inheritEnvironment = false)
+            bool inheritEnvironment = false, int retainChars = 6000)
         {
             var psi = CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string resolveError);
             if (psi == null) return AgentToolResult.Failure("拒绝执行：" + resolveError);
@@ -92,7 +93,7 @@ namespace OpenLoop.Core.Tools.Builtin
             if (outText.Length > 0) sb.AppendLine("--- stdout ---").AppendLine(outText.TrimEnd());
             if (errText.Length > 0) sb.AppendLine("--- stderr ---").AppendLine(errText.TrimEnd());
 
-            string output = ToolText.HeadTail(sb.ToString(), 6000);
+            string output = ToolText.HeadTail(sb.ToString(), retainChars);
             return process.ExitCode == 0
                 ? AgentToolResult.Success(output)
                 : AgentToolResult.Failure(output);

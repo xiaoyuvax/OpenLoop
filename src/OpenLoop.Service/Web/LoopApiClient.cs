@@ -18,6 +18,7 @@ namespace OpenLoop.Service.Web
         private readonly string _key;
         private readonly TimeSpan _timeout;
         private HttpClient _http;
+        private HttpClient _long;
 
         public LoopApiClient(string endpoint = null, string key = null, TimeSpan? timeout = null)
         {
@@ -25,6 +26,8 @@ namespace OpenLoop.Service.Web
             _timeout = timeout ?? TimeSpan.FromSeconds(30);
             Endpoint = string.IsNullOrWhiteSpace(endpoint) ? Discover() : endpoint;
             _http = NewClient(Endpoint);
+            // 压缩要等一次模型摘要（服务端 120 秒上限 + 传输余量）：复用同一份长超时客户端
+            _long = NewClient(Endpoint, TimeSpan.FromMinutes(5));
         }
         public string Endpoint { get; private set; }
 
@@ -236,25 +239,32 @@ namespace OpenLoop.Service.Web
             if (string.Equals(next, Endpoint, StringComparison.OrdinalIgnoreCase)) return false;
             Endpoint = next;
             var old = _http;
+            var oldLong = _long;
             _http = NewClient(next);
+            _long = NewClient(next, TimeSpan.FromMinutes(5));
             old.Dispose();
+            oldLong.Dispose();
             return true;
         }
 
-        private HttpClient NewClient(string endpoint)
+        private HttpClient NewClient(string endpoint, TimeSpan? timeout = null)
         {
             // loopback：系统代理就是 VPN 自己，走代理会把本地请求发到隧道外
             var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
             {
                 BaseAddress = new Uri("http://" + endpoint),
-                Timeout = _timeout
+                Timeout = timeout ?? _timeout
             };
             if (!string.IsNullOrEmpty(_key))
                 http.DefaultRequestHeaders.TryAddWithoutValidation(BusProtocol.KeyHeader, _key);
             return http;
         }
 
-        public void Dispose() => _http.Dispose();
+        public void Dispose()
+        {
+            _http.Dispose();
+            _long.Dispose();
+        }
 
         // ===== Loop 会话 API（/api/loop/sessions/*，与 WorkerApiClient 同形，壳剥离后的视图通道）=====
 
@@ -337,15 +347,7 @@ namespace OpenLoop.Service.Web
         /// <summary>手动压缩上下文（/compact）：压缩在 I 侧做，返回压缩前后的 token 与摘要。</summary>
         public async Task<WorkerCompactResult> SessionCompactAsync(string id, CancellationToken ct = default)
         {
-            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
-            {
-                BaseAddress = new Uri("http://" + Endpoint),
-                // 压缩要等一次模型摘要（服务端 120 秒上限 + 传输余量）
-                Timeout = TimeSpan.FromMinutes(5)
-            };
-            if (!string.IsNullOrEmpty(_key))
-                http.DefaultRequestHeaders.TryAddWithoutValidation(BusProtocol.KeyHeader, _key);
-            using var response = await http.PostAsJsonAsync(SessionPath(id) + "/compact", new { },
+            using var response = await _long.PostAsJsonAsync(SessionPath(id) + "/compact", new { },
                 BusProtocol.Json, ct).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound) return null;
             response.EnsureSuccessStatusCode();

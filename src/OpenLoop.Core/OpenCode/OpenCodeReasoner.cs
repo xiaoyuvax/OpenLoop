@@ -239,7 +239,7 @@ namespace OpenLoop.Core.OpenCode
                 // 真等过就通报宿主：限流正在起作用，用户据此决定要不要关掉它
                 TimeSpan throttled = await CallRate.ThrottleAsync(_modelId, CallsPerMinute, ct).ConfigureAwait(false);
                 if (throttled > TimeSpan.Zero) OnThrottled?.Invoke(_modelId, CallsPerMinute, throttled);
-                CallRate.Record(_modelId);
+                // 调用已在 ThrottleAsync 内与检查一起原子登记，这里不再单独 Record
                 try
                 {
                     return await RetryConnectAsync(

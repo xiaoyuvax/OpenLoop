@@ -178,7 +178,14 @@ namespace OpenLoop.Service.Worker
             IReadOnlyList<SkillInfo> skills = [];
             IReadOnlyList<string> skillProblems = [];
             if (activation != null)
+            {
                 skills = SkillCatalog.Active(activation, features, skillCatalog, out skillProblems);
+                // 引用在、解析全空：静默给一张空技能表只会让模型撞上「未知技能」（与 Loop 侧同口径）
+                int referenced = activation.Features?
+                    .Count(f => f?.Id != null && f.Id.StartsWith(SkillCatalog.FeaturePrefix, StringComparison.Ordinal)) ?? 0;
+                if (skills.Count == 0 && referenced > 0)
+                    skillProblems = [.. skillProblems, $"激活集登记了 {referenced} 个技能，本轮可用 0 个"];
+            }
             else
                 AppLog.Warn("拿不到 I 的激活集，本轮按全部关闭运行：" + workspace);
             // 每轮重算同伴：同工作区有新会话加入时，这一轮的技能清单就会带上协作入口
@@ -217,7 +224,7 @@ namespace OpenLoop.Service.Worker
                         new OpenLoop.Core.Tools.Builtin.ReportHostTool(OpenLoop.Service.Source.LoopScope.SourceRoot)
                     ]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,
-                settings.ReadFileBoost);
+                settings.ReadFileBoost, settings.ToolOutputCompress);
 
             var trace = TraceWriter.Start(workspace, request.Tag, request.Text, request.Model);
             // 原生 shell 被移到后台时留个记号：那个进程随会话清理被终止，本轮收尾后由宿主提醒模型
@@ -261,10 +268,9 @@ namespace OpenLoop.Service.Worker
                 onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
                 confirmContinue: request.ConfirmContinue,
                 skills: skills,
-                hooks: extensions.Hooks().Concat(
-                    settings.ToolOutputCompress
-                        ? [new OpenLoop.Core.Tools.OutputCompressHook(workspace, request.SessionId, true)]
-                        : []).ToList());
+                hooks: extensions.Hooks().Append(
+                    new OpenLoop.Core.Tools.OutputCompressHook(
+                        workspace, request.SessionId, settings.ToolOutputCompress)).ToList());
 
             // 环境自足：宿主没给就先探一次（结果带缓存），把缺口写进提示词，由 agent 请用户补齐
             request.Environment ??= await Source.EnvironmentGuide.ProbeAsync(ct);

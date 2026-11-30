@@ -1,7 +1,7 @@
 # 设计：内建 Token 节省（骨架阅读 + 工具输出压缩）
 
 > 借鉴 [context-mode](https://github.com/mksglu/context-mode) 与 [headroom](https://github.com/headroomlabs-ai/headroom) 的核心思想，**内建到 OpenLoop 引擎**，不引入外部 MCP 服务、不增加 Node/Python 等运行时依赖。
-> 状态：方案已定稿（pattern / 默认开 / 骨架 800 行 / 收编 4096 字节 / 阶段 0+1+2 一并实施），实施中。日期：2026-11-30。
+> 状态：已实施（阶段 0+1+2；见 §10 与代码的对照）。日期：2026-11-30。
 
 ## 1. 背景与目标
 
@@ -65,7 +65,7 @@
 
 `ReadFileTool`（`src/OpenLoop.Core/Tools/Builtin/ReadFileTool.cs`）内建改造：
 
-- **执行前 stat**：行数/字节超阈值（默认 >800 行，账本可配）进入「骨架模式」。
+- **读入后按行数判断**（解码结果进 `FileCacheStore`，再读不重复解码）：超阈值（`SkeletonLineThreshold` = 800 行）进入「骨架模式」。
 - **骨架内容**（按内容类型路由，同 4.2 的类型路由表）：
   - 头部 N 行 + 尾部 N 行；
   - 结构行：代码找 `class/method/interface/#region`、markdown 找标题行、JSON 列顶层键路径、其余每 50 行采样 1 行带行号；
@@ -75,13 +75,14 @@
   - 返回列出全部命中行号（`命中 12 处：第 45,87,210,… 行；用 offset=45 读该片段`）；
   - 无命中照常骨架并注明 `pattern 无命中`；
   - 正则无效报错与 GrepTool 同文案；`pattern` 与 `offset` 同时给时以 pattern 模式为准。
-- **内存缓存**：key = 工作区 + 绝对路径 + mtime/size/哈希；命中直接给骨架，不重复读盘解码；LRU + 上限（如 64MB）。写工具（WriteFile/EditFile）成功后失效该路径条目。
+- **内存缓存**：key = 工作区 + 绝对路径 + mtime/size；命中直接给骨架，不重复读盘解码；LRU + 上限（64MB）。key 含 mtime/size，写工具改过文件就自动不命中，不需要显式失效。
 - **与 Grep 的分工**：Grep 多文件扫描只回匹配行；ReadFile+pattern 单文件定向、回「全文形状 + 关键片段」，省去「Grep 拿行号 → 拼 offset 再读」的往返。
 
 ### 4.2 工具输出压缩（设置开关 2）
 
 - **AfterAsync 收编**（阶段 1b，内建 `IToolHook`，只对执行后才知道大小的工具）：
-  - Shell/Grep/WebFetch 等输出超阈值（默认 4096 字节，账本可配）时：完整输出写入 `.openloop/tmp/cache/<会话>/<n>.txt`；
+  - 前置条件：工具要把未截断的输出交上来。Shell 在开启压缩时保留到 200K 字符（`ProcessRunner` 的 `retainChars`），否则收编只能存档已被工具截断的头尾；Grep/WebFetch 自身仍有 6000 字符/`maxChars` 上限，收编的是它们返回的文本。
+  - Shell/Grep/WebFetch 等输出超阈值（`ToolOutputStore.DefaultCollectBytes` = 4096 字节）时：完整输出写入 `.openloop/tmp/cache/<会话>/out-<ticks>.txt`；
   - 回填 = 首部 + 尾部 + 错误/异常行 + 统计（行数/字节）+ `（完整输出已存 <路径>，需要更多片段用 ReadFile 读该文件并给 offset）`；
   - 不做 deny（执行前不知大小，deny 无意义）；换过的文本照样过 `ToolText.Clip`（只能收紧不能放宽）。
 - **TypeCompressor 按类型抽提**（阶段 2，增强 `CompressionStep`）：
@@ -101,7 +102,7 @@
 接线点：
 - WinForms：`SettingsForm.Designer.cs` 的 `_tools` 表格加两行（Label + Switch + Hint）；`SettingsForm.cs` 载入（`_switchX.Checked = _source.X`）与 `Result` 组装。
 - Web：`SettingsApiHandler.cs` 的 settings 读写同步加两字段。
-- Service：`WorkerSessionService.cs` / `LoopSessionHost.Run.cs` 读 settings，开关决定是否启用内建钩子与 ReadFile 改造（`ToolRegistry` 构造时传 `ReadFileBoost`）。
+- Service：`WorkerSessionService.cs` / `LoopSessionHost.Run.cs` 读 settings，开关决定是否启用内建钩子与 ReadFile 改造（`ToolRegistry` 构造时传 `ReadFileBoost` 与 `collectOutput`）。挂钩**始终安装**（`enabled` 只决定替不替换），关闭时也按压缩后尺寸记 `Simulated`，设置页据此对比开关效果。
 
 ## 5. 分阶段实施计划
 
@@ -139,6 +140,7 @@
 
 ## 8. 度量
 
+- **常设探针**：`TokenSavingStats` 写 `.openloop/tmp/cache/token-saving.jsonl`。收编（Shell/Grep/WebFetch）与 ReadFile 骨架/定向都埋点：开关开记 Applied，收编开关关记 Simulated。设置页「工具」页与 Web 设置页的「刷新统计」按工具聚合展示。
 - 真实会话对比：同任务开/关两开关，比较 trace 里每次请求的 `TokensIn`（`trace.Request` 已记录；本地估算用 `AgentContext.EstimateTokens`）与总成本。
 - 观察 `limit.tool_result` 截断是否被骨架/收编替代。
 
@@ -148,3 +150,17 @@
 - 两个开关默认**开**。
 - 骨架阈值：>800 行；收编阈值：4096 字节（context-mode 同款，已验证 8.9-60KB 输出回填 152-190 字符且答案正确）。
 - 阶段 0+1+2 一并实施（FileCacheStore / ReadFile 骨架+pattern / AfterAsync 收编 / TypeCompressor 按类型压缩）。
+
+## 10. 实施结果（与本文的差异）
+
+- `pattern` 与 `offset` 同时给时按 pattern 处理（`offset` 被忽略）；只给 `offset>1` 时按段续读、不骨架——否则骨架会覆盖续读。
+- 骨架结构行：代码 `class/public/.../interface/enum/#region`、markdown 标题、JSON 顶层键（缩进两格的 `"key":` 启发式）、其余每 50 行采样；不做语言级语法解析。
+- 阈值是常量（`SkeletonLineThreshold` / `ToolOutputStore.DefaultCollectBytes`），暂未接账本可配。
+- 收编只对成功结果生效：失败结果（exit≠0）仍按工具自身 6000 字符头尾回填，状态机不替换失败文本。
+- Grep/WebFetch 自身仍有 6000 字符/`maxChars` 上限，收编的是它们返回的文本；Shell 在开关开启时保留到 200K 字符，收编才能拿到完整输出。
+- 超过 2MB 的缓存文件 ReadFile 拒读（沿用工具上限），需要更大片段时用 Shell 分段取。
+- 类型抽提（`TypeCompressor`）**只对已经收编的输出可逆**：原文落盘的是 `OutputCompressHook`（阈值 4096 字节、且只对成功结果与非 ReadFile/ListDir/ReadSkill/ReadEvidence 工具）。1KB–4KB 的结果、以及 ReadFile 的结果被类型抽提后原文没有存档，压缩产物里也没有 `原文已存 <路径>` 标记——这部分丢失不可还原（当前接受为有损压缩）。
+- `TypeCompressStep` 压的是**全部** tool-result 消息（含最近几条），不是只压中间段；抽提后不再复核是否已低于阈值，直接跳过模型摘要（下一轮仍超阈值时会再判一次，最终落到模型摘要）。
+- JSON 数组只保留首 3 + 尾 3 项，没有识别「错误/离群」项；配置启发式（5 行以上含 `=`/`:`）对空行多的源码也可能命中，实际只去掉空行与 `#`/`;` 注释行。
+- ReadFile 只在真正返回骨架/定向片段时记 `Applied`；开关关闭时记不了 `Simulated`（关闭走原路径，不会为统计白算一份骨架）。
+- 旁路（`SideWorkView`）与演进 runner（`AgentTaskRunner`）不读这两个设置：走 `ToolRegistry` 默认值（ReadFile 强化开、收编钩子不挂）。

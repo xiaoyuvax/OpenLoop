@@ -53,6 +53,18 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task ThrottleRecordsTheCallItAdmits()
+        {
+            // 放行即登记：同进程并发会话不会都看到「还没满」而一起越过阈值
+            CallRate.Reset("rate-atomic");
+            Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-atomic", 10));
+            Assert.Equal(1, CallRate.Count("rate-atomic"));
+            await CallRate.ThrottleAsync("rate-atomic", 10);
+            Assert.Equal(2, CallRate.Count("rate-atomic"));
+            CallRate.Reset("rate-atomic");
+        }
+
+        [Fact]
         public void RemainingCountsDownFromLimit()
         {
             CallRate.Reset("rate-r");

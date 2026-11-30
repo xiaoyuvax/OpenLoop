@@ -39,6 +39,9 @@ namespace OpenLoop.Service.Storage
         public string Effort { get; set; }
         public List<ChatMessageEntry> Messages { get; set; }
 
+        /// <summary>这一轮中途插进来的宿主消息（后台回调、同伴播报）：界面按宿主观感折成一行，旧文件没有该字段。</summary>
+        public List<ChatNoteEntry> Notes { get; set; }
+
         /// <summary>
         /// 写这份文件时这一轮还在跑（中途快照）。读回来据此认出「进程崩了、这一轮没跑完」：
         /// 正文为空时按 <see cref="ChatHistory.AssistantFor"/> 补一句可操作的说明。旧文件没有该字段。
@@ -56,6 +59,13 @@ namespace OpenLoop.Service.Storage
     {
         public string Role { get; set; }
         public string Content { get; set; }
+    }
+
+    /// <summary>一轮运行期间到达的宿主消息（后台回调等）：只用于显示，不进模型上下文（正文已在 transcript 里）。</summary>
+    public sealed class ChatNoteEntry
+    {
+        public string Text { get; set; }
+        public string Kind { get; set; }
     }
 
     /// <summary>一轮里的一段：（本段思维与工具过程，本段正文）。</summary>

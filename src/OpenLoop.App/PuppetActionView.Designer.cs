@@ -58,6 +58,7 @@ namespace OpenLoop.App
 
             _table.Name = "tblPuppetActions";
             _table.Dock = DockStyle.Fill;
+            _table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
             _table.Font = new Font("Microsoft YaHei UI", 8F);   // 与思考区同一字号（ChatFont 9pt - 1）
             _table.Bordered = false;
             _table.VisibleHeader = true;

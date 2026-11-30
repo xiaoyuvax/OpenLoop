@@ -188,8 +188,6 @@ namespace OpenLoop.App
             _lblToolsNote = new AntdUI.Label();
             _lblTokenStats = new AntdUI.Label();
             _btnRefreshStats = new AntdUI.Button();
-            _lblTokenStats = new AntdUI.Label();
-            _btnRefreshStats = new AntdUI.Button();
             _lblReadFileBoost = new AntdUI.Label();
             _readFileBoostFlow = new FlowLayoutPanel();
             _switchReadFileBoost = new AntdUI.Switch();
@@ -539,21 +537,22 @@ namespace OpenLoop.App
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 
-            // 工具
+            // 工具：一行一个控件，说明文字折行排在控件下方（与 Web 设置页同一顺序与分组）
             _tools.Dock = DockStyle.Fill;
-            _tools.ColumnCount = 2;
+            _tools.ColumnCount = 3;
             _tools.RowCount = 8;
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 62F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _tools.Padding = new Padding(8, 16, 8, 8);
+            _tools.Padding = new Padding(8, 12, 8, 8);
 
             ConfigureLabel(_lblWebFetch, "WebFetch");
 
@@ -564,78 +563,56 @@ namespace OpenLoop.App
             _cboWebFetch.Items.Add(new AntdUI.SelectItem(Localization.T("WebFetchAsk")) { Tag = "ask" });
             _cboWebFetch.Items.Add(new AntdUI.SelectItem(Localization.T("WebFetchOff")) { Tag = "off" });
 
-            _lblWebFetchHint.AutoSize = true;
-            _lblWebFetchHint.Text = Localization.T("WebFetchHint");
-            _lblWebFetchHint.Font = new Font("Segoe UI", 8.5F);
-            _lblWebFetchHint.ForeColor = UiStyle.Muted;
-            _lblWebFetchHint.Margin = new Padding(0, 11, 0, 0);
+            ConfigureHint(_lblWebFetchHint, Localization.T("WebFetchHint"));
+            ConfigureHint(_lblToolsNote, Localization.T("ToolsNote"));
 
-            // ReadFile 工具强化开关
-            ConfigureLabel(_lblReadFileBoost, "ReadFileBoost");
+            // ReadFile 工具强化开关：开关要给死尺寸（与「普通」页一致）；Dock=Fill 放进 FlowLayoutPanel 会缩成 0 尺寸、看不见
+            ConfigureLabel(_lblReadFileBoost, Localization.T("ReadFileBoost"));
+            _lblReadFileBoost.TextMultiLine = true;      // 比 88 宽的标签列宽，折行而不是裁掉
+            _lblToolOutputCompress.TextMultiLine = true;
             _readFileBoostFlow.Dock = DockStyle.Fill;
             _readFileBoostFlow.FlowDirection = FlowDirection.LeftToRight;
             _readFileBoostFlow.WrapContents = false;
-            _readFileBoostFlow.Margin = new Padding(0, 4, 0, 4);
-            _switchReadFileBoost.Dock = DockStyle.Fill;
-            _switchReadFileBoost.Margin = new Padding(0, 6, 240, 6);
+            _readFileBoostFlow.Margin = new Padding(0);
+            _switchReadFileBoost.Width = 44;
+            _switchReadFileBoost.Height = 22;
+            _switchReadFileBoost.Margin = new Padding(0, 9, 8, 0);
             _readFileBoostFlow.Controls.Add(_switchReadFileBoost);
-            _lblReadFileBoostHint.AutoSize = true;
-            _lblReadFileBoostHint.Text = Localization.T("ReadFileBoostHint");
-            _lblReadFileBoostHint.Font = new Font("Segoe UI", 8.5F);
-            _lblReadFileBoostHint.ForeColor = UiStyle.Muted;
-            _lblReadFileBoostHint.Margin = new Padding(0, 11, 0, 0);
+            ConfigureHint(_lblReadFileBoostHint, Localization.T("ReadFileBoostHint"));
 
             // 工具输出压缩开关
-            ConfigureLabel(_lblToolOutputCompress, "ToolOutputCompress");
+            ConfigureLabel(_lblToolOutputCompress, Localization.T("ToolOutputCompress"));
             _toolOutputCompressFlow.Dock = DockStyle.Fill;
             _toolOutputCompressFlow.FlowDirection = FlowDirection.LeftToRight;
             _toolOutputCompressFlow.WrapContents = false;
-            _toolOutputCompressFlow.Margin = new Padding(0, 4, 0, 4);
-            _switchToolOutputCompress.Dock = DockStyle.Fill;
-            _switchToolOutputCompress.Margin = new Padding(0, 6, 240, 6);
+            _toolOutputCompressFlow.Margin = new Padding(0);
+            _switchToolOutputCompress.Width = 44;
+            _switchToolOutputCompress.Height = 22;
+            _switchToolOutputCompress.Margin = new Padding(0, 9, 8, 0);
             _toolOutputCompressFlow.Controls.Add(_switchToolOutputCompress);
-            _lblToolOutputCompressHint.AutoSize = true;
-            _lblToolOutputCompressHint.Text = Localization.T("ToolOutputCompressHint");
-            _lblToolOutputCompressHint.Font = new Font("Segoe UI", 8.5F);
-            _lblToolOutputCompressHint.ForeColor = UiStyle.Muted;
-            _lblToolOutputCompressHint.Margin = new Padding(0, 11, 0, 0);
+            ConfigureHint(_lblToolOutputCompressHint, Localization.T("ToolOutputCompressHint"));
 
-            _lblToolsNote.AutoSize = false;
-            _lblToolsNote.Dock = DockStyle.Fill;
-            _lblToolsNote.Text = Localization.T("ToolsNote");
-            _lblToolsNote.Font = new Font("Segoe UI", 8.5F);
-            _lblToolsNote.ForeColor = UiStyle.Muted;
-            _lblToolsNote.TextAlign = ContentAlignment.TopLeft;
-            _lblToolsNote.Margin = new Padding(0, 10, 0, 0);
-
-            // token 节省统计（常设探针展示）
-            _lblTokenStats.AutoSize = false;
-            _lblTokenStats.Dock = DockStyle.Fill;
-            _lblTokenStats.Text = Localization.T("TokenStatsEmpty");
-            _lblTokenStats.Font = new Font("Segoe UI", 8.5F);
-            _lblTokenStats.ForeColor = UiStyle.Muted;
-            _lblTokenStats.TextAlign = ContentAlignment.TopLeft;
-            _lblTokenStats.Margin = new Padding(0, 10, 0, 0);
+            // token 节省统计（常设探针展示）：说明在左，刷新按钮贴右
+            ConfigureHint(_lblTokenStats, Localization.T("TokenStatsEmpty"));
             _btnRefreshStats.Text = Localization.T("RefreshStats");
             _btnRefreshStats.Radius = 8;
             _btnRefreshStats.Size = new Size(72, 30);
-            _btnRefreshStats.Margin = new Padding(0, 6, 0, 0);
+            _btnRefreshStats.Margin = new Padding(8, 6, 0, 0);
+            _btnRefreshStats.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _btnRefreshStats.Click += OnRefreshStats;
 
             _tools.Controls.Add(_lblWebFetch, 0, 0);
             _tools.Controls.Add(_cboWebFetch, 1, 0);
             _tools.Controls.Add(_lblWebFetchHint, 1, 1);
-            _tools.Controls.Add(_lblReadFileBoost, 0, 2);
-            _tools.Controls.Add(_readFileBoostFlow, 1, 2);
-            _tools.Controls.Add(_lblReadFileBoostHint, 1, 3);
-            _tools.Controls.Add(_lblToolOutputCompress, 0, 4);
-            _tools.Controls.Add(_toolOutputCompressFlow, 1, 4);
-            _tools.Controls.Add(_lblToolOutputCompressHint, 1, 5);
-            _tools.Controls.Add(_lblToolsNote, 0, 6);
-            _tools.SetColumnSpan(_lblToolsNote, 2);
-            _tools.Controls.Add(_lblTokenStats, 0, 7);
-            _tools.SetColumnSpan(_lblTokenStats, 2);
-            _tools.Controls.Add(_btnRefreshStats, 1, 7);
+            _tools.Controls.Add(_lblToolsNote, 1, 2);
+            _tools.Controls.Add(_lblReadFileBoost, 0, 3);
+            _tools.Controls.Add(_readFileBoostFlow, 1, 3);
+            _tools.Controls.Add(_lblReadFileBoostHint, 1, 4);
+            _tools.Controls.Add(_lblToolOutputCompress, 0, 5);
+            _tools.Controls.Add(_toolOutputCompressFlow, 1, 5);
+            _tools.Controls.Add(_lblToolOutputCompressHint, 1, 6);
+            _tools.Controls.Add(_lblTokenStats, 1, 7);
+            _tools.Controls.Add(_btnRefreshStats, 2, 7);
             _pageTools.Controls.Add(_tools);
 
             // 模型
@@ -1077,6 +1054,19 @@ namespace OpenLoop.App
             label.TextAlign = ContentAlignment.MiddleLeft;
             label.ForeColor = UiStyle.Text;
             label.Margin = new Padding(0);
+        }
+
+        /// <summary>说明文字：折行（AutoSize 的单行标签会把长文案撑出行宽、被裁掉半边）。</summary>
+        private static void ConfigureHint(AntdUI.Label label, string text)
+        {
+            label.AutoSize = false;
+            label.TextMultiLine = true;
+            label.Dock = DockStyle.Fill;
+            label.Text = text;
+            label.TextAlign = ContentAlignment.TopLeft;
+            label.Font = new Font("Segoe UI", 8.5F);
+            label.ForeColor = UiStyle.Muted;
+            label.Margin = new Padding(0, 2, 0, 0);
         }
     }
 }

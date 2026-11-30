@@ -5,7 +5,7 @@ namespace OpenLoop.Core.Tools
 {
     /// <summary>
     /// ReadFile 解码/骨架的内存缓存（进程级 LRU，不落盘）。
-    /// key = 工作区 + 绝对路径 + mtime + size：文件被改过就自动不命中。
+    /// key = 工作区 + 绝对路径 + mtime + size：文件被写工具改过（mtime/size 变）就自动不命中，不需要显式失效。
     /// 只读工具用：命中免重复读盘解码；进程重启后重算一次，可接受（骨架/哈希缓存纯内存的设计决策）。
     /// 收编的完整输出另走 ToolOutputStore 落盘，不在这。
     /// </summary>
@@ -65,15 +65,6 @@ namespace OpenLoop.Core.Tools
                 };
                 _totalBytes += _map[key].Bytes;
                 Evict();
-            }
-        }
-
-        /// <summary>写工具（WriteFile/EditFile）成功后调用：该路径缓存作废。</summary>
-        public static void Invalidate(string key)
-        {
-            lock (_gate)
-            {
-                if (_map.Remove(key, out var entry)) _totalBytes -= entry.Bytes;
             }
         }
 

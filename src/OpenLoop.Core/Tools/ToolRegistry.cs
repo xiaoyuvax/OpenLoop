@@ -58,17 +58,19 @@ namespace OpenLoop.Core.Tools
             WorkspaceScope scope, ApprovalHandler approve = null,
             IReadOnlyList<SkillInfo> skills = null, bool fullAccess = false, IEnumerable<ITool> extra = null,
             string webFetch = null, int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null,
-            bool readFileBoost = true)
-            => new(Common(scope, approve, skills, fullAccess, webFetch, maxWebFetches, background, readFileBoost)
+            bool readFileBoost = true, bool collectOutput = false)
+            => new(Common(scope, approve, skills, fullAccess, webFetch, maxWebFetches, background, readFileBoost,
+                    collectOutput)
                 .Concat(extra ?? []));
 
         /// <summary>Loop 的工具集：读用 read 边界、写用 write 边界，外加只读证据通道 + 发现落账。</summary>
         public static ToolRegistry Loop(
             WorkspaceScope read, WorkspaceScope write, string workspaceRoot, ApprovalHandler approve = null,
             IReadOnlyList<SkillInfo> skills = null, IEnumerable<ITool> extra = null, string webFetch = null,
-            int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null, bool readFileBoost = true)
+            int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null, bool readFileBoost = true,
+            bool collectOutput = false)
             => new(Common(read, write, approve, skills, fullAccess: false, webFetch, maxWebFetches, background,
-                    readFileBoost).Concat(
+                    readFileBoost, collectOutput).Concat(
             [
                 new Builtin.ReadEvidenceTool(workspaceRoot),
                 new Builtin.RecordFindingTool(workspaceRoot),
@@ -79,20 +81,21 @@ namespace OpenLoop.Core.Tools
         private static IEnumerable<ITool> Common(
             WorkspaceScope scope, ApprovalHandler approve, IReadOnlyList<SkillInfo> skills,
             bool fullAccess, string webFetch, int maxWebFetches, Action<Builtin.BackgroundCommand> background,
-            bool readFileBoost = true)
-            => Common(scope, scope, approve, skills, fullAccess, webFetch, maxWebFetches, background, readFileBoost);
+            bool readFileBoost = true, bool collectOutput = false)
+            => Common(scope, scope, approve, skills, fullAccess, webFetch, maxWebFetches, background, readFileBoost,
+                collectOutput);
 
         private static IEnumerable<ITool> Common(
             WorkspaceScope read, WorkspaceScope write, ApprovalHandler approve,
             IReadOnlyList<SkillInfo> skills, bool fullAccess, string webFetch, int maxWebFetches,
-            Action<Builtin.BackgroundCommand> background, bool readFileBoost = true)
+            Action<Builtin.BackgroundCommand> background, bool readFileBoost = true, bool collectOutput = false)
         {
             yield return new Builtin.ReadFileTool(read, readFileBoost);
             yield return new Builtin.WriteFileTool(write);
             yield return new Builtin.EditFileTool(write);
             yield return new Builtin.ListDirTool(read);
             yield return new Builtin.GrepTool(read);
-            yield return new Builtin.ShellTool(write, approve, fullAccess, background);
+            yield return new Builtin.ShellTool(write, approve, fullAccess, background, collectOutput);
 
             string mode = Builtin.WebFetchTool.NormalizeMode(webFetch);
             if (mode != "off")

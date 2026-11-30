@@ -31,6 +31,14 @@ namespace OpenLoop.Service.Loop
         public bool Streaming { get; set; }
         public bool Failed { get; set; }
 
+        /// <summary>这一轮实际调用的模型与强度（开轮时从会话抄下来）：中途改模型只影响下一轮，
+        /// 详情页靠它显示正在跑的那一轮真正在用的参数。</summary>
+        public string Model { get; set; } = "";
+        public string Effort { get; set; } = "";
+
+        /// <summary>这一轮开始时的上下文窗口（与 Model 同源）。</summary>
+        public int ContextLimit { get; set; }
+
         /// <summary>即时状态（例如「等待审批：shell …」）：运行中显示在对话尾部，结束时清空。</summary>
         public string Status { get; set; } = "";
 
@@ -48,6 +56,10 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>被排队里的「立即」消息顶替（不是用户停止）：正文为空时不补占位说明。</summary>
         public bool Superseded { get; set; }
+
+        /// <summary>这一轮运行期间插进来的宿主消息（后台回调 / 同伴播报）：界面按宿主提示折成一行，
+        /// 不占轮次、也不进模型上下文（模型侧已经按 transcript 的 user 消息收到）。</summary>
+        public List<ChatNoteEntry> Notes { get; set; } = [];
 
         /// <summary>这一轮结束时的完整消息（含工具调用/结果），用于下一轮的上下文。</summary>
         public List<LlmMessage> Transcript { get; set; }
@@ -79,6 +91,13 @@ namespace OpenLoop.Service.Loop
         public string Workspace { get; set; }
         public string Model { get; set; }
         public string Effort { get; set; }
+
+        /// <summary>正在跑的那一轮实际调用的模型/强度/上下文窗口；不在跑时为空。详情页在跑时以它为准，
+        /// 不能显示模型下拉里刚改却被下一轮才采用的值。</summary>
+        public string ActiveModel { get; set; } = "";
+        public string ActiveEffort { get; set; } = "";
+        public int ActiveContextLimit { get; set; }
+
         public string ImageModel { get; set; }
         public string State { get; set; }
         public int Revision { get; set; }
@@ -724,12 +743,25 @@ namespace OpenLoop.Service.Loop
         {
             int perMinute = OpenLoop.Core.Reasoning.CallRate.PerMinute(session.Model);
             if (perMinute <= 0) perMinute = session.ThrottlePerMinute;
+            // 限流等待开始/结束要让客户端换帧：正文可能一字未变（Revision 不动），
+            // 客户端会因为 304 / 版本未变直接丢掉这一帧，「工作中…↔限流中…」就永远不翻。
+            bool waiting = OpenLoop.Core.Reasoning.CallRate.IsWaiting(session.Model);
+            if (waiting != session.ThrottleWaiting)
+            {
+                session.ThrottleWaiting = waiting;
+                session.Revision++;
+            }
+            // 正在跑的那一轮实际用的参数（会话上的 Model/Effort 可能已被下一条消息改成别的）
+            var active = session.State == Running ? session.Turns.LastOrDefault(t => t.Streaming) : null;
             return new()
         {
             Id = session.Id,
             Workspace = session.Workspace,
             Model = session.Model,
             Effort = session.Effort,
+            ActiveModel = active?.Model ?? "",
+            ActiveEffort = active?.Effort ?? "",
+            ActiveContextLimit = active?.ContextLimit ?? 0,
             ImageModel = session.ImageModel,
             State = session.State,
             Revision = session.Revision,
@@ -773,7 +805,7 @@ namespace OpenLoop.Service.Loop
             ThrottleModel = session.ThrottleModel,
             ThrottlePerMinute = perMinute,
             ThrottleWaitedMs = session.ThrottleWaitedMs,
-            ThrottleWaiting = OpenLoop.Core.Reasoning.CallRate.IsWaiting(session.Model),
+            ThrottleWaiting = waiting,
             ThrottleRemaining = OpenLoop.Core.Reasoning.CallRate.Remaining(session.Model, perMinute),
             ThrottleSkipSeconds = (int)Math.Ceiling(
                 OpenLoop.Core.Reasoning.CallRate.SkipRemaining(session.Model).TotalSeconds),
@@ -868,10 +900,10 @@ namespace OpenLoop.Service.Loop
             public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
 
             /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项。</summary>
-            public List<(string Text, string Label)> Inbox { get; } = [];
+            public List<(string Text, string Label, string Kind)> Inbox { get; } = [];
 
             /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回队列。</summary>
-            public List<(string Text, string Label)> InboxHanded { get; } = [];
+            public List<(string Text, string Label, string Kind)> InboxHanded { get; } = [];
 
             /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
             public bool BackgroundWarned { get; set; }
@@ -909,6 +941,9 @@ namespace OpenLoop.Service.Loop
             public string ThrottleModel { get; set; }
             public int ThrottlePerMinute { get; set; }
             public int ThrottleWaitedMs { get; set; }
+
+            /// <summary>上次投影给客户端的等待状态：翻转时推一下 Revision，否则正文没变时客户端不会换帧。</summary>
+            public bool ThrottleWaiting { get; set; }
 
             /// <summary>这份会话最后一次落盘的时间（从文件 mtime 取）；null = 新会话。</summary>
             public DateTime? LastSavedAt { get; set; }

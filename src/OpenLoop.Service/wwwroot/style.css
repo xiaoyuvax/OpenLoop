@@ -62,6 +62,9 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-body.ol-accent { color: #5f6e7e; }
 .ol-body .ol-notice-head { color: #5f6e7e; font-weight: 600; }
 .ol-body .ol-fail-mark { color: #8b0000; font-weight: 600; }
+/* markdown 表格（内联渲染）：与正文留一点间距，宽表格自己横向滚动 */
+.ol-md-table { margin: 8px 0; white-space: normal; }
+.ol-md-table .ant-table { font-size: 12px; }
 .ol-tools {
   margin: 8px 0 0; padding: 8px 10px; background: #fafafa;
   border: 1px solid #f0f0f0; border-radius: 8px;

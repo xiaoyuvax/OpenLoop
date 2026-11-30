@@ -132,6 +132,14 @@ namespace OpenLoop.Service.Loop
 
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(peers) + WorkerListing(initiatorId);
 
+            // 留言板身份（I-xxxx / A-xxxx）常被原样拿回来查：剥掉前缀再补 "loop-" 归一成会话 id。
+            // agent 唯一知道的自己/同伴 id 就是板上那个，不归一就永远对不上会话表（F-be9737af）。
+            if (sessionId.Length > 2
+                && (sessionId.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                    || sessionId.StartsWith("A-", StringComparison.OrdinalIgnoreCase)))
+                sessionId = sessionId[2..];
+            sessionId = ResolveId(sessionId);
+
             // 先按 id / id 前缀查本进程的 Loop 会话（协作会话），再查 Worker 会话——
             // /complain 的来源会话跑在 A，本进程的会话表里根本没有它（F-73bb7db9）。
             var byId = peers.FirstOrDefault(v => string.Equals(v.Id, sessionId, StringComparison.OrdinalIgnoreCase))

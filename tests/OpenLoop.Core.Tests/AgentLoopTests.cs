@@ -47,6 +47,22 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task Empty_Answer_After_Tool_Steps_Keeps_Progress()
+        {
+            // 空正文常发生在几十步之后：收尾文案要带上已执行步骤，不能只说「没有返回正文」
+            var tool = new FakeTool();
+            var reasoner = new ScriptedReasoner(
+                Loops.Call("echo", "{\"x\":\"1\"}"), "", "", "", "");
+            var loop = Loops.Build(tool, reasoner);
+
+            var result = await loop.RunAsync([], "hi");
+
+            Assert.Contains("没有返回正文", result.FinalAnswer);
+            Assert.Contains("已执行 1 步", result.FinalAnswer);
+            Assert.Equal("echo", result.Steps[0].Tool);
+        }
+
+        [Fact]
         public async Task ToolCall_Carried_In_Reasoning_Is_Executed()
         {
             var tool = new FakeTool();

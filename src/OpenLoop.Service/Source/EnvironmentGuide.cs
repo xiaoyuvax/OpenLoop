@@ -177,7 +177,8 @@ namespace OpenLoop.Service.Source
                 lines.Add($"源码版本 {facts.SourceVersion} 低于运行中的二进制 {facts.RunningVersion}：" +
                           "两条路都交给用户选——保持现状（能跑，但据此迭代出来的东西可能比运行版本旧），" +
                           "或以当前二进制为参考自愈补源码（反编译现有 exe 补足缺的部分，会消耗大量 token）。" +
-                          "先把这两条讲清楚、等用户拍板，不要自己动手反编译。");
+                          "第二条目前没有自动化路径：要向用户说明它需要人工执行（由用户安排 Loop 会话逐项补源码），" +
+                          "不要把「等你拍板」说成「点一下就能自愈」。先把这两条讲清楚、等用户拍板，不要自己动手反编译。");
             if (actionable) return lines;
 
             if (facts.SourceUnavailable)

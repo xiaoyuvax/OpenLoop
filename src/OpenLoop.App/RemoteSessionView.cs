@@ -24,6 +24,9 @@ namespace OpenLoop.App.Remote
         string Checkpoint { get; }
         List<LlmMessage> Transcript { get; }
         List<(string Thinking, string Answer)> PhasePairs { get; }
+
+        /// <summary>这一轮中途插进来的宿主消息（后台回调等）：界面单独折行显示。</summary>
+        IReadOnlyList<(string Text, string Kind)> Notes { get; }
     }
 
     /// <summary>远端会话快照的最小接口：轮次清单 + 审批 prompts + 排队投影。</summary>
@@ -31,6 +34,11 @@ namespace OpenLoop.App.Remote
     {
         int Revision { get; }
         string State { get; }
+
+        /// <summary>正在跑的那一轮实际用的模型/强度/上下文窗口（空模型 = 没在跑）；详情页据此显示。</summary>
+        string ActiveModel { get; }
+        string ActiveEffort { get; }
+        int ActiveContextLimit { get; }
         string Outcome { get; }
         decimal? Cost { get; }
         int? ContextTokens { get; }
@@ -91,6 +99,9 @@ namespace OpenLoop.App.Remote
 
         /// <summary>更新上下文占用（快照里的 ContextTokens；null = 无数据，界面显示「—」）。</summary>
         void UpdateContext(int? tokens);
+
+        /// <summary>正在跑的那一轮实际用的模型参数（空模型 = 没在跑）：详情页以它为准，不用下拉里的新选择。</summary>
+        void UpdateActiveModel(string model, string effort, int contextLimit);
 
         /// <summary>挂起的审批弹框（绝不阻塞轮询链）：答案经 answer 回调回给服务。</summary>
         void AskApproval(IRemotePrompt prompt, Action<int> answer);
@@ -189,7 +200,8 @@ namespace OpenLoop.App.Remote
                     Streaming = remote.Streaming,
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
                     Notice = remote.Notice,
-                    NoticeKind = remote.NoticeKind ?? ""
+                    NoticeKind = remote.NoticeKind ?? "",
+                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList()
                 };
                 added.ThinkingExpanded = Settings()?.ThinkingExpandedByDefault ?? false;
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
@@ -215,6 +227,13 @@ namespace OpenLoop.App.Remote
                 turn.ToolStepCount = remote.Steps;
                 turn.ToolTotalMs = remote.Ms;
                 turn.Streaming = remote.Streaming;
+                // 轮内宿主消息（后台回调）：多了一条就要重建聊天区，否则回调只留在工具行里
+                var notes = remote.Notes ?? [];
+                if (turn.Notes.Count != notes.Count)
+                {
+                    turn.Notes = notes.Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList();
+                    structure = true;
+                }
                 // 等审批之类的即时状态：远端没有就清空，别让旧提示粘住
                 turn.ToolStatusText = string.IsNullOrEmpty(remote.Status) ? null : remote.Status;
                 if (!string.IsNullOrEmpty(remote.Checkpoint))
@@ -237,6 +256,7 @@ namespace OpenLoop.App.Remote
             Host.RefreshChatArea(structure);
             var last = Host.Book.Turns.LastOrDefault();
             if (last != null) Host.UpdateStreamingTurn(last.AssistantText, structure);
+            Host.UpdateActiveModel(snapshot.ActiveModel, snapshot.ActiveEffort, snapshot.ActiveContextLimit);
             Host.UpdateContext(snapshot.ContextTokens);
             return structure;
         }

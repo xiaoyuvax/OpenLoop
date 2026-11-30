@@ -37,6 +37,10 @@ namespace OpenLoop.App
         private string _sessionId = LoopRef.LegacyId;
         private string _model = "";
         private string _effort = "";
+        /// <summary>正在跑的那一轮实际用的模型/强度/上下文窗口；空模型 = 没在跑（详情页回落到下拉值）。</summary>
+        private string _activeModel = "";
+        private string _activeEffort = "";
+        private int _activeContextLimit;
         private string _imageModel = "";
         private readonly List<string> _attachments = [];
         // 生图模型下拉默认收起，点图标按钮才展开（省工具栏宽度）
@@ -44,9 +48,6 @@ namespace OpenLoop.App
         private string _lastCost = "—";
         private int? _contextTokens;
         private bool _running;
-
-        /// <summary>上一次自动总结标题（计入收尾）时的轮数：轮次结束时只在之后又聊过才再更新一次。</summary>
-        private int _titleTurnCount;
 
         /// <summary>用户轮数：宿主消息（压缩进度之类，User 为空）不算，与 Worker 同一口径。</summary>
         private int UserTurnCount => _book.Turns.Count(t => t.User != null);
@@ -64,19 +65,12 @@ namespace OpenLoop.App
         /// <summary>Initialize 读出的对话条目：模型恢复 / 历史加载 / 冷启动整理共用一次文件解析。</summary>
         private List<ChatEntry> _loadedEntries;
 
-        /// <summary>落盘队列：中途快照与收尾保存串行写，保证最后落盘的是最新那份。</summary>
-        private Task _chatWrite = Task.CompletedTask;
-
-        /// <summary>中途快照的节流间隔（账本 limit.checkpoint_interval，开轮时读一次；与 Worker 同源）。</summary>
-
         /// <summary>「文件」页在侧栏标签里的下标；第一次点文件路径时才加出来（-1 = 还没有）。</summary>
         private int _filePage = -1;
 
         /// <summary>运行中提交的文本排队（含 /complain 投递）：Enter 走「立即」插到下一步，Ctrl+Enter 等本轮返回。</summary>
         private readonly OpenLoop.Service.Pending.PendingQueue _queue = new();
         private OpenLoop.Service.Pending.PendingItem _editing;
-
-        /// <summary>「立即」标记：当前轮在下一个 step 前收尾（进行中的工具不打断）。</summary>
 
         /// <summary>壳最后一次告诉 I 的打断状态（null = 不知道，下次同步一律重推）；远端模式下本地标记不起作用，必须推给 I（F-95845efd）。</summary>
         private bool? _interruptOn;
@@ -462,13 +456,14 @@ namespace OpenLoop.App
             string savedTitle = LoopIndex.Title(_workspace, _sessionId);
             // 标题格式与 Worker 对齐（工作区文件夹名 · 内容简述），Loop 身份靠页头图标与颜色
             _lblTitle.Text = Session.ComposeTitle(_workspace, savedTitle);
-            // 已有标题（历史）：末次更新只在这次之后又聊过才做；建会话时的占位标题不算
-            if (LoopIndex.HasTitle(_workspace, _sessionId)) _titleTurnCount = UserTurnCount;
-            else if (!string.IsNullOrWhiteSpace(savedTitle) && _book.Turns.Count > 0)
-                _ = SummarizeTitleAsync(notify: false);   // 旧会话的「反馈 15:19」这类占位标题：打开时补一次
+            // 建会话时的占位标题不算：旧会话的「反馈 15:19」这类标题打开时补一次
+            if (!LoopIndex.HasTitle(_workspace, _sessionId)
+                && !string.IsNullOrWhiteSpace(savedTitle) && _book.Turns.Count > 0)
+                _ = SummarizeTitleAsync(notify: false);
             _chat.ScrollToEnd();
 
             _lblStatus.TextChanged += (_, _) => ApplyDetail();
+            _sideBtw.OwnerId = _sessionId;
             _sideBtw.Initialize(_workspace, settings);
             _sideBtw.HostTitle = _lblTitle.Text;   // 旁路审批弹框标注来源会话
             // 旁路一轮跑完：落成旁路会话页（与 Worker 侧同一事件签名，MainForm 统一接 OnSideWorkEvicted）
@@ -497,7 +492,7 @@ namespace OpenLoop.App
             };
             _sideBtw.ActivatePage = () => ActivatePage?.Invoke() ?? false;
             _targetPane.CloseRequested += CloseTarget;
-            _harness.EditTargetRequested += OpenTarget;
+            _harness.EditTargetRequested += kind => OpenTarget(kind);
             _harness.AssistRequested += page => HarnessAssistRequested?.Invoke(page);
             ApplyDetail();
             UpdateSendButton();
@@ -523,10 +518,9 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 用当前模型把这段 Loop 对话总结成标题，覆盖页头并记进 loops.json。
-        /// 自动触发的时机见下面各调用点（新会话开跑 5 秒那次 markTurns=false，不算已收尾）；
-        /// 失败静默、不重试，点标题左侧的重算图标可手动覆盖。
+        /// 自动触发只有新会话开跑 5 秒那一次；失败静默、不重试，点标题左侧的重算图标可手动覆盖。
         /// </summary>
-        private async Task SummarizeTitleAsync(bool notify = true, bool markTurns = true)
+        private async Task SummarizeTitleAsync(bool notify = true)
         {
             var turns = _book.Turns;
             if (turns.Count == 0) return;
@@ -541,7 +535,6 @@ namespace OpenLoop.App
                     AppLog.Warn("生成 Loop 标题：模型没有返回可用正文（轮数 " + turns.Count + "，模型 " + _model + "）");
                     return;
                 }
-                if (markTurns) _titleTurnCount = UserTurnCount;
                 LoopIndex.Rename(_workspace, _sessionId, title);
                 _lblTitle.Text = Session.ComposeTitle(_workspace, title);
                 TitleChanged?.Invoke(_lblTitle.Text);
@@ -563,32 +556,7 @@ namespace OpenLoop.App
             await Task.Delay(TimeSpan.FromSeconds(5));
             if (IsDisposed || _closed || UserTurnCount == 0) return;
             if (LoopIndex.HasTitle(_workspace, _sessionId)) return;
-            await SummarizeTitleAsync(notify: false, markTurns: false);
-        }
-
-        /// <summary>
-        /// 会话结束时的末次标题：整段对话再总结一次（自动更新只发生在开跑 5 秒与每轮正常结束）；没活可干返回 null。
-        /// 只写 loops.json、不碰控件——关窗流程会在后台线程上等它。
-        /// </summary>
-        internal Task TryFinalizeTitleAsync()
-        {
-            if (UserTurnCount <= _titleTurnCount) return null;
-            string workspace = _workspace, sessionId = _sessionId, model = _model;
-            string input = SessionView.TitleInput(_book.Turns);
-            var settings = _settings;
-            return Task.Run(async () =>
-            {
-                try
-                {
-                    string title = await SessionView.AskTitleAsync(settings(), workspace, model, input,
-                        CancellationToken.None);
-                    if (title.Length > 0) LoopIndex.Rename(workspace, sessionId, title);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Warn("会话结束时总结 Loop 标题失败：" + ex.Message);
-                }
-            });
+            await SummarizeTitleAsync(notify: false);
         }
 
         public void SetModel(string model)
@@ -717,33 +685,6 @@ namespace OpenLoop.App
             else DrainQueue();
         }
 
-        /// <summary>
-        /// I 不可用时的本地回退轮：Shell(background=true) 交给本页盯着，结束或超时后送回本会话。
-        /// 运行中直接插进当前轮（下一个 step 边界喂给模型）；空闲才按宿主提示另起一轮（与 I 侧同一套语义）。
-        /// </summary>
-
-        /// <summary>
-        /// 宿主消息的落点（与 I 侧 <c>Deliver</c> 同一口径）：正在跑就插进当前轮，否则按宿主提示另起一轮。
-        /// 在界面线程判定：_running 与收尾逻辑都在界面线程上跑，判定与收尾不会交错
-        /// （在工具线程上读 _running 可能读到刚过期的一拍，消息就永远等不到投递）。
-        /// </summary>
-
-        /// <summary>
-        /// 把待插的宿主消息交给当前轮（每个 step 边界问一次）。交出去的消息记在 _inboxHanded：
-        /// 只有真正发出下一次模型请求才算送达，收尾时仍未送达的放回队列（见 <see cref="RequeueUnsentInbox"/>）。
-        /// 回调行同时写进本轮的工具行（与 I/Worker 侧同一处显示），用户看得见「这一轮里插进来一条回调」。
-        /// </summary>
-
-        /// <summary>宿主消息在工具行里的一行摘要：首行（【后台回调】label）+ 结果行，去掉输出尾部。</summary>
-
-        /// <summary>
-        /// 收尾时把还没送出去的宿主消息放回队列：本轮已结束，不能再插回这一轮；
-        /// 既包括「已交给本轮、但没来得及换来下一次请求」的，也包括刚落到 Inbox 还没被取走的
-        /// （回调线程可能在收尾前一刻才看到 Running）。
-        /// </summary>
-
-        /// <summary>等待数变化要刷新标签页图标（StateChanged 的订阅者会重画图标与列表）。</summary>
-
         /// <summary>当前轮结束后调用：优先「立即」，其次按入队顺序。</summary>
         private void DrainQueue()
         {
@@ -785,16 +726,13 @@ namespace OpenLoop.App
             _sideBtw.Shutdown();
             CloseBrowserPage();
             SaveLoopChat();
-            // 最后那份写盘在后台：等它落地再返回，否则关窗/删除会把刚写的文件丢掉或复活已删的会话
-            _chatWrite.Wait(TimeSpan.FromSeconds(5));
         }
 
-        /// <summary>崩溃兜底：不管节流间隔，立刻把当前轮次落一次并等写盘落地（异常退出路径调用）。</summary>
+        /// <summary>崩溃兜底：把索引（标题/步数）立刻落一次（正文由 I 自己按 checkpoint 写）。</summary>
         internal void FlushNow()
         {
             if (_book.Turns.Count == 0) return;
             SaveLoopChat();
-            _chatWrite.Wait(TimeSpan.FromSeconds(3));
         }
 
         /// <summary>留言板身份（I-会话id）：壳按它把别的会话的私信投进本会话队列。</summary>
@@ -813,50 +751,26 @@ namespace OpenLoop.App
         /// <summary>免费额度自愈读的用户动作计数；这个 Loop 页已关/已销毁返回 null（自愈据此收工）。</summary>
         private int? UserEpochOf() => _closed || IsDisposed ? null : _userEpoch;
 
-        /// <summary>对话正文按「工作区|会话 id」存；顺带把项目记进 Loop 索引，供 [Loop] 页列出。</summary>
+        /// <summary>
+        /// 只落索引（标题/步数/项目），不写对话正文：轮次循环与历史都只在 I，I 自己按 checkpoint 节拍
+        /// 写同一份 chats 文件。壳是纯轮询视图，再整表写一次只会用较旧的视图覆盖 I 刚写完的内容
+        /// （缺 transcript 时只靠 CarryTranscripts 兜底，先后顺序决定谁留下）。
+        /// </summary>
         private void SaveLoopChat()
         {
             // 一句都没聊过：关窗不该把空会话留在列表里
             if (_book.Turns.Count == 0)
             {
-                _chatWrite.Wait(TimeSpan.FromSeconds(3));
                 ChatStore.Delete(_workspace, _sessionId);
                 LoopIndex.Remove(_workspace, _sessionId);
                 return;
             }
             _lastCheckpointUtc = DateTime.UtcNow;
-            var saveWatch = Environment.TickCount64;
-            // UI 线程只取轮次引用（浅快照）：transcript 回读与 JSON 序列化都在后台做。
-            // 回读以前在 UI 线程逐轮触发整份文件解析（几十 MB × N 轮），是「保存时整块界面冻住」的来源。
-            var turns = _book.Turns.ToList();
             // 步数取「上一轮」与「正在跑的这轮」的较大者，与 Worker 的 Persist 同口径
             int steps = Math.Max(_book.Turns.LastOrDefault()?.ToolStepCount ?? 0,
                 _book.Turns.Count > 1 ? _book.Turns[^2].ToolStepCount : 0);
-            string workspace = _workspace, sessionId = _sessionId, model = _model, effort = _effort;
-            // 撤回快照在 UI 线程拍成只读副本：_turnSnapshots 是界面字典，后台写盘线程不能碰（F-d0622b16）
-            var checkpoints = new Dictionary<ChatTurn, string>();
-            foreach (var t in turns)
-                checkpoints[t] = _turnSnapshots.TryGetValue(t, out var cp) ? cp.Checkpoint : ChatStore.Checkpoint(t);
-            // 索引文件很小，留在 UI 线程写（它没有跨线程锁，别和界面的改名/删除抢读-改-写）
-            LoopIndex.Touch(workspace, sessionId, steps);
-            _chatWrite = _chatWrite.ContinueWith(_ =>
-            {
-                // 批量预热：同一份对话文件只解析一遍，后面逐轮取 transcript 就不再各解析一遍
-                ChatStore.WarmTranscripts(turns);
-                var snapshot = turns.Select(t => (Turn: t, Transcript: ChatStore.Transcript(t))).ToList();
-                OpenLoop.Service.Storage.ChatHistory.Write(workspace, sessionId,
-                    ChatStore.EntriesFromSnapshot(snapshot, model, effort,
-                        t => checkpoints.TryGetValue(t, out var cp) ? cp : null));
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            var saveMs = Environment.TickCount64 - saveWatch;
-            if (saveMs > 1000) OpenLoop.Service.Logging.AppLog.Warn($"[UI 卡顿] SaveLoopChat 快照排队 {saveMs} ms（含 _chatWrite 等待）");
+            LoopIndex.Touch(_workspace, _sessionId, steps);
         }
-
-        /// <summary>
-        /// 流式期间的中途快照：整轮要跑十几二十分钟，只在收尾落盘的话中途崩溃就整段丢失。
-        /// 节流间隔与 Worker 同源（账本 limit.checkpoint_interval，开轮时读一次）：
-        /// 对话文件可能几十 MB，每一步都写会拖慢界面。
-        /// </summary>
 
         /// <summary>
         /// 打开会话时把每轮的撤回快照 sha 装回内存：以前只在进程内字典里，壳重启后旧轮就撤不回了（F-d0622b16）。
@@ -1002,7 +916,9 @@ namespace OpenLoop.App
 
         private void FillModels()
         {
-            _model = _picker.FillModels(_model);
+            string filled = _picker.FillModels(_model);
+            // 运行轮期间的重填（切提供商 / 插件就绪）不改用户所选：此时显示与采用都以运行轮为准
+            if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
             FillImages();
         }
 
@@ -1047,6 +963,8 @@ namespace OpenLoop.App
         private void OnModelChanged(object sender, EventArgs e)
         {
             if (_picker.Filling) return;
+            // 运行中只能看不能改：立刻拉回运行轮实际在用的模型，也不写进设置
+            if (!string.IsNullOrEmpty(_activeModel)) { SyncPickerModel(); return; }
             _model = _picker.SelectedModel;
             Persist(s =>
             {
@@ -1059,6 +977,8 @@ namespace OpenLoop.App
         private void OnEffortChanged(object sender, EventArgs e)
         {
             if (_picker.Filling) return;
+            // 运行中只能看不能改：立刻拉回运行轮实际在用的强度，也不写进设置
+            if (!string.IsNullOrEmpty(_activeModel)) { SyncPickerModel(); return; }
             _effort = _picker.Effort;
             Persist(s => s.ReasoningEffort = _effort);
             ApplyDetail();
@@ -1288,9 +1208,35 @@ namespace OpenLoop.App
             UiTiming.Measure("ApplyDetail", () => ApplyDetailCore());
         }
 
+        /// <summary>详情页显示的模型：跑着的那一轮实际用的为准，不在跑才看下拉。</summary>
+        private string DetailModel => string.IsNullOrWhiteSpace(_activeModel) ? _model : _activeModel;
+
+        /// <summary>详情页的上下文窗口：跑着按那一轮开轮时的窗口，不在跑按所选模型算。</summary>
+        private int DetailContextLimit()
+            => !string.IsNullOrWhiteSpace(_activeModel) && _activeContextLimit > 0
+                ? _activeContextLimit
+                : ModelChoices.ContextLimit(DetailModel, _settings());
+
+        /// <summary>底部模型下拉跟着实际在用的那一轮走：运行中显示运行轮模型（并按它反查提供商），
+        /// 中途手动选的会被下一拍拉回来；轮间没有运行轮时才回到用户所选。</summary>
+        private void SyncPickerModel()
+        {
+            string model = DetailModel;
+            if (string.IsNullOrWhiteSpace(model)) return;
+            if (!string.Equals(model, _picker.SelectedModel, StringComparison.Ordinal))
+                _picker.Select(model);   // 内含按模型反查提供商并选中
+            // 运行中手动改选的模型不保留：下拉拉回实际值，发送也用实际值（只改界面不改 _model 会让下一轮偷偷换模型）
+            if (!string.Equals(model, _model, StringComparison.Ordinal)) _model = model;
+            // 强度同理：中途改选的下一拍被拉回运行轮实际在用的强度（与 Web 壳同一口径）
+            string effort = string.IsNullOrWhiteSpace(_activeModel) ? _effort : _activeEffort;
+            if (!string.Equals(effort, _picker.Effort, StringComparison.Ordinal)) _picker.SelectEffort(effort);
+            if (!string.Equals(effort, _effort, StringComparison.Ordinal)) _effort = effort;
+        }
+
         private void ApplyDetailCore()
         {
-            string effort = _effort switch
+            string effortValue = string.IsNullOrWhiteSpace(_activeModel) ? _effort : _activeEffort;
+            string effort = effortValue switch
             {
                 "low" => Localization.T("EffortLow"),
                 "medium" => Localization.T("EffortMedium"),
@@ -1302,7 +1248,7 @@ namespace OpenLoop.App
             if (status.StartsWith(prefix, StringComparison.Ordinal)) status = status[prefix.Length..];
             if (string.IsNullOrWhiteSpace(status)) status = "—";
 
-            int contextLimit = ModelChoices.ContextLimit(_model, _settings());
+            int contextLimit = DetailContextLimit();
             float ratio = _contextTokens.HasValue && contextLimit > 0
                 ? Math.Clamp(_contextTokens.Value / (float)contextLimit, 0F, 1F)
                 : 0F;
@@ -1316,7 +1262,7 @@ namespace OpenLoop.App
                 _detailWorkspace = _workspace;
                 _tips.SetToolTip(_lblDWorkspace, _workspace);
             }
-            _lblDModel.Text = Localization.T("Model") + ": " + (string.IsNullOrWhiteSpace(_model) ? "—" : _model);
+            _lblDModel.Text = Localization.T("Model") + ": " + (string.IsNullOrWhiteSpace(DetailModel) ? "—" : DetailModel);
             _lblDEffort.Text = Localization.T("Effort") + ": " + effort;
             _lblDCtx.Text = Localization.T("Context") + ": "
                 + (_contextTokens.HasValue ? _contextTokens.Value.ToString("N0") + "/" : "—");
@@ -1413,7 +1359,7 @@ namespace OpenLoop.App
         /// TargetCentricSession：左栏挂可修订目标（与 Worker 侧同一套 TargetPane 语义）。
         /// 只改本会话工作区的配置，不碰 OpenLoop 的全局提示词与 AGENTS.md。
         /// </summary>
-        internal void OpenTarget(string kind)
+        internal void OpenTarget(string kind, string path = null)
         {
             // Loop 的 Prompt / AGENTS.md 注入取自源码根（SendAsync 用 writeScope.Root），
             // 不是 /complain 来源会话的项目工作区：那份 AGENTS.md 讲的是那个项目
@@ -1429,7 +1375,8 @@ namespace OpenLoop.App
             TargetSpec spec;
             try
             {
-                spec = kind == TargetSpec.GlobalAgentsKind ? TargetSpec.GlobalAgents()
+                spec = kind == TargetSpec.FileKind ? TargetSpec.File(workspace, path)
+                    : kind == TargetSpec.GlobalAgentsKind ? TargetSpec.GlobalAgents()
                     : kind == PromptCatalog.AgentsKind ? TargetSpec.Agents(workspace)
                     // 「实际」页读最近一次注入的提示词：Loop 的 trace 落在会话工作区，不在源码根
                     : TargetSpec.Prompt(workspace, actualWorkspace: _workspace);
@@ -1455,8 +1402,8 @@ namespace OpenLoop.App
 
         private void SyncTarget(string kind, string workspace)
         {
-            // 全局 AGENTS.md 跨工作区，不是本工作区的 Harness 对象：不登记账本
-            if (kind == TargetSpec.GlobalAgentsKind) return;
+            // 全局 AGENTS.md 跨工作区、普通文件不是 Harness 对象：都不登记账本
+            if (kind == TargetSpec.GlobalAgentsKind || kind == TargetSpec.FileKind) return;
             try
             {
                 // A/B 评测模式下改的是候选包：未过考核不登记、不激活
@@ -2286,13 +2233,24 @@ namespace OpenLoop.App
                 var result = await client.GitCommitAsync(
                     repos.Select(r => r.Id), null, effectivePush, tokens, force: true);
                 var failed = (result?.Repos ?? []).Where(r => !r.Ok).ToList();
+                // 镜像推失败时不能只说「已提交并推送」：状态跟逐远端结果一致，失败的远端列在下面
+                bool pushFailed = effectivePush && (result?.Repos ?? []).Any(r => r.Pushes.Any(p => !p.Ok));
                 string summary = failed.Count == 0
-                    ? (effectivePush ? Localization.T("已提交并推送")
+                    ? (pushFailed ? Localization.T("IterPushPartial")
+                        : effectivePush ? Localization.T("已提交并推送")
                         : push ? Localization.T("已提交（只有本地副本，未推送）")
                         : Localization.T("已提交"))
                     : Localization.T("提交未全部成功：") + string.Join("；", failed.Select(r => $"{r.Id}: {r.Error}"));
                 if (blocked.Count > 0)
                     summary += "\n" + string.Join("；", blocked.Select(r => $"{r.Id}: {r.PushNote}"));
+                // 各组件按 origin + 镜像逐个推：把每个远端的结果列出来，别只给一句「已推送」
+                var pushes = (result?.Repos ?? []).Where(r => r.Pushes.Count > 0).ToList();
+                if (pushes.Count > 0)
+                    summary += "\n" + string.Join("\n", pushes.Select(r => r.Id + "：" + string.Join(" · ",
+                        r.Pushes.Select(item => (item.Ok ? "✓" : "✗")
+                            + (item.Mirror ? Localization.T("IterPushMirror") : Localization.T("IterPushOrigin"))
+                            + " " + GitService.TargetLabel(item.Target)
+                            + (item.Ok ? "" : " · " + item.Error)))));
                 _lblStatus.Text = Localization.T("状态: ") + summary;
                 Notify(failed.Count == 0 ? Localization.T("提交") : Localization.T("提交失败"),
                     summary + (skipped.Length == 0 ? "" : "\n" + Localization.T("跳过 ") + skipped), failed.Count > 0);

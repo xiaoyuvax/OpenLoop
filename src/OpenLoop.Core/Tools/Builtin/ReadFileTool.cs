@@ -24,11 +24,16 @@ namespace OpenLoop.Core.Tools.Builtin
         }
 
         public string Name => "ReadFile";
-        public string Description => "读取工作目录内的文本文件，按行返回（带行号）。大文件（超过 800 行）返回骨架：" +
-            "头部/尾部 + 结构行 + pattern 命中片段，要细节用 offset/limit 续读。" +
-            "pattern 参数（正则，可选）给定向骨架：命中行及其上下文优先返回，并列出全部命中行号。";
+        public string Description => "读取工作目录内的文本文件，按行返回（带行号）。"
+            + (_boost
+                ? "大文件（超过 800 行）返回骨架：头部/尾部 + 结构行 + pattern 命中片段，要细节用 offset/limit 续读。" +
+                  "pattern 参数（正则，可选）给定向骨架：命中行及其上下文优先返回，并列出全部命中行号。"
+                : "");
         public string ParamsSchema => "path: string（相对工作目录的路径）; offset: number 可选（起始行，从 1 起）; " +
-            "limit: number 可选（最多行数，默认 400）; pattern: string 可选（正则，定向骨架：命中行与上下文优先，列出命中行号；与 offset 互斥）";
+            "limit: number 可选（最多行数，默认 400）"
+            + (_boost
+                ? "; pattern: string 可选（正则，定向骨架：命中行与上下文优先，列出命中行号；与 offset 互斥）"
+                : "");
         public bool IsReadOnly => true;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -56,6 +61,8 @@ namespace OpenLoop.Core.Tools.Builtin
             int limit = oriented
                 ? Math.Clamp(args.Int("limit", 3), 1, 20)      // pattern 模式下 limit=命中片段上下文各取几行
                 : Math.Clamp(args.Int("limit", DefaultLimit), 1, 5000);
+            // 显式给了 offset 就是续读：必须按段返回，否则骨架会覆盖续读、模型永远读不到正文
+            bool explicitRange = !oriented && args.Int("offset", 1) > 1;
 
             string[] lines = null;
             string encodingNote = null;
@@ -103,15 +110,25 @@ namespace OpenLoop.Core.Tools.Builtin
             }
 
             string relative = _scope.Relative(full);
-            return Task.FromResult(ReadInternal(relative, lines, offset, limit, oriented, pattern, encodingNote, _boost));
+            return Task.FromResult(ReadInternal(_scope.Root, relative, lines, offset, limit, oriented, pattern,
+                encodingNote, info.Length, _boost && !explicitRange));
         }
 
         /// <summary>按三种模式（普通 / 骨架 / 定向）构造返回文本。</summary>
         private static AgentToolResult ReadInternal(
-            string relative, string[] lines, int offset, int limit,
-            bool oriented, string pattern, string encodingNote, bool boost)
+            string workspace, string relative, string[] lines, int offset, int limit,
+            bool oriented, string pattern, string encodingNote, long fileBytes, bool skeleton)
         {
             string enc = encodingNote ?? "";
+
+            // 骨架/定向只回片段：把省下的字节记进常设探针（设置页「工具」页展示）
+            AgentToolResult Trimmed(string text, string kind)
+            {
+                int outBytes = System.Text.Encoding.UTF8.GetByteCount(text);
+                if (outBytes < fileBytes)
+                    TokenSavingStats.Applied(workspace, "ReadFile", kind, fileBytes, outBytes);
+                return AgentToolResult.Success(ClipText(text));
+            }
 
             if (oriented)
             {
@@ -143,7 +160,7 @@ namespace OpenLoop.Core.Tools.Builtin
                 {
                     sb.AppendLine();
                     AppendSkeleton(sb, lines, limit: 3);
-                    return AgentToolResult.Success(sb.ToString());
+                    return Trimmed(sb.ToString(), "pattern");
                 }
 
                 // 命中片段优先占预算：命中行 ± limit 行上下文（limit 默认 3）
@@ -177,16 +194,16 @@ namespace OpenLoop.Core.Tools.Builtin
                 }
 
                 sb.AppendLine($"(用 offset=<命中行号> 读指定片段；完整骨架：大文件不全文返回，按需取段)");
-                return AgentToolResult.Success(ClipText(sb.ToString()));
+                return Trimmed(sb.ToString(), "pattern");
             }
 
-            // ---- 骨架模式（大文件；仅 boost 开启）----
-            if (boost && lines.Length > SkeletonLineThreshold)
+            // ---- 骨架模式（大文件；仅 boost 开启且未指定 offset 时）----
+            if (skeleton && lines.Length > SkeletonLineThreshold)
             {
                 var sb = new StringBuilder();
                 sb.Append($"{relative}（共 {lines.Length} 行{enc}；大文件骨架：头部/尾部 + 结构行）\n");
                 AppendSkeleton(sb, lines, limit: 3);
-                return AgentToolResult.Success(ClipText(sb.ToString()));
+                return Trimmed(sb.ToString(), "skeleton");
             }
 
             // ---- 普通模式（现状）----
@@ -238,7 +255,7 @@ namespace OpenLoop.Core.Tools.Builtin
             {
                 string t = lines[i].Trim();
                 if (t.Length == 0) continue;
-                if (IsStructure(t) || (i % 50 == 0 && sampled < 12))
+                if (IsStructure(t) || IsJsonKey(lines[i]) || (i % 50 == 0 && sampled < 12))
                 {
                     sb.Append(i + 1).Append(": ").AppendLine(CutLine(lines[i]));
                     sampled++;
@@ -269,6 +286,15 @@ namespace OpenLoop.Core.Tools.Builtin
                || line.StartsWith("def ", StringComparison.Ordinal)
                || line.StartsWith("async Task", StringComparison.Ordinal)
                || line.StartsWith("void ", StringComparison.Ordinal);
+
+        /// <summary>JSON 顶层键（缩进两格的 "key": ...）：给 JSON 骨架的结构行。</summary>
+        private static bool IsJsonKey(string line)
+        {
+            if (!line.StartsWith("  \"", StringComparison.Ordinal)
+                && !line.StartsWith("  '", StringComparison.Ordinal)) return false;
+            string t = line.TrimEnd();
+            return t.EndsWith(':') || t.EndsWith(',') || t.EndsWith('{') || t.EndsWith('[');
+        }
 
         private static string CutLine(string line)
             => line.Length <= 200 ? line : line[..200] + "…";
