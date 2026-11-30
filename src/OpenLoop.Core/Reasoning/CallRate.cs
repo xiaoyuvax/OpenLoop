@@ -1,9 +1,8 @@
 namespace OpenLoop.Core.Reasoning
 {
     /// <summary>
-    /// 按模型记的调用频率。两件事共用同一份记录：
-    /// 1）限流：配置了「次/分」时在发请求前等到窗口里腾出位置；
-    /// 2）429 之后的复盘：回头数窗口里实际打了几次，算出一个建议值给用户确认。
+    /// 按模型记的调用频率：配置了「次/分」时在发请求前等到窗口里腾出位置。
+    /// 频率只由用户在设置里手动填写，这里不做建议与回写。
     /// 只做本地记录与算术，不调模型、不发请求。
     /// </summary>
     public static class CallRate
@@ -17,11 +16,11 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>等待循环的保险丝：极端情况（系统时钟跳变）不至于死循环。</summary>
         private const int MaxWaits = 120;
 
-        /// <summary>建议值的保守系数：被限流的那个频率打八折，留出突发余量。</summary>
-        private const double SafetyFactor = 0.8;
-
         private static readonly Dictionary<string, List<DateTime>> Calls = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary<string, DateTime> ThrottledAt = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, DateTime> SkipUntil = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, CancellationTokenSource> SkipSignals = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, int> Limits = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, int> Waiting = new(StringComparer.OrdinalIgnoreCase);
         private static readonly object Gate = new();
 
         /// <summary>记一次真实发出的调用（发送前调用）。</summary>
@@ -36,14 +35,7 @@ namespace OpenLoop.Core.Reasoning
             }
         }
 
-        /// <summary>记一次「被接口以限流拒绝」（429 / too many requests）。</summary>
-        public static void NoteThrottled(string model)
-        {
-            if (string.IsNullOrWhiteSpace(model)) return;
-            lock (Gate) ThrottledAt[model.Trim()] = DateTime.UtcNow;
-        }
-
-        /// <summary>窗口内已经发出的调用次数（含刚被拒的那次）。</summary>
+        /// <summary>窗口内已经发出的调用次数（含刚发的那次）。</summary>
         public static int Count(string model)
         {
             if (string.IsNullOrWhiteSpace(model)) return 0;
@@ -55,23 +47,72 @@ namespace OpenLoop.Core.Reasoning
             }
         }
 
-        /// <summary>
-        /// 429 之后回头分析：取被拒时刻往前一分钟内实际发出的次数，减掉被拒的那次，打八折。
-        /// 没有记录（进程刚起 / 被拒前一次都没发）返回 0，表示分析不出建议。
-        /// </summary>
-        public static int Suggest(string model)
+        /// <summary>窗口里还能再发几次（&lt;=0 表示不限流或已用完）。</summary>
+        public static int Remaining(string model, int perMinute)
+        {
+            if (perMinute <= 0 || string.IsNullOrWhiteSpace(model)) return 0;
+            return Math.Max(0, perMinute - Count(model));
+        }
+
+        /// <summary>该模型最近一次实际生效的次/分（reasoner 每次发请求前记下）；0 = 不限流或还没发过。</summary>
+        public static int PerMinute(string model)
         {
             if (string.IsNullOrWhiteSpace(model)) return 0;
+            lock (Gate) return Limits.TryGetValue(model.Trim(), out int n) ? n : 0;
+        }
+
+        /// <summary>该模型当前是否正卡在本地限流等待里（界面据此把「工作中…」换成「限流中…」）。</summary>
+        public static bool IsWaiting(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return false;
+            lock (Gate) return Waiting.TryGetValue(model.Trim(), out int n) && n > 0;
+        }
+
+        /// <summary>跳过本地限流一段时间：用户明确要求立即发出，代价是可能触发上游 429。</summary>
+        public static void Skip(string model, TimeSpan duration)
+        {
+            if (string.IsNullOrWhiteSpace(model) || duration <= TimeSpan.Zero) return;
+            string key = model.Trim();
             lock (Gate)
             {
-                if (!ThrottledAt.TryGetValue(model.Trim(), out var at)) return 0;
-                if (!Calls.TryGetValue(model.Trim(), out var calls) || calls.Count == 0) return 0;
+                SkipUntil[key] = DateTime.UtcNow + duration;
+                // 正在等配额的请求立刻放行：换一个新的信号源，再取消旧的
+                if (SkipSignals.TryGetValue(key, out var old))
+                {
+                    SkipSignals[key] = new CancellationTokenSource();
+                    old.Cancel();
+                }
+            }
+        }
 
-                int inWindow = calls.Count(t => at - t <= Window && t <= at);
-                int usable = inWindow - 1;   // 被拒的那一次不算「能用的频率」
-                if (usable <= 0) return 0;
-                int suggested = (int)Math.Floor(usable * SafetyFactor);
-                return Math.Max(1, suggested);
+        /// <summary>跳过的剩余时间；没跳过返回 <see cref="TimeSpan.Zero"/>。</summary>
+        public static TimeSpan SkipRemaining(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return TimeSpan.Zero;
+            lock (Gate)
+            {
+                string key = model.Trim();
+                if (!SkipUntil.TryGetValue(key, out var until)) return TimeSpan.Zero;
+                var left = until - DateTime.UtcNow;
+                if (left <= TimeSpan.Zero)
+                {
+                    SkipUntil.Remove(key);
+                    return TimeSpan.Zero;
+                }
+                return left;
+            }
+        }
+
+        private static CancellationToken SkipToken(string key)
+        {
+            lock (Gate)
+            {
+                if (!SkipSignals.TryGetValue(key, out var cts))
+                {
+                    cts = new CancellationTokenSource();
+                    SkipSignals[key] = cts;
+                }
+                return cts.Token;
             }
         }
 
@@ -79,26 +120,58 @@ namespace OpenLoop.Core.Reasoning
         /// 发请求前的节流：窗口里已经打满 <paramref name="perMinute"/> 次就等到最早那次滑出窗口。
         /// <paramref name="perMinute"/> &lt;= 0 表示不限制，直接返回。
         /// 返回这次真的等了多少（没等为 <see cref="TimeSpan.Zero"/>）：调用方据此通报宿主「限流生效了」。
+        /// 用户点了「跳过限流」时正在进行的等待立刻结束，直接放行。
         /// </summary>
         public static async Task<TimeSpan> ThrottleAsync(string model, int perMinute, CancellationToken ct = default)
         {
             if (perMinute <= 0 || string.IsNullOrWhiteSpace(model)) return TimeSpan.Zero;
 
+            string key = model.Trim();
+            lock (Gate) Limits[key] = perMinute;
+
             var total = TimeSpan.Zero;
-            for (int round = 0; round < MaxWaits; round++)
+            bool waiting = false;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, SkipToken(key));
+            try
             {
-                TimeSpan wait;
-                lock (Gate)
+                for (int round = 0; round < MaxWaits; round++)
                 {
-                    var calls = CallsFor(model);
-                    Prune(calls);
-                    if (calls.Count < perMinute) break;
-                    wait = calls[0] + Window - DateTime.UtcNow;
+                    TimeSpan wait;
+                    lock (Gate)
+                    {
+                        if (SkipUntil.TryGetValue(key, out var until) && until > DateTime.UtcNow) break;
+                        var calls = CallsFor(key);
+                        Prune(calls);
+                        if (calls.Count < perMinute) break;
+                        wait = calls[0] + Window - DateTime.UtcNow;
+                    }
+                    if (wait <= TimeSpan.Zero) continue;
+                    if (wait > MaxWait) wait = MaxWait;
+                    if (!waiting)
+                    {
+                        waiting = true;
+                        lock (Gate) Waiting[key] = (Waiting.TryGetValue(key, out int n) ? n : 0) + 1;
+                    }
+                    try
+                    {
+                        await Task.Delay(wait, linked.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        break;   // 用户点了「跳过限流」：立刻放行
+                    }
+                    total += wait;
                 }
-                if (wait <= TimeSpan.Zero) continue;
-                if (wait > MaxWait) wait = MaxWait;
-                await Task.Delay(wait, ct).ConfigureAwait(false);
-                total += wait;
+            }
+            finally
+            {
+                if (waiting)
+                    lock (Gate)
+                    {
+                        int n = (Waiting.TryGetValue(key, out int current) ? current : 1) - 1;
+                        if (n > 0) Waiting[key] = n;
+                        else Waiting.Remove(key);
+                    }
             }
             return total;
         }
@@ -107,31 +180,13 @@ namespace OpenLoop.Core.Reasoning
         public static void Reset(string model)
         {
             if (string.IsNullOrWhiteSpace(model)) return;
+            string key = model.Trim();
             lock (Gate)
             {
-                Calls.Remove(model.Trim());
-                ThrottledAt.Remove(model.Trim());
+                Calls.Remove(key);
+                SkipUntil.Remove(key);
+                Limits.Remove(key);
             }
-        }
-
-        /// <summary>错误文案里带的建议值：限流失败时由推理通道追加，宿主据此问用户要不要回写。</summary>
-        public const string SuggestionMarker = "建议把该模型的调用频率限制设为";
-
-        /// <summary>拼给用户看的建议片段（跟着错误文案一起走）。</summary>
-        public static string SuggestionText(int perMinute)
-            => perMinute > 0 ? $"{SuggestionMarker} {perMinute} 次/分" : "";
-
-        /// <summary>从错误文案里读回建议值；读不到返回 0。</summary>
-        public static int ReadSuggestion(string errorText)
-        {
-            if (string.IsNullOrWhiteSpace(errorText)) return 0;
-            int at = errorText.IndexOf(SuggestionMarker, StringComparison.Ordinal);
-            if (at < 0) return 0;
-            int i = at + SuggestionMarker.Length;
-            while (i < errorText.Length && !char.IsDigit(errorText[i])) i++;
-            int start = i;
-            while (i < errorText.Length && char.IsDigit(errorText[i])) i++;
-            return i > start && int.TryParse(errorText[start..i], out int value) && value > 0 ? value : 0;
         }
 
         private static List<DateTime> CallsFor(string model)

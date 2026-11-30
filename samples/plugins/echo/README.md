@@ -33,17 +33,19 @@ provider 贡献还有两个可选字段：
 
 只有 provider 贡献、没有工具贡献的清单可以不写 `entry.command`——这种插件不会起子进程。
 
-### MCP 服务端（可选）
+### MCP 服务端
 
-清单里加 `mcp` 就能把现成的 MCP 服务端接进来，工具在每次会话开始时 `tools/list` 动态发现：
+MCP 不再写在插件清单里：它有自己的全局清单 `%APPDATA%\OpenLoop\mcp\<id>\mcp.json`，
+工具在每次会话开始时 `tools/list` 动态发现：
 
 ```json
-"mcp": { "url": "http://127.0.0.1:19190/mcp", "keyEnv": "PUPPET_CHANTOOL_KEY", "timeoutMs": 60000 }
+{ "id": "puppet-mcp", "url": "http://127.0.0.1:19190/mcp", "keyEnv": "PUPPET_CHANTOOL_KEY", "timeoutMs": 60000 }
 ```
 
-- 只支持 Streamable HTTP（POST JSON-RPC，无会话头）；stdio 型 MCP 还没做；
+- 只支持 Streamable HTTP（POST JSON-RPC，无会话头）与本地 stdio 子进程（写 `command` + `args`）；
 - `keyEnv` / `keyFile` 写法与 provider 相同，密钥走 `Authorization: Bearer`；
-- 服务端不可达时只是「没有这些工具」，不打断会话。真实例子见 `samples/plugins/puppet-mcp/`。
+- 服务端不可达时只是「没有这些工具」，不打断会话。样例见 `samples/mcp/puppet-mcp/`；
+- 旧清单里写 `mcp` 段仍能被读到（只读兼容、按 url/command 去重），但不再出现在插件页。
 
 ## 协议
 

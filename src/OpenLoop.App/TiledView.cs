@@ -12,6 +12,8 @@ namespace OpenLoop.App
         public ChatTurnBook Book { get; init; }
         public Func<string> Title { get; init; }
         public Func<string> Icon { get; init; }
+        /// <summary>方块输入框里的草稿：平铺页切走时方块连控件一起收掉，草稿留在这里，切回来原样恢复。</summary>
+        public string Draft { get; set; }
     }
 
     /// <summary>
@@ -27,6 +29,16 @@ namespace OpenLoop.App
         /// <summary>轮询刷新标题/图标，并跟一次流式正文：真实簿在轮内改字段时不发 TurnChanged
         /// （宿主直接调自己那份 ChatFlow 的 UpdateStreamingMessage），方块只能靠这个节拍读共享的轮次对象。</summary>
         private readonly System.Windows.Forms.Timer _tick = new() { Interval = 400 };
+        /// <summary>平铺页是否在前台：不在前台时一个方块都不渲染（连方块本身也先不建），
+        /// 后台的平铺视图不该和前台会话抢 UI 线程做实排。</summary>
+        private bool _active;
+        /// <summary>方块尺寸要变（拖窗体、换位、加减方块）：先攒住，停手后再排一次版。
+        /// 一边改尺寸一边重排 markdown，会把一次布局叠成几十次全量重排。</summary>
+        private readonly System.Windows.Forms.Timer _layoutIdle = new() { Interval = 150 };
+        /// <summary>渲染是否被攒住（布局尚未停手）：这期间方块正文只进数据、不出帧。</summary>
+        private bool _holding;
+        /// <summary>尺寸还没量出来时等了几拍（兜底：最多等 20 拍就按现状渲染，别一直不画）。</summary>
+        private int _holdRetries;
         private TiledItem _dragItem;
         private Point _dragFrom;
         private bool _moved;
@@ -67,17 +79,39 @@ namespace OpenLoop.App
         {
             InitializeComponent();
             _tick.Tick += (_, _) => RefreshContent();
-            _host.Resize += (_, _) => LayoutTiles();
+            // 尺寸还在变（拖窗体、平铺页刚摆进来）：先把渲染攒住，停手后再一次性放开
+            _layoutIdle.Tick += (_, _) => ReleaseHold();
+            _host.Resize += (_, _) =>
+            {
+                // 平铺页不在前台（方块控件都不存在）时不必管
+                if (!_active) return;
+                HoldRender();
+                LayoutTiles();
+            };
         }
 
         internal IReadOnlyList<TiledItem> Items => _items;
+
+        /// <summary>平铺页是否在前台（方块控件是否真的存在）。</summary>
+        internal bool IsActive => _active;
+
+        /// <summary>
+        /// 平铺页是否在前台。不在前台时方块控件一个都不建（ChatFlow 最贵的就是建控件与排版）：
+        /// 只在 <see cref="TiledItem"/> 上留数据，切回来时按当前内容一次渲染。
+        /// </summary>
+        internal void SetActive(bool active)
+        {
+            if (_active == active) return;
+            _active = active;
+            if (active) Build();
+            else TearDown();
+        }
 
         internal void SetItems(IEnumerable<TiledItem> items)
         {
             _items.Clear();
             _items.AddRange(items);
             Rebuild();
-            if (_items.Count > 0 && !_tick.Enabled) _tick.Start();
         }
 
         /// <summary>拖入一个普通标签页：追加成方块（同一会话已在平铺里就不重复收）。</summary>
@@ -99,11 +133,14 @@ namespace OpenLoop.App
                 Icon = () => page.IconSvg
             };
             _items.Add(item);
+            // 平铺页不在前台：只记下这个会话，切回来时一起建
+            if (!_active) return;
+            HoldRender();
             var tile = CreateTile(item);
             _tiles.Add(tile);
             _host.Controls.Add(tile);
             LayoutTiles();
-            RefreshContent();
+            ReleaseHold();
             if (!_tick.Enabled) _tick.Start();
         }
 
@@ -111,15 +148,86 @@ namespace OpenLoop.App
         internal void Remove(TiledItem item)
         {
             if (!_items.Remove(item)) return;
-            Rebuild();
+            var tile = _tiles.FirstOrDefault(t => ReferenceEquals(t.Item, item));
+            if (tile != null)
+            {
+                UnbindTile(tile);
+                _tiles.Remove(tile);
+                _host.Controls.Remove(tile);
+                tile.Dispose();
+                HoldRender();
+                LayoutTiles();
+                ReleaseHold();
+            }
             if (_items.Count == 0)
             {
+                _tick.Stop();
                 if (IsHandleCreated) BeginInvoke(new Action(() => Emptied?.Invoke()));
                 else Emptied?.Invoke();
             }
         }
 
+        /// <summary>按 _items 重排（换位后不重建方块：重建会重新解析每一轮的 markdown）。
+        /// 网格尺寸不变、只是换位置，方块尺寸一个像素都不变，不必压渲染。</summary>
+        private void ReorderTiles()
+        {
+            if (_tiles.Count == 0) return;
+            var ordered = new List<TileBox>(_tiles.Count);
+            foreach (var item in _items)
+            {
+                var tile = _tiles.FirstOrDefault(t => ReferenceEquals(t.Item, item));
+                if (tile != null) ordered.Add(tile);
+            }
+            if (ordered.Count != _tiles.Count) return;
+            _tiles.Clear();
+            _tiles.AddRange(ordered);
+            LayoutTiles();
+        }
+
         private void Rebuild()
+        {
+            ReleaseTiles();
+            if (!_active)
+            {
+                if (_items.Count == 0) _tick.Stop();
+                return;
+            }
+            Build();
+        }
+
+        /// <summary>前台：按 _items 建方块、排一次版、放开渲染（每个方块整表重建一次，尺寸已是最终值）。</summary>
+        private void Build()
+        {
+            if (_tiles.Count > 0 || _items.Count == 0) return;
+            HoldRender();
+            SuspendLayout();
+            foreach (var item in _items)
+            {
+                var tile = CreateTile(item);
+                _tiles.Add(tile);
+                _host.Controls.Add(tile);
+            }
+            ResumeLayout(false);
+            LayoutTiles();
+            RefreshTitles();
+            ReleaseHold();   // 尺寸还没量出来时它会再等一拍
+            if (!_tick.Enabled) _tick.Start();
+        }
+
+        /// <summary>切走：方块控件全部撤掉（草稿留在 _items 上），只留数据与订阅关系。</summary>
+        private void TearDown()
+        {
+            foreach (var tile in _tiles)
+                if (tile.Input != null && !tile.Input.IsDisposed) tile.Item.Draft = tile.Input.Text;
+            ReleaseTiles();
+            _layoutIdle.Stop();
+            _holding = false;
+            _holdRetries = 0;
+            _tick.Stop();
+        }
+
+        /// <summary>撤掉全部方块控件：先退订真实数据源上的事件（会话还活着，不能留下悬空订阅）。</summary>
+        private void ReleaseTiles()
         {
             foreach (var tile in _tiles)
             {
@@ -128,15 +236,37 @@ namespace OpenLoop.App
                 tile.Dispose();
             }
             _tiles.Clear();
-            foreach (var item in _items)
+        }
+
+        /// <summary>布局还在变：方块里的正文先不渲染（数据照进镜像簿），停手后统一恢复一次。
+        /// 每次调用把计时器往后推：拖动窗口/连着加减方块时，一次布局只渲染一次。</summary>
+        private void HoldRender()
+        {
+            if (!_active) return;
+            _holding = true;
+            foreach (var tile in _tiles) tile.Chat.SuspendRendering = true;
+            _layoutIdle.Stop();
+            _layoutIdle.Start();
+        }
+
+        /// <summary>停手：把攒住的渲染放开，每个方块按最终尺寸整表重建一次。</summary>
+        private void ReleaseHold()
+        {
+            _layoutIdle.Stop();
+            if (!_holding) return;
+            // 尺寸还没量出来（页签刚挂上 / 窗口最小化恢复中）：再等下一拍，别按 0 宽渲染一遍
+            if (_active && (_host.ClientSize.Width <= 0 || _host.ClientSize.Height <= 0))
             {
-                var tile = CreateTile(item);
-                _tiles.Add(tile);
-                _host.Controls.Add(tile);
+                if (++_holdRetries < 20) { _layoutIdle.Start(); return; }
             }
-            LayoutTiles();
-            RefreshContent();
-            if (_items.Count == 0) _tick.Stop();
+            _holdRetries = 0;
+            _holding = false;
+            if (!_active) return;
+            foreach (var tile in _tiles)
+            {
+                SyncMirror(tile);
+                if (tile.Chat is { IsDisposed: false }) tile.Chat.SuspendRendering = false;
+            }
         }
 
         /// <summary>方块销毁前退订真实数据源上的事件：会话还活着，不能留下悬空订阅。</summary>
@@ -225,6 +355,9 @@ namespace OpenLoop.App
             };
             chat.ChatFont = new Font("Microsoft YaHei UI", 9F);
             chat.FlashInterval = SessionView.FlashIntervalMs(WorkspaceOf(item));
+            // 先把渲染压住再 Bind：Bind 会整表重建一次，此刻方块的尺寸还没定下来（没排过版），
+            // 那一趟渲染纯属白做。布局停手时由 ReleaseHold 按最终尺寸一次性渲染。
+            chat.SuspendRendering = true;
             chat.Bind(tile.Mirror);
             // 方块正文里的链接/表格都要在侧栏里展示：方块放不下侧栏，先挂回普通标签页再交给原视图处理
             // （延后一轮：别在方块自己的事件派发里把方块拆了）
@@ -246,6 +379,8 @@ namespace OpenLoop.App
                 Font = new Font("Segoe UI", 9.5F),
                 Margin = new Padding(0)
             };
+            // 平铺页切回去重建方块：把上次没发出去的草稿放回输入框
+            if (!string.IsNullOrEmpty(item.Draft)) input.Text = item.Draft;
 
             // Dock 后加的先贴边：bar(Top) → input(Bottom) → popup(Bottom，输入框上方) → chat 填余下空间
             bar.Controls.Add(title);
@@ -624,6 +759,7 @@ namespace OpenLoop.App
         {
             popup.EditRequested += item => RunOwner(tile, v => v.TileQueueEdit(item), l => l.TileQueueEdit(item));
             popup.ImmediateRequested += item => RunOwner(tile, v => v.TileQueueImmediate(item), l => l.TileQueueImmediate(item));
+            popup.SendNowRequested += item => RunOwner(tile, v => v.TileQueueSendNow(item), l => l.TileQueueSendNow(item));
             popup.Removed += item => RunOwner(tile, v => v.TileQueueRemoved(item), l => l.TileQueueRemoved(item));
         }
 
@@ -748,7 +884,8 @@ namespace OpenLoop.App
             if (from < 0 || to < 0 || to == from) return;
             _items.RemoveAt(from);
             _items.Insert(to, item);
-            Rebuild();
+            // 只换位置：方块控件复用，别重建（重建 = 每轮 markdown 重新解析一遍）
+            ReorderTiles();
         }
 
         private static int Distance(Rectangle rect, Point point)
@@ -769,7 +906,20 @@ namespace OpenLoop.App
                 string icon = item.Icon();
                 if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
                 if (tile.Queue == null) BindQueue(tile, tile.Popup);
-                SyncMirror(tile);
+                if (!_holding) SyncMirror(tile);   // 布局还没停手：正文等 ReleaseHold 一次渲染
+                if (tile.Input != null && !tile.Input.IsDisposed) item.Draft = tile.Input.Text;
+            }
+        }
+
+        /// <summary>只刷标题与图标（建方块时用：正文由 ChatFlow 的 Bind 自己出帧）。</summary>
+        private void RefreshTitles()
+        {
+            foreach (var tile in _tiles)
+            {
+                string title = tile.Item.Title();
+                if (tile.Title.Text != title) tile.Title.Text = title;
+                string icon = tile.Item.Icon();
+                if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
             }
         }
 

@@ -13,6 +13,9 @@ namespace OpenLoop.App
     {
         private const string NewProjectTag = "\u0000new";
 
+        /// <summary>输入区最多在初始高度上再拉高多少（DIP）：够写长任务，又不至于把整页顶出屏幕。</summary>
+        private const int ComposerGrowDips = 180;
+
         private readonly List<string> _projects = new();
         private AppSettings _settings;
         private ModelPicker _picker;
@@ -20,10 +23,17 @@ namespace OpenLoop.App
         private string _model = "";
         private string _effort = "";
         private bool _filling;
+        private int _composerBase;
+        private bool _gripDrag;
+        private int _gripStartY;
+        private int _gripStartHeight;
+        private bool _gripHot;
 
         public NewSessionView()
         {
             InitializeComponent();
+            Load += OnViewLoad;
+            Resize += OnViewResize;
         }
 
         internal event Action<NewSessionRequest> Submit;
@@ -226,6 +236,100 @@ namespace OpenLoop.App
         }
 
         internal void SubmitDraft() => OnSend(null, EventArgs.Empty);
+
+        private const int ComposerRow = 4;
+
+        private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
+
+        private int ComposerHeight
+        {
+            get => (int)Math.Round(_body.RowStyles[ComposerRow].Height);
+            set
+            {
+                // RowStyle.Height 变化不会自动触发布局：改完显式重排，否则拖动时界面不跟手
+                _body.RowStyles[ComposerRow].Height = value;
+                _body.PerformLayout();
+                _root.PerformLayout();
+            }
+        }
+
+        private void OnViewLoad(object sender, EventArgs e)
+        {
+            if (_composerBase > 0) return;
+            _composerBase = ComposerHeight;
+        }
+
+        /// <summary>窗口变矮时把拉高的输入区收回到可视范围内（_body 会随行高长高，别把项目行顶出屏幕）。</summary>
+        private void OnViewResize(object sender, EventArgs e)
+        {
+            if (_composerBase <= 0) return;
+            SetComposerHeight(ComposerHeight);
+        }
+
+        /// <summary>拖动分隔条：只改输入区高度，上限 = 初始高度 + ComposerGrowDips，且不把整页顶出可视区。</summary>
+        private void OnGripMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (_composerBase <= 0) _composerBase = ComposerHeight;
+            _gripDrag = true;
+            _gripStartY = Cursor.Position.Y;
+            _gripStartHeight = ComposerHeight;
+            // 分隔条自身会随拖动移动：抓取鼠标 + 屏幕坐标，避免光标离开控件后丢失事件、按控件坐标算出漂移
+            _grip.Capture = true;
+        }
+
+        private void OnGripMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_gripDrag) return;
+            // _body 在 50%/AutoSize/50% 里垂直居中：长高时上下各分一半、分隔条只移一半，所以高度按光标位移两倍算才跟手
+            SetComposerHeight(_gripStartHeight + 2 * (_gripStartY - Cursor.Position.Y));
+        }
+
+        private void OnGripMouseUp(object sender, MouseEventArgs e)
+        {
+            if (!_gripDrag) return;
+            _gripDrag = false;
+            _grip.Capture = false;
+            _grip.Invalidate();
+        }
+
+        private void SetComposerHeight(int height)
+        {
+            int min = _composerBase > 0 ? _composerBase : ComposerHeight;
+            // 上限两重：初始高度 + ComposerGrowDips；以及不把整页顶出可视区（_body 会跟着长高）
+            int other = Math.Max(0, _body.Height - ComposerHeight);
+            int room = Height - other - Dip(16);
+            int max = Math.Max(min, Math.Min(min + Dip(ComposerGrowDips), room));
+            int clamped = Math.Max(min, Math.Min(max, height));
+            if (clamped == ComposerHeight) return;
+            ComposerHeight = clamped;
+        }
+
+        /// <summary>分隔条画一条居中短横线：悬停/拖动时高亮，提示这里可以上下拉。</summary>
+        private void OnGripPaint(object sender, PaintEventArgs e)
+        {
+            bool hot = _gripDrag || _gripHot;
+            int width = Dip(hot ? 56 : 40);
+            int height = Math.Max(2, Dip(3));
+            int x = (_grip.Width - width) / 2;
+            int y = (_grip.Height - height) / 2;
+            if (width <= 0 || _grip.Height < height + 2) return;
+            using var brush = new SolidBrush(hot ? UiStyle.Muted : UiStyle.Border);
+            e.Graphics.FillRectangle(brush, x, y, width, height);
+        }
+
+        private void OnGripEnter(object sender, EventArgs e)
+        {
+            _gripHot = true;
+            _grip.Invalidate();
+        }
+
+        private void OnGripLeave(object sender, EventArgs e)
+        {
+            if (_gripDrag) return;
+            _gripHot = false;
+            _grip.Invalidate();
+        }
 
         private void OnSend(object sender, EventArgs e)
         {

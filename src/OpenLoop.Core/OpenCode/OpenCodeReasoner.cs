@@ -248,14 +248,6 @@ namespace OpenLoop.Core.OpenCode
                             onNativeTool: nativeSink, ct: ct, onNotice: OnNotice, shouldStop: HostStopped),
                         ct, onRestart);
                 }
-                catch (Exception ex) when (IsThrottled(ex))
-                {
-                    // 429 复盘：记下来，好让宿主算出一个「一分钟里实际打了几次」的建议值
-                    CallRate.NoteThrottled(_modelId);
-                    string hint = CallRate.SuggestionText(CallRate.Suggest(_modelId));
-                    if (hint.Length == 0) throw;
-                    throw new InvalidOperationException(ex.Message + "（" + hint + "）", ex);
-                }
                 catch (OpenCodeStalledException)
                 {
                     // 撞过一次「无输出」就把空闲上限收紧：同一轮里后面的压缩与重试不该再各等十分钟才收场。
@@ -359,21 +351,6 @@ namespace OpenLoop.Core.OpenCode
         /// <summary>500/504：重试次数有上限的那一类，不是连接层失败。</summary>
         internal static bool IsLimitedRetry(Exception ex) =>
             ex is OpenCodeHttpException http && LimitedRetryStatuses.Contains(http.Status);
-
-        /// <summary>
-        /// 上游以限流拒绝（429 / rate limit / too many requests / 免费额度耗尽）：
-        /// 交给 <see cref="CallRate"/> 复盘，算出的建议值跟着错误文案走。
-        /// </summary>
-        internal static bool IsThrottled(Exception ex) =>
-            ex is OpenCodeHttpException { Status: 429 }
-            || ex is InvalidOperationException
-               && ThrottleSignals.Any(signal => ex.Message.Contains(signal, StringComparison.OrdinalIgnoreCase));
-
-        // OpenCode 把上游限流包成一段文本（provider.free-limit / rate limit / too many requests），没有错误码可用。
-        private static readonly string[] ThrottleSignals =
-        [
-            "429", "rate limit", "too many requests", "free-limit", "quota", "usage limit", "额度"
-        ];
 
         /// <summary>
         /// 把一次调用里的原生工具与中间正文还原成历史消息：每次原生调用补一行 tool-call 和一行

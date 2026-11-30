@@ -4,64 +4,16 @@ using Xunit;
 
 namespace OpenLoop.Core.Tests
 {
-    /// <summary>调用频率记录：建议值算法、错误文案往返、限流等待。</summary>
+    /// <summary>调用频率记录：限流等待与计数（频率只由用户手动配置，不做建议）。</summary>
     public sealed class CallRateTests
     {
         [Fact]
-        public void SuggestIsZeroWithoutThrottleRecord()
-        {
-            CallRate.Reset("rate-a");
-            CallRate.Record("rate-a");
-            Assert.Equal(0, CallRate.Suggest("rate-a"));
-        }
-
-        [Fact]
-        public void SuggestTakesEightyPercentOfUsableCalls()
-        {
-            CallRate.Reset("rate-b");
-            for (int i = 0; i < 11; i++) CallRate.Record("rate-b");
-            CallRate.NoteThrottled("rate-b");
-            // 11 次里被拒 1 次 → 可用 10 次 → 打八折 = 8
-            Assert.Equal(8, CallRate.Suggest("rate-b"));
-            Assert.Equal(11, CallRate.Count("rate-b"));
-        }
-
-        [Fact]
-        public void SuggestNeverDropsBelowOne()
-        {
-            CallRate.Reset("rate-c");
-            CallRate.Record("rate-c");
-            CallRate.NoteThrottled("rate-c");
-            // 只有被拒的那一次：算不出可用频率，不给建议（0）
-            Assert.Equal(0, CallRate.Suggest("rate-c"));
-
-            // 被拒前发出过两次：可用 1 次，打八折不足 1，按最少 1 给
-            CallRate.Reset("rate-c");
-            CallRate.Record("rate-c");
-            CallRate.Record("rate-c");
-            CallRate.NoteThrottled("rate-c");
-            Assert.Equal(1, CallRate.Suggest("rate-c"));
-        }
-
-        [Fact]
-        public void SuggestionRoundTripsThroughErrorText()
-        {
-            string hint = CallRate.SuggestionText(37);
-            string text = "模型接口返回 429 Too Many Requests：（" + hint + "）";
-            Assert.Equal(37, CallRate.ReadSuggestion(text));
-            Assert.Equal(0, CallRate.ReadSuggestion("模型接口返回 500 服务错误"));
-            Assert.Equal(0, CallRate.ReadSuggestion(CallRate.SuggestionText(0)));
-        }
-
-        [Fact]
-        public void ResetClearsBothRecords()
+        public void ResetClearsRecord()
         {
             CallRate.Reset("rate-d");
             CallRate.Record("rate-d");
-            CallRate.NoteThrottled("rate-d");
             CallRate.Reset("rate-d");
             Assert.Equal(0, CallRate.Count("rate-d"));
-            Assert.Equal(0, CallRate.Suggest("rate-d"));
         }
 
         [Fact]
@@ -98,6 +50,49 @@ namespace OpenLoop.Core.Tests
             await CallRate.ThrottleAsync("rate-f", 10);
             watch.Stop();
             Assert.True(watch.ElapsedMilliseconds < 200, $"窗口没打满时不该等待（实际 {watch.ElapsedMilliseconds}ms）");
+        }
+
+        [Fact]
+        public void RemainingCountsDownFromLimit()
+        {
+            CallRate.Reset("rate-r");
+            for (int i = 0; i < 5; i++) CallRate.Record("rate-r");
+            Assert.Equal(25, CallRate.Remaining("rate-r", 30));
+            Assert.Equal(0, CallRate.Remaining("rate-r", 0));
+        }
+
+        [Fact]
+        public async Task SkipBypassesThrottleUntilItExpires()
+        {
+            CallRate.Reset("rate-s");
+            for (int i = 0; i < 30; i++) CallRate.Record("rate-s");
+            CallRate.Skip("rate-s", TimeSpan.FromMinutes(5));
+
+            var watch = Stopwatch.StartNew();
+            Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-s", 30));
+            watch.Stop();
+            Assert.True(watch.ElapsedMilliseconds < 200, $"跳过限流时不该等待（实际 {watch.ElapsedMilliseconds}ms）");
+            Assert.True(CallRate.SkipRemaining("rate-s") > TimeSpan.FromMinutes(4));
+
+            CallRate.Reset("rate-s");
+            Assert.Equal(TimeSpan.Zero, CallRate.SkipRemaining("rate-s"));
+        }
+
+        [Fact]
+        public async Task SkipReleasesAWaitingThrottleImmediately()
+        {
+            CallRate.Reset("rate-w");
+            for (int i = 0; i < 30; i++) CallRate.Record("rate-w");
+
+            var task = CallRate.ThrottleAsync("rate-w", 30);
+            var spin = Stopwatch.StartNew();
+            while (!CallRate.IsWaiting("rate-w") && spin.ElapsedMilliseconds < 1000) await Task.Delay(10);
+            Assert.True(CallRate.IsWaiting("rate-w"), "打满窗口后应进入等待");
+
+            CallRate.Skip("rate-w", TimeSpan.FromSeconds(30));
+            await task;
+            Assert.False(CallRate.IsWaiting("rate-w"));
+            CallRate.Reset("rate-w");
         }
     }
 }

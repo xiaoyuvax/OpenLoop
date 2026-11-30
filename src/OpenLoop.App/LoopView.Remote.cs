@@ -67,6 +67,14 @@ namespace OpenLoop.App
             var form = FindForm();
             if (form != null) AppNotify.Throttled(form, _lblTitle.Text, model, perMinute, waitedMs);
         }
+
+        /// <summary>限流状态：把「工作中…」指示行换成「限流中…」，带规则与剩余配额提示。</summary>
+        void IRemoteViewHost.OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds)
+        {
+            bool active = waiting || skipSeconds > 0;
+            _chat.SetThinkingThrottle(active,
+                active ? ThrottleStatus.Hint(waiting, perMinute, remaining, skipSeconds) : null);
+        }
         /// <summary>
         /// 发送入口（远端模式，≙ SessionView.SendTask）：文本交给 I 的会话表，自己不再跑 Agent。
         /// noticeKind 非空 = 宿主消息（协作提示/自愈「继续」）：不折叠样式会丢，必须独立于 tag 传递。
@@ -292,9 +300,7 @@ namespace OpenLoop.App
         {
             if (prompt.Kind == "continue")
             {
-                // 429 复盘这类「改不改设置」的确认换个标题，别一律写「继续执行？」（category=rate）
-                string title = prompt.Category == "rate" ? Localization.T("调整调用频率？") : null;
-                answer(AskOnUi(prompt.Text, title) ? 1 : 0);
+                answer(AskOnUi(prompt.Text) ? 1 : 0);
                 return;
             }
 

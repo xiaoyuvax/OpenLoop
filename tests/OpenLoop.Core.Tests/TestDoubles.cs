@@ -192,9 +192,10 @@ namespace OpenLoop.Core.Tests
     internal static class Loops
     {
         public static AgentLoop Build(ITool tool, IReasoner reasoner, AgentPolicy policy = null,
-            Action<AgentStepRecord> onStep = null)
+            Action<AgentStepRecord> onStep = null, IReadOnlyList<IToolHook> hooks = null)
         {
-            return new AgentLoop(new ToolRegistry([tool]), reasoner, policy ?? new AgentPolicy(), onStep);
+            return new AgentLoop(new ToolRegistry([tool]), reasoner, policy ?? new AgentPolicy(), onStep,
+                hooks: hooks);
         }
 
         public static string Call(string tool, string argsJson = "{}")

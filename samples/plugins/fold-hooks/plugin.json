@@ -1,0 +1,14 @@
+{
+  "id": "fold-hooks",
+  "version": "1.0.0",
+  "hooks": {
+    "command": "node",
+    "args": ["hook.mjs"],
+    "timeoutMs": 3000
+  },
+  "permissions": {
+    "network": false,
+    "shell": false,
+    "workspace": "read"
+  }
+}

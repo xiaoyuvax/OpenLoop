@@ -23,6 +23,15 @@ namespace OpenLoop.Service.Source
         /// <summary>文件清单的哈希；提交时必须原样带回来，防止把别人同时改的东西一起提交。</summary>
         public string Token { get; set; }
         public string Error { get; set; }
+
+        /// <summary>origin 地址；没有远端时为空。</summary>
+        public string Remote { get; set; } = "";
+
+        /// <summary>推不出去（没有 origin，或 origin 是官方仓库、非作者没有写权限）：按钮要灰掉并说明原因。</summary>
+        public bool PushBlocked { get; set; }
+
+        /// <summary>推不出去时的说明（为什么、怎么办）。</summary>
+        public string PushNote { get; set; } = "";
     }
 
     public sealed class GitStatusResult
@@ -147,9 +156,30 @@ namespace OpenLoop.Service.Source
             var outcome = new GitRepoResult { Id = id, Ok = true, Commit = head.Output.Trim() };
             if (!request.Push) return outcome;
 
-            var push = Git(root, ["push"], TimeSpan.FromMinutes(2));
-            outcome.Pushed = push.Ok;
-            if (!push.Ok) outcome.Error = "本地已提交，推送失败：" + push.Error + ForkHint(id, root);
+            // 浅克隆推给不接受浅历史的远端（Gitee）会被拒：先把历史补全
+            var shallow = Git(root, ["rev-parse", "--is-shallow-repository"]);
+            if (shallow.Ok && shallow.Output.Trim() == "true")
+                Git(root, ["fetch", "--unshallow", "origin"], TimeSpan.FromMinutes(5));
+
+            // 先 origin（GitHub），再按清单顺序推镜像（Gitee）；一个失败不挡下一个，最后一起报。
+            string origin = Git(root, ["remote", "get-url", "origin"]).Output.Trim();
+            var targets = SourceSync.PushTargets(id, origin);
+            if (targets.Count == 0)
+            {
+                outcome.Pushed = false;
+                outcome.Error = "本地已提交，但没有可推送的远端";
+                return outcome;
+            }
+
+            var failures = new List<string>();
+            foreach (string target in targets)
+            {
+                var push = Git(root, ["push", target, "HEAD"], TimeSpan.FromMinutes(2));
+                if (!push.Ok) failures.Add($"{target}：{FirstLine(push.Error)}");
+            }
+            outcome.Pushed = failures.Count == 0;
+            if (!outcome.Pushed)
+                outcome.Error = "本地已提交，推送失败（" + string.Join("；", failures) + "）" + ForkHint(id, root);
             return outcome;
         }
 
@@ -191,6 +221,14 @@ namespace OpenLoop.Service.Source
             var branch = Git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
             if (branch.Ok) repo.Branch = branch.Output.Trim();
 
+            // 只有本地副本：只看本地配置，不打网络（status 会被界面反复轮询）。
+            // origin 指向官方仓库时作者能推、非作者不能，那要靠 push 时实测（ForkHint）与迭代计划的 dry-run。
+            repo.Remote = Git(root, ["remote", "get-url", "origin"]).Output.Trim();
+            if (repo.Remote.Length == 0)
+            {
+                repo.PushBlocked = true;
+                repo.PushNote = "没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去";
+            }
             var stat = Git(root, ["diff", "--stat"]);
             if (stat.Ok)
             {
@@ -224,6 +262,14 @@ namespace OpenLoop.Service.Source
             foreach (var file in (files ?? []).OrderBy(f => f.Path, StringComparer.Ordinal))
                 text.Append(file.Status).Append(' ').Append(file.Path).Append('\n');
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+        }
+
+        /// <summary>git 输出的首行（报错原文里换行太多，窗口里放不下）。</summary>
+        private static string FirstLine(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            int newline = text.IndexOf('\n');
+            return (newline < 0 ? text : text[..newline]).Trim();
         }
 
         /// <summary>默认提交信息由版本基准生成：一眼能看出这次提交对应哪一组版本。</summary>

@@ -12,6 +12,8 @@ namespace OpenLoop.App
             {
                 _tick?.Stop();
                 _tick?.Dispose();
+                _layoutIdle?.Stop();
+                _layoutIdle?.Dispose();
             }
             if (disposing && (components != null)) components.Dispose();
             base.Dispose(disposing);

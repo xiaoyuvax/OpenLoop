@@ -8,6 +8,7 @@ namespace OpenLoop.App
         private TableLayoutPanel _body;
         private AntdUI.Label _lblLogo;
         private AntdUI.Label _lblSub;
+        private Panel _grip;
         private Panel _composer;
         private TableLayoutPanel _composerLayout;
         private AntdUI.Input _txtInput;
@@ -41,6 +42,7 @@ namespace OpenLoop.App
             _body = new TableLayoutPanel();
             _lblLogo = new AntdUI.Label();
             _lblSub = new AntdUI.Label();
+            _grip = new Panel();
             _composer = new Panel();
             _composerLayout = new TableLayoutPanel();
             _txtInput = new AntdUI.Input();
@@ -74,12 +76,14 @@ namespace OpenLoop.App
             _body.AutoSize = true;
             _body.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             _body.ColumnCount = 1;
-            _body.RowCount = 6;
+            _body.RowCount = 7;
+            _body.BackColor = UiStyle.Page;
             _body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
-            _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 10F));
+            _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 236F));
             _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 14F));
             _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -99,11 +103,22 @@ namespace OpenLoop.App
             _lblSub.TextAlign = ContentAlignment.MiddleCenter;
             _lblSub.Margin = new Padding(0);
 
-            _composer.Dock = DockStyle.Top;
-            _composer.Height = 236;
-            _composer.BackColor = UiStyle.Surface;
+            _composer.Dock = DockStyle.Fill;
+            _composer.BackColor = UiStyle.Page;
             _composer.Padding = new Padding(16, 14, 16, 12);
             _composer.Margin = new Padding(0);
+
+            _grip.Name = "gripComposer";
+            _grip.Dock = DockStyle.Fill;
+            _grip.Margin = new Padding(0);
+            _grip.BackColor = UiStyle.Page;
+            _grip.Cursor = Cursors.SizeNS;
+            _grip.Paint += OnGripPaint;
+            _grip.MouseDown += OnGripMouseDown;
+            _grip.MouseMove += OnGripMouseMove;
+            _grip.MouseUp += OnGripMouseUp;
+            _grip.MouseEnter += OnGripEnter;
+            _grip.MouseLeave += OnGripLeave;
 
             _composerLayout.Dock = DockStyle.Fill;
             _composerLayout.ColumnCount = 1;
@@ -118,6 +133,7 @@ namespace OpenLoop.App
             _txtInput.Multiline = true;
             _txtInput.Radius = 10;
             _txtInput.BorderWidth = 1;
+            _txtInput.BackColor = UiStyle.Surface;
             _txtInput.Font = new Font("Segoe UI", 10F);
             _txtInput.PlaceholderText = Localization.T("NewSessionHint");
             _txtInput.Margin = new Padding(0, 0, 0, 8);
@@ -243,9 +259,10 @@ namespace OpenLoop.App
             _body.Controls.Add(_lblLogo, 0, 0);
             _body.Controls.Add(_lblSub, 0, 1);
             _body.Controls.Add(new Panel { Margin = new Padding(0) }, 0, 2);
-            _body.Controls.Add(_composer, 0, 3);
-            _body.Controls.Add(new Panel { Margin = new Padding(0) }, 0, 4);
-            _body.Controls.Add(_projectRow, 0, 5);
+            _body.Controls.Add(_grip, 0, 3);
+            _body.Controls.Add(_composer, 0, 4);
+            _body.Controls.Add(new Panel { Margin = new Padding(0) }, 0, 5);
+            _body.Controls.Add(_projectRow, 0, 6);
 
             _root.Controls.Add(_body, 1, 1);
 

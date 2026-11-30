@@ -1133,7 +1133,7 @@ namespace OpenLoop.App
                 else if (check.State == global::OpenLoop.Service.Source.SourceState.Older)
                     AppNotify.warn(this, Localization.T("源码过旧"),
                         string.Format(Localization.T("源码 {0} 低于运行版本 {1}："), check.SourceVersion, check.RunningVersion) +
-                        Localization.T("更新源码、放弃迭代，或用 Puppet 自愈。"),
+                        Localization.T("IterNoteSourceOlderChoice"),
                         AntdUI.TAlignFrom.TR, null, 6);
 
                 foreach (var (spec, sync) in await global::OpenLoop.Service.Source.SourceSync.CheckComponentsAsync())
@@ -1298,7 +1298,7 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(target)) target = Workspace;
             if (string.IsNullOrWhiteSpace(target)) target = _lastSession?.Workspace ?? "";
             if (string.IsNullOrWhiteSpace(target)) target = _settings.Workspace ?? "";
-            var form = new IterationForm(target, plan, summary, planned?.UpstreamNewer == true);
+            var form = new IterationForm(target, plan, summary, planned?.UpstreamNewer == true, IterationNotes(planned));
             form.ShellRestart = report =>
             {
                 // 壳重启只换壳：A/I 与 Worker 会话继续跑；只有壳自己进程里的 Loop 轮/旁路会被中断
@@ -1334,6 +1334,24 @@ namespace OpenLoop.App
 
             // 窗口里已经摊开了计划，调用方不用再弹通知
             return "";
+        }
+
+        /// <summary>
+        /// 迭代窗口顶部的环境说明：缺 git、源码拉不下来、只有本地副本。
+        /// 这些不阻断计划（二进制照常跑），但必须在窗口里写清楚，别让用户以为点下去就能换版。
+        /// </summary>
+        private static IReadOnlyList<string> IterationNotes(IterationPlanResult planned)
+        {
+            var notes = new List<string>();
+            if (planned?.GitMissing == true)
+                notes.Add(Localization.T("IterNoteNoGit"));
+            if (!string.IsNullOrWhiteSpace(planned?.SourceOlder))
+                notes.Add(Localization.T("IterNoteSourceOlder") + planned.SourceOlder);
+            if (!string.IsNullOrWhiteSpace(planned?.SourceUnavailable))
+                notes.Add(Localization.T("IterNoteSourceUnavailable") + planned.SourceUnavailable);
+            if (!string.IsNullOrWhiteSpace(planned?.PushBlocked))
+                notes.Add(Localization.T("IterPushBlocked") + planned.PushBlocked);
+            return notes;
         }
 
         /// <summary>无窗口的一轮（Puppet）：不碰壳，由 I 执行，失败由 I 按迭代前的版本回退。</summary>
@@ -1725,6 +1743,7 @@ namespace OpenLoop.App
             view.ComplaintRequested += OnComplaint;
             view.ForkRequested += ForkSession;
             view.NewSessionRequested += NewSessionFrom;
+            view.LoopSessionRequested += NewLoopFromWorker;
             view.TransferToLoop = turns => TransferToLoop(session.Workspace, turns,
                 view.Model, view.Effort, session.Id);
             view.TitleChanged += OnSessionTitleChanged;
@@ -2180,6 +2199,27 @@ namespace OpenLoop.App
             session.View.SendMode("task");
         }
 
+        /// <summary>
+        /// Worker 会话里的 /new host：直接开一个新的 Loop 会话（工作区 = OpenLoop 自身工作区，与 /report host 同义），
+        /// 沿用来源会话的模型与强度；带首条消息就顺手发出去。来源会话的工作区只作只读来源登记。
+        /// </summary>
+        private void NewLoopFromWorker(Session source, string request)
+        {
+            if (source == null) return;
+            string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(target)) return;
+            var (model, effort) = source.View != null
+                ? (source.View.Model, source.View.Effort)
+                : ChatHistory.LastModel(source.Workspace, source.Id);
+            var view = EnsureLoop(target, select: true, sessionId: "", model: model, effort: effort,
+                sourceWorkspace: source.Workspace);
+            if (view == null) return;
+            LinkSession(view.SessionId, "loop", view.Workspace,
+                source.Id, "worker", source.Workspace, SessionLineage.New);
+            if (string.IsNullOrWhiteSpace(request)) return;
+            view.Send(request);
+        }
+
         /// <summary>Loop 的 /new：开一个空 Loop 会话，沿用当前模型与强度；带请求就顺手发出去（notice=true 时按宿主提示发）。</summary>
         private void NewLoopSession(LoopView source, string request, bool notice = false)
         {
@@ -2527,6 +2567,8 @@ namespace OpenLoop.App
             // 页面刚被收走：按当前状态刷一次图标，跑着的会话要靠它把呼吸节拍器叫起来
             foreach (var item in items) UpdateTabIcon(item.Page);
             _tabs.SelectTab(page);
+            // 切页签事件没触发（例如本就选着这一页）时这里补一刀：方块只在平铺页前台时建
+            view.SetActive(_tabs.SelectedTab == page);
             SaveOpenTabs();
         }
 
@@ -3052,6 +3094,15 @@ namespace OpenLoop.App
                 session.View?.SetActive(session.Page == selected);
             foreach (var loop in _loops.Values)
                 loop.View.SetActive(loop.Page == selected);
+            // 平铺页：不在前台时方块控件全撤（后台不渲染），切回来再按当前内容建一次
+            if (_tiledPage != null)
+            {
+                bool active = selected == _tiledPage;
+                _tiled?.SetActive(active);
+                // 切回来：方块头的呼吸图标要接着走（_tick 刚才停着，图标停在切走那一刻）
+                if (active && _tiled != null)
+                    foreach (var item in _tiled.Items) UpdateTabIcon(item.Page);
+            }
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
             RefreshOverview();
             SaveOpenTabs();
@@ -3167,7 +3218,8 @@ namespace OpenLoop.App
                 UpdateTabIcon(page);
             }
             // 平铺方块没有标签页：页面被收走后没人再刷它的图标，方块头会停在开始那一刻
-            if (_tiled != null)
+            // 平铺页不在前台时方块控件都不存在（SetActive 撤掉了），不必刷
+            if (_tiled is { IsActive: true })
             {
                 foreach (var item in _tiled.Items)
                 {
@@ -3448,8 +3500,8 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>Puppet：列某一类 Harness 对象（kind = skill / rule / limit / guard）。</summary>
-        [PuppetAction(Desc = "列本工作区某一类 Harness 对象：kind = skill / rule / limit / guard")]
+        /// <summary>Puppet：列某一类 Harness 对象（kind = skill / rule / limit / guard / hook / mcp）。</summary>
+        [PuppetAction(Desc = "列本工作区某一类 Harness 对象：kind = skill / rule / limit / guard / hook / mcp")]
         public OperationResult ListHarnessObjects(string workspace, string kind)
         {
             string ws = ResolveWorkspace(workspace);

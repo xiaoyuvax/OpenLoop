@@ -98,6 +98,9 @@ namespace OpenLoop.Service.Worker
         /// 为 null 时宿主消息只能等这一轮收尾后另起一轮。
         /// </summary>
         public Func<IReadOnlyList<LlmMessage>> Inbox { get; set; }
+
+        /// <summary>宿主探测到的环境缺口（缺 git、源码过旧、拉不下来、只能本地提交）：拼进系统提示词的「环境自足」分节。</summary>
+        public Source.EnvironmentFacts Environment { get; set; }
     }
 
     public sealed class WorkerRunContext
@@ -185,10 +188,19 @@ namespace OpenLoop.Service.Worker
             if (skillProblems.Count > 0)
                 AppLog.Warn("技能不可用：" + string.Join("；", skillProblems));
 
+            // 钩子与 MCP 是全局安装、按本工作区激活：激活集里没有的一个都不接（与技能同一口径）
+            using var extensions = ExtensionCatalog.Load(
+                workspace,
+                ExtensionCatalog.ActiveIds(activation, HarnessObjects.Hook),
+                ExtensionCatalog.ActiveIds(activation, HarnessObjects.Mcp));
+            if (extensions.ActiveHooks.Count > 0 || extensions.McpServers.Count > 0)
+                AppLog.Info($"扩展：钩子 {extensions.ActiveHooks.Count} 个、MCP {extensions.McpServers.Count} 个");
+
             scope.Approve = approve;
             var tools = ToolRegistry.Workspace(
                 scope, approve, skills, fullAccess,
                 plugins.Tools()
+                    .Concat(extensions.Tools())
                     .Concat(OpenLoop.Service.Web.PuppetTools.For(
                         FeatureCatalog.PolicyOf(workspace).PuppetResultLimit))
                     .Concat(CollabTools.For(request.Collab, request.SessionId, includeReadSession: false))
@@ -247,14 +259,18 @@ namespace OpenLoop.Service.Worker
                 },
                 onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
                 confirmContinue: request.ConfirmContinue,
-                skills: skills);
+                skills: skills,
+                hooks: [.. extensions.Hooks()]);
 
+            // 环境自足：宿主没给就先探一次（结果带缓存），把缺口写进提示词，由 agent 请用户补齐
+            request.Environment ??= await Source.EnvironmentGuide.ProbeAsync(ct);
             string systemPrompt = loop.BuildSystemPrompt(
                 null, rules,
                 settings.UseAgentsMd
                     ? AgentsInstructions.Load(workspace, AppSettings.GlobalAgentsPath)
                     : null,
-                workspace);
+                workspace,
+                appendix: Source.EnvironmentGuide.Text(request.Environment, workspace));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(skills, skillProblems);

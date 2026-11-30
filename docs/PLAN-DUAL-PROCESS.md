@@ -1204,7 +1204,8 @@ Service 84 通过，Core 195 通过 / 1 跳过。
   同步只 `clone --depth 1` / `fetch`，**不 reset**（工作树里有 Loop 的改动）；版本从远端读
   `git show FETCH_HEAD:src/OpenLoop.A/OpenLoop.A.csproj`，运行版本取 `versions/current.json` 或 worker 目录里 A 的版本。
   PuppetCore 没有 csproj 版本号（版本来自 NuGet/标签），只报提交号。
-- 启动时壳执行一次检查（`MainForm.CheckSourcesAsync`）：源码新→提示可以迭代，源码旧→提示更新源码/放弃迭代/自愈。
+- 启动时壳执行一次检查（`MainForm.CheckSourcesAsync`）：源码新→提示可以迭代，源码旧→提示「保持现状 / 以当前二进制为参考自愈补源码」两条路。
+  环境缺口（缺 git、源码过旧、源码拉不下来、仓库只有本地副本）另由 `EnvironmentGuide` 统一判定并写进系统提示词与会话开场宿主提示，见 `AGENTS.md`「环境自足」。
   实测（Puppet `/agent/logs`）：`源码同步：UpToDate source=0.1.0 running=0.1.0`、`PuppetCore 同步：UpToDate source=23f8b01`。
 - Loop 工具边界（`LoopScope` + `ToolRegistry.Loop(read, write, …)`）：读与 Worker 同宽（任意路径、克隆仓库、查配置），
   写只允许配置目录（`%APPDATA%\OpenLoop`）与安装路径（源码 + 二进制）；越界写直接拒绝，不走审批。

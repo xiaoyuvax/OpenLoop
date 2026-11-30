@@ -29,7 +29,11 @@ const TPL = {
   '拉取到 {n} 个模型': 'Fetched {n} models',
   '确定卸载技能「{name}」？\n\n会删除整个目录，不可恢复：\n{dir}': 'Uninstall skill "{name}"?\n\nThis deletes the whole directory and cannot be undone:\n{dir}',
   '卸载{where}插件 {id}？\n\n整个目录会移进 OpenLoop 的插件回收目录，需要时能捞回来。\n{dir}': 'Uninstall the {where} plugin {id}?\n\nThe whole directory moves into OpenLoop\'s plugin recycle folder and can be restored.\n{dir}',
-  '清单声明了 {n} 个模型，这里不改 models 与工具/MCP 字段。': 'The manifest declares {n} models; models and tool/MCP fields are not changed here.'
+  '清单声明了 {n} 个模型，这里不改 models 与工具/MCP 字段。': 'The manifest declares {n} models; models and tool/MCP fields are not changed here.',
+  '本地限流：该模型每分钟最多 {n} 次（60 秒滑动窗口）': 'Local throttle: at most {n} calls per minute for this model (60-second sliding window)',
+  '剩余配额：{r}/{n}/分钟': 'Remaining quota: {r}/{n} per minute',
+  '已跳过限流，剩余 {d}': 'Throttle bypassed, {d} left',
+  '跳过限流 {n} 分钟': 'Bypass throttle for {n} min'
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
@@ -188,6 +192,10 @@ const EN = {
   "开始迭代": "Start iteration",
   "（跳过）": " (skipped)",
   "生成计划失败：": "Plan generation failed: ",
+  "没有找到 git：编译、提交与换版都依赖它，先装 git 并加进 PATH。": "git not found: building, committing and swapping versions all need it. Install git and add it to PATH.",
+  "源码过旧：": "Source is older than the running binary: ",
+  "源码拉不下来（二进制照常运行）：": "Source cannot be fetched (the binary keeps running): ",
+  "推送无效（仓库只有本地副本）：": "Push unavailable (local copy only): ",
   "生成计划": "Generate plan",
   "连壳": "Shell",
   "形态": "Form",
@@ -310,6 +318,26 @@ const EN = {
   "存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，": "Saved changes apply at once and the provider dropdown picks them up within seconds. \"Edit\" only changes the URL and key of provider plugins;",
   "工具/MCP 型插件的清单自己去目录里改；「卸载」把整个目录移进回收目录，可捞回。": "change the manifest of tool/MCP plugins in their directory; \"Uninstall\" moves the whole directory to a recycle folder and can be restored.",
   "同名插件工作区优先，全局新插件点「添加」时写进当前工作区。": "Workspace plugins win over same-name global ones; \"Add\" writes new plugins into the current workspace.",
+  "钩子": "Hooks",
+  "安装目录": "Install folder",
+  "还没有钩子": "No hooks yet",
+  "还没有 MCP 服务端": "No MCP servers yet",
+  "读取扩展失败：": "Cannot read extensions: ",
+  "只装在全局目录（钩子程序与 MCP 端点没有「工作区的版本」）。装好之后去 Harness 配置里按工作区启用或停用——装不等于用。卸载会把目录搬进回收目录，可捞回。": "Installed only in the global folder (a hook program or an MCP endpoint has no per-workspace version). Once installed, enable it per workspace in Harness settings — installed is not the same as enabled. Uninstall moves the folder to the recycle bin and it can be restored.",
+  "卸载后目录会移进回收目录，可捞回。确定卸载？": "The folder moves to the recycle bin and can be restored. Uninstall?",
+  "编辑钩子": "Edit hook",
+  "新建钩子": "New hook",
+  "编辑 MCP 服务端": "Edit MCP server",
+  "新建 MCP 服务端": "New MCP server",
+  "id（也是目录名），例如 puppet-mcp": "id (also the folder name), e.g. puppet-mcp",
+  "显示名称，留空用 id": "Display name; blank uses the id",
+  "Streamable HTTP 地址，例如 http://127.0.0.1:19190/mcp（与命令二选一）": "Streamable HTTP URL, e.g. http://127.0.0.1:19190/mcp (or a command instead)",
+  "要跑的钩子程序，例如 node": "Hook program to run, e.g. node",
+  "stdio 启动命令（与地址二选一），例如 node": "stdio command (instead of a URL), e.g. node",
+  "参数，空格分隔": "Arguments, space separated",
+  "密钥环境变量名，例如 PUPPET_KEY": "Key env var name, e.g. PUPPET_KEY",
+  "密钥文件路径，可用 {root} 指本目录": "Key file path; {root} means this folder",
+  "超时（毫秒）": "Timeout (ms)",
   "普通": "Plain",
   "工具": "Tool",
   "插件": "Plugin",
@@ -341,6 +369,9 @@ const EN = {
   "会话列表": "Session list",
   "关于": "About",
   "没有运行中的会话": "No running sessions",
+  "限流中…": "Throttled…",
+  "正在等待配额释放…": "Waiting for a quota slot…",
+  "点击可跳过限流 5 / 10 / 30 分钟（可能触发上游限流）": "Click to bypass the throttle for 5 / 10 / 30 minutes (may trigger upstream rate limiting)",
   "会话列表还没加载完": "The session list is still loading",
   "打开所有活动会话": "Open all active sessions",
   "关闭所有非活动会话": "Close all inactive sessions",
@@ -605,7 +636,24 @@ function hostNoticeHead(text) {
   return null;
 }
 
-function Turn({ turn, bodyRef }) {
+// 限流标签的悬停说明：规则、剩余配额、是否已跳过（与 WinForms 的 ThrottleStatus.Hint 同一套说法）。
+function throttleHint(x) {
+  const lines = [
+    tf('本地限流：该模型每分钟最多 {n} 次（60 秒滑动窗口）', { n: x.perMinute }),
+    tf('剩余配额：{r}/{n}/分钟', { r: x.remaining, n: x.perMinute })
+  ];
+  if (x.waiting) lines.push(t('正在等待配额释放…'));
+  else if (x.skipSeconds > 0) {
+    const d = x.skipSeconds >= 60
+      ? Math.floor(x.skipSeconds / 60) + ' 分 ' + (x.skipSeconds % 60) + ' 秒'
+      : x.skipSeconds + ' 秒';
+    lines.push(tf('已跳过限流，剩余 {d}', { d }));
+  }
+  lines.push(t('点击可跳过限流 5 / 10 / 30 分钟（可能触发上游限流）'));
+  return lines.join('\n');
+}
+
+function Turn({ turn, bodyRef, throttle, onSkip }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
@@ -642,7 +690,15 @@ function Turn({ turn, bodyRef }) {
     (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice ? ' ol-msg-next' : '') },
       turn.assistant ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
         bodyChildren) : null,
-      turn.streaming ? h('div', { className: 'ol-streaming' }, turn.status || t('输出中…')) : null,
+      turn.streaming ? (throttle
+        ? h(Dropdown, {
+            trigger: ['click'],
+            menu: {
+              items: [5, 10, 30].map(m => ({ key: String(m), label: tf('跳过限流 {n} 分钟', { n: m }) })),
+              onClick: ({ key }) => onSkip && onSkip(Number(key))
+            }
+          }, h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…')))
+        : h('div', { className: 'ol-streaming' }, turn.status || t('输出中…'))) : null,
       // 思考区一律默认样式（宿主消息之后的答复轮也不沿用提示行的淡黄底）
       turn.reasoning ? h('details', { className: 'ol-details' },
         h('summary', null, t('思考')),
@@ -933,7 +989,17 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
         : (snapshot.turns || []).map((t, i) => h(Turn, {
             key: i, turn: t,
-            bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined
+            bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined,
+            // 限流中：末尾指示行换成「限流中…」，悬停看规则与剩余配额，点开可跳过 N 分钟
+            throttle: snapshot && (snapshot.throttleWaiting || snapshot.throttleSkipSeconds > 0)
+              ? {
+                  waiting: !!snapshot.throttleWaiting,
+                  perMinute: snapshot.throttlePerMinute || 0,
+                  remaining: snapshot.throttleRemaining || 0,
+                  skipSeconds: snapshot.throttleSkipSeconds || 0
+                }
+              : null,
+            onSkip: minutes => act('throttle', { minutes }, tf('跳过限流 {n} 分钟', { n: minutes }))
           })),
     (snapshot?.prompts || []).map(p => {
       // 「继续/确认」类问题只要是/否两键；审批类才有「同类都允许」（与 WinForms 的弹框一致）
@@ -962,7 +1028,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
           return h('div', { key: i, className: 'ol-pending-row' + (auto ? ' ol-pending-auto' : '') },
             auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
             h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
-            auto ? null : h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
+            h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
             h(Button, { size: 'small', type: 'link', title: t('撤回'), onClick: () => act('pending', { index: i, action: 'remove' }) }, '✕'))
         }))
     : null;
@@ -1412,6 +1478,11 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
                 const r = await api('/api/loop/iteration/plan?workspace=' + encodeURIComponent(ws));
                 const lines = [];
                 if (r.summary) lines.push(r.summary);
+                // 环境自足：缺 git、源码过旧、拉不下来、只有本地副本都在计划里说明（不阻断）
+                if (r.gitMissing) lines.push(t('没有找到 git：编译、提交与换版都依赖它，先装 git 并加进 PATH。'));
+                if (r.sourceOlder) lines.push(t('源码过旧：') + r.sourceOlder);
+                if (r.sourceUnavailable) lines.push(t('源码拉不下来（二进制照常运行）：') + r.sourceUnavailable);
+                if (r.pushBlocked) lines.push(t('推送无效（仓库只有本地副本）：') + r.pushBlocked);
                 for (const p of r.plan || []) lines.push(`${p.role} → ${p.target}${p.update === false ? t('（跳过）') : ''}`);
                 setPlan(lines.join('\n'));
               } catch (e) { message.error(t('生成计划失败：') + e.message); }
@@ -1551,6 +1622,11 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   const [installPath, setInstallPath] = useState('');
   const [plugins, setPlugins] = useState({ workspaceRoot: '', globalRoot: '', rows: [], error: '' });
   const [pluginDraft, setPluginDraft] = useState(null);
+  const [extensions, setExtensions] = useState({
+    hook: { root: '', rows: [], error: '' },
+    mcp: { root: '', rows: [], error: '' }
+  });
+  const [extensionDraft, setExtensionDraft] = useState(null);
   const workspace = caps?.workspace || localStorage.getItem('openloop.workspace') || '';
 
   const reload = async () => {
@@ -1577,6 +1653,37 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     } catch (e) { message.error(t('读取插件失败：') + e.message); }
   };
   useEffect(() => { if (tab === 'plugins') loadPlugins(); }, [tab]);
+
+  const loadExtensions = async kind => {
+    try {
+      const payload = await api(`/api/settings/extensions?kind=${kind}`) || { rows: [] };
+      setExtensions(current => ({ ...current, [kind]: payload }));
+    } catch (e) { message.error(t('读取扩展失败：') + e.message); }
+  };
+  useEffect(() => {
+    if (tab === 'hooks') loadExtensions('hook');
+    if (tab === 'mcp') loadExtensions('mcp');
+  }, [tab]);
+
+  const saveExtension = async () => {
+    if (!extensionDraft) return;
+    setBusy(true);
+    try {
+      await post('/api/settings/extensions', extensionDraft);
+      message.success(t('已保存'));
+      setExtensionDraft(null);
+      await loadExtensions(extensionDraft.kind);
+    } catch (e) { message.error(t('保存失败：') + e.message); }
+    finally { setBusy(false); }
+  };
+
+  const removeExtension = async (kind, row) => {
+    if (!window.confirm(t('卸载后目录会移进回收目录，可捞回。确定卸载？') + '\n' + row.id)) return;
+    try {
+      await post('/api/settings/extensions/remove', { kind, directory: row.directory });
+      await loadExtensions(kind);
+    } catch (e) { message.error(t('卸载失败：') + e.message); }
+  };
 
   const patch = p => setDraft(d => ({ ...d, ...p }));
   const providers = draft?.providers || [];
@@ -2015,6 +2122,50 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       + t('同名插件工作区优先，全局新插件点「添加」时写进当前工作区。'))
   ];
 
+  // 钩子与 MCP：全局安装、按工作区启用。两页结构同构，只有字段与说明不同。
+  const extensionPage = kind => {
+    const data = extensions[kind] || { rows: [] };
+    const rows = data.rows || [];
+    const hook = kind === 'hook';
+    return [
+      h(SettingRow, { key: 'root', label: t('安装目录') },
+        h(Muted, { style: { display: 'block', wordBreak: 'break-all' } },
+          data.root || (hook ? '%APPDATA%\\OpenLoop\\hooks' : '%APPDATA%\\OpenLoop\\mcp'))),
+      h(SettingRow, { key: 'actions', label: '' },
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+          h(Button, {
+            onClick: () => setExtensionDraft({
+              kind, directory: '', id: '', name: '', url: '', command: '',
+              args: [], keyEnv: '', keyFile: '', timeoutMs: hook ? 5000 : 60000
+            })
+          }, t('添加')),
+          h(Button, { onClick: () => loadExtensions(kind) }, t('刷新')))),
+      h('div', {
+        className: 'ol-scroll',
+        style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
+      },
+        data.error ? h(Muted, { style: { display: 'block', padding: 8 } }, data.error)
+          : rows.length === 0
+            ? h(Muted, { style: { display: 'block', padding: 8 } }, hook ? t('还没有钩子') : t('还没有 MCP 服务端'))
+            : rows.map(row => h('div', {
+              key: row.directory,
+              style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+            },
+              h('div', { style: { minWidth: 0, flex: 1 } },
+                h('div', { style: { fontSize: 13 } }, row.name,
+                  h(Muted, { style: { marginLeft: 8 } }, row.id)),
+                h(Muted, { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                  [row.target, row.timeoutMs ? row.timeoutMs + 'ms' : ''].filter(Boolean).join(' · '))),
+              h(Button, {
+                size: 'small',
+                onClick: () => setExtensionDraft({ ...row, kind, args: row.args || [] })
+              }, t('编辑')),
+              h(Button, { size: 'small', danger: true, onClick: () => removeExtension(kind, row) }, t('卸载'))))),
+      h(SettingHint, { key: 'note' },
+        t('只装在全局目录（钩子程序与 MCP 端点没有「工作区的版本」）。装好之后去 Harness 配置里按工作区启用或停用——装不等于用。卸载会把目录搬进回收目录，可捞回。'))
+    ];
+  };
+
   return h('div', null,
     h(Tabs, {
       size: 'small', activeKey: tab, onChange: setTab,
@@ -2024,6 +2175,8 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         { key: 'models', label: t('模型'), children: h('div', { style: { paddingTop: 12 } }, models) },
         { key: 'skills', label: t('技能'), children: h('div', { style: { paddingTop: 12 } }, skillsPage) },
         { key: 'plugins', label: t('插件'), children: h('div', { style: { paddingTop: 12 } }, pluginsPage) },
+        { key: 'hooks', label: t('钩子'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('hook')) },
+        { key: 'mcp', label: t('MCP'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('mcp')) },
         { key: 'collab', label: t('协作'), children: h('div', { style: { paddingTop: 12 } }, collab) }
       ]
     }),
@@ -2065,6 +2218,58 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         pluginDraft.directory
           ? h(Muted, null, tf('清单声明了 {n} 个模型，这里不改 models 与工具/MCP 字段。', { n: pluginDraft.models || 0 }))
           : h(Muted, null, t('只建 provider 贡献，模型清单靠 ModelsUrl 自动发现。'))) : null),
+    h(Modal, {
+      open: extensionDraft != null,
+      title: extensionDraft?.directory
+        ? t(extensionDraft.kind === 'hook' ? '编辑钩子' : '编辑 MCP 服务端')
+        : t(extensionDraft?.kind === 'hook' ? '新建钩子' : '新建 MCP 服务端'),
+      okText: t('保存'), cancelText: t('取消'), width: 560,
+      onOk: saveExtension, onCancel: () => setExtensionDraft(null)
+    },
+      extensionDraft ? h('div', { style: { display: 'grid', gap: 10, paddingTop: 8 } },
+        h(Muted, null, extensionDraft.directory
+          || (extensionDraft.kind === 'hook' ? '%APPDATA%\\OpenLoop\\hooks' : '%APPDATA%\\OpenLoop\\mcp')),
+        h(Input, {
+          value: extensionDraft.id, disabled: !!extensionDraft.directory,
+          placeholder: t('id（也是目录名），例如 puppet-mcp'),
+          onChange: e => setExtensionDraft(d => ({ ...d, id: e.target.value }))
+        }),
+        h(Input, {
+          value: extensionDraft.name || '', placeholder: t('显示名称，留空用 id'),
+          onChange: e => setExtensionDraft(d => ({ ...d, name: e.target.value }))
+        }),
+        extensionDraft.kind === 'hook' ? null : h(Input, {
+          value: extensionDraft.url || '',
+          placeholder: t('Streamable HTTP 地址，例如 http://127.0.0.1:19190/mcp（与命令二选一）'),
+          onChange: e => setExtensionDraft(d => ({ ...d, url: e.target.value }))
+        }),
+        h(Input, {
+          value: extensionDraft.command || '',
+          placeholder: extensionDraft.kind === 'hook'
+            ? t('要跑的钩子程序，例如 node')
+            : t('stdio 启动命令（与地址二选一），例如 node'),
+          onChange: e => setExtensionDraft(d => ({ ...d, command: e.target.value }))
+        }),
+        h(Input, {
+          value: (extensionDraft.args || []).join(' '),
+          placeholder: t('参数，空格分隔'),
+          onChange: e => setExtensionDraft(d => ({
+            ...d, args: e.target.value.split(/\s+/).filter(Boolean)
+          }))
+        }),
+        extensionDraft.kind === 'hook' ? null : h(Input, {
+          value: extensionDraft.keyEnv || '', placeholder: t('密钥环境变量名，例如 PUPPET_KEY'),
+          onChange: e => setExtensionDraft(d => ({ ...d, keyEnv: e.target.value }))
+        }),
+        extensionDraft.kind === 'hook' ? null : h(Input, {
+          value: extensionDraft.keyFile || '', placeholder: t('密钥文件路径，可用 {root} 指本目录'),
+          onChange: e => setExtensionDraft(d => ({ ...d, keyFile: e.target.value }))
+        }),
+        h(Input, {
+          value: String(extensionDraft.timeoutMs || ''),
+          placeholder: t('超时（毫秒）'),
+          onChange: e => setExtensionDraft(d => ({ ...d, timeoutMs: parseInt(e.target.value, 10) || 0 }))
+        })) : null),
     h(Modal, {
       open: propsModel != null, title: t('模型属性'), okText: t('确定'), cancelText: t('取消'),
       onOk: applyProps, onCancel: () => setPropsModel(null), width: 420

@@ -27,8 +27,14 @@ namespace OpenLoop.App
         private bool _canRollback;
         private bool _rollingBack;
         private bool _rolledBack;
+        /// <summary>只有本地副本：推送按钮无效，原因写进 tooltip 与日志。</summary>
+        private bool _pushBlocked;
+        private string _pushNote = "";
+        /// <summary>推送无效的说明只写进进度框一次：每次刷新状态都刷一行会盖住真正的进度。</summary>
+        private bool _pushNoted;
 
-        public IterationForm(string workspace, List<RolePlan> plan, string summary, bool upstreamNewer = false)
+        public IterationForm(string workspace, List<RolePlan> plan, string summary, bool upstreamNewer = false,
+            IEnumerable<string> notes = null)
         {
             InitializeComponent();
             _workspace = workspace ?? "";
@@ -43,6 +49,9 @@ namespace OpenLoop.App
             _lblStatus.Text = Localization.T(upstreamNewer
                 ? "IterUpstreamStatus"
                 : _plan.Any(p => p.Update) ? "IterReadyHint" : "IterNoUpdates");
+            // 环境自足：缺 git、源码拉不下来、只有本地副本都在这窗口里给文字说明（二进制照常跑）
+            foreach (string note in notes ?? [])
+                if (!string.IsNullOrWhiteSpace(note)) Log(note);
             SyncButtons();
         }
 
@@ -272,7 +281,14 @@ namespace OpenLoop.App
             _btnStart.Text = Localization.T(_pendingRestart != null ? "IterRestartShell" : "IterStart");
             _btnStart.Enabled = !_reportMode && !_running
                 && (_pendingRestart != null || _plan.Any(p => p.Update));
-            _btnCommit.Enabled = _btnPush.Enabled = _hasGitChanges && !_running && !_gitBusy && !_rollingBack;
+            _btnCommit.Enabled = _hasGitChanges && !_running && !_gitBusy && !_rollingBack;
+            // 只有本地副本时推送按钮无效（推不出去）：灰掉，原因写进进度框（别让用户以为点了就同步了）
+            _btnPush.Enabled = _btnCommit.Enabled && !_pushBlocked;
+            if (_pushBlocked && _pushNote.Length > 0 && !_pushNoted)
+            {
+                _pushNoted = true;
+                Log(Localization.T("IterPushBlocked") + _pushNote);
+            }
             _btnRollback.Enabled = _canRollback && !_rollingBack && !_rolledBack;
             _selMode.Enabled = !_reportMode && !_running;
         }
@@ -284,7 +300,11 @@ namespace OpenLoop.App
             {
                 using var client = new LoopApiClient();
                 var status = await client.GitStatusAsync();
-                _hasGitChanges = (status?.Repos ?? []).Any(r => r.Files.Count > 0);
+                var pending = (status?.Repos ?? []).Where(r => r.Files.Count > 0).ToList();
+                _hasGitChanges = pending.Count > 0;
+                var blocked = pending.FirstOrDefault(r => r.PushBlocked);
+                _pushBlocked = blocked != null;
+                _pushNote = blocked?.PushNote ?? "";
             }
             catch
             {
@@ -327,8 +347,13 @@ namespace OpenLoop.App
                         + (string.IsNullOrWhiteSpace(repo.DiffStat) ? "" : " · " + repo.DiffStat));
 
                 var tokens = repos.ToDictionary(r => r.Id, r => r.Token, StringComparer.OrdinalIgnoreCase);
+                // 只有本地副本的仓库推不出去：只提交不推送，并把原因写进日志（别让用户以为已经同步）
+                var blocked = repos.Where(r => r.PushBlocked).ToList();
+                bool effectivePush = push && blocked.Count == 0;
+                foreach (var repo in blocked)
+                    Log(string.Format(Localization.T("IterPushBlockedRepo"), repo.Id, repo.PushNote));
                 var result = await client.GitCommitAsync(
-                    repos.Select(r => r.Id), null, push, tokens, force: true);
+                    repos.Select(r => r.Id), null, effectivePush, tokens, force: true);
 
                 foreach (var repo in result?.Repos ?? [])
                 {
@@ -337,12 +362,16 @@ namespace OpenLoop.App
                         Log(string.Format(Localization.T("IterRepoFail"), repo.Id, repo.Error));
                         continue;
                     }
-                    string extra = push ? (repo.Pushed ? Localization.T("IterPushed") : string.Format(Localization.T("IterPushFailed"), repo.Error)) : "";
+                    string extra = !effectivePush && push && blocked.Any(b => b.Id == repo.Id)
+                        ? Localization.T("IterPushedSkipped")
+                        : push ? (repo.Pushed ? Localization.T("IterPushed") : string.Format(Localization.T("IterPushFailed"), repo.Error)) : "";
                     Log($"OK {repo.Id} {repo.Commit}{extra}");
                 }
 
                 bool allOk = result?.Repos is { Count: > 0 } list && list.All(r => r.Ok);
-                _lblStatus.Text = Localization.T(allOk ? (push ? "IterCommittedPush" : "IterCommitted") : "IterCommitPartial");
+                _lblStatus.Text = Localization.T(allOk
+                    ? (push ? (effectivePush ? "IterCommittedPush" : "IterCommittedLocalOnly") : "IterCommitted")
+                    : "IterCommitPartial");
             }
             catch (Exception ex)
             {

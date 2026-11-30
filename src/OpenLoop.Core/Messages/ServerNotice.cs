@@ -38,6 +38,11 @@ namespace OpenLoop.Core.Messages
         public static bool IsQuotaFailure(string text)
             => !string.IsNullOrEmpty(text)
                && text.StartsWith(FailedPrefix, StringComparison.Ordinal)
+               && LooksQuota(text);
+
+        /// <summary>只看错误文案本身是否属于额度/限流（不带「执行失败：」前缀也能判）。</summary>
+        public static bool LooksQuota(string text)
+            => !string.IsNullOrEmpty(text)
                && QuotaSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase));
     }
 }

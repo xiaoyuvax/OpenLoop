@@ -31,6 +31,9 @@ namespace OpenLoop.A
             // 壳换完 A 会留下「更新 I」的交接单；I 不能换自己，由 A 接手
             _ = LoopUpdater.StartAsync();
 
+            // 环境自足：进程启动先探一次（缺 git、源码过旧、只有本地副本），会话开场据此插宿主提示
+            EnvironmentGuide.Warmup();
+
             return HeadlessHost.Run(BusRoles.A, "127.0.0.1:19180", args, bus =>
             {
                 bus.Busy = () => sessions.IsBusy;

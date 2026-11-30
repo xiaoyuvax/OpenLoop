@@ -194,6 +194,14 @@ namespace OpenLoop.Service.Web
                 }
                 case "stop":
                     return _host.Stop(id) ? Json(req, _host.Get(id)) : NotFound(req);
+                // 限流中标签的下拉：跳过本地限流 N 分钟（用户明确要求立即发出，代价是可能触发上游 429）
+                case "throttle":
+                {
+                    var body = ReadBody<SkipThrottleRequest>(req);
+                    if (body == null || body.Minutes <= 0)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    return _host.SkipThrottle(id, body.Minutes) ? Json(req, _host.Get(id)) : NotFound(req);
+                }
                 case "interrupt":
                 {
                     var body = ReadBody<InterruptRequest>(req);
@@ -395,6 +403,12 @@ namespace OpenLoop.Service.Web
         private sealed class TruncateRequest
         {
             public int Keep { get; set; }
+        }
+
+        private sealed class SkipThrottleRequest
+        {
+            /// <summary>跳过本地限流的分钟数（5 / 10 / 30）。</summary>
+            public int Minutes { get; set; }
         }
 
         private sealed class ApprovalAnswer

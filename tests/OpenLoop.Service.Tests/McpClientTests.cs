@@ -21,12 +21,14 @@ namespace OpenLoop.Service.Tests
         public McpClientTests()
         {
             _workspace = Path.Combine(_root, "ws");
-            string dir = Path.Combine(_workspace, ".openloop", "plugins", "puppet-mcp");
+            string dir = Path.Combine(_root, "mcp", "puppet-mcp");
             Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, "plugin.json"), $$"""
+            File.WriteAllText(Path.Combine(dir, "mcp.json"), $$"""
             {
               "id": "puppet-mcp",
-              "mcp": { "url": "{{_stub.Url}}", "keyEnv": "OPENLOOP_MCP_KEY", "timeoutMs": 5000 }
+              "url": "{{_stub.Url}}",
+              "keyEnv": "OPENLOOP_MCP_KEY",
+              "timeoutMs": 5000
             }
             """);
         }
@@ -43,7 +45,7 @@ namespace OpenLoop.Service.Tests
             Environment.SetEnvironmentVariable("OPENLOOP_MCP_KEY", "mcp-key");
             try
             {
-                using var catalog = PluginCatalog.Load(_workspace);
+                using var catalog = Load("puppet-mcp", Path.Combine(_root, "mcp"));
                 var tools = catalog.Tools().ToList();
                 var tool = Assert.Single(tools.OfType<McpTool>());
 
@@ -72,14 +74,14 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void Unreachable_mcp_server_yields_no_tools_and_no_crash()
         {
-            string ws = Path.Combine(_root, "dead-ws");
-            string dir = Path.Combine(ws, ".openloop", "plugins", "dead");
+            string root = Path.Combine(_root, "dead");
+            string dir = Path.Combine(root, "dead");
             Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, "plugin.json"),
-                """{"id":"dead","mcp":{"url":"http://127.0.0.1:9/mcp","timeoutMs":1000}}""");
+            File.WriteAllText(Path.Combine(dir, "mcp.json"),
+                """{"id":"dead","url":"http://127.0.0.1:9/mcp","timeoutMs":1000}""");
 
-            using var catalog = PluginCatalog.Load(ws);
-            Assert.Contains(catalog.Plugins, p => p.Id == "dead");
+            using var catalog = ExtensionCatalog.Load(_workspace, null, ["dead"], mcpRoot: root);
+            Assert.Single(catalog.McpServers);
             Assert.Empty(catalog.Tools());
         }
 
@@ -87,7 +89,7 @@ namespace OpenLoop.Service.Tests
         public async Task Stdio_mcp_server_is_spawned_and_its_tools_work()
         {
             if (!HasNode()) return;
-            using var catalog = PluginCatalog.Load(InstallStdio("stdio-ws", timeoutMs: 5000));
+            using var catalog = Load("stdio-mcp", InstallStdio("stdio-ws", timeoutMs: 5000));
             var tool = Assert.Single(catalog.Tools().OfType<McpTool>());
 
             Assert.Equal("stdio_echo", tool.Name);
@@ -101,7 +103,7 @@ namespace OpenLoop.Service.Tests
         public async Task Stdio_mcp_server_that_never_replies_times_out_and_recovers()
         {
             if (!HasNode()) return;
-            using var catalog = PluginCatalog.Load(InstallStdio("stdio-hang-ws", timeoutMs: 500));
+            using var catalog = Load("stdio-mcp", InstallStdio("stdio-hang-ws", timeoutMs: 500));
             var tool = Assert.Single(catalog.Tools().OfType<McpTool>());
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -117,24 +119,29 @@ namespace OpenLoop.Service.Tests
             Assert.Equal("stdio:alive", after.Data);
         }
 
+        private static ExtensionCatalog Load(string id, string root = null)
+            => ExtensionCatalog.Load(null, null, [id], mcpRoot: root);
+
         private static ToolArgs Args(string text)
             => new(new Dictionary<string, object> { ["text"] = text });
 
-        /// <summary>装一个 stdio MCP 插件（server.mjs 由假服务端生成），返回 workspace。</summary>
+        /// <summary>装一个 stdio MCP 服务端（server.mjs 由假服务端生成），返回它的安装根。</summary>
         private static string InstallStdio(string name, int timeoutMs)
         {
-            string ws = Path.Combine(Path.GetTempPath(), "openloop-mcp-" + name + "-" + Guid.NewGuid().ToString("N"));
-            string dir = Path.Combine(ws, ".openloop", "plugins", "stdio-mcp");
+            string root = Path.Combine(Path.GetTempPath(), "openloop-mcp-" + name + "-" + Guid.NewGuid().ToString("N"));
+            string dir = Path.Combine(root, "stdio-mcp");
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "server.mjs"), StdioServer);
             string node = OperatingSystem.IsWindows() ? "node.exe" : "node";
-            File.WriteAllText(Path.Combine(dir, "plugin.json"), $$"""
+            File.WriteAllText(Path.Combine(dir, "mcp.json"), $$"""
             {
               "id": "stdio-mcp",
-              "mcp": { "command": "{{node}}", "args": ["{{dir.Replace('\\', '/')}}/server.mjs"], "timeoutMs": {{timeoutMs}} }
+              "command": "{{node}}",
+              "args": ["{{dir.Replace('\\', '/')}}/server.mjs"],
+              "timeoutMs": {{timeoutMs}}
             }
             """);
-            return ws;
+            return root;
         }
 
         private static bool HasNode()

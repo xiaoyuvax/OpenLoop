@@ -21,6 +21,9 @@ namespace OpenLoop.Service.Source
         /// <summary>上游地址：缺省是官方仓库，换成自己的 fork 时改这里。</summary>
         public string Url { get; init; } = "";
 
+        /// <summary>镜像仓库（如 Gitee）：origin 推成功后再按顺序推一遍，克隆失败时也按它重试。</summary>
+        public string[] Mirrors { get; init; } = [];
+
         /// <summary>与源码根同级的检出目录名。</summary>
         public string Dir { get; init; } = "";
 
@@ -83,6 +86,7 @@ namespace OpenLoop.Service.Source
             {
                 Id = "puppetcore", Label = "PuppetCore",
                 Url = SourceSync.PuppetCoreUrl, Dir = "PuppetCore",
+                Mirrors = [SourceSync.PuppetCoreBackupUrl],
                 Marker = "Puppet.Core/Puppet.Core.csproj",
                 VersionFile = "Puppet.Common.targets",
                 Assembly = "Puppet.Core",
@@ -92,6 +96,7 @@ namespace OpenLoop.Service.Source
             {
                 Id = "chatflow", Label = "ChatFlow",
                 Url = SourceSync.ChatFlowUrl, Dir = "ChatFlow",
+                Mirrors = [SourceSync.ChatFlowBackupUrl],
                 Marker = "ChatFlow/ChatFlow.csproj",
                 VersionFile = "ChatFlow/ChatFlow.csproj",
                 Assembly = "ChatFlow",
@@ -199,6 +204,9 @@ namespace OpenLoop.Service.Source
                 Dir = Blank(spec.Dir) ? fallback.Dir : spec.Dir.Trim(),
                 Label = Blank(spec.Label) ? fallback.Label : spec.Label,
                 Url = Blank(spec.Url) ? fallback.Url : spec.Url.Trim(),
+                Mirrors = spec.Mirrors is { Length: > 0 }
+                    ? spec.Mirrors
+                    : (Blank(spec.Url) || SameUrl(spec.Url, fallback.Url) ? fallback.Mirrors : []),
                 Marker = Blank(spec.Marker) ? fallback.Marker : spec.Marker.Trim(),
                 VersionFile = Blank(spec.VersionFile) ? fallback.VersionFile : spec.VersionFile.Trim(),
                 Assembly = Blank(spec.Assembly) ? fallback.Assembly : spec.Assembly.Trim(),

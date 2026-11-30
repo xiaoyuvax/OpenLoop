@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using ChatFlow;
+using OpenLoop.App.Remote;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Loop;
 using OpenLoop.Core.Messages;
@@ -152,6 +153,7 @@ namespace OpenLoop.App
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.TableAppClicked += OnChatTableAppClicked;
+            _chat.ThinkingClicked += OnChatThrottleClicked;
             // 与 Loop 页一致：ChatFlow 右键「操作」与右上角工具栏共用这三个动作
             _chat.SelectionActions =
             [
@@ -181,6 +183,7 @@ namespace OpenLoop.App
             _pending.ImmediateRequested += OnImmediateRequested;
             _pending.SendNowRequested += OnQueueSendNow;
             _pending.AgentNoteRemoved += RemoveWorkerPending;
+            _pending.AgentNoteSendNow += SendWorkerPendingNow;
             _pending.Removed += item =>
             {
                 DropEdit(item);
@@ -247,6 +250,8 @@ namespace OpenLoop.App
         internal event Action<Session, string> ComplaintRequested;
         internal event Action<Session, string, ChatTurn> ForkRequested;
         internal event Action<Session, string> NewSessionRequested;
+        /// <summary>/new host：直接开一个新的 Loop 会话（工作区 = OpenLoop 自身），参数是首条消息（可空）。</summary>
+        internal event Action<Session, string> LoopSessionRequested;
         internal event Action<Session> TitleChanged;
         internal event Action<string, IReadOnlyList<ChatTurn>, string, string, string> SideWorkEvicted;
 
@@ -341,6 +346,20 @@ namespace OpenLoop.App
             catch (Exception ex)
             {
                 AppLog.Warn("移除排队项失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>自动提示行上的「立即发送」：A 立刻发出这一条并打断当前轮，界面跟着 A 的回包刷新。</summary>
+        private async void SendWorkerPendingNow(int index)
+        {
+            try
+            {
+                var snapshot = await Client.PendingAsync(Session.Id, index, "send");
+                if (snapshot != null) ApplySnapshot(snapshot);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("立即发送排队项失败：" + ex.Message);
             }
         }
 
@@ -509,16 +528,48 @@ namespace OpenLoop.App
             if (index == 0) ApplyDetail();
         }
 
-        /// <summary>点击 markdown 表格标签：提取该表格原文，走 /loopapp 流程生成 html 表格给用户查阅。</summary>
+        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，走 /loopapp 流程生成 html 表格给用户查阅。</summary>
         private void OnChatTableAppClicked(object sender, ChatTableAppClickedEventArgs e)
         {
-            string table = ChatFlow.ChatMarkdown.ExtractFirstTable(e?.Text);
+            // e.Text 已经是被点的那张表（一条正文里有多张表时不再总是第一张）；
+            // 兼容旧形状：拿到的不是表格时再按正文提取一次。
+            string table = e?.Text;
+            if (ChatMarkdown.FindTables(table).Count == 0) table = ChatMarkdown.ExtractFirstTable(table);
             if (string.IsNullOrWhiteSpace(table))
             {
                 Notify(Localization.T("未找到表格"), Localization.T("这一条里没有可展示的 markdown 表格。"), error: true);
                 return;
             }
             _ = RunLoopAppAsync(LoopAppTableRequest(table));
+        }
+
+        /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>
+        private void OnChatThrottleClicked(object sender, EventArgs e)
+        {
+            var menu = new ContextMenuStrip { ShowImageMargin = false };
+            foreach (int minutes in new[] { 5, 10, 30 })
+            {
+                var item = new ToolStripMenuItem(string.Format(Localization.T("跳过限流 {0} 分钟"), minutes));
+                item.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        await Client.SkipThrottleAsync(Session.Id, minutes);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("跳过限流失败：" + ex.Message);
+                        Notify(Localization.T("跳过限流失败"), ex.Message, error: true);
+                    }
+                };
+                menu.Items.Add(item);
+            }
+            menu.Closed += (_, _) =>
+            {
+                if (IsDisposed || !IsHandleCreated) menu.Dispose();
+                else BeginInvoke(new Action(menu.Dispose));
+            };
+            menu.Show(_chat, _chat.PointToClient(Cursor.Position));
         }
 
         /// <summary>表格展示的 LoopApp 需求描述：贴原文，让 agent 原样渲染，不要改数据。</summary>
@@ -1032,7 +1083,7 @@ namespace OpenLoop.App
             ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新会话（可继续对话）并跳转")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
             ("/loopapp", Localization.T("/loopapp <描述>：由本会话生成一个 LoopApp 单页界面（表格/表单/图表等）")),
-            ("/new", Localization.T("开一个新会话，沿用当前的模型与强度"))
+            ("/new", Localization.T("开一个新会话，沿用当前的模型与强度；/new host 直接开一个新的 Loop 会话"))
         };
 
         /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
@@ -1528,7 +1579,10 @@ namespace OpenLoop.App
 
             if (IsCommand(text, "/new"))
             {
-                NewSessionRequested?.Invoke(Session, text[4..].Trim());
+                string request = text[4..].Trim();
+                // /new host：不在这里开 Worker 会话，改开一个 Loop 会话（工作区 = OpenLoop 自身工作区）
+                if (HostTarget(request, out string rest)) LoopSessionRequested?.Invoke(Session, rest);
+                else NewSessionRequested?.Invoke(Session, request);
                 return true;
             }
 
@@ -1600,6 +1654,21 @@ namespace OpenLoop.App
                 || (text.StartsWith(command, StringComparison.OrdinalIgnoreCase)
                     && text.Length > command.Length
                     && char.IsWhiteSpace(text[command.Length]));
+
+        /// <summary>
+        /// /new 后面第一个词是 host（OpenLoop 自身工作区，与 /report host 同一语义）：
+        /// 这一条不是「新开 Worker 会话」而是「新开 Loop 会话」，返回去掉 host 之后的剩余内容。
+        /// </summary>
+        internal static bool HostTarget(string request, out string rest)
+        {
+            rest = request ?? "";
+            string body = rest.Trim();
+            int space = body.IndexOfAny([' ', '\t', '\n']);
+            string token = space < 0 ? body : body[..space];
+            if (!string.Equals(token, WorkspaceNames.Host, StringComparison.OrdinalIgnoreCase)) return false;
+            rest = space < 0 ? "" : body[(space + 1)..].Trim();
+            return true;
+        }
 
         private bool _compacting;
 
@@ -1809,6 +1878,9 @@ namespace OpenLoop.App
             _pending.Sync();
             _sendNowItem = null;
             var files = (item.Attachments ?? []).ToList();
+            // 自动插入的条目立刻发送时仍按宿主提示展示（与 DrainQueue 同一口径）
+            _noticeBatch = item.Auto;
+            _noticeKind = item.Auto ? item.Tag : null;
             SendTask(item.Tag?.Length > 0 ? item.Tag : "task", item.Text,
                 files.Count > 0 ? files : null, fromComposer: false);
         }
@@ -2458,6 +2530,13 @@ namespace OpenLoop.App
                 NotifyThrottled(snapshot.ThrottleModel, snapshot.ThrottlePerMinute, snapshot.ThrottleWaitedMs);
             }
 
+            bool throttleActive = snapshot.ThrottleWaiting || snapshot.ThrottleSkipSeconds > 0;
+            _chat.SetThinkingThrottle(throttleActive,
+                throttleActive
+                    ? ThrottleStatus.Hint(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
+                        snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds)
+                    : null);
+
             bool structure = false;
             // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，
             // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
@@ -2586,9 +2665,7 @@ namespace OpenLoop.App
             {
                 if (prompt.Kind == "continue")
                 {
-                    // 429 复盘这类「改不改设置」的确认换个标题，别一律写「继续？」（category=rate）
-                    string title = prompt.Category == "rate" ? Localization.T("调整调用频率？") : null;
-                    int answer = AskOnUi(prompt.Text, title) ? 1 : 0;
+                    int answer = AskOnUi(prompt.Text) ? 1 : 0;
                     await client.ApproveAsync(Session.Id, prompt.Id, answer, ct);
                     return;
                 }
@@ -3123,17 +3200,10 @@ namespace OpenLoop.App
             else SyncInterrupt();
             UpdateSendButton();
             UpdateEvolveButtonEnabled();
-            _btnRollback.Enabled = !running;
-            _btnRule.Enabled = !running;
-            _btnDrafts.Enabled = !running;
-            _btnReport.Enabled = !running;
-            _btnTriage.Enabled = !running;
-            _btnSourceFindings.Enabled = !running;
         }
 
         private void UpdateEvolveButtonEnabled()
         {
-            if (_running) { _btnEvolve.Enabled = false; return; }
             var ws = Session.Workspace.Trim();
             if (!Directory.Exists(ws)) { _btnEvolve.Enabled = false; return; }
             var model = (_model ?? "").Trim();
@@ -3409,6 +3479,9 @@ namespace OpenLoop.App
 
         /// <summary>平铺视图方块队列栏的「立即/等本轮」切换。</summary>
         internal void TileQueueImmediate(PendingItem item) => OnImmediateRequested(item);
+
+        /// <summary>平铺视图方块队列栏的「立即发送」。</summary>
+        internal void TileQueueSendNow(PendingItem item) => OnQueueSendNow(item);
 
         /// <summary>平铺视图方块队列栏的「删除」。</summary>
         internal void TileQueueRemoved(PendingItem item)

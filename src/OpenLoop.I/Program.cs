@@ -28,6 +28,9 @@ namespace OpenLoop.I
             // 本进程的 Loop 会话在自己的留言板上取私信（私信写到 @I，收取全程进程内）
             PeerInbox.Start("i", (id, text, tag) => sessions.EnqueueAuto(id, text, tag));
 
+            // 环境自足：进程启动先探一次（缺 git、源码过旧、只有本地副本），会话开场据此插宿主提示
+            OpenLoop.Service.Source.EnvironmentGuide.Warmup();
+
             string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             var ui = new WebUiHandler(key);
             using var puppet = new WebPuppet(key);

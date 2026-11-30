@@ -17,6 +17,18 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>上游比本地工作树新：窗口只提示，用户仍可选择继续用本地代码迭代。</summary>
         public bool UpstreamNewer { get; set; }
+
+        /// <summary>源码比运行版本旧：窗口里给出「保持现状 / 以当前二进制为参考自愈补源码」二选一。</summary>
+        public string SourceOlder { get; set; } = "";
+
+        /// <summary>本机没有 git：迭代窗口据此给文字说明（不能编译提交，也不能换版）。</summary>
+        public bool GitMissing { get; set; }
+
+        /// <summary>源码拉不下来（克隆/更新失败）：二进制照常运行，窗口只说明。</summary>
+        public string SourceUnavailable { get; set; } = "";
+
+        /// <summary>仓库只有本地副本（没有 origin 或 origin 是官方仓库）：推送按钮无效，窗口说明怎么补。</summary>
+        public string PushBlocked { get; set; } = "";
     }
 
     /// <summary>一轮迭代的投影（壳只轮询这个）。</summary>
@@ -63,6 +75,11 @@ namespace OpenLoop.Service.Loop
 
             var plan = await IterationRunner.PlanAsync(ct: ct);
             var source = await SourceSync.CheckAsync(ct);
+            // 环境自足：缺 git / 源码过旧 / 源码拉不下来 / 只有本地副本都在窗口里给文字说明，不阻断计划。
+            // 推送能力在这里实测一次（push --dry-run）：作者能推、非作者 403，光看 origin 地址分不出来。
+            var environment = await EnvironmentGuide.ProbeAsync(ct);
+            var push = await SourceSync.CanPushAsync(SourceSync.SourceRoot, verify: true, ct: ct);
+            if (!push.Ok) environment = environment with { PushBlocked = true, PushDetail = push.Detail };
             string summary = await IterationRunner.ChangeSummaryAsync(ct);
             bool upstreamNewer = source?.UpstreamNewer == true;
             if (upstreamNewer) summary = "上游有更新，请先更新源码。\n\n" + summary;
@@ -83,7 +100,17 @@ namespace OpenLoop.Service.Loop
                 Workspace = workspace,
                 Plan = plan,
                 Summary = summary,
-                UpstreamNewer = upstreamNewer
+                UpstreamNewer = upstreamNewer,
+                GitMissing = !environment.GitAvailable,
+                SourceOlder = environment.SourceState == SourceState.Older
+                    ? $"源码 {environment.SourceVersion} 低于运行版本 {environment.RunningVersion}：" +
+                      "可以保持现状继续用本地代码迭代，也可以让 Loop 以当前二进制为参考自愈补源码" +
+                      "（反编译现有 exe，会消耗大量 token）。"
+                    : "",
+                SourceUnavailable = source?.State == SourceState.Failed
+                    ? source.Detail
+                    : environment.SourceUnavailable ? environment.SourceDetail : "",
+                PushBlocked = environment.PushBlocked ? environment.PushDetail : ""
             };
         }
 

@@ -22,6 +22,12 @@ namespace OpenLoop.Service.Plugins
         /// <summary>可选：一个本地服务（宿主按清单拉起子进程，provider 的地址可以写 auto）</summary>
         public PluginServiceContribution Service { get; set; }
 
+        /// <summary>
+        /// 可选：工具调用的前后钩子（一个常驻子进程）。钩子只能收紧不能放宽——
+        /// 换过的参数照样进工具自己的读写边界与审批，换过的输出照样过 <c>ToolText.Clip</c>。
+        /// </summary>
+        public PluginHooksContribution Hooks { get; set; }
+
         /// <summary>清单所在目录（入口的相对参数与工作目录都以它为基准）。</summary>
         [JsonIgnore]
         public string Root { get; set; }
@@ -40,7 +46,8 @@ namespace OpenLoop.Service.Plugins
                 bool hasProviders = (manifest.Contributions?.Providers ?? []).Count > 0;
                 bool hasMcp = !string.IsNullOrWhiteSpace(manifest.Mcp?.Url)
                               || !string.IsNullOrWhiteSpace(manifest.Mcp?.Command);
-                if (!hasTools && !hasProviders && !hasMcp) return null;
+                bool hasHooks = !string.IsNullOrWhiteSpace(manifest.Hooks?.Command);
+                if (!hasTools && !hasProviders && !hasMcp && !hasHooks) return null;
 
                 // 只有工具贡献才需要子进程；纯 provider 清单不用起进程
                 if (hasTools && string.IsNullOrWhiteSpace(manifest.Entry?.Command)) return null;
@@ -144,6 +151,22 @@ namespace OpenLoop.Service.Plugins
                 : model;
 
         internal static string ExpandPath(string path) => PluginSecret.ExpandPath(path);
+    }
+
+    /// <summary>
+    /// 可选：工具调用的前后钩子。一个常驻子进程，stdin/stdout 各一行 JSON：
+    /// 请求 <c>{"jsonrpc":"2.0","id":N,"params":{"event":"before|after","tool":..,"args":{..}[,"ok":..,"data":..]}}</c>，
+    /// 应答 <c>{"jsonrpc":"2.0","id":N,"result":{}}</c>（放行）、<c>{"result":{"args":{..}}}</c>（换参数）、
+    /// <c>{"result":{"deny":"理由"}}</c>（不执行）、<c>{"result":{"data":"…"}}</c>（换回填文本）。
+    /// 钩子只能收紧：换过的参数照样进读写边界与审批，换过的文本照样过输出上限。
+    /// </summary>
+    public sealed class PluginHooksContribution
+    {
+        public string Command { get; set; }
+        public List<string> Args { get; set; } = [];
+
+        /// <summary>单次钩子的超时；超时当放行，并重起一次进程。</summary>
+        public int TimeoutMs { get; set; } = 5000;
     }
 
     /// <summary>

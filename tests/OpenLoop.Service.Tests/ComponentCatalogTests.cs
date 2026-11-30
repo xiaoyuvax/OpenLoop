@@ -83,6 +83,28 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Mirrors_are_read_from_the_catalog_and_inherited_only_for_the_official_url()
+        {
+            var declared = ComponentCatalog.Merge(ComponentCatalog.Parse("""
+                { "components": [ { "id": "chatflow",
+                    "mirrors": [ "https://gitee.com/xiaoyuvax/ChatFlow.git" ] } ] }
+                """));
+            Assert.Equal(["https://gitee.com/xiaoyuvax/ChatFlow.git"],
+                declared.Single(c => c.Id == "chatflow").Mirrors);
+
+            // 换成 fork 后不继承官方镜像（否则会把 fork 的提交推到官方 Gitee）
+            var forked = ComponentCatalog.Merge(ComponentCatalog.Parse("""
+                { "components": [ { "id": "chatflow", "url": "https://github.com/me/ChatFlow.git" } ] }
+                """));
+            Assert.Empty(forked.Single(c => c.Id == "chatflow").Mirrors);
+
+            // 没有清单时内置组件仍带官方镜像
+            var fallback = ComponentCatalog.Load(Path.Combine(
+                Path.GetTempPath(), "ol-nocatalog-" + Guid.NewGuid().ToString("N"), ComponentCatalog.FileName));
+            Assert.Contains(SourceSync.ChatFlowBackupUrl, fallback.Single(c => c.Id == "chatflow").Mirrors);
+        }
+
+        [Fact]
         public void SameUrl_ignores_case_trailing_slash_and_git_suffix()
         {
             Assert.True(ComponentCatalog.SameUrl(

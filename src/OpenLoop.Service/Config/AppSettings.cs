@@ -17,7 +17,7 @@ namespace OpenLoop.Service.Config
 
         /// <summary>
         /// 调用频率限制（次/分）：发请求前在一分钟窗口里排队，0 = 不限制。
-        /// 默认不限制；被接口以 429 拒绝后由 <see cref="OpenLoop.Core.Reasoning.CallRate"/> 分析出建议值，问过用户才回写。
+        /// 默认不限制；只由用户在设置里手动填写。
         /// </summary>
         public int CallsPerMinute { get; set; }
 

@@ -560,6 +560,27 @@ Allow?</value>
   <data name="IterPushFailed" xml:space="preserve">
     <value> (push failed: {0})</value>
   </data>
+  <data name="IterPushBlocked" xml:space="preserve">
+    <value>Push unavailable (local copy only): </value>
+  </data>
+  <data name="IterNoteNoGit" xml:space="preserve">
+    <value>git not found: building, committing and swapping versions all need it. Install git, add it to PATH, restart OpenLoop.</value>
+  </data>
+  <data name="IterNoteSourceUnavailable" xml:space="preserve">
+    <value>Source cannot be fetched (the binary keeps running; iteration uses the local source): </value>
+  </data>
+  <data name="IterNoteSourceOlder" xml:space="preserve">
+    <value>Source is older than the running binary: </value>
+  </data>
+  <data name="IterPushBlockedRepo" xml:space="preserve">
+    <value>Push skipped for {0}: {1}</value>
+  </data>
+  <data name="IterPushedSkipped" xml:space="preserve">
+    <value> (local copy only, not pushed)</value>
+  </data>
+  <data name="IterCommittedLocalOnly" xml:space="preserve">
+    <value>Committed (local copy only, not pushed)</value>
+  </data>
   <data name="IterReadyHint" xml:space="preserve">
     <value>Starts after you confirm: A and I are never swapped together; the shell restarts last.</value>
   </data>
@@ -998,7 +1019,7 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>Plugin provider</value>
   </data>
   <data name="PluginsNote" xml:space="preserve">
-    <value>Workspace plugins live in &lt;workspace&gt;/.openloop/plugins, global plugins in %APPDATA%\OpenLoop\plugins (workspace wins on name clashes). Changes apply as soon as they are saved, and the provider dropdown picks them up within seconds. "Edit" only changes the URL and key of provider plugins; for tool/MCP plugins use "Open folder". "Add" writes into the current workspace; "Uninstall" moves the folder to the plugin recycle bin (%APPDATA%\OpenLoop\plugins-trash).</value>
+    <value>Workspace plugins live in &lt;workspace&gt;/.openloop/plugins, global plugins in %APPDATA%\OpenLoop\plugins (workspace wins on name clashes). Changes apply as soon as they are saved, and the provider dropdown picks them up within seconds. "Edit" only changes the URL and key of provider plugins; for tool plugins use "Open folder". "Add" writes into the current workspace; "Uninstall" moves the folder to the plugin recycle bin (%APPDATA%\OpenLoop\plugins-trash). Hooks and MCP are not on this page: they live in the global hooks\ and mcp\ folders and are enabled per workspace in the Harness window.</value>
   </data>
   <data name="PluginSuffix" xml:space="preserve">
     <value> (plugin)</value>
@@ -1273,6 +1294,72 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="TabPlugins" xml:space="preserve">
     <value>Plugins</value>
   </data>
+  <data name="TabHooks" xml:space="preserve">
+    <value>Hooks</value>
+  </data>
+  <data name="TabMcp" xml:space="preserve">
+    <value>MCP</value>
+  </data>
+  <data name="ExtensionAddTitle" xml:space="preserve">
+    <value>New extension</value>
+  </data>
+  <data name="ExtensionEditTitle" xml:space="preserve">
+    <value>Edit extension</value>
+  </data>
+  <data name="HookAddTitle" xml:space="preserve">
+    <value>New hook</value>
+  </data>
+  <data name="HookEditTitle" xml:space="preserve">
+    <value>Edit hook</value>
+  </data>
+  <data name="McpAddTitle" xml:space="preserve">
+    <value>New MCP server</value>
+  </data>
+  <data name="McpEditTitle" xml:space="preserve">
+    <value>Edit MCP server</value>
+  </data>
+  <data name="ExtensionCommand" xml:space="preserve">
+    <value>Command</value>
+  </data>
+  <data name="ExtensionArgs" xml:space="preserve">
+    <value>Args</value>
+  </data>
+  <data name="ExtensionKeyEnv" xml:space="preserve">
+    <value>Key env var</value>
+  </data>
+  <data name="ExtensionKeyFile" xml:space="preserve">
+    <value>Key file</value>
+  </data>
+  <data name="ExtensionTimeout" xml:space="preserve">
+    <value>Timeout (ms)</value>
+  </data>
+  <data name="ExtensionIdPlaceholder" xml:space="preserve">
+    <value>Used as the folder name, e.g. puppet-mcp</value>
+  </data>
+  <data name="ExtensionNamePlaceholder" xml:space="preserve">
+    <value>Display name (optional)</value>
+  </data>
+  <data name="ExtensionArgsPlaceholder" xml:space="preserve">
+    <value>One argument per line</value>
+  </data>
+  <data name="ExtensionKeyEnvPlaceholder" xml:space="preserve">
+    <value>Env var name, e.g. PUPPET_KEY</value>
+  </data>
+  <data name="ExtensionKeyFilePlaceholder" xml:space="preserve">
+    <value>Key file path; {root} means this folder</value>
+  </data>
+  <data name="HookCommandPlaceholder" xml:space="preserve">
+    <value>Hook program to run, e.g. node</value>
+  </data>
+  <data name="McpUrlPlaceholder" xml:space="preserve">
+    <value>Streamable HTTP URL, e.g. http://127.0.0.1:19190/mcp</value>
+  </data>
+  <data name="McpCommandPlaceholder" xml:space="preserve">
+    <value>stdio command (instead of a URL), e.g. node</value>
+  </data>
+  <data name="ExtensionNote" xml:space="preserve">
+    <value>Global install folder: {0}. Once installed, enable it per workspace in the Harness window — hooks spawn processes and MCP connects to endpoints, so installed is not the same as enabled.</value>
+  </data>
   <data name="TabSideWork" xml:space="preserve">
     <value>Side work</value>
   </data>
@@ -1320,6 +1407,24 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="UninstallFailed" xml:space="preserve">
     <value>Uninstall failed</value>
+  </data>
+  <data name="OpenFolderFailed" xml:space="preserve">
+    <value>Could not open folder</value>
+  </data>
+  <data name="NoHooks" xml:space="preserve">
+    <value>No hooks yet</value>
+  </data>
+  <data name="NoMcp" xml:space="preserve">
+    <value>No MCP servers yet</value>
+  </data>
+  <data name="ExtensionTarget" xml:space="preserve">
+    <value>URL / command</value>
+  </data>
+  <data name="ExtensionRemoveAsk" xml:space="preserve">
+    <value>The folder is moved to the recycle bin and can be restored. Uninstall "{0}"?</value>
+  </data>
+  <data name="ExtensionPageNote" xml:space="preserve">
+    <value>Installed only in the global folder {0} (a hook program or an MCP endpoint has no per-workspace version). Once installed, enable or disable it per workspace in "Harness settings" from the session menu — installed is not the same as enabled. Uninstall moves the folder to the recycle bin.</value>
   </data>
   <data name="UninstallGlobalFirst" xml:space="preserve">
     <value>Switch to Global to uninstall global skills</value>
@@ -2024,9 +2129,6 @@ Click Unlock above to use it yourself</value>
   <data name="撤回完成" xml:space="preserve">
     <value>Revert finished</value>
   </data>
-  <data name="调整调用频率？" xml:space="preserve">
-    <value>Adjust the call rate?</value>
-  </data>
   <data name="限流生效" xml:space="preserve">
     <value>Rate limit active</value>
   </data>
@@ -2297,6 +2399,9 @@ Restore failed</value>
   <data name="开一个新会话，沿用当前的模型与强度" xml:space="preserve">
     <value>Start a new session with the current model and effort</value>
   </data>
+  <data name="开一个新会话，沿用当前的模型与强度；/new host 直接开一个新的 Loop 会话" xml:space="preserve">
+    <value>Start a new session with the current model and effort; /new host starts a new Loop session</value>
+  </data>
   <data name="把对 Loop 表现的不满发给 Loop（不附上下文，Loop 按需读源会话）" xml:space="preserve">
     <value>Send a complaint about the Loop's own behavior (no context attached; it reads the source session as needed)</value>
   </data>
@@ -2343,6 +2448,9 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="更新源码、放弃迭代，或用 Puppet 自愈。" xml:space="preserve">
     <value>Update the sources, skip iteration, or heal it through Puppet.</value>
+  </data>
+  <data name="IterNoteSourceOlderChoice" xml:space="preserve">
+    <value>Keep the current state (iterate from the local code), or heal the sources against the running binary (decompile the existing exe; costs a lot of tokens).</value>
   </data>
   <data name="上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。" xml:space="preserve">
     <value>The last shell update did not complete: the previous version is still running. Run the iteration again.</value>
@@ -2400,6 +2508,12 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="HarnessTabGuards" xml:space="preserve">
     <value>Guards</value>
+  </data>
+  <data name="HarnessTabHooks" xml:space="preserve">
+    <value>Hooks</value>
+  </data>
+  <data name="HarnessTabMcp" xml:space="preserve">
+    <value>MCP</value>
   </data>
   <data name="HarnessColName" xml:space="preserve">
     <value>Object</value>
@@ -2939,5 +3053,26 @@ Cancel = do not {1}</value>
   </data>
   <data name="等待" xml:space="preserve">
     <value>Waiting</value>
+  </data>
+  <data name="本地限流：该模型每分钟最多 {0} 次（60 秒滑动窗口）" xml:space="preserve">
+    <value>Local throttle: at most {0} calls per minute for this model (60-second sliding window)</value>
+  </data>
+  <data name="剩余配额：{0}/{1}/分钟" xml:space="preserve">
+    <value>Remaining quota: {0}/{1} per minute</value>
+  </data>
+  <data name="正在等待配额释放…" xml:space="preserve">
+    <value>Waiting for a quota slot…</value>
+  </data>
+  <data name="已跳过限流，剩余 {0}" xml:space="preserve">
+    <value>Throttle bypassed, {0} left</value>
+  </data>
+  <data name="点击可跳过限流 5 / 10 / 30 分钟（可能触发上游限流）" xml:space="preserve">
+    <value>Click to bypass the throttle for 5 / 10 / 30 minutes (may trigger upstream rate limiting)</value>
+  </data>
+  <data name="跳过限流 {0} 分钟" xml:space="preserve">
+    <value>Bypass throttle for {0} min</value>
+  </data>
+  <data name="跳过限流失败" xml:space="preserve">
+    <value>Failed to bypass throttle</value>
   </data>
 </root>

@@ -114,6 +114,15 @@ namespace OpenLoop.Service.Worker
         public int ThrottlePerMinute { get; set; }
         public int ThrottleWaitedMs { get; set; }
 
+        /// <summary>当前是否正卡在本地限流等待里：界面据此把「工作中…」换成「限流中…」。</summary>
+        public bool ThrottleWaiting { get; set; }
+
+        /// <summary>滑动窗口里还能发几次（配置了次/分时有效；0 = 不限流或已用完）。</summary>
+        public int ThrottleRemaining { get; set; }
+
+        /// <summary>用户手动跳过本地限流的剩余秒数（0 = 没跳过）。</summary>
+        public int ThrottleSkipSeconds { get; set; }
+
         public List<WorkerTurn> Turns { get; set; } = [];
 
         /// <summary>排队中的文本；与 <see cref="PendingAuto"/> 一一对应。</summary>
@@ -394,6 +403,21 @@ namespace OpenLoop.Service.Worker
                     if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
                 }
 
+            Changed?.Invoke(id);
+            return true;
+        }
+
+        /// <summary>用户点「跳过限流」：本地限流对当前模型暂停一段时间（代价是可能触发上游 429）。</summary>
+        public bool SkipThrottle(string id, int minutes)
+        {
+            if (minutes <= 0) return false;
+            string model;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                model = session.Model;
+            }
+            OpenLoop.Core.Reasoning.CallRate.Skip(model, TimeSpan.FromMinutes(minutes));
             Changed?.Invoke(id);
             return true;
         }
@@ -891,6 +915,16 @@ namespace OpenLoop.Service.Worker
             OpenLoop.Service.Web.SessionBoard.Opening(
                 AgentIdentity.IdFor("A", session.Id), "Worker", session.Workspace, session.Model, text);
             AnnouncePeers(session);
+            // 环境缺口（缺 git / 源码过旧）每个会话提示一次：按宿主消息落进队列（noticeKind=host，
+            // 与自愈「继续」同一口径），界面折行淡黄底，不冒充用户输入、也不算 agent 自动插入
+            if (!session.EnvironmentNoticed)
+            {
+                session.EnvironmentNoticed = true;
+                string notice = OpenLoop.Service.Source.EnvironmentGuide.Notice(
+                    OpenLoop.Service.Source.EnvironmentGuide.Cached, session.Workspace);
+                if (notice.Length > 0)
+                    session.Pending.Add(new PendingSend { Text = notice, Tag = "host", NoticeKind = "host" });
+            }
 
             string id = session.Id;
             // 流式正文只写截掉协议片段后的部分（CutToolCallText），与 LoopView/SideWorkView 的
@@ -1202,10 +1236,6 @@ namespace OpenLoop.Service.Worker
                     FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
                         text => Send(id, "task", text, noticeKind: "host"));
                 }
-
-                // 429 复盘：推理通道把「一分钟里实际打了几次」的建议值带在错误文案里，
-                // 问过用户才回写成该模型的调用频率（默认不限制，用户不点头就不改设置）
-                OfferCallRate(session, failedModel, result);
             });
         }
 
@@ -1320,31 +1350,6 @@ namespace OpenLoop.Service.Worker
                 {
                     Text = text, Tag = "background", Auto = true, NoticeKind = "background"
                 });
-        }
-
-        /// <summary>错误文案里有调用频率建议时问用户要不要回写；答「是」才写设置并清掉本地记录。</summary>
-        private void OfferCallRate(Session session, string model, WorkerRunResult result)
-        {
-            if (result.Outcome != "error" || string.IsNullOrWhiteSpace(model)) return;
-            int suggested = CallRate.ReadSuggestion(result.ErrorMessage);
-            if (suggested <= 0) return;
-
-            var settings = AppSettings.Load();
-            int current = settings.CallsPerMinuteFor(model);
-            if (current == suggested) return;
-
-            string text = current > 0
-                ? $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制改成 {suggested} 次/分（当前 {current}）。现在改吗？"
-                : $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制设为 {suggested} 次/分（当前不限制）。现在改吗？";
-            // 仍是「是/否」确认（kind=continue），category=rate 只用来换界面的标题与按钮文案
-            if (Ask(session, "continue", "rate", text, "", "", "", CancellationToken.None) <= 0) return;
-
-            var props = settings.PropsFor(model);
-            if (props == null) settings.ModelProps[model] = props = new ModelProps();
-            props.CallsPerMinute = suggested;
-            settings.Save();
-            CallRate.Reset(model);
-            AppLog.Info($"按 429 复盘回写调用频率：{model} = {suggested} 次/分");
         }
 
         /// <summary>失败轮的正文：只写失败原因，跑了几步看思维链区（与 Loop 侧同一文案）。</summary>
@@ -1544,7 +1549,11 @@ namespace OpenLoop.Service.Worker
         private static string MergeContexts(List<PendingSend> batch)
             => string.Join("\n\n", batch.Select(b => b.Context)
                 .Where(c => !string.IsNullOrWhiteSpace(c)));
-        private WorkerSessionSnapshot snapshot(Session session) => new()
+        private WorkerSessionSnapshot snapshot(Session session)
+        {
+            int perMinute = CallRate.PerMinute(session.Model);
+            if (perMinute <= 0) perMinute = session.ThrottlePerMinute;
+            return new()
         {
             Id = session.Id,
             Workspace = session.Workspace,
@@ -1594,8 +1603,11 @@ namespace OpenLoop.Service.Worker
             Parent = ParentOf(session.Id),
             ThrottleSeq = session.ThrottleSeq,
             ThrottleModel = session.ThrottleModel,
-            ThrottlePerMinute = session.ThrottlePerMinute,
+            ThrottlePerMinute = perMinute,
             ThrottleWaitedMs = session.ThrottleWaitedMs,
+            ThrottleWaiting = CallRate.IsWaiting(session.Model),
+            ThrottleRemaining = CallRate.Remaining(session.Model, perMinute),
+            ThrottleSkipSeconds = (int)Math.Ceiling(CallRate.SkipRemaining(session.Model).TotalSeconds),
             Prompts = session.Prompts.Select(p => new WorkerPromptView
             {
                 Id = p.Id,
@@ -1607,6 +1619,7 @@ namespace OpenLoop.Service.Worker
                 Reason = p.Reason
             }).ToList()
         };
+        }
 
         private sealed class PendingSend
         {
@@ -1652,6 +1665,9 @@ namespace OpenLoop.Service.Worker
 
             /// <summary>宸茬粡鎻愮ず杩囩殑鏂板悓浼翠細璇?id锛氬悓涓€涓悓浼村彧鍏ラ槦涓€娆★紝鍏嶅緱姣忚疆閮藉埛鎻愮ず銆?/summary>
             public HashSet<string> PeersAnnounced { get; } = new(StringComparer.Ordinal);
+
+            /// <summary>已经提醒过的环境缺口（缺 git / 源码过旧等）：每个会话只提示一次。</summary>
+            public bool EnvironmentNoticed { get; set; }
 
             public string State { get; set; } = Idle;
             public int Revision { get; set; }

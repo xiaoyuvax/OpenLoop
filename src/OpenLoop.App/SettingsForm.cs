@@ -43,6 +43,8 @@ namespace OpenLoop.App
             finally { _filling = false; }
             _ = LoadSkillsAsync();
             _ = LoadPluginsAsync();
+            _ = LoadExtensionsAsync(OpenLoop.Core.Store.HarnessObjects.Hook);
+            _ = LoadExtensionsAsync(OpenLoop.Core.Store.HarnessObjects.Mcp);
 
             foreach (var provider in _source.Providers ?? [])
                 _providers.Add(Clone(provider));

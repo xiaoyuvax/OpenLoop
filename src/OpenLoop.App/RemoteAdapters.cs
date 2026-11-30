@@ -49,6 +49,9 @@ namespace OpenLoop.App.Remote
         public string ThrottleModel => _s.ThrottleModel;
         public int ThrottlePerMinute => _s.ThrottlePerMinute;
         public int ThrottleWaitedMs => _s.ThrottleWaitedMs;
+        public bool ThrottleWaiting => _s.ThrottleWaiting;
+        public int ThrottleRemaining => _s.ThrottleRemaining;
+        public int ThrottleSkipSeconds => _s.ThrottleSkipSeconds;
     }
 
     public sealed class WorkerRemotePrompt : IRemotePrompt
@@ -109,6 +112,9 @@ namespace OpenLoop.App.Remote
         public string ThrottleModel => _s.ThrottleModel;
         public int ThrottlePerMinute => _s.ThrottlePerMinute;
         public int ThrottleWaitedMs => _s.ThrottleWaitedMs;
+        public bool ThrottleWaiting => _s.ThrottleWaiting;
+        public int ThrottleRemaining => _s.ThrottleRemaining;
+        public int ThrottleSkipSeconds => _s.ThrottleSkipSeconds;
     }
 
     public sealed class LoopRemotePrompt : IRemotePrompt

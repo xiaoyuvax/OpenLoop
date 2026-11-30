@@ -57,6 +57,9 @@ namespace OpenLoop.Core.Agent
         /// <summary>输出退化/思维链发散重试用尽后，按柔性收尾结束的次数（不是失败）。</summary>
         public int DegenerateStops { get; set; }
 
+        /// <summary>上游网关持续回流式错误、重发用尽后按柔性收尾结束的次数（不是失败）。</summary>
+        public int UpstreamFailures { get; set; }
+
         /// <summary>Output token budget exhausted (per-task cap); budget-style stop, not a failure.</summary>
         public int OutputBudgetStops { get; set; }
     }

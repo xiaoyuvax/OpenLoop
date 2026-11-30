@@ -2,12 +2,14 @@ using System.Text.Json;
 using OpenLoop.Core.Skills;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
+using OpenLoop.Service.Plugins;
 
 namespace OpenLoop.Service.Loop
 {
     /// <summary>
-    /// LoopService 的 Harness 配置面：工作区 Harness 配置窗体（技能/规则/限制/护栏四个页）的读写。
+    /// LoopService 的 Harness 配置面：工作区 Harness 配置窗体（技能/规则/限制/护栏/钩子/MCP 六页）的读写。
     /// 账本的写入口仍然只在这里——界面与 Web 都调 I，不自己写文件。
+    /// 钩子与 MCP 的**清单**在全局安装目录（<see cref="ExtensionStore"/>），这里只管本工作区启不启用。
     /// </summary>
     public sealed partial class LoopService
     {
@@ -26,6 +28,15 @@ namespace OpenLoop.Service.Loop
                     SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath), out _,
                     SkillStore.LoadDisabled(AppSettings.GlobalSkillsStatePath));
             }
+
+            // 钩子 / MCP 是全局安装的：先按安装现状登记特征、清掉已卸载的引用，再列
+            if (HarnessObjects.IsInstalled(kind))
+            {
+                var rows = ExtensionStore.List(kind);
+                ExtensionCatalog.RegisterFeatures(ledger, kind, rows);
+                ExtensionCatalog.Prune(ledger, kind, rows);
+            }
+
             return HarnessObjects.List(ledger, kind);
         }
 
@@ -54,6 +65,10 @@ namespace OpenLoop.Service.Loop
             var feature = ledger.FindFeature(id) ?? throw new InvalidOperationException($"没有这个对象：{id}");
             if (!string.Equals(feature.Kind, kind, StringComparison.Ordinal))
                 throw new InvalidOperationException($"{id} 属于 {feature.Kind}，不是 {kind}");
+
+            // 钩子 / MCP 没有可调参数（清单在全局安装目录里），这里只有启用与停用
+            if (HarnessObjects.IsInstalled(kind) && act is not ("enable" or "disable"))
+                throw new InvalidOperationException($"{KindName(kind)}只有启用与停用两种操作，参数在它的安装清单里改");
 
             var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
             var current = ledger.Current;
@@ -110,7 +125,10 @@ namespace OpenLoop.Service.Loop
             var ledger = Ledger.Open(workspace);
             ledger.EnsureInitialized();
             var defaults = HarnessObjects.Defaults(kind);
-            if (defaults.Count == 0) throw new InvalidOperationException("这一类没有默认项");
+            if (defaults.Count == 0)
+                throw new InvalidOperationException(HarnessObjects.IsInstalled(kind)
+                    ? $"{KindName(kind)}没有出厂默认：它们来自全局安装目录，装了什么就是什么"
+                    : "这一类没有默认项");
 
             // 旧工作区的账本可能还没登记新的种子特征：先补登记，否则激活引用会指向不存在的 id
             var seeds = FeatureCatalog.SeedFeatures();
@@ -130,6 +148,8 @@ namespace OpenLoop.Service.Loop
             HarnessObjects.Rule => "规则",
             HarnessObjects.Limit => "限制",
             HarnessObjects.Guard => "护栏",
+            HarnessObjects.Hook => "钩子",
+            HarnessObjects.Mcp => "MCP",
             _ => kind
         };
 

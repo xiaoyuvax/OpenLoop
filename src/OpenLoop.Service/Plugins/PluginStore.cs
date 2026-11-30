@@ -91,6 +91,8 @@ namespace OpenLoop.Service.Plugins
                         continue;
                     }
                     if (!seen.Add(manifest.Id)) continue;
+                    // 只有 mcp / hooks 的清单归全局扩展页管，不在插件列表里重复出现
+                    if (!PluginCatalog.IsPlugin(manifest)) continue;
 
                     var items = ReadProviders(dir);
                     var item = items.FirstOrDefault() ?? new Item { Directory = dir };
@@ -329,7 +331,6 @@ namespace OpenLoop.Service.Plugins
             int tools = manifest.Contributions?.Tools?.Count ?? 0;
             if (providers > 0) parts.Add($"模型 {providers}");
             if (tools > 0) parts.Add($"工具 {tools}");
-            if (manifest.Mcp != null) parts.Add("MCP");
             if (manifest.Service != null) parts.Add("自带服务");
             return parts.Count == 0 ? "—" : string.Join(" · ", parts);
         }

@@ -26,7 +26,8 @@ namespace OpenLoop.App
 
         /// <summary>
         /// agent 自动插入的消息（协作监测汇报 / 宿主提示）：由 A 的队列提供，本机只显示不拥有，
-        /// 所以只有「删除」，没有编辑/立即；Index 是它在 A 队列里的位置。
+        /// 所以只有「立即发送」（让 A 立刻发并打断本轮）与「删除」，没有编辑/模式切换；
+        /// Index 是它在 A 队列里的位置。
         /// </summary>
         public void SetAgentNotes(IReadOnlyList<(string Text, int Index)> notes)
         {
@@ -36,6 +37,9 @@ namespace OpenLoop.App
 
         /// <summary>点了自动行上的「删除」：宿主去 A 的队列里移除第 Index 条。</summary>
         public event Action<int> AgentNoteRemoved;
+
+        /// <summary>点了自动行上的「立即发送」：宿主让 A 立刻发出第 Index 条并打断当前轮。</summary>
+        public event Action<int> AgentNoteSendNow;
 
         /// <summary>点了「编辑」：宿主把文本放回输入框，并把发送按钮改成「保存」。</summary>
         public event Action<PendingItem> EditRequested;
@@ -153,12 +157,25 @@ namespace OpenLoop.App
             };
             _tips.SetToolTip(label, line);
 
+            var sendNow = RowIconButton(UiIcons.SendPlane, Localization.T("立即发送：这条消息立刻发出并打断当前轮"));
+            sendNow.Click += (_, _) => AgentNoteSendNow?.Invoke(index);
             var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
             remove.Click += (_, _) => AgentNoteRemoved?.Invoke(index);
 
+            var actions = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                AutoSize = true,
+                Margin = new Padding(0)
+            };
+            actions.Controls.Add(sendNow);
+            actions.Controls.Add(remove);
+
             row.Controls.Add(tag, 0, 0);
             row.Controls.Add(label, 1, 0);
-            row.Controls.Add(remove, 2, 0);
+            row.Controls.Add(actions, 2, 0);
             return row;
         }
 
@@ -229,14 +246,14 @@ namespace OpenLoop.App
             var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
             var edit = RowIconButton(UiIcons.Edit, Localization.T("编辑"));
 
-            // 自动插入的已经是「立即」，不给模式切换与立即发送按钮（与 Web 一致）
+            // ✈ 立即发送：这条立刻发出并打断当前轮（与 ⚡ 模式切换含义不同）；自动插入的也能立刻发
+            var sendNow = RowIconButton(UiIcons.SendPlane, Localization.T("立即发送：这条消息立刻发出并打断当前轮"));
+            sendNow.Click += (_, _) => SendNowRequested?.Invoke(item);
+            actions.Controls.Add(sendNow);
+
+            // 自动插入的已经是「立即」，不给「立即/等本轮」切换（与 Web 一致）
             if (!item.Auto)
             {
-                // ✈ 立即发送：这条立刻发出并打断当前轮（与 ⚡ 模式切换含义不同）
-                var sendNow = RowIconButton(UiIcons.SendPlane, Localization.T("立即发送：这条消息立刻发出并打断当前轮"));
-                sendNow.Click += (_, _) => SendNowRequested?.Invoke(item);
-                actions.Controls.Add(sendNow);
-
                 var now = RowIconButton(UiIcons.Bolt, item.Immediate
                     ? Localization.T("立即：插到下一步（当前轮在下一个 step 前收尾）")
                     : Localization.T("等本轮：等这一轮返回（Ctrl+Enter 发送）"), primary: item.Immediate);

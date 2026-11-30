@@ -16,7 +16,6 @@ namespace OpenLoop.Service.Plugins
     {
         private readonly List<PluginManifest> _plugins;
         private readonly Dictionary<string, PluginHost> _hosts = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, McpClient> _mcp = new(StringComparer.OrdinalIgnoreCase);
         private bool _disposed;
 
         private PluginCatalog(string workspace, List<PluginManifest> plugins)
@@ -27,6 +26,16 @@ namespace OpenLoop.Service.Plugins
 
         public string Workspace { get; }
         public IReadOnlyList<PluginManifest> Plugins => _plugins;
+
+        /// <summary>
+        /// 这个清单还算不算「插件」：有工具或提供商贡献才算。
+        /// 只有 <c>mcp</c> / <c>hooks</c> 段的清单属于全局安装的扩展（见 <see cref="ExtensionCatalog"/>），
+        /// 不再列进插件页、也不在这里起进程。
+        /// </summary>
+        public static bool IsPlugin(PluginManifest manifest)
+            => manifest != null
+               && ((manifest.Contributions?.Tools?.Count ?? 0) > 0
+                   || (manifest.Contributions?.Providers?.Count ?? 0) > 0);
 
         public static string GlobalRoot => Path.Combine(AppPaths.DataRoot, "plugins");
 
@@ -59,6 +68,9 @@ namespace OpenLoop.Service.Plugins
                         continue;
                     }
                     if (!ids.Add(manifest.Id)) continue;
+                    // 只有 mcp / hooks 的清单不再是插件：它们走全局安装的 hooks\ / mcp\ 目录
+                    //（旧清单仍被 ExtensionCatalog 只读兼容，见那里的说明）
+                    if (!IsPlugin(manifest)) continue;
                     found.Add(manifest);
 
                     // 清单声明的窗口：静态模型（/models 里没有或没报窗口）靠它，免得落回 32K
@@ -359,22 +371,7 @@ namespace OpenLoop.Service.Plugins
                     if (string.IsNullOrWhiteSpace(spec.Name)) continue;
                     yield return new PluginTool(plugin, spec, Host(plugin), Workspace);
                 }
-
-                if (plugin.Mcp is not { } mcp
-                    || (string.IsNullOrWhiteSpace(mcp.Url) && string.IsNullOrWhiteSpace(mcp.Command)))
-                    continue;
-                var client = Mcp(plugin);
-                foreach (var spec in client.ListTools())
-                    yield return new McpTool(client, spec);
             }
-        }
-
-        private McpClient Mcp(PluginManifest plugin)
-        {
-            if (_mcp.TryGetValue(plugin.Id, out var client)) return client;
-            client = new McpClient(plugin.Mcp, Workspace);
-            _mcp[plugin.Id] = client;
-            return client;
         }
 
         private PluginHost Host(PluginManifest plugin)
@@ -398,8 +395,6 @@ namespace OpenLoop.Service.Plugins
             _disposed = true;
             foreach (var host in _hosts.Values) host.Dispose();
             _hosts.Clear();
-            foreach (var client in _mcp.Values) client.Dispose();
-            _mcp.Clear();
         }
     }
 

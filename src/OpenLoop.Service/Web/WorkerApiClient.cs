@@ -192,6 +192,11 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await PostAsync(Path(id) + "/approval", new { id = promptId, decision }, ct);
 
+        /// <summary>跳过本地限流 N 分钟（限流中标签的下拉）。</summary>
+        public async Task<WorkerSessionSnapshot> SkipThrottleAsync(string id, int minutes,
+            CancellationToken ct = default)
+            => await PostAsync(Path(id) + "/throttle", new { minutes }, ct);
+
         private static string Path(string id) => "/api/sessions/" + Uri.EscapeDataString(id ?? "");
 
         private async Task<WorkerSessionSnapshot> PostAsync(string path, object body, CancellationToken ct)

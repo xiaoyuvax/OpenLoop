@@ -217,6 +217,16 @@ namespace OpenLoop.Core.Agent
                     new SetFinalAnswerEffect(GuardStopText.Degenerate(ex.Message, state)),
                     new SetGuardedStopEffect());
             }
+            catch (UpstreamStreamFailureException ex)
+            {
+                // 上游网关持续回流式错误（中转故障，重发已用尽）：同样按柔性收尾，
+                // 把已跑进度交回用户，而不是把整轮判失败、连进度一起丢掉。
+                context.OnRestart?.Invoke();
+                state.Result.Guards.UpstreamFailures++;
+                return AgentStepResult.Complete(
+                    new SetFinalAnswerEffect(GuardStopText.Upstream(ex.Message, state)),
+                    new SetGuardedStopEffect());
+            }
 
             if (completion?.TokensOut is { } used && used > 0)
                 state.SpentOutputTokens += used;
@@ -343,7 +353,7 @@ namespace OpenLoop.Core.Agent
                     // 并行批次不走 ExecuteWithArgRepairAsync，这里也要报一次开始：
                     // 界面靠它清掉上一段流式正文（否则 tool-call 原文会留在正文里）
                     context.OnToolStart?.Invoke(c.Tool, c.Args);
-                    return (c, await ExecuteToolSafeAsync(context.Tools, c, ct), (string)null);
+                    return (c, await ExecuteWithHooksAsync(context, c.Tool, c.Args, ct), (string)null);
                 });
                 executed.AddRange(await Task.WhenAll(tasks));
             }
@@ -457,6 +467,62 @@ namespace OpenLoop.Core.Agent
             return AgentStepResult.Continue(effects.ToArray());
         }
 
+        /// <summary>
+        /// 一次真实执行（含插件钩子）：Before 可拒（当失败结果回给模型）或换参数，
+        /// After 可换回填给模型的文本。钩子抛异常一律当放行——它是可选增强，不许拖垮会话。
+        /// 换过的参数照样进工具自己的 <see cref="OpenLoop.Core.Safety.WorkspaceScope"/> 与审批，
+        /// 换过的文本照样过 <see cref="OpenLoop.Core.Tools.ToolText.Clip"/>，所以钩子只能收紧不能放宽。
+        /// </summary>
+        private static async Task<AgentToolResult> ExecuteWithHooksAsync(
+            AgentRunContext context, string tool, Dictionary<string, object> args, CancellationToken ct)
+        {
+            var current = new OpenLoop.Core.Tools.ToolHookCall { Tool = tool, Args = args };
+            foreach (var hook in context.Hooks)
+            {
+                OpenLoop.Core.Tools.ToolHookVerdict verdict;
+                try
+                {
+                    verdict = await hook.BeforeAsync(current, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { continue; }
+
+                if (verdict == null) continue;
+                if (!string.IsNullOrWhiteSpace(verdict.DenyReason))
+                    return AgentToolResult.Failure(verdict.DenyReason);
+                if (verdict.Args is { Count: > 0 })
+                    current = new OpenLoop.Core.Tools.ToolHookCall { Tool = tool, Args = verdict.Args };
+            }
+
+            var result = await ExecuteToolSafeAsync(context.Tools,
+                new AgentToolCall { Tool = tool, Args = current.Args }, ct);
+
+            foreach (var hook in context.Hooks)
+            {
+                string replaced;
+                try
+                {
+                    replaced = await hook.AfterAsync(current, result, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { continue; }
+
+                if (replaced == null) continue;
+                // 只换文本：受理标记、挂起名与附件都原样保留，钩子改不了「这算不算完成」。
+                if (!result.Ok) continue;
+                result = new AgentToolResult
+                {
+                    Ok = true,
+                    Data = replaced,
+                    Pending = result.Pending,
+                    PendingLabel = result.PendingLabel,
+                    Attachments = result.Attachments
+                };
+            }
+
+            return result;
+        }
+
         private static async Task<AgentToolResult> ExecuteToolSafeAsync(
             OpenLoop.Core.Tools.ToolRegistry tools, AgentToolCall call, CancellationToken ct)
         {
@@ -475,7 +541,7 @@ namespace OpenLoop.Core.Agent
             AgentState state, AgentRunContext context, AgentToolCall call, CancellationToken ct)
         {
             context.OnToolStart?.Invoke(call.Tool, call.Args);
-            var toolResult = await ExecuteToolSafeAsync(context.Tools, call, ct);
+            var toolResult = await ExecuteWithHooksAsync(context, call.Tool, call.Args, ct);
 
             string repairNote = null;
             if (context.Policy.ArgRepair && !toolResult.Ok && !state.StepLimitReached
@@ -485,15 +551,7 @@ namespace OpenLoop.Core.Agent
                 state.Result.Guards.ArgRepairAttempts++;
                 string firstError = toolResult.Error;
                 context.OnToolStart?.Invoke(call.Tool, repairedArgs);
-                try
-                {
-                    toolResult = await context.Tools.ExecuteAsync(call.Tool, repairedArgs, ct);
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
-                {
-                    toolResult = AgentToolResult.Failure($"工具执行异常：{ex.Message}");
-                }
+                toolResult = await ExecuteWithHooksAsync(context, call.Tool, repairedArgs, ct);
 
                 if (toolResult.Ok) state.Result.Guards.ArgRepairSuccesses++;
                 repairNote = toolResult.Ok

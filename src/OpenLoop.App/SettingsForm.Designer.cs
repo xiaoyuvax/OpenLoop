@@ -30,6 +30,8 @@ namespace OpenLoop.App
         private AntdUI.Button _btnSkillUninstall;
         private AntdUI.TabPage _pageSkills;
         private AntdUI.TabPage _pagePlugins;
+        private AntdUI.TabPage _pageHooks;
+        private AntdUI.TabPage _pageMcp;
 
         private TableLayoutPanel _general;
         private AntdUI.Label _lblLanguage;
@@ -137,6 +139,8 @@ namespace OpenLoop.App
             _pageTools = new AntdUI.TabPage();
             _pageSkills = new AntdUI.TabPage();
             _pagePlugins = new AntdUI.TabPage();
+            _pageHooks = new AntdUI.TabPage();
+            _pageMcp = new AntdUI.TabPage();
             _pageCollab = new AntdUI.TabPage();
 
             _skills = new TableLayoutPanel();
@@ -279,6 +283,14 @@ namespace OpenLoop.App
             _pagePlugins.Text = Localization.T("TabPlugins");
             _pagePlugins.ReadOnly = true;
             _pagePlugins.Dock = DockStyle.Fill;
+
+            _pageHooks.Text = Localization.T("TabHooks");
+            _pageHooks.ReadOnly = true;
+            _pageHooks.Dock = DockStyle.Fill;
+
+            _pageMcp.Text = Localization.T("TabMcp");
+            _pageMcp.ReadOnly = true;
+            _pageMcp.Dock = DockStyle.Fill;
 
             _pageCollab.Text = Localization.T("TabCollab");
             _pageCollab.ReadOnly = true;
@@ -922,8 +934,12 @@ namespace OpenLoop.App
             _tabs.Pages.Add(_pageModels);
             _tabs.Pages.Add(_pageSkills);
             _tabs.Pages.Add(_pagePlugins);
+            _tabs.Pages.Add(_pageHooks);
+            _tabs.Pages.Add(_pageMcp);
             _tabs.Pages.Add(_pageCollab);
             InitPluginsPage(_pagePlugins);
+            InitExtensionPage(_pageHooks, OpenLoop.Core.Store.HarnessObjects.Hook);
+            InitExtensionPage(_pageMcp, OpenLoop.Core.Store.HarnessObjects.Mcp);
 
             _buttons.Dock = DockStyle.Fill;
             _buttons.FlowDirection = FlowDirection.RightToLeft;

@@ -43,15 +43,19 @@ namespace OpenLoop.App
             _ = ReloadAllAsync();
         }
 
-        /// <summary>当前停在哪个页（技能 / 规则 / 限制 / 护栏），「让Agent辅助我配置」按它给上下文。</summary>
-        public string CurrentPage
-            => string.Equals(PageKind(_tabs.SelectedIndex), HarnessObjects.Skill, StringComparison.Ordinal)
-                ? Localization.T("TabSkills")
-                : string.Equals(PageKind(_tabs.SelectedIndex), HarnessObjects.Rule, StringComparison.Ordinal)
-                    ? Localization.T("HarnessTabRules")
-                    : string.Equals(PageKind(_tabs.SelectedIndex), HarnessObjects.Limit, StringComparison.Ordinal)
-                        ? Localization.T("HarnessTabLimits")
-                        : Localization.T("HarnessTabGuards");
+        /// <summary>当前停在哪个页（技能 / 规则 / 限制 / 护栏 / 钩子 / MCP），「让Agent辅助我配置」按它给上下文。</summary>
+        public string CurrentPage => PageName(PageKind(_tabs.SelectedIndex));
+
+        private static string PageName(string kind) => kind switch
+        {
+            HarnessObjects.Skill => Localization.T("TabSkills"),
+            HarnessObjects.Rule => Localization.T("HarnessTabRules"),
+            HarnessObjects.Limit => Localization.T("HarnessTabLimits"),
+            HarnessObjects.Guard => Localization.T("HarnessTabGuards"),
+            HarnessObjects.Hook => Localization.T("HarnessTabHooks"),
+            HarnessObjects.Mcp => Localization.T("HarnessTabMcp"),
+            _ => kind
+        };
 
         /// <summary>用户点了「让Agent辅助我配置」：关窗体，把当前页交给 Loop 会话。</summary>
         public string AiConfigPage { get; private set; }
@@ -82,6 +86,8 @@ namespace OpenLoop.App
             1 => HarnessObjects.Rule,
             2 => HarnessObjects.Limit,
             3 => HarnessObjects.Guard,
+            4 => HarnessObjects.Hook,
+            5 => HarnessObjects.Mcp,
             _ => HarnessObjects.Skill
         };
 
@@ -118,7 +124,7 @@ namespace OpenLoop.App
                 _rows.TryGetValue(kind, out var all) ? all.Count : 0);
         }
 
-        // ---- 页面搭建：四个页一个模子（path + 表格 + 一排按钮），省得写四份 Designer ----
+        // ---- 页面搭建：六个页一个模子（path + 表格 + 一排按钮），省得写六份 Designer ----
 
         private void BuildPages()
         {
@@ -127,7 +133,9 @@ namespace OpenLoop.App
                          (_pageSkills, HarnessObjects.Skill),
                          (_pageRules, HarnessObjects.Rule),
                          (_pageLimits, HarnessObjects.Limit),
-                         (_pageGuards, HarnessObjects.Guard)
+                         (_pageGuards, HarnessObjects.Guard),
+                         (_pageHooks, HarnessObjects.Hook),
+                         (_pageMcp, HarnessObjects.Mcp)
                      })
             {
                 BuildPage(pair.Page, pair.Kind);
@@ -171,6 +179,8 @@ namespace OpenLoop.App
             table.Columns.Add(new AntdUI.Column("Params", Localization.T("HarnessColParams")) { Ellipsis = true, MinWidth = "160", MaxWidth = "560" });
             table.Columns.Add(new AntdUI.Column("Note", Localization.T("ColDescription")) { Ellipsis = true, MaxWidth = "380" });
             table.Columns[0].Render = (_, data, _) => Badge(data as ObjectRow);
+            // 钩子 / MCP 的参数在它们的安装清单里，这一页没有可调参数，参数列空着只会占地方
+            if (HarnessObjects.IsInstalled(kind)) table.Columns[2].Visible = false;
             table.DataSource = _rows[kind] = [];
             table.SelectIndexChanged += (_, _) => UpdateButtons(kind);
             _tables[kind] = table;
@@ -299,12 +309,15 @@ namespace OpenLoop.App
             if (available < 240) return;   // 还没布局：等下一次 Rebind
 
             var rows = _rows[kind];
+            bool hasParams = table.Columns[2].Visible;
             // 前三列按内容，但给个下限免得表头挤成两行；说明列最后吃掉剩余
             int on = Math.Clamp(Need(Localization.T("Status")), 64, 140);
             int name = Math.Clamp(rows.Select(r => Need(r.Name, Localization.T("HarnessColName")))
                 .DefaultIfEmpty(80).Max(), 80, 320);
-            int parameters = Math.Clamp(rows.Select(r => Need(r.Params, Localization.T("HarnessColParams")))
-                .DefaultIfEmpty(80).Max(), 80, 400);
+            int parameters = !hasParams
+                ? 0
+                : Math.Clamp(rows.Select(r => Need(r.Params, Localization.T("HarnessColParams")))
+                    .DefaultIfEmpty(80).Max(), 80, 400);
 
             const int minNote = 120;
             int slack = available - on - name - parameters - minNote;
@@ -343,13 +356,15 @@ namespace OpenLoop.App
         {
             var rows = Selected(kind);
             bool any = rows.Count > 0;
+            // 钩子 / MCP 的清单在全局安装目录，界面只能决定本工作区启不启用
+            bool installed = HarnessObjects.IsInstalled(kind);
             _toggleButtons[kind].Text = !any ? Localization.T("SkillToggle")
                 : rows.Any(row => row.On) ? Localization.T("SkillDisable")
                 : Localization.T("SkillEnable");
-            _paramButtons[kind].Enabled = any && !_busy;
-            _defaultButtons[kind].Enabled = any && !_busy;
+            _paramButtons[kind].Enabled = any && !_busy && !installed;
+            _defaultButtons[kind].Enabled = any && !_busy && !installed;
             _toggleButtons[kind].Enabled = any && !_busy;
-            _resetButtons[kind].Enabled = !_busy && kind != HarnessObjects.Skill;
+            _resetButtons[kind].Enabled = !_busy && kind != HarnessObjects.Skill && !installed;
             _tables[kind].Enabled = true;
         }
 
@@ -417,7 +432,7 @@ namespace OpenLoop.App
 
         private async Task ResetKindAsync(string kind)
         {
-            if (_busy || kind == HarnessObjects.Skill) return;
+            if (_busy || kind == HarnessObjects.Skill || HarnessObjects.IsInstalled(kind)) return;
             if (MessageBox.Show(this,
                     string.Format(Localization.T("HarnessResetKindAsk"), CurrentPage),
                     Localization.T("HarnessResetKind"), MessageBoxButtons.YesNo,

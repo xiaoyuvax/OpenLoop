@@ -10,6 +10,7 @@ using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
+using OpenLoop.Service.Plugins;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Source;
 using OpenLoop.Service.Storage;
@@ -138,6 +139,15 @@ namespace OpenLoop.Service.Loop
             // 留言板报到：身份剥掉 "loop-" 前缀（I-会话id，与壳内 Loop 会话一致）
             OpenLoop.Service.Web.SessionBoard.Opening(
                 AgentIdentity.IdForLoop(session.Id, session.Workspace), "Loop", session.Workspace, session.Model, text);
+            // 环境缺口（缺 git / 源码过旧）每个会话提示一次：按宿主消息落进队列（noticeKind=host），
+            // 界面折行淡黄底，不冒充用户输入、也不算 agent 自动插入
+            if (!session.EnvironmentNoticed)
+            {
+                session.EnvironmentNoticed = true;
+                string notice = EnvironmentGuide.Notice(EnvironmentGuide.Cached, session.Workspace);
+                if (notice.Length > 0)
+                    session.Pending.Add(new PendingSend { Text = notice, Tag = "host", NoticeKind = "host" });
+            }
 
             string id = session.Id;
             // 流式正文只写截掉协议片段后的部分（CutToolCallText）：协议原文不能出现在正文里
@@ -390,35 +400,7 @@ namespace OpenLoop.Service.Loop
                     FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
                         t => Send(id, "task", t, noticeKind: "host"));
                 }
-
-                // 429 复盘：与 Worker 侧同一口径，问过用户才回写该模型的调用频率
-                OfferCallRate(session, failedModel, result);
             });
-        }
-
-        /// <summary>错误文案里有调用频率建议时问用户要不要回写；答「是」才写设置并清掉本地记录。</summary>
-        private void OfferCallRate(Session session, string model, WorkerRunResult result)
-        {
-            if (result.Outcome != "error" || string.IsNullOrWhiteSpace(model)) return;
-            int suggested = CallRate.ReadSuggestion(result.ErrorMessage);
-            if (suggested <= 0) return;
-
-            var settings = AppSettings.Load();
-            int current = settings.CallsPerMinuteFor(model);
-            if (current == suggested) return;
-
-            string text = current > 0
-                ? $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制改成 {suggested} 次/分（当前 {current}）。现在改吗？"
-                : $"接口以限流（429）拒绝了 {model}。按刚才一分钟内实际发出的调用估算，建议把调用频率限制设为 {suggested} 次/分（当前不限制）。现在改吗？";
-            // 仍是「是/否」确认（kind=continue），category=rate 只用来换界面的标题与按钮文案
-            if (Ask(session, "continue", "rate", text, "", "", "", CancellationToken.None) <= 0) return;
-
-            var props = settings.PropsFor(model);
-            if (props == null) settings.ModelProps[model] = props = new ModelProps();
-            props.CallsPerMinute = suggested;
-            settings.Save();
-            CallRate.Reset(model);
-            AppLog.Info($"按 429 复盘回写调用频率：{model} = {suggested} 次/分");
         }
 
         /// <summary>
@@ -599,8 +581,14 @@ namespace OpenLoop.Service.Loop
 // Loop 只处理 OpenLoop 的 findings。会话自己的 workspace 才是它该用的工作区（历史上被建成项目工作区的
 // 遗留会话也一样）——绝不因为会话挂错了工作区，就把 OpenLoop 的问题记到用户项目账上。
             string evidenceRoot = string.IsNullOrWhiteSpace(LoopScope.SourceRoot) ? workspace : LoopScope.SourceRoot;
+            // 钩子与 MCP 是全局安装、按本工作区激活：与 Worker 同一份装载与过滤口径
+            using var extensions = ExtensionCatalog.Load(
+                workspace,
+                ExtensionCatalog.ActiveIds(activation?.Activation, HarnessObjects.Hook),
+                ExtensionCatalog.ActiveIds(activation?.Activation, HarnessObjects.Mcp));
             var tools = ToolRegistry.Loop(readScope, writeScope, evidenceRoot, request.Approve, activeSkills,
                 PuppetTools.For(policy.PuppetResultLimit)
+                    .Concat(extensions.Tools())
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
                     // 协作：与 Worker 同一套工具，协作会话是同工作区的其他 Loop 会话。
                     // ReadSession 始终可用：@ 引用同工作区会话后模型按轮查（壳内 Loop 用壳的独立工具）。
@@ -652,14 +640,18 @@ namespace OpenLoop.Service.Loop
                 },
                 onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
                 confirmContinue: request.ConfirmContinue,
-                skills: activeSkills);
+                skills: activeSkills,
+                hooks: [.. extensions.Hooks()]);
 
             // 约定按实际动手的目录（源码根）取 AGENTS.md：Loop 从 /complain 起时会话工作区是别人的项目
+            // 环境自足：缺口写进提示词的固定分节（与 Worker 侧同一份判定与文案）
+            var environment = await EnvironmentGuide.ProbeAsync(ct);
             string systemPrompt = loop.BuildSystemPrompt(
                 LoopRolePrompt.Role, LoopRolePrompt.Rules,
                 settings.UseAgentsMd ? AgentsInstructions.Load(writeScope.Root, AppSettings.GlobalAgentsPath) : null,
                 writeScope.Root, LoopRolePrompt.Access,
-                appendix: LayoutGuide.Text(workspace, writeScope.Root, sourceWorkspace: sourceWorkspace));
+                appendix: LayoutGuide.Text(workspace, writeScope.Root, sourceWorkspace: sourceWorkspace)
+                          + EnvironmentGuide.Text(environment, workspace));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(activeSkills, skillProblems);

@@ -11,6 +11,18 @@ namespace OpenLoop.Service.Runtime
 
         public static string RuntimeDir => Path.Combine(DataRoot, "runtime");
         public static string VersionsDir => Path.Combine(DataRoot, "versions");
+
+        /// <summary>钩子与 MCP 的全局安装根（各一个子目录，清单在目录里）。可用环境变量覆盖，便于测试与便携部署。</summary>
+        public static string HooksRoot { get; } = ResolveExtensionRoot("hooks");
+        public static string McpRoot { get; } = ResolveExtensionRoot("mcp");
+
+        private static string ResolveExtensionRoot(string name)
+        {
+            string custom = Environment.GetEnvironmentVariable("OPENLOOP_" + name.ToUpperInvariant() + "_ROOT");
+            return string.IsNullOrWhiteSpace(custom)
+                ? Path.Combine(DataRoot, name)
+                : Path.GetFullPath(custom);
+        }
         public static string BusKeyPath => Path.Combine(DataRoot, "bus.key");
 
         /// <summary>Puppet 共享 key（与 WinForms 壳同一份，其他 agent 读它接入）。</summary>

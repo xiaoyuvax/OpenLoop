@@ -360,6 +360,11 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/model", new { model, effort }, ct);
 
+        /// <summary>跳过本地限流 N 分钟（限流中标签的下拉）。</summary>
+        public async Task<LoopSessionSnapshot> SessionSkipThrottleAsync(string id, int minutes,
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/throttle", new { minutes }, ct);
+
         /// <summary>0 = 拒绝，1 = 允许一次，2 = 同类后续都允许。</summary>
         public async Task<LoopSessionSnapshot> SessionApproveAsync(string id, string promptId, int decision,
             CancellationToken ct = default)

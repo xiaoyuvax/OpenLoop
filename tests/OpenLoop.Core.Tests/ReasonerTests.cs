@@ -129,7 +129,7 @@ public sealed class ReasonerTests
 
         """;
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             OpenAiCompatibleReasoner.ParseStreamAsync(new StringReader(sse), _ => { }));
 
         Assert.Contains("Free usage limit reached", ex.Message);
@@ -188,6 +188,127 @@ public sealed class ReasonerTests
 
         Assert.Contains("连续 2 次", ex.Message);
         Assert.Contains("首包", ex.Message);
+    }
+
+    [Fact]
+    public async Task Stream_error_frame_in_200_is_retried_instead_of_failing_the_round()
+    {
+        // 实测（2026-11-30，AMD 中转）：第 195 步时网关在 200 的 SSE 帧里回 "Trae 嵌套流式事件无效"，
+        // 整轮 195 步进度全丢。中转瞬时故障应当重发，而不是把整轮判失败。
+        using var server = new ErrorFrameThenOkServer();
+        int restarts = 0;
+        var reasoner = new OpenAiCompatibleReasoner(server.BaseUrl, "m", "")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            StreamTimeout = TimeSpan.FromSeconds(5)
+        };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var result = await reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token,
+            onRestart: () => Interlocked.Increment(ref restarts));
+
+        Assert.Equal("done", result.Content);
+        Assert.Equal(1, Volatile.Read(ref restarts));
+    }
+
+    [Fact]
+    public async Task Quota_error_frame_is_not_retried()
+    {
+        // 额度类错误重发没用：原样抛出，交给宿主走免费额度自愈
+        using var server = new ErrorFrameThenOkServer("Free usage limit reached");
+        var reasoner = new OpenAiCompatibleReasoner(server.BaseUrl, "m", "")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            StreamTimeout = TimeSpan.FromSeconds(5)
+        };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token));
+
+        Assert.Contains("Free usage limit reached", ex.Message);
+        Assert.Equal(1, server.Connections);
+    }
+
+    /// <summary>第一次连接回 200 + 一帧 error（choices 为空），之后回正常 SSE。</summary>
+    private sealed class ErrorFrameThenOkServer : IDisposable
+    {
+        private readonly string _error;
+        private readonly System.Net.Sockets.TcpListener _listener =
+            new(System.Net.IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _cts = new();
+        private int _connections;
+
+        public ErrorFrameThenOkServer(string error = "Trae 嵌套流式事件无效")
+        {
+            _error = error;
+            _listener.Start();
+            BaseUrl = $"http://127.0.0.1:{((System.Net.IPEndPoint)_listener.LocalEndpoint).Port}/v1";
+            _ = Task.Run(AcceptAsync);
+        }
+
+        public string BaseUrl { get; }
+
+        public int Connections => Volatile.Read(ref _connections);
+
+        private async Task AcceptAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                System.Net.Sockets.TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_cts.Token); }
+                catch { return; }
+                int n = Interlocked.Increment(ref _connections);
+                _ = Task.Run(() => ServeAsync(client, n));
+            }
+        }
+
+        private async Task ServeAsync(System.Net.Sockets.TcpClient client, int n)
+        {
+            using (client)
+            {
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, false, 4096, leaveOpen: true);
+                int length = 0;
+                string line;
+                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
+                {
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line[(line.IndexOf(':') + 1)..].Trim(), out length);
+                }
+                if (length > 0)
+                {
+                    var body = new char[length];
+                    int read = 0;
+                    while (read < length)
+                    {
+                        int chunk = await reader.ReadAsync(body.AsMemory(read, length - read));
+                        if (chunk == 0) break;
+                        read += chunk;
+                    }
+                }
+
+                string payload = n == 1
+                    ? "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                      + "data: {\"choices\":[],\"error\":{\"message\":" + System.Text.Json.JsonSerializer.Serialize(_error) + "}}\n\n"
+                    : "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                      + "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n"
+                      + "data: [DONE]\n\n";
+                try
+                {
+                    await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(payload));
+                    await stream.FlushAsync();
+                }
+                catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            _cts.Dispose();
+        }
     }
 
     /// <summary>回 200 + 一帧 SSE 后再也不发数据（也不断开），模拟网关挂住；sendHeaders=false 时连响应头都不给。</summary>

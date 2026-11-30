@@ -152,13 +152,21 @@ namespace OpenLoop.Core.Reasoning
                     if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
                         throw new InvalidOperationException($"模型连续 {stalls} 次{failure}，放弃这一轮");
                 }
-                catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested)
+                catch (StreamErrorFrameException ex) when (!ct.IsCancellationRequested)
                 {
-                    stalls = 0;
-                    failure = TransientReason(ex);
+                    // 网关把上游错误塞进 200 的 SSE 帧（实测 AMD 中转回 "Trae 嵌套流式事件无效"）：
+                    // 这类中转故障多是瞬时的，一次坏帧不该作废整轮（那一轮已跑了 195 步）。
+                    // 额度/鉴权类重发没用，直接交出去让宿主按原路径处理（免费额度自愈认它的文案）。
+                    if (ServerNotice.LooksQuota(ex.Message)) throw;
+                    stalls++;
+                    failure = ex.Message;
+                    if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
+                        throw new UpstreamStreamFailureException(
+                            $"上游网关连续 {stalls} 次返回流式错误（{failure}）。");
                 }
                 catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested)
                 {
+                    stalls = 0;
                     failure = TransientReason(ex);
                 }
 
@@ -294,13 +302,10 @@ namespace OpenLoop.Core.Reasoning
                     throw new ToolsUnsupportedException();
                 }
 
-                // 429：记下来，好让随后的复盘算出一个「一分钟里实际打了几次」的建议值
-                if (code == 429) CallRate.NoteThrottled(_model);
-
                 switch (ClassifyStatus(code))
                 {
                     case StatusClass.NoRetry:
-                        throw ApiError(code, phrase, body, code == 429 ? CallRate.Suggest(_model) : 0);
+                        throw ApiError(code, phrase, body);
                     case StatusClass.ParamRetry when paramRetried++ > 0:
                         throw ApiError(code, phrase, body);
                 }
@@ -376,13 +381,8 @@ namespace OpenLoop.Core.Reasoning
         internal static int BackoffDelayMs(int attempt)
             => (int)Math.Min(30_000, 1000d * Math.Pow(2, Math.Clamp(attempt - 1, 0, 5)));
 
-        private static InvalidOperationException ApiError(int code, string phrase, string body, int suggestedPerMinute = 0)
-        {
-            string text = $"模型接口返回 {code} {phrase}：{ErrorBrief(body)}";
-            // 429 的复盘建议跟着错误文案走：宿主读得出来就提示用户确认后回写设置
-            string hint = CallRate.SuggestionText(suggestedPerMinute);
-            return new InvalidOperationException(hint.Length == 0 ? text : text + "（" + hint + "）");
-        }
+        private static InvalidOperationException ApiError(int code, string phrase, string body)
+            => new($"模型接口返回 {code} {phrase}：{ErrorBrief(body)}");
 
         /// <summary>网关错误体优先取 error.message（人话），拿不到再退回截断的原文。</summary>
         internal static string ErrorBrief(string body)
@@ -497,8 +497,10 @@ namespace OpenLoop.Core.Reasoning
                     finish = f.GetString();
             }
 
-            if (error != null && content.Length == 0 && reasoning.Length == 0 && finish == null)
-                throw new InvalidOperationException($"模型返回错误：{error}");
+            // 网关可能在正文吐到一半时用 error 帧掐断（finish_reason 不会再来）：同样算失败，
+            // 不能把半截正文当成正常回答交出去。
+            if (error != null && finish == null)
+                throw new StreamErrorFrameException(error);
 
             var calls = NativeToolWire.Complete(toolCalls);
             string text = PreferNativeCalls(content.ToString(), calls);
@@ -542,6 +544,9 @@ namespace OpenLoop.Core.Reasoning
                 || choices.ValueKind != JsonValueKind.Array
                 || choices.GetArrayLength() == 0)
             {
+                // 网关把错误放在 error 里而不是 choices（同一类故障的非流式形态）：
+                // 报错文案要带上它的 message，否则用户只看到「没有 choices」。
+                if (ReadStreamError(root) is { } error) throw new StreamErrorFrameException(error);
                 throw new InvalidOperationException("模型接口返回中没有 choices");
             }
 
@@ -683,6 +688,28 @@ namespace OpenLoop.Core.Reasoning
     internal sealed class DegenerateOutputException : InvalidOperationException
     {
         public DegenerateOutputException(string message) : base(message)
+        {
+        }
+    }
+
+    /// <summary>
+    /// 网关把上游错误塞进 200 的 SSE 帧（choices 为空 + error）。额度/鉴权类原样交给宿主；
+    /// 其余由 <see cref="OpenAiCompatibleReasoner.StreamAsync"/> 重发，重试用尽才交出去。
+    /// </summary>
+    internal sealed class StreamErrorFrameException : InvalidOperationException
+    {
+        public StreamErrorFrameException(string message) : base($"模型返回错误：{message}")
+        {
+        }
+    }
+
+    /// <summary>
+    /// 上游网关持续回流式错误（中转故障），重发已用尽。与额度类失败区分开：
+    /// 这条由 AgentLoop 按「柔性收尾」处理，把已跑进度交回用户，而不是整轮判失败。
+    /// </summary>
+    internal sealed class UpstreamStreamFailureException : InvalidOperationException
+    {
+        public UpstreamStreamFailureException(string message) : base(message)
         {
         }
     }

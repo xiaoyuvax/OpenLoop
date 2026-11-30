@@ -48,6 +48,15 @@ namespace OpenLoop.App.Remote
         string ThrottleModel { get; }
         int ThrottlePerMinute { get; }
         int ThrottleWaitedMs { get; }
+
+        /// <summary>当前是否正卡在本地限流等待里。</summary>
+        bool ThrottleWaiting { get; }
+
+        /// <summary>滑动窗口里还能发几次（0 = 不限流或已用完）。</summary>
+        int ThrottleRemaining { get; }
+
+        /// <summary>用户手动跳过本地限流的剩余秒数（0 = 没跳过）。</summary>
+        int ThrottleSkipSeconds { get; }
     }
 
     /// <summary>等待界面应答的审批/确认（Worker/Loop 同形状）。</summary>
@@ -97,6 +106,9 @@ namespace OpenLoop.App.Remote
         /// 附上模型、配置的次/分与实际等待时间。
         /// </summary>
         void OnThrottled(string model, int perMinute, int waitedMs);
+
+        /// <summary>限流状态（等待中 / 已跳过 / 剩余配额）：把末尾指示行换成「限流中…」并带悬停说明。</summary>
+        void OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds);
     }
 
     /// <summary>
@@ -158,6 +170,9 @@ namespace OpenLoop.App.Remote
                 _throttleSeen = snapshot.ThrottleSeq;
                 Host.OnThrottled(snapshot.ThrottleModel, snapshot.ThrottlePerMinute, snapshot.ThrottleWaitedMs);
             }
+
+            Host.OnThrottleState(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
+                snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds);
 
             bool structure = false;
             // 宿主消息（压缩进度等）没有用户消息：I 从对话文件重开会话时会把它们读成空 user 的轮次，
@@ -290,5 +305,29 @@ namespace OpenLoop.App.Remote
         /// <summary>远端状态是不是还在跑（两侧的状态词同一套：running/done/interrupted/idle）。</summary>
         protected static bool IsRunning(IRemoteSnapshot snapshot)
             => snapshot != null && string.Equals(snapshot.State, "running", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>限流标签的悬停说明：规则、剩余配额、是否已跳过。</summary>
+    internal static class ThrottleStatus
+    {
+        public static string Hint(bool waiting, int perMinute, int remaining, int skipSeconds)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendFormat(Localization.T("本地限流：该模型每分钟最多 {0} 次（60 秒滑动窗口）"), perMinute).AppendLine();
+            sb.AppendFormat(Localization.T("剩余配额：{0}/{1}/分钟"), remaining, perMinute).AppendLine();
+            if (waiting)
+                sb.Append(Localization.T("正在等待配额释放…"));
+            else if (skipSeconds > 0)
+                sb.AppendFormat(Localization.T("已跳过限流，剩余 {0}"), Duration(skipSeconds));
+            sb.AppendLine();
+            sb.Append(Localization.T("点击可跳过限流 5 / 10 / 30 分钟（可能触发上游限流）"));
+            return sb.ToString();
+        }
+
+        private static string Duration(int seconds)
+        {
+            int m = seconds / 60, s = seconds % 60;
+            return m > 0 ? $"{m} 分 {s} 秒" : $"{s} 秒";
+        }
     }
 }

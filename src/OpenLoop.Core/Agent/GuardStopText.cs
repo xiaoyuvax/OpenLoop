@@ -21,6 +21,17 @@ namespace OpenLoop.Core.Agent
             => "（系统提示）你上一条输出退化（复读同一段标记，或思维链一路发散却没产出正文），已丢弃。"
                + "请继续当前任务：先用一两句话说明你接下来要做什么，再给出下一步（工具调用或结论）；不要复述刚才的内容，也不要跳过说明直接连发工具调用。";
 
+        /// <summary>上游网关持续回流式错误（重发已用尽）时的收尾文案：带上已执行步骤，用户接得下去。</summary>
+        public static string Upstream(string reason, AgentState state)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(OpenLoop.Core.Messages.ServerNotice.GuardStopped);
+            sb.Append("上游网关连续返回流式错误，重发后仍未恢复（").Append(Short(reason)).Append("）。");
+            sb.Append("这通常是中转服务的瞬时故障，不是任务本身的问题；换个模型或稍后说「继续」即可接着做。");
+            sb.Append("\n\n").Append(Progress(state));
+            return sb.ToString();
+        }
+
         /// <summary>最终正文为空时的兜底：宁可给一句可操作的提示，也不要留一条空白回复。</summary>
         public static string Answer(string content, string finishReason)
         {

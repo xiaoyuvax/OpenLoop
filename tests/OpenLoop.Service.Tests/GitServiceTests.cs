@@ -63,6 +63,48 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Push_targets_put_origin_first_then_the_gitee_mirror_once()
+        {
+            var targets = SourceSync.PushTargets("openloop", SourceSync.OpenLoopUrl);
+            Assert.Equal([SourceSync.OpenLoopUrl, SourceSync.OpenLoopBackupUrl], targets);
+
+            // 同一个地址只推一次（镜像就是 origin 时不再重复）
+            Assert.Equal([SourceSync.OpenLoopBackupUrl],
+                SourceSync.PushTargets("openloop", SourceSync.OpenLoopBackupUrl));
+        }
+
+        [Fact]
+        public void Repo_without_origin_is_flagged_as_local_copy_only()
+        {
+            // 没有配置远端 = 一定只有本地副本：推送按钮要灰掉（origin 指向官方仓库时不在这里判，
+            // 作者能推、非作者 403，只能靠 push 实测）
+            string root = Temp();
+            try
+            {
+                Run(root, "init", "-q");
+                File.WriteAllText(Path.Combine(root, "a.txt"), "1");
+
+                var repo = GitService.ReadRepo("test", root);
+                Assert.True(repo.PushBlocked);
+                Assert.Equal("", repo.Remote);
+                Assert.Contains("没有配置远端", repo.PushNote);
+
+                Run(root, "remote", "add", "origin", "https://example.com/someone/else.git");
+                var forked = GitService.ReadRepo("test", root);
+                Assert.False(forked.PushBlocked);
+                Assert.Equal("https://example.com/someone/else.git", forked.Remote);
+            }
+            finally
+            {
+                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    try { File.SetAttributes(file, FileAttributes.Normal); } catch { }
+                }
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        [Fact]
         public void Commit_refuses_repos_outside_the_whitelist()
         {
             var result = GitService.Commit(new GitCommitRequest

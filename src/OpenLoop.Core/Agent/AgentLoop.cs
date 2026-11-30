@@ -24,6 +24,7 @@ namespace OpenLoop.Core.Agent
         private readonly Action<string, Dictionary<string, object>> _onToolStart;
         private readonly Func<string, bool> _confirmContinue;
         private readonly IReadOnlyList<SkillInfo> _skills;
+        private readonly IReadOnlyList<IToolHook> _hooks;
 
         public AgentLoop(
             ToolRegistry tools,
@@ -32,7 +33,8 @@ namespace OpenLoop.Core.Agent
             Action<AgentStepRecord> onStep = null,
             Action<string, Dictionary<string, object>> onToolStart = null,
             Func<string, bool> confirmContinue = null,
-            IReadOnlyList<SkillInfo> skills = null)
+            IReadOnlyList<SkillInfo> skills = null,
+            IReadOnlyList<IToolHook> hooks = null)
         {
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _reasoner = reasoner ?? throw new ArgumentNullException(nameof(reasoner));
@@ -41,6 +43,7 @@ namespace OpenLoop.Core.Agent
             _onToolStart = onToolStart;
             _confirmContinue = confirmContinue;
             _skills = skills;
+            _hooks = hooks ?? [];
         }
 
         /// <param name="appendix">宿主追加的固定分节（如 Loop 的布局与路径）：模板改不掉，拼在提示词末尾。</param>
@@ -88,6 +91,7 @@ namespace OpenLoop.Core.Agent
                 OnRestart = onRestart,
                 OnStep = _onStep,
                 OnToolStart = _onToolStart,
+                Hooks = _hooks,
                 OnRequest = onRequest,
                 ConfirmContinue = _confirmContinue,
                 Inbox = inbox

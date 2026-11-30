@@ -21,7 +21,6 @@ namespace OpenLoop.App
         private Func<string> _model;
         private Func<string> _effort;
         private Action<string, string, bool> _notify;
-        private bool _busy;
 
         public HarnessView()
         {
@@ -58,10 +57,6 @@ namespace OpenLoop.App
 
         internal void SetBusy(bool busy)
         {
-            _busy = busy;
-            _btnDrafts.Enabled = _btnReport.Enabled = _btnRollback.Enabled = _btnRule.Enabled = !busy;
-            _btnPrompt.Enabled = _btnAgents.Enabled = _btnWorkspaceConfig.Enabled = !busy;
-            _btnTriage.Enabled = _btnSourceFindings.Enabled = !busy;
             UpdateEvolveEnabled();
             // 会话跑完一轮顺手刷新候选包状态：评测会话结束后这里能看到「可采纳」
             if (!busy) Reload();
@@ -182,7 +177,6 @@ namespace OpenLoop.App
 
         private void UpdateEvolveEnabled()
         {
-            if (_busy) { _btnEvolve.Enabled = false; return; }
             if (!Directory.Exists(Workspace)) { _btnEvolve.Enabled = false; return; }
             if (Model.Length == 0) { _btnEvolve.Enabled = false; return; }
             var (baseUrl, _) = _settings().EndpointFor(Model);
@@ -499,7 +493,7 @@ namespace OpenLoop.App
             }
         }
 
-        private static readonly string[] ObjectKinds = ["prompt", "skill", "rule", "limit", "guard"];
+        private static readonly string[] ObjectKinds = ["prompt", "skill", "rule", "limit", "guard", "hook", "mcp"];
 
         private static string ObjectName(string kind) => kind switch
         {
@@ -508,10 +502,12 @@ namespace OpenLoop.App
             "rule" => "Rule",
             "limit" => "Limit",
             "guard" => "Guard",
+            "hook" => "Hook",
+            "mcp" => "MCP",
             _ => "Other"
         };
 
-        /// <summary>激活集按五个对象计数：Prompt / Skill / Rule / Limit / Guard。</summary>
+        /// <summary>激活集按七类对象计数：Prompt / Skill / Rule / Limit / Guard / Hook / MCP。</summary>
         private static string ObjectSummary(
             ActivationRecord activation, IReadOnlyDictionary<string, FeatureRecord> features)
         {

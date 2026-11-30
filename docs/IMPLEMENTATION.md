@@ -533,6 +533,12 @@ key 落在 `%APPDATA%\OpenLoop\puppet.key`，见 `docs/PLAN-DUAL-PROCESS.md`。
 - **插件**：清单可贡献 OpenAI 兼容 provider（`keyFile` / `modelsUrl`）与 MCP 服务端
   （Streamable HTTP 或本地 stdio 子进程）；MCP 工具在每轮开始前 `tools/list` 动态注册。
   没有沙箱，插件就是本机进程，只装可信来源。
+- **工具钩子**（`plugin.json` 的 `hooks`）：一个常驻子进程，每次工具调用前发 `before`、后发 `after`，
+  可换参数 / 拒绝 / 换回填文本。契约 `IToolHook`（Core），实现在 `ProcessToolHook`（Service），
+  插入点是 `AgentSteps.ExecuteWithHooksAsync`——**唯一**的执行入口，串行与并行批次、参数自动修复重试都走它。
+  钩子只能收紧：工具名只读、换过的参数照样进 `WorkspaceScope` 与审批、换过的文本照样过 `ToolText.Clip`、
+  `Pending`/附件原样保留；钩子抛异常或超时一律放行，崩一次重起、再崩摘掉。只注入 Worker，不进 Loop。
+  样例 `samples/plugins/fold-hooks/`（before 拒一次越界路径、after 折一次长输出）。
 - **更新通道**：`POST /bus/stage`（只校验登记）+ `POST /bus/restart`（忙 409）+ 壳侧
   `ApplyUpdate`/回滚；发布与换版由 I 执行（`/api/loop/iteration` → `versions/<role>/<ver>-<contentSha8>` → stage），
   不再有发布脚本。版本规则见 `docs/PLAN-VERSION-MANAGEMENT.md`。

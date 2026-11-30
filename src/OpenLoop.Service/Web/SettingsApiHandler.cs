@@ -4,6 +4,7 @@ using Wima.Web;
 using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Skills;
+using OpenLoop.Core.Store;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
@@ -53,6 +54,11 @@ namespace OpenLoop.Service.Web
                     return method == "POST" ? SavePlugin(req) : NotFound(req);
                 case "plugins/remove":
                     return method == "POST" ? RemovePlugin(req) : NotFound(req);
+                case "extensions":
+                    if (method == "GET") return Json(req, ExtensionRows(req));
+                    return method == "POST" ? SaveExtension(req) : NotFound(req);
+                case "extensions/remove":
+                    return method == "POST" ? RemoveExtension(req) : NotFound(req);
                 default:
                     return NotFound(req);
             }
@@ -537,6 +543,107 @@ namespace OpenLoop.Service.Web
             {
                 return Bad(req, "卸载失败：" + ex.Message);
             }
+        }
+
+        // ---------------- 全局扩展（钩子 / MCP） ----------------
+
+        /// <summary>
+        /// 钩子与 MCP 只装在全局目录，所以这两页没有 scope 参数：
+        /// 工作区只决定启不启用（Harness 配置窗口里改），安装与卸载是全局动作。
+        /// </summary>
+        private static object ExtensionRows(WebRequest req)
+        {
+            string kind = NormalizeKind(Query(req, "kind"));
+            try
+            {
+                return new
+                {
+                    kind,
+                    root = ExtensionStore.RootFor(kind),
+                    rows = ExtensionStore.List(kind).Select(row => new
+                    {
+                        id = row.Id,
+                        name = row.Name,
+                        url = row.Url,
+                        command = row.Command,
+                        args = row.Args,
+                        keyEnv = row.KeyEnv,
+                        keyFile = row.KeyFile,
+                        timeoutMs = row.TimeoutMs,
+                        target = row.Target,
+                        directory = row.Directory
+                    }).ToArray()
+                };
+            }
+            catch (Exception ex)
+            {
+                return new { kind, rows = Array.Empty<object>(), error = "读取扩展失败：" + ex.Message };
+            }
+        }
+
+        private static bool SaveExtension(WebRequest req)
+        {
+            var body = ReadBody<ExtensionRequest>(req);
+            if (body == null) return Bad(req, "invalid body");
+
+            string kind = NormalizeKind(body.Kind);
+            try
+            {
+                string dir = ExtensionStore.Save(kind, new ExtensionStore.Row
+                {
+                    Directory = body.Directory,
+                    Id = body.Id,
+                    Name = body.Name,
+                    Url = body.Url,
+                    Command = body.Command,
+                    Args = body.Args ?? [],
+                    KeyEnv = body.KeyEnv,
+                    KeyFile = body.KeyFile,
+                    TimeoutMs = body.TimeoutMs ?? 0
+                });
+                return Json(req, new { ok = true, directory = dir });
+            }
+            catch (Exception ex)
+            {
+                return Bad(req, "保存失败：" + ex.Message);
+            }
+        }
+
+        private static bool RemoveExtension(WebRequest req)
+        {
+            var body = ReadBody<ExtensionRequest>(req);
+            if (body == null || string.IsNullOrWhiteSpace(body.Directory)) return Bad(req, "缺少 directory");
+
+            try
+            {
+                string kind = NormalizeKind(body.Kind);
+                ExtensionStore.Remove(kind, body.Directory);
+                return Json(req, new { ok = true, trash = ExtensionStore.TrashRoot(kind) });
+            }
+            catch (Exception ex)
+            {
+                return Bad(req, "卸载失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>未知的 kind 一律当 MCP——只有两页，写错就是配置错误，宁可落到默认那页也不静默写错目录。</summary>
+        private static string NormalizeKind(string kind)
+            => string.Equals(kind, HarnessObjects.Hook, StringComparison.Ordinal)
+                ? HarnessObjects.Hook
+                : HarnessObjects.Mcp;
+
+        private sealed class ExtensionRequest
+        {
+            public string Kind { get; set; }
+            public string Directory { get; set; }
+            public string Id { get; set; }
+            public string Name { get; set; }
+            public string Url { get; set; }
+            public string Command { get; set; }
+            public List<string> Args { get; set; }
+            public string KeyEnv { get; set; }
+            public string KeyFile { get; set; }
+            public int? TimeoutMs { get; set; }
         }
 
         // ---------------- 基础设施 ----------------

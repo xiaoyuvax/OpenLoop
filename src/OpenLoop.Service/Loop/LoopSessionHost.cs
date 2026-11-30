@@ -107,6 +107,15 @@ namespace OpenLoop.Service.Loop
         public string ThrottleModel { get; set; }
         public int ThrottlePerMinute { get; set; }
         public int ThrottleWaitedMs { get; set; }
+
+        /// <summary>当前是否正卡在本地限流等待里：界面据此把「工作中…」换成「限流中…」。</summary>
+        public bool ThrottleWaiting { get; set; }
+
+        /// <summary>滑动窗口里还能发几次（配置了次/分时有效；0 = 不限流或已用完）。</summary>
+        public int ThrottleRemaining { get; set; }
+
+        /// <summary>用户手动跳过本地限流的剩余秒数（0 = 没跳过）。</summary>
+        public int ThrottleSkipSeconds { get; set; }
         public List<LoopTurn> Turns { get; set; } = [];
         public List<string> Pending { get; set; } = [];
         public List<bool> PendingAuto { get; set; } = [];
@@ -310,6 +319,21 @@ namespace OpenLoop.Service.Loop
                     if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
                 }
 
+            Changed?.Invoke(id);
+            return true;
+        }
+
+        /// <summary>用户点「跳过限流」：本地限流对当前模型暂停一段时间（代价是可能触发上游 429）。</summary>
+        public bool SkipThrottle(string id, int minutes)
+        {
+            if (minutes <= 0) return false;
+            string model;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                model = session.Model;
+            }
+            OpenLoop.Core.Reasoning.CallRate.Skip(model, TimeSpan.FromMinutes(minutes));
             Changed?.Invoke(id);
             return true;
         }
@@ -696,7 +720,11 @@ namespace OpenLoop.Service.Loop
             Parent = ParentOf(session.Id)
         };
 
-        private LoopSessionSnapshot snapshot(Session session) => new()
+        private LoopSessionSnapshot snapshot(Session session)
+        {
+            int perMinute = OpenLoop.Core.Reasoning.CallRate.PerMinute(session.Model);
+            if (perMinute <= 0) perMinute = session.ThrottlePerMinute;
+            return new()
         {
             Id = session.Id,
             Workspace = session.Workspace,
@@ -743,8 +771,12 @@ namespace OpenLoop.Service.Loop
             PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),
             ThrottleSeq = session.ThrottleSeq,
             ThrottleModel = session.ThrottleModel,
-            ThrottlePerMinute = session.ThrottlePerMinute,
+            ThrottlePerMinute = perMinute,
             ThrottleWaitedMs = session.ThrottleWaitedMs,
+            ThrottleWaiting = OpenLoop.Core.Reasoning.CallRate.IsWaiting(session.Model),
+            ThrottleRemaining = OpenLoop.Core.Reasoning.CallRate.Remaining(session.Model, perMinute),
+            ThrottleSkipSeconds = (int)Math.Ceiling(
+                OpenLoop.Core.Reasoning.CallRate.SkipRemaining(session.Model).TotalSeconds),
             Prompts = session.Prompts.Select(p => new LoopPromptView
             {
                 Id = p.Id,
@@ -756,6 +788,7 @@ namespace OpenLoop.Service.Loop
                 Reason = p.Reason
             }).ToList()
         };
+        }
 
         /// <summary>从历史里拼下一轮要带的消息：以最近一份 transcript 为准（剔除旧 system，防叠加）。</summary>
         internal static List<LlmMessage> BuildHistory(IReadOnlyList<LoopTurn> turns)
@@ -891,6 +924,9 @@ namespace OpenLoop.Service.Loop
 
             /// <summary>冷启动整理只做一次。</summary>
             public bool HistoryPruned { get; set; }
+
+            /// <summary>已经提醒过的环境缺口（缺 git / 源码过旧等）：每个会话只提示一次。</summary>
+            public bool EnvironmentNoticed { get; set; }
             public string StopSource { get; set; }
             public CancellationTokenSource Cancel { get; set; }
         }

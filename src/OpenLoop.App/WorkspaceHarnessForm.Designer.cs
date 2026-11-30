@@ -10,6 +10,8 @@ namespace OpenLoop.App
         private AntdUI.TabPage _pageRules;
         private AntdUI.TabPage _pageLimits;
         private AntdUI.TabPage _pageGuards;
+        private AntdUI.TabPage _pageHooks;
+        private AntdUI.TabPage _pageMcp;
         private AntdUI.Label _lblPath;
         private AntdUI.Label _lblStatus;
         private FlowLayoutPanel _buttons;
@@ -37,6 +39,8 @@ namespace OpenLoop.App
             _pageRules = new AntdUI.TabPage();
             _pageLimits = new AntdUI.TabPage();
             _pageGuards = new AntdUI.TabPage();
+            _pageHooks = new AntdUI.TabPage();
+            _pageMcp = new AntdUI.TabPage();
             _lblPath = new AntdUI.Label();
             _lblStatus = new AntdUI.Label();
             _buttons = new FlowLayoutPanel();
@@ -69,6 +73,10 @@ namespace OpenLoop.App
             _pageLimits.Dock = DockStyle.Fill;
             _pageGuards.Text = Localization.T("HarnessTabGuards");
             _pageGuards.Dock = DockStyle.Fill;
+            _pageHooks.Text = Localization.T("HarnessTabHooks");
+            _pageHooks.Dock = DockStyle.Fill;
+            _pageMcp.Text = Localization.T("HarnessTabMcp");
+            _pageMcp.Dock = DockStyle.Fill;
 
             _lblPath.AutoSize = false;
             _lblPath.Dock = DockStyle.Fill;
@@ -115,6 +123,8 @@ namespace OpenLoop.App
             _tabs.Pages.Add(_pageRules);
             _tabs.Pages.Add(_pageLimits);
             _tabs.Pages.Add(_pageGuards);
+            _tabs.Pages.Add(_pageHooks);
+            _tabs.Pages.Add(_pageMcp);
 
             _root.Controls.Add(_tabs, 0, 0);
             _root.Controls.Add(_lblStatus, 0, 1);

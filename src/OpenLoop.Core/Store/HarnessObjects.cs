@@ -40,8 +40,19 @@ namespace OpenLoop.Core.Store
         public const string Limit = "limit";
         public const string Guard = "guard";
 
-        /// <summary>配置窗体上的四类（Prompt 不在这里：它经目标会话由模型落盘）。</summary>
-        public static readonly string[] Kinds = [Skill, Rule, Limit, Guard];
+        /// <summary>工具调用前后的钩子（全局安装，按工作区激活）。</summary>
+        public const string Hook = "hook";
+
+        /// <summary>MCP 服务端（全局安装，按工作区激活）。</summary>
+        public const string Mcp = "mcp";
+
+        /// <summary>配置窗体上的六类（Prompt 不在这里：它经目标会话由模型落盘）。</summary>
+        public static readonly string[] Kinds = [Skill, Rule, Limit, Guard, Hook, Mcp];
+
+        /// <summary>全局安装、按工作区决定激活的类：对象来自安装目录，不在账本里发明。</summary>
+        public static bool IsInstalled(string kind)
+            => string.Equals(kind, Hook, StringComparison.Ordinal)
+               || string.Equals(kind, Mcp, StringComparison.Ordinal);
 
         public static IReadOnlyList<HarnessItem> List(Ledger ledger, string kind)
         {
@@ -81,6 +92,8 @@ namespace OpenLoop.Core.Store
             {
                 Skill => Path.Combine(root, "skills") + "  ·  " + Path.Combine(root, "ledger.jsonl"),
                 Rule => Path.Combine(root, "ledger.jsonl") + "  ·  种子里另两条在 FeatureCatalog",
+                Hook => "全局安装目录 hooks  ·  本工作区只决定启不启用",
+                Mcp => "全局安装目录 mcp  ·  本工作区只决定启不启用",
                 _ => Path.Combine(root, "ledger.jsonl") + "  ·  激活集在 " + Path.Combine(root, "defs")
             };
         }
@@ -213,6 +226,8 @@ namespace OpenLoop.Core.Store
             if (id.StartsWith("limit.", StringComparison.Ordinal)) return Limit;
             if (id.StartsWith("rule.", StringComparison.Ordinal)) return Rule;
             if (id.StartsWith("skill.", StringComparison.Ordinal)) return Skill;
+            if (id.StartsWith("hook.", StringComparison.Ordinal)) return Hook;
+            if (id.StartsWith("mcp.", StringComparison.Ordinal)) return Mcp;
             return "";
         }
 

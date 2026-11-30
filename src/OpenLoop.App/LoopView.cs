@@ -56,6 +56,9 @@ namespace OpenLoop.App
         private bool _repoBusy;
         private bool _hasChanges;
         private bool _hasRollback;
+        /// <summary>要提交的仓库只有本地副本（没有 origin 或 origin 是官方仓库）：推送按钮灰掉并说明原因。</summary>
+        private bool _pushBlocked;
+        private string _pushNote = "";
         private bool _layoutReady;
         private DateTime _lastCheckpointUtc;
         /// <summary>Initialize 读出的对话条目：模型恢复 / 历史加载 / 冷启动整理共用一次文件解析。</summary>
@@ -442,6 +445,7 @@ namespace OpenLoop.App
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.TableAppClicked += OnChatTableAppClicked;
+            _chat.ThinkingClicked += OnChatThrottleClicked;
             // 工具栏「操作」下拉与右键菜单的「操作」子菜单共用同一组动作
             _chat.SelectionActions = [new ChatSelectionAction("copy", Localization.T("复制")), new ChatSelectionAction("worker", Localization.T("转给 worker")), new ChatSelectionAction("delete", Localization.T("删除"))];
             _chat.SelectionActionRequested += (_, e) => RunSelectionAction(e.Key);
@@ -605,6 +609,9 @@ namespace OpenLoop.App
 
         /// <summary>平铺视图方块队列栏的「立即/等本轮」切换。</summary>
         internal void TileQueueImmediate(OpenLoop.Service.Pending.PendingItem item) => OnImmediateRequested(item);
+
+        /// <summary>平铺视图方块队列栏的「立即发送」。</summary>
+        internal void TileQueueSendNow(OpenLoop.Service.Pending.PendingItem item) => OnQueueSendNow(item);
 
         /// <summary>平铺视图方块队列栏的「删除」。</summary>
         internal void TileQueueRemoved(OpenLoop.Service.Pending.PendingItem item)
@@ -1186,16 +1193,46 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>点击 markdown 表格标签：提取该表格原文，走 /loopapp 流程生成 html 表格给用户查阅。</summary>
+        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，走 /loopapp 流程生成 html 表格给用户查阅。</summary>
         private void OnChatTableAppClicked(object sender, ChatTableAppClickedEventArgs e)
         {
-            string table = ChatFlow.ChatMarkdown.ExtractFirstTable(e?.Text);
+            string table = e?.Text;
+            if (ChatFlow.ChatMarkdown.FindTables(table).Count == 0) table = ChatFlow.ChatMarkdown.ExtractFirstTable(table);
             if (string.IsNullOrWhiteSpace(table))
             {
                 Notify(Localization.T("未找到表格"), Localization.T("这一条里没有可展示的 markdown 表格。"), error: true);
                 return;
             }
             RunLoopApp(SessionView.LoopAppTableRequest(table));
+        }
+
+        /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>
+        private void OnChatThrottleClicked(object sender, EventArgs e)
+        {
+            var menu = new ContextMenuStrip { ShowImageMargin = false };
+            foreach (int minutes in new[] { 5, 10, 30 })
+            {
+                var item = new ToolStripMenuItem(string.Format(Localization.T("跳过限流 {0} 分钟"), minutes));
+                item.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        await SessionClient.SessionSkipThrottleAsync(_sessionId, minutes);
+                    }
+                    catch (Exception ex)
+                    {
+                        OpenLoop.Service.Logging.AppLog.Warn("跳过限流失败：" + ex.Message);
+                        Notify(Localization.T("跳过限流失败"), ex.Message, error: true);
+                    }
+                };
+                menu.Items.Add(item);
+            }
+            menu.Closed += (_, _) =>
+            {
+                if (IsDisposed || !IsHandleCreated) menu.Dispose();
+                else BeginInvoke(new Action(menu.Dispose));
+            };
+            menu.Show(_chat, _chat.PointToClient(Cursor.Position));
         }
 
         /// <summary>聊天区里点链接：网址进右侧「网页」页，本地路径进「文件」页（文件夹直接用资源管理器打开）。</summary>
@@ -1646,7 +1683,10 @@ namespace OpenLoop.App
 
             if (SessionView.IsCommand(text, "/new"))
             {
-                NewSessionRequested?.Invoke(this, text[4..].Trim(), false);
+                string request = text[4..].Trim();
+                // /new host：Loop 会话里本来就是开 Loop 会话，host 只是把它写明白（与 Worker 侧同一语义），消费掉不再当消息
+                if (SessionView.HostTarget(request, out string rest)) request = rest;
+                NewSessionRequested?.Invoke(this, request, false);
                 return true;
             }
 
@@ -2141,25 +2181,38 @@ namespace OpenLoop.App
         private void SyncRepoButtons()
         {
             bool idle = !_iterating && !_repoBusy;
-            _btnCommit.Enabled = _btnPush.Enabled = idle && _hasChanges;
+            _btnCommit.Enabled = idle && _hasChanges;
+            // 只有本地副本时推送按钮无效：按钮灰掉，原因写进 tooltip 与状态行（不弹框）
+            _btnPush.Enabled = idle && _hasChanges && !_pushBlocked;
             _btnRollback.Enabled = idle && _hasRollback;
+            _tips.SetToolTip(_btnPush, _pushBlocked && _pushNote.Length > 0
+                ? _pushNote
+                : Localization.T("提交并推送到远端（工作树干净时不可用）"));
         }
 
         /// <summary>问 I 一次工作树与版本表：I 不可达时保持禁用（提交本来也得走 I）。</summary>
         private async Task RefreshRepoActionsAsync()
         {
             bool hasChanges = false;
+            string pushNote = "";
+            bool pushBlocked = false;
             try
             {
                 using var client = new OpenLoop.Service.Web.LoopApiClient();
                 var status = await client.GitStatusAsync();
-                hasChanges = (status?.Repos ?? []).Any(r => r.Files.Count > 0);
+                var pending = (status?.Repos ?? []).Where(r => r.Files.Count > 0).ToList();
+                hasChanges = pending.Count > 0;
+                var blocked = pending.FirstOrDefault(r => r.PushBlocked);
+                pushBlocked = blocked != null;
+                pushNote = blocked?.PushNote ?? "";
             }
             catch
             {
             }
             if (IsDisposed) return;
             _hasChanges = hasChanges;
+            _pushBlocked = pushBlocked;
+            _pushNote = pushNote;
             _hasRollback = RollbackTargets().Count > 0;
             SyncRepoButtons();
         }
@@ -2206,12 +2259,19 @@ namespace OpenLoop.App
                 }
 
                 var tokens = repos.ToDictionary(r => r.Id, r => r.Token, StringComparer.OrdinalIgnoreCase);
+                // 只有本地副本的仓库推不出去：只提交不推送，把原因说清楚，别让用户以为已经同步了
+                var blocked = repos.Where(r => r.PushBlocked).ToList();
+                bool effectivePush = push && blocked.Count == 0;
                 var result = await client.GitCommitAsync(
-                    repos.Select(r => r.Id), null, push, tokens, force: true);
+                    repos.Select(r => r.Id), null, effectivePush, tokens, force: true);
                 var failed = (result?.Repos ?? []).Where(r => !r.Ok).ToList();
                 string summary = failed.Count == 0
-                    ? (push ? Localization.T("已提交并推送") : Localization.T("已提交"))
+                    ? (effectivePush ? Localization.T("已提交并推送")
+                        : push ? Localization.T("已提交（只有本地副本，未推送）")
+                        : Localization.T("已提交"))
                     : Localization.T("提交未全部成功：") + string.Join("；", failed.Select(r => $"{r.Id}: {r.Error}"));
+                if (blocked.Count > 0)
+                    summary += "\n" + string.Join("；", blocked.Select(r => $"{r.Id}: {r.PushNote}"));
                 _lblStatus.Text = Localization.T("状态: ") + summary;
                 Notify(failed.Count == 0 ? Localization.T("提交") : Localization.T("提交失败"),
                     summary + (skipped.Length == 0 ? "" : "\n" + Localization.T("跳过 ") + skipped), failed.Count > 0);

@@ -12,12 +12,19 @@
   - 「立即/等本轮」必须可双向切换：切回「等本轮」、删除该条或进入编辑都要收回打断（A 侧发 `Interrupt(on:false)`，Loop 侧 `_interrupt` 跟随 `AnyImmediate`）；打断标记留在原地会让整批排队消息在步后提前发出。
   - 失败轮（`执行失败：…`、额度耗尽等错误中断）不续发队列：步后与轮后都不发，队列留在原地；等新的输入（用户发送，或自愈发的「继续」）激活会话后，才按原规则继续处理队列。
 - **Web 壳（`src/OpenLoop.Service/wwwroot`）与 WinForms 壳（`src/OpenLoop.App`）同样要保持对齐**：同一功能在两侧都要有，Web 的布局与交互尽量按 WinForms 的布局（左项目/会话、中对话、右详情/预览、顶部状态与模型）还原，不要各写一套信息架构。
-- **Harness 是工作区级的五类对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**；Limit/Guard 含自愈参数（连接重试、免费额度恢复、退化输出、参数修复）。激活集与二进制分开管理（`.openloop/` 存运行态），同一二进制在不同工作区可以是不同形态。
+- **Harness 是工作区级的七类对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**、**Mcp**；Limit/Guard 含自愈参数（连接重试、免费额度恢复、退化输出、参数修复）。激活集与二进制分开管理（`.openloop/` 存运行态），同一二进制在不同工作区可以是不同形态。
+- **Hook / Mcp 是「全局安装、按工作区启用」的扩展**（与 Skill 的区别：技能可以有工作区副本，钩子程序与 MCP 端点不存在「这个工作区的版本」）：
+  - 安装层：`%APPDATA%\OpenLoop\hooks\<id>\hook.json`（`command` / `args` / `timeoutMs`）与 `%APPDATA%\OpenLoop\mcp\<id>\mcp.json`（`url` 或 `command`/`args`、`keyEnv`/`keyFile`、`timeoutMs`），各一份独立清单，**不写在 `plugin.json` 里**；读写走 `ExtensionStore`，运行时装载走 `ExtensionCatalog`（`src\OpenLoop.Service\Plugins\`）。根路径由 `AppPaths.HooksRoot` / `McpRoot` 给出（可用 `OPENLOOP_HOOKS_ROOT` / `OPENLOOP_MCP_ROOT` 覆盖）。
+  - 激活层：账本特征 `hook.<id>` / `mcp.<id>`，与 skill 同一套「在不在激活集」语义。Worker（`WorkerSessionService`）与 Loop（`LoopSessionHost.Run`）开轮都按激活集装载，**没激活的一个都不接**；拿不到激活集时与其余 harness 同口径（全部关闭）。
+  - 装不等于用：`ListObjects` 时按安装现状登记特征并清掉已卸载的引用（`RegisterFeatures` / `Prune`），但新装的不自动启用。
+  - 界面：设置页「钩子」「MCP」两页管安装（全局，无工作区副本）；Harness 配置窗口的「钩子」「MCP」两页管本工作区启停，没有参数与恢复默认（参数在安装清单里）。
+  - 旧 `plugin.json` 里的 `mcp` / `hooks` 段仍被读到（`ExtensionCatalog` 的只读兼容，按 url/command 去重），但 `PluginCatalog.IsPlugin` 不再把「只有 mcp/hooks」的清单算作插件：它们不出现在插件页，也不在插件目录起进程。
 - **演进 = 非即时集中分析**：findings 与运行证据先攒着，到点集中分诊一次，判 `harness / source / unknown`；harness 类出激活集候选并过 Gate，source 类写 `loop/dispatch/<batch>.md` 派单，状态记 `loop/triage.jsonl`（追加式，按 id 取最后一条）。`/report` 只落账、不触发演进。
 - **问题账本（`LedgerForm`）是演进的可视化流程设施**（Worker 壳的 Harness 页与 Worker 会话的「问题账本」按钮打开；账本只属于该工作区项目，不跨工作区）：findings 分 `源码 / Harness 方案 / 未分诊` 三栏（未分诊在最前），每栏都有类型/状态/级别筛选与搜索框、全选与删除（删除 = 记为 `dropped` 并从列表隐去，`findings.jsonl` 原文保留），勾选支持 Shift 连选；顶部工具栏（提供商 / 模型 / 只看免费 / 推理强度）指定本窗口启动的处理与评测会话用哪个模型，不写回设置；可勾选、刷新、看统计。未分诊栏「启动分诊」起一个同工作区可见的会话判方向（`MarkFinding` 带 `target` 回写，状态留 open；OpenLoop 自身工作区起 Loop 会话，其它工作区起 Worker 会话；Worker 提示词让 agent 直接读该工作区的 `.openloop/loop/findings.jsonl`，Loop 用 `ReadEvidence`）；**落账时自报的 target 只是初判**：`triage.jsonl` 里没有带 target 的记录就不算分诊过，条目留在未分诊栏、可被重新判方向。源码栏「启动处理会话」按工作区归属起会话：工作区 = OpenLoop 源码工作树（`LoopScope.SourceRoot`）时起 **Loop 会话**（Loop 才是 OpenLoop 自己的 Worker，源码有完全管理权、有证据通道），其它项目工作区起该工作区的 **Worker 会话**（提示词带 finding id，处理完用 `MarkFinding` 回写 done/dropped；账本是该工作区项目的内部设施，源码类 findings 指该项目的源码）；Harness 栏「启动评测」让 I 生成候选包（`CandidateStore`，**只有一份**，重复评测覆盖它），再起两个可见评测会话各调 `RunEval(baseline|candidate)`（`RunEval` 只在 I 上，评测对象仍是该工作区项目的 Harness），两侧都返回且候选严格更好才可采纳；「演进一轮」由用户采纳（激活版本 + 裁决 + 评估报告 + 本轮 findings 标 done）。自动演进只生成候选包，不自动评测/采纳。窗口只是流程设施，所有动作都能手工完成。
 - **findings 只记「尚未处置、且能分派到某个对象」的观察**（当场修好的写进回复/提交；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建或换版即失效的进度项也只在回复里写）；用户入口是 `/report [<工作区名>|host] [harness|prompt|skill|rule|limit|guard|code] <观察>`：默认记本工作区，工作区名默认取文件夹名、重名时用父目录前缀区分（`old/veniceman`），`host` = 当前 OpenLoop 实例自己的工作区；WinForms 与 Web 共用 `FindingTriage.Report`。Worker 与 Loop 都只处理本工作区的 findings：Worker 用 `RecordFinding` 记本工作区项目的问题；涉及 OpenLoop（宿主 agent）自身的改进用 `ReportHost` 呈递给 OpenLoop 工作区（agent 渠道，与用户的 `/complain`、`/report host` 平行）；Loop 只写 OpenLoop 工作区（全局配置许可或来源会话 `.openloop/tmp` 除外）。各项目工作区的 Harness 配置与账本操作互相独立，只有 `/complain`（用户）与 `ReportHost`（agent）两条渠道从项目工作区指向 OpenLoop。
 - **TargetCentricSession**：会话可绑定一个唯一编辑目标（系统提示词模板 `prompts/system.md` 与 `AGENTS.md`；以后可扩到 SVG/网页等）。实现是 `TargetPane` + `TargetSpec`（Kind/Title/Path/Actual），左栏呈现、文件 watcher 驱动刷新、可 undock 成独立窗体；用户用聊天让模型改、模型落盘，用户不直接改文本。加新目标类型 = 新 Kind + 呈现控件 + Bind，不改会话主流程。入口 `/sysprompt <要求>`、`/agentsmd <要求>`（`/agents` 同义），Worker 与 Loop 窗口同一套语义，**只改本会话工作区**的 `.openloop/prompts/system.md` 与 `AGENTS.md`（工作区 system 模板替换内置默认；工作区 AGENTS.md 追加在全局约定之后），不碰 OpenLoop 全局提示词/AGENTS.md。带要求时先在本会话打开对应编辑器，再把要求作为普通消息发给本会话，由模型经 Target* 动作逐条改；编辑只在内存，用户点保存才落盘，可多轮修订（不再另起旁路会话）。不带要求只在本会话打开编辑器。系统提示词模板按内容哈希登记为账本 `kind=prompt` 特征，未登记的内容不采用。
 - **会话衍生关系**：`/complain`、`/fork`、`/new`、转交、协作、目标编辑旁路创建的会话都经 `SessionLineage`（`%APPDATA%\OpenLoop\chats\lineage.json`）登记「衍生会话 → 源会话」一条边（Id / Role / Workspace / SourceId / SourceRole / SourceWorkspace / Purpose / Target），按衍生会话 id upsert；`Get`/`Find`/`Derived` 供回溯与复用。新增衍生关系只加 `Purpose` 常量，不改读写路径。
+  - **`/new host`**：Worker 会话里的 `/new` 默认开同工作区的 Worker 会话；第一个词写 `host`（与 `/report host` 同一语义 = OpenLoop 自身工作区）时改为直接开一个新的 **Loop** 会话（`LoopScope.SessionWorkspace`，沿用来源会话模型与强度，按 `SessionLineage.New` 登记），剩余文本作首条消息；Loop 会话里的 `/new host` 同样消费掉 `host` 只当 `/new`。判据是 `SessionView.HostTarget`，两侧共用。
   - **衍生会话的工作区看它自己的 `Workspace`，绝不从源会话推**：Loop 会话恒属 OpenLoop 自身工作区（`LoopScope.SessionWorkspace`），`/complain`、`/new`、`/fork`、转交、设置与 Harness 助手起的 Loop 会话都按它建；源会话的工作区只作只读来源记在 `SourceWorkspace`（唯一读它来决定读边界与 `.openloop/tmp` 写放行）。例外只有显式点名工作区的入口：问题账本的评测会话按被评测工作区建（`OpenLedgerSession(workspace, …)`）。
 - **TargetCentricFacility（TCF）**：左栏编辑器这类工具的统称——面向用户的文本多轮可视化编辑交互，对同一数据做多轮雕塑性修改。性质类似内建 Tool 但**不常设**：内建于壳、只有壳支持才启用、不进提示词与常设工具表——**未启用时 agent 不知道它存在**；agent 的认知来自宿主临时插入的消息（文件路径 + 属性/接口指南）。agent 经 Puppet A/B 面的专用属性（长度/行数/脏标志/保存路径等）与 Action（区段读写、替换、插入、删除、尾部追加、撤回、保存）操作编辑器本体；编辑只在壳内存、实时可见，用户确认前不落盘；关闭=隐藏（内容驻留内存），有未保存内容时通知 agent 询问用户保存或放弃。保存路径放 tooltip，保存状态用图标+色彩复用保存按钮，工具栏按钮一律图标化（省多语种文案）。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
 - **Harness 两种生效方式**（`HarnessMode`，`loop/harness.json` 存 mode，Harness 页与 Web 同一颗切换按钮）：`direct` = 用户直配，Prompt / `AGENTS.md` 改了下个会话直接生效；`eval` = A/B 评测，改动先落候选包 `.openloop/eval/candidates/pending/`（编辑面换成候选文件，左栏标题带「（候选）」），演进时叠到候选激活集上过考核题，严格更好才 `CommitPending` 覆盖正式文件。候选未采纳前正式文件与当前激活集都不变。
@@ -79,6 +86,16 @@
 - **私信可见性在会话侧过滤**：留言板宿主按 `to` 记账，但读接口不按观看者裁剪，所以 Agent 走 `Puppet` 工具 `chat`/`book` 时，合并视图只留「发送方或目标是我」的留言（`PuppetTool.Board`），`say` 的响应也过 `BoardPrivacy.Filter`。用户自己看的 `[Puppet]` 页不过滤。新增读板路径时同样要过这一层，别把别人的私信漏出去。
 - **「同工作区新会话已启动」只播报正在跑一轮的会话**：开轮时 `SessionBoard.Opening` 把留言板上的 `EstimatedWaitSeconds` 标成非 0（`SessionBoard.RunningWaitSeconds`），轮次收尾（正常/停止/失败，含 Loop 的 `finally`）用 `SessionBoard.Finished` 归零；`AnnouncePeers` 只认 `PeerInfo.Active`。会话登记在板上要留 30 分钟，光看「还在不在」会把早就停手的会话当成新会话播报一条没用的协作提示。
 
+## 环境自足
+
+- 环境不满足时 OpenLoop 先保证能接入模型对话，再把缺口写进提示词促使 agent 请用户补齐，**不自己改系统环境**（装 git、反编译补源码都要用户拍板）。判定与文案只在 `EnvironmentGuide`（`src\OpenLoop.Service\Source\EnvironmentGuide.cs`），探测结果带 5 分钟缓存、A/I 启动各 `Warmup()` 一次。
+- 缺 git：系统提示词「环境自足」一节 + 会话开场一条宿主提示（`noticeKind=host`，`Auto=false`，与自愈「继续」同一口径：界面折行淡黄底、可删），请用户装 git 并加进 PATH。
+- 源码比运行版本旧：只进提示词与迭代窗口（`IterationPlanResult.SourceOlder`），给「保持现状 / 以当前二进制为参考自愈补源码（反编译 exe，耗大量 token）」两条路，等用户选。
+- 源码拉不下来：静默——二进制照常跑，`SyncAsync` 不再反复重试；说明只出现在系统提示词与迭代窗口（`SourceUnavailable`），不打断会话。
+- 只有本地副本（没有配置 origin）：`GitService` 的仓库状态带 `PushBlocked`/`PushNote`，迭代窗口与 Loop 页的「提交并推送」按钮灰掉、只本地提交，并提示用户把本地仓库提交到自己的远程仓库（或 fork 后由 Loop 改 `components.json` 的 url）。origin 指向官方仓库时**不**靠地址判死——作者能推、非作者 403，只在迭代计划（`SourceSync.CanPushAsync(verify: true)` 的 `push --dry-run`）与真正 push 时（`ForkHint`）实测。
+- 源码类缺口只对 OpenLoop 自身工作区成立（`IsOwnWorkspace`）：用户项目工作区的 Worker 会话只提示 git，不灌「源码过旧/拉不下来」的噪音。
+- 主仓库拉不下来时按 `SourceSync.Backups` 换备用仓库再试一次（OpenLoop / PuppetCore / ChatFlow 各有一个 Gitee 镜像），只对内置官方地址生效，用户 fork 没有镜像。
+
 ## 免费额度自愈（ConnMan）
 
 - 免费模型额度耗尽（`provider.free-limit` / 429 / 402，判据 `ServerNotice.IsQuotaFailure`）后，A 的失败轮收尾会调 `FreeLimitRecovery.TryStart`（`src\OpenLoop.Service\Worker\FreeLimitRecovery.cs`）：换时速网络节点 + 验证可用性这件事交给独立仓库 `..\ConnMan`，OpenLoop 只负责触发和收尾。
@@ -90,6 +107,7 @@
 ## 连接失败重试
 
 - 轮内连接层失败（拒绝连接、DNS 失败、连接被重置；状态码 408/502/503（`OpenCodeHttpException`，503 即 opencode 自己重启的 `service_starting`）；OpenCode 报的 `provider.transport`/`ECONNRESET` 文本也算，判据 `OpenCodeReasoner.IsConnectFailure`）不判这一轮失败：按 `RetryBackoff.Next`（前三次 5 秒，之后指数退避封顶 5 分钟）重试到连上为止，界面状态显示「连接失败，N 秒后重试」；`Stop`/软打断才收尾。500/504（语义模糊，可能这一轮本身不行）只重试 2 次就报错（`IsLimitedRetry`）；其余 HTTP 状态错误、额度与上游报错照旧直接抛。
+- OpenAI 兼容通道把上游错误塞进 **200 的 SSE 帧**（`choices` 为空 + `error`，例如 AMD 中转的「Trae 嵌套流式事件无效」）：`OpenAiCompatibleReasoner` 抛 `StreamErrorFrameException`，与停滞同计 `StreamStallLimit` 次重发；额度/鉴权类（`ServerNotice.LooksQuota`）不重发、原样交给宿主。重发用尽抛 `UpstreamStreamFailureException`，`AgentSteps` 按柔性收尾（`GuardStopText.Upstream`，带已执行步骤）交回用户，不再把整轮判失败——那种一轮可能已跑了一两百步。
 
 ## UI 规则
 
@@ -112,6 +130,7 @@
 - 新控件的颜色统一从 `UiStyle` 取，不写死 `Color.X`；自绘控件跟随主题。
 - 聊天区消息对齐（ChatFlow，Worker 与 Loop、WinForms 与 Web 同一套）：用户消息靠右、正文块宽度封顶行宽一半（文字在块内左对齐），助手消息贴左占满整行；行内不显示「用户 / AI」角色标注，靠左右位置区分。
 - 聊天区链接分流（`ChatPathActions` + 各视图 `OnChatLinkClicked`，Worker 与 Loop 一致）：网址 → 右侧「网页」内置浏览器；目录 → 直接用资源管理器打开；文本 → 右侧「文件」页（同一个页换内容，不叠 tab）；其余文件（二进制/过大/解码失败）→ 问一句再用系统默认程序打开。
+- 聊天区 markdown 表格标签（`ChatMarkdown.FindTables` + `ChatMessageRow` 的 gutter 标签，Worker 与 Loop 一致）：标签只画在**左侧边条**（行号 gutter 那条竖线壳里），不在文本区浮动；判据要严（表头与分隔线都含 `|`、列数相同、至少两列、跳过围栏与 4 格缩进代码块），渲染后定位还要「整行表头各格 + 下一行分隔线」双判据——只按第一格文字找会把正文里恰好提到同一个词的地方当成表头。点击回传的是**被点的那一张表**（`ChatTableAppClickedEventArgs.Text`），宿主不要再对整条正文调 `ExtractFirstTable`。提示只跟着标签矩形走，不给整个正文控件挂 tooltip。
 - 平铺视图（`TiledView`）：方块输入框与主输入框同一套命令语义——`/` 唤出命令联想浮层（`CommandPopup`，复用 `SessionView.Commands` / `LoopView.Commands` 与启用中的技能）、Tab/回车确认、上下键选择、Esc 关闭；方块放不下左右侧栏，任何要展开侧栏或开新标签页的动作（`ShowSidePage`/`ShowBrowser`/`ShowPuppetActions`/目标编辑/旁路/聊天区链接与表格、会开侧栏的 `/` 命令）一律先把该会话摘出平铺视图、挂回普通标签页并激活，再执行原逻辑（`NeedsFullView` → `PromoteFromTiled`，延后到消息循环下一轮，别在方块的按键/点击派发里拆方块）。
 - **附件与生图**：Worker/Loop 输入框都可挂附件（WinForms + Web 同一契约），落 `.openloop/tmp/attachments/<会话>/`，路径以「附件」段拼进用户消息；上限按模型类别给通用值（文本 8 / 生图 4，`MediaModels.AttachmentLimit`）。存在生图模型时工具栏显示「生图模型」，会话工具表注入 `image_generate`/`image_edit`（同系列按 id 前缀互指，有编辑变体就用它），结果存 `.openloop/tmp/images` 并写 EXIF（提示词 + 模型）。
 
@@ -127,7 +146,7 @@
 - 请求体构建抽成 `internal` 纯函数并单测，不在 async 方法里内联拼字典；可空字段条件写入（`JsonIgnoreCondition.WhenWritingNull` 不作用于 `Dictionary` 的值）。
 - WinForms 菜单不要在 `Closed` 里同步 `Dispose`（`ModalMenuFilter` 还会访问句柄，抛 `ObjectDisposedException` 崩进程），用 `BeginInvoke` 延后销毁。
 - **换版**：`backends\` 放当前版本，`versions\<role>\` 只留当前 + 上一版（壳启动与换版后各清一次）；换版 = 存档 → 覆盖 `backends\`（旧文件先备份）→ 重启，起不来用备份还原。
-- 参与迭代的外部组件在仓库根 `components.json`（url / 检出目录 / 程序集 / 版本号文件 / `consumers` / `packageId`+`packageVersion`）；清单缺失或漏项按内置官方组件兜底（临时组件不进兜底）。换 fork 只改该组件的 `url`，由 Loop 代改；`consumers` 没写对，组件会判成「走包」而不参与迭代。源码拉不到时按 `packageId` 走包（消费方 csproj 按 `-p:OpenLoopPkg_<包id去标点>` 注入条件引用），本轮不参与迭代；`packageVersion` 只是下限，实际取 nuget.org 上 >= 它的最高稳定版，最新版编不过就退回它。没有 `packageId` 是硬失败，留给用户处理。
+- 参与迭代的外部组件在仓库根 `components.json`（url / `mirrors`（origin 之后按顺序推的镜像仓库，如 Gitee）/ 检出目录 / 程序集 / 版本号文件 / `consumers` / `packageId`+`packageVersion`）；清单缺失或漏项按内置官方组件兜底（临时组件不进兜底）。换 fork 只改该组件的 `url`，由 Loop 代改；`consumers` 没写对，组件会判成「走包」而不参与迭代。源码拉不到时按 `packageId` 走包（消费方 csproj 按 `-p:OpenLoopPkg_<包id去标点>` 注入条件引用），本轮不参与迭代；`packageVersion` 只是下限，实际取 nuget.org 上 >= 它的最高稳定版，最新版编不过就退回它。没有 `packageId` 是硬失败，留给用户处理。
 - **openui 资产改动必须同步改壳里的指纹**：`src/OpenUI/skills/openui` 不是版本节点（没有 `<Version>`），内容指纹记在 `src/OpenLoop.App/OpenUiAssets.cs` 的 `Hash`；改该目录任何文件后编一次，`OpenLoop.App.csproj` 的 `VerifyOpenUiAssetsGate`（`InitialTargets`，同一套算法）会报错并给出新指纹，替换即可（不替换就编译不过，这是硬约束，不靠约定）。指纹进壳源码 → 壳内容指纹变化 → 壳 patch 升版 → 迭代不再判「没有部件需要更新」，末尾的 `openui` 步骤把技能覆盖同步到 `%APPDATA%\OpenLoop\skills\openui`（`LoopAppPaths.SyncSkill`）；既有应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。无窗口迭代把这批 openui 改动视作本轮计划内（`IterationRunner.UnexpectedChanges`）。同步步骤本身是二进制里的代码，加它的那一轮仍由旧二进制执行（下一轮才发）；跳过迭代直接跑工作树时需手工同步一次（2026-11-27 反馈：app 里是旧 css）。**Web 壳不用这套门禁**：它的 openui 资产随 `wwwroot` 一起部署，没有独立换版校验。
 - **临时文件一律放 `.openloop/tmp/`**（实际位置见系统提示词「布局与路径」；已 gitignore，可按用途分子目录）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，**禁止写到仓库根、`%TEMP%`、用户目录或其它位置**；要留档的内容写进 docs/ 或代码注释，不要留在临时目录。
 

@@ -43,6 +43,63 @@ namespace OpenLoop.Service.Source
         public const string PuppetCoreUrl = "https://github.com/xiaoyuvax/PuppetCore.git";
         public const string ChatFlowUrl = "https://github.com/xiaoyuvax/ChatFlow.git";
 
+        /// <summary>备用仓库（国内网络拉不动主仓库时用）：首次克隆失败就换它再试一次。</summary>
+        public const string OpenLoopBackupUrl = "https://gitee.com/xiaoyuvax/OpenLoop.git";
+        public const string PuppetCoreBackupUrl = "https://gitee.com/xiaoyuvax/PuppetCore.git";
+        public const string ChatFlowBackupUrl = "https://gitee.com/xiaoyuvax/ChatFlow.git";
+
+        /// <summary>
+        /// 主仓库拉不下来时依次尝试的备用地址：只对官方地址有效（用户自己的 fork 没有镜像）。
+        /// </summary>
+        public static IReadOnlyList<string> Backups(string url)
+        {
+            if (ComponentCatalog.SameUrl(url, OpenLoopUrl)) return [OpenLoopBackupUrl];
+            var spec = ComponentCatalog.Iterable().FirstOrDefault(c => SameAddress(c.Url, url));
+            return spec?.Mirrors ?? [];
+        }
+
+        /// <summary>
+        /// 一个仓库配置的镜像地址（如 Gitee）：组件看清单；OpenLoop 主仓库用内置镜像，
+        /// 但只在 origin 是官方仓库时（fork 没有官方镜像，推过去只会 403）。
+        /// </summary>
+        public static IReadOnlyList<string> MirrorsFor(string id, string origin = null)
+        {
+            if (string.Equals(id, "openloop", StringComparison.OrdinalIgnoreCase))
+                return origin == null || origin.Length == 0 || ComponentCatalog.SameUrl(origin, OpenLoopUrl)
+                    ? [OpenLoopBackupUrl]
+                    : [];
+            return ComponentCatalog.Find(id)?.Mirrors ?? [];
+        }
+
+        /// <summary>
+        /// 推送目标：origin（GitHub）在前，随后按清单顺序推镜像（Gitee）；同一个地址只推一次。
+        /// 按完整地址去重——<see cref="ComponentCatalog.SameUrl"/> 忽略主机名，会把 Gitee 当成 GitHub。
+        /// </summary>
+        public static IReadOnlyList<string> PushTargets(string id, string origin)
+        {
+            var targets = new List<string>();
+            if (!string.IsNullOrWhiteSpace(origin)) targets.Add(origin.Trim());
+            foreach (string mirror in MirrorsFor(id, origin))
+            {
+                string url = (mirror ?? "").Trim();
+                if (url.Length == 0 || targets.Any(t => SameAddress(t, url))) continue;
+                targets.Add(url);
+            }
+            return targets;
+        }
+
+        private static string Address(string url)
+        {
+            string text = (url ?? "").Trim().TrimEnd('/');
+            return text.EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? text[..^4] : text;
+        }
+
+        private static bool SameAddress(string left, string right)
+        {
+            string address = Address(left);
+            return address.Length > 0 && string.Equals(address, Address(right), StringComparison.OrdinalIgnoreCase);
+        }
+
         private static readonly string OpenLoopVersionFile = VersionBump.FileFor("a");
 
         public static string SourceRoot
@@ -236,6 +293,36 @@ namespace OpenLoop.Service.Source
             catch { return ""; }
         }
 
+        /// <summary>
+        /// git 是否可用：可用返回版本行，找不到返回空串（环境自足判定用，调用方据此写进提示词）。
+        /// </summary>
+        public static async Task<string> GitVersionAsync(CancellationToken ct = default)
+        {
+            var result = await GitAsync(["version"], ct, TimeSpan.FromSeconds(20));
+            return result.Ok ? FirstLine(result.Out) : "";
+        }
+
+        /// <summary>
+        /// 这个仓库能不能推出去。
+        /// <paramref name="verify"/> = false 只看本地配置（没有 origin 才算「只有本地副本」）；
+        /// true 时对官方地址再做一次 <c>push --dry-run</c> 实测——作者能推、非作者会 403，
+        /// 光看 origin 地址分辨不出来。只在迭代计划这种显式动作里付这次网络开销。
+        /// </summary>
+        public static async Task<(bool Ok, string Detail)> CanPushAsync(
+            string root, bool verify = false, CancellationToken ct = default)
+        {
+            string origin = await OriginAsync(root, ct);
+            if (origin.Length == 0)
+                return (false, "没有配置远端（origin）");
+            if (!ComponentCatalog.SameUrl(origin, OpenLoopUrl)) return (true, origin);
+            if (!verify) return (true, origin);
+
+            var dry = await GitAsync(["-C", root, "push", "--dry-run", "origin", "HEAD"], ct, TimeSpan.FromSeconds(30));
+            if (dry.Ok) return (true, origin);
+            string why = FirstLine(dry.Error);
+            return (false, $"origin 指向官方仓库 {origin}，非作者没有推送权限（{why}）");
+        }
+
         /// <summary>克隆或 fetch 一个仓库；失败时返回具体的失败状态，成功返回 null。</summary>
         private static async Task<SourceCheck> SyncAsync(string url, string root, CancellationToken ct)
         {
@@ -243,12 +330,21 @@ namespace OpenLoop.Service.Source
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(root)!);
                 var clone = await GitAsync(["clone", "--depth", "1", url, root], ct, TimeSpan.FromMinutes(3));
-                return clone.Ok
-                    ? null
-                    : new(SourceState.Failed, root, "", "", "克隆失败：" + FirstLine(clone.Error));
+                if (clone.Ok) return null;
+
+                // 主仓库拉不下来就换备用仓库再试一次（国内网络到 GitHub 常常不通）
+                string first = FirstLine(clone.Error);
+                foreach (string backup in Backups(url))
+                {
+                    var retry = await GitAsync(["clone", "--depth", "1", backup, root], ct, TimeSpan.FromMinutes(3));
+                    if (retry.Ok) return null;
+                    first += $"；备用地址 {backup} 也失败：{FirstLine(retry.Error)}";
+                }
+                return new(SourceState.Failed, root, "", "", "克隆失败：" + first);
             }
 
-            // 只 fetch：工作树里可能有 Loop 的改动，绝不 reset/checkout
+            // 只 fetch：工作树里可能有 Loop 的改动，绝不 reset/checkout。
+            // fetch 失败不改变本地判定：二进制照常运行，拉不动的说明留给迭代窗口。
             await GitAsync(["-C", root, "fetch", "--depth", "1", "origin"], ct, TimeSpan.FromMinutes(2));
             return null;
         }
