@@ -5,8 +5,8 @@ using OpenLoop.Service.Plugins;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 设置页的「钩子」与「MCP」两页：全局安装目录（%APPDATA%\OpenLoop\hooks、\mcp）的增删改查。
-    /// 与插件页不同，这两类**只全局安装**——一个钩子程序、一个 MCP 端点没有「这个工作区的版本」，
+    /// 设置页的「挂钩」与「MCP」两页：全局安装目录（%APPDATA%\OpenLoop\hooks、\mcp）的增删改查。
+    /// 与插件页不同，这两类**只全局安装**——一个挂钩程序、一个 MCP 端点没有「这个工作区的版本」，
     /// 工作区只决定启不启用（Harness 配置窗口里的两页）。清单的读写都在 <see cref="ExtensionStore"/>。
     /// </summary>
     internal sealed partial class SettingsForm

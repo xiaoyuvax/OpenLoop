@@ -107,10 +107,19 @@ namespace OpenLoop.App
         {
             string name = settings?.PropsFor(model.Id)?.Name;
             if (string.IsNullOrWhiteSpace(name)) return model;
+            string display = name.Trim();
+            // 同一模型登记在多个提供商时 id 带 @提供商（见 Build）；显示名若来自裸名覆盖，
+            // 会把 @提供商 吞掉，几家下拉显示成同一个裸名、分不清端点，这里补回后缀。
+            // 精确登记在带后缀 id 上的显示名（用户为某一家单独设的名）不加。
+            int at = model.Id.LastIndexOf('@');
+            if (at > 0 && display.IndexOf('@') < 0
+                && (settings?.ModelProps == null
+                    || !settings.ModelProps.Keys.Any(k => string.Equals(k, model.Id, StringComparison.OrdinalIgnoreCase))))
+                display += model.Id[at..];
             return new ModelInfo
             {
                 Id = model.Id,
-                Name = name.Trim(),
+                Name = display,
                 ContextLength = model.ContextLength,
                 IsFree = model.IsFree,
                 SupportsTools = model.SupportsTools
@@ -202,8 +211,11 @@ namespace OpenLoop.App
             {
                 int at = m.Id.LastIndexOf('@');
                 if (at <= 0) return ids.Contains(m.Id);
+                // 带 @提供商 的条目只归它自己的提供商；提供商的清单可能是完整 id（OpenCode 虚拟提供商存
+                // opencode/xxx@opencode）也可能是裸名（设置里登记的模型），两种都认，否则 OpenCode 一
+                // 个模型都列不出来（选中 OpenCode 提供商下拉为空）。
                 return string.Equals(m.Id[(at + 1)..], provider.Name, StringComparison.OrdinalIgnoreCase)
-                    && ids.Contains(m.Id[..at]);
+                    && (ids.Contains(m.Id) || ids.Contains(m.Id[..at]));
             }).ToList();
         }
     }

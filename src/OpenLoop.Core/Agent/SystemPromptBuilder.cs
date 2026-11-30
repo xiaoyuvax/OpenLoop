@@ -93,7 +93,7 @@ namespace OpenLoop.Core.Agent
             sb.AppendLine("# 进程与 Puppet");
             sb.AppendLine("- A（Worker）、I（Loop）与壳内 Loop 各自带一个 Puppet 服务。用 Puppet 工具 target=self 时走本进程内 ProcessWebRequest（Hub），不经端口、无网络开销。");
             sb.AppendLine("- 另一个 agent 进程（target=a / i）和 WinForms 壳（target=shell）只能走 Puppet 接口探测；壳只被动提供窗口/会话状态。");
-            sb.AppendLine("- Web 页面是不完整的 Puppet（实例 WebUi）：只有页面状态与截图钩子，截图需页面勾选「允许 Puppet 截图」。");
+            sb.AppendLine("- Web 页面是不完整的 Puppet（实例 WebUi）：只有页面状态与截图挂钩，截图需页面勾选「允许 Puppet 截图」。");
             sb.AppendLine("- 需要了解对端状态或调试跨进程行为时用它；不要用它替代正常业务接口，也不要在任务里无目的地探测。");
             if (!string.IsNullOrWhiteSpace(AgentIdentity.Id))
             {

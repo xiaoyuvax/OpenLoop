@@ -8,8 +8,8 @@ using OpenLoop.Service.Runtime;
 namespace OpenLoop.Service.Plugins
 {
     /// <summary>
-    /// 全局安装的扩展：钩子（<c>hooks/&lt;id&gt;/hook.json</c>）与 MCP（<c>mcp/&lt;id&gt;/mcp.json</c>）。
-    /// 与插件不同，它们**没有工作区副本**——一个钩子程序、一个 MCP 端点不存在「这个工作区的版本」，
+    /// 全局安装的扩展：挂钩（<c>hooks/&lt;id&gt;/hook.json</c>）与 MCP（<c>mcp/&lt;id&gt;/mcp.json</c>）。
+    /// 与插件不同，它们**没有工作区副本**——一个挂钩程序、一个 MCP 端点不存在「这个工作区的版本」，
     /// 只有「这个工作区用不用它」；启停由各工作区的激活集决定（<c>hook.&lt;id&gt;</c> / <c>mcp.&lt;id&gt;</c>）。
     /// 这里只管清单的增删改查，不托管进程。
     /// </summary>
@@ -37,7 +37,7 @@ namespace OpenLoop.Service.Plugins
             /// <summary>MCP：Streamable HTTP 地址（与 Command 二选一）。</summary>
             public string Url { get; set; }
 
-            /// <summary>钩子：要跑的程序；MCP stdio：启动命令。</summary>
+            /// <summary>挂钩：要跑的程序；MCP stdio：启动命令。</summary>
             public string Command { get; set; }
 
             public List<string> Args { get; set; } = [];
@@ -46,7 +46,7 @@ namespace OpenLoop.Service.Plugins
             public string KeyEnv { get; set; }
             public string KeyFile { get; set; }
 
-            /// <summary>单次调用上限（毫秒）；钩子默认 5 秒、MCP 默认 60 秒。</summary>
+            /// <summary>单次调用上限（毫秒）；挂钩默认 5 秒、MCP 默认 60 秒。</summary>
             public int TimeoutMs { get; set; }
 
             /// <summary>给人看的一行（表格「地址 / 命令」列）。</summary>
@@ -139,7 +139,7 @@ namespace OpenLoop.Service.Plugins
             bool hook = string.Equals(kind, HarnessObjects.Hook, StringComparison.Ordinal);
             bool hasUrl = !string.IsNullOrWhiteSpace(row.Url);
             bool hasCommand = !string.IsNullOrWhiteSpace(row.Command);
-            if (hook && !hasCommand) throw new InvalidOperationException("钩子必须写要跑的命令");
+            if (hook && !hasCommand) throw new InvalidOperationException("挂钩必须写要跑的命令");
             if (!hook && !hasUrl && !hasCommand)
                 throw new InvalidOperationException("MCP 要么写服务地址，要么写启动命令");
 
@@ -162,7 +162,7 @@ namespace OpenLoop.Service.Plugins
                 ["name"] = string.IsNullOrWhiteSpace(row.Name) ? id : row.Name.Trim()
             };
 
-            // 钩子只有命令这一种传输；MCP 的 url 与 command 二选一（写 url 就不带 command）
+            // 挂钩只有命令这一种传输；MCP 的 url 与 command 二选一（写 url 就不带 command）
             if (hasUrl)
             {
                 doc["url"] = row.Url.Trim();
@@ -259,7 +259,7 @@ namespace OpenLoop.Service.Plugins
     }
 
     /// <summary>
-    /// 一份全局钩子清单：<c>%APPDATA%\OpenLoop\hooks\&lt;id&gt;\hook.json</c>。
+    /// 一份全局挂钩清单：<c>%APPDATA%\OpenLoop\hooks\&lt;id&gt;\hook.json</c>。
     /// 字段与插件清单里的 <c>hooks</c> 段同形，运行时用同一个 <see cref="ProcessToolHook"/>。
     /// </summary>
     public sealed class HookManifest
@@ -270,7 +270,7 @@ namespace OpenLoop.Service.Plugins
         public List<string> Args { get; set; } = [];
         public int TimeoutMs { get; set; } = 5000;
 
-        /// <summary>清单所在目录（钩子进程的工作目录）。</summary>
+        /// <summary>清单所在目录（挂钩进程的工作目录）。</summary>
         public string Root { get; set; }
 
         public PluginHooksContribution ToContribution()

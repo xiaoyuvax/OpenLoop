@@ -40,7 +40,7 @@ namespace OpenLoop.Core.Store
         public const string Limit = "limit";
         public const string Guard = "guard";
 
-        /// <summary>工具调用前后的钩子（全局安装，按工作区激活）。</summary>
+        /// <summary>工具调用前后的挂钩（全局安装，按工作区激活）。</summary>
         public const string Hook = "hook";
 
         /// <summary>MCP 服务端（全局安装，按工作区激活）。</summary>

@@ -22,6 +22,9 @@ namespace OpenLoop.Service.OpenUI
         public Task<string> EvalAsync(string owner, string js, CancellationToken ct)
             => CallAsync("LoopAppEvalFor", ct, _owner, js);
 
+        public Task<string> TableAsync(string owner, string markdown, string window, CancellationToken ct)
+            => CallAsync("LoopAppTableFor", ct, _owner, markdown, window ?? "");
+
         public Task<string> ReloadAsync(string owner, CancellationToken ct)
             => CallAsync("LoopAppReloadFor", ct, _owner);
 

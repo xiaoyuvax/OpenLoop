@@ -114,6 +114,7 @@ namespace OpenLoop.Service.Tests
         {
             public Task<string> OpenAsync(string o, string u, string w, string k, CancellationToken c) => Task.FromResult("");
             public Task<string> EvalAsync(string o, string j, CancellationToken c) => Task.FromResult("");
+            public Task<string> TableAsync(string o, string m, string w, CancellationToken c) => Task.FromResult("");
             public Task<string> ReloadAsync(string o, CancellationToken c) => Task.FromResult("");
             public Task<string> ShotAsync(string o, CancellationToken c) => Task.FromResult("");
             public Task<string> StateAsync(string o, CancellationToken c) => Task.FromResult("");
@@ -121,6 +122,28 @@ namespace OpenLoop.Service.Tests
             public Task<string> DockAsync(string o, CancellationToken c) => Task.FromResult("");
             public Task<string> InteractAsync(string o, bool e, CancellationToken c) => Task.FromResult("");
             public Task<string> CloseAsync(string o, CancellationToken c) => Task.FromResult("");
+        }
+
+        /// <summary>
+        /// 快速表格渲染：生成的注入脚本必须包含表格原文（JSON 转义后）且不触碰磁盘。
+        /// 解析逻辑（表头/分隔线/数据行）是注入脚本的运行时行为，此处只保证数据正确嵌入。
+        /// </summary>
+        [Theory]
+        [InlineData("| 名称 | 值 |\n| --- | --- |\n| 甲 | 1 |")]
+        [InlineData("| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |")]
+        [InlineData("前文\n\n| C | D |\n| --- | --- |\n| 5 | 6 |")]
+        public void TableRender_Script_Embeds_The_Markdown(string markdown)
+        {
+            string js = LoopAppTableRender.Script(markdown);
+
+            // markdown 以 JSON 字符串嵌入：原文里的 | 与中文都在脚本里
+            string escaped = System.Text.Json.JsonSerializer.Serialize(markdown);
+            Assert.Contains(escaped, js, StringComparison.Ordinal);
+            // 脚本是一次性 IIFE，注入后返回行列数
+            Assert.Contains("JSON.stringify({header:header.length,rows:rows.length})", js);
+            // 不写盘：脚本没有任何文件/磁盘操作
+            Assert.DoesNotContain("File", js);
+            Assert.DoesNotContain("fetch", js);
         }
         [Fact]
         public void List_does_not_create_the_directory()

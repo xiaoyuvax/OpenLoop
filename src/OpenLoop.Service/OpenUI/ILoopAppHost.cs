@@ -9,6 +9,7 @@ namespace OpenLoop.Service.OpenUI
     {
         Task<string> OpenAsync(string owner, string url, string window, string closeKey, CancellationToken ct);
         Task<string> EvalAsync(string owner, string js, CancellationToken ct);
+        Task<string> TableAsync(string owner, string markdown, string window, CancellationToken ct);
         Task<string> ReloadAsync(string owner, CancellationToken ct);
         Task<string> ShotAsync(string owner, CancellationToken ct);
         Task<string> StateAsync(string owner, CancellationToken ct);

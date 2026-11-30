@@ -28,18 +28,19 @@ namespace OpenLoop.Service.OpenUI
         public string Description =>
             "在壳的内嵌浏览器里即时生成/迭代界面（LoopApp）。create 建目录并复制运行时、open 打开、" +
             "eval 在页面里执行 JS、reload 重新加载（改完文件用这个，不要用 location.reload()）、shot 截图、drain 取页面攒下的事件、" +
-            "list 列已有应用。页面用 ui.submit 把数据作为一条用户消息送回本会话；" +
+            "list 列已有应用、table 直接把 markdown 表格渲染进浏览器（不写盘，最快）。页面用 ui.submit 把数据作为一条用户消息送回本会话；" +
             "任务做完就 close（隐藏页面并收起「网页」标签，实例闲置到点自动销毁）。" +
             "停靠还是独立窗口默认按页面布局自动判定，open 时可用 window 指定；" +
             "独立窗口的默认关法是右上角 X（关窗即销毁页面、释放内存）；也可用 closeKey 指定一个键代劳，别挑 Esc 这类容易误触的。" +
             "只在需要用户填表/看表/反复调视觉时用；一次问答用 AskUser。";
 
         public string ParamsSchema =>
-            "action: create|open|eval|reload|shot|drain|state|list|close|undock|dock|interact（必填）; " +
+            "action: create|open|eval|reload|shot|drain|state|list|close|undock|dock|interact|table（必填）; " +
             "name: string（应用名，create/open 必填）; title?: string（显示标题）; " +
             "window?: dock|float|auto（open 时生效，默认 auto：按布局自动判定；横版/内容多→float，纵向小表单→dock）; " +
             "closeKey?: string（open/undock 时生效，可选；独立窗口的关闭键，如 Ctrl+W——别用 Esc。按下即关窗并销毁页面）; " +
-            "js?: string（eval 必填）; enabled?: bool（interact，默认 true）";
+            "js?: string（eval 必填）; enabled?: bool（interact，默认 true）; " +
+            "markdown?: string（table 必填：要渲染的 markdown 表格原文，不写盘、直接注入浏览器展示）";
 
         public bool IsReadOnly => false;
 
@@ -65,6 +66,13 @@ namespace OpenLoop.Service.OpenUI
                     case "drain":
                         return Ok(await _host.EvalAsync(_owner,
                             "JSON.stringify(window.__openui ? window.__openui.events : [])", ct));
+                    case "table":
+                        {
+                            string md = args.Str("markdown") ?? args.Str("md") ?? args.Str("text");
+                            if (string.IsNullOrWhiteSpace(md))
+                                return AgentToolResult.Failure("table 需要 markdown（markdown 参数）");
+                            return Ok(await _host.TableAsync(_owner, md, args.Str("window"), ct));
+                        }
                     case "reload": return Ok(await _host.ReloadAsync(_owner, ct));
                     case "shot": return Ok(await _host.ShotAsync(_owner, ct));
                     case "undock": return Ok(await _host.UndockAsync(_owner, args.Str("closeKey"), ct));

@@ -43,7 +43,7 @@ namespace OpenLoop.App
             _ = ReloadAllAsync();
         }
 
-        /// <summary>当前停在哪个页（技能 / 规则 / 限制 / 护栏 / 钩子 / MCP），「让Agent辅助我配置」按它给上下文。</summary>
+        /// <summary>当前停在哪个页（技能 / 规则 / 限制 / 护栏 / 挂钩 / MCP），「让Agent辅助我配置」按它给上下文。</summary>
         public string CurrentPage => PageName(PageKind(_tabs.SelectedIndex));
 
         private static string PageName(string kind) => kind switch
@@ -179,7 +179,7 @@ namespace OpenLoop.App
             table.Columns.Add(new AntdUI.Column("Params", Localization.T("HarnessColParams")) { Ellipsis = true, MinWidth = "160", MaxWidth = "560" });
             table.Columns.Add(new AntdUI.Column("Note", Localization.T("ColDescription")) { Ellipsis = true, MaxWidth = "380" });
             table.Columns[0].Render = (_, data, _) => Badge(data as ObjectRow);
-            // 钩子 / MCP 的参数在它们的安装清单里，这一页没有可调参数，参数列空着只会占地方
+            // 挂钩 / MCP 的参数在它们的安装清单里，这一页没有可调参数，参数列空着只会占地方
             if (HarnessObjects.IsInstalled(kind)) table.Columns[2].Visible = false;
             table.DataSource = _rows[kind] = [];
             table.SelectIndexChanged += (_, _) => UpdateButtons(kind);
@@ -356,7 +356,7 @@ namespace OpenLoop.App
         {
             var rows = Selected(kind);
             bool any = rows.Count > 0;
-            // 钩子 / MCP 的清单在全局安装目录，界面只能决定本工作区启不启用
+            // 挂钩 / MCP 的清单在全局安装目录，界面只能决定本工作区启不启用
             bool installed = HarnessObjects.IsInstalled(kind);
             _toggleButtons[kind].Text = !any ? Localization.T("SkillToggle")
                 : rows.Any(row => row.On) ? Localization.T("SkillDisable")

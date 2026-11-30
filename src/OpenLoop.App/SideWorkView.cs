@@ -24,6 +24,7 @@ namespace OpenLoop.App
         private Func<AppSettings> _settings;
         private CancellationTokenSource _cts;
         private string _workspace = "";
+        private string _owner = "";
         private string _model = "";
         private string _effort = "";
         private bool _running;
@@ -55,6 +56,9 @@ namespace OpenLoop.App
         /// <summary>宿主注入：旁路所属会话的标题，审批弹框标注来源用。</summary>
         internal string HostTitle { get; set; }
         private string _hostTitle => HostTitle ?? "";
+
+        /// <summary>宿主注入：旁路所属会话的 id（与主会话共享同一个右侧栏浏览器，LoopApp 工具按它定位）。</summary>
+        internal string OwnerId { get; set; }
 
         /// <summary>侧栏切到别的页时暂停渲染（旁路照常跑，数据照常写；切回来按最新数据重建）。
         /// 与 SessionView / LoopView 的 SetActive 同一口径。</summary>
@@ -187,8 +191,15 @@ namespace OpenLoop.App
             OpenLoop.Core.Safety.ApprovalHandler approve =
                 fullAccess ? _ => OpenLoop.Core.Safety.ApprovalDecision.AllowOnce : AskApproval;
             scope.Approve = approve;
+            IEnumerable<ITool> extra = null;
+            // 旁路与主会话共享右侧栏浏览器：把 LoopApp 工具也交给旁路（表格标签点击直接在这里渲染，不占主会话）。
+            if (!string.IsNullOrWhiteSpace(_owner))
+            {
+                var loopApps = OpenLoop.Service.OpenUI.LoopAppTools.For(_workspace, _owner);
+                if (loopApps.Any()) extra = extra == null ? loopApps : extra.Concat(loopApps);
+            }
             var tools = ToolRegistry.Workspace(scope, approve, skills, fullAccess,
-                null,
+                extra,
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(_workspace));
             TraceWriter trace;
             try

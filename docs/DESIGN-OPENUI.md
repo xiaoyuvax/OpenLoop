@@ -385,7 +385,7 @@ token 与 Cookie 的区别正是要害：Cookie 回答「这个人是谁」（�
 | `create` / `open` | ✓ | ✓ | |
 | 改文件 + 刷新 | ✓ | ✓ | Web 靠版本戳轮询，慢 0.8–3s |
 | `eval` | ✓ | ✗ | 浏览器里没有远程执行入口；工具明确回「当前壳不支持 eval，改文件后页面会自动刷新」 |
-| `shot` | ✓ | ✗ | 只能走 WebPuppet 的 DOM 截图钩子（需页面勾选），不纳入默认路径 |
+| `shot` | ✓ | ✗ | 只能走 WebPuppet 的 DOM 截图挂钩（需页面勾选），不纳入默认路径 |
 | `undock` | ✓ | 用户点按钮 | `window.open` 需要手势 |
 | 页面 → agent | ✓ | ✓ | 同一份 action |
 

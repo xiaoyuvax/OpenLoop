@@ -468,6 +468,7 @@ namespace OpenLoop.App
             _lblStatus.TextChanged += (_, _) => ApplyDetail();
             _sideBtw.Initialize(_workspace, settings);
             _sideBtw.HostTitle = _lblTitle.Text;   // 旁路审批弹框标注来源会话
+            _sideBtw.OwnerId = _sessionId;          // 旁路与主会话共享右侧栏浏览器（LoopApp 工具按这个定位）
             // Harness 页：与 Worker 同一套入口，演进/回滚走 I 的 /api/loop/*
             _harness.Initialize(() => _workspace, settings, () => _model, () => _effort, Notify);
             _harness.SetBusy(_running);
@@ -1193,7 +1194,7 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，走 /loopapp 流程生成 html 表格给用户查阅。</summary>
+        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，在右侧栏旁路里用 LoopApp 快速渲染（不占主会话）。</summary>
         private void OnChatTableAppClicked(object sender, ChatTableAppClickedEventArgs e)
         {
             string table = e?.Text;
@@ -1203,7 +1204,9 @@ namespace OpenLoop.App
                 Notify(Localization.T("未找到表格"), Localization.T("这一条里没有可展示的 markdown 表格。"), error: true);
                 return;
             }
-            RunLoopApp(SessionView.LoopAppTableRequest(table));
+            // 走右侧旁路：旁路有自己的 agent 上下文，LoopApp 工具已注入（owner = 本会话 id，共享右侧栏浏览器），
+            // 让旁路用 LoopApp(table=...) 直接渲染，主会话不被打断。
+            RunSideWork(SessionView.LoopAppTableRequest(table));
         }
 
         /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>

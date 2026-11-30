@@ -28,6 +28,11 @@ namespace OpenLoop.App
         public OperationResult LoopAppEvalFor(string sessionId, string js)
             => OnLoopAppBrowser(sessionId, browser => browser.LoopAppEval(js));
 
+        /// <summary>直接把 markdown 表格渲染进某个会话自己的浏览器（不写盘，最快）。</summary>
+        [PuppetAction(Desc = "把 markdown 表格直接渲染进某个会话自己的浏览器（不写盘）；sessionId 为空=当前会话；window=dock|float")]
+        public OperationResult LoopAppTableFor(string sessionId, string markdown, string window = null)
+            => OnLoopAppBrowser(sessionId, browser => browser.LoopAppTable(markdown, window));
+
         /// <summary>重新加载某个会话自己的 LoopApp（改完文件用这个）。</summary>
         [PuppetAction(Desc = "重新加载某个会话自己的 LoopApp；sessionId 为空=当前会话")]
         public OperationResult LoopAppReloadFor(string sessionId)

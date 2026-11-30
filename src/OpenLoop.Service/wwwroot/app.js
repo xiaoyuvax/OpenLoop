@@ -318,21 +318,21 @@ const EN = {
   "存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，": "Saved changes apply at once and the provider dropdown picks them up within seconds. \"Edit\" only changes the URL and key of provider plugins;",
   "工具/MCP 型插件的清单自己去目录里改；「卸载」把整个目录移进回收目录，可捞回。": "change the manifest of tool/MCP plugins in their directory; \"Uninstall\" moves the whole directory to a recycle folder and can be restored.",
   "同名插件工作区优先，全局新插件点「添加」时写进当前工作区。": "Workspace plugins win over same-name global ones; \"Add\" writes new plugins into the current workspace.",
-  "钩子": "Hooks",
+  "挂钩": "Hooks",
   "安装目录": "Install folder",
-  "还没有钩子": "No hooks yet",
+  "还没有挂钩": "No hooks yet",
   "还没有 MCP 服务端": "No MCP servers yet",
   "读取扩展失败：": "Cannot read extensions: ",
-  "只装在全局目录（钩子程序与 MCP 端点没有「工作区的版本」）。装好之后去 Harness 配置里按工作区启用或停用——装不等于用。卸载会把目录搬进回收目录，可捞回。": "Installed only in the global folder (a hook program or an MCP endpoint has no per-workspace version). Once installed, enable it per workspace in Harness settings — installed is not the same as enabled. Uninstall moves the folder to the recycle bin and it can be restored.",
+  "只装在全局目录（挂钩程序与 MCP 端点没有「工作区的版本」）。装好之后去 Harness 配置里按工作区启用或停用——装不等于用。卸载会把目录搬进回收目录，可捞回。": "Installed only in the global folder (a hook program or an MCP endpoint has no per-workspace version). Once installed, enable it per workspace in Harness settings — installed is not the same as enabled. Uninstall moves the folder to the recycle bin and it can be restored.",
   "卸载后目录会移进回收目录，可捞回。确定卸载？": "The folder moves to the recycle bin and can be restored. Uninstall?",
-  "编辑钩子": "Edit hook",
-  "新建钩子": "New hook",
+  "编辑挂钩": "Edit hook",
+  "新建挂钩": "New hook",
   "编辑 MCP 服务端": "Edit MCP server",
   "新建 MCP 服务端": "New MCP server",
   "id（也是目录名），例如 puppet-mcp": "id (also the folder name), e.g. puppet-mcp",
   "显示名称，留空用 id": "Display name; blank uses the id",
   "Streamable HTTP 地址，例如 http://127.0.0.1:19190/mcp（与命令二选一）": "Streamable HTTP URL, e.g. http://127.0.0.1:19190/mcp (or a command instead)",
-  "要跑的钩子程序，例如 node": "Hook program to run, e.g. node",
+  "要跑的挂钩程序，例如 node": "Hook program to run, e.g. node",
   "stdio 启动命令（与地址二选一），例如 node": "stdio command (instead of a URL), e.g. node",
   "参数，空格分隔": "Arguments, space separated",
   "密钥环境变量名，例如 PUPPET_KEY": "Key env var name, e.g. PUPPET_KEY",
@@ -1531,7 +1531,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
       skills.length ? h('pre', { className: 'ol-tools', style: { maxHeight: 240 } }, skills.join('\n')) : null));
 }
 
-// ---------------- Puppet 页面钩子 ----------------
+// ---------------- Puppet 页面挂钩 ----------------
 
 async function capturePage(region) {
   const root = document.documentElement;
@@ -2122,7 +2122,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       + t('同名插件工作区优先，全局新插件点「添加」时写进当前工作区。'))
   ];
 
-  // 钩子与 MCP：全局安装、按工作区启用。两页结构同构，只有字段与说明不同。
+  // 挂钩与 MCP：全局安装、按工作区启用。两页结构同构，只有字段与说明不同。
   const extensionPage = kind => {
     const data = extensions[kind] || { rows: [] };
     const rows = data.rows || [];
@@ -2146,7 +2146,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       },
         data.error ? h(Muted, { style: { display: 'block', padding: 8 } }, data.error)
           : rows.length === 0
-            ? h(Muted, { style: { display: 'block', padding: 8 } }, hook ? t('还没有钩子') : t('还没有 MCP 服务端'))
+            ? h(Muted, { style: { display: 'block', padding: 8 } }, hook ? t('还没有挂钩') : t('还没有 MCP 服务端'))
             : rows.map(row => h('div', {
               key: row.directory,
               style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
@@ -2162,7 +2162,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
               }, t('编辑')),
               h(Button, { size: 'small', danger: true, onClick: () => removeExtension(kind, row) }, t('卸载'))))),
       h(SettingHint, { key: 'note' },
-        t('只装在全局目录（钩子程序与 MCP 端点没有「工作区的版本」）。装好之后去 Harness 配置里按工作区启用或停用——装不等于用。卸载会把目录搬进回收目录，可捞回。'))
+        t('只装在全局目录（挂钩程序与 MCP 端点没有「工作区的版本」）。装好之后去 Harness 配置里按工作区启用或停用——装不等于用。卸载会把目录搬进回收目录，可捞回。'))
     ];
   };
 
@@ -2175,7 +2175,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         { key: 'models', label: t('模型'), children: h('div', { style: { paddingTop: 12 } }, models) },
         { key: 'skills', label: t('技能'), children: h('div', { style: { paddingTop: 12 } }, skillsPage) },
         { key: 'plugins', label: t('插件'), children: h('div', { style: { paddingTop: 12 } }, pluginsPage) },
-        { key: 'hooks', label: t('钩子'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('hook')) },
+        { key: 'hooks', label: t('挂钩'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('hook')) },
         { key: 'mcp', label: t('MCP'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('mcp')) },
         { key: 'collab', label: t('协作'), children: h('div', { style: { paddingTop: 12 } }, collab) }
       ]
@@ -2221,8 +2221,8 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     h(Modal, {
       open: extensionDraft != null,
       title: extensionDraft?.directory
-        ? t(extensionDraft.kind === 'hook' ? '编辑钩子' : '编辑 MCP 服务端')
-        : t(extensionDraft?.kind === 'hook' ? '新建钩子' : '新建 MCP 服务端'),
+        ? t(extensionDraft.kind === 'hook' ? '编辑挂钩' : '编辑 MCP 服务端')
+        : t(extensionDraft?.kind === 'hook' ? '新建挂钩' : '新建 MCP 服务端'),
       okText: t('保存'), cancelText: t('取消'), width: 560,
       onOk: saveExtension, onCancel: () => setExtensionDraft(null)
     },
@@ -2246,7 +2246,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         h(Input, {
           value: extensionDraft.command || '',
           placeholder: extensionDraft.kind === 'hook'
-            ? t('要跑的钩子程序，例如 node')
+            ? t('要跑的挂钩程序，例如 node')
             : t('stdio 启动命令（与地址二选一），例如 node'),
           onChange: e => setExtensionDraft(d => ({ ...d, command: e.target.value }))
         }),
@@ -2463,7 +2463,7 @@ function App() {
   useEffect(() => {
     let alive = true;
     // 页面状态每秒上报一次：内容没变就别发（指纹去重），页面在后台时降到 5 秒一次。
-    // 这只是给 Puppet 的观测钩子，不是业务数据，少发几拍不影响任何流程。
+    // 这只是给 Puppet 的观测挂钩，不是业务数据，少发几拍不影响任何流程。
     let lastState = '';
     const tick = async () => {
       const s = stateRef.current;
@@ -2484,7 +2484,7 @@ function App() {
       const fingerprint = JSON.stringify(body);
       if (fingerprint !== lastState || s.shot) {
         lastState = fingerprint;
-        try { await post('/api/puppet/state', body); } catch { /* 旧宿主没有钩子 */ }
+        try { await post('/api/puppet/state', body); } catch { /* 旧宿主没有挂钩 */ }
       }
       if (s.shot) {
         try {

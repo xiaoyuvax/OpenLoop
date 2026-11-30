@@ -5,7 +5,7 @@ using Xunit;
 namespace OpenLoop.Core.Tests
 {
     /// <summary>
-    /// 工具钩子：只改参数/只换输出文本，拒与抛异常都当放行；受理标记与附件不被钩子改动。
+    /// 工具挂钩：只改参数/只换输出文本，拒与抛异常都当放行；受理标记与附件不被挂钩改动。
     /// </summary>
     public class ToolHookTests
     {
@@ -85,8 +85,8 @@ namespace OpenLoop.Core.Tests
             var tool = new FakeTool { Handler = _ => AgentToolResult.Success("ok") };
             var hook = new StubHook
             {
-                Before = _ => throw new InvalidOperationException("钩子炸了"),
-                After = (_, _) => throw new InvalidOperationException("钩子炸了")
+                Before = _ => throw new InvalidOperationException("挂钩炸了"),
+                After = (_, _) => throw new InvalidOperationException("挂钩炸了")
             };
             var reasoner = new ScriptedReasoner(Loops.Call("echo"), "完成");
 

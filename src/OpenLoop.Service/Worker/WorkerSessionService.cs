@@ -188,13 +188,13 @@ namespace OpenLoop.Service.Worker
             if (skillProblems.Count > 0)
                 AppLog.Warn("技能不可用：" + string.Join("；", skillProblems));
 
-            // 钩子与 MCP 是全局安装、按本工作区激活：激活集里没有的一个都不接（与技能同一口径）
+            // 挂钩与 MCP 是全局安装、按本工作区激活：激活集里没有的一个都不接（与技能同一口径）
             using var extensions = ExtensionCatalog.Load(
                 workspace,
                 ExtensionCatalog.ActiveIds(activation, HarnessObjects.Hook),
                 ExtensionCatalog.ActiveIds(activation, HarnessObjects.Mcp));
             if (extensions.ActiveHooks.Count > 0 || extensions.McpServers.Count > 0)
-                AppLog.Info($"扩展：钩子 {extensions.ActiveHooks.Count} 个、MCP {extensions.McpServers.Count} 个");
+                AppLog.Info($"扩展：挂钩 {extensions.ActiveHooks.Count} 个、MCP {extensions.McpServers.Count} 个");
 
             scope.Approve = approve;
             var tools = ToolRegistry.Workspace(

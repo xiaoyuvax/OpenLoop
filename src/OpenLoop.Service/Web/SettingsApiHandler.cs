@@ -545,10 +545,10 @@ namespace OpenLoop.Service.Web
             }
         }
 
-        // ---------------- 全局扩展（钩子 / MCP） ----------------
+        // ---------------- 全局扩展（挂钩 / MCP） ----------------
 
         /// <summary>
-        /// 钩子与 MCP 只装在全局目录，所以这两页没有 scope 参数：
+        /// 挂钩与 MCP 只装在全局目录，所以这两页没有 scope 参数：
         /// 工作区只决定启不启用（Harness 配置窗口里改），安装与卸载是全局动作。
         /// </summary>
         private static object ExtensionRows(WebRequest req)

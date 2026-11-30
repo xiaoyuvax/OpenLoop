@@ -5,7 +5,7 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>
-    /// 钩子与 MCP 是全局安装、按工作区激活的：装了什么不重要，激活集里没列的就不接。
+    /// 挂钩与 MCP 是全局安装、按工作区激活的：装了什么不重要，激活集里没列的就不接。
     /// 这里用假清单（不真跑进程）验过滤与去重，不联网、不起子进程。
     /// </summary>
     public class ExtensionCatalogTests : IDisposable

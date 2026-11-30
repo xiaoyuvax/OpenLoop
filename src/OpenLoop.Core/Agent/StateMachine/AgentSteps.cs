@@ -468,10 +468,10 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>
-        /// 一次真实执行（含插件钩子）：Before 可拒（当失败结果回给模型）或换参数，
-        /// After 可换回填给模型的文本。钩子抛异常一律当放行——它是可选增强，不许拖垮会话。
+        /// 一次真实执行（含插件挂钩）：Before 可拒（当失败结果回给模型）或换参数，
+        /// After 可换回填给模型的文本。挂钩抛异常一律当放行——它是可选增强，不许拖垮会话。
         /// 换过的参数照样进工具自己的 <see cref="OpenLoop.Core.Safety.WorkspaceScope"/> 与审批，
-        /// 换过的文本照样过 <see cref="OpenLoop.Core.Tools.ToolText.Clip"/>，所以钩子只能收紧不能放宽。
+        /// 换过的文本照样过 <see cref="OpenLoop.Core.Tools.ToolText.Clip"/>，所以挂钩只能收紧不能放宽。
         /// </summary>
         private static async Task<AgentToolResult> ExecuteWithHooksAsync(
             AgentRunContext context, string tool, Dictionary<string, object> args, CancellationToken ct)
@@ -508,7 +508,7 @@ namespace OpenLoop.Core.Agent
                 catch { continue; }
 
                 if (replaced == null) continue;
-                // 只换文本：受理标记、挂起名与附件都原样保留，钩子改不了「这算不算完成」。
+                // 只换文本：受理标记、挂起名与附件都原样保留，挂钩改不了「这算不算完成」。
                 if (!result.Ok) continue;
                 result = new AgentToolResult
                 {

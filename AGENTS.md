@@ -13,11 +13,11 @@
   - 失败轮（`执行失败：…`、额度耗尽等错误中断）不续发队列：步后与轮后都不发，队列留在原地；等新的输入（用户发送，或自愈发的「继续」）激活会话后，才按原规则继续处理队列。
 - **Web 壳（`src/OpenLoop.Service/wwwroot`）与 WinForms 壳（`src/OpenLoop.App`）同样要保持对齐**：同一功能在两侧都要有，Web 的布局与交互尽量按 WinForms 的布局（左项目/会话、中对话、右详情/预览、顶部状态与模型）还原，不要各写一套信息架构。
 - **Harness 是工作区级的七类对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**、**Mcp**；Limit/Guard 含自愈参数（连接重试、免费额度恢复、退化输出、参数修复）。激活集与二进制分开管理（`.openloop/` 存运行态），同一二进制在不同工作区可以是不同形态。
-- **Hook / Mcp 是「全局安装、按工作区启用」的扩展**（与 Skill 的区别：技能可以有工作区副本，钩子程序与 MCP 端点不存在「这个工作区的版本」）：
+- **Hook / Mcp 是「全局安装、按工作区启用」的扩展**（与 Skill 的区别：技能可以有工作区副本，挂钩程序与 MCP 端点不存在「这个工作区的版本」）：
   - 安装层：`%APPDATA%\OpenLoop\hooks\<id>\hook.json`（`command` / `args` / `timeoutMs`）与 `%APPDATA%\OpenLoop\mcp\<id>\mcp.json`（`url` 或 `command`/`args`、`keyEnv`/`keyFile`、`timeoutMs`），各一份独立清单，**不写在 `plugin.json` 里**；读写走 `ExtensionStore`，运行时装载走 `ExtensionCatalog`（`src\OpenLoop.Service\Plugins\`）。根路径由 `AppPaths.HooksRoot` / `McpRoot` 给出（可用 `OPENLOOP_HOOKS_ROOT` / `OPENLOOP_MCP_ROOT` 覆盖）。
   - 激活层：账本特征 `hook.<id>` / `mcp.<id>`，与 skill 同一套「在不在激活集」语义。Worker（`WorkerSessionService`）与 Loop（`LoopSessionHost.Run`）开轮都按激活集装载，**没激活的一个都不接**；拿不到激活集时与其余 harness 同口径（全部关闭）。
   - 装不等于用：`ListObjects` 时按安装现状登记特征并清掉已卸载的引用（`RegisterFeatures` / `Prune`），但新装的不自动启用。
-  - 界面：设置页「钩子」「MCP」两页管安装（全局，无工作区副本）；Harness 配置窗口的「钩子」「MCP」两页管本工作区启停，没有参数与恢复默认（参数在安装清单里）。
+  - 界面：设置页「挂钩」「MCP」两页管安装（全局，无工作区副本）；Harness 配置窗口的「挂钩」「MCP」两页管本工作区启停，没有参数与恢复默认（参数在安装清单里）。
   - 旧 `plugin.json` 里的 `mcp` / `hooks` 段仍被读到（`ExtensionCatalog` 的只读兼容，按 url/command 去重），但 `PluginCatalog.IsPlugin` 不再把「只有 mcp/hooks」的清单算作插件：它们不出现在插件页，也不在插件目录起进程。
 - **演进 = 非即时集中分析**：findings 与运行证据先攒着，到点集中分诊一次，判 `harness / source / unknown`；harness 类出激活集候选并过 Gate，source 类写 `loop/dispatch/<batch>.md` 派单，状态记 `loop/triage.jsonl`（追加式，按 id 取最后一条）。`/report` 只落账、不触发演进。
 - **问题账本（`LedgerForm`）是演进的可视化流程设施**（Worker 壳的 Harness 页与 Worker 会话的「问题账本」按钮打开；账本只属于该工作区项目，不跨工作区）：findings 分 `源码 / Harness 方案 / 未分诊` 三栏（未分诊在最前），每栏都有类型/状态/级别筛选与搜索框、全选与删除（删除 = 记为 `dropped` 并从列表隐去，`findings.jsonl` 原文保留），勾选支持 Shift 连选；顶部工具栏（提供商 / 模型 / 只看免费 / 推理强度）指定本窗口启动的处理与评测会话用哪个模型，不写回设置；可勾选、刷新、看统计。未分诊栏「启动分诊」起一个同工作区可见的会话判方向（`MarkFinding` 带 `target` 回写，状态留 open；OpenLoop 自身工作区起 Loop 会话，其它工作区起 Worker 会话；Worker 提示词让 agent 直接读该工作区的 `.openloop/loop/findings.jsonl`，Loop 用 `ReadEvidence`）；**落账时自报的 target 只是初判**：`triage.jsonl` 里没有带 target 的记录就不算分诊过，条目留在未分诊栏、可被重新判方向。源码栏「启动处理会话」按工作区归属起会话：工作区 = OpenLoop 源码工作树（`LoopScope.SourceRoot`）时起 **Loop 会话**（Loop 才是 OpenLoop 自己的 Worker，源码有完全管理权、有证据通道），其它项目工作区起该工作区的 **Worker 会话**（提示词带 finding id，处理完用 `MarkFinding` 回写 done/dropped；账本是该工作区项目的内部设施，源码类 findings 指该项目的源码）；Harness 栏「启动评测」让 I 生成候选包（`CandidateStore`，**只有一份**，重复评测覆盖它），再起两个可见评测会话各调 `RunEval(baseline|candidate)`（`RunEval` 只在 I 上，评测对象仍是该工作区项目的 Harness），两侧都返回且候选严格更好才可采纳；「演进一轮」由用户采纳（激活版本 + 裁决 + 评估报告 + 本轮 findings 标 done）。自动演进只生成候选包，不自动评测/采纳。窗口只是流程设施，所有动作都能手工完成。
@@ -60,7 +60,7 @@
 - **启动后先验 Puppet 再干活**：9090 常被 VeniceMan 占用、会自动后移到 9091+，逐个探测 9090-9099 找监听端口，用 `%APPDATA%\OpenLoop\puppet.key` 里的 key 调 `zcurl registry`（GET /agent/registry），返回 200 才算可用；没有监听端口说明启动失败，看 `/agent/logs`（`?name=OpenLoop`）或进程日志，不要靠界面肉眼判断。
 - 调用时用 `export ZCURL_KEY=$(cat "$APPDATA/OpenLoop/puppet.key")`（或 `--key`）传入。**不要**把 key 复制进工作区、文档或提交。
 - **多 agent 并发共用同一个 Puppet（常态）**：Agent 侧直接用 `Puppet` 工具——宿主已代报身份、响应自动附 `peers`/`chat`，`say` 带 `to` 即定向投递，不要手写身份参数。只有裸 zcurl 脚本才按 `GET /agent/docs` 带 `agentId`/`agentPurpose`/`agentOp`/`agentWaitEst` 与 `agentDone`；写操作先 `POST /agent/lock/acquire` 再显式 release，读操作不锁（`get`/`state`/`logs`/`CaptureAction`）。换 key 安全（同伴能读到新 key），危险的是重启进程——先 `GET /agent/book` 确认没有同伴。
-- **A/I 自己的 Puppet**：A（19180）/I（19181）在 bus 端口上同时挂 `/agent/*`；内部 Agent 用 `Puppet` 工具 `target=self` 直调进程内 Hub（`ProcessWebRequest`，不经端口/网络），对端用 `target=a|i` 走 Puppet 接口。壳的地址写在 `%APPDATA%\OpenLoop\puppet.endpoint`，`target=shell` 探测。Web 页只是半个 Puppet（实例 `WebUi`：页面状态 + 截图钩子，截图需页面勾选）。
+- **A/I 自己的 Puppet**：A（19180）/I（19181）在 bus 端口上同时挂 `/agent/*`；内部 Agent 用 `Puppet` 工具 `target=self` 直调进程内 Hub（`ProcessWebRequest`，不经端口/网络），对端用 `target=a|i` 走 Puppet 接口。壳的地址写在 `%APPDATA%\OpenLoop\puppet.endpoint`，`target=shell` 探测。Web 页只是半个 Puppet（实例 `WebUi`：页面状态 + 截图挂钩，截图需页面勾选）。
 - `POST /agent/invoke?instance=MainForm&method=<名>`，body 为参数数组；路径参数用正斜杠（反斜杠会被 JSON 转义吞掉）。
 - `GET /agent/get?instance=MainForm&path=<属性>`；`POST /agent/set` body 为 `{"path":..,"value":..}`。
 - 复杂对象判空看 `type` 不看 `value`：`value:null` + 真实 `type` = 有值；`type:null` 才是空。

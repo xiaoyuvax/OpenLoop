@@ -221,6 +221,7 @@ namespace OpenLoop.App
             _sideBtw.Initialize(session.Workspace, settings);
             _sideBtw.ActivatePage = () => ActivatePage?.Invoke() ?? false;
             _sideBtw.HostTitle = Session.Title;
+            _sideBtw.OwnerId = Session.Id;   // 旁路与主会话共享右侧栏浏览器（LoopApp 工具按这个定位）
             // Puppet Action 清单页：双击一行把「/puppet <action> 」填回输入框
             _puppetView.CommandRequested += command =>
             {
@@ -528,7 +529,7 @@ namespace OpenLoop.App
             if (index == 0) ApplyDetail();
         }
 
-        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，走 /loopapp 流程生成 html 表格给用户查阅。</summary>
+        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，在右侧栏旁路里用 LoopApp 快速渲染（不占主会话）。</summary>
         private void OnChatTableAppClicked(object sender, ChatTableAppClickedEventArgs e)
         {
             // e.Text 已经是被点的那张表（一条正文里有多张表时不再总是第一张）；
@@ -540,7 +541,9 @@ namespace OpenLoop.App
                 Notify(Localization.T("未找到表格"), Localization.T("这一条里没有可展示的 markdown 表格。"), error: true);
                 return;
             }
-            _ = RunLoopAppAsync(LoopAppTableRequest(table));
+            // 走右侧旁路：旁路有自己的 agent 上下文，LoopApp 工具已注入（owner = 本会话 id，共享右侧栏浏览器），
+            // 让旁路用 LoopApp(table=...) 直接渲染，主会话不被打断。
+            RunSideWork(LoopAppTableRequest(table));
         }
 
         /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>
@@ -572,9 +575,11 @@ namespace OpenLoop.App
             menu.Show(_chat, _chat.PointToClient(Cursor.Position));
         }
 
-        /// <summary>表格展示的 LoopApp 需求描述：贴原文，让 agent 原样渲染，不要改数据。</summary>
+        /// <summary>表格展示的旁路请求：让旁路用 LoopApp 的 table action 直接把 markdown 渲染进右侧栏浏览器（不写盘、最快）。</summary>
         internal static string LoopAppTableRequest(string table)
-            => "把下面这段 markdown 表格渲染成一个 LoopApp 页面（html 表格）供用户查阅：列名与数据必须与原文完全一致，不要增删行、不要改数值；列多时横向滚动，数据量大使单元格可换行；app.json 用 window:\"float\" 让它开独立窗口。\n\n" + table;
+            => "用 LoopApp 工具渲染下面这张 markdown 表格给用户看："
+               + "调用 LoopApp(action=\"table\", markdown=<原文>)，不要 create/写盘；"
+               + "列名与数据必须与原文完全一致，不要增删行、不要改数值，列多时横向滚动、单元格可换行。表格原文如下：\n\n" + table;
 
         /// <summary>聊天区里点链接：网址进右侧「网页」页，本地路径进「文件」页（文件夹直接用资源管理器打开）。</summary>
         private void OnChatLinkClicked(object sender, ChatLinkClickedEventArgs e)

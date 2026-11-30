@@ -1019,7 +1019,7 @@
     <value>插件提供商</value>
   </data>
   <data name="PluginsNote" xml:space="preserve">
-    <value>工作区插件在 &lt;工作区&gt;/.openloop/plugins，全局插件在 %APPDATA%\OpenLoop\plugins（同名时工作区优先）。存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，工具型请点「打开目录」自己改；「添加」写进当前工作区；「卸载」把目录搬到插件回收目录（%APPDATA%\OpenLoop\plugins-trash）。钩子与 MCP 不在这页：它们在全局的 hooks\ 与 mcp\ 目录，按工作区在 Harness 配置里启用。</value>
+    <value>工作区插件在 &lt;工作区&gt;/.openloop/plugins，全局插件在 %APPDATA%\OpenLoop\plugins（同名时工作区优先）。存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，工具型请点「打开目录」自己改；「添加」写进当前工作区；「卸载」把目录搬到插件回收目录（%APPDATA%\OpenLoop\plugins-trash）。挂钩与 MCP 不在这页：它们在全局的 hooks\ 与 mcp\ 目录，按工作区在 Harness 配置里启用。</value>
   </data>
   <data name="PluginSuffix" xml:space="preserve">
     <value>（插件）</value>
@@ -1295,7 +1295,7 @@
     <value>插件</value>
   </data>
   <data name="TabHooks" xml:space="preserve">
-    <value>钩子</value>
+    <value>挂钩</value>
   </data>
   <data name="TabMcp" xml:space="preserve">
     <value>MCP</value>
@@ -1307,10 +1307,10 @@
     <value>编辑扩展</value>
   </data>
   <data name="HookAddTitle" xml:space="preserve">
-    <value>新建钩子</value>
+    <value>新建挂钩</value>
   </data>
   <data name="HookEditTitle" xml:space="preserve">
-    <value>编辑钩子</value>
+    <value>编辑挂钩</value>
   </data>
   <data name="McpAddTitle" xml:space="preserve">
     <value>新建 MCP 服务端</value>
@@ -1349,7 +1349,7 @@
     <value>密钥文件路径，可用 {root} 指本目录</value>
   </data>
   <data name="HookCommandPlaceholder" xml:space="preserve">
-    <value>要跑的钩子程序，例如 node</value>
+    <value>要跑的挂钩程序，例如 node</value>
   </data>
   <data name="McpUrlPlaceholder" xml:space="preserve">
     <value>Streamable HTTP 地址，例如 http://127.0.0.1:19190/mcp</value>
@@ -1358,7 +1358,7 @@
     <value>stdio 启动命令（与地址二选一），例如 node</value>
   </data>
   <data name="ExtensionNote" xml:space="preserve">
-    <value>全局安装目录：{0}。装好之后在「Harness 配置」里按工作区决定启不启用——钩子会跑外部进程、MCP 会连外部端点，装不等于用。</value>
+    <value>全局安装目录：{0}。装好之后在「Harness 配置」里按工作区决定启不启用——挂钩会跑外部进程、MCP 会连外部端点，装不等于用。</value>
   </data>
   <data name="TabSideWork" xml:space="preserve">
     <value>旁路</value>
@@ -1412,7 +1412,7 @@
     <value>打开目录失败</value>
   </data>
   <data name="NoHooks" xml:space="preserve">
-    <value>还没有钩子</value>
+    <value>还没有挂钩</value>
   </data>
   <data name="NoMcp" xml:space="preserve">
     <value>还没有 MCP 服务端</value>
@@ -1424,7 +1424,7 @@
     <value>卸载后目录会移进回收目录，可捞回。卸载「{0}」？</value>
   </data>
   <data name="ExtensionPageNote" xml:space="preserve">
-    <value>只装在全局目录 {0}（钩子程序与 MCP 端点没有「工作区的版本」）。装好之后去会话菜单的「Harness 配置」里按工作区启用或停用——装不等于用。卸载会把目录搬到回收目录。</value>
+    <value>只装在全局目录 {0}（挂钩程序与 MCP 端点没有「工作区的版本」）。装好之后去会话菜单的「Harness 配置」里按工作区启用或停用——装不等于用。卸载会把目录搬到回收目录。</value>
   </data>
   <data name="UninstallGlobalFirst" xml:space="preserve">
     <value>全局技能请切到「全局」里卸载</value>
@@ -2510,7 +2510,7 @@
     <value>护栏</value>
   </data>
   <data name="HarnessTabHooks" xml:space="preserve">
-    <value>钩子</value>
+    <value>挂钩</value>
   </data>
   <data name="HarnessTabMcp" xml:space="preserve">
     <value>MCP</value>

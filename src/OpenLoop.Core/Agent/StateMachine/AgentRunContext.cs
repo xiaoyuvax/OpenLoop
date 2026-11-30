@@ -27,8 +27,8 @@ namespace OpenLoop.Core.Agent
         public Action<string, Dictionary<string, object>> OnToolStart { get; init; }
 
         /// <summary>
-        /// 工具调用的前后钩子（插件 <c>hooks</c> 贡献）。按顺序跑，并行批次里会被同时调用，
-        /// 实现要自己保证线程安全；任何钩子抛异常都当放行，不影响调用。
+        /// 工具调用的前后挂钩（插件 <c>hooks</c> 贡献）。按顺序跑，并行批次里会被同时调用，
+        /// 实现要自己保证线程安全；任何挂钩抛异常都当放行，不影响调用。
         /// </summary>
         public IReadOnlyList<IToolHook> Hooks { get; init; } = [];
 

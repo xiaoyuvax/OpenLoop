@@ -4,7 +4,7 @@ using OpenLoop.Service.Plugins;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 全局扩展（钩子 / MCP）的最小编辑器：一份清单、一个目录。
+    /// 全局扩展（挂钩 / MCP）的最小编辑器：一份清单、一个目录。
     /// 读写都走 <see cref="ExtensionStore"/>，与 Web 设置页同一份规则。
     /// </summary>
     internal sealed partial class ExtensionEditForm : Form
@@ -27,7 +27,7 @@ namespace OpenLoop.App
                 ? (_creating ? "HookAddTitle" : "HookEditTitle")
                 : (_creating ? "McpAddTitle" : "McpEditTitle"));
 
-            // 钩子只有「命令」一种入口；MCP 可以是服务地址，也可以是本地 stdio 命令
+            // 挂钩只有「命令」一种入口；MCP 可以是服务地址，也可以是本地 stdio 命令
             _lblUrl.Visible = _txtUrl.Visible = !hook;
             _lblKeyEnv.Visible = _txtKeyEnv.Visible = !hook;
             _lblKeyFile.Visible = _txtKeyFile.Visible = !hook;

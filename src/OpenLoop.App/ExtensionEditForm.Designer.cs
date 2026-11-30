@@ -1,6 +1,6 @@
 namespace OpenLoop.App
 {
-    /// <summary>全局扩展（钩子 / MCP）的最小编辑器：编辑已有目录，或在扩展根下新建一个。</summary>
+    /// <summary>全局扩展（挂钩 / MCP）的最小编辑器：编辑已有目录，或在扩展根下新建一个。</summary>
     partial class ExtensionEditForm
     {
         private System.ComponentModel.IContainer components = null;

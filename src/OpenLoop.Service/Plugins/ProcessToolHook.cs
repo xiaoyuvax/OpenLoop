@@ -12,7 +12,7 @@ namespace OpenLoop.Service.Plugins
     /// 每次工具调用前发 <c>before</c>、后发 <c>after</c>。
     /// 回应 <c>{}</c> 表示放行；<c>{"args":{…}}</c> 换参数；<c>{"deny":"…"}</c> 拒绝；
     /// <c>after</c> 回 <c>{"data":"…"}</c> 换回填给模型的文本。
-    /// 进程崩了下次调用重起一次，再崩就摘掉这个钩子——它是可选增强，不许拖垮会话。
+    /// 进程崩了下次调用重起一次，再崩就摘掉这个挂钩——它是可选增强，不许拖垮会话。
     /// </summary>
     public sealed class ProcessToolHook : IToolHook, IDisposable
     {
@@ -35,7 +35,7 @@ namespace OpenLoop.Service.Plugins
         {
         }
 
-        /// <summary>全局钩子清单（<c>hook.json</c>）用这个入口：清单与插件无关。</summary>
+        /// <summary>全局挂钩清单（<c>hook.json</c>）用这个入口：清单与插件无关。</summary>
         public ProcessToolHook(PluginHooksContribution hooks, string root, string id)
         {
             _id = id ?? "";
@@ -109,7 +109,7 @@ namespace OpenLoop.Service.Plugins
                 _stdin.Flush();
 
                 string reply = await _stdout.ReadLineAsync().WaitAsync(_timeout, ct).ConfigureAwait(false);
-                if (reply == null) throw new IOException("钩子进程已退出");
+                if (reply == null) throw new IOException("挂钩进程已退出");
 
                 reply = reply.Trim();
                 if (reply.Length == 0 || reply[0] != '{') return null;
@@ -137,7 +137,7 @@ namespace OpenLoop.Service.Plugins
             }
             catch (Exception ex)
             {
-                // 钩子坏了就摘掉它：工具调用本身继续，只是没有这一层增强。
+                // 挂钩坏了就摘掉它：工具调用本身继续，只是没有这一层增强。
                 Drop();
                 if (_restarts++ >= 1)
                 {
@@ -176,7 +176,7 @@ namespace OpenLoop.Service.Plugins
             foreach (string argument in _args) startInfo.ArgumentList.Add(argument);
 
             _process = Process.Start(startInfo)
-                       ?? throw new InvalidOperationException("钩子进程无法启动：" + _command);
+                       ?? throw new InvalidOperationException("挂钩进程无法启动：" + _command);
             _stdin = _process.StandardInput;
             _stdout = _process.StandardOutput;
             _process.ErrorDataReceived += (_, e) =>

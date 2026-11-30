@@ -180,6 +180,56 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 把 markdown 表格直接渲染进浏览器，不写盘：导航到 about:blank 再注入一段自包含脚本。
+        /// 比 create→write→open 快一个数量级，适合点表格标签即时展示。
+        /// </summary>
+        [PuppetAction(Desc = "把 markdown 表格直接渲染进本会话的浏览器（不写盘、最快）；window=dock|float")]
+        public OperationResult LoopAppTable(string markdown, string window = null)
+        {
+            if (string.IsNullOrWhiteSpace(markdown))
+                return OperationResult.Failure("markdown 为空");
+            if (string.IsNullOrWhiteSpace(_loopAppsRoot))
+                return OperationResult.Failure("这个浏览器没有绑定会话工作区");
+
+            ResetSubmitted();
+            _windowMode = NormalizeWindowMode(window);
+            _closeKey = "";
+            if (!Navigate("about:blank", out string error)) return OperationResult.Failure(error);
+
+            // 页面是空白壳，真正的渲染由这步脚本注入：等导航完成再写内容
+            return InjectTableAfterLoad(markdown);
+        }
+
+        /// <summary>导航到空白页后把表格内容注入进去（导航是异步的，脚本要等文档就绪）。</summary>
+        private OperationResult InjectTableAfterLoad(string markdown)
+        {
+            string js = LoopAppTableRender.Script(markdown);
+            if (!EnsureCore(out string initError)) return OperationResult.Failure(initError);
+            try
+            {
+                // 轮询等文档就绪（最长 20 秒与 WebView2 泵一致），就绪后注入渲染脚本
+                long start = Environment.TickCount64;
+                string ready = "false";
+                while (Environment.TickCount64 - start < WaitTimeoutMs)
+                {
+                    if (!Eval("document.readyState", out ready, out _) || ready == "\"loading\"")
+                    {
+                        Thread.Sleep(10);
+                        continue;
+                    }
+                    break;
+                }
+                if (!Eval(js, out string value, out string jsError)) return OperationResult.Failure(jsError);
+                SetInteract(true);
+                return OperationResult.Success("已渲染表格", value);
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Failure("渲染表格失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
         /// 重新加载当前 LoopApp。
         /// 不用 <c>location.reload()</c>：经脚本触发的 reload 在 WebView2 里会被静默丢弃
         /// （实测页面时间戳不动），而重新 Navigate 到同一个 URL 是确定生效的。

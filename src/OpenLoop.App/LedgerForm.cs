@@ -483,6 +483,13 @@ namespace OpenLoop.App
                     sb.Append("  建议：").AppendLine(entry.Finding.Suggestion);
             }
             sb.AppendLine();
+            if (!loop)
+            {
+                sb.AppendLine("处理前先做「工作区归属核对」：条目虽在源码栏，但若证据/摘要指向 OpenLoop 自身（src/OpenLoop.*、ChatFlow、FCTB、SessionView/LoopView、Puppet、OpenCode、迭代机制等），说明被误落账：");
+                sb.AppendLine("  用 ReportHost 原样转呈到 OpenLoop 工作区后 MarkFinding(id, status=\"dropped\", note=\"已转呈到 OpenLoop 工作区\")；");
+                sb.AppendLine("  属于其它项目工作区、与本工作区项目无关的：MarkFinding(id, status=\"dropped\", note=\"不属于本工作区项目\")。不再改本工作区代码。");
+                sb.AppendLine();
+            }
             sb.AppendLine("做法：");
             sb.AppendLine("1. 先读相关源码定位根因，不要只改表象；改动范围只覆盖这些 findings。");
             sb.AppendLine("2. 改完跑与改动相关的最小检查（构建 / 测试），把结果写进回复。");
@@ -632,6 +639,16 @@ namespace OpenLoop.App
                     sb.Append("  建议：").AppendLine(entry.Finding.Suggestion);
             }
             sb.AppendLine();
+            if (!loop)
+            {
+                sb.AppendLine("先做「工作区归属核对」：这些条目落在本工作区账本，但问题对象可能属于 OpenLoop 自身或别的项目，逐条先判归属再判方向：");
+                sb.AppendLine("- 属于 OpenLoop 自身（evidence/summary 指向 src/OpenLoop.*、ChatFlow/、FastColoredTextBox/、SessionView/LoopView/壳、Puppet、OpenCode、迭代/换版等 OpenLoop 组件与机制）：");
+                sb.AppendLine("  用 ReportHost 原样转呈到 OpenLoop 工作区（summary/evidence/suggestion 照抄，target/object/kind/severity 沿用），再 MarkFinding(id, status=\"dropped\", note=\"已转呈到 OpenLoop 工作区\")，不再判方向；");
+                sb.AppendLine("  若已确认 OpenLoop 工作区账本存在同一条（读过它的 findings 后），只 MarkFinding(dropped, note=\"OpenLoop 账本已有同条\")，不重复转呈。");
+                sb.AppendLine("- 属于其它项目工作区、与本工作区项目无关：MarkFinding(id, status=\"dropped\", note=\"不属于本工作区项目\")，不再判方向。");
+                sb.AppendLine("- 属于本工作区项目的：继续下面的方向判定。");
+                sb.AppendLine();
+            }
             sb.AppendLine("方向的判据：");
             sb.AppendLine("- harness：问题出在本工作区项目的 Prompt / AGENTS.md / 技能 / 规则 / 阈值参数 / 护栏 —— 只改工作区激活集或这些文本就能消除。");
             sb.AppendLine("- source：问题出在" + (loop ? "OpenLoop 自身的源码" : "本工作区项目的源码") + "（缺陷或设计），要改代码。");
@@ -643,8 +660,10 @@ namespace OpenLoop.App
             else
                 sb.AppendLine("1. 判定前先读证据：直接读 " + Path.Combine(workspace, ".openloop", "loop", "findings.jsonl")
                     + "，必要时看本工作区 .openloop/loop/traces 与项目源码/配置。");
-            sb.AppendLine("2. 逐条调用 MarkFinding(id=\"F-xxx\", target=\"harness|source|unknown\", note=\"一句话理由\")；");
+            sb.AppendLine("2. 归属核对后属于本工作区的，逐条调用 MarkFinding(id=\"F-xxx\", target=\"harness|source|unknown\", note=\"一句话理由\")；");
             sb.AppendLine("   不要同时给 status（还没修，条目要留在待处置）。");
+            if (!loop)
+                sb.AppendLine("   归属核对后判为「非本工作区」的：不调 target，直接 MarkFinding(id, status=\"dropped\", note=\"转呈 OpenLoop 工作区\"或\"不属于本工作区项目\")；涉及 OpenLoop 自身的先用 ReportHost 转呈。");
             sb.AppendLine("3. 这一轮只判方向：不改代码、不改激活集、不提交、不发布、不替换二进制。");
             sb.AppendLine("4. 最后用一两句话汇报每条判到哪一类及理由。");
             return sb.ToString();

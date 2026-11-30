@@ -23,7 +23,7 @@ namespace OpenLoop.Service.Plugins
         public PluginServiceContribution Service { get; set; }
 
         /// <summary>
-        /// 可选：工具调用的前后钩子（一个常驻子进程）。钩子只能收紧不能放宽——
+        /// 可选：工具调用的前后挂钩（一个常驻子进程）。挂钩只能收紧不能放宽——
         /// 换过的参数照样进工具自己的读写边界与审批，换过的输出照样过 <c>ToolText.Clip</c>。
         /// </summary>
         public PluginHooksContribution Hooks { get; set; }
@@ -154,18 +154,18 @@ namespace OpenLoop.Service.Plugins
     }
 
     /// <summary>
-    /// 可选：工具调用的前后钩子。一个常驻子进程，stdin/stdout 各一行 JSON：
+    /// 可选：工具调用的前后挂钩。一个常驻子进程，stdin/stdout 各一行 JSON：
     /// 请求 <c>{"jsonrpc":"2.0","id":N,"params":{"event":"before|after","tool":..,"args":{..}[,"ok":..,"data":..]}}</c>，
     /// 应答 <c>{"jsonrpc":"2.0","id":N,"result":{}}</c>（放行）、<c>{"result":{"args":{..}}}</c>（换参数）、
     /// <c>{"result":{"deny":"理由"}}</c>（不执行）、<c>{"result":{"data":"…"}}</c>（换回填文本）。
-    /// 钩子只能收紧：换过的参数照样进读写边界与审批，换过的文本照样过输出上限。
+    /// 挂钩只能收紧：换过的参数照样进读写边界与审批，换过的文本照样过输出上限。
     /// </summary>
     public sealed class PluginHooksContribution
     {
         public string Command { get; set; }
         public List<string> Args { get; set; } = [];
 
-        /// <summary>单次钩子的超时；超时当放行，并重起一次进程。</summary>
+        /// <summary>单次挂钩的超时；超时当放行，并重起一次进程。</summary>
         public int TimeoutMs { get; set; } = 5000;
     }
 

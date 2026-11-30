@@ -26,7 +26,7 @@ namespace OpenLoop.Service.Tests
             try { Directory.Delete(_root, true); } catch { }
         }
 
-        /// <summary>把样例钩子装成全局钩子清单（hook.json），返回安装根。</summary>
+        /// <summary>把样例挂钩装成全局挂钩清单（hook.json），返回安装根。</summary>
         private string InstallGlobal()
         {
             string root = Path.Combine(_root, "hooks");
@@ -62,7 +62,7 @@ namespace OpenLoop.Service.Tests
                 Tool = "Grep",
                 Args = new Dictionary<string, object> { ["pattern"] = "x", ["path"] = "../外面" }
             }, CancellationToken.None);
-            Assert.Equal("钩子拒绝：Grep 的 path 不许越出工作区", denied.DenyReason);
+            Assert.Equal("挂钩拒绝：Grep 的 path 不许越出工作区", denied.DenyReason);
 
             var allowed = await hook.BeforeAsync(new ToolHookCall
             {
@@ -76,7 +76,7 @@ namespace OpenLoop.Service.Tests
                 AgentToolResult.Success(longText), CancellationToken.None);
 
             Assert.NotNull(folded);
-            Assert.Contains("钩子折叠", folded);
+            Assert.Contains("挂钩折叠", folded);
             Assert.True(folded.Length < longText.Length);
         }
 
@@ -93,7 +93,7 @@ namespace OpenLoop.Service.Tests
             var hook = catalog.Hooks().Single();
             Assert.Equal("dead-hooks", ((ProcessToolHook)hook).Id);
 
-            // 起不来的钩子当放行，不抛。
+            // 起不来的挂钩当放行，不抛。
             Assert.Null(await hook.BeforeAsync(new ToolHookCall { Tool = "ReadFile" }, CancellationToken.None));
         }
 

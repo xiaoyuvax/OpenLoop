@@ -7,10 +7,10 @@ using OpenLoop.Service.Runtime;
 namespace OpenLoop.Service.Plugins
 {
     /// <summary>
-    /// 全局安装的钩子与 MCP 服务端的运行时集合，按工作区激活集过滤。
+    /// 全局安装的挂钩与 MCP 服务端的运行时集合，按工作区激活集过滤。
     ///
     /// 与 <see cref="PluginCatalog"/> 的分工：插件贡献工具与提供商，按工作区目录安装；
-    /// 钩子与 MCP 是**全局安装、按工作区启用**的设施——同一个钩子程序不存在「这个工作区的版本」，
+    /// 挂钩与 MCP 是**全局安装、按工作区启用**的设施——同一个挂钩程序不存在「这个工作区的版本」，
     /// 只有「这个工作区用不用它」。所以清单只在全局一份（<see cref="ExtensionStore"/>），
     /// 启用与否写在各工作区账本的激活集里（<c>hook.&lt;id&gt;</c> / <c>mcp.&lt;id&gt;</c>）。
     ///
@@ -31,7 +31,7 @@ namespace OpenLoop.Service.Plugins
             _workspace = workspace ?? "";
         }
 
-        /// <summary>已激活的钩子清单（清单顺序）。</summary>
+        /// <summary>已激活的挂钩清单（清单顺序）。</summary>
         public IReadOnlyList<HookManifest> ActiveHooks => _hooks;
 
         /// <summary>已激活的 MCP 服务端（清单顺序）。</summary>
@@ -186,7 +186,7 @@ namespace OpenLoop.Service.Plugins
             }
         }
 
-        /// <summary>已激活的钩子（一个清单一个常驻子进程）。</summary>
+        /// <summary>已激活的挂钩（一个清单一个常驻子进程）。</summary>
         public IEnumerable<IToolHook> Hooks()
         {
             foreach (var hook in _hooks)
@@ -213,7 +213,7 @@ namespace OpenLoop.Service.Plugins
 
         // ---- 账本侧：把安装的扩展登记成休眠特征，并按安装现状收敛激活集 ----
 
-        /// <summary>把已安装的钩子 / MCP 登记为特征（不激活）。已存在的 id 跳过。</summary>
+        /// <summary>把已安装的挂钩 / MCP 登记为特征（不激活）。已存在的 id 跳过。</summary>
         public static void RegisterFeatures(Ledger ledger, string kind, IEnumerable<ExtensionStore.Row> rows)
         {
             if (ledger == null || rows == null) return;
@@ -244,7 +244,7 @@ namespace OpenLoop.Service.Plugins
 
         /// <summary>
         /// 安装现状收敛激活集：卸载掉的扩展，它的引用从激活集里清掉（否则每轮都报「已卸载」）。
-        /// 新装的**不自动启用**——钩子与 MCP 会跑外部进程 / 连外部端点，装不等于用。
+        /// 新装的**不自动启用**——挂钩与 MCP 会跑外部进程 / 连外部端点，装不等于用。
         /// </summary>
         public static void Prune(Ledger ledger, string kind, IEnumerable<ExtensionStore.Row> rows)
         {
@@ -264,7 +264,7 @@ namespace OpenLoop.Service.Plugins
 
         private static string KindName(string kind) => kind switch
         {
-            HarnessObjects.Hook => "钩子",
+            HarnessObjects.Hook => "挂钩",
             HarnessObjects.Mcp => "MCP",
             _ => kind
         };

@@ -581,7 +581,7 @@ namespace OpenLoop.Service.Loop
 // Loop 只处理 OpenLoop 的 findings。会话自己的 workspace 才是它该用的工作区（历史上被建成项目工作区的
 // 遗留会话也一样）——绝不因为会话挂错了工作区，就把 OpenLoop 的问题记到用户项目账上。
             string evidenceRoot = string.IsNullOrWhiteSpace(LoopScope.SourceRoot) ? workspace : LoopScope.SourceRoot;
-            // 钩子与 MCP 是全局安装、按本工作区激活：与 Worker 同一份装载与过滤口径
+            // 挂钩与 MCP 是全局安装、按本工作区激活：与 Worker 同一份装载与过滤口径
             using var extensions = ExtensionCatalog.Load(
                 workspace,
                 ExtensionCatalog.ActiveIds(activation?.Activation, HarnessObjects.Hook),
