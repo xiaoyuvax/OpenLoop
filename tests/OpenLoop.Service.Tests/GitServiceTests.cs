@@ -74,6 +74,26 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Forked_main_repo_pushes_to_the_mirror_declared_in_the_catalog()
+        {
+            // 主仓库不在 components 里：换 fork 后在清单顶层声明自己的镜像，提交推送才会双推
+            string catalog = Path.Combine(Path.GetTempPath(), "ol-mirror-" + Guid.NewGuid().ToString("N") + ".json");
+            File.WriteAllText(catalog, """
+                { "mirrors": { "openloop": [ "https://gitee.com/me/OpenLoop.git" ] } }
+                """);
+            try
+            {
+                Assert.Equal(
+                    ["https://github.com/me/OpenLoop.git", "https://gitee.com/me/OpenLoop.git"],
+                    SourceSync.PushTargets("openloop", "https://github.com/me/OpenLoop.git", catalog));
+            }
+            finally
+            {
+                File.Delete(catalog);
+            }
+        }
+
+        [Fact]
         public void Repo_without_origin_is_flagged_as_local_copy_only()
         {
             // 没有配置远端 = 一定只有本地副本：推送按钮要灰掉（origin 指向官方仓库时不在这里判，

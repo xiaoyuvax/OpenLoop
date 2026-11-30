@@ -1,4 +1,7 @@
 {
+  "mirrors": {
+    "openloop": [ "https://gitee.com/xiaoyuvax/OpenLoop.git" ]
+  },
   "components": [
     {
       "id": "puppetcore",

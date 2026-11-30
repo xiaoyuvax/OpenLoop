@@ -74,6 +74,9 @@ namespace OpenLoop.Service.Source
         internal sealed class CatalogFile
         {
             public List<ComponentSpec> Components { get; set; } = [];
+
+            /// <summary>仓库 id → 镜像地址：主仓库（openloop）不在 components 里，靠它声明双推。</summary>
+            public Dictionary<string, string[]> Mirrors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -133,17 +136,45 @@ namespace OpenLoop.Service.Source
         }
 
         /// <summary>解析清单正文；不是合法 JSON 时返回 null。</summary>
-        public static List<ComponentSpec> Parse(string text)
+        public static List<ComponentSpec> Parse(string text) => ParseCatalog(text)?.Components;
+
+        internal static CatalogFile ParseCatalog(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             try
             {
-                return JsonSerializer.Deserialize<CatalogFile>(text, Json)?.Components;
+                return JsonSerializer.Deserialize<CatalogFile>(text, Json);
             }
             catch
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// 清单顶层声明的镜像（仓库 id → 地址）。主仓库不在 components 里，换 fork 时靠它声明
+        /// 自己的镜像地址，不必改代码里的内置地址。
+        /// </summary>
+        public static IReadOnlyList<string> RepoMirrors(string id) => RepoMirrors(id, DefaultPath);
+
+        internal static IReadOnlyList<string> RepoMirrors(string id, string path)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    var catalog = ParseCatalog(File.ReadAllText(path));
+                    // 反序列化会新建字典（默认区分大小写），按 id 不区分大小写找一遍
+                    foreach (var pair in catalog?.Mirrors ?? [])
+                        if (string.Equals(pair.Key, (id ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                            return pair.Value ?? [];
+                }
+            }
+            catch
+            {
+                // 清单读不到就当没声明
+            }
+            return [];
         }
 
         /// <summary>

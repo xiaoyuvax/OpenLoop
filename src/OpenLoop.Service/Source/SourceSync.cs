@@ -59,27 +59,36 @@ namespace OpenLoop.Service.Source
         }
 
         /// <summary>
-        /// 一个仓库配置的镜像地址（如 Gitee）：组件看清单；OpenLoop 主仓库用内置镜像，
-        /// 但只在 origin 是官方仓库时（fork 没有官方镜像，推过去只会 403）。
+        /// 一个仓库配置的镜像地址（如 Gitee）：组件看清单里的 mirrors，主仓库看清单顶层的 mirrors，
+        /// 都没写才用内置镜像；内置镜像只在 origin 是官方地址时给（fork 没有官方镜像，推过去只会 403）。
         /// </summary>
-        public static IReadOnlyList<string> MirrorsFor(string id, string origin = null)
+        public static IReadOnlyList<string> MirrorsFor(string id, string origin = null) => MirrorsFor(id, origin, null);
+
+        internal static IReadOnlyList<string> MirrorsFor(string id, string origin, string catalogPath)
         {
-            if (string.Equals(id, "openloop", StringComparison.OrdinalIgnoreCase))
-                return origin == null || origin.Length == 0 || ComponentCatalog.SameUrl(origin, OpenLoopUrl)
-                    ? [OpenLoopBackupUrl]
-                    : [];
-            return ComponentCatalog.Find(id)?.Mirrors ?? [];
+            var spec = ComponentCatalog.Find(id);
+            if (spec != null) return spec.Mirrors;
+
+            var declared = ComponentCatalog.RepoMirrors(id, catalogPath ?? ComponentCatalog.DefaultPath);
+            if (declared.Count > 0) return declared;
+
+            return string.Equals(id, "openloop", StringComparison.OrdinalIgnoreCase)
+                   && (origin == null || origin.Length == 0 || ComponentCatalog.SameUrl(origin, OpenLoopUrl))
+                ? [OpenLoopBackupUrl]
+                : [];
         }
 
         /// <summary>
         /// 推送目标：origin（GitHub）在前，随后按清单顺序推镜像（Gitee）；同一个地址只推一次。
         /// 按完整地址去重——<see cref="ComponentCatalog.SameUrl"/> 忽略主机名，会把 Gitee 当成 GitHub。
         /// </summary>
-        public static IReadOnlyList<string> PushTargets(string id, string origin)
+        public static IReadOnlyList<string> PushTargets(string id, string origin) => PushTargets(id, origin, null);
+
+        internal static IReadOnlyList<string> PushTargets(string id, string origin, string catalogPath)
         {
             var targets = new List<string>();
             if (!string.IsNullOrWhiteSpace(origin)) targets.Add(origin.Trim());
-            foreach (string mirror in MirrorsFor(id, origin))
+            foreach (string mirror in MirrorsFor(id, origin, catalogPath))
             {
                 string url = (mirror ?? "").Trim();
                 if (url.Length == 0 || targets.Any(t => SameAddress(t, url))) continue;
