@@ -19,20 +19,32 @@ namespace OpenLoop.App
             bool hasOpenRouter = providers.Any(p =>
                 string.Equals(p.Kind, "openrouter", StringComparison.OrdinalIgnoreCase));
 
+            // 同一模型登记在多个提供商（同一个模型名的另一个账号/中转）：下拉里一律带 @提供商，
+            // 否则选中项与「第一个登记的提供商」绑死，切换提供商等于没切。
+            var ownerCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var provider in providers)
+                foreach (string raw in provider.Models ?? [])
+                    if (!string.IsNullOrWhiteSpace(raw))
+                        ownerCount[raw.Trim()] = ownerCount.GetValueOrDefault(raw.Trim()) + 1;
+
             foreach (var provider in providers)
             {
-                foreach (string id in provider.Models ?? [])
+                foreach (string raw in provider.Models ?? [])
                 {
-                    if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
-                    var known = catalog.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    string bare = raw.Trim();
+                    string id = ownerCount[bare] > 1 ? bare + "@" + provider.Name : bare;
+                    if (!seen.Add(id)) continue;
+                    var known = catalog.FirstOrDefault(m => string.Equals(m.Id, bare, StringComparison.OrdinalIgnoreCase));
                     if (known != null)
                     {
-                        if (!onlyFree || known.IsFree) result.Add(known);
+                        if (!onlyFree || known.IsFree)
+                            result.Add(string.Equals(known.Id, id, StringComparison.Ordinal) ? known : WithId(known, id));
                     }
                     else
                     {
                         // 目录里没有定价信息：只有名称/id 明确带 free 才算免费，其余默认收费。
-                        bool free = LooksFree(id);
+                        bool free = LooksFree(bare);
                         if (!onlyFree || free)
                             result.Add(new ModelInfo { Id = id, Name = id, SupportsTools = true, IsFree = free });
                     }
@@ -79,6 +91,16 @@ namespace OpenLoop.App
                 .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
+
+        /// <summary>只换 id，其余字段照抄目录项（ModelInfo 是 init-only，只能新建）。</summary>
+        private static ModelInfo WithId(ModelInfo model, string id) => new()
+        {
+            Id = id,
+            Name = model.Name,
+            ContextLength = model.ContextLength,
+            IsFree = model.IsFree,
+            SupportsTools = model.SupportsTools
+        };
 
         /// <summary>设置里配了显示名称就用它；其余字段照抄目录项（ModelInfo 是 init-only，只能新建）。</summary>
         private static ModelInfo Rename(ModelInfo model, AppSettings settings)
@@ -171,12 +193,18 @@ namespace OpenLoop.App
             => OpenLoop.Service.Media.MediaModels.ImageModels(settings)
                 .Where(m => !onlyFree || m.IsFree).ToList();
 
-        /// <summary>按提供商筛选模型；provider 为 null 表示全部。</summary>
+        /// <summary>按提供商筛选模型；provider 为 null 表示全部。带 @提供商 的条目只归它自己的提供商。</summary>
         public static List<ModelInfo> FilterByProvider(List<ModelInfo> models, ProviderConfig provider)
         {
             if (provider == null) return models;
             var ids = new HashSet<string>(provider.Models ?? [], StringComparer.OrdinalIgnoreCase);
-            return models.Where(m => ids.Contains(m.Id)).ToList();
+            return models.Where(m =>
+            {
+                int at = m.Id.LastIndexOf('@');
+                if (at <= 0) return ids.Contains(m.Id);
+                return string.Equals(m.Id[(at + 1)..], provider.Name, StringComparison.OrdinalIgnoreCase)
+                    && ids.Contains(m.Id[..at]);
+            }).ToList();
         }
     }
 }

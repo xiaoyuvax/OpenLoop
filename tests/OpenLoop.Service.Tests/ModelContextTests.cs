@@ -60,6 +60,39 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void ProviderSuffixPicksTheNamedProvider()
+        {
+            var amd = new ProviderConfig { Name = "AMD", BaseUrl = "https://amd", Models = ["DeepSeek-V4.1-Flash"] };
+            var amd2 = new ProviderConfig { Name = "AMD2", BaseUrl = "https://amd2", Models = ["DeepSeek-V4.1-Flash"] };
+            var settings = new AppSettings { Providers = [amd, amd2] };
+
+            Assert.Same(amd, settings.ProviderFor("DeepSeek-V4.1-Flash"));
+            Assert.Same(amd2, settings.ProviderFor("DeepSeek-V4.1-Flash@AMD2"));
+            Assert.Equal("https://amd2", settings.EndpointFor("DeepSeek-V4.1-Flash@AMD2").BaseUrl);
+            Assert.Equal("DeepSeek-V4.1-Flash", settings.BareModel("DeepSeek-V4.1-Flash@AMD2"));
+        }
+
+        [Fact]
+        public void UnknownSuffixIsNotTreatedAsProvider()
+        {
+            var settings = new AppSettings { Providers = [new ProviderConfig { Name = "AMD", Models = ["X"] }] };
+
+            Assert.Equal("opencode/model@provider", settings.BareModel("opencode/model@provider"));
+        }
+
+        [Fact]
+        public void ProviderSuffixedIdFallsBackToBareModelProps()
+        {
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "AMD2", Models = ["DeepSeek-V4.1-Flash"] }],
+                ModelProps = { ["DeepSeek-V4.1-Flash"] = new ModelProps { CallsPerMinute = 30 } }
+            };
+
+            Assert.Equal(30, settings.CallsPerMinuteFor("DeepSeek-V4.1-Flash@AMD2"));
+        }
+
+        [Fact]
         public void ModelPropsSurviveJsonRoundTrip()
         {
             var settings = new AppSettings

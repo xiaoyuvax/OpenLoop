@@ -120,10 +120,19 @@ namespace OpenLoop.Service.Config
         /// <summary>用户在设置里停用的模型 id：仍保留配置，但不进模型下拉。</summary>
         public List<string> DisabledModels { get; set; } = [];
 
-        /// <summary>该模型是否被用户停用（id 不区分大小写）。</summary>
+        /// <summary>该模型是否被用户停用（id 不区分大小写；带 @提供商 的写法与裸名视为同一个）。</summary>
         public bool ModelDisabled(string id)
-            => !string.IsNullOrWhiteSpace(id) && (DisabledModels ?? []).Any(m =>
-                string.Equals(m?.Trim(), id.Trim(), StringComparison.OrdinalIgnoreCase));
+        {
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            string key = id.Trim();
+            string bare = BareModel(key);
+            return (DisabledModels ?? []).Any(m =>
+            {
+                string other = m?.Trim();
+                return string.Equals(other, key, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(other, bare, StringComparison.OrdinalIgnoreCase);
+            });
+        }
 
         /// <summary>最近用过的模型 id，最近在前（下拉置顶用）。</summary>
         public List<string> RecentModels { get; set; } = [];
@@ -138,9 +147,15 @@ namespace OpenLoop.Service.Config
         public ModelProps PropsFor(string id)
         {
             if (string.IsNullOrWhiteSpace(id) || ModelProps == null || ModelProps.Count == 0) return null;
-            if (ModelProps.TryGetValue(id.Trim(), out var exact)) return exact;
+            string key = id.Trim();
+            if (ModelProps.TryGetValue(key, out var exact)) return exact;
             foreach (var pair in ModelProps)
-                if (string.Equals(pair.Key, id.Trim(), StringComparison.OrdinalIgnoreCase)) return pair.Value;
+                if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)) return pair.Value;
+            string bare = BareModel(key);
+            if (string.Equals(bare, key, StringComparison.Ordinal)) return null;
+            if (ModelProps.TryGetValue(bare, out var byBare)) return byBare;
+            foreach (var pair in ModelProps)
+                if (string.Equals(pair.Key, bare, StringComparison.OrdinalIgnoreCase)) return pair.Value;
             return null;
         }
 
@@ -324,12 +339,34 @@ namespace OpenLoop.Service.Config
             lock (FileTextGate) _fileText = default;
         }
 
-        /// <summary>找到包含该模型的提供商。</summary>
+        /// <summary>去掉模型 id 末尾的 @提供商（同一模型登记在多个提供商时用来区分端点）；后缀不是提供商名时原样返回。</summary>
+        public string BareModel(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return id;
+            string text = id.Trim();
+            int at = text.LastIndexOf('@');
+            if (at <= 0 || at >= text.Length - 1) return text;
+            string suffix = text[(at + 1)..];
+            return (Providers ?? []).Any(p => string.Equals(p.Name, suffix, StringComparison.OrdinalIgnoreCase))
+                ? text[..at]
+                : text;
+        }
+
+        /// <summary>找到该模型的提供商：@提供商 后缀优先，否则取第一个包含该模型的提供商。</summary>
         public ProviderConfig ProviderFor(string model)
         {
             if (string.IsNullOrWhiteSpace(model)) return null;
-            return Providers.FirstOrDefault(p =>
-                (p.Models ?? []).Any(m => string.Equals(m, model, StringComparison.OrdinalIgnoreCase)));
+            string id = model.Trim();
+            string bare = BareModel(id);
+            if (!string.Equals(bare, id, StringComparison.Ordinal))
+            {
+                string suffix = id[(bare.Length + 1)..];
+                var named = (Providers ?? []).FirstOrDefault(p =>
+                    string.Equals(p.Name, suffix, StringComparison.OrdinalIgnoreCase));
+                if (named != null) return named;
+            }
+            return (Providers ?? []).FirstOrDefault(p =>
+                (p.Models ?? []).Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase)));
         }
 
         /// <summary>该模型应使用的接口地址与密钥（找不到提供商时回退旧字段）。</summary>

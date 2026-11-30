@@ -24,7 +24,7 @@ namespace OpenLoop.Service.Models
         /// </summary>
         public static int ContextLimit(string model, AppSettings settings = null)
         {
-            string id = model?.Trim();
+            string id = settings?.BareModel(model)?.Trim() ?? model?.Trim();
             if (string.IsNullOrEmpty(id)) return Core.Agent.AgentContext.DefaultContextLimit;
 
             int limit = Declared(id, settings);

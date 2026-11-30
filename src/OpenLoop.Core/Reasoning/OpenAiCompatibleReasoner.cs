@@ -79,6 +79,9 @@ namespace OpenLoop.Core.Reasoning
         /// </summary>
         public int CallsPerMinute { get; set; }
 
+        /// <summary>限流记账键（默认 = 请求里的模型名）：同一模型换到另一个提供商时由宿主传入带 @提供商 的完整 id。</summary>
+        public string RateKey { get; set; }
+
         /// <summary>
         /// 本地限流真的把请求拦下来时回调（模型 id、次/分、这轮等了多久）。
         /// 宿主据此弹通知：限流正在生效，用户才知道要不要关掉它。
@@ -272,9 +275,10 @@ namespace OpenLoop.Core.Reasoning
                 {
                     // 频率限制：窗口里打满了就先等，别把上游打到 429（0 = 不限制，直接放行）
                     // 真等过就通报宿主：限流正在起作用，用户据此决定要不要关掉它
-                    TimeSpan throttled = await CallRate.ThrottleAsync(_model, CallsPerMinute, ct).ConfigureAwait(false);
+                    string rateKey = string.IsNullOrWhiteSpace(RateKey) ? _model : RateKey;
+                    TimeSpan throttled = await CallRate.ThrottleAsync(rateKey, CallsPerMinute, ct).ConfigureAwait(false);
                     if (throttled > TimeSpan.Zero) OnThrottled?.Invoke(_model, CallsPerMinute, throttled);
-                    CallRate.Record(_model);
+                    CallRate.Record(rateKey);
                     response = await SendOnceAsync(factory, option, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)

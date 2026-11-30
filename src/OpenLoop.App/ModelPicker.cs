@@ -189,12 +189,27 @@ namespace OpenLoop.App
             if (!string.IsNullOrWhiteSpace(model))
             {
                 string id = model.Trim();
-                foreach (var (providerName, tag) in ProviderList.All(_settings?.Invoke()))
+                // 同一模型登记在多个提供商时，模型 id 带 @提供商 后缀：先按后缀精确选中那一家
+                int at = id.LastIndexOf('@');
+                if (at > 0 && at < id.Length - 1)
                 {
-                    if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
+                    string suffix = id[(at + 1)..];
+                    foreach (var (providerName, _) in ProviderList.All(_settings?.Invoke()))
                     {
+                        if (!string.Equals(providerName, suffix, StringComparison.OrdinalIgnoreCase)) continue;
                         name = providerName;
                         break;
+                    }
+                }
+                if (name == null)
+                {
+                    foreach (var (providerName, tag) in ProviderList.All(_settings?.Invoke()))
+                    {
+                        if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
+                        {
+                            name = providerName;
+                            break;
+                        }
                     }
                 }
             }

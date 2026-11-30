@@ -45,13 +45,16 @@ namespace OpenLoop.Service.Models
                 return new OpenAiCompatibleReasoner(
                     provider.BaseUrl, provider.WireModel(model), provider.ResolveKey(), effort)
                 {
-                    CallsPerMinute = callsPerMinute
+                    CallsPerMinute = callsPerMinute,
+                    RateKey = model
                 };
 
             var (baseUrl, apiKey) = settings.EndpointFor(model);
-            return new OpenAiCompatibleReasoner(baseUrl, model, apiKey, effort)
+            return new OpenAiCompatibleReasoner(baseUrl, settings.BareModel(model), apiKey, effort)
             {
-                CallsPerMinute = callsPerMinute
+                CallsPerMinute = callsPerMinute,
+                // 限流按「模型 + 提供商」分桶：同一模型换到另一个账号/中转时不该继续吃前一个的配额
+                RateKey = model
             };
         }
 
