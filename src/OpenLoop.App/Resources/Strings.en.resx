@@ -1402,6 +1402,18 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="ToolsNote" xml:space="preserve">
     <value>Intranet and loopback addresses are refused; only text/HTML/JSON/XML, 2 MB per page, 6000 chars by default. Applies to both Worker and Loop.</value>
   </data>
+  <data name="ReadFileBoost" xml:space="preserve">
+    <value>ReadFile Boost</value>
+  </data>
+  <data name="ReadFileBoostHint" xml:space="preserve">
+    <value>When on, ReadFile for large files (over 800 lines) returns a skeleton instead of the full text: head/tail + structural lines + keyword-matched fragments; a pattern (regex) parameter returns related ranges with hit line numbers; details are read on demand with the same tool using offset. Read files are cached in memory. Cuts token cost for reading large files.</value>
+  </data>
+  <data name="ToolOutputCompress" xml:space="preserve">
+    <value>Tool Output Compress</value>
+  </data>
+  <data name="ToolOutputCompressHint" xml:space="preserve">
+    <value>When on, large outputs from Shell/Grep/WebFetch (over 4096 bytes) are archived locally instead of being truncated into context; the reply keeps head/tail, error lines, stats and the cache path, and you can ReadFile the cached file for more. High-redundancy content (JSON/logs/diffs/search results) is compressed by type and stays reversible. Saves 60-95% tokens on JSON/logs, near-lossless on plain text.</value>
+  </data>
   <data name="Uninstall" xml:space="preserve">
     <value>Uninstall</value>
   </data>

@@ -301,12 +301,27 @@ namespace OpenLoop.App
             {
                 string id = model.Trim();
                 var settings = _settings?.Invoke();
-                foreach (var (providerName, tag) in ProviderList.All(settings))
+                // 带 @提供商 的完整 id（如 d3@AMD2）先按后缀精确选中那一家，裸 id 才按清单反查
+                int at = id.LastIndexOf('@');
+                if (at > 0 && at < id.Length - 1)
                 {
-                    if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
+                    string suffix = id[(at + 1)..];
+                    foreach (var (providerName, _) in ProviderList.All(settings))
                     {
+                        if (!string.Equals(providerName, suffix, StringComparison.OrdinalIgnoreCase)) continue;
                         name = providerName;
                         break;
+                    }
+                }
+                if (name == null)
+                {
+                    foreach (var (providerName, tag) in ProviderList.All(settings))
+                    {
+                        if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
+                        {
+                            name = providerName;
+                            break;
+                        }
                     }
                 }
             }
@@ -327,13 +342,9 @@ namespace OpenLoop.App
                 bool onlyFree = _decisionFree?.Checked ?? false;
                 var provider = _decisionProvider?.SelectedValue as ProviderConfig;
                 var models = DecisionModels.All(settings, onlyFree);
-                if (provider != null)
-                {
-                    var ids = new HashSet<string>(provider.Models ?? [], StringComparer.OrdinalIgnoreCase);
-                    // 同款判定：模型 id 带 @提供商 时按裸 id 与提供商清单比对（ModelChoices.Build 同口径），
-                    // 否则选中 AMD 提供商时 AMD 的 d3@AMD 会被 FilterByProvider 判定不属于任何提供商而滤掉
-                    models = models.Where(m => ids.Contains(m.Id) || ids.Contains(DecisionModels.BareId(m.Id))).ToList();
-                }
+                // 与文本侧同一份筛选取向：带 @提供商 的条目只归它自己的提供商（裸 id 命中会把
+                // AMD2/AMD3 的同名 d3@AMD2/d3@AMD3 也留在选中 AMD 的下拉里）
+                models = ModelChoices.FilterByProvider(models, provider);
 
                 _decisionModelSelect.Items.Clear();
                 foreach (var item in models)

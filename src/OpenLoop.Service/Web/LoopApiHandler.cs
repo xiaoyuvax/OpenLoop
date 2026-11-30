@@ -483,13 +483,14 @@ namespace OpenLoop.Service.Web
                         return Json(req, new { ok = false, error = "invalid body" }, 400);
                     var settings = AppSettings.Load();
                     var props = settings.PropsFor(current.Model);
+                    string key = settings.PropsKey(current.Model, settings.ProviderFor(current.Model)?.Name);
                     if (body.Limit <= 0)
                     {
                         if (props != null) props.ContextLimit = 0;
                     }
                     else
                     {
-                        if (props == null) settings.ModelProps[current.Model] = props = new ModelProps();
+                        if (props == null) settings.ModelProps[key] = props = new ModelProps();
                         props.ContextLimit = body.Limit;
                     }
                     settings.Save();

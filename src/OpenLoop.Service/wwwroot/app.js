@@ -1627,6 +1627,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     mcp: { root: '', rows: [], error: '' }
   });
   const [extensionDraft, setExtensionDraft] = useState(null);
+  const [statsView, setStatsView] = useState('');
   const workspace = caps?.workspace || localStorage.getItem('openloop.workspace') || '';
 
   const reload = async () => {
@@ -1785,7 +1786,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   };
 
   const openProps = id => {
-    const p = draft?.modelProps?.[id];
+    const p = draft?.modelProps?.[propsKey(id)];
     setPropsDraft({
       name: p?.name || '',
       contextLimit: p?.contextLimit || 0,
@@ -1795,11 +1796,12 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   };
 
   const applyProps = () => {
+    const key = propsKey(propsModel);
     setDraft(d => ({
       ...d,
       modelProps: {
         ...(d.modelProps || {}),
-        [propsModel]: {
+        [key]: {
           name: propsDraft.name.trim(),
           contextLimit: propsDraft.contextLimit || 0,
           callsPerMinute: propsDraft.callsPerMinute || 0
@@ -1955,7 +1957,27 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         ]
       })),
     h(SettingHint, { key: 'hint' }, t('只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。')),
-    h(SettingHint, { key: 'note' }, t('内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。'))
+    h(SettingHint, { key: 'note' }, t('内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。')),
+    h(SwitchRow, {
+      key: 'readfile-boost', label: t('ReadFile 工具强化'), checked: draft.readFileBoost,
+      onChange: v => patch({ readFileBoost: v }),
+      hint: t('开启后，ReadFile 读取大文件（超过 800 行）时不把全文一次塞进上下文：先返回骨架（结构行 + 头尾 + 关键词命中片段），支持 pattern 参数按正则返回相关行段，模型要细节时用同一工具带 offset 续读；已读文件缓存在内存，重复读取不重复解码。')
+    }),
+    h(SwitchRow, {
+      key: 'tool-compress', label: t('工具输出压缩'), checked: draft.toolOutputCompress,
+      onChange: v => patch({ toolOutputCompress: v }),
+      hint: t('开启后，Shell/Grep/WebFetch 等的大输出（超过 4096 字节）不再原样或简单截断进上下文：全文收编到本地缓存，回填保留首尾/错误行/统计的压缩视图与缓存路径，需要原文用 ReadFile 读缓存文件；历史消息中的高冗余内容（JSON/日志/diff/搜索结构）按类型压缩后进上下文，需要时可还原。')
+    }),
+    h(SettingRow, { key: 'stats', label: t('token 节省统计') },
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+        h(Button, { size: 'small', onClick: async () => {
+          try {
+            const r = await api(`/api/settings/token-stats?workspace=${encodeURIComponent(workspace)}`);
+            statsDraft = r?.text || t('（暂无统计）');
+            setStatsView(statsDraft);
+          } catch (err) { setStatsView(t('统计读取失败：') + err.message); }
+        } }, t('刷新统计')),
+        h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
   ];
 
   const providerOptions = providers.map((p, i) => ({
@@ -1963,10 +1985,25 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   }));
   const modelProps = draft.modelProps || {};
   const disabledModels = draft.disabledModels || [];
-  const isOff = id => disabledModels.some(m => m.toLowerCase() === id.toLowerCase());
+  // 同名模型登记在多个提供商（AMD/AMD2/AMD3 同放一个 id）时，属性/停用按「裸名@提供商」分键，各家独立；
+  // 只有一家时仍用裸名（与 WinForms 的 AppSettings.PropsKey 同口径）。
+  const bareModel = id => {
+    const at = id.lastIndexOf('@');
+    if (at <= 0 || at >= id.length - 1) return id;
+    const suffix = id.slice(at + 1);
+    return providers.some(p => (p.name || '').toLowerCase() === suffix.toLowerCase()) ? id.slice(0, at) : id;
+  };
+  const propsKey = id => {
+    const bare = bareModel(id);
+    const owners = providers.filter(p => (p.models || []).some(m => m.toLowerCase() === bare.toLowerCase()));
+    if (owners.length > 1 && provider) return bare + '@' + provider.name;
+    return bare;
+  };
+  const isOff = id => disabledModels.some(m => m.toLowerCase() === propsKey(id).toLowerCase());
   const setDisabled = (id, off) => setDraft(d => {
-    const list = (d.disabledModels || []).filter(m => m.toLowerCase() !== id.toLowerCase());
-    return { ...d, disabledModels: off ? [...list, id] : list };
+    const key = propsKey(id);
+    const list = (d.disabledModels || []).filter(m => m.toLowerCase() !== key.toLowerCase());
+    return { ...d, disabledModels: off ? [...list, key] : list };
   });
 
   const models = [
@@ -2028,8 +2065,8 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
                 onChange: e => setDisabled(id, !e.target.checked)
               }),
               h('span', { style: { flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis' } }, id),
-              modelProps[id]?.name || modelProps[id]?.contextLimit || modelProps[id]?.callsPerMinute
-                ? h(Muted, null, `${modelProps[id]?.name || ''}${modelProps[id]?.contextLimit ? ' · ' + modelProps[id].contextLimit : ''}${modelProps[id]?.callsPerMinute ? ' · ' + modelProps[id].callsPerMinute + ' ' + t('次/分') : ''}`)
+              modelProps[propsKey(id)]?.name || modelProps[propsKey(id)]?.contextLimit || modelProps[propsKey(id)]?.callsPerMinute
+                ? h(Muted, null, `${modelProps[propsKey(id)]?.name || ''}${modelProps[propsKey(id)]?.contextLimit ? ' · ' + modelProps[propsKey(id)].contextLimit : ''}${modelProps[propsKey(id)]?.callsPerMinute ? ' · ' + modelProps[propsKey(id)].callsPerMinute + ' ' + t('次/分') : ''}`)
                 : null,
               h(Button, { size: 'small', type: 'link', onClick: () => openProps(id) }, t('属性')),
               h(Button, { size: 'small', type: 'link', danger: true, onClick: () => removeModel(id) }, t('删除'))))))),

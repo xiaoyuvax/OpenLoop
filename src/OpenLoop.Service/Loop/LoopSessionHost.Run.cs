@@ -597,7 +597,8 @@ namespace OpenLoop.Service.Loop
                     .Concat(CollabTools.Read(this, session.Id))
                     // LoopApp：与 Worker 同一份工具，owner 是本 Loop 会话
                     .Concat(WorkerScopeRules.LoopApp(workspace, session.Id)),
-                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace));
+                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
+                background: null, readFileBoost: settings.ReadFileBoost);
 
             string checkpoint = Snapshots.Create(writeScope.Root, "loop");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);
@@ -641,7 +642,10 @@ namespace OpenLoop.Service.Loop
                 onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
                 confirmContinue: request.ConfirmContinue,
                 skills: activeSkills,
-                hooks: [.. extensions.Hooks()]);
+                hooks: extensions.Hooks().Concat(
+                    settings.ToolOutputCompress
+                        ? [new OpenLoop.Core.Tools.OutputCompressHook(workspace, session.Id, true)]
+                        : []).ToList());
 
             // 约定按实际动手的目录（源码根）取 AGENTS.md：Loop 从 /complain 起时会话工作区是别人的项目
             // 环境自足：缺口写进提示词的固定分节（与 Worker 侧同一份判定与文案）

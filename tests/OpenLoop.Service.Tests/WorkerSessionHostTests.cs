@@ -62,22 +62,25 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public async Task New_peer_in_the_same_workspace_queues_one_notice()
+        public async Task New_peer_in_the_same_workspace_notice_joins_the_current_turn()
         {
             string peer = "A-peer" + Guid.NewGuid().ToString("N")[..8];
             AgentBook.Heartbeat(peer, "Worker 会话 · " + _chats, "改 ChatFlow", SessionBoard.RunningWaitSeconds, "openloop");
+            WorkerRunRequest seen = null;
             var gate = new TaskCompletionSource<WorkerRunResult>();
             try
             {
-                var host = NewHost((request, ct) => gate.Task);
+                var host = NewHost((request, ct) => { seen = request; return gate.Task; });
                 var session = host.Create(_chats, "openrouter/free", "", () => new AppSettings());
 
                 host.Send(session.Id, "task", "先做我的");
-                host.Send(session.Id, "task", "再说一句");
+                await WaitAsync(() => seen != null);
 
-                var snapshot = host.Get(session.Id);
-                var notice = Assert.Single(snapshot.Pending, t => t.Contains(peer));
-                Assert.Contains("action=\"book\"", notice);
+                // 用户反馈：32 步的轮次跑完才看到「新会话已启动」。播报必须落在本轮 Inbox
+                // （下一个 step 边界交给模型），不能排在队尾等整轮收尾。
+                Assert.DoesNotContain(host.Get(session.Id).Pending, t => t.Contains(peer));
+                var notice = Assert.Single(seen.Inbox(), m => m.Content.Contains(peer));
+                Assert.Contains("action=\"book\"", notice.Content);
 
                 gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
                 await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
@@ -85,6 +88,7 @@ namespace OpenLoop.Service.Tests
             finally
             {
                 AgentBook.Release(peer);
+                gate.TrySetResult(new WorkerRunResult { Outcome = "ok" });
             }
         }
 

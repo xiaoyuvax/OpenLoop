@@ -79,9 +79,12 @@ namespace OpenLoop.App
             _ready = true;
             _colState.Render = (value, row, index) => Badge(row as Session);
             // 留言板会话的标题用青色 + 列表图标标出来，和 Worker/Loop 行区分
-            _colTitle.Render = (value, row, index) => row is Session { IsPuppet: true }
-                ? PuppetTitle(value as string)
-                : value;
+            _colTitle.Render = (value, row, index) => row switch
+            {
+                Session { IsPuppet: true } => PuppetTitle(value as string),
+                Session { IsSideWork: true } => SideWorkTitle(value as string),
+                _ => value
+            };
             _table.RowHeight = 44;
             _table.DataSource = _rows;
             RebuildProjects();
@@ -314,6 +317,18 @@ namespace OpenLoop.App
             IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Puppet),
             IconGap = 6,
             Fore = UiStyle.Puppet,
+            Type = AntdUI.TTypeMini.Default,
+            Ghost = true,
+            BorderWidth = 0,
+            Radius = 8
+        };
+
+        /// <summary>[旁路] 行标题：与 [Puppet] 同款样式（标题已带「旁路 ·」前缀），用旁路图标 + 强调色区分。</summary>
+        private static AntdUI.CellButton SideWorkTitle(string title) => new(title ?? "")
+        {
+            IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Accent),
+            IconGap = 6,
+            Fore = UiStyle.Accent,
             Type = AntdUI.TTypeMini.Default,
             Ghost = true,
             BorderWidth = 0,

@@ -81,7 +81,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void ProviderSuffixedIdFallsBackToBareModelProps()
+        public void ProviderSuffixedIdReadsBareOnlyWhenNoProviderSpecificEntry()
         {
             var settings = new AppSettings
             {
@@ -89,7 +89,60 @@ namespace OpenLoop.Service.Tests
                 ModelProps = { ["DeepSeek-V4.1-Flash"] = new ModelProps { CallsPerMinute = 30 } }
             };
 
+            // 只有裸名键：带后缀 id 仍能读到（历史/全局默认兜底）
             Assert.Equal(30, settings.CallsPerMinuteFor("DeepSeek-V4.1-Flash@AMD2"));
+        }
+
+        [Fact]
+        public void ProviderSuffixedIdPrefersItsOwnEntry()
+        {
+            var amd = new ProviderConfig { Name = "AMD", Models = ["DeepSeek-V4.1-Flash"] };
+            var amd2 = new ProviderConfig { Name = "AMD2", Models = ["DeepSeek-V4.1-Flash"] };
+            var settings = new AppSettings
+            {
+                Providers = [amd, amd2],
+                ModelProps =
+                {
+                    ["DeepSeek-V4.1-Flash@AMD"] = new ModelProps { CallsPerMinute = 10 },
+                    ["DeepSeek-V4.1-Flash@AMD2"] = new ModelProps { CallsPerMinute = 50 }
+                }
+            };
+
+            // 同一模型登记在两家：各自属性互不串台
+            Assert.Equal(10, settings.CallsPerMinuteFor("DeepSeek-V4.1-Flash@AMD"));
+            Assert.Equal(50, settings.CallsPerMinuteFor("DeepSeek-V4.1-Flash@AMD2"));
+        }
+
+        [Fact]
+        public void ContextLimitReadsPerProviderEntry()
+        {
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "AMD", Models = ["d3"] },
+                             new ProviderConfig { Name = "AMD2", Models = ["d3"] }],
+                ModelProps =
+                {
+                    ["d3@AMD"] = new ModelProps { ContextLimit = 128_000 },
+                    ["d3@AMD2"] = new ModelProps { ContextLimit = 64_000 }
+                }
+            };
+
+            Assert.Equal(128_000, ModelCatalog.ContextLimit("d3@AMD", settings));
+            Assert.Equal(64_000, ModelCatalog.ContextLimit("d3@AMD2", settings));
+        }
+
+        [Fact]
+        public void DisabledIsIndependentPerProvider()
+        {
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "AMD", Models = ["d3"] },
+                             new ProviderConfig { Name = "AMD2", Models = ["d3"] }],
+                DisabledModels = ["d3@AMD2"]
+            };
+
+            Assert.False(settings.ModelDisabled("d3@AMD"));
+            Assert.True(settings.ModelDisabled("d3@AMD2"));
         }
 
         [Fact]

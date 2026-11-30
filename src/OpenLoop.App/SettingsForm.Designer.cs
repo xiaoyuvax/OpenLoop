@@ -12,7 +12,17 @@ namespace OpenLoop.App
         private AntdUI.Label _lblWebFetch;
         private AntdUI.Select _cboWebFetch;
         private AntdUI.Label _lblWebFetchHint;
+        private AntdUI.Label _lblReadFileBoost;
+        private FlowLayoutPanel _readFileBoostFlow;
+        private AntdUI.Switch _switchReadFileBoost;
+        private AntdUI.Label _lblReadFileBoostHint;
+        private AntdUI.Label _lblToolOutputCompress;
+        private FlowLayoutPanel _toolOutputCompressFlow;
+        private AntdUI.Switch _switchToolOutputCompress;
+        private AntdUI.Label _lblToolOutputCompressHint;
         private AntdUI.Label _lblToolsNote;
+        private AntdUI.Label _lblTokenStats;
+        private AntdUI.Button _btnRefreshStats;
         private AntdUI.TabPage _pageTools;
         private TableLayoutPanel _skills;
         private TableLayoutPanel _skillHeader;
@@ -176,6 +186,18 @@ namespace OpenLoop.App
             _cboWebFetch = new AntdUI.Select();
             _lblWebFetchHint = new AntdUI.Label();
             _lblToolsNote = new AntdUI.Label();
+            _lblTokenStats = new AntdUI.Label();
+            _btnRefreshStats = new AntdUI.Button();
+            _lblTokenStats = new AntdUI.Label();
+            _btnRefreshStats = new AntdUI.Button();
+            _lblReadFileBoost = new AntdUI.Label();
+            _readFileBoostFlow = new FlowLayoutPanel();
+            _switchReadFileBoost = new AntdUI.Switch();
+            _lblReadFileBoostHint = new AntdUI.Label();
+            _lblToolOutputCompress = new AntdUI.Label();
+            _toolOutputCompressFlow = new FlowLayoutPanel();
+            _switchToolOutputCompress = new AntdUI.Switch();
+            _lblToolOutputCompressHint = new AntdUI.Label();
             _lblAgents = new AntdUI.Label();
             _agentsFlow = new FlowLayoutPanel();
             _switchAgents = new AntdUI.Switch();
@@ -520,11 +542,16 @@ namespace OpenLoop.App
             // 工具
             _tools.Dock = DockStyle.Fill;
             _tools.ColumnCount = 2;
-            _tools.RowCount = 3;
+            _tools.RowCount = 8;
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _tools.Padding = new Padding(8, 16, 8, 8);
 
@@ -543,6 +570,36 @@ namespace OpenLoop.App
             _lblWebFetchHint.ForeColor = UiStyle.Muted;
             _lblWebFetchHint.Margin = new Padding(0, 11, 0, 0);
 
+            // ReadFile 工具强化开关
+            ConfigureLabel(_lblReadFileBoost, "ReadFileBoost");
+            _readFileBoostFlow.Dock = DockStyle.Fill;
+            _readFileBoostFlow.FlowDirection = FlowDirection.LeftToRight;
+            _readFileBoostFlow.WrapContents = false;
+            _readFileBoostFlow.Margin = new Padding(0, 4, 0, 4);
+            _switchReadFileBoost.Dock = DockStyle.Fill;
+            _switchReadFileBoost.Margin = new Padding(0, 6, 240, 6);
+            _readFileBoostFlow.Controls.Add(_switchReadFileBoost);
+            _lblReadFileBoostHint.AutoSize = true;
+            _lblReadFileBoostHint.Text = Localization.T("ReadFileBoostHint");
+            _lblReadFileBoostHint.Font = new Font("Segoe UI", 8.5F);
+            _lblReadFileBoostHint.ForeColor = UiStyle.Muted;
+            _lblReadFileBoostHint.Margin = new Padding(0, 11, 0, 0);
+
+            // 工具输出压缩开关
+            ConfigureLabel(_lblToolOutputCompress, "ToolOutputCompress");
+            _toolOutputCompressFlow.Dock = DockStyle.Fill;
+            _toolOutputCompressFlow.FlowDirection = FlowDirection.LeftToRight;
+            _toolOutputCompressFlow.WrapContents = false;
+            _toolOutputCompressFlow.Margin = new Padding(0, 4, 0, 4);
+            _switchToolOutputCompress.Dock = DockStyle.Fill;
+            _switchToolOutputCompress.Margin = new Padding(0, 6, 240, 6);
+            _toolOutputCompressFlow.Controls.Add(_switchToolOutputCompress);
+            _lblToolOutputCompressHint.AutoSize = true;
+            _lblToolOutputCompressHint.Text = Localization.T("ToolOutputCompressHint");
+            _lblToolOutputCompressHint.Font = new Font("Segoe UI", 8.5F);
+            _lblToolOutputCompressHint.ForeColor = UiStyle.Muted;
+            _lblToolOutputCompressHint.Margin = new Padding(0, 11, 0, 0);
+
             _lblToolsNote.AutoSize = false;
             _lblToolsNote.Dock = DockStyle.Fill;
             _lblToolsNote.Text = Localization.T("ToolsNote");
@@ -551,11 +608,34 @@ namespace OpenLoop.App
             _lblToolsNote.TextAlign = ContentAlignment.TopLeft;
             _lblToolsNote.Margin = new Padding(0, 10, 0, 0);
 
+            // token 节省统计（常设探针展示）
+            _lblTokenStats.AutoSize = false;
+            _lblTokenStats.Dock = DockStyle.Fill;
+            _lblTokenStats.Text = Localization.T("TokenStatsEmpty");
+            _lblTokenStats.Font = new Font("Segoe UI", 8.5F);
+            _lblTokenStats.ForeColor = UiStyle.Muted;
+            _lblTokenStats.TextAlign = ContentAlignment.TopLeft;
+            _lblTokenStats.Margin = new Padding(0, 10, 0, 0);
+            _btnRefreshStats.Text = Localization.T("RefreshStats");
+            _btnRefreshStats.Radius = 8;
+            _btnRefreshStats.Size = new Size(72, 30);
+            _btnRefreshStats.Margin = new Padding(0, 6, 0, 0);
+            _btnRefreshStats.Click += OnRefreshStats;
+
             _tools.Controls.Add(_lblWebFetch, 0, 0);
             _tools.Controls.Add(_cboWebFetch, 1, 0);
             _tools.Controls.Add(_lblWebFetchHint, 1, 1);
-            _tools.Controls.Add(_lblToolsNote, 0, 2);
+            _tools.Controls.Add(_lblReadFileBoost, 0, 2);
+            _tools.Controls.Add(_readFileBoostFlow, 1, 2);
+            _tools.Controls.Add(_lblReadFileBoostHint, 1, 3);
+            _tools.Controls.Add(_lblToolOutputCompress, 0, 4);
+            _tools.Controls.Add(_toolOutputCompressFlow, 1, 4);
+            _tools.Controls.Add(_lblToolOutputCompressHint, 1, 5);
+            _tools.Controls.Add(_lblToolsNote, 0, 6);
             _tools.SetColumnSpan(_lblToolsNote, 2);
+            _tools.Controls.Add(_lblTokenStats, 0, 7);
+            _tools.SetColumnSpan(_lblTokenStats, 2);
+            _tools.Controls.Add(_btnRefreshStats, 1, 7);
             _pageTools.Controls.Add(_tools);
 
             // 模型
@@ -718,7 +798,8 @@ namespace OpenLoop.App
             _lstModels.BackColor = UiStyle.Surface;
             _lstModels.ForeColor = UiStyle.Text;
             _lstModels.Margin = new Padding(0, 2, 0, 0);
-            _lstModels.CheckOnClick = true;
+            // 只有点在勾选框本身才切换启用状态；点行文字只选中
+            _lstModels.CheckOnClick = false;
             _lstModels.ItemCheck += OnModelChecked;
             _lstModels.SelectedIndexChanged += OnModelSelected;
             _lstModels.DoubleClick += OnModelProps;

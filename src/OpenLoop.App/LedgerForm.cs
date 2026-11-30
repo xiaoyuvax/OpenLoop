@@ -147,6 +147,7 @@ namespace OpenLoop.App
             if (!Directory.Exists(workspace))
             {
                 _lblTitle.Text = Localization.T("问题账本") + " · " + Localization.T("WorkspaceMissing") + workspace;
+                _btnTriageStart.Enabled = false;
                 return;
             }
 
@@ -161,6 +162,7 @@ namespace OpenLoop.App
             if (_populated && signature == _signature)
             {
                 _lblCandidate.Text = CandidateText(workspace);
+                SyncTriageButton();
                 return;
             }
             _signature = signature;
@@ -191,6 +193,14 @@ namespace OpenLoop.App
             _tabHarness.Text = TabText(Localization.T("Harness 方案"), harness);
             _tabUnknown.Text = TabText(Localization.T("未分诊"), unknown);
             _lblCandidate.Text = CandidateText(workspace);
+            SyncTriageButton();
+        }
+
+        /// <summary>没有未分诊条目、或正在分诊时禁用「启动分诊」，避免空点与重复点击。</summary>
+        private void SyncTriageButton()
+        {
+            if (IsDisposed) return;
+            _btnTriageStart.Enabled = !_busy && _unknownEntries.Count > 0;
         }
 
         private static string CandidateText(string workspace)
@@ -518,6 +528,7 @@ namespace OpenLoop.App
         /// </summary>
         private async void OnTriageStart(object sender, EventArgs e)
         {
+            if (_busy) return;
             var ids = Checked(_lstUnknown);
             var entries = FindingTriage.Entries(_workspace)
                 .Where(entry => entry.Status is null or FindingTriage.Open or FindingTriage.Processing)
@@ -528,6 +539,7 @@ namespace OpenLoop.App
             if (entries.Count == 0)
             {
                 Log("没有待分诊的 findings（未分诊栏里没有状态为待处置的条目）");
+                SyncTriageButton();
                 return;
             }
             var host = Host;
@@ -538,22 +550,36 @@ namespace OpenLoop.App
             }
 
             string decisionModel = DecisionModel;
-            if (decisionModel.Length > 0)
-            {
-                await TriageViaDecisionEngine(host, entries, decisionModel);
-                return;
-            }
-
-            // 回落：文本模型逐条分诊（原路径）
-            string model = _model;
+            string model = decisionModel.Length > 0 ? decisionModel : _model;
             if (model.Length == 0)
             {
                 Log("没有配置模型，无法启动分诊会话");
                 return;
             }
-            StartSession(host, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
-                model, BuildTriagePrompt(_workspace, entries, loop: IsHostWorkspace));
-            Log($"已启动分诊会话：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；模型 {model}（回落文本模型）");
+
+            // 模型启动有延迟：先把「已启动 + 用哪个模型」写进状态栏，再等结果；同时禁用按钮防重复点击
+            Log($"已启动分诊：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；"
+                + $"模型 {model}{(decisionModel.Length > 0 ? "（决策引擎）" : "（回落文本模型）")}，模型响应需要时间，请稍候…");
+            _busy = true;
+            SyncTriageButton();
+            try
+            {
+                if (decisionModel.Length > 0)
+                {
+                    await TriageViaDecisionEngine(host, entries, decisionModel);
+                    return;
+                }
+
+                // 回落：文本模型逐条分诊（原路径）
+                StartSession(host, "分诊 findings " + DateTime.Now.ToString("HH:mm"),
+                    model, BuildTriagePrompt(_workspace, entries, loop: IsHostWorkspace));
+                Log($"分诊会话已打开：{entries.Count} 条；模型 {model}（回落文本模型）");
+            }
+            finally
+            {
+                _busy = false;
+                SyncTriageButton();
+            }
         }
 
         /// <summary>

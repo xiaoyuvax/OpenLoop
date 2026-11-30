@@ -1,7 +1,7 @@
 # 设计：内建 Token 节省（骨架阅读 + 工具输出压缩）
 
 > 借鉴 [context-mode](https://github.com/mksglu/context-mode) 与 [headroom](https://github.com/headroomlabs-ai/headroom) 的核心思想，**内建到 OpenLoop 引擎**，不引入外部 MCP 服务、不增加 Node/Python 等运行时依赖。
-> 状态：方案讨论定稿，待实施。日期：2026-11-30。
+> 状态：方案已定稿（pattern / 默认开 / 骨架 800 行 / 收编 4096 字节 / 阶段 0+1+2 一并实施），实施中。日期：2026-11-30。
 
 ## 1. 背景与目标
 
@@ -142,9 +142,9 @@
 - 真实会话对比：同任务开/关两开关，比较 trace 里每次请求的 `TokensIn`（`trace.Request` 已记录；本地估算用 `AgentContext.EstimateTokens`）与总成本。
 - 观察 `limit.tool_result` 截断是否被骨架/收编替代。
 
-## 9. 待确认 / 遗留
+## 9. 决策记录（已确认）
 
-- `pattern` 参数名（vs `keyword`；内部按正则处理）。
-- 开关默认值：默认开 or 默认关（建议默认开，收益明确）。
-- 骨架阈值（>800 行）与收编阈值（4096 字节）默认值。
-- 阶段 2 是否本轮一起排（建议 0+1 实测后另排）。
+- `pattern` 参数名（正则，内部按正则处理）。
+- 两个开关默认**开**。
+- 骨架阈值：>800 行；收编阈值：4096 字节（context-mode 同款，已验证 8.9-60KB 输出回填 152-190 字符且答案正确）。
+- 阶段 0+1+2 一并实施（FileCacheStore / ReadFile 骨架+pattern / AfterAsync 收编 / TypeCompressor 按类型压缩）。

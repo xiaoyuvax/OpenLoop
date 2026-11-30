@@ -338,6 +338,9 @@ namespace OpenLoop.App
         /// <summary>标题（重新总结后）变了：宿主用它刷新标签页文本。</summary>
         internal event Action<string> TitleChanged;
 
+        /// <summary>旁路一轮跑完（结果落成会话页，由宿主建/复用旁路会话）。签名同 SessionView.SideWorkEvicted。</summary>
+        internal event Action<string, IReadOnlyList<ChatTurn>, string, string, string> SideWorkEvicted;
+
         /// <summary>运行状态变了：宿主用它刷新标签页图标的颜色。</summary>
         internal event Action<LoopView> StateChanged;
 
@@ -468,7 +471,12 @@ namespace OpenLoop.App
             _lblStatus.TextChanged += (_, _) => ApplyDetail();
             _sideBtw.Initialize(_workspace, settings);
             _sideBtw.HostTitle = _lblTitle.Text;   // 旁路审批弹框标注来源会话
-            _sideBtw.OwnerId = _sessionId;          // 旁路与主会话共享右侧栏浏览器（LoopApp 工具按这个定位）
+            // 旁路一轮跑完：落成旁路会话页（与 Worker 侧同一事件签名，MainForm 统一接 OnSideWorkEvicted）
+            _sideBtw.Completed += (turns, model, effort) =>
+            {
+                SideWorkEvicted?.Invoke(_workspace, turns, model, effort, _sessionId);
+                _sideBtw.LandToSession();
+            };
             // Harness 页：与 Worker 同一套入口，演进/回滚走 I 的 /api/loop/*
             _harness.Initialize(() => _workspace, settings, () => _model, () => _effort, Notify);
             _harness.SetBusy(_running);
@@ -770,6 +778,10 @@ namespace OpenLoop.App
             _closed = true;
             _cts?.Cancel();
             OpenLoop.Service.Web.SessionBoard.Leaving(BoardId(), LastWords(), remote: true);
+            // 旁路还没落盘成会话页的：关壳前落掉，别丢结果
+            var side = _sideBtw.Snapshot();
+            if (side.Count > 0)
+                SideWorkEvicted?.Invoke(_workspace, side, _sideBtw.Model, _sideBtw.Effort, _sessionId);
             _sideBtw.Shutdown();
             CloseBrowserPage();
             SaveLoopChat();
@@ -1198,7 +1210,7 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>点击 markdown 表格标签：拿被点的那张表的原文，在右侧栏旁路里用 LoopApp 快速渲染（不占主会话）。</summary>
+        /// <summary>点击 markdown 表格标签：宿主直接截取表格 markdown 渲染进右侧栏浏览器（不占主会话、不走模型）。</summary>
         private void OnChatTableAppClicked(object sender, ChatTableAppClickedEventArgs e)
         {
             string table = e?.Text;
@@ -1208,10 +1220,10 @@ namespace OpenLoop.App
                 Notify(Localization.T("未找到表格"), Localization.T("这一条里没有可展示的 markdown 表格。"), error: true);
                 return;
             }
-            // 走右侧旁路：旁路有自己的 agent 上下文，LoopApp 工具已注入（owner = 本会话 id，共享右侧栏浏览器），
-            // 让旁路用 LoopApp(table=...) 直接渲染，主会话不被打断。
-            // 与 /loopapp 同一口径：请求由壳生成（不是用户敲的），按宿主消息样式展示。
-            RunSideWork(SessionView.LoopAppTableRequest(table), hostNotice: true);
+            // 宿主直渲：拿表格原文直接注入右侧栏浏览器（LoopAppTable 内部按 openui 模板渲染成 html 表格），
+            // 不经旁路/模型，主会话不被打断。窗口默认独立（表格内容多时好读）。
+            ShowBrowser();
+            Browser.LoopAppTable(table, "float");
         }
 
         /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>
@@ -1329,13 +1341,14 @@ namespace OpenLoop.App
             int value = DetailRows.SelectedContext(_selDCtx);
             Persist(s =>
             {
-                var props = s.PropsFor(_model);
+                string key = s.PropsKey(_model, s.ProviderFor(_model)?.Name);
+                var props = s.PropsFor(key);
                 if (value <= 0)
                 {
                     if (props != null) props.ContextLimit = 0;
                     return;
                 }
-                if (props == null) s.ModelProps[_model] = props = new ModelProps();
+                if (props == null) s.ModelProps[key] = props = new ModelProps();
                 props.ContextLimit = value;
             });
             ApplyDetail();

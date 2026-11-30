@@ -26,7 +26,9 @@ namespace OpenLoop.Core.Tools.Builtin
         public string Name => "Shell";
         public string Description => "在工作目录内以 argv 方式执行命令（不经 shell）。危险命令被拒绝，风险命令需要用户批准；子进程不继承密钥。"
             + "长命令（构建、发布、测试）用 background=true：交给宿主在后台执行，完成或超时后以宿主消息回到本会话；"
-            + "运行时的原生 shell 移到后台的进程随本轮结束被清理，不会回来。";
+            + "运行时的原生 shell 移到后台的进程随本轮结束被清理，不会回来。"
+            + "面对大量文件或大数据时，优先写一段脚本在本地聚合处理、只把结果打印回来（别把每个大文件都读进上下文）；"
+            + "大文件定向阅读用 ReadFile 的 offset/limit 与 pattern 参数，大输出会由工具输出压缩收编到缓存、按需用 ReadFile 取回。";
         public string ParamsSchema => "argv: string[]（必需；argv[0] 是可执行文件，例如 [\"dotnet\",\"build\"]）; cwd: string 可选，默认工作目录; "
             + "timeoutSeconds: number 可选，默认 60，最大 600（background=true 时是等待上限，默认 600，最大 3600）; "
             + "background: bool 可选，true=宿主后台执行并回调本会话（只有这个模式会回调）";

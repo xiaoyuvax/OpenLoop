@@ -63,9 +63,13 @@ namespace OpenLoop.Core.Agent
             List<LlmMessage> compressed;
             try
             {
-                compressed = await CompressAsync(state.Messages, context.Reasoner, ct,
-                    AgentContext.TailTokenBudget(context.ContextLimit, context.Policy.CompressKeepTokens),
-                    context.Policy.CompressKeepMessages);
+                // 阶段 2：先按内容类型抽提（JSON/日志/搜索/diff/配置），比模型摘要便宜（0 额外模型调用）。
+                // 抽提后仍超阈值才走模型摘要。可逆：抽提前原文已收编（OutputCompressHook 做），模型可还原。
+                compressed = TypeCompressStep(state.Messages);
+                if (compressed == null)
+                    compressed = await CompressAsync(state.Messages, context.Reasoner, ct,
+                        AgentContext.TailTokenBudget(context.ContextLimit, context.Policy.CompressKeepTokens),
+                        context.Policy.CompressKeepMessages);
             }
             catch (OperationCanceledException) { throw; }
             catch
@@ -82,6 +86,33 @@ namespace OpenLoop.Core.Agent
 
             state.Result.Guards.Compressions++;
             return AgentStepResult.Continue(new ReplaceMessagesEffect(compressed));
+        }
+
+        /// <summary>
+        /// 阶段 2：对中间段的 tool-result 消息按内容类型抽提（JSON/日志/搜索/diff/配置）。
+        /// 只要抽提后有真收益（TypeCompressor 内判），就替换这些消息；否则返回 null 走原路径。
+        /// </summary>
+        private static List<LlmMessage> TypeCompressStep(IReadOnlyList<LlmMessage> messages)
+        {
+            if (messages == null || messages.Count == 0) return null;
+            var rebuilt = new List<LlmMessage>(messages.Count);
+            int changed = 0;
+            foreach (var m in messages)
+            {
+                if (AgentContext.IsToolResult(m) && !string.IsNullOrEmpty(m.Content))
+                {
+                    string compressed = TypeCompressor.Compress(m.Content);
+                    if (compressed != null)
+                    {
+                        rebuilt.Add(new LlmMessage(m.Role, compressed));
+                        changed++;
+                        continue;
+                    }
+                }
+                rebuilt.Add(m);
+            }
+            if (changed == 0) return null;
+            return rebuilt;
         }
 
         /// <summary>

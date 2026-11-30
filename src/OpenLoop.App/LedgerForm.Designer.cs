@@ -572,7 +572,8 @@ namespace OpenLoop.App
             {
                 list.Dock = DockStyle.Fill;
                 list.IntegralHeight = false;
-                list.CheckOnClick = true;
+                // 只有点在勾选框本身才切换；点行文字只选中，避免随手点一下就改了勾选状态
+                list.CheckOnClick = false;
                 // CheckedListBox 只支持 SelectionMode.One（设 MultiExtended 直接抛异常，整个窗体建不起来）；
                 // Shift 连选由 OnItemCheck 按勾选状态做区间勾选，不依赖行多选。
                 list.Font = new Font("Segoe UI", 9F);

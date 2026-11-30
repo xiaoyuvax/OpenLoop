@@ -216,7 +216,8 @@ namespace OpenLoop.Service.Worker
                         // 涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区（与用户渠道 /complain、/report host 平行）
                         new OpenLoop.Core.Tools.Builtin.ReportHostTool(OpenLoop.Service.Source.LoopScope.SourceRoot)
                     ]),
-                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background);
+                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,
+                settings.ReadFileBoost);
 
             var trace = TraceWriter.Start(workspace, request.Tag, request.Text, request.Model);
             // 原生 shell 被移到后台时留个记号：那个进程随会话清理被终止，本轮收尾后由宿主提醒模型
@@ -260,7 +261,10 @@ namespace OpenLoop.Service.Worker
                 onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
                 confirmContinue: request.ConfirmContinue,
                 skills: skills,
-                hooks: [.. extensions.Hooks()]);
+                hooks: extensions.Hooks().Concat(
+                    settings.ToolOutputCompress
+                        ? [new OpenLoop.Core.Tools.OutputCompressHook(workspace, request.SessionId, true)]
+                        : []).ToList());
 
             // 环境自足：宿主没给就先探一次（结果带缓存），把缺口写进提示词，由 agent 请用户补齐
             request.Environment ??= await Source.EnvironmentGuide.ProbeAsync(ct);

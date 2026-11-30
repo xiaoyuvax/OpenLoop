@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using OpenLoop.Core.Agent;
 
 namespace OpenLoop.Core.Tools.Builtin
@@ -9,13 +10,25 @@ namespace OpenLoop.Core.Tools.Builtin
         private const int MaxChars = 6000;
         private const int DefaultLimit = 400;
 
-        private readonly WorkspaceScope _scope;
+        /// <summary>骨架模式触发阈值（行数）：超过即返回骨架 + pattern 命中片段，不给全文。</summary>
+        public const int SkeletonLineThreshold = 800;
 
-        public ReadFileTool(WorkspaceScope scope) => _scope = scope;
+        private readonly WorkspaceScope _scope;
+        private readonly bool _boost;
+
+        /// <param name="boost">ReadFile 工具强化开关：false 时走原行为（不骨架、不 pattern、不缓存）。</param>
+        public ReadFileTool(WorkspaceScope scope, bool boost = false)
+        {
+            _scope = scope;
+            _boost = boost;
+        }
 
         public string Name => "ReadFile";
-        public string Description => "读取工作目录内的文本文件，按行返回（带行号）。";
-        public string ParamsSchema => "path: string（相对工作目录的路径）; offset: number 可选（起始行，从 1 起）; limit: number 可选（最多行数，默认 400）";
+        public string Description => "读取工作目录内的文本文件，按行返回（带行号）。大文件（超过 800 行）返回骨架：" +
+            "头部/尾部 + 结构行 + pattern 命中片段，要细节用 offset/limit 续读。" +
+            "pattern 参数（正则，可选）给定向骨架：命中行及其上下文优先返回，并列出全部命中行号。";
+        public string ParamsSchema => "path: string（相对工作目录的路径）; offset: number 可选（起始行，从 1 起）; " +
+            "limit: number 可选（最多行数，默认 400）; pattern: string 可选（正则，定向骨架：命中行与上下文优先，列出命中行号；与 offset 互斥）";
         public bool IsReadOnly => true;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -35,61 +48,233 @@ namespace OpenLoop.Core.Tools.Builtin
                 return Task.FromResult(AgentToolResult.Failure(
                     $"文件过大（{info.Length} 字节，上限 {MaxBytes}）：{path}"));
 
-            string[] lines;
+            string pattern = _boost ? args.Str("pattern") : null;
+            bool oriented = _boost && !string.IsNullOrWhiteSpace(pattern);
+
+            // 定向骨架（pattern）与 offset 互斥：offset 是续读语义、pattern 是定向语义
+            int offset = oriented ? 1 : Math.Max(1, args.Int("offset", 1));
+            int limit = oriented
+                ? Math.Clamp(args.Int("limit", 3), 1, 20)      // pattern 模式下 limit=命中片段上下文各取几行
+                : Math.Clamp(args.Int("limit", DefaultLimit), 1, 5000);
+
+            string[] lines = null;
             string encodingNote = null;
+            string cacheKey = null;
             try
             {
-                byte[] bytes = File.ReadAllBytes(full);
-                if (TextCodec.IsBinary(bytes))
-                    return Task.FromResult(AgentToolResult.Failure(
-                        $"{path} 看起来是二进制文件（含 NUL 字节），不是文本，未读取。"));
+                if (_boost)
+                {
+                    // 内存缓存：key 含 mtime/size，文件被改过就不命中
+                    cacheKey = FileCacheStore.Key(_scope.Root, full, info.Length, info.LastWriteTimeUtc);
+                    if (FileCacheStore.TryGet(cacheKey, out lines, out bool isUtf8, out string enc))
+                    {
+                        if (!isUtf8) encodingNote = $"；编码 {enc}（非 UTF-8，EditFile 按原编码写回，别整文件转存）";
+                    }
+                    else
+                    {
+                        byte[] bytes = File.ReadAllBytes(full);
+                        if (TextCodec.IsBinary(bytes))
+                            return Task.FromResult(AgentToolResult.Failure(
+                                $"{path} 看起来是二进制文件（含 NUL 字节），不是文本，未读取。"));
 
-                //按 BOM → 严格 UTF-8 → 系统 ANSI 判定：GBK 文件按 UTF-8 硬读会整篇乱码，模型会把它当文件内容
-                var decoded = TextCodec.Decode(bytes);
-                if (!decoded.IsUtf8) encodingNote = $"；编码 {decoded.Name}（非 UTF-8，EditFile 按原编码写回，别整文件转存）";
-                lines = decoded.Text.Replace("\r\n", "\n").Split('\n');
-                if (lines.Length > 0 && lines[^1].Length == 0) lines = lines[..^1];
+                        var decoded = TextCodec.Decode(bytes);
+                        if (!decoded.IsUtf8) encodingNote = $"；编码 {decoded.Name}（非 UTF-8，EditFile 按原编码写回，别整文件转存）";
+                        lines = decoded.Text.Replace("\r\n", "\n").Split('\n');
+                        if (lines.Length > 0 && lines[^1].Length == 0) lines = lines[..^1];
+                        FileCacheStore.Put(cacheKey, lines, decoded.IsUtf8, decoded.Name, info.Length);
+                    }
+                }
+                else
+                {
+                    byte[] bytes = File.ReadAllBytes(full);
+                    if (TextCodec.IsBinary(bytes))
+                        return Task.FromResult(AgentToolResult.Failure(
+                            $"{path} 看起来是二进制文件（含 NUL 字节），不是文本，未读取。"));
+
+                    var decoded = TextCodec.Decode(bytes);
+                    if (!decoded.IsUtf8) encodingNote = $"；编码 {decoded.Name}（非 UTF-8，EditFile 按原编码写回，别整文件转存）";
+                    lines = decoded.Text.Replace("\r\n", "\n").Split('\n');
+                    if (lines.Length > 0 && lines[^1].Length == 0) lines = lines[..^1];
+                }
             }
             catch (Exception ex)
             {
                 return Task.FromResult(AgentToolResult.Failure($"读取失败：{ex.Message}"));
             }
 
-            int offset = Math.Max(1, args.Int("offset", 1));
-            int limit = Math.Clamp(args.Int("limit", DefaultLimit), 1, 5000);
+            string relative = _scope.Relative(full);
+            return Task.FromResult(ReadInternal(relative, lines, offset, limit, oriented, pattern, encodingNote, _boost));
+        }
+
+        /// <summary>按三种模式（普通 / 骨架 / 定向）构造返回文本。</summary>
+        private static AgentToolResult ReadInternal(
+            string relative, string[] lines, int offset, int limit,
+            bool oriented, string pattern, string encodingNote, bool boost)
+        {
+            string enc = encodingNote ?? "";
+
+            if (oriented)
+            {
+                Regex regex;
+                try
+                {
+                    regex = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+                        TimeSpan.FromSeconds(2));
+                }
+                catch (Exception ex)
+                {
+                    return AgentToolResult.Failure($"正则无效：{ex.Message}");
+                }
+
+                var hits = new List<int>();
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    try { if (regex.IsMatch(lines[i])) hits.Add(i); }
+                    catch (RegexMatchTimeoutException) { break; }
+                }
+
+                var sb = new StringBuilder();
+                sb.Append($"{relative}（共 {lines.Length} 行{enc}；pattern「{pattern}」命中 {hits.Count} 处：");
+                sb.Append(string.Join(",", hits.Take(30).Select(h => h + 1)));
+                if (hits.Count > 30) sb.Append(",…");
+                sb.AppendLine(hits.Count == 0 ? "无命中）" : $" 行；用 offset={hits[0] + 1} 读第一个命中片段）");
+
+                if (hits.Count == 0)
+                {
+                    sb.AppendLine();
+                    AppendSkeleton(sb, lines, limit: 3);
+                    return AgentToolResult.Success(sb.ToString());
+                }
+
+                // 命中片段优先占预算：命中行 ± limit 行上下文（limit 默认 3）
+                var seen = new HashSet<int>();
+                int fragment = 0;
+                foreach (int h in hits)
+                {
+                    if (sb.Length > MaxChars) break;
+                    fragment++;
+                    if (fragment > 5) break;   // 只给前 5 个片段，其余靠命中行号续读
+                    int s = Math.Max(0, h - limit);
+                    int e = Math.Min(lines.Length, h + limit + 1);
+                    for (int i = s; i < e; i++)
+                    {
+                        if (seen.Add(i))
+                            sb.Append(i + 1).Append(": ").AppendLine(lines[i]);
+                    }
+                    sb.AppendLine("…");
+                }
+
+                if (sb.Length < MaxChars && lines.Length > 0)
+                {
+                    // 预算有剩：补头部结构行（定向模式下头部最多 15 行）
+                    int head = Math.Min(15, lines.Length);
+                    if (!seen.Contains(0))
+                    {
+                        sb.AppendLine($"—— 头部 {head} 行 ——");
+                        for (int i = 0; i < head; i++)
+                            if (seen.Add(i)) sb.Append(i + 1).Append(": ").AppendLine(lines[i]);
+                    }
+                }
+
+                sb.AppendLine($"(用 offset=<命中行号> 读指定片段；完整骨架：大文件不全文返回，按需取段)");
+                return AgentToolResult.Success(ClipText(sb.ToString()));
+            }
+
+            // ---- 骨架模式（大文件；仅 boost 开启）----
+            if (boost && lines.Length > SkeletonLineThreshold)
+            {
+                var sb = new StringBuilder();
+                sb.Append($"{relative}（共 {lines.Length} 行{enc}；大文件骨架：头部/尾部 + 结构行）\n");
+                AppendSkeleton(sb, lines, limit: 3);
+                return AgentToolResult.Success(ClipText(sb.ToString()));
+            }
+
+            // ---- 普通模式（现状）----
             int start = Math.Min(offset - 1, lines.Length);
             int end = Math.Min(lines.Length, start + limit);
 
-            var sb = new StringBuilder();
+            var normal = new StringBuilder();
             for (int i = start; i < end; i++)
-                sb.Append(i + 1).Append(": ").AppendLine(lines[i]);
+                normal.Append(i + 1).Append(": ").AppendLine(lines[i]);
 
-            string relative = _scope.Relative(full);
-            string text = sb.ToString();
-            string enc = encodingNote ?? "";
+            string text = normal.ToString();
 
-            // limit 用完但文件还有剩余：明确给出续读 offset，别让模型自己试探
             if (end < lines.Length && text.Length <= MaxChars)
-                return Task.FromResult(AgentToolResult.Success(
+                return AgentToolResult.Success(
                     $"{relative}（第 {start + 1}-{end} 行，共 {lines.Length} 行{enc}；limit 到顶，" +
-                    $"第 {end + 1}-{lines.Length} 行未显示，继续读请设 offset={end + 1}）\n" + text));
+                    $"第 {end + 1}-{lines.Length} 行未显示，继续读请设 offset={end + 1}）\n" + text);
 
             if (text.Length <= MaxChars)
-                return Task.FromResult(AgentToolResult.Success(
-                    $"{relative}（第 {start + 1}-{end} 行，共 {lines.Length} 行{enc}）\n" + text));
+                return AgentToolResult.Success(
+                    $"{relative}（第 {start + 1}-{end} 行，共 {lines.Length} 行{enc}）\n" + text);
 
             int cut = text.LastIndexOf('\n', MaxChars);
             if (cut <= 0)
-                return Task.FromResult(AgentToolResult.Success(
+                return AgentToolResult.Success(
                     $"{relative}（第 {start + 1} 行，共 {lines.Length} 行{enc}；单行超过 {MaxChars} 字符，已截断）\n"
-                    + ToolText.Truncate(text, MaxChars)));
+                    + ToolText.Truncate(text, MaxChars));
 
             string shown = text[..(cut + 1)];
             int shownLines = shown.Count(c => c == '\n');
             int shownEnd = start + shownLines;
-            return Task.FromResult(AgentToolResult.Success(
+            return AgentToolResult.Success(
                 $"{relative}（第 {start + 1}-{shownEnd} 行，共 {lines.Length} 行{enc}；输出上限 {MaxChars} 字符，" +
-                $"第 {shownEnd + 1}-{end} 行未显示，继续读请设 offset={shownEnd + 1}）\n" + shown));
+                $"第 {shownEnd + 1}-{end} 行未显示，继续读请设 offset={shownEnd + 1}）\n" + shown);
         }
+
+        /// <summary>骨架：头部 + 结构行 + 尾部（按内容类型找结构行，其余每 50 行采样 1 行）。</summary>
+        private static void AppendSkeleton(StringBuilder sb, string[] lines, int limit)
+        {
+            int total = lines.Length;
+            // 头部（limit 行）
+            int head = Math.Min(limit, total);
+            for (int i = 0; i < head; i++)
+                sb.Append(i + 1).Append(": ").AppendLine(CutLine(lines[i]));
+            if (total > head) sb.AppendLine($"…（中间 {total - head} 行略）…");
+
+            // 结构行 + 采样（每 50 行 1 行带行号）
+            int sampled = 0;
+            for (int i = head; i < Math.Max(head, total - limit); i++)
+            {
+                string t = lines[i].Trim();
+                if (t.Length == 0) continue;
+                if (IsStructure(t) || (i % 50 == 0 && sampled < 12))
+                {
+                    sb.Append(i + 1).Append(": ").AppendLine(CutLine(lines[i]));
+                    sampled++;
+                }
+            }
+            if (sampled > 0) sb.AppendLine("…");
+
+            // 尾部（limit 行）
+            int tail = Math.Min(limit, total);
+            for (int i = total - tail; i < total; i++)
+                if (i >= head) sb.Append(i + 1).Append(": ").AppendLine(CutLine(lines[i]));
+
+            sb.AppendLine($"(共 {total} 行；要读某段用 offset=<行号> 续读)");
+        }
+
+        private static bool IsStructure(string line)
+            => line.StartsWith("class ", StringComparison.Ordinal)
+               || line.StartsWith("public ", StringComparison.Ordinal)
+               || line.StartsWith("private ", StringComparison.Ordinal)
+               || line.StartsWith("internal ", StringComparison.Ordinal)
+               || line.StartsWith("protected ", StringComparison.Ordinal)
+               || line.StartsWith("interface ", StringComparison.Ordinal)
+               || line.StartsWith("enum ", StringComparison.Ordinal)
+               || line.StartsWith("#region", StringComparison.Ordinal)
+               || line.StartsWith("## ", StringComparison.Ordinal)
+               || line.StartsWith("# ", StringComparison.Ordinal)
+               || line.StartsWith("func ", StringComparison.Ordinal)
+               || line.StartsWith("def ", StringComparison.Ordinal)
+               || line.StartsWith("async Task", StringComparison.Ordinal)
+               || line.StartsWith("void ", StringComparison.Ordinal);
+
+        private static string CutLine(string line)
+            => line.Length <= 200 ? line : line[..200] + "…";
+
+        /// <summary>骨架/定向输出也受 MaxChars 钳制（只能收紧不能放宽）。</summary>
+        private static string ClipText(string text)
+            => text.Length <= MaxChars ? text : ToolText.HeadTail(text, MaxChars);
     }
 }

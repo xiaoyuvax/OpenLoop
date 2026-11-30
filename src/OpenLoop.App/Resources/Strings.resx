@@ -1402,6 +1402,24 @@
   <data name="ToolsNote" xml:space="preserve">
     <value>内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符。Worker 与 Loop 同时生效。</value>
   </data>
+  <data name="ReadFileBoost" xml:space="preserve">
+    <value>ReadFile 工具强化</value>
+  </data>
+  <data name="ReadFileBoostHint" xml:space="preserve">
+    <value>开启后，ReadFile 读取大文件（超过 800 行）时不把全文一次塞进上下文：先返回骨架（结构行 + 头尾 + 关键词命中片段），支持 pattern 参数按正则返回相关行段，模型要细节时用同一工具带 offset 续读；已读文件缓存在内存，重复读取不重复解码。大文件阅读的 token 消耗显著下降，细节按需取回、不丢失。</value>
+  </data>
+  <data name="ToolOutputCompress" xml:space="preserve">
+    <value>工具输出压缩</value>
+  </data>
+  <data name="ToolOutputCompressHint" xml:space="preserve">
+    <value>开启后，Shell/Grep/WebFetch 等的大输出（超过 4096 字节）不再原样或简单截断进上下文：全文收编到本地缓存，回填保留首尾/错误行/统计的压缩视图与缓存路径，需要原文用 ReadFile 读缓存文件；历史消息中的高冗余内容（JSON/日志/diff/搜索结构）按类型压缩后进上下文，需要时可还原。JSON/日志等场景可省 60-95% token，普通文本基本无损。</value>
+  </data>
+  <data name="TokenStatsEmpty" xml:space="preserve">
+    <value>（暂无 token 节省统计：点「刷新统计」读取；统计常设探针记录，开关开记实际节省、关记理论节省）</value>
+  </data>
+  <data name="RefreshStats" xml:space="preserve">
+    <value>刷新统计</value>
+  </data>
   <data name="Uninstall" xml:space="preserve">
     <value>卸载</value>
   </data>

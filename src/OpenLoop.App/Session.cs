@@ -53,6 +53,9 @@ namespace OpenLoop.App
         /// <summary>[Loop] 页的行：标题按 Loop 规格带前缀。</summary>
         public bool IsLoop { get; init; }
 
+        /// <summary>旁路会话（/btw 跑成独立标签页）：标题带「旁路 ·」前缀，会话列表用旁路图标；与普通会话一样可继续对话，只是初始只读。</summary>
+        public bool IsSideWork { get; init; }
+
         /// <summary>[Puppet] 页的行：留言板上的会话，标题用不同颜色 + 图标标识。</summary>
         public bool IsPuppet { get; init; }
 
@@ -61,6 +64,7 @@ namespace OpenLoop.App
             get
             {
                 string title = ComposeTitle(Workspace, CustomTitle, IsLoop);
+                if (IsSideWork) title = Localization.T("旁路") + (title.Length == 0 ? "" : " · " + title);
                 return title.Length == 0 ? Localization.T("新会话") : title;
             }
         }

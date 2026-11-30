@@ -66,6 +66,8 @@ namespace OpenLoop.App
             _switchAutoApprove.Checked = _source.AutoApprove;
             _cboWebFetch.SelectedValue = string.IsNullOrWhiteSpace(_source.WebFetchMode) ? "allow" : _source.WebFetchMode;
             _switchAgents.Checked = _source.UseAgentsMd;
+            _switchReadFileBoost.Checked = _source.ReadFileBoost;
+            _switchToolOutputCompress.Checked = _source.ToolOutputCompress;
             _switchThinking.Checked = _source.ThinkingExpandedByDefault;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
@@ -340,7 +342,7 @@ namespace OpenLoop.App
                 if (provider == null) return;
                 foreach (string id in provider.Models.OrderBy(m => m, StringComparer.OrdinalIgnoreCase))
                     if (filter.Length == 0 || id.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                        _lstModels.Items.Add(id, !_disabled.Contains(id));
+                        _lstModels.Items.Add(id, !_disabled.Contains(PropsKey(id, provider.Name)));
             }
             finally
             {
@@ -364,9 +366,14 @@ namespace OpenLoop.App
                 ? _lstModels.Items[e.Index] as string
                 : null;
             if (string.IsNullOrWhiteSpace(id)) return;
-            if (e.NewValue == CheckState.Checked) _disabled.Remove(id);
-            else _disabled.Add(id);
+            string key = PropsKey(id).Trim();   // id 不区分大小写
+            if (e.NewValue == CheckState.Checked) _disabled.Remove(key);
+            else _disabled.Add(key);
         }
+
+        /// <summary>设置页里的模型键：同名模型在多个提供商时 = 裸名@提供商，否则裸名（与 AppSettings.PropsKey 同口径）。</summary>
+        private string PropsKey(string id, string providerName = null)
+            => _source?.PropsKey(id, providerName ?? Current?.Name) ?? id;
 
         private void OnModelSearchChanged(object sender, EventArgs e)
         {
@@ -405,7 +412,7 @@ namespace OpenLoop.App
                 return;
 
             provider.Models.Add(id);
-            _disabled.Remove(id);
+            _disabled.Remove(PropsKey(id));
             _filling = true;
             try { _txtModelId.Text = ""; }
             finally { _filling = false; }
@@ -428,7 +435,7 @@ namespace OpenLoop.App
                 return;
             }
             provider.Models.RemoveAll(m => string.Equals(m, id, StringComparison.OrdinalIgnoreCase));
-            _disabled.Remove(id);
+            _disabled.Remove(PropsKey(id));
             ReloadModelList(provider);
         }
 
@@ -445,7 +452,8 @@ namespace OpenLoop.App
                 return;
             }
 
-            _modelProps.TryGetValue(id, out var current);
+            string key = PropsKey(id);
+            _modelProps.TryGetValue(key, out var current);
             using var form = new ModelPropsForm();
             // 自动值按「不带用户覆盖」算，否则打开属性页会把自己的值当成基准。
             form.Initialize(id, current?.Name ?? "", current?.ContextLimit ?? 0, ModelCatalog.ContextLimit(id),
@@ -463,8 +471,10 @@ namespace OpenLoop.App
                 }
                 int at = provider.Models.FindIndex(m => string.Equals(m, id, StringComparison.OrdinalIgnoreCase));
                 if (at >= 0) provider.Models[at] = newId;
-                _modelProps.Remove(id);
-                if (_disabled.Remove(id)) _disabled.Add(newId);
+                string newKey = PropsKey(newId);
+                _modelProps.Remove(key);
+                if (_disabled.Remove(key)) _disabled.Add(newKey);
+                key = newKey;
             }
 
             var props = new ModelProps
@@ -475,8 +485,8 @@ namespace OpenLoop.App
                 CallsPerMinute = form.CallsPerMinute
             };
             if (props.Name.Length == 0 && props.ContextLimit <= 0 && props.Type.Length == 0
-                && props.CallsPerMinute <= 0) _modelProps.Remove(newId);
-            else _modelProps[newId] = props;
+                && props.CallsPerMinute <= 0) _modelProps.Remove(key);
+            else _modelProps[key] = props;
 
             ReloadModelList(provider);
             _lstModels.SelectedItem = newId;
@@ -488,7 +498,7 @@ namespace OpenLoop.App
             if (provider == null) return;
             CommitProvider(provider);
             int count = provider.Models.Count;
-            foreach (string id in provider.Models) _disabled.Remove(id);
+            foreach (string id in provider.Models) _disabled.Remove(PropsKey(id));
             provider.Models.Clear();
             _filling = true;
             try { _txtModelId.Text = ""; }
@@ -792,6 +802,8 @@ namespace OpenLoop.App
                 AllowOutsideWorkspace = _switchOutsideWrite.Checked,
                 AllowSensitiveActions = _switchSensitive.Checked,
                 UseAgentsMd = _switchAgents.Checked,
+                ReadFileBoost = _switchReadFileBoost.Checked,
+                ToolOutputCompress = _switchToolOutputCompress.Checked,
                 ThinkingExpandedByDefault = _switchThinking.Checked,
                 MarkdownMaxChars = _source.MarkdownMaxChars,
                 AutoEvolve = _switchAutoEvolve.Checked,
@@ -827,6 +839,22 @@ namespace OpenLoop.App
 
         /// <summary>点了「让 AI 帮我配置」时记下当前页；非空表示关掉设置页后由 MainForm 起一个 Loop 会话。</summary>
         public string AiConfigPage { get; private set; }
+
+        /// <summary>工具页「刷新 token 节省统计」：读常设探针的聚合结果展示。</summary>
+        private void OnRefreshStats(object sender, EventArgs e)
+        {
+            try
+            {
+                string workspace = string.IsNullOrWhiteSpace(_workspace)
+                    ? OpenLoop.Service.Source.LoopScope.SourceRoot
+                    : _workspace;
+                _lblTokenStats.Text = OpenLoop.Core.Tools.TokenSavingStats.Aggregate(workspace);
+            }
+            catch (Exception ex)
+            {
+                _lblTokenStats.Text = "统计读取失败：" + ex.Message;
+            }
+        }
 
         private void OnAiConfig(object sender, EventArgs e)
         {

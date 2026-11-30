@@ -870,6 +870,8 @@ namespace OpenLoop.App
                 page.Text = text;
                 RefreshOverview();
             };
+            // Loop 侧旁路跑完：与 Worker 侧同一处理——落成旁路会话页（标题硬标「旁路」，可继续对话）
+            view.SideWorkEvicted += OnSideWorkEvicted;
             // Loop 通知上的「打开会话」：页签关掉了就重新挂上再选中
             view.ActivatePage = () =>
             {
@@ -1677,7 +1679,7 @@ namespace OpenLoop.App
 
         private Session CreateSession(string workspace, string sessionId = null, string title = null,
             DateTime? startedAt = null, DateTime? lastActiveAt = null, int steps = 0, bool titleManual = false,
-            bool cold = false)
+            bool cold = false, bool isSideWork = false)
         {
             workspace = Paths.Normalize(workspace);
             //同一目录的不同写法（盘符大小写、斜杠、尾分隔符）算同一个项目：复用既有写法，不再新增一条
@@ -1706,9 +1708,18 @@ namespace OpenLoop.App
                 LastActiveAt = lastActiveAt ?? startedAt ?? DateTime.Now,
                 Steps = steps,
                 ManualTitle = titleManual,
-                ColdHistory = cold
+                ColdHistory = cold,
+                IsSideWork = isSideWork
             };
             session.CustomTitle = title;
+            // 旁路会话：标题由 Title getter 统一拼「旁路 ·」前缀，这里存原始内容（去掉已带的前缀，避免恢复时重复拼）
+            if (isSideWork && !string.IsNullOrWhiteSpace(title))
+            {
+                string prefix = Localization.T("旁路");
+                session.CustomTitle = title.StartsWith(prefix, StringComparison.Ordinal)
+                    ? title[prefix.Length..].TrimStart(' ', '·', '\u00b7')
+                    : title;
+            }
             session.Page = new AntdUI.TabPage
             {
                 Text = session.Title,
@@ -1798,8 +1809,10 @@ namespace OpenLoop.App
                     if (_sessions.Any(s => s.Id == saved.Id)) continue;
                     if (!Directory.Exists(saved.Workspace)) continue;
                     // 本次启动前活跃的历史会话：灰图标；打开时折叠区/代码块一律默认收起（ColdHistory）
+                    // 标题以「旁路」开头的（旁路跑完落成的会话页）：恢复成带旁路标记的会话页（列表/标签图标可辨）
+                    bool sideWork = saved.Title?.StartsWith(Localization.T("旁路"), StringComparison.Ordinal) == true;
                     CreateSession(saved.Workspace, saved.Id, saved.Title, saved.StartedAt, saved.LastActiveAt,
-                        saved.Steps, saved.TitleManual, cold: saved.LastActiveAt < ProcessStart);
+                        saved.Steps, saved.TitleManual, cold: saved.LastActiveAt < ProcessStart, isSideWork: sideWork);
                 }
             }
             catch (Exception ex)
@@ -3125,7 +3138,7 @@ namespace OpenLoop.App
             RefreshOverview();
         }
 
-        /// <summary>旁路被新旁路挤走：旧结果落成一个普通会话，之后可从会话历史恢复继续聊。</summary>
+        /// <summary>旁路跑完/被挤走/关窗：结果落成一个旁路会话（标题硬标「旁路」，保留在会话列表，可继续对话）。</summary>
         private void OnSideWorkEvicted(string workspace, IReadOnlyList<ChatTurn> turns,
             string model = null, string effort = null, string sourceId = null)
         {
@@ -3133,23 +3146,25 @@ namespace OpenLoop.App
             int steps = turns[^1].ToolStepCount;
             if (_closing)
             {
-                // 关窗时只落盘，不建视图、不再请求模型
+                // 关窗时只落盘，不建视图、不再请求模型；标题写「旁路」让重启后能认出旁路会话
                 string id = Guid.NewGuid().ToString("N")[..8];
                 ChatStore.Save(workspace, turns, id, model, effort);
-                ChatStore.Touch(workspace, id, null, steps);
+                ChatStore.Touch(workspace, id, Localization.T("旁路"), steps, manual: true);
                 LinkSession(id, "worker", workspace,
                     sourceId, "worker", workspace, SessionLineage.Btw);
                 return;
             }
-            var session = CreateSession(workspace, steps: steps);
+            var session = CreateSession(workspace, steps: steps, isSideWork: true, titleManual: true);
             session.Book.ReplaceAll(turns, null);
             // 旁路用的模型/强度跟着落盘：转成普通会话后重开也还是它
             ChatStore.Save(workspace, turns, session.Id, model, effort);
-            ChatStore.Touch(workspace, session.Id, null, steps);
+            // 标题硬标「旁路」：模型自动总结不覆盖（titleManual），会话列表/历史里一眼可辨
+            ChatStore.Touch(workspace, session.Id, Localization.T("旁路"), steps, manual: true);
             LinkSession(session.Id, "worker", session.Workspace,
                 sourceId, "worker", workspace, SessionLineage.Btw);
-            EnsureView(session).RequestTitle();
             RefreshOverview();
+            // 旁路跑完：直接打开结果页（与普通会话同一体验，可继续对话）
+            ShowSession(session);
         }
 
         private static Color StateColor(SessionState state) => state switch
@@ -3170,11 +3185,13 @@ namespace OpenLoop.App
             switch (page.Tag)
             {
                 case Session session:
-                    svg = session.State == SessionState.Running
-                        ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
-                        : session.Waiting > 0
-                            ? UiIcons.Wait(StateColor(session.State))
-                            : UiIcons.Dot(StateColor(session.State));
+                    svg = session.IsSideWork
+                        ? FeatureIcon(UiIcons.List, UiStyle.Puppet, session.State)
+                        : session.State == SessionState.Running
+                            ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
+                            : session.Waiting > 0
+                                ? UiIcons.Wait(StateColor(session.State))
+                                : UiIcons.Dot(StateColor(session.State));
                     break;
                 case LoopView loop:
                     svg = loop.Waiting > 0 && loop.State != SessionState.Running

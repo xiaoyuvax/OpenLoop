@@ -108,7 +108,7 @@ namespace OpenLoop.App
                     if (MediaModels.IsImageModel(id)) continue;
 
                     if (registered.Contains(id)) { found.Add(id); continue; }
-                    string type = (settings.PropsFor(id)?.Type ?? "").Trim();
+                    string type = (settings.PropsFor(settings.PropsKey(id, provider.Name))?.Type ?? "").Trim();
                     if (type.Equals("decision", StringComparison.OrdinalIgnoreCase)) { found.Add(id); continue; }
                     if (type.Equals("chat", StringComparison.OrdinalIgnoreCase)) continue;
                     // 清单已声明 decision 的直接采信；声明 chat 但名字像决策模型（路由器清单可能标错）仍先探
@@ -129,11 +129,11 @@ namespace OpenLoop.App
                     {
                         case ProbeKind.Decision:
                             found.Add(id);
-                            SetType(settings, id, "decision");
+                            SetType(settings, id, provider.Name, "decision");
                             changed = true;
                             break;
                         case ProbeKind.Chat:
-                            SetType(settings, id, "chat");
+                            SetType(settings, id, provider.Name, "chat");
                             changed = true;
                             break;
                         case ProbeKind.NoEndpoint:
@@ -153,14 +153,15 @@ namespace OpenLoop.App
             if (changed) settings.Save();
         }
 
-        private static void SetType(AppSettings settings, string id, string type)
+        private static void SetType(AppSettings settings, string id, string providerName, string type)
         {
             settings.ModelProps ??= new Dictionary<string, ModelProps>(StringComparer.OrdinalIgnoreCase);
-            var props = settings.PropsFor(id);
+            string key = settings.PropsKey(id, providerName);
+            var props = settings.PropsFor(key);
             if (props == null)
             {
                 props = new ModelProps();
-                settings.ModelProps[id.Trim()] = props;
+                settings.ModelProps[key] = props;
             }
             props.Type = type;
         }

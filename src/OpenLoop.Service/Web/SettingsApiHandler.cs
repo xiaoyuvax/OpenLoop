@@ -59,6 +59,8 @@ namespace OpenLoop.Service.Web
                     return method == "POST" ? SaveExtension(req) : NotFound(req);
                 case "extensions/remove":
                     return method == "POST" ? RemoveExtension(req) : NotFound(req);
+                case "token-stats":
+                    return method == "GET" ? TokenStats(req) : NotFound(req);
                 default:
                     return NotFound(req);
             }
@@ -77,6 +79,8 @@ namespace OpenLoop.Service.Web
                 fullAccess = settings.FullAccess,
                 autoApprove = settings.AutoApprove,
                 webFetchMode = settings.WebFetchMode,
+                readFileBoost = settings.ReadFileBoost,
+                toolOutputCompress = settings.ToolOutputCompress,
                 useAgentsMd = settings.UseAgentsMd,
                 thinkingExpandedByDefault = settings.ThinkingExpandedByDefault,
                 autoEvolve = settings.AutoEvolve,
@@ -151,6 +155,8 @@ namespace OpenLoop.Service.Web
             if (body.Language != null) settings.Language = body.Language;
             if (body.Theme != null) settings.Theme = body.Theme;
             if (body.WebFetchMode != null) settings.WebFetchMode = NormalizeWebFetch(body.WebFetchMode);
+            if (body.ReadFileBoost.HasValue) settings.ReadFileBoost = body.ReadFileBoost.Value;
+            if (body.ToolOutputCompress.HasValue) settings.ToolOutputCompress = body.ToolOutputCompress.Value;
             if (body.FullAccess.HasValue) settings.FullAccess = body.FullAccess.Value;
             if (body.AutoApprove.HasValue) settings.AutoApprove = body.AutoApprove.Value;
             if (body.UseAgentsMd.HasValue) settings.UseAgentsMd = body.UseAgentsMd.Value;
@@ -632,6 +638,22 @@ namespace OpenLoop.Service.Web
                 ? HarnessObjects.Hook
                 : HarnessObjects.Mcp;
 
+        /// <summary>工具页「token 节省统计」：读常设探针聚合结果（WinForms 同款）。</summary>
+        private static bool TokenStats(WebRequest req)
+        {
+            string workspace = Query(req, "workspace");
+            if (string.IsNullOrWhiteSpace(workspace))
+                workspace = OpenLoop.Service.Source.LoopScope.SourceRoot;
+            try
+            {
+                return Json(req, new { text = OpenLoop.Core.Tools.TokenSavingStats.Aggregate(workspace) });
+            }
+            catch (Exception ex)
+            {
+                return Json(req, new { text = "统计读取失败：" + ex.Message });
+            }
+        }
+
         private sealed class ExtensionRequest
         {
             public string Kind { get; set; }
@@ -687,6 +709,8 @@ namespace OpenLoop.Service.Web
             public string Language { get; set; }
             public string Theme { get; set; }
             public string WebFetchMode { get; set; }
+            public bool? ReadFileBoost { get; set; }
+            public bool? ToolOutputCompress { get; set; }
             public bool? FullAccess { get; set; }
             public bool? AutoApprove { get; set; }
             public bool? UseAgentsMd { get; set; }

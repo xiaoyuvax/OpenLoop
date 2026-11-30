@@ -768,10 +768,10 @@ namespace OpenLoop.Service.Worker
             return true;
         }
 
-        /// <summary>鍚屽伐浣滃尯鏈夋柊浼氳瘽鏃跺線闃熷垪閲屾斁涓€鏉″崗浣滄彁绀猴紙涓庣敤鎴疯緭鍏ュ悓涓€闃熷垪锛屽彲鎾ゅ洖锛夈€?/summary>
+        /// <summary>同工作区有新会话时往当前轮插一条协作提示（宿主消息，下一个 step 边界交给模型）。</summary>
         private void AnnouncePeers(Session session)
         {
-            // 璋冪敤鏂规寔鏈?_lock
+            // 调用方持有 _lock
             // 只读本进程板（AnnouncePeers 在会话锁内调用，别在锁里打 HTTP）；
             // 跨板的同伴由 WorkerSessionService 开轮时的 peer-board 技能清单带上。
             var peers = OpenLoop.Service.Web.SessionBoard.Peers(
@@ -780,16 +780,12 @@ namespace OpenLoop.Service.Worker
             // 把已经停手的会话当成「新会话已启动」播报出去，别的会话会收到毫无用处的一条提示。
             var fresh = peers.Where(p => p.Active).Where(p => session.PeersAnnounced.Add(p.Id)).ToList();
             if (fresh.Count == 0) return;
-            // 播报只是「顺带告知」，排在队尾、不标 Immediate：
-            // 标 Immediate 会被 ShouldStopRun 当成用户插队，于是会话一开轮就被自己刚塞进去的
-            // 同伴提示截断、收尾后又立刻续跑一轮（F-e5cec5a7）。
-            // 真正的「立即」语义留给用户消息与 EnqueueAuto 的监测汇报。
-            session.Pending.Add(new PendingSend
-            {
-                Text = OpenLoop.Service.Web.SessionBoard.PeerNotice(fresh.Select(p => p.Summary()).ToList()),
-                Tag = "collab",
-                Auto = true
-            });
+            // 播报只是「顺带告知」，落点是宿主消息的 Inbox：下一个 step 边界插进当前轮，模型马上看到。
+            // 不标 Immediate —— 会被 ShouldStopRun 当成用户插队，会话一开轮就被自己刚塞进去的
+            // 同伴提示截断、收尾后又立刻续跑一轮（F-e5cec5a7）；也不能排在队尾，
+            // 长轮次要等整轮跑完才发，多步之后模型仍不知道有同伴在动。
+            session.Inbox.Add((OpenLoop.Service.Web.SessionBoard.PeerNotice(
+                fresh.Select(p => p.Summary()).ToList()), null));
             session.Revision++;
         }
 

@@ -115,22 +115,32 @@ namespace OpenLoop.Service.Config
         public List<ProviderConfig> Providers { get; set; } = [];
 
         /// <summary>按模型 id 的用户覆盖：显示名称、上下文上限（服务商接口不报这些值时用）。</summary>
+        /// <remarks>
+        /// 键 = 模型 id。同一模型登记在多个提供商（AMD/AMD2/AMD3 同放一个 id）时，
+        /// 键必须带 @提供商 后缀（如 <c>d3@AMD2</c>）才各自独立；裸名键 = 全局兜底，
+        /// 只对没有显式带后缀条目的模型生效（<see cref="PropsFor"/> / <see cref="ModelDisabled"/> 同口径）。
+        /// </remarks>
         public Dictionary<string, ModelProps> ModelProps { get; set; } = [];
 
         /// <summary>用户在设置里停用的模型 id：仍保留配置，但不进模型下拉。</summary>
         public List<string> DisabledModels { get; set; } = [];
 
-        /// <summary>该模型是否被用户停用（id 不区分大小写；带 @提供商 的写法与裸名视为同一个）。</summary>
+        /// <summary>
+        /// 该模型是否被用户停用（id 不区分大小写；带 @提供商 的写法与裸名视为同一个）。
+        /// </summary>
         public bool ModelDisabled(string id)
         {
             if (string.IsNullOrWhiteSpace(id)) return false;
             string key = id.Trim();
-            string bare = BareModel(key);
+            // 同一模型登记在多个提供商时停用必须逐家独立：带 @提供商 后缀的 id 只匹配同后缀条目，
+            // 不再回落到裸名（否则 AMD 停用会把 AMD2/AMD3 的同名模型一起关掉）。
+            if (key.IndexOf('@') > 0 && HasProviderSuffix(key)) return (DisabledModels ?? []).Any(m =>
+                string.Equals(m?.Trim(), key, StringComparison.OrdinalIgnoreCase));
             return (DisabledModels ?? []).Any(m =>
             {
                 string other = m?.Trim();
                 return string.Equals(other, key, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(other, bare, StringComparison.OrdinalIgnoreCase);
+                    || string.Equals(other, BareModel(key), StringComparison.OrdinalIgnoreCase);
             });
         }
 
@@ -151,6 +161,16 @@ namespace OpenLoop.Service.Config
             if (ModelProps.TryGetValue(key, out var exact)) return exact;
             foreach (var pair in ModelProps)
                 if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)) return pair.Value;
+            // 同一模型登记在多个提供商时，配置页按「模型@提供商」落键（见 SettingsForm），
+            // 但历史上/设置里仍可能只有裸名键（全局默认）：只在没有带后缀条目时回落到裸名，
+            // 避免 AMD2 的用户覆盖被 AMD 的同名模型吃走（AMD/AMD2/AMD3 同放一个 id 的场景）。
+            if (HasProviderSuffix(key))
+            {
+                // 共享模型必须逐家独立：这一家没有自己的条目就是没有，不回落裸名（裸名键属于另一家）。
+                if (SharedModel(BareModel(key))) return null;
+                string suffixed = Suffixed(key);
+                if (HasExactEntry(suffixed)) return null;   // 这一家有自己的条目：不回落裸名，别串台
+            }
             string bare = BareModel(key);
             if (string.Equals(bare, key, StringComparison.Ordinal)) return null;
             if (ModelProps.TryGetValue(bare, out var byBare)) return byBare;
@@ -158,6 +178,42 @@ namespace OpenLoop.Service.Config
                 if (string.Equals(pair.Key, bare, StringComparison.OrdinalIgnoreCase)) return pair.Value;
             return null;
         }
+
+        /// <summary>按当前提供商给模型 id 加 @提供商 后缀（模型名本身不含 @ 时才有意义）；没有提供商则原样返回。</summary>
+        public string Suffixed(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return model;
+            string key = model.Trim();
+            string bare = BareModel(key);
+            if (!string.Equals(bare, key, StringComparison.Ordinal)) return key;   // 已带后缀
+            var owner = ProviderFor(key);
+            return owner == null ? key : bare + "@" + owner.Name;
+        }
+
+        /// <summary>配置页/决策引擎落逐模型覆盖与停用用的规范键：同名模型在多个提供商时 = 裸名@提供商，否则裸名。</summary>
+        public string PropsKey(string model, string providerName)
+        {
+            string bare = BareModel(model);
+            if (string.IsNullOrWhiteSpace(providerName) || !SharedModel(bare)) return bare;
+            return bare + "@" + providerName;
+        }
+
+        /// <summary>该模型是否登记在多个提供商（同名模型，需要按提供商分键）。</summary>
+        public bool SharedModel(string model)
+        {
+            string bare = BareModel(model);
+            int owners = 0;
+            foreach (var provider in Providers ?? [])
+                if ((provider.Models ?? []).Contains(bare, StringComparer.OrdinalIgnoreCase))
+                    if (++owners > 1) return true;
+            return false;
+        }
+
+        private bool HasProviderSuffix(string id) => !string.Equals(BareModel(id), id, StringComparison.Ordinal);
+
+        private bool HasExactEntry(string key)
+            => ModelProps?.ContainsKey(key) == true
+                || ModelProps?.Keys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) == true;
 
         /// <summary>该模型的调用频率限制（次/分）；0 = 不限制（默认）。</summary>
         public int CallsPerMinuteFor(string id) => Math.Max(0, PropsFor(id)?.CallsPerMinute ?? 0);
@@ -217,6 +273,12 @@ namespace OpenLoop.Service.Config
 
         /// <summary>WebFetch 的联网策略：off（不提供）/ ask（每次审批）/ allow（直接抓取，默认）。</summary>
         public string WebFetchMode { get; set; } = "allow";
+
+        /// <summary>ReadFile 工具强化（骨架 + pattern 定向 + 内存缓存）。默认开。</summary>
+        public bool ReadFileBoost { get; set; } = true;
+
+        /// <summary>工具输出压缩（大输出收编 + 按类型抽提）。默认开。</summary>
+        public bool ToolOutputCompress { get; set; } = true;
 
         /// <summary>记住的审批（全局）：所有工作区的工作目录外访问都许可；工作区级豁免见 WorkspacePermissions。</summary>
         public bool AllowOutsideWorkspace { get; set; }
@@ -293,8 +355,68 @@ namespace OpenLoop.Service.Config
                     Models = string.IsNullOrWhiteSpace(settings.Model) ? [] : [settings.Model]
                 });
             }
+
+            // 同一模型登记在多个提供商时，逐模型覆盖/停用必须按「模型@提供商」独立（AMD/AMD2/AMD3 同放一个 id）。
+            // 旧设置里只可能有裸名键（全局默认）：把共享模型的裸名键展开成各提供商的带后缀键，
+            // 只共享键保留原样；这样修复后 AMD 的属性不会把 AMD2 的同名模型一起改掉。
+            SplitSharedBareKeys(settings);
             return settings;
         }
+
+        /// <summary>把「多个提供商共有、且只有裸名键」的模型覆盖/停用展开成逐家带后缀键。</summary>
+        private static void SplitSharedBareKeys(AppSettings settings)
+        {
+            var shared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ownerCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var provider in settings.Providers)
+                foreach (string raw in provider.Models ?? [])
+                {
+                    string bare = raw?.Trim();
+                    if (string.IsNullOrWhiteSpace(bare)) continue;
+                    ownerCount[bare] = ownerCount.GetValueOrDefault(bare) + 1;
+                    if (ownerCount[bare] > 1) shared.Add(bare);
+                }
+            if (shared.Count == 0) return;
+
+            foreach (string bare in shared)
+            {
+                // 键可能是裸名，也可能是 @另一提供商 的旧键；两者都算同一个模型条目的历史形态。
+                // 新形态只认「裸名@本提供商」：逐家生成，原先的裸名键去掉。
+                settings.ModelProps ??= [];
+                if (settings.ModelProps.ContainsKey(bare))
+                {
+                    var props = settings.ModelProps[bare];
+                    foreach (var provider in settings.Providers)
+                        if ((provider.Models ?? []).Contains(bare, StringComparer.OrdinalIgnoreCase))
+                            settings.ModelProps[$"{bare}@{provider.Name}"] = CloneProps(props);
+                    settings.ModelProps.Remove(bare);
+                }
+
+                // 停用名单同样展开；带 @后缀 的旧键保持原样（匹配已按后缀精确化）。
+                var off = (settings.DisabledModels ?? [])
+                    .Where(m => string.Equals(m?.Trim(), bare, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (off.Count > 0)
+                {
+                    foreach (var provider in settings.Providers)
+                        if ((provider.Models ?? []).Contains(bare, StringComparer.OrdinalIgnoreCase)
+                            && !settings.DisabledModels.Any(m => string.Equals(m?.Trim(), $"{bare}@{provider.Name}",
+                                StringComparison.OrdinalIgnoreCase)))
+                            settings.DisabledModels.Add($"{bare}@{provider.Name}");
+                    settings.DisabledModels.RemoveAll(m => off.Contains(m?.Trim(), StringComparer.OrdinalIgnoreCase));
+                }
+            }
+        }
+
+        private static ModelProps CloneProps(ModelProps props) => props == null ? new ModelProps() : new ModelProps
+        {
+            Name = props.Name ?? "",
+            ContextLimit = props.ContextLimit,
+            CallsPerMinute = props.CallsPerMinute,
+            Type = props.Type ?? ""
+        };
 
         /// <summary>
         /// settings.json 的进程内读缓存：文件路径 + 最后写入时间 + 长度没变就直接用上次的文本。

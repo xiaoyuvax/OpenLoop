@@ -24,7 +24,6 @@ namespace OpenLoop.App
         private Func<AppSettings> _settings;
         private CancellationTokenSource _cts;
         private string _workspace = "";
-        private string _owner = "";
         private string _model = "";
         private string _effort = "";
         private bool _running;
@@ -35,6 +34,9 @@ namespace OpenLoop.App
 
         /// <summary>自愈重试表的键：同一个 SideWorkView 实例同一时刻只留一个重试。</summary>
         private readonly string _recoveryKey = "btw-" + Guid.NewGuid().ToString("N")[..8];
+
+        /// <summary>旁路一轮跑完（正常/失败/停止都触发）：宿主据此落盘并决定是否转成普通会话页。</summary>
+        internal event Action<IReadOnlyList<ChatTurn>, string, string> Completed;
 
         public SideWorkView()
         {
@@ -56,9 +58,6 @@ namespace OpenLoop.App
         /// <summary>宿主注入：旁路所属会话的标题，审批弹框标注来源用。</summary>
         internal string HostTitle { get; set; }
         private string _hostTitle => HostTitle ?? "";
-
-        /// <summary>宿主注入：旁路所属会话的 id（与主会话共享同一个右侧栏浏览器，LoopApp 工具按它定位）。</summary>
-        internal string OwnerId { get; set; }
 
         /// <summary>侧栏切到别的页时暂停渲染（旁路照常跑，数据照常写；切回来按最新数据重建）。
         /// 与 SessionView / LoopView 的 SetActive 同一口径。</summary>
@@ -128,12 +127,24 @@ namespace OpenLoop.App
             _cts?.Cancel();
         }
 
+        /// <summary>旁路跑完已被宿主落成会话页：清掉侧栏临时区，避免下次被挤走时重复建会话。</summary>
+        public void LandToSession()
+        {
+            if (Interlocked.Exchange(ref _landed, 1) != 0) return;
+            RunOnUi(Reset);
+        }
+
+        /// <summary>本轮结果是否已交给宿主落盘（LandToSession 置位）。</summary>
+        private int _landed;
+
         /// <summary>免费额度自愈读的用户动作计数；这个旁路已关/已销毁返回 null（自愈据此收工）。</summary>
         private int? UserEpochOf() => _closed || IsDisposed ? null : _userEpoch;
 
         /// <summary>用给定上下文跑一次旁路任务；结果只落在本视图。
-        /// hostNotice = 宿主生成的请求（如表格标签点击）：界面按「宿主提示」折成一行、淡黄底，不冒充用户输入。</summary>
-        public async void Run(string text, IReadOnlyList<LlmMessage> context, bool hostNotice = false)
+        /// hostNotice = 宿主生成的请求（如表格标签点击）：界面按「宿主提示」折成一行、淡黄底，不冒充用户输入。
+        /// landOnFinish = false 用于免费额度自愈重跑：这次只是重试，结果交给下一次真正跑完的那轮落盘。</summary>
+        public async void Run(string text, IReadOnlyList<LlmMessage> context, bool hostNotice = false,
+            bool landOnFinish = true)
         {
             if (_running)
             {
@@ -144,6 +155,7 @@ namespace OpenLoop.App
             text = text?.Trim() ?? "";
             if (text.Length == 0) return;
             _userEpoch++;
+            _landed = 0;
 
             var settings = _settings();
             if (!Directory.Exists(_workspace))
@@ -192,15 +204,8 @@ namespace OpenLoop.App
             OpenLoop.Core.Safety.ApprovalHandler approve =
                 fullAccess ? _ => OpenLoop.Core.Safety.ApprovalDecision.AllowOnce : AskApproval;
             scope.Approve = approve;
-            IEnumerable<ITool> extra = null;
-            // 旁路与主会话共享右侧栏浏览器：把 LoopApp 工具也交给旁路（表格标签点击直接在这里渲染，不占主会话）。
-            if (!string.IsNullOrWhiteSpace(_owner))
-            {
-                var loopApps = OpenLoop.Service.OpenUI.LoopAppTools.For(_workspace, _owner);
-                if (loopApps.Any()) extra = extra == null ? loopApps : extra.Concat(loopApps);
-            }
             var tools = ToolRegistry.Workspace(scope, approve, skills, fullAccess,
-                extra,
+                null,
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(_workspace));
             TraceWriter trace;
             try
@@ -441,7 +446,8 @@ namespace OpenLoop.App
                     FreeLimitRecovery.TryStart(_recoveryKey, model, UserEpochOf, _ =>
                     {
                         if (UserEpochOf() == null) return false;
-                        RunOnUi(() => Run(text, context, hostNotice));
+                        // 这次是自愈重跑：结果交给下一轮（真正跑完那次）落盘，失败轮不单独落
+                        RunOnUi(() => Run(text, context, hostNotice, landOnFinish: false));
                         return true;
                     }, _recoveryKey);
                 }
@@ -454,6 +460,8 @@ namespace OpenLoop.App
                 _cts = null;
                 SetRunning(false);
                 RefreshChat();
+                // 旁路一轮结束（正常/失败/停止都算）：宿主落成旁路会话页，结果不丢、可继续对话
+                if (landOnFinish) Completed?.Invoke(Snapshot(), _model, _effort);
             }
         }
 
