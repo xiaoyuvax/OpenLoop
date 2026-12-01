@@ -33,7 +33,12 @@ const TPL = {
   '本地限流：该模型每分钟最多 {n} 次（60 秒滑动窗口）': 'Local throttle: at most {n} calls per minute for this model (60-second sliding window)',
   '剩余配额：{r}/{n}/分钟': 'Remaining quota: {r}/{n} per minute',
   '已跳过限流，剩余 {d}': 'Throttle bypassed, {d} left',
-  '跳过限流 {n} 分钟': 'Bypass throttle for {n} min'
+  '跳过限流 {n} 分钟': 'Bypass throttle for {n} min',
+  ' · 后台 {n}': ' · {n} background',
+  '后台 {n} 条命令在跑': '{n} background command(s) running',
+  '{h} 小时 {m} 分': '{h} h {m} min',
+  '{m} 分 {s} 秒': '{m} min {s} s',
+  '{s} 秒': '{s} s'
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
@@ -57,6 +62,15 @@ const EN = {
   "删除": "Delete",
   "取消": "Cancel",
   "删除选中": "Delete selected",
+  "等待 ": "Waiting ",
+  "运行中 · 后台 ": "Running · background ",
+  "后台": "Background",
+  "没有后台命令": "No background commands",
+  "运行中": "Running",
+  "已超时仍在运行": "Timed out, still running",
+  "复制日志路径": "Copy log path",
+  "已复制日志路径": "Log path copied",
+  "这些命令由宿主盯着：结束或超时会把结果送回本会话。": "The host watches these commands: the result returns to this session when they finish or time out.",
   "全部项目": "All projects",
   "暂无会话": "No sessions",
   "会话": "Sessions",
@@ -444,23 +458,35 @@ const stateDot = state => ({
   running: '#1677ff', done: '#52c41a', interrupted: '#ff4d4f', idle: '#bfbfbf'
 }[state] || '#bfbfbf');
 
-// 状态点：运行中呼吸、正常/中断/空闲取色。waiting（还有后台命令等回调）时换成「等待」图标：
-// 橙色圆环 + 状态色指针，既是叠加也是替换，空闲时一眼看出这个会话还会自己回来。
-const Dot = ({ state, waiting }) => waiting
-  ? h('span', {
-      title: t('等待后台回调'),
-      style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 10, height: 10, marginRight: 6, flex: 'none' }
-    },
-      h('svg', { width: 10, height: 10, viewBox: '0 0 24 24' },
-        h('circle', { cx: 12, cy: 12, r: 9, fill: 'none', stroke: '#faad14', strokeWidth: 3 }),
-        h('path', { d: 'M12 6v7l5 3', fill: 'none', stroke: stateDot(state), strokeWidth: 3, strokeLinecap: 'round' })))
-  : h('span', {
-      className: state === 'running' ? 'ol-dot-running' : undefined,
-      style: {
-        display: 'inline-block', width: 8, height: 8, borderRadius: 4,
-        background: stateDot(state), marginRight: 6, flex: 'none'
-      }
-    });
+// 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令在跑（waiting>0）时换成「等待」图标：
+// 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令，与这一轮状态无关）。
+const Dot = ({ state, waiting }) => {
+  const n = Number(waiting) || 0;
+  return n > 0
+    ? h('span', {
+        title: tf('后台 {n} 条命令在跑', { n }),
+        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 10, height: 10, marginRight: 6, flex: 'none' }
+      },
+        h('svg', { width: 10, height: 10, viewBox: '0 0 24 24' },
+          h('circle', { cx: 12, cy: 12, r: 9, fill: 'none', stroke: '#faad14', strokeWidth: 3 }),
+          h('path', { d: 'M12 6v7l5 3', fill: 'none', stroke: stateDot(state), strokeWidth: 3, strokeLinecap: 'round' })))
+    : h('span', {
+        className: state === 'running' ? 'ol-dot-running' : undefined,
+        style: {
+          display: 'inline-block', width: 8, height: 8, borderRadius: 4,
+          background: stateDot(state), marginRight: 6, flex: 'none'
+        }
+      });
+};
+
+// 后台命令已跑时长：按开始时刻现算（快照只带开始时刻，跨进程也有效）
+const elapsedText = b => {
+  const ms = b?.startedAtMs > 0 ? Date.now() - b.startedAtMs : (b?.elapsedMs || 0);
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s >= 3600) return tf('{h} 小时 {m} 分', { h: Math.floor(s / 3600), m: Math.floor(s % 3600 / 60) });
+  if (s >= 60) return tf('{m} 分 {s} 秒', { m: Math.floor(s / 60), s: s % 60 });
+  return tf('{s} 秒', { s });
+};
 
 const Muted = ({ children, style }) => h(Text, { type: 'secondary', style: { fontSize: 12, ...style } }, children);
 
@@ -501,16 +527,20 @@ function TopBar({ menu, onSettings, onNotifications }) {
 // 来源会话由会话页挂载时登记（其它页面留空），回看时才知道通知来自哪个会话。
 const notifyLog = [];
 let notifyOrigin = { id: '', title: '' };
+const messageRaw = {};
+// origin 显式给来源会话（别的标签页在等确认时用），省略就按当前会话
+const notify = (kind, args, origin, duration) => {
+  const from = origin || notifyOrigin;
+  const text = typeof args === 'string' ? args : args?.content ?? '';
+  notifyLog.push({ at: new Date(), kind, text: String(text), session: from.id || '', source: from.title || '' });
+  if (notifyLog.length > 500) notifyLog.splice(0, notifyLog.length - 500);
+  // 通知带上会话标题，多会话并发时能看出是哪一条（与 WinForms 壳同口径）
+  const shown = from.title && text ? from.title + ' · ' + text : text;
+  return messageRaw[kind](typeof args === 'string' ? shown : { ...args, content: shown }, duration);
+};
 ['info', 'success', 'warning', 'error'].forEach(kind => {
-  const orig = message[kind].bind(message);
-  message[kind] = args => {
-    const text = typeof args === 'string' ? args : args?.content ?? '';
-    notifyLog.push({ at: new Date(), kind, text: String(text), session: notifyOrigin.id, source: notifyOrigin.title });
-    if (notifyLog.length > 500) notifyLog.splice(0, notifyLog.length - 500);
-    // 会话页弹的通知带上会话标题，多会话并发时能看出是哪一条（与 WinForms 壳同口径）
-    const shown = notifyOrigin.title && text ? notifyOrigin.title + ' · ' + text : text;
-    return orig(typeof args === 'string' ? shown : { ...args, content: shown });
-  };
+  messageRaw[kind] = message[kind].bind(message);
+  message[kind] = (args, duration) => notify(kind, args, null, duration);
 });
 
 // ---------------- 会话列表（Tab0） ----------------
@@ -605,12 +635,14 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
-                h(Dot, { state: s.state, waiting: s.waiting > 0 && s.state !== 'running' }),
+                h(Dot, { state: s.state, waiting: s.waiting }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
               h('span', { style: { width: 90 } }, h(Muted, null,
-                s.waiting > 0 && s.state !== 'running' ? t('等待回调') : (s.state || 'idle'))),
+                s.waiting > 0
+                  ? (s.state === 'running' ? t('运行中 · 后台 ') : t('等待 ')) + s.waiting
+                  : (s.state || 'idle'))),
               h('span', { style: { width: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 h(Muted, null, s.workspace || '—'))))))));
 }
@@ -811,6 +843,14 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     const slash = (id || '').indexOf('/');
     return slash > 0 ? id.slice(0, slash) : '';
   };
+  // 模型下拉的显示名：已选中某个提供商时隐藏 @提供商 后缀（提供商栏已标明归属），
+  // 「全部提供商」时保留后缀（同名模型靠它区分端点）。与 WinForms 的 ModelChoices.DisplayName 同口径。
+  const labelFor = (m, cur) => {
+    if (!cur) return m.name || m.id || '';
+    const bare = m.id.replace(/@[^@]*$/, '');
+    if (bare === m.id) return m.name || m.id || '';
+    return (m.name || m.id || '').replace(new RegExp('@' + cur + '$', 'i'), '');
+  };
   const providerSession = useRef('');
   // 上次为哪个「显示中的模型」反查过提供商：只在显示模型/会话变了才重查，不跟用户的提供商选择打架
   const shownModelRef = useRef('');
@@ -895,7 +935,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     const list = models
       .filter(m => !imageIds.has(m.id))
       .filter(m => (!freeOnly || m.free) && (!provider || providerForModel(m.id) === provider))
-      .map(m => ({ value: m.id, label: m.name }));
+      .map(m => ({ value: m.id, label: labelFor(m, provider) }));
     // 与 WinForms 一致：最近用过的置顶，用分组标题隔开（各自带一行文字，比纯色块更清楚）
     const rank = new Map(recent.map((id, i) => [id, i]));
     const head = list.filter(o => rank.has(o.value)).sort((a, b) => rank.get(a.value) - rank.get(b.value));
@@ -1022,9 +1062,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
     }
   },
-    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting > 0 && snapshot?.state !== 'running' }),
+    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting }),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
+    snapshot?.waiting > 0
+      ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('后台 ') + snapshot.waiting)
+      : null,
     h('div', { style: { flex: 1 } }),
     h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
       h('input', { type: 'checkbox', checked: selectMode, onChange: e => setSelectMode(e.target.checked) }), t('选择')),
@@ -1091,10 +1134,10 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         p.reason ? h(Muted, null, p.reason) : null),
       h(Space, { size: 4, style: { flex: 'none' } },
         h(Button, { size: 'small', type: 'primary', onClick: () => act('approval', { id: p.id, decision: 1 }, t(rate ? '已调整' : '已允许')) },
-          t(rate ? '调整' : isAsk ? '是' : '允许一次')),
+          t(rate ? '调整' : isAsk ? '继续' : '允许一次')),
         isAsk ? null : h(Button, { size: 'small', onClick: () => act('approval', { id: p.id, decision: 2 }, t('已允许同类')) }, t('同类都允许')),
         h(Button, { size: 'small', danger: true, onClick: () => act('approval', { id: p.id, decision: 0 }, t(isAsk ? '已取消' : '已拒绝')) },
-          t(isAsk ? '否' : '拒绝'))));
+          t(isAsk ? '停止' : '拒绝'))));
     }));
 
   const pending = (snapshot?.pending || []).length
@@ -1296,6 +1339,25 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       ? t('壳启用 Puppet（B 面）后才能列出 action；清单来自壳的 /appagent/manifest。')
       : t('双击一行把这条命令填进输入框：/puppet <action> <参数…>（参数用自然语言写，模型自己对应）')));
 
+  const taskSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
+    !(snapshot?.backgroundTasks || []).length
+      ? h(Muted, null, t('没有后台命令'))
+      : (snapshot.backgroundTasks || []).map((b, i) => h('div', {
+          key: (b.pid || 0) + '-' + i,
+          style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 }
+        },
+          h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label || '—'),
+          h(Muted, null, (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)
+            + ' · PID ' + (b.pid || '—')),
+          h('div', {
+            title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
+            onClick: () => {
+              navigator.clipboard?.writeText(b.logPath || '');
+              message.success(t('已复制日志路径'));
+            }
+          }, b.logPath || '—'))),
+    h(Muted, null, t('这些命令由宿主盯着：结束或超时会把结果送回本会话。')));
+
   const side = h('div', {
     style: {
       width: 372, flex: 'none', borderLeft: '1px solid #f0f0f0', background: '#fff',
@@ -1306,15 +1368,18 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       h(Segmented, {
         block: true, size: 'small', value: sideTab, onChange: setSideTab,
         options: loop
-          ? [{ label: t('详情'), value: 'detail' }, { label: 'Harness', value: 'loop' }]
-          : [{ label: t('详情'), value: 'detail' }, { label: t('旁路'), value: 'btw' },
-            { label: 'Harness', value: 'loop' }, { label: 'Puppet', value: 'puppet' }]
+          ? [{ label: t('详情'), value: 'detail' }, { label: 'Harness', value: 'loop' },
+            { label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }]
+          : [{ label: t('详情'), value: 'detail' },
+            { label: 'Harness', value: 'loop' }, { label: 'Puppet', value: 'puppet' },
+            { label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }]
       })),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
       sideTab === 'loop' ? loopSide
         : sideTab === 'detail' ? detailSide
           : sideTab === 'puppet' ? puppetSide
-            : h('div', { style: { padding: 24 } }, h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('旁路未接入浏览器') }))));
+            : sideTab === 'tasks' ? taskSide
+              : h('div', { style: { padding: 24 } }, h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('旁路未接入浏览器') }))));
 
   return h('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     header,
@@ -1605,7 +1670,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
               key: s.id, className: 'ol-item', style: { padding: '4px 8px' },
               title: s.workspace || '', onClick: () => onOpen && onOpen(s.id)
             },
-              h(Dot, { state: s.state, waiting: s.waiting > 0 && s.state !== 'running' }),
+              h(Dot, { state: s.state, waiting: s.waiting }),
               h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 s.title || s.model || s.id)))),
       h(Muted, { style: { marginTop: 8 } }, t('账本')), h('div', null, ledger || '—'),
@@ -2454,6 +2519,18 @@ function App() {
     }), 8);
   };
 
+  // 探索护栏的是/否确认也要进通知记录（带会话标题，与 WinForms 同一口径）：闪过去之后还能查到是哪个会话在问
+  const asksSeen = useRef(new Set());
+  const noteAsk = next => {
+    const origin = { id: next?.id || '', title: next?.title || next?.id || '' };
+    (next?.prompts || []).forEach(p => {
+      const key = origin.id + ':' + p.id;
+      if (p.kind !== 'continue' || asksSeen.current.has(key)) return;
+      asksSeen.current.add(key);
+      notify('warning', p.text || t('继续执行？'), origin, 10);
+    });
+  };
+
   // Loop 会话与 Worker 会话同屏但不同端点：标签键带 loop: 前缀，运行态在 I（LoopSessionHost）
   const loopActive = activeKey.startsWith('loop:');
   const activeId = activeKey !== 'overview' && activeKey !== 'loop'
@@ -2501,7 +2578,7 @@ function App() {
     const tick = async () => {
       try {
         const rows = await api('/api/sessions');
-        if (alive) setSessions(rows || []);
+        if (alive) { setSessions(rows || []); (rows || []).forEach(noteAsk); }
       } catch { /* 忽略瞬时失败 */ }
       if (alive) setTimeout(tick, 3000);
     };
@@ -2516,7 +2593,7 @@ function App() {
     const tick = async () => {
       try {
         const rows = await api('/api/loop/sessions');
-        if (alive) setLoopSessions(rows || []);
+        if (alive) { setLoopSessions(rows || []); (rows || []).forEach(noteAsk); }
       } catch { /* I 未就绪 */ }
       if (alive) setTimeout(tick, 3000);
     };
@@ -2553,7 +2630,7 @@ function App() {
         // 带版本号：没变就 304，省掉整份轮次正文的序列化与传输（与 WinForms 同一口径）
         const since = stateRef.current.snapshot?.revision;
         const r = await apiSince(base + '/' + activeId, since);
-        if (alive && r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); }
+        if (alive && r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); noteAsk(r.data); }
       } catch {
         // 只有「索引里有、宿主里没有」才从磁盘恢复；会话被删掉就别再 POST 把他救回来
         const row = (base === '/api/loop/sessions' ? stateRef.current.loopSessions : stateRef.current.sessions)
@@ -2719,13 +2796,15 @@ function App() {
     const row = (loop ? loopSessions : sessions).find(s => s.id === id);
     const mine = snapshot && snapshot.id === id && activeKey === key;
     const state = (mine ? snapshot.state : row?.state) || 'idle';
-    const waiting = (mine ? snapshot.waiting : row?.waiting) > 0 && state !== 'running';
+    const waiting = (mine ? snapshot.waiting : row?.waiting) || 0;
+    // 后台命令数直接写进标签文字：图标有时看不清（与 WinForms 的「· 后台 N」后缀同一套）
+    const label = (mine ? (snapshot.title || id) : (row?.title || row?.model || id))
+      + (waiting > 0 ? tf(' · 后台 {n}', { n: waiting }) : '');
     return {
       key,
-      label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 200 } },
+      label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 240 } },
         h(Dot, { state, waiting }),
-        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-          (mine ? (snapshot.title || id) : (row?.title || row?.model || id)))), key)
+        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)), key)
     };
   };
 

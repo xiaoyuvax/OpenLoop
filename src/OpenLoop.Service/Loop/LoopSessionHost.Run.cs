@@ -192,6 +192,16 @@ namespace OpenLoop.Service.Loop
                         return immediate.Auto ? "notice-immediate" : "queue-immediate";
                     }
                 },
+                // 模型进度（等待响应/上下文压缩）写进执行中提示：与 Worker 同一口径
+                ModelProgress = progress =>
+                {
+                    lock (_lock)
+                    {
+                        if (string.IsNullOrEmpty(turn.Assistant))
+                            turn.Status = ReasonerWiring.ProgressLabel(progress);
+                        session.Revision++;
+                    }
+                },
                 Started = ctx =>
                 {
                     lock (_lock)
@@ -209,6 +219,8 @@ namespace OpenLoop.Service.Loop
                         liveTokens += AgentContext.EstimateTokens(piece);
                         // 正文只放截掉协议片段后的部分：别让协议原文先闪现
                         turn.Assistant = AgentToolCallParser.CutToolCallText(stream);
+                        // 正文出来了：等待提示让位
+                        if (turn.Assistant.Length > 0) turn.Status = "";
                         if (turn.Assistant.Length > answerLen)
                         {
                             (turn.TimelineRun ??= new RunTimeline()).Answer(turn.Assistant[answerLen..]);
@@ -255,6 +267,8 @@ namespace OpenLoop.Service.Loop
                 },
                 Notice = t =>
                 {
+                    // 与 Worker 同一口径：提示落日志，事后能看出「静默」窗口在等什么
+                    if (!string.IsNullOrWhiteSpace(t)) AppLog.Info("会话状态：" + t);
                     lock (_lock)
                     {
                         turn.Status = t ?? "";
@@ -432,10 +446,27 @@ namespace OpenLoop.Service.Loop
                     text = "【后台回调】" + command.Label + " 收尾失败：" + ex.Message;
                 }
 
-                lock (_lock)
+                if (command.TimedOut)
                 {
-                    session.Background.Remove(command);
-                    session.Revision++;
+                    // 超时只是不再自动回报：进程还在跑，清单里留到它真正退出（界面标「已超时仍在跑」）
+                    _ = Task.Run(async () =>
+                    {
+                        await command.WaitForExitAsync();
+                        lock (_lock)
+                        {
+                            session.Background.Remove(command);
+                            session.Revision++;
+                        }
+                        Changed?.Invoke(session.Id);
+                    });
+                }
+                else
+                {
+                    lock (_lock)
+                    {
+                        session.Background.Remove(command);
+                        session.Revision++;
+                    }
                 }
 
                 if (!Deliver(session.Id, text, command.Label)) return;
@@ -616,7 +647,7 @@ namespace OpenLoop.Service.Loop
                     request.Step?.Invoke(ReasonerWiring.NativeStep(tool));
                     nativeBackground ??= OpenLoop.Core.OpenCode.NativeBackground.Label(tool.Tool, tool.Output);
                 },
-                ModelProgress = null,
+                ModelProgress = request.ModelProgress,
                 // 本地限流拦下请求：记进会话（Seq 自增），界面轮询时据此弹通知
                 Throttled = (throttledModel, perMinute, waited) =>
                 {

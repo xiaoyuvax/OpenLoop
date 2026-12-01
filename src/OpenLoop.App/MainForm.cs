@@ -369,7 +369,7 @@ namespace OpenLoop.App
             }
         }
 
-        [PuppetAction(Desc = "切换右侧边栏页：0=Loop，1=明细，2=旁路，更靠后的=文件页（不改动平铺视图布局）")]
+        [PuppetAction(Desc = "切换右侧边栏页：0=明细，1=Harness，2=Puppet，更靠后的=LoopApp/后台/网页/文件（旁路页用过 /btw 才出现，不改动平铺视图布局）")]
         public OperationResult ShowSidePage(int index)
             => OnActive(v => v.ShowSidePage(index, promote: false), $"侧栏切到第 {index} 页");
 
@@ -1774,7 +1774,8 @@ namespace OpenLoop.App
             void Apply()
             {
                 int pending = SurveyStore.Load(workspace, sessionId).Count(r => r.State == "pending");
-                session.Page.Text = pending > 0 ? session.Title + "  ●" : session.Title;
+                session.SurveyPending = pending;
+                UpdateTabText(session);
             }
             if (InvokeRequired) BeginInvoke(new Action(Apply)); else Apply();
         }
@@ -1995,6 +1996,7 @@ namespace OpenLoop.App
                         session.Waiting = waiting;
                         OnSessionStateChanged(session);
                     }
+                    ApplyBackground(session, brief.BackgroundTasks);
 
                     // A 侧起的协作会话（Parent = 发起方）：壳里也摆进一个平铺页
                     if (!string.IsNullOrWhiteSpace(brief.Parent))
@@ -2012,6 +2014,9 @@ namespace OpenLoop.App
                 {
                     stale.State = SessionState.Idle;
                     stale.Waiting = 0;
+                    stale.Background = [];
+                    stale.BackgroundSig = "";
+                    stale.View?.SetBackgroundTasks([]);
                     OnSessionStateChanged(stale);
                 }
 
@@ -2056,12 +2061,10 @@ namespace OpenLoop.App
                     if (brief?.Id == null) continue;
                     var entry = _loops.Values.FirstOrDefault(e => e.View != null && e.View.SessionId == brief.Id);
                     if (entry.View == null || entry.View.IsDisposed) continue;
-                    // 空闲但还有后台命令在跑：标签页换成「等待回调」图标（后台回调回来时会自己开新轮）
-                    if (entry.View.Waiting != brief.Waiting)
-                    {
-                        entry.View.Waiting = brief.Waiting;
-                        UpdateTabIcon(entry.Page);
-                    }
+                    // 空闲但还有后台命令在跑：标签页换成「等待回调」图标、标题带「· 后台 N」；
+                    // 明细同时推给侧栏「后台」页（运行中也显示，不只在空闲时）
+                    ApplyBackground(entry.View, brief);
+                    UpdateLoopTabText(entry);
                     // I 侧起的协作会话（Parent = 发起方）：与 Worker 侧同一套，摆进一个平铺页
                     if (!string.IsNullOrWhiteSpace(brief.Parent))
                     {
@@ -2111,6 +2114,7 @@ namespace OpenLoop.App
                     session.Waiting = snapshot.Waiting;
                     OnSessionStateChanged(session);
                 }
+                ApplyBackground(session, snapshot.BackgroundTasks);
             }
             catch (Exception ex)
             {
@@ -3136,12 +3140,13 @@ namespace OpenLoop.App
             session.LastActiveAt = DateTime.Now;
             if (session.Page != null)
                 UpdateTabIcon(session.Page);
+            UpdateTabText(session);
             RefreshOverview();
         }
 
         private void OnSessionTitleChanged(Session session)
         {
-            if (session.Page != null) session.Page.Text = session.Title;
+            UpdateTabText(session);
             ChatStore.Touch(session.Workspace, session.Id, session.CustomTitle);
             RefreshOverview();
         }
@@ -3181,6 +3186,62 @@ namespace OpenLoop.App
             SessionState.Interrupted => UiStyle.Error,
             _ => UiStyle.Muted
         };
+
+        /// <summary>会话标签页标题：标题 + 待答问卷 ● + 后台命令数（两者可共存）。</summary>
+        private static string TabText(Session session)
+        {
+            string text = session.Title;
+            if (session.SurveyPending > 0) text += "  ●";
+            if (session.Waiting > 0) text += string.Format(Localization.T("  · 后台 {0}"), session.Waiting);
+            return text;
+        }
+
+        private void UpdateTabText(Session session)
+        {
+            if (session?.Page == null) return;
+            string text = TabText(session);
+            if (!string.Equals(session.Page.Text, text, StringComparison.Ordinal)) session.Page.Text = text;
+        }
+
+        private static string BackgroundSig(IReadOnlyList<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> tasks)
+            => string.Join("|", tasks.Select(x => (x?.Label ?? "") + "#" + x?.Pid + "#" + x?.TimedOut));
+
+        /// <summary>
+        /// 后台命令明细变了（数量/标签/超时态）：推给侧栏「后台」页，并刷新标签后缀与列表徽标。
+        /// 时长不在这里驱动——「后台」页按本地时钟自算，快照只带开始时刻。
+        /// </summary>
+        private void ApplyBackground(Session session, IReadOnlyList<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> tasks)
+        {
+            tasks ??= [];
+            string sig = BackgroundSig(tasks);
+            if (string.Equals(session.BackgroundSig, sig, StringComparison.Ordinal)) return;
+            session.BackgroundSig = sig;
+            session.Background = tasks.ToList();
+            session.View?.SetBackgroundTasks(tasks);
+            UpdateTabText(session);
+            if (session.Page != null) UpdateTabIcon(session.Page);
+            RefreshOverview();
+        }
+
+        private void ApplyBackground(LoopView view, OpenLoop.Service.Loop.LoopSessionSnapshot brief)
+        {
+            if (view == null) return;
+            var tasks = brief?.BackgroundTasks ?? [];
+            string sig = BackgroundSig(tasks);
+            view.Waiting = brief?.Waiting ?? tasks.Count;
+            if (string.Equals(view.BackgroundSig, sig, StringComparison.Ordinal)) return;
+            view.BackgroundSig = sig;
+            view.SetBackgroundTasks(tasks);
+        }
+
+        /// <summary>Loop 标签页标题：会话标题 + 后台命令数（与 Worker 侧同一套）。</summary>
+        private void UpdateLoopTabText((LoopView View, AntdUI.TabPage Page) entry)
+        {
+            if (entry.Page == null) return;
+            string text = LoopTabText(entry.View.Workspace, entry.View.SessionId)
+                + (entry.View.Waiting > 0 ? string.Format(Localization.T("  · 后台 {0}"), entry.View.Waiting) : "");
+            if (!string.Equals(entry.Page.Text, text, StringComparison.Ordinal)) entry.Page.Text = text;
+        }
 
         /// <summary>
         /// 标签页图标与会话列表的圆点同义：运行中呼吸、正常停止绿色、中断红色、过往（本次启动前）灰色。

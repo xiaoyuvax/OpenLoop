@@ -1618,6 +1618,12 @@
   <data name="继续执行？" xml:space="preserve">
     <value>继续执行？</value>
   </data>
+  <data name="继续" xml:space="preserve">
+    <value>继续</value>
+  </data>
+  <data name="停止" xml:space="preserve">
+    <value>停止</value>
+  </data>
   <data name="打开会话" xml:space="preserve">
     <value>打开会话</value>
   </data>

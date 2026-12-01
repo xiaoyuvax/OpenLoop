@@ -47,7 +47,9 @@ body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:13px/1.55 var(--
             sb.AppendLine("var th=header.map(function(c){return '<th>'+esc(c)+'</th>';}).join('');");
             sb.AppendLine("var tr=rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>';}).join('')+'</tr>';}).join('');");
             sb.AppendLine("document.body.innerHTML='<div class=\"table-wrap\"><table class=\"table\"><thead><tr>'+th+'</tr></thead><tbody>'+tr+'</tbody></table></div>';");
-            sb.AppendLine("return JSON.stringify({header:header.length,rows:rows.length});");
+            sb.AppendLine("var tbl=document.querySelector('table.table');var old=tbl.style.width;tbl.style.width='max-content';");
+            sb.AppendLine("var tw=tbl.scrollWidth;var ph=document.documentElement.scrollHeight;tbl.style.width=old;");
+            sb.AppendLine("return JSON.stringify({header:header.length,rows:rows.length,width:tw,height:ph,viewport:window.innerWidth});");
             sb.AppendLine("})();");
             return sb.ToString();
         }

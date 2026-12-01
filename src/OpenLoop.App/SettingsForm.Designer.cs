@@ -544,12 +544,16 @@ namespace OpenLoop.App
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            // 8 行必须给满 8 条 RowStyle：漏一条会让 Percent 行错位、AutoSize 行按单行测高把多行描述裁没
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            _tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            // 两条长描述行给足 3 行高（250% DPI 下 8.5pt 每行约 28px）：AutoSize 行配 AntdUI.Label
+            // 只会按单行测高，多行文案会被裁没（0.1.107 即因此丢描述），固定高度不受此影响
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _tools.Padding = new Padding(8, 12, 8, 8);
 

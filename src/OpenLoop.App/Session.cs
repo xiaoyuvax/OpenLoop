@@ -24,6 +24,15 @@ namespace OpenLoop.App
         /// <summary>还在等回调的后台命令数（Shell background=true）：空闲时标签页与列表显示「等待回调」。</summary>
         public int Waiting { get; set; }
 
+        /// <summary>后台命令明细（与 Waiting 同源）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
+        public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> Background { get; set; } = [];
+
+        /// <summary>后台明细的签名（标签/PID/超时态）：只在变化时刷新控件，不逐条重建。</summary>
+        public string BackgroundSig { get; set; } = "";
+
+        /// <summary>待答问卷数：标签页标题用 ● 标出（与后台任务后缀共存）。</summary>
+        public int SurveyPending { get; set; }
+
         /// <summary>冷加载历史（灰图标 = 本次启动前活跃的会话）：打开时轮次一律默认折叠，降低历史渲染量。
         /// 会话重新活跃（发消息/收到外部输入）后置回 false，新内容恢复默认展开策略。</summary>
         public bool ColdHistory { get; set; }

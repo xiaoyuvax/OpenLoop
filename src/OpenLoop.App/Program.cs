@@ -27,6 +27,7 @@ namespace OpenLoop.App
             }
 
             ApplicationConfiguration.Initialize();
+            SelectHitArea.Install();
             Startup.Parse(args);
 
             var startup = AppSettings.Load();

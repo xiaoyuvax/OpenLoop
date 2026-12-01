@@ -55,6 +55,19 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task WriteFileRefusesMissingContent()
+        {
+            var scope = new WorkspaceScope(_root);
+
+            // 参数名写错时不能当成空内容覆盖：会把原文件清空
+            var result = await new WriteFileTool(scope).ExecuteAsync(Args(("path", "empty.txt")), default);
+
+            Assert.False(result.Ok);
+            Assert.Contains("content", result.Error);
+            Assert.False(File.Exists(Path.Combine(_root, "empty.txt")));
+        }
+
+        [Fact]
         public async Task WriteAppendBuildsFileInSegments()
         {
             var scope = new WorkspaceScope(_root);
@@ -147,6 +160,51 @@ namespace OpenLoop.Core.Tests
             byte[] bytes = await File.ReadAllBytesAsync(path);
             Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes.Take(3).ToArray());
             Assert.Equal("// 中文\r\nint a = 2;\r\n", Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3));
+        }
+
+        [Fact]
+        public async Task EditFileAcceptsOldAndNewStringAliases()
+        {
+            var scope = new WorkspaceScope(_root);
+            string path = Path.Combine(_root, "alias.cs");
+            await File.WriteAllTextAsync(path, "int a = 1;\n");
+
+            var result = await new EditFileTool(scope).ExecuteAsync(
+                Args(("path", "alias.cs"), ("oldString", "int a = 1;"), ("newString", "int a = 2;")), default);
+
+            Assert.True(result.Ok, result.Error);
+            Assert.Equal("int a = 2;\n", await File.ReadAllTextAsync(path));
+        }
+
+        [Fact]
+        public async Task EditFileRefusesMissingNewWithoutDeleting()
+        {
+            var scope = new WorkspaceScope(_root);
+            string path = Path.Combine(_root, "keep.cs");
+            await File.WriteAllTextAsync(path, "int a = 1;\n");
+
+            // new 名字写错时不能当成「删掉这段」：实测模型写 newString 导致整块内容被吞
+            var result = await new EditFileTool(scope).ExecuteAsync(
+                Args(("path", "keep.cs"), ("old", "int a = 1;")), default);
+
+            Assert.False(result.Ok);
+            Assert.Contains("new", result.Error);
+            Assert.Equal("int a = 1;\n", await File.ReadAllTextAsync(path));
+        }
+
+        [Fact]
+        public async Task EditFileExplicitEmptyNewDeletesAnchor()
+        {
+            var scope = new WorkspaceScope(_root);
+            string path = Path.Combine(_root, "del.cs");
+            await File.WriteAllTextAsync(path, "int a = 1;\nint b = 2;\n");
+
+            var result = await new EditFileTool(scope).ExecuteAsync(
+                Args(("path", "del.cs"), ("old", "int a = 1;\n"), ("new", "")), default);
+
+            Assert.True(result.Ok, result.Error);
+            Assert.Contains("已删除", result.Data);
+            Assert.Equal("int b = 2;\n", await File.ReadAllTextAsync(path));
         }
 
         [Fact]

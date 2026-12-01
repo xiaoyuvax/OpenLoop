@@ -139,12 +139,28 @@ namespace OpenLoop.Service.Tests
             // markdown 以 JSON 字符串嵌入：原文里的 | 与中文都在脚本里
             string escaped = System.Text.Json.JsonSerializer.Serialize(markdown);
             Assert.Contains(escaped, js, StringComparison.Ordinal);
-            // 脚本是一次性 IIFE，注入后返回行列数
-            Assert.Contains("JSON.stringify({header:header.length,rows:rows.length})", js);
+            // 脚本是一次性 IIFE，注入后返回行列数与 max-content 量出的宽高/视口宽
+            Assert.Contains("JSON.stringify({header:header.length,rows:rows.length,width:tw,height:ph,viewport:window.innerWidth})", js);
             // 不写盘：脚本没有任何文件/磁盘操作
             Assert.DoesNotContain("File", js);
             Assert.DoesNotContain("fetch", js);
         }
+        [Fact]
+        public void Table_metric_is_parsed_from_the_webview_json_string()
+        {
+            // WebView2 的 ExecuteScriptAsync 对字符串结果会再加一层引号与转义
+            string raw = "\"{\\\"header\\\":2,\\\"rows\\\":6,\\\"width\\\":1200,\\\"height\\\":640,\\\"viewport\\\":600,\\\"overflowX\\\":700}\"";
+            var metric = LoopAppLayout.ParseTableMetric(raw);
+            Assert.NotNull(metric);
+            Assert.Equal(1200, metric.Width);
+            Assert.Equal(640, metric.Height);
+            Assert.Equal(600, metric.Viewport);
+            Assert.Equal(700, metric.OverflowX);
+            Assert.Null(LoopAppLayout.ParseTableMetric(null));
+            Assert.Null(LoopAppLayout.ParseTableMetric(""));
+            Assert.Null(LoopAppLayout.ParseTableMetric("null"));
+        }
+
         [Fact]
         public void List_does_not_create_the_directory()
         {

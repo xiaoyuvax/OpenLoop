@@ -17,6 +17,9 @@ namespace OpenLoop.App
         /// <summary>收起后的闲置检查节拍：一分钟看一次就够，别为回收策略拉高 CPU。</summary>
         private const int IdleCheckMs = 60_000;
 
+        /// <summary>表格渲染的独立窗口留白（DIP）：窗口比表格自然尺寸宽出这么多，避免内容贴边。</summary>
+        private const int TableMargin = 48;
+
         /// <summary>页面还在渲染、量不出内容时的补量间隔。</summary>
         private const int LayoutRetryMs = 500;
 

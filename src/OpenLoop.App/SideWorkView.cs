@@ -267,6 +267,7 @@ namespace OpenLoop.App
                 if (visible.Length == 0) return;
                 RunOnUi(() =>
                 {
+                    turn.ToolStatusText = null;
                     lock (timeline) SyncPhases(turn, timeline);
                     _chat.UpdateStreamingMessage(turn, LlmTextSanitizer.StripSafetyLines(visible));
                 });
@@ -344,7 +345,13 @@ namespace OpenLoop.App
                         RefreshChat();
                     });
                 },
-                ShouldStop = () => _cts?.IsCancellationRequested == true
+                ShouldStop = () => _cts?.IsCancellationRequested == true,
+                // 模型进度（等待响应/上下文压缩）：首 token 前的长等待要有交代（与 Worker/Loop 同一口径）
+                ModelProgress = progress => RunOnUi(() =>
+                {
+                    turn.ToolStatusText = ReasonerWiring.ProgressLabel(progress);
+                    RefreshChat();
+                })
             });
 
             var loop = new AgentLoop(tools, reasoner, policy,
@@ -514,12 +521,7 @@ namespace OpenLoop.App
         }
 
         private bool AskOnUi(string message)
-        {
-            if (InvokeRequired)
-                return (bool)Invoke(new Func<bool>(() => AskOnUi(message)));
-            return MessageBox.Show(FindForm(), message, Localization.T("继续执行？"), MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-                == DialogResult.Yes;
-        }
+            => ApprovalGate.Confirm(this, _hostTitle, message, ActivatePage);
 
         /// <summary>分级审批：越界访问与风险操作才问用户，可「后续都许可」。</summary>
         private OpenLoop.Core.Safety.ApprovalDecision AskApproval(OpenLoop.Core.Safety.ApprovalRequest request)

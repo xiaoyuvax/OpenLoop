@@ -511,11 +511,13 @@ namespace OpenLoop.Core.Agent
             }
 
             state.RepeatStreak = !isRepeat ? 1 : exempt ? 0 : state.RepeatStreak + 1;
+            if (state.RepeatStreak <= 1) state.RepeatNudges = 0;
             state.LastSignature = batchSignature;
             state.LastResultSignature = resultSignature.ToString();
             state.ExplorationStreak = calls.All(c => context.Tools.Find(c.Tool)?.IsReadOnly == true)
                 ? state.ExplorationStreak + 1
                 : 0;
+            if (state.ExplorationStreak == 0) state.ExplorationNudges = 0;
             state.LastBatchTool = calls[0].Tool;
             state.LastBatchCount = calls.Count;
             state.LastActionWasTools = true;
@@ -647,8 +649,8 @@ namespace OpenLoop.Core.Agent
                     state.Result.Guards.ExplorationStops++;
                     return Task.FromResult(AgentStepResult.Complete(
                         new SetFinalAnswerEffect(
-                            $"连续 {state.ExplorationStreak} 步仅执行只读侦察、未产生任何写操作，判定为在原地打转，已停止。" +
-                            "请给出更明确的目标或参数（例如具体文件、目录或要执行的动作）。\n\n" +
+                            $"连续 {state.ExplorationStreak} 步仅执行只读侦察、未产生任何写操作，宿主两次提醒后仍无改观，判定为在原地打转，已停止。" +
+                            "请直接给出要执行的具体动作或更明确的目标（例如具体文件、目录）。\n\n" +
                             GuardStopText.Progress(state)),
                         new SetGuardedStopEffect()));
                 }
@@ -705,16 +707,17 @@ namespace OpenLoop.Core.Agent
                     state.ExplorationNudges++;
                     state.Result.Guards.ExplorationNudges++;
                     string nudge = state.ExplorationNudges == 1
-                        ? $"（系统提示·强制）已连续 {state.ExplorationStreak} 步只读侦察、没有任何写操作。停止继续侦察。" +
-                          "下一步二选一：① 直接输出具体的写操作 tool-call（确切的工具 + 参数）；② 直接给出结论，并说明还缺哪条信息。"
-                        : "（系统提示·强制）这是最后一次纠正：再发只读侦察就会被判定在原地打转并停止。" +
-                          "要么现在落笔执行，要么直接给结论。";
+                        ? $"（系统提示）你已连续 {state.ExplorationStreak} 步只读侦察、没有任何写操作，可能是在原地打转。" +
+                          "先停下来总结：已经确认了什么、还缺哪条信息、初步结论是什么；" +
+                          "若确实只差一步就能动手，就直接输出那一个写操作（确切工具 + 参数），否则先把初步结论给出来。"
+                        : "（系统提示·强制）仍未产生任何写操作，宿主已提醒过一次。现在必须给出结论：" +
+                          "直接输出最终答复（已完成的部分 + 初步判断 + 还缺什么），不要再发只读侦察。";
                     return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user", nudge)));
                 }
 
                 string guardText =
-                    $"已连续 {state.ExplorationStreak} 步只读侦察、未产生任何写操作，可能是在原地打转。\n\n" +
-                    "「是」= 允许再继续执行（护栏计数清零）；「否」= 立即停止。";
+                    $"已连续 {state.ExplorationStreak} 步只读侦察、未产生任何写操作，宿主已两次提醒仍无改观，可能是在原地打转。\n\n" +
+                    "选「继续」= 允许再执行（护栏计数清零）；选「停止」= 立即停止。";
 
                 if (state.StepLimitReached || context.ConfirmContinue == null)
                 {
@@ -722,8 +725,8 @@ namespace OpenLoop.Core.Agent
                     state.Result.Guards.ExplorationStops++;
                     return Task.FromResult(AgentStepResult.Complete(
                         new SetFinalAnswerEffect(
-                            $"连续 {state.ExplorationStreak} 步仅执行只读侦察、未产生任何写操作，判定为在原地打转，已停止。" +
-                            "请给出更明确的目标或参数（例如具体文件、目录或要执行的动作）。\n\n" +
+                            $"连续 {state.ExplorationStreak} 步仅执行只读侦察、未产生任何写操作，宿主两次提醒后仍无改观，判定为在原地打转，已停止。" +
+                            "请直接给出要执行的具体动作或更明确的目标（例如具体文件、目录）。\n\n" +
                             GuardStopText.Progress(state)),
                         new SetGuardedStopEffect()));
                 }

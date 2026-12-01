@@ -63,6 +63,34 @@ namespace OpenLoop.App
             return remember.Checked ? AllowAlways(settings, request) : ApprovalDecision.AllowOnce;
         }
 
+        /// <summary>
+        /// 探索护栏的是/否确认：与审批框同一套 Antd 模态框，标题与通知都带会话来源
+        /// （2026-12-01 用户反馈：多会话并发时不知道这个「原地打转？」框是谁在问，闪过去也没留痕）。
+        /// </summary>
+        public static bool Confirm(Control owner, string source, string text, Func<bool> open = null)
+        {
+            if (owner == null || owner.IsDisposed || !owner.IsHandleCreated) return false;
+            if (owner.InvokeRequired)
+                return (bool)owner.Invoke(new Func<bool>(() => Confirm(owner, source, text, open)));
+
+            var form = owner as Form ?? owner.FindForm();
+            // 视图已从窗体上摘下（标签页关了但轮次还在跑）时也要能问：退回当前主窗口，与审批框同一口径
+            if (form == null) form = Application.OpenForms.Cast<Form>().FirstOrDefault();
+            if (form == null) return false;
+
+            string title = Localization.T("继续执行？");
+            // 记进通知记录（附「打开会话」入口），闪过去之后还能查到是哪个会话在问
+            AppNotify.Show(form, title, text, false, open, AntdUI.TType.Warn, source);
+
+            var (panel, _) = BuildPanel(text, form.Font, DialogWidthDip, form.DeviceDpi / 96f, layout: 1f,
+                withRemember: false);
+            var config = AntdUI.Modal.config(form,
+                string.IsNullOrEmpty(source) ? title : source + " · " + title, (object)panel);
+            config.OkText = Localization.T("继续");
+            config.CancelText = Localization.T("停止");
+            return UiTiming.Measure("探索护栏确认", () => AntdUI.Modal.open(config) == DialogResult.OK);
+        }
+
         /// <summary>非模态审批：不阻塞 UI 线程（也就不阻塞 Worker 的快照轮询），结果走回调。
         /// 一直没人点就挂着；Worker 侧 60 秒超时按拒绝处理，对话框随后自动关掉。</summary>
         public static void AskNonBlocking(Control owner, Func<AppSettings> settings, ApprovalRequest request,
@@ -180,7 +208,7 @@ namespace OpenLoop.App
         /// 文字高度用 AutoSize Label 量（WinForms 自己的排版），量完按 <paramref name="scale"/> 换回 DIP。</para>
         /// </summary>
         private static (Panel Panel, CheckBox Remember) BuildPanel(string text, Font font,
-            int widthDip, float scale, float layout)
+            int widthDip, float scale, float layout, bool withRemember = true)
         {
             const int gapDip = 6;
             const int checkGapDip = 2;
@@ -196,6 +224,16 @@ namespace OpenLoop.App
             };
             int textDip = ToDip(label.PreferredSize.Height, scale);
             label.AutoSize = false;
+
+            var panel = new Panel { Margin = new Padding(0), Padding = new Padding(0) };
+            label.Bounds = new Rectangle(0, 0, Px(widthDip), Px(textDip));
+            panel.Controls.Add(label);
+
+            if (!withRemember)
+            {
+                panel.Size = new Size(Px(widthDip), Px(textDip));
+                return (panel, null);
+            }
 
             //CheckBox 不换行，长文案会被弹框裁掉，所以勾选项只留短句，范围说明另起一行可换行的标签
             var remember = new System.Windows.Forms.CheckBox
@@ -228,8 +266,6 @@ namespace OpenLoop.App
             remember.Bounds = new Rectangle(0, Px(textDip + gapDip), Px(checkWidthDip), Px(checkHeightDip));
             hint.Bounds = new Rectangle(0, Px(textDip + gapDip + checkHeightDip + checkGapDip), Px(widthDip), Px(hintDip));
 
-            var panel = new Panel { Margin = new Padding(0), Padding = new Padding(0) };
-            panel.Controls.Add(label);
             panel.Controls.Add(remember);
             panel.Controls.Add(hint);
             panel.Size = new Size(Px(widthDip), Px(heightDip));

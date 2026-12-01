@@ -111,6 +111,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
         public int Waiting { get; set; }
 
+        /// <summary>后台命令明细（含已超时仍在跑的）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
+        public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasks { get; set; } = [];
+
         /// <summary>最近一轮的结果：ok / budget / stopped / error。</summary>
         public string Outcome { get; set; }
         public decimal? Cost { get; set; }
@@ -384,6 +387,7 @@ namespace OpenLoop.Service.Worker
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
+            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Parent = ParentOf(session.Id)
         };
 
@@ -1022,6 +1026,8 @@ namespace OpenLoop.Service.Worker
                         liveTokens += AgentContext.EstimateTokens(piece);
                         // 正文只放截掉协议片段后的部分：模型边写正文边吐调用原文时，别让协议原文先闪现
                         turn.Assistant = AgentToolCallParser.CutToolCallText(stream);
+                        // 正文出来了：等待模型/工具行让位，状态行不再挂「等待模型响应」
+                        if (turn.Assistant.Length > 0) turn.Status = "";
                         if (turn.Assistant.Length > answerLen)
                         {
                             (turn.TimelineRun ??= new RunTimeline()).Answer(turn.Assistant[answerLen..]);
@@ -1066,8 +1072,21 @@ namespace OpenLoop.Service.Worker
                         session.Revision++;
                     }
                 },
+                // 模型进度（等待响应/上下文压缩）写进执行中提示：首 token 前的长等待不能是空白，
+                // 否则用户会把「在压缩/在等模型」当成静默停止（2026-12-01 实测：压缩 2 分钟无提示）。
+                ModelProgress = progress =>
+                {
+                    lock (_lock)
+                    {
+                        if (string.IsNullOrEmpty(turn.Assistant))
+                            turn.Status = ReasonerWiring.ProgressLabel(progress);
+                        session.Revision++;
+                    }
+                },
                 Notice = text =>
                 {
+                    // 连接重试/等待模型这类提示只写界面状态：不落日志就查不出「静默」窗口（2026-12-01 实测 14 分钟空白）
+                    if (!string.IsNullOrWhiteSpace(text)) AppLog.Info("会话状态：" + text);
                     lock (_lock)
                     {
                         turn.Status = text ?? "";
@@ -1288,10 +1307,27 @@ namespace OpenLoop.Service.Worker
                     text = "【后台回调】" + command.Label + " 收尾失败：" + ex.Message;
                 }
 
-                lock (_lock)
+                if (command.TimedOut)
                 {
-                    session.Background.Remove(command);
-                    session.Revision++;
+                    // 超时只是不再自动回报：进程还在跑，清单里留到它真正退出（界面标「已超时仍在跑」）
+                    _ = Task.Run(async () =>
+                    {
+                        await command.WaitForExitAsync();
+                        lock (_lock)
+                        {
+                            session.Background.Remove(command);
+                            session.Revision++;
+                        }
+                        Changed?.Invoke(session.Id);
+                    });
+                }
+                else
+                {
+                    lock (_lock)
+                    {
+                        session.Background.Remove(command);
+                        session.Revision++;
+                    }
                 }
 
                 if (!Deliver(session.Id, text, command.Label)) return;
@@ -1603,6 +1639,7 @@ namespace OpenLoop.Service.Worker
             RuleCount = session.RuleCount,
             Live = true,
             Waiting = session.Background.Count,
+            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Turns = session.Turns.Select(t => new WorkerTurn
             {
                 User = t.User,

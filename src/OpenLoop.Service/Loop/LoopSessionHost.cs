@@ -109,6 +109,9 @@ namespace OpenLoop.Service.Loop
         /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
         public int Waiting { get; set; }
 
+        /// <summary>后台命令明细（含已超时仍在跑的）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
+        public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasks { get; set; } = [];
+
         public string Outcome { get; set; }
         public decimal? Cost { get; set; }
         public int? ContextTokens { get; set; }
@@ -736,6 +739,7 @@ namespace OpenLoop.Service.Loop
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
+            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Parent = ParentOf(session.Id)
         };
 
@@ -776,6 +780,7 @@ namespace OpenLoop.Service.Loop
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
+            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Parent = ParentOf(session.Id),
             Turns = session.Turns.Select(t => new LoopTurn
             {

@@ -99,6 +99,13 @@ namespace OpenLoop.Core.OpenCode
             "runtime surface (file read/search/shell) and never reach the host's own tools — ProposeTask, " +
             "RecordFinding, ReadEvidence, AskUser and the rest exist only as text-protocol lines. Never claim " +
             "that tools are unavailable, and never mention a rejected native call in your answer.\n" +
+            "Where this call has native tools, file read/search is fine; other native results are disposable: the " +
+            "runtime session is deleted when it ends, so a native command moved to the background never reports " +
+            "back — never promise a later result for it. Run anything that can take more than a few seconds " +
+            "(build, test, publish, long search) through the host's Shell tool, with background=true for long " +
+            "ones: the host runs it and sends the result back to this session. Never spawn native subagents — the " +
+            "host cannot see their progress and the turn stalls; use CollabStart when it is offered, otherwise do " +
+            "the work yourself.\n" +
             "If you catch yourself sending probe calls (echo, no-op reads) instead of the call you meant to make, " +
             "stop probing: print that tool-call line as your whole reply, or give the final answer.\n" +
             "History may contain tool-call lines whose tool name starts with native:. They were already executed by the " +

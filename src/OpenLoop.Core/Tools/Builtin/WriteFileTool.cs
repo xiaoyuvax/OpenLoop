@@ -41,6 +41,9 @@ namespace OpenLoop.Core.Tools.Builtin
                     $"未知 mode：{mode}（可选 overwrite=覆盖整个文件、append=追加到文件末尾；" +
                     "要替换文件里的一段请用 EditFile）"));
 
+            if (!args.Has("content"))
+                return Task.FromResult(AgentToolResult.Failure(
+                    "缺少参数 content（要创建空文件请显式传 content:\"\"）。未写入。"));
             string content = args.Str("content", "") ?? "";
 
             if (mode == "overwrite" && !args.Bool("force", false))

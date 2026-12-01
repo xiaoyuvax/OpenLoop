@@ -1,5 +1,6 @@
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Reasoning;
+using OpenLoop.Core.Tools;
 using Xunit;
 
 namespace OpenLoop.Core.Tests
@@ -142,6 +143,26 @@ namespace OpenLoop.Core.Tests
 
             Assert.True(result.StoppedByGuard);
             Assert.Equal(1, result.Guards.RepeatCallStops);
+        }
+
+        [Fact]
+        public async Task RepeatCallGuardNudgesResetAfterSignatureChanges()
+        {
+            // 三段互不相同的重复调用：每段各自提醒，不因前一段用掉了提醒额度就直接判停
+            var tool = new FakeTool();
+            var reasoner = new ScriptedReasoner(
+                Loops.Call("echo", "{\"x\":\"1\"}"), Loops.Call("echo", "{\"x\":\"1\"}"),
+                Loops.Call("echo", "{\"x\":\"2\"}"), Loops.Call("echo", "{\"x\":\"2\"}"),
+                Loops.Call("echo", "{\"x\":\"3\"}"), Loops.Call("echo", "{\"x\":\"3\"}"),
+                "结束");
+            var loop = Loops.Build(tool, reasoner, new AgentPolicy { MaxRepeatCalls = 2 });
+
+            var result = await loop.RunAsync([], "做点事");
+
+            Assert.Equal(3, result.Guards.RepeatNudges);
+            Assert.Equal(0, result.Guards.RepeatCallStops);
+            Assert.False(result.StoppedByGuard);
+            Assert.Equal("结束", result.FinalAnswer);
         }
 
         [Fact]
@@ -335,6 +356,33 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(0, result.Guards.ExplorationStops);
             Assert.False(result.StoppedByGuard);
             Assert.Equal("完成", result.FinalAnswer);
+        }
+
+        [Fact]
+        public async Task ExplorationGuardNudgesResetAfterAWrite()
+        {
+            var read = new FakeTool { Name = "read", IsReadOnly = true };
+            var write = new FakeTool { Name = "write" };
+            var reasoner = new ScriptedReasoner(
+                Loops.Call("read", "{\"x\":\"1\"}"),
+                Loops.Call("read", "{\"x\":\"2\"}"),
+                Loops.Call("read", "{\"x\":\"3\"}"),
+                Loops.Call("write", "{\"x\":\"1\"}"),
+                Loops.Call("read", "{\"x\":\"4\"}"),
+                Loops.Call("read", "{\"x\":\"5\"}"),
+                Loops.Call("read", "{\"x\":\"6\"}"),
+                "结束");
+            int approvals = 0;
+            var loop = new AgentLoop(
+                new ToolRegistry([read, write]), reasoner,
+                new AgentPolicy { MaxExplorationSteps = 2 },
+                confirmContinue: _ => { approvals++; return true; });
+
+            var result = await loop.RunAsync([], "做点事");
+
+            Assert.Equal(0, approvals);
+            Assert.Equal(4, result.Guards.ExplorationNudges);
+            Assert.Equal("结束", result.FinalAnswer);
         }
 
         [Fact]

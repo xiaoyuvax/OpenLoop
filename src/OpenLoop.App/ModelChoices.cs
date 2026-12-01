@@ -106,19 +106,21 @@ namespace OpenLoop.App
             SupportsTools = model.SupportsTools
         };
 
-        /// <summary>设置里配了显示名称就用它；其余字段照抄目录项（ModelInfo 是 init-only，只能新建）。</summary>
+        /// <summary>设置里配了显示名称就用它；否则沿用模型名。显示名必须带上 @提供商 后缀（如果有）。</summary>
         private static ModelInfo Rename(ModelInfo model, AppSettings settings)
         {
             string name = settings?.PropsFor(model.Id)?.Name;
-            if (string.IsNullOrWhiteSpace(name)) return model;
+            if (string.IsNullOrWhiteSpace(name)) name = model.Name ?? model.Id;
             string display = name.Trim();
-            // 同一模型登记在多个提供商时 id 带 @提供商（见 Build）；显示名若来自裸名覆盖，
-            // 会把 @提供商 吞掉，几家下拉显示成同一个裸名、分不清端点，这里补回后缀。
-            // 精确登记在带后缀 id 上的显示名（用户为某一家单独设的名）不加。
+            // 同一模型登记在多个提供商时 id 带 @提供商（见 Build）：显示名必须带上后缀，
+            // 否则 AMD/AMD2/AMD3 几家同名模型在下拉里显示成同一个裸名、分不清端点
+            // （即使显示名来自「这家自己的覆盖项」也要补，用户正是靠后缀区分三家）。
+            // 只对「后缀是登记提供商名」的 id 补：opencode/x@opencode 的 @opencode 是完整 id 的一部分，
+            // BareModel 不会剥它，补了反而给所有 opencode 模型都挂一个 @opencode。
             int at = model.Id.LastIndexOf('@');
             if (at > 0 && display.IndexOf('@') < 0
-                && (settings?.ModelProps == null
-                    || !settings.ModelProps.Keys.Any(k => string.Equals(k, model.Id, StringComparison.OrdinalIgnoreCase))))
+                && settings != null
+                && !string.Equals(settings.BareModel(model.Id), model.Id, StringComparison.Ordinal))
                 display += model.Id[at..];
             return new ModelInfo
             {
@@ -136,7 +138,8 @@ namespace OpenLoop.App
         private static readonly object Divider = new();
 
         /// <summary>最近用过的置顶（每个提供商最多 3 个）、隔一条线，下面才是全量列表。</summary>
-        public static void Fill(AntdUI.Select select, IEnumerable<ModelInfo> models, AppSettings settings)
+        public static void Fill(AntdUI.Select select, IEnumerable<ModelInfo> models, AppSettings settings,
+            ProviderConfig currentProvider)
         {
             var all = models as IList<ModelInfo> ?? models.ToList();
             var recent = Recent(all, settings);
@@ -145,18 +148,36 @@ namespace OpenLoop.App
             select.DrawItem -= DrawDivider;
             select.DrawItem += DrawDivider;
             select.Items.Clear();
-            foreach (var model in recent) select.Items.Add(Item(model));
+            foreach (var model in recent) select.Items.Add(Item(model, settings, currentProvider));
             if (recent.Count > 0 && recent.Count < all.Count)
                 select.Items.Add(new AntdUI.SelectItem("") { Tag = Divider, Enable = false });
-            foreach (var model in all.Where(m => !recentIds.Contains(m.Id))) select.Items.Add(Item(model));
+            foreach (var model in all.Where(m => !recentIds.Contains(m.Id)))
+                select.Items.Add(Item(model, settings, currentProvider));
         }
 
-        private static AntdUI.SelectItem Item(ModelInfo model) => new(model.Name)
+        private static AntdUI.SelectItem Item(ModelInfo model, AppSettings settings, ProviderConfig currentProvider)
+            => new(DisplayName(model, settings, currentProvider))
+            {
+                Tag = model.Id,
+                IconSvg = model.IsFree ? UiIcons.Dot(UiStyle.Success) : null,
+                SubText = model.IsFree ? Localization.T("免费") : null
+            };
+
+        /// <summary>
+        /// 模型下拉里的显示名：已选中某个提供商时隐藏 @提供商 后缀（提供商栏已标明归属），
+        /// 「全部提供商」时保留后缀（同名模型靠它区分端点）。后缀是登记提供商名才剥，
+        /// opencode/x@opencode 这类完整 id 不受影响。
+        /// </summary>
+        public static string DisplayName(ModelInfo model, AppSettings settings, ProviderConfig currentProvider)
         {
-            Tag = model.Id,
-            IconSvg = model.IsFree ? UiIcons.Dot(UiStyle.Success) : null,
-            SubText = model.IsFree ? Localization.T("免费") : null
-        };
+            string display = model.Name ?? model.Id ?? "";
+            if (currentProvider == null) return display;
+            string bare = settings?.BareModel(model.Id) ?? model.Id;
+            if (string.Equals(bare, model.Id, StringComparison.Ordinal)) return display;
+            string suffix = "@" + currentProvider.Name;
+            if (display.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return display[..^suffix.Length];
+            return display;
+        }
 
         /// <summary>分隔条不用文本行渲染，改画一条细线，占位保持一行高。</summary>
         private static void DrawDivider(object sender, AntdUI.DrawItemEventArgs e)

@@ -60,6 +60,12 @@ namespace OpenLoop.Service.Models
             return reasoner;
         }
 
+        /// <summary>模型进度（等待响应/重试）给人看的文本：界面执行中提示直接用。</summary>
+        public static string ProgressLabel(OpenAiCompatibleReasoner.ReasonerProgress progress)
+            => progress == null ? ""
+            : progress.Attempt > 0 ? $"{progress.Phase}（第 {progress.Attempt} 次）"
+            : progress.Phase ?? "";
+
         /// <summary>
         /// 原生工具调用的标准步骤记录（界面步骤流与 trace 同一形状）。
         /// 原生工具的入参是 JSON 原文，这里压成可读摘要；trace 需要原文时另走 trace.NativeTool。

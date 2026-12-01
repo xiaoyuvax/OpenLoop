@@ -37,11 +37,15 @@ namespace OpenLoop.Core.Tools.Builtin
             if (!File.Exists(full))
                 return Task.FromResult(AgentToolResult.Failure($"文件不存在：{path}（新建文件请用 WriteFile）"));
 
-            string oldText = args.StrRaw("old");
+            // 模型常按原生编辑工具的习惯写 oldString/newString：名字对不上就当空串，会把 old 整段删掉（实测）
+            string oldText = Arg(args, "old", "oldString", "oldText");
             if (string.IsNullOrEmpty(oldText))
                 return Task.FromResult(AgentToolResult.Failure(
                     "缺少参数 old（要替换的原文；整文件重写请用 WriteFile）"));
-            string newText = args.StrRaw("new") ?? "";
+            string newText = Arg(args, "new", "newString", "newText");
+            if (newText == null)
+                return Task.FromResult(AgentToolResult.Failure(
+                    "缺少参数 new（要替换成什么；只删掉这段请显式传 new:\"\"）。未改动。"));
 
             if (new FileInfo(full).Length > MaxBytes)
                 return Task.FromResult(AgentToolResult.Failure($"文件过大（上限 {MaxBytes} 字节）：{path}"));
@@ -106,8 +110,18 @@ namespace OpenLoop.Core.Tools.Builtin
                 return AgentToolResult.Failure($"写入失败：{ex.Message}");
             }
 
-            return AgentToolResult.Success(
-                $"已替换 第 {line} 行附近 {anchor.Length} 字符 → {newText.Length} 字符：{_scope.Relative(full)}");
+            return AgentToolResult.Success(newText.Length == 0
+                ? $"已删除 第 {line} 行附近 {anchor.Length} 字符：{_scope.Relative(full)}"
+                : $"已替换 第 {line} 行附近 {anchor.Length} 字符 → {newText.Length} 字符：{_scope.Relative(full)}");
+        }
+
+        /// <summary>取参数，主名不在时按别名找；都没有返回 null（与「显式传空串」区分开）。</summary>
+        private static string Arg(ToolArgs args, string key, params string[] aliases)
+        {
+            if (args.Has(key)) return args.StrRaw(key);
+            foreach (string alias in aliases)
+                if (args.Has(alias)) return args.StrRaw(alias);
+            return null;
         }
 
         private static int LineOf(string text, int index)

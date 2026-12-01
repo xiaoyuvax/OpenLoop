@@ -9,6 +9,9 @@ namespace OpenLoop.Service.OpenUI
     /// <summary>页面内容度量：壳在文档加载完后用 DOM 量出来，决定竖版右侧栏够不够。</summary>
     public sealed record LoopAppContent(int Elements, int Columns, int WideBlocks, int Height, int OverflowX);
 
+    /// <summary>表格渲染的度量：脚本按 max-content 量出的自然宽高与当时视口。</summary>
+    public sealed record LoopAppTableMetric(int Width, int Height, int Viewport, int OverflowX);
+
     /// <summary>
     /// LoopApp 的呈现方式与闲置回收：
     /// 右侧栏是竖版窄栏，只适合小表单/单列列表；内容宽或密的页面塞不下，直接走独立窗口。
@@ -29,7 +32,7 @@ namespace OpenLoop.Service.OpenUI
         private const int LongPage = 1400;
 
         /// <summary>横向溢出的容差（像素）：滚动条本身会带来一点差。</summary>
-        private const int OverflowTolerance = 8;
+        public const int OverflowTolerance = 8;
 
         /// <summary>壳在文档加载完后跑这段脚本，把内容量交回来（返回 JSON 字符串）。</summary>
         public const string MeasureScript =
@@ -99,6 +102,26 @@ namespace OpenLoop.Service.OpenUI
                    || content.Elements >= DenseElements
                    || content.Height >= LongPage
                    || content.OverflowX > OverflowTolerance;
+        }
+
+        /// <summary>解析表格渲染脚本的返回值（width/height/viewport/overflowX），量不到返回 null。</summary>
+        public static LoopAppTableMetric ParseTableMetric(string raw)
+        {
+            string json = Unwrap(raw);
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return null;
+                int width = Int(root, "width");
+                if (width <= 0) return null;
+                return new LoopAppTableMetric(width, Int(root, "height"), Int(root, "viewport"), Int(root, "overflowX"));
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         /// <summary>解析 <c>MeasureScript</c> 的返回值（WebView2 的 JSON 结果串，字符串结果带引号）。</summary>

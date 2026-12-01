@@ -191,6 +191,8 @@ namespace OpenLoop.App
             host.Resize += (_, _) => { delay.Stop(); delay.Start(); };
             host.Disposed += (_, _) => delay.Dispose();
             markdown.SetMarkdown(text);
+            // 深色主题：把库硬编码的浅灰代码底换成主题色（与聊天区同一处修法）
+            ChatFlow.ChatMarkdown.RecolorCodeChip(markdown, UiStyle.Surface);
             Fit();
             return host;
         }

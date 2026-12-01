@@ -1618,6 +1618,12 @@ The whole folder will be deleted and cannot be restored:
   <data name="继续执行？" xml:space="preserve">
     <value>Continue?</value>
   </data>
+  <data name="继续" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="停止" xml:space="preserve">
+    <value>Stop</value>
+  </data>
   <data name="打开会话" xml:space="preserve">
     <value>Open session</value>
   </data>

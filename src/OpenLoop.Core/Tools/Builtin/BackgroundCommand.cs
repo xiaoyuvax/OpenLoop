@@ -21,6 +21,13 @@ namespace OpenLoop.Core.Tools.Builtin
         public string StdOutPath { get; private init; }
         public string StdErrPath { get; private init; }
         public int TimeoutSeconds { get; private init; }
+        /// <summary>开始时刻（Unix 毫秒）：界面算「已经跑了多久」用，跨进程也有效。</summary>
+        public long StartedAtMs { get; private init; }
+
+        public int Pid { get; private init; }
+
+        /// <summary>等超时了但进程仍在跑：界面标记出来，清单里留到它真正退出。</summary>
+        public bool TimedOut { get; private set; }
 
         public static BackgroundCommand Start(IReadOnlyList<string> argv, string workingDirectory,
             string logDirectory, int timeoutSeconds, bool inheritEnvironment = false)
@@ -35,12 +42,16 @@ namespace OpenLoop.Core.Tools.Builtin
 
             var process = new Process { StartInfo = psi };
             process.Start();
+            int pid = 0;
+            try { pid = process.Id; } catch { }
             var command = new BackgroundCommand
             {
                 Label = LabelOf(argv),
                 StdOutPath = stdout,
                 StdErrPath = stderr,
                 TimeoutSeconds = Math.Clamp(timeoutSeconds, 5, MaxTimeoutSeconds),
+                StartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Pid = pid,
                 _process = process
             };
             command._pump = command.PumpAsync();
@@ -62,6 +73,7 @@ namespace OpenLoop.Core.Tools.Builtin
             catch (OperationCanceledException)
             {
                 timedOut = true;
+                TimedOut = true;
             }
             catch
             {
@@ -74,10 +86,8 @@ namespace OpenLoop.Core.Tools.Builtin
             }
 
             int seconds = (int)Math.Max(0, (Environment.TickCount64 - started) / 1000);
-            int pid = 0;
-            try { pid = _process.Id; } catch { }
             string text = Describe(Label, exit, timedOut, seconds, ReadTail(StdOutPath), ReadTail(StdErrPath),
-                pid, StdOutPath, TimeoutSeconds);
+                Pid, StdOutPath, TimeoutSeconds);
             // 超时后进程还在跑：别 Dispose（会掐断输出泵，日志停在这一刻），交给泵在进程退出后回收
             if (!timedOut)
             {
@@ -85,6 +95,24 @@ namespace OpenLoop.Core.Tools.Builtin
             }
             return text;
         }
+
+        /// <summary>超时后继续盯进程真正退出：宿主据此把清单项撤掉（结果不会再自动回报）。</summary>
+        public async Task WaitForExitAsync()
+        {
+            try { await _process.WaitForExitAsync(); } catch { }
+        }
+
+        /// <summary>界面投影：标签、开始时刻、PID、超时标记、日志路径（跨进程只传这一份）。</summary>
+        public BackgroundTaskView View() => new()
+        {
+            Label = Label,
+            StartedAtMs = StartedAtMs,
+            Pid = Pid,
+            TimedOut = TimedOut,
+            TimeoutSeconds = TimeoutSeconds,
+            ElapsedMs = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - StartedAtMs),
+            LogPath = StdOutPath
+        };
 
         /// <summary>宿主消息正文：成败、耗时、输出尾部；超时明确说明命令还在跑、不会再自动回来。</summary>
         internal static string Describe(string label, int? exit, bool timedOut, int seconds,
@@ -152,5 +180,17 @@ namespace OpenLoop.Core.Tools.Builtin
                 return "";
             }
         }
+    }
+
+    /// <summary>后台命令的界面投影（快照里带这一份，不把进程对象送出去）。</summary>
+    public sealed class BackgroundTaskView
+    {
+        public string Label { get; set; }
+        public long StartedAtMs { get; set; }
+        public int Pid { get; set; }
+        public bool TimedOut { get; set; }
+        public int TimeoutSeconds { get; set; }
+        public long ElapsedMs { get; set; }
+        public string LogPath { get; set; }
     }
 }

@@ -109,7 +109,12 @@ namespace OpenLoop.App
 
         private static void ApplyChatTheme(AppTheme theme)
         {
-            if (theme == AppTheme.Light) return;
+            // 浅色 = 调色板为空（控件回退内置配色）。不重置的话，深色切回浅色后聊天区仍是深色。
+            if (theme == AppTheme.Light)
+            {
+                ChatFlow.ChatTheme.Set(null);
+                return;
+            }
 
             bool dark = theme == AppTheme.Dark;
             ChatFlow.ChatTheme.Set(new ChatFlow.ChatPalette

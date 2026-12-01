@@ -257,7 +257,7 @@
             _sideTabs.Height = 32;
             _sideTabs.Margin = new Padding(0);
             _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = Localization.T("TabDetail") });
-            _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = Localization.T("TabSideWork") });
+            // 「旁路」页不预置：用过 /btw 才有这一页，平时不占位（与「网页」页同一套按需出现）
             _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = "Harness" });
             _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = "Puppet" });
             _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = "LoopApp" });

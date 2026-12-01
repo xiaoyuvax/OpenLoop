@@ -213,12 +213,53 @@ namespace OpenLoop.App
                 }
                 if (!Eval(js, out string value, out string jsError)) return OperationResult.Failure(jsError);
                 SetInteract(true);
+                FitTableWindow(value);
                 return OperationResult.Success("已渲染表格", value);
             }
             catch (Exception ex)
             {
                 return OperationResult.Failure("渲染表格失败：" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// 表格渲染完后按自然尺寸决定呈现：窄表留在侧栏，宽表弹独立窗口并让窗口贴合内容。
+        /// 宽度判据 = 表格自然宽（max-content）比侧栏可用宽宽，或渲染脚本量出横向溢出。
+        /// 窗口尺寸 = 表格自然宽高 + 留白，封顶屏幕工作区 90%（仍放不下时滚动条自然出现）。
+        /// </summary>
+        private void FitTableWindow(string value)
+        {
+            var metric = LoopAppLayout.ParseTableMetric(value);
+            if (metric == null || metric.Width <= 0) return;
+            // 表格自然宽是 WebView 的 CSS 像素（DIP），侧栏宽度要换算成 DIP 再比（250% DPI 下直接比物理像素会误判）
+            int sideWidth = (int)Math.Round(ClientSize.Width * 96.0 / DeviceDpi);
+            if (metric.Width <= sideWidth && metric.OverflowX <= LoopAppLayout.OverflowTolerance)
+                return;   // 窄表：留在侧栏即可
+            if (_userDocked) return;   // 用户自己关过窗 = 他要停靠：不再自动浮出
+            FitFloat(metric.Width + TableMargin, metric.Height + TableMargin);
+        }
+
+        /// <summary>
+        /// 浮出独立窗口并按内容尺寸自适应：宽高 = 表格自然尺寸 + 留白，封顶屏幕工作区 90%。
+        /// 封顶后仍放不下的表格由 table-wrap 的滚动条承接（自然且必要）。
+        /// </summary>
+        private void FitFloat(int width, int height)
+        {
+            OnUi(() =>
+            {
+                if (IsDisposed) return;
+                if (!IsUndocked) Undock();
+                else _undocked.Activate();
+                if (!IsUndocked) return;
+                // 表格尺寸与窗口尺寸都是 DIP：屏幕工作区（物理像素）先换算成 DIP 再算上限，最后统一转回物理像素
+                double scale = DeviceDpi / 96.0;
+                var area = Screen.FromControl(_undocked).WorkingArea;
+                int maxW = (int)(area.Width * 0.9 / scale);
+                int maxH = (int)(area.Height * 0.9 / scale);
+                int w = Math.Clamp(width, 480, maxW);
+                int h = Math.Clamp(height, 320, maxH);
+                _undocked.Size = new Size(Dip(w), Dip(h));
+            });
         }
 
         /// <summary>

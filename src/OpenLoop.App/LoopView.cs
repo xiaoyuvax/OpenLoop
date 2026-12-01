@@ -68,6 +68,9 @@ namespace OpenLoop.App
         /// <summary>「文件」页在侧栏标签里的下标；第一次点文件路径时才加出来（-1 = 还没有）。</summary>
         private int _filePage = -1;
 
+        /// <summary>「后台」页：宿主后台命令明细（标签、状态、已跑时长、日志路径）。</summary>
+        private BackgroundTasksView _tasksView;
+
         /// <summary>运行中提交的文本排队（含 /complain 投递）：Enter 走「立即」插到下一步，Ctrl+Enter 等本轮返回。</summary>
         private readonly OpenLoop.Service.Pending.PendingQueue _queue = new();
         private OpenLoop.Service.Pending.PendingItem _editing;
@@ -90,6 +93,11 @@ namespace OpenLoop.App
         {
             InitializeComponent();
             _txtInput.VerifyKeyboard += OnComposerKeyboard;
+            // 后台命令明细页（Shell background=true）：任务由 I 的快照推进来，点日志进「文件」页
+            _tasksView = new BackgroundTasksView { Dock = DockStyle.Fill, Visible = false };
+            _tasksView.OpenLog = ShowFilePage;
+            _sideHost.Controls.Add(_tasksView);
+            _sideTabs.Items.Insert(TasksPage, new AntdUI.SegmentedItem { Text = Localization.T("后台") });
         }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -147,16 +155,26 @@ namespace OpenLoop.App
         /// <summary>平铺方块里点了 markdown 表格标签：同上，挂回普通标签页后照常走 /loopapp 流程。</summary>
         internal void OpenTableFromTile(ChatTableAppClickedEventArgs e) => OnChatTableAppClicked(_chat, e);
 
-        private const int BrowserPage = 5;
+        /// <summary>「旁路」页在侧栏标签里的下标；-1 = 没启用旁路，标签不出现（用过 /btw 才插）。</summary>
+        private int _sideWorkPage = -1;
 
-        /// <summary>「Harness」页在侧栏标签里的固定下标（可演进参数管理）。</summary>
-        private const int HarnessPage = 2;
+        /// <summary>旁路页插在「明细」之后，插上后后面的页整体右移一位。</summary>
+        private int SideShift => _sideWorkPage >= 0 ? 1 : 0;
 
-        /// <summary>「Puppet」页在侧栏标签里的固定下标（Action 清单，/puppet 打开）。</summary>
-        private const int PuppetPage = 3;
+        /// <summary>「Harness」页在侧栏标签里的下标（可演进参数管理）。</summary>
+        private int HarnessPage => 1 + SideShift;
 
-        /// <summary>「LoopApp」页在侧栏标签里的固定下标（本工作区生成过的应用）。</summary>
-        private const int LoopAppPage = 4;
+        /// <summary>「Puppet」页在侧栏标签里的下标（Action 清单，/puppet 打开）。</summary>
+        private int PuppetPage => 2 + SideShift;
+
+        /// <summary>「LoopApp」页在侧栏标签里的下标（本工作区生成过的应用）。</summary>
+        private int LoopAppPage => 3 + SideShift;
+
+        /// <summary>「后台」页在侧栏标签里的下标（宿主后台命令明细）。</summary>
+        private int TasksPage => 4 + SideShift;
+
+        /// <summary>「网页」页在侧栏标签里的下标（内嵌浏览器）。</summary>
+        private int BrowserPage => 5 + SideShift;
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public BrowserView Browser => _browser;
@@ -450,8 +468,10 @@ namespace OpenLoop.App
             {
                 if (_chkSelect.Checked != _chat.ShowSelection) _chkSelect.Checked = _chat.ShowSelection;
             };
+            _chat.SelectionChanged += (_, _) => UpdateSelectionMenu();
             _chat.FlashInterval = SessionView.FlashIntervalMs(_workspace);   // 工具闪现区节拍（账本可演化）
             _chat.Bind(_book);
+            UpdateSelectionMenu();
             _tips.SetToolTip(_btnSummary, Localization.T("用当前模型重新总结会话标题"));
             string savedTitle = LoopIndex.Title(_workspace, _sessionId);
             // 标题格式与 Worker 对齐（工作区文件夹名 · 内容简述），Loop 身份靠页头图标与颜色
@@ -471,6 +491,7 @@ namespace OpenLoop.App
             {
                 SideWorkEvicted?.Invoke(_workspace, turns, model, effort, _sessionId);
                 _sideBtw.LandToSession();
+                HideSideWorkPage();
             };
             // Harness 页：与 Worker 同一套入口，演进/回滚走 I 的 /api/loop/*
             _harness.Initialize(() => _workspace, settings, () => _model, () => _effort, Notify);
@@ -652,6 +673,9 @@ namespace OpenLoop.App
 
         /// <summary>还在等回调的后台命令数（I 侧快照）：空闲时标签页与列表显示「等待回调」。</summary>
         internal int Waiting { get; set; }
+
+        /// <summary>后台明细的签名（标签/PID/超时态）：只在变化时重建侧栏「后台」页的控件。</summary>
+        internal string BackgroundSig { get; set; } = "";
         internal string Title => LoopIndex.Title(_workspace, _sessionId);
 
         /// <summary>宿主注入：点会话通知回到本 Loop 会话的页面（页签已关掉就重新挂上）。</summary>
@@ -1072,7 +1096,7 @@ namespace OpenLoop.App
                 _upperSplit.Panel2Collapsed ? UiIcons.PanelOpen : UiIcons.PanelClose, UiStyle.Text);
             if (opening) ApplyLayout();
             // 侧栏整体收起：旁路页即便仍停在那一项也看不到，跟着停渲染
-            _sideBtw.SetActive(!_upperSplit.Panel2Collapsed && _sideTabs.SelectIndex == 1);
+            _sideBtw.SetActive(!_upperSplit.Panel2Collapsed && _sideTabs.SelectIndex == _sideWorkPage);
         }
 
         /// <summary>工具条纵向居中：FlowLayoutPanel 不会替子控件做垂直对齐，按当前行高等分上下留白。</summary>
@@ -1103,8 +1127,8 @@ namespace OpenLoop.App
         private void UpdateSideVisibilityCore(int index)
         {
             _detailFlow.Visible = index == 0;
-            _sideBtw.Visible = index == 1;
-            _sideBtw.SetActive(index == 1);   // 没摆在前台的旁路页不渲染
+            _sideBtw.Visible = index == _sideWorkPage;
+            _sideBtw.SetActive(index == _sideWorkPage);   // 没摆在前台的旁路页不渲染
             _harness.Visible = index == HarnessPage;
             if (index == HarnessPage) _harness.Reload();
             if (_browser != null)
@@ -1121,6 +1145,7 @@ namespace OpenLoop.App
             if (index == PuppetPage) _puppetView.Reload();
             _loopAppView.Visible = index == LoopAppPage;
             if (index == LoopAppPage) _loopAppView.Reload();
+            _tasksView.Visible = index == TasksPage;
             if (index == 0)
             {
                 ApplyDetail();
@@ -1185,11 +1210,16 @@ namespace OpenLoop.App
             }
 
             if (ChatPathActions.HandleClick(this, e.Target, _workspace)) return;
+            ShowFilePage(e.Target);
+        }
 
-            if (!_fileView.TryShowFile(e.Target, _workspace, out string error))
+        /// <summary>把本地文件显示在右侧「文件」页（聊天区链接、后台日志路径都走这里）；读不了再问是否用系统程序打开。</summary>
+        private void ShowFilePage(string target)
+        {
+            if (!_fileView.TryShowFile(target, _workspace, out string error))
             {
                 // 二进制/太大/解码失败：改问要不要用系统默认程序打开
-                ChatPathActions.AskSystemOpen(this, e.Target, _workspace, error);
+                ChatPathActions.AskSystemOpen(this, target, _workspace, error);
                 return;
             }
             if (_filePage < 0)
@@ -1200,6 +1230,10 @@ namespace OpenLoop.App
             if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
             ShowSidePage(_filePage);
         }
+
+        /// <summary>宿主推来的后台命令明细（与 I 的快照同源）：侧栏「后台」页显示。</summary>
+        internal void SetBackgroundTasks(IReadOnlyList<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> tasks)
+            => _tasksView?.SetTasks(tasks);
 
         private void ApplyDetail()
         {
@@ -1317,10 +1351,37 @@ namespace OpenLoop.App
             catch (Exception ex) { AppLog.Warn("保存工作区审批设置失败：" + ex.Message); }
         }
 
+        /// <summary>启用旁路：把「旁路」页签插到「明细」之后并切过去（默认没有这一页）。</summary>
+        private void ShowSideWorkPage()
+        {
+            if (_sideWorkPage < 0)
+            {
+                _sideTabs.Items.Insert(1, new AntdUI.SegmentedItem { Text = Localization.T("TabSideWork") });
+                _sideWorkPage = 1;
+                if (_filePage >= _sideWorkPage) _filePage++;
+            }
+            ShowSidePage(_sideWorkPage);
+        }
+
+        /// <summary>旁路结果已落成会话页：收起侧栏这一页，没有旁路时就该看不见它。</summary>
+        private void HideSideWorkPage()
+        {
+            if (_sideWorkPage < 0) return;
+            int selected = _sideTabs.SelectIndex;
+            int removed = _sideWorkPage;
+            _sideTabs.Items.RemoveAt(removed);
+            _sideWorkPage = -1;
+            if (_filePage > removed) _filePage--;
+            if (selected < removed) return;
+            int next = Math.Max(0, selected - 1);
+            _sideTabs.SelectIndex = next;
+            UpdateSideVisibility(next);
+        }
+
         private void RunSideWork(string request, bool hostNotice = false)
         {
             if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
-            ShowSidePage(1);
+            ShowSideWorkPage();
             _sideBtw.SetModel(_model);
             _sideBtw.SetEffort(_effort);
             _sideBtw.Run(request, BuildHistory(), hostNotice);
@@ -2074,6 +2135,10 @@ namespace OpenLoop.App
             RunSelectionAction(key);
         }
 
+        /// <summary>没有勾选对话时「操作」下拉置灰：否则点开选一项才弹「未选择对话」。</summary>
+        private void UpdateSelectionMenu()
+            => _selMenu.Enabled = _book.Turns.Any(t => t.Selected);
+
         /// <summary>工具栏下拉与右键「操作」子菜单的公共入口。</summary>
         private void RunSelectionAction(string key)
         {
@@ -2611,8 +2676,7 @@ namespace OpenLoop.App
         {
             if (InvokeRequired)
                 return (bool)Invoke(new Func<bool>(() => AskOnUi(message, title)));
-            return MessageBox.Show(FindForm(), message, title ?? Localization.T("继续执行？"), MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-                == DialogResult.Yes;
+            return ApprovalGate.Confirm(this, title ?? _lblTitle.Text, message, ActivatePage);
         }
 
         /// <summary>分级审批：越界访问与风险操作才问用户，可「后续都许可」。</summary>

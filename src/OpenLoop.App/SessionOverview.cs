@@ -300,9 +300,13 @@ namespace OpenLoop.App
         }
 
         private static AntdUI.CellBadge Badge(Session session) =>
-            // 空闲但还有后台命令在跑：橙色「等待」，与标签页的等待时钟图标同义
-            session is { Waiting: > 0 } && session.State != SessionState.Running
-                ? new AntdUI.CellBadge(AntdUI.TState.Warn, Localization.T("等待"))
+            // 还有后台命令在跑：橙色「等待 N」；运行中也照样标出（等回调的是宿主后台命令，与这一轮状态无关），
+            // 与标签页的「· 后台 N」后缀、侧栏「后台」页同源
+            session is { Waiting: > 0 }
+                ? new AntdUI.CellBadge(AntdUI.TState.Warn,
+                    session.State == SessionState.Running
+                        ? string.Format(Localization.T("运行中 · 后台 {0}"), session.Waiting)
+                        : string.Format(Localization.T("等待 {0}"), session.Waiting))
                 : session?.State switch
         {
             SessionState.Running => new AntdUI.CellBadge(AntdUI.TState.Processing),

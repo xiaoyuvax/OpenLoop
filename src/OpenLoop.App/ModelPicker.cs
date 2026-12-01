@@ -148,13 +148,16 @@ namespace OpenLoop.App
                     && ModelChoices.FilterByProvider(ModelChoices.Build(settings, false), provider).Count > 0)
                     models.Add(new ModelInfo { Id = "__notfree__", Name = Localization.T("ProviderModelsNotFree") });
 
-                ModelChoices.Fill(_model, models, settings);
+                ModelChoices.Fill(_model, models, settings, provider);
 
                 bool missing = !string.IsNullOrWhiteSpace(result) && models.All(m => m.Id != result);
                 if ((provider == null || keep) && missing)
                 {
                     var current = ModelCatalog.All.FirstOrDefault(m => m.Id == result);
-                    _model.Items.Add(new AntdUI.SelectItem(current?.Name ?? result) { Tag = result });
+                    string label = current == null
+                        ? result
+                        : ModelChoices.DisplayName(current, settings, provider);
+                    _model.Items.Add(new AntdUI.SelectItem(label) { Tag = result });
                 }
 
                 // 该提供商没有可用模型时清空选中（保留旧 id 会变成 Items 里不存在的幽灵选中，下拉弹不出来）；
@@ -348,7 +351,8 @@ namespace OpenLoop.App
 
                 _decisionModelSelect.Items.Clear();
                 foreach (var item in models)
-                    _decisionModelSelect.Items.Add(new AntdUI.SelectItem(item.Name) { Tag = item.Id });
+                    _decisionModelSelect.Items.Add(new AntdUI.SelectItem(
+                        ModelChoices.DisplayName(item, settings, provider)) { Tag = item.Id });
 
                 if (_decisionManual && models.All(m => m.Id != result)) { result = ""; _decisionManual = false; }
                 if (!_decisionManual)
