@@ -963,8 +963,7 @@ namespace OpenLoop.App
         private void OnModelChanged(object sender, EventArgs e)
         {
             if (_picker.Filling) return;
-            // 运行中只能看不能改：立刻拉回运行轮实际在用的模型，也不写进设置
-            if (!string.IsNullOrEmpty(_activeModel)) { SyncPickerModel(); return; }
+            // 运行中改了也照收：下一轮用它（轮内不拉回，与 Worker 同一口径）
             _model = _picker.SelectedModel;
             Persist(s =>
             {
@@ -977,8 +976,7 @@ namespace OpenLoop.App
         private void OnEffortChanged(object sender, EventArgs e)
         {
             if (_picker.Filling) return;
-            // 运行中只能看不能改：立刻拉回运行轮实际在用的强度，也不写进设置
-            if (!string.IsNullOrEmpty(_activeModel)) { SyncPickerModel(); return; }
+            // 运行中改了也照收：下一轮用它（与模型下拉同一口径）
             _effort = _picker.Effort;
             Persist(s => s.ReasoningEffort = _effort);
             ApplyDetail();
@@ -1217,17 +1215,16 @@ namespace OpenLoop.App
                 ? _activeContextLimit
                 : ModelChoices.ContextLimit(DetailModel, _settings());
 
-        /// <summary>底部模型下拉跟着实际在用的那一轮走：运行中显示运行轮模型（并按它反查提供商），
-        /// 中途手动选的会被下一拍拉回来；轮间没有运行轮时才回到用户所选。</summary>
+        /// <summary>底部模型下拉只在轮次切换（开轮/收尾）时跟着实际在用的那一轮刷一次：
+        /// 轮内不跟用户抢——中途选的模型留给下一轮。</summary>
         private void SyncPickerModel()
         {
             string model = DetailModel;
             if (string.IsNullOrWhiteSpace(model)) return;
             if (!string.Equals(model, _picker.SelectedModel, StringComparison.Ordinal))
                 _picker.Select(model);   // 内含按模型反查提供商并选中
-            // 运行中手动改选的模型不保留：下拉拉回实际值，发送也用实际值（只改界面不改 _model 会让下一轮偷偷换模型）
+            // 开轮时以实际在用的为准：外部换过模型，下一轮也跟着它
             if (!string.Equals(model, _model, StringComparison.Ordinal)) _model = model;
-            // 强度同理：中途改选的下一拍被拉回运行轮实际在用的强度（与 Web 壳同一口径）
             string effort = string.IsNullOrWhiteSpace(_activeModel) ? _effort : _activeEffort;
             if (!string.Equals(effort, _picker.Effort, StringComparison.Ordinal)) _picker.SelectEffort(effort);
             if (!string.Equals(effort, _effort, StringComparison.Ordinal)) _effort = effort;

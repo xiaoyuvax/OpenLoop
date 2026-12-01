@@ -39,38 +39,43 @@ namespace OpenLoop.Service.OpenUI
         {
             // 截图是二进制产物：不能走 4000 字符的文本截断（截断后仍是「成功」，图片却打不开）
             string raw = await ShellPuppet.InvokeAsync("MainForm", "LoopAppShotFor", [_owner], ct, clip: false);
-            return SaveArtifact(raw);
+            return SaveArtifact(raw, _imagesDir);
         }
 
-        /// <summary>把回执里的 <c>Content</c>（base64）落成 PNG 并回传路径；解析不出来就原样返回。</summary>
-        private string SaveArtifact(string raw)
+        /// <summary>
+        /// 把回执里的 <c>Content</c>（base64）落成 PNG 并回传路径。
+        /// 图片不能走文本回执：base64 一旦被截断，调用方拿到的就是打不开的碎片，
+        /// 所以落成可下载的文件、只回路径（F-df5c803c）。
+        /// </summary>
+        internal static string SaveArtifact(string raw, string imagesDir)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return raw;
+            if (string.IsNullOrWhiteSpace(raw)) return "截图失败：壳没有返回内容";
             try
             {
                 using var doc = JsonDocument.Parse(raw);
                 var root = doc.RootElement;
-                if (root.ValueKind != JsonValueKind.Object) return raw;
-                if (!root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
-                    return raw;
-                var data = result.TryGetProperty("Data", out var d) && d.ValueKind == JsonValueKind.Object ? d : result;
-                if (!data.TryGetProperty("Content", out var content) || content.ValueKind != JsonValueKind.String)
-                    return raw;
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("result", out var result)
+                    || result.ValueKind != JsonValueKind.Object
+                    || !result.TryGetProperty("Data", out var data) || data.ValueKind != JsonValueKind.Object
+                    || !data.TryGetProperty("Content", out var content) || content.ValueKind != JsonValueKind.String)
+                    return "截图失败：回执里没有图片内容";
+
                 byte[] bytes = Convert.FromBase64String(content.GetString() ?? "");
-                if (bytes.Length == 0) return raw;
+                if (bytes.Length == 0) return "截图失败：图片内容为空";
                 string name = data.TryGetProperty("FileName", out var f) && f.ValueKind == JsonValueKind.String
                     ? f.GetString()
                     : "loopapp-shot.png";
                 if (string.IsNullOrWhiteSpace(name)) name = "loopapp-shot.png";
-                string dir = string.IsNullOrWhiteSpace(_imagesDir) ? Path.GetTempPath() : _imagesDir;
+                string dir = string.IsNullOrWhiteSpace(imagesDir) ? Path.GetTempPath() : imagesDir;
                 Directory.CreateDirectory(dir);
                 string path = Path.Combine(dir, name);
                 File.WriteAllBytes(path, bytes);
                 return $"已截图：{path}";
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return raw;
+                return "截图失败：回执无法解析（" + ex.Message + "）";
             }
         }
 

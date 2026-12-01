@@ -9,8 +9,8 @@ LoopApp(action="create", name="订单核对")
 返回：
 
 ```
-目录：<workspace>/.openloop/tmp/LoopApps/订单核对/
-入口：https://openui.local/订单核对/index.html
+目录：<workspace>/.openloop/tmp/LoopApps/<会话>/订单核对/
+入口：https://openui.local/<会话>/订单核对/index.html
 ```
 
 目录里已经有 `runtime/`（`openui.css`、`openui.js`、`icons.svg`），**不要重写它们**。

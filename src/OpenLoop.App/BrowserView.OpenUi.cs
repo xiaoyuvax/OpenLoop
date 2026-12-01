@@ -158,10 +158,10 @@ namespace OpenLoop.App
                 return OperationResult.Failure("这个浏览器没有绑定会话工作区");
             if (string.IsNullOrWhiteSpace(slug))
                 return OperationResult.Failure("name 为空");
-            if (!File.Exists(Path.Combine(_loopAppsRoot, slug, "index.html")))
+            if (!File.Exists(Path.Combine(_loopAppsRoot, slug.Replace('/', Path.DirectorySeparatorChar), "index.html")))
                 return OperationResult.Failure($"还没有这个 LoopApp：{slug}");
 
-            string url = $"https://{VirtualHost}/{slug}/index.html";
+            string url = LoopAppPaths.Url(slug);
             ResetSubmitted();
             _windowMode = NormalizeWindowMode(window);
             _closeKey = LoopAppKey.Normalize(closeKey);
@@ -335,8 +335,8 @@ namespace OpenLoop.App
             => (Url ?? "").StartsWith("https://" + VirtualHost + "/", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// 从「目录名」或「页面 URL」里取出应用目录名。
-        /// 认 <c>https://openui.local/&lt;slug&gt;/...</c>，其余一律按名字归一。
+        /// 从「目录名」或「页面 URL」里取出相对落盘根的目标路径（<c>会话/应用</c>，旧布局是 <c>应用</c>）。
+        /// 认 <c>https://openui.local/&lt;会话&gt;/&lt;应用&gt;/...</c>，其余按名字归一（逐段 slug）。
         /// </summary>
         private static string SlugOf(string target)
         {
@@ -346,11 +346,14 @@ namespace OpenLoop.App
             {
                 if (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
                 text = text[prefix.Length..];
-                int slash = text.IndexOfAny(['/', '?', '#']);
-                if (slash >= 0) text = text[..slash];
+                int cut = text.IndexOfAny(['?', '#']);
+                if (cut >= 0) text = text[..cut];
                 break;
             }
-            return LoopAppPaths.Slug(text);
+            var parts = text.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (parts.Count > 1 && parts[^1].Equals("index.html", StringComparison.OrdinalIgnoreCase))
+                parts.RemoveAt(parts.Count - 1);
+            return string.Join('/', parts.Select(LoopAppPaths.Slug));
         }
 
         /// <summary>

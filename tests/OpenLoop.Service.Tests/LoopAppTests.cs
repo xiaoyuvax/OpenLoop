@@ -45,7 +45,7 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void Create_copies_the_runtime_and_writes_a_skeleton()
         {
-            string dir = LoopAppPaths.Create(_workspace, "demo", _skill, "演示", out string error);
+            string dir = LoopAppPaths.Create(_workspace, "sess0001", "demo", _skill, "演示", out string error);
 
             Assert.Null(error);
             Assert.NotNull(dir);
@@ -59,11 +59,11 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void Create_never_overwrites_the_agent_own_code()
         {
-            string dir = LoopAppPaths.Create(_workspace, "demo", _skill, "演示", out _);
+            string dir = LoopAppPaths.Create(_workspace, "sess0001", "demo", _skill, "演示", out _);
             string app = Path.Combine(dir, "app.js");
             File.WriteAllText(app, "// agent 写的界面");
 
-            LoopAppPaths.Create(_workspace, "demo", _skill, "演示", out _);
+            LoopAppPaths.Create(_workspace, "sess0001", "demo", _skill, "演示", out _);
 
             // 再 create 一次只补缺的文件：迭代期间不能把 agent 刚写的界面打回骨架
             Assert.Equal("// agent 写的界面", File.ReadAllText(app));
@@ -72,7 +72,7 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void SyncRuntime_refreshes_an_existing_app_without_touching_its_code()
         {
-            string dir = LoopAppPaths.Create(_workspace, "demo", _skill, "演示", out _);
+            string dir = LoopAppPaths.Create(_workspace, "sess0001", "demo", _skill, "演示", out _);
             File.WriteAllText(Path.Combine(dir, "app.js"), "// agent 写的界面");
             File.WriteAllText(Path.Combine(_skill, "references", "runtime", "openui.css"), "/* 新运行时 */");
 
@@ -86,10 +86,10 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void List_reads_the_title_from_app_json()
         {
-            string dir = LoopAppPaths.Create(_workspace, "demo", _skill, "演示标题", out _);
+            string dir = LoopAppPaths.Create(_workspace, "sess0001", "demo", _skill, "演示标题", out _);
             File.WriteAllText(Path.Combine(dir, "app.json"), "{\"title\":\"改过的标题\"}");
 
-            var app = Assert.Single(LoopAppPaths.List(_workspace));
+            var app = Assert.Single(LoopAppPaths.List(_workspace, "sess0001"));
             Assert.Equal("demo", app.Slug);
             Assert.Equal("改过的标题", app.Title);
         }
@@ -97,7 +97,7 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public async Task Tool_list_gives_absolute_paths_so_the_agent_does_not_guess()
         {
-            LoopAppPaths.Create(_workspace, "demo", _skill, "演示", out _);
+            LoopAppPaths.Create(_workspace, "sess0001", "demo", _skill, "演示", out _);
             var tool = new LoopAppTool(_workspace, "sess0001", new NoopHost());
 
             var result = await tool.ExecuteAsync(
@@ -106,8 +106,8 @@ namespace OpenLoop.Service.Tests
             string text = result.Data;
 
             // agent 拿到名字后第一件事是找文件：只给 slug 它会去猜路径，白跑几次 Shell
-            Assert.Contains(LoopAppPaths.For(_workspace, "demo"), text);
-            Assert.Contains(Path.Combine(LoopAppPaths.For(_workspace, "demo"), "app.js"), text);
+            Assert.Contains(LoopAppPaths.For(_workspace, "sess0001", "demo"), text);
+            Assert.Contains(Path.Combine(LoopAppPaths.For(_workspace, "sess0001", "demo"), "app.js"), text);
         }
 
         private sealed class NoopHost : ILoopAppHost
@@ -151,6 +151,40 @@ namespace OpenLoop.Service.Tests
             // 读写分离：没建过应用时 list 不能顺手把目录建出来
             Assert.Empty(LoopAppPaths.List(_workspace));
             Assert.False(Directory.Exists(LoopAppPaths.Root(_workspace)));
+        }
+
+        [Fact]
+        public void Same_app_name_in_two_sessions_does_not_overwrite_each_other()
+        {
+            // F-b214241c：目录按会话分开，两个会话同名应用各自独立
+            string a = LoopAppPaths.Create(_workspace, "sessA", "demo", _skill, "A", out _);
+            File.WriteAllText(Path.Combine(a, "app.js"), "// A");
+            string b = LoopAppPaths.Create(_workspace, "sessB", "demo", _skill, "B", out _);
+            File.WriteAllText(Path.Combine(b, "app.js"), "// B");
+
+            Assert.NotEqual(a, b);
+            Assert.Equal("// A", File.ReadAllText(Path.Combine(a, "app.js")));
+            Assert.Equal("// B", File.ReadAllText(Path.Combine(b, "app.js")));
+            Assert.Equal("sessA/demo", LoopAppPaths.Target("sessA", "demo"));
+            Assert.Single(LoopAppPaths.List(_workspace, "sessA"));
+            Assert.Equal(2, LoopAppPaths.List(_workspace).Count);
+        }
+
+        [Fact]
+        public void Legacy_app_is_adopted_into_the_session_on_first_write()
+        {
+            // 旧布局 LoopApps/<应用>：会话第一次碰同名应用时迁进 LoopApps/<会话>/<应用>，内容原样保留
+            string legacy = Path.Combine(LoopAppPaths.Root(_workspace), "oldapp");
+            Directory.CreateDirectory(Path.Combine(legacy, "runtime"));
+            File.WriteAllText(Path.Combine(legacy, "index.html"), "<html></html>");
+            File.WriteAllText(Path.Combine(legacy, "app.js"), "// 旧界面");
+
+            string dir = LoopAppPaths.Create(_workspace, "sessC", "oldapp", _skill, "旧", out _);
+
+            Assert.Equal(LoopAppPaths.For(_workspace, "sessC", "oldapp"), dir);
+            Assert.False(Directory.Exists(legacy));
+            Assert.Equal("// 旧界面", File.ReadAllText(Path.Combine(dir, "app.js")));
+            Assert.Single(LoopAppPaths.List(_workspace, "sessC"));
         }
 
         [Fact]

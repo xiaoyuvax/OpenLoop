@@ -2477,7 +2477,7 @@ Restarting the shell now interrupts them. Continue anyway?</value>
     <value>Update the sources, skip iteration, or heal it through Puppet.</value>
   </data>
   <data name="IterNoteSourceOlderChoice" xml:space="preserve">
-    <value>Keep the current state (iterate from the local code), or heal the sources against the running binary (decompile the existing exe; costs a lot of tokens — no automated path yet, it has to be done manually).</value>
+    <value>Keep the current state (iterate from the local code), or heal the sources against the running binary (decompile the existing exe; costs a lot of tokens): have the Loop session call SelfHealSources to produce selfheal-report.md, then patch only what the report shows as actually missing.</value>
   </data>
   <data name="上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。" xml:space="preserve">
     <value>The last shell update did not complete: the previous version is still running. Run the iteration again.</value>

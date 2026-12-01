@@ -4,9 +4,9 @@
 
 ### 1. 页面看不到工作区文件
 
-LoopApp 的根目录是 `.openloop/tmp/LoopApps/<slug>/`，**只能读自己目录下的东西**。`fetch('../data.json')` 会失败。
+LoopApp 的根目录是 `.openloop/tmp/LoopApps/<会话>/<slug>/`（`create` 返回的就是它），**只能读自己目录下的东西**。`fetch('../data.json')` 会失败。
 
-需要数据：agent 写进 `<slug>/data.json`，页面 `fetch('./data.json')`。
+需要数据：agent 写进该目录的 `data.json`，页面 `fetch('./data.json')`。
 
 ### 2. 没有网络
 

@@ -70,7 +70,7 @@ src/openui/                        ← 产品组件（无程序集，不进 comp
 生成物：
 
 ```
-<workspace>/.openloop/tmp/LoopApps/<slug>/
+<workspace>/.openloop/tmp/LoopApps/<会话>/<slug>/
   app.json          {name,title,window:"dock"|"float",size:[w,h],owner:"<sessionId>"}
   index.html        ← 只写结构，引 ./runtime/openui.css、./app.js
   app.js            ← agent 唯一频繁改的文件
@@ -304,8 +304,8 @@ public partial class BrowserView : IPuppet
 
 ### 9.4 工作区范围
 
-- 生成物只落在 **owner 会话的工作区** `.openloop/tmp/LoopApps/<slug>/`；跨工作区天然不同根，互不可见。
-- 同一工作区的两个会话共享这个目录（它们本来就共享工作区文件）。`app.json.owner` 只记来源、供 `list` 标注，**不做访问控制**——读到另一个应用的静态文件不构成「干涉会话状态」。
+- 生成物只落在 **owner 会话的工作区** `.openloop/tmp/LoopApps/<会话>/<slug>/`；跨工作区天然不同根，互不可见。
+- 同一工作区的两个会话**各自一个子目录**（`LoopApps/<会话>/`）：同名应用不再互相覆盖（F-b214241c）。旧布局的应用在首次 create/open 时迁进该会话目录。虚拟域映射根仍是 `LoopApps`，页面 URL 带上会话段。
 - 需要外部资料时与 session 一样走 shell / WebFetch，受同一套审批约束。
 
 ### 9.5 明确不防的

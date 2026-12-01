@@ -3,7 +3,8 @@ using System.Text;
 namespace OpenLoop.Service.OpenUI
 {
     /// <summary>
-    /// LoopApp 的落盘布局：<c>&lt;workspace&gt;/.openloop/tmp/LoopApps/&lt;slug&gt;/</c>。
+    /// LoopApp 的落盘布局：<c>&lt;workspace&gt;/.openloop/tmp/LoopApps/&lt;会话&gt;/&lt;slug&gt;/</c>。
+    /// 按会话分目录：同工作区两个会话用同名应用不再互相覆盖（旧布局 <c>LoopApps/&lt;slug&gt;</c> 在首次 create/open 时迁入）。
     /// 运行时资产（openui.css/js/icons.svg）来自 openui 技能目录，create 时整份复制进来，应用自包含。
     /// 规范与资产在本仓库 <c>src/OpenUI/</c>（SKILL.md + references/runtime），随 OpenLoop 一起迭代。
     /// </summary>
@@ -12,13 +13,50 @@ namespace OpenLoop.Service.OpenUI
         /// <summary>WebView2 虚拟域：映射到某个会话的 LoopApps 目录。</summary>
         public const string VirtualHost = "openui.local";
 
-        /// <summary>LoopApp 落盘根：工作区里唯一放行给 Worker 写的 .openloop 子路径。</summary>
+        /// <summary>LoopApp 落盘根（WebView2 虚拟域的根）：工作区里唯一放行给 Worker 写的 .openloop 子路径。</summary>
         public static string Root(string workspace)
             => Path.Combine(workspace ?? "", ".openloop", "tmp", "LoopApps");
 
-        /// <summary>应用目录；名字里的非法字符换成下划线，其余（含中文）保留。</summary>
-        public static string For(string workspace, string name)
-            => Path.Combine(Root(workspace), Slug(name));
+        /// <summary>
+        /// 会话自己的应用根：<c>LoopApps/&lt;会话&gt;</c>。同工作区两个会话用同名应用不再互相覆盖
+        /// （原先都写在 <c>LoopApps/&lt;应用&gt;</c>，后写的把先写的整目录盖掉）。
+        /// </summary>
+        public static string SessionRoot(string workspace, string sessionId)
+            => Path.Combine(Root(workspace), SessionFolder(sessionId));
+
+        /// <summary>会话在落盘布局里的目录名。</summary>
+        public static string SessionFolder(string sessionId)
+            => Slug(string.IsNullOrWhiteSpace(sessionId) ? "shared" : sessionId);
+
+        /// <summary>打开用的相对目标（相对落盘根）：<c>会话/应用</c>；页面 URL 与目录都用它。</summary>
+        public static string Target(string sessionId, string name)
+            => SessionFolder(sessionId) + "/" + Slug(name);
+
+        /// <summary>应用目录（会话内）；名字里的非法字符换成下划线，其余（含中文）保留。</summary>
+        public static string For(string workspace, string sessionId, string name)
+            => Path.Combine(SessionRoot(workspace, sessionId), Slug(name));
+
+        /// <summary>
+        /// 把旧布局（<c>LoopApps/&lt;应用&gt;</c>）里的同名应用迁进本会话目录。
+        /// 只在写入口（create / open）调用：迁移是写盘，读路径不能顺手搬文件。
+        /// </summary>
+        public static bool AdoptLegacy(string workspace, string sessionId, string name)
+        {
+            string slug = Slug(name);
+            string legacy = Path.Combine(Root(workspace), slug);
+            string target = Path.Combine(SessionRoot(workspace, sessionId), slug);
+            if (!Directory.Exists(legacy) || Directory.Exists(target)) return false;
+            try
+            {
+                Directory.CreateDirectory(SessionRoot(workspace, sessionId));
+                Directory.Move(legacy, target);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         /// <summary>目录名：保留字母数字与中文，空格换连字符，其余丢弃。</summary>
         public static string Slug(string name)
@@ -33,9 +71,9 @@ namespace OpenLoop.Service.OpenUI
             return slug.Length == 0 ? "app" : slug;
         }
 
-        /// <summary>页面 URL（虚拟域 + 应用目录）。</summary>
-        public static string Url(string name)
-            => $"https://{VirtualHost}/{Slug(name)}/index.html";
+        /// <summary>页面 URL（虚拟域 + 相对目标：会话/应用）。</summary>
+        public static string Url(string target)
+            => $"https://{VirtualHost}/{(target ?? "").Trim('/')}/index.html";
 
         /// <summary>技能目录下的资产库位置。<c>references/runtime</c>（现用）；曾试过独立仓库 <c>OpenUI/runtime</c>，一并兼容，以后加新布局在这里登记。</summary>
         public static string FindRuntime(string skillDir)
@@ -139,7 +177,8 @@ namespace OpenLoop.Service.OpenUI
         /// 建应用目录：复制运行时、写 app.json 与起步骨架。
         /// 已存在时只补缺的文件——不覆盖 agent 已经写的 app.js。
         /// </summary>
-        public static string Create(string workspace, string name, string skillRoot, string title, out string error)
+        public static string Create(string workspace, string sessionId, string name, string skillRoot, string title,
+            out string error)
         {
             error = null;
             if (string.IsNullOrWhiteSpace(workspace)) { error = "工作目录为空"; return null; }
@@ -147,7 +186,8 @@ namespace OpenLoop.Service.OpenUI
             string runtime = FindRuntime(skillRoot);
             if (runtime == null) { error = $"技能目录里没有资产库（references/runtime）：{skillRoot}"; return null; }
 
-            string dir = For(workspace, name);
+            AdoptLegacy(workspace, sessionId, name);
+            string dir = For(workspace, sessionId, name);
             try
             {
                 Directory.CreateDirectory(dir);
@@ -173,34 +213,73 @@ namespace OpenLoop.Service.OpenUI
             }
         }
 
-        /// <summary>列本工作区已有的应用（只读，不建目录）。</summary>
-        public static IReadOnlyList<(string Slug, string Title, string Directory)> List(string workspace)
+        /// <summary>
+        /// 列应用（只读，不建目录）。<paramref name="sessionId"/> 非空 = 只列这个会话；
+        /// 空 = 本工作区所有会话（含未迁移的旧布局应用，目标里用目录名表示）。
+        /// 返回的第一项是打开目标（相对落盘根，形如 <c>会话/应用</c>）。
+        /// </summary>
+        public static IReadOnlyList<(string Slug, string Title, string Directory)> List(string workspace,
+            string sessionId = null)
         {
             var list = new List<(string, string, string)>();
             string root = Root(workspace);
-            if (!Directory.Exists(root)) return list;
 
-            foreach (string dir in Directory.GetDirectories(root).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(sessionId))
             {
-                if (!File.Exists(Path.Combine(dir, "index.html"))) continue;
-                string title = Path.GetFileName(dir);
-                try
+                foreach (string dir in Dirs(SessionRoot(workspace, sessionId)))
+                    Add(dir, Path.GetFileName(dir), list);
+                return list;
+            }
+
+            if (!Directory.Exists(root)) return list;
+            foreach (string dir in Dirs(root))
+            {
+                string folder = Path.GetFileName(dir);
+                // 旧布局：应用目录直接放在 LoopApps 下（带 index.html）
+                if (File.Exists(Path.Combine(dir, "index.html")))
                 {
-                    string meta = Path.Combine(dir, "app.json");
-                    if (File.Exists(meta))
-                    {
-                        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(meta));
-                        if (doc.RootElement.TryGetProperty("title", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
-                            title = t.GetString() ?? title;
-                    }
+                    Add(dir, folder, list);
+                    continue;
                 }
-                catch
-                {
-                    // app.json 坏了用目录名
-                }
-                list.Add((Path.GetFileName(dir), title, dir));
+                foreach (string app in Dirs(dir))
+                    Add(app, folder + "/" + Path.GetFileName(app), list);
             }
             return list;
+        }
+
+        private static List<string> Dirs(string path)
+        {
+            try
+            {
+                return Directory.Exists(path)
+                    ? Directory.GetDirectories(path).OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToList()
+                    : [];
+            }
+            catch
+            {
+                return [];
+            }
+        }
+
+        private static void Add(string dir, string target, List<(string, string, string)> list)
+        {
+            if (!File.Exists(Path.Combine(dir, "index.html"))) return;
+            string title = Path.GetFileName(dir);
+            try
+            {
+                string meta = Path.Combine(dir, "app.json");
+                if (File.Exists(meta))
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(meta));
+                    if (doc.RootElement.TryGetProperty("title", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
+                        title = t.GetString() ?? title;
+                }
+            }
+            catch
+            {
+                // app.json 坏了用目录名
+            }
+            list.Add((target, title, dir));
         }
 
         private static void CopyRuntime(string source, string target)

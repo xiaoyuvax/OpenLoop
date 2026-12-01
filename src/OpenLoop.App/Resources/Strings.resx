@@ -2477,7 +2477,7 @@
     <value>更新源码、放弃迭代，或用 Puppet 自愈。</value>
   </data>
   <data name="IterNoteSourceOlderChoice" xml:space="preserve">
-    <value>保持现状（继续用本地代码迭代），或以当前二进制为参考自愈补源码（反编译现有 exe，会消耗大量 token；该选项目前没有自动化路径，需要人工执行）。</value>
+    <value>保持现状（继续用本地代码迭代），或以当前二进制为参考自愈补源码（反编译现有 exe，会消耗大量 token）：让 Loop 会话调用 SelfHealSources 生成 selfheal-report.md，确认确实缺代码后再按报告补。</value>
   </data>
   <data name="上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。" xml:space="preserve">
     <value>上一次换壳没有完成：当前仍是旧版本。可重新执行迭代。</value>

@@ -17,7 +17,7 @@ skills/openui/references/*.md          按需读的手册：quickstart / compone
 ## LoopApp 的形状
 
 ```
-<workspace>/.openloop/tmp/LoopApps/<slug>/
+<workspace>/.openloop/tmp/LoopApps/<会话>/<slug>/
   app.json      {name,title,window:"dock"|"float",size:[w,h]}
   index.html    结构，引 ./runtime/openui.css 与 ./app.js
   app.js        逻辑（agent 迭代时唯一要改的文件）

@@ -817,27 +817,21 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   // 会话带过来、还没落实到下拉里的提供商（null=没有待办）
   const [wantProvider, setWantProvider] = useState(null);
 
-  // 底部模型/强度下拉跟着「正在跑的那一轮实际用的」走（WinForms 同一口径）：
-  // 运行中显示运行轮模型，中途手动选的下一拍被拉回；轮间回到用户所选。
+  // 底部模型/强度下拉只在开轮/收尾时跟着「正在跑的那一轮实际用的」刷一次（WinForms 同一口径）：
+  // 轮内不跟用户抢——中途选的模型留给下一轮。
   useEffect(() => {
     const active = snapshot?.activeModel || '';
-    setModel(active || snapshot?.model || '');
-    setEffort((active ? snapshot?.activeEffort : snapshot?.effort) || '');
-    // 开跑 / 收尾 / 中途被拉回：提供商按实际显示的模型反查（与 WinForms 程序性选中同一口径）
     const shown = active || snapshot?.model || '';
-    if (shown && (providerSession.current !== (snapshot?.id || '') || shownModelRef.current !== shown)) {
-      providerSession.current = snapshot?.id || '';
-      shownModelRef.current = shown;
-      setWantProvider(providerForModel(shown));
-    }
+    if (!shown) return;
+    // 显示中的模型没变就不重刷（轮内手动选过之后 snapshot.model 跟上也不重刷）
+    if (providerSession.current === (snapshot?.id || '') && shownModelRef.current === shown) return;
+    providerSession.current = snapshot?.id || '';
+    shownModelRef.current = shown;
+    setModel(shown);
+    setEffort((active ? snapshot?.activeEffort : snapshot?.effort) || '');
+    // 提供商按实际显示的模型反查（与 WinForms 程序性选中同一口径）
+    setWantProvider(providerForModel(shown));
   }, [snapshot?.id, snapshot?.model, snapshot?.effort, snapshot?.activeModel, snapshot?.activeEffort]);
-
-  // 运行中用户改了提供商：每拍拉回运行轮实际在用的提供商
-  useEffect(() => {
-    if (!snapshot?.activeModel) return;
-    const want = providerForModel(snapshot.activeModel);
-    if (want && provider !== want) setProvider(want);
-  }, [snapshot?.activeModel, provider]);
 
   // 通知记录里标出来源会话：本页弹的消息都归这个会话，切走时恢复
   useEffect(() => {
@@ -1011,13 +1005,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   };
 
   const pickModel = async (id, nextEffort) => {
-    // 运行中只能看不能改：立刻回到运行轮实际在用的模型/强度，也不发给服务端（与 WinForms 同一口径）
-    if (snapshot?.activeModel) {
-      setModel(snapshot.activeModel);
-      setEffort(snapshot.activeEffort || '');
-      setWantProvider(providerForModel(snapshot.activeModel));
-      return;
-    }
+    // 运行中改了也照收：服务端记到会话上，下一轮用它（轮内不拉回，与 WinForms 同一口径）
     setModel(id);
     if (nextEffort !== undefined) setEffort(nextEffort);
     if (!activeId) return;

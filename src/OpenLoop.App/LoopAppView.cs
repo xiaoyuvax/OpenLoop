@@ -40,8 +40,14 @@ namespace OpenLoop.App
         {
             string workspace = _workspace();
             _rows.Clear();
-            foreach (var (slug, title, dir) in LoopAppPaths.List(workspace))
-                _rows.Add(new LoopAppRow { Name = slug, Usage = title, Path = dir });
+            foreach (var (target, title, dir) in LoopAppPaths.List(workspace))
+                _rows.Add(new LoopAppRow
+                {
+                    Name = target.Contains('/') ? target[(target.LastIndexOf('/') + 1)..] : target,
+                    Target = target,
+                    Usage = title,
+                    Path = dir
+                });
             ApplyFilter();
         }
 
@@ -70,7 +76,7 @@ namespace OpenLoop.App
         private void OnCellDoubleClick(object sender, AntdUI.TableClickEventArgs e)
         {
             var row = RowAt((e?.RowIndex ?? 0) - 1);
-            if (row != null) OpenRequested?.Invoke(row.Name);
+            if (row != null) OpenRequested?.Invoke(row.Target);
         }
 
         /// <summary>右键菜单：打开 / 编辑 / 删除。AntdUI 的 Table 没有右键事件，用悬浮行定位。</summary>
@@ -94,7 +100,7 @@ namespace OpenLoop.App
         {
             switch (id)
             {
-                case "open": OpenRequested?.Invoke(row.Name); break;
+                case "open": OpenRequested?.Invoke(row.Target); break;
                 case "edit": Edit(row); break;
                 case "delete": Delete(row); break;
             }
@@ -234,6 +240,9 @@ namespace OpenLoop.App
     internal sealed class LoopAppRow
     {
         public string Name { get; init; } = "";
+
+        /// <summary>打开用的相对目标（会话/应用），与落盘布局一致；双击/右键打开用它。</summary>
+        public string Target { get; init; } = "";
         public string Usage { get; init; } = "";
         public string Path { get; init; } = "";
     }

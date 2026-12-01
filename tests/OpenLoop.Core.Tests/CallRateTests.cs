@@ -65,6 +65,25 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task ThrottleStopsAdmittingOnceTheWindowIsFull()
+        {
+            // 窗口打满后必须真的等：不跳过就一直挂着（跨进程共享存储也是同一条判定）
+            CallRate.Reset("rate-full");
+            Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-full", 2));
+            Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-full", 2));
+
+            var task = CallRate.ThrottleAsync("rate-full", 2);
+            var spin = Stopwatch.StartNew();
+            while (!CallRate.IsWaiting("rate-full") && spin.ElapsedMilliseconds < 3000) await Task.Delay(10);
+            Assert.True(CallRate.IsWaiting("rate-full"), "打满窗口后应进入等待");
+
+            CallRate.Skip("rate-full", TimeSpan.FromSeconds(10));
+            await task;
+            Assert.False(CallRate.IsWaiting("rate-full"));
+            CallRate.Reset("rate-full");
+        }
+
+        [Fact]
         public void RemainingCountsDownFromLimit()
         {
             CallRate.Reset("rate-r");

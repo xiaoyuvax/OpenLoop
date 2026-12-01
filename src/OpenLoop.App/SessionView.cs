@@ -985,17 +985,16 @@ namespace OpenLoop.App
                 ? _activeContextLimit
                 : ModelChoices.ContextLimit(DetailModel, _settings());
 
-        /// <summary>底部模型下拉跟着实际在用的那一轮走：运行中显示运行轮模型（并按它反查提供商），
-        /// 中途手动选的会被下一拍拉回来；轮间没有运行轮时才回到用户所选。</summary>
+        /// <summary>底部模型下拉只在轮次切换（开轮/收尾）时跟着实际在用的那一轮刷一次：
+        /// 轮内不跟用户抢——中途选的模型留给下一轮，收尾后下拉显示的就是用户所选或这一轮实际用的模型。</summary>
         private void SyncPickerModel()
         {
             string model = DetailModel;
             if (string.IsNullOrWhiteSpace(model)) return;
             if (!string.Equals(model, _picker.SelectedModel, StringComparison.Ordinal))
                 _picker.Select(model);   // 内含按模型反查提供商并选中
-            // 运行中手动改选的模型不保留：下拉拉回实际值，发送也用实际值（只改界面不改 _model 会让下一轮偷偷换模型）
+            // 开轮时以实际在用的为准：外部（自愈 / 网页 / 别的 agent）换过模型，下一轮也跟着它
             if (!string.Equals(model, _model, StringComparison.Ordinal)) _model = model;
-            // 强度同理：中途改选的下一拍被拉回运行轮实际在用的强度（与 Web 壳同一口径）
             string effort = string.IsNullOrWhiteSpace(_activeModel) ? _effort : _activeEffort;
             if (!string.Equals(effort, _picker.Effort, StringComparison.Ordinal)) _picker.SelectEffort(effort);
             if (!string.Equals(effort, _effort, StringComparison.Ordinal)) _effort = effort;
@@ -1981,8 +1980,7 @@ namespace OpenLoop.App
         {
             if (_picker.Filling || _initializing) return;
             if (_selModel.SelectedValue is not string id || string.IsNullOrWhiteSpace(id)) return;
-            // 运行中只能看不能改：立刻拉回运行轮实际在用的模型，也不写进设置
-            if (!string.IsNullOrEmpty(_activeModel)) { SyncPickerModel(); return; }
+            // 运行中改了也照收：下一轮用它（轮内不拉回，见 ApplySnapshot）
             _model = id;
             UpdateContext(_ctxTokens);   // 换了模型上下文上限也变了，标签要跟着刷新
             UpdateAttachments();         // 附件上限按模型类别算，换模型要跟着变
@@ -2054,8 +2052,7 @@ namespace OpenLoop.App
         private void OnEffortChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
             if (_picker.Filling || _initializing) return;
-            // 运行中只能看不能改：立刻拉回运行轮实际在用的强度，也不写进设置
-            if (!string.IsNullOrEmpty(_activeModel)) { SyncPickerModel(); return; }
+            // 运行中改了也照收：下一轮用它（轮内不拉回，与模型下拉同一口径）
             _effort = _picker.Effort;
             ApplyDetail();
             Persist(s => s.ReasoningEffort = _effort);
@@ -2617,8 +2614,10 @@ namespace OpenLoop.App
             string activeModel = snapshot.ActiveModel ?? "";
             string activeEffort = snapshot.ActiveEffort ?? "";
             int activeLimit = activeModel.Length > 0 ? snapshot.ActiveContextLimit : 0;
-            if (!string.Equals(activeModel, _activeModel, StringComparison.Ordinal)
-                || !string.Equals(activeEffort, _activeEffort, StringComparison.Ordinal)
+            // 轮次切换（开轮/收尾）才刷下拉；上下文数字每拍都在动，不能拿它当刷新条件
+            bool switched = !string.Equals(activeModel, _activeModel, StringComparison.Ordinal)
+                || !string.Equals(activeEffort, _activeEffort, StringComparison.Ordinal);
+            if (switched
                 || activeLimit != _activeContextLimit
                 || snapshot.ContextTokens != _ctxTokens)
             {
@@ -2627,8 +2626,8 @@ namespace OpenLoop.App
                 _activeContextLimit = activeLimit;
                 UpdateContext(snapshot.ContextTokens);
             }
-            // 每拍都核一次：运行中手动改了模型下拉，下一拍就会被拉回实际在用的模型
-            SyncPickerModel();
+            // 轮内不刷：用户中途选的模型留给下一轮，别被每拍的「拉回运行轮」吃掉
+            if (switched) SyncPickerModel();
             if (!string.IsNullOrEmpty(snapshot.TraceDirectory)) SetTrace(snapshot.Workspace, snapshot.TraceDirectory);
             if (snapshot.ActivationVersion > 0)
                 _lblDef.Text = $"def: v{snapshot.ActivationVersion} · {snapshot.FeatureCount} {Localization.T("Features")} · {snapshot.RuleCount} {Localization.T("Rules")}";

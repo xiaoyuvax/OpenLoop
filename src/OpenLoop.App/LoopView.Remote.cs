@@ -52,7 +52,7 @@ namespace OpenLoop.App
             ApplyDetail();
         }
 
-        /// <summary>正在跑的那一轮实际用的模型参数：详情页据此显示，同轮改下拉不影响它。</summary>
+        /// <summary>正在跑的那一轮实际用的模型参数：详情页据此显示；下拉只在开轮/收尾时跟着刷一次。</summary>
         void IRemoteViewHost.UpdateActiveModel(string model, string effort, int contextLimit)
         {
             model ??= "";
@@ -62,8 +62,7 @@ namespace OpenLoop.App
                 && string.Equals(_activeEffort, effort, StringComparison.Ordinal)
                 && _activeContextLimit == limit)
             {
-                // 每拍都核一次：运行中手动改了模型下拉，下一拍就会被拉回实际在用的模型
-                SyncPickerModel();
+                // 轮内不刷下拉：用户中途选的模型/强度留给下一轮（与 SessionView.ApplySnapshot 同一口径）
                 return;
             }
             _activeModel = model;

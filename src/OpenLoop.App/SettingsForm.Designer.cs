@@ -545,12 +545,11 @@ namespace OpenLoop.App
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 62F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _tools.Padding = new Padding(8, 12, 8, 8);
 

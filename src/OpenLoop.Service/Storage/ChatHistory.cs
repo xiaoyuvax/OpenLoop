@@ -182,11 +182,51 @@ namespace OpenLoop.Service.Storage
             try
             {
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return [];
-                return JsonSerializer.Deserialize<List<ChatEntry>>(File.ReadAllText(path, Encoding.UTF8), Json) ?? [];
+                var entries = JsonSerializer.Deserialize<List<ChatEntry>>(File.ReadAllText(path, Encoding.UTF8), Json) ?? [];
+                foreach (var entry in entries) RestoreDerived(entry);
+                return entries;
             }
             catch
             {
                 return [];
+            }
+        }
+
+        /// <summary>
+        /// 落盘只保留一份思维链（分段 Phases 里的 Thinking/Answer），Reasoning 与 Timeline 读回来再拼：
+        /// 以前三处各存一份，长轮次单文件到 17.5MB（F-d3e2dc15）。旧文件（没有 Phases）原样保留。
+        /// </summary>
+        internal static void RestoreDerived(ChatEntry entry)
+        {
+            if (entry?.Phases is not { Count: > 0 }) return;
+            string joined = JoinThinking(entry.Phases);
+            if (string.IsNullOrEmpty(entry.Reasoning)) entry.Reasoning = joined;
+            if (string.IsNullOrEmpty(entry.Timeline)) entry.Timeline = joined;
+        }
+
+        private static string JoinThinking(List<ChatPhaseEntry> phases)
+        {
+            var parts = (phases ?? [])
+                .Select(p => (p?.Thinking ?? "").TrimEnd())
+                .Where(t => t.Length > 0)
+                .ToList();
+            return string.Join("\n\n", parts);
+        }
+
+        /// <summary>
+        /// 写盘前去掉与 Phases 重复的思维链副本（Timeline / Reasoning 可从分段拼回）。
+        /// 只在 Timeline 与分段拼出的内容完全一致时才丢：界面中途更新过、两者不同步时宁可多存，也不丢内容。
+        /// </summary>
+        internal static void SlimForStorage(List<ChatEntry> entries)
+        {
+            foreach (var entry in entries)
+            {
+                if (entry?.Phases is not { Count: > 0 }) continue;
+                string joined = JoinThinking(entry.Phases);
+                if (!string.IsNullOrEmpty(entry.Timeline) && !string.Equals(entry.Timeline, joined, StringComparison.Ordinal))
+                    continue;
+                entry.Reasoning = null;
+                entry.Timeline = null;
             }
         }
 
@@ -237,6 +277,7 @@ namespace OpenLoop.Service.Storage
                 lock (WriteGate)
                 {
                     CarryTranscripts(workspace, kind, list);
+                    SlimForStorage(list);
                     Directory.CreateDirectory(Dir);
                     string path = PathFor(workspace, kind);
                     // 临时名带进程号与随机段：A 与壳会同时写同一份会话（中途快照 + 界面保存），

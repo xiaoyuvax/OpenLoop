@@ -74,7 +74,14 @@ namespace OpenLoop.Service.OpenUI
                             return Ok(await _host.TableAsync(_owner, md, args.Str("window"), ct));
                         }
                     case "reload": return Ok(await _host.ReloadAsync(_owner, ct));
-                    case "shot": return Ok(await _host.ShotAsync(_owner, ct));
+                    case "shot":
+                        {
+                            string shot = await _host.ShotAsync(_owner, ct);
+                            // 截图落在工作区里、只回路径：失败时不能说成「完成」
+                            return shot.StartsWith("截图失败", StringComparison.Ordinal)
+                                ? AgentToolResult.Failure(shot)
+                                : Ok(shot);
+                        }
                     case "undock": return Ok(await _host.UndockAsync(_owner, args.Str("closeKey"), ct));
                     case "dock": return Ok(await _host.DockAsync(_owner, ct));
                     case "close": return Ok(await _host.CloseAsync(_owner, ct));
@@ -104,11 +111,11 @@ namespace OpenLoop.Service.OpenUI
                 return AgentToolResult.Failure(
                     "找不到 openui 技能：把它装进技能库（或用 OPENLOOP_OPENUI_SKILL 指向技能目录）");
 
-            string dir = LoopAppPaths.Create(_workspace, name, skill, title, out string error);
+            string dir = LoopAppPaths.Create(_workspace, _owner, name, skill, title, out string error);
             if (dir == null) return AgentToolResult.Failure(error);
 
             return AgentToolResult.Success(
-                $"已创建：{dir}\n入口：{LoopAppPaths.Url(name)}\n" +
+                $"已创建：{dir}\n入口：{LoopAppPaths.Url(LoopAppPaths.Target(_owner, name))}\n" +
                 "改 index.html / app.js 后用 LoopApp(reload) 重新加载\n\n" + PathNote);
         }
 
@@ -118,31 +125,33 @@ namespace OpenLoop.Service.OpenUI
         /// </summary>
         private AgentToolResult List()
         {
-            var apps = LoopAppPaths.List(_workspace);
+            var apps = LoopAppPaths.List(_workspace, _owner);
             if (apps.Count == 0)
                 return AgentToolResult.Success(
-                    $"还没有 LoopApp。\n落盘根：{LoopAppPaths.Root(_workspace)}\n" +
+                    $"还没有 LoopApp。\n落盘根：{LoopAppPaths.SessionRoot(_workspace, _owner)}\n" +
                     "用 LoopApp(create, name) 建一个\n\n" + PathNote);
 
-            var sb = new StringBuilder("本工作区的 LoopApp：\n");
+            var sb = new StringBuilder("本会话的 LoopApp：\n");
             foreach (var app in apps)
                 sb.Append("- ").Append(app.Slug).Append("  「").Append(app.Title).Append("」\n")
                   .Append("  目录：").Append(app.Directory).Append('\n')
                   .Append("  改这个：").Append(Path.Combine(app.Directory, "app.js")).Append('\n');
-            sb.Append("落盘根：").Append(LoopAppPaths.Root(_workspace)).Append("\n\n").Append(PathNote);
+            sb.Append("落盘根：").Append(LoopAppPaths.SessionRoot(_workspace, _owner)).Append("\n\n").Append(PathNote);
             return AgentToolResult.Success(sb.ToString());
         }
 
         private async Task<AgentToolResult> OpenAppAsync(string name, string window, string closeKey, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(name)) return AgentToolResult.Failure("open 需要 name");
-            string dir = LoopAppPaths.For(_workspace, name);
+            // 旧布局的目录在第一次打开时迁进本会话目录（迁移是写盘，只在写入口做）
+            LoopAppPaths.AdoptLegacy(_workspace, _owner, name);
+            string dir = LoopAppPaths.For(_workspace, _owner, name);
             if (!File.Exists(Path.Combine(dir, "index.html")))
                 return AgentToolResult.Failure($"还没有这个 LoopApp：{name}（先 create）");
             // 迭代换过 openui 之后，老应用的 runtime/ 还是建它时那份；open 时刷新，页面用技能里的最新样式。
             string skill = LoopAppPaths.FindSkill(_workspace, AppSettings.GlobalSkillsPath);
             if (skill != null) LoopAppPaths.SyncRuntime(dir, skill, out _);
-            return Ok(await _host.OpenAsync(_owner, LoopAppPaths.Url(name), window, closeKey, ct));
+            return Ok(await _host.OpenAsync(_owner, LoopAppPaths.Url(LoopAppPaths.Target(_owner, name)), window, closeKey, ct));
         }
 
         private static AgentToolResult Ok(string result)
