@@ -4,7 +4,11 @@ using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Models;
+using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
+using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Loop.LoopTurn>;
+using PendingSend = OpenLoop.Service.Sessions.PendingSend;
+using Prompt = OpenLoop.Service.Sessions.HostPrompt;
 
 namespace OpenLoop.Service.Loop
 {
@@ -92,14 +96,14 @@ namespace OpenLoop.Service.Loop
                 {
                     if (session.State == Running || session.UserEpoch != epoch)
                         return new() { Error = "会话有新动作，本次压缩已丢弃。" };
-                    after = ApplyCompacted(session.Turns, compacted);
+                    after = ApplyCompacted(session.Turns, compacted, before);
                     if (after < 0) return new() { Error = "没有可压缩的上下文。" };
                     session.ContextTokens = after;
                     session.UserEpoch++;
                     session.Revision++;
                 }
 
-                Changed?.Invoke(id);
+                RaiseChanged(id);
                 Persist(session);
                 return new() { Ok = true, Before = before, After = after, Messages = compacted };
             }
@@ -110,12 +114,12 @@ namespace OpenLoop.Service.Loop
                     session.Compacting = false;
                     session.Revision++;
                 }
-                Changed?.Invoke(id);
+                RaiseChanged(id);
             }
         }
 
         /// <summary>把压缩结果挂到最近一轮，下一轮的 BuildHistory 就以它为准；返回压缩后的估算 token。</summary>
-        private static int ApplyCompacted(List<LoopTurn> turns, IReadOnlyList<LlmMessage> compacted)
+        private static int ApplyCompacted(List<LoopTurn> turns, IReadOnlyList<LlmMessage> compacted, int before)
         {
             if (turns == null || turns.Count == 0 || compacted == null) return -1;
             var list = compacted
@@ -124,8 +128,16 @@ namespace OpenLoop.Service.Loop
                 .Select(m => new LlmMessage(m.Role, m.Content))
                 .ToList();
             if (list.Count == 0) return -1;
-            turns[^1].Transcript = list;
-            return AgentContext.EstimateTokens(list);
+            // 挂到最后一条真实轮次（宿主消息轮 User 为空，压缩结果挂上去界面上看不到）
+            var anchor = turns.LastOrDefault(t => !string.IsNullOrEmpty(t.User)) ?? turns[^1];
+            anchor.Transcript = list;
+            int after = AgentContext.EstimateTokens(list);
+            anchor.Notes.Add(new ChatNoteEntry
+            {
+                Kind = "compact",
+                Text = ChatHistory.CompactionNote(before, after, AgentContext.SummaryOf(list))
+            });
+            return after;
         }
     }
 }

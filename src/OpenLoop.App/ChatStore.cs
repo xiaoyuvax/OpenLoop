@@ -194,7 +194,8 @@ namespace OpenLoop.App
                 if (turn.User != null) turn.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(turn.UserText).Host;
                 if (entry.Phases is { Count: > 0 })
                     foreach (var phase in entry.Phases)
-                        turn.Phases.Add((phase?.Thinking ?? "", phase?.Answer ?? ""));
+                        turn.Phases.Add((phase?.Step ?? 0, phase?.StepSpan ?? 0,
+                            phase?.Thinking ?? "", phase?.Answer ?? ""));
                 // 撤回快照：随对话落盘，打开会话后仍能还原（F-d0622b16）
                 if (!string.IsNullOrWhiteSpace(entry.Checkpoint))
                     Checkpoints.AddOrUpdate(turn, entry.Checkpoint);
@@ -241,7 +242,10 @@ namespace OpenLoop.App
                 Reasoning = x.Turn.ReasoningText,
                 ToolLines = x.Turn.ToolCallLines,
                 Timeline = x.Turn.TimelineText,
-                Phases = x.Turn.Phases.Select(p => new ChatPhaseEntry { Thinking = p.Thinking, Answer = p.Answer }).ToList(),
+                Phases = x.Turn.Phases.Select(p => new ChatPhaseEntry
+                {
+                    Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
+                }).ToList(),
                 Steps = x.Turn.ToolStepCount,
                 Ms = x.Turn.ToolTotalMs,
                 Notice = x.Turn.Notice,

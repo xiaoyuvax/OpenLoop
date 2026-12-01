@@ -32,6 +32,7 @@ namespace OpenLoop.Service.OpenUI
             "任务做完就 close（隐藏页面并收起「网页」标签，实例闲置到点自动销毁）。" +
             "停靠还是独立窗口默认按页面布局自动判定，open 时可用 window 指定；" +
             "独立窗口的默认关法是右上角 X（关窗即销毁页面、释放内存）；也可用 closeKey 指定一个键代劳，别挑 Esc 这类容易误触的。" +
+            "同一应用的后续迭代沿用同一个 name（先 list 看已有名字），不要每轮改 slug——改了用户对不上「刚才那个窗口」。" +
             "只在需要用户填表/看表/反复调视觉时用；一次问答用 AskUser。";
 
         public string ParamsSchema =>

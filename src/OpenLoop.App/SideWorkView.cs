@@ -410,7 +410,9 @@ namespace OpenLoop.App
             {
                 var result = await Task.Run(
                     () => loop.RunAsync(history, text, ct, ModelChoices.ContextLimit(model, settings),
-                        () => ct.IsCancellationRequested, onDelta, onReasoning, ResetStream),
+                        () => ct.IsCancellationRequested, onDelta, onReasoning, ResetStream,
+                        // 一次模型请求 = 一步：分段按它切（设置项「流式输出样式」）
+                        (messages, tokens) => { lock (timeline) timeline.Step(); }),
                     ct);
 
                 FlushAnswer();
@@ -476,11 +478,13 @@ namespace OpenLoop.App
         }
 
         /// <summary>把时间线的分段同步进回话数据；分段正文过一遍安全行清洗，与正文区一致。</summary>
-        private static void SyncPhases(ChatTurn turn, RunTimeline timeline)
+        private void SyncPhases(ChatTurn turn, RunTimeline timeline)
         {
+            var style = RunTimeline.StyleOf(_settings?.Invoke()?.StreamStyle);
             turn.Phases.Clear();
-            foreach (var (thinking, answer) in timeline.RenderPhases())
-                turn.Phases.Add((thinking, LlmTextSanitizer.StripSafetyLines(answer ?? "")));
+            foreach (var phase in timeline.RenderPhases(style))
+                turn.Phases.Add((phase.Step, phase.StepSpan, phase.Thinking,
+                    LlmTextSanitizer.StripSafetyLines(phase.Answer ?? "")));
         }
 
         private static string CleanAnswer(string text, string finishReason = null)

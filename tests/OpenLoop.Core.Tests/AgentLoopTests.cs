@@ -490,6 +490,10 @@ namespace OpenLoop.Core.Tests
             Assert.True(result.Guards.Compressions >= 1, "长历史没有触发压缩");
             Assert.Contains(result.Transcript,
                 m => (m.Content ?? "").StartsWith(AgentContext.SummaryPrefix, StringComparison.Ordinal));
+            // 自动压缩也把摘要带回宿主：界面用它做一条折叠的宿主消息（前后占用 + 摘要正文）
+            Assert.NotNull(result.Compaction);
+            Assert.Equal(new string('摘', 20), result.Compaction.Summary);
+            Assert.True(result.Compaction.Before > result.Compaction.After);
         }
 
         [Fact]

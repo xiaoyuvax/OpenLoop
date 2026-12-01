@@ -15,7 +15,7 @@ namespace OpenLoop.Service.Tests
     [Collection("chat-index")]
     public class WorkerApiHandlerTests : IDisposable
     {
-        // 鐙珛宸ヤ綔鍖猴細閬垮厤鍏变韩宸ヤ綔鍖虹殑鐧昏鍦ㄧ湅鏉夸笂浜掔浉瑙﹀彂鍗忎綔鎻愮ず
+        // 独立工作区：避免共享工作区的登记在看板上互相触发协作提示
         private readonly string _workspace = Path.Combine(Path.GetTempPath(), "openloop-ws-" + Guid.NewGuid().ToString("N")).Replace('\\', '/');
 
         public void Dispose() => AgentBook.Reset();

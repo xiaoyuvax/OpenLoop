@@ -14,6 +14,8 @@ namespace OpenLoop.App
         public Func<string> Icon { get; init; }
         /// <summary>方块输入框里的草稿：平铺页切走时方块连控件一起收掉，草稿留在这里，切回来原样恢复。</summary>
         public string Draft { get; set; }
+        /// <summary>固定到首位：布局里永远排第一，外框加专属高亮（同一视图同时只有一个）。</summary>
+        public bool Pinned { get; set; }
     }
 
     /// <summary>
@@ -74,6 +76,17 @@ namespace OpenLoop.App
 
         /// <summary>最后一个方块也没了：宿主关掉平铺视图页。</summary>
         internal event Action Emptied;
+
+        /// <summary>方块标题右键「总结标题」：宿主按角色让会话重新起标题。</summary>
+        internal event Action<TiledItem> RetitleRequested;
+
+        /// <summary>方块标题右键「移出平铺视图」：宿主把会话挂回普通标签页。</summary>
+        internal event Action<TiledItem> MoveOutRequested;
+
+        /// <summary>方块标题的「会话信息」tooltip：只在指针压在标题行主图标上时弹出。</summary>
+        private readonly ToolTip _infoTip = new() { InitialDelay = 300, ReshowDelay = 100, AutoPopDelay = 15000 };
+        private TileBox _infoTile;
+        private bool _infoShown;
 
         public TiledView()
         {
@@ -151,6 +164,7 @@ namespace OpenLoop.App
             var tile = _tiles.FirstOrDefault(t => ReferenceEquals(t.Item, item));
             if (tile != null)
             {
+                if (ReferenceEquals(_infoTile, tile)) HideInfoTip();
                 UnbindTile(tile);
                 _tiles.Remove(tile);
                 _host.Controls.Remove(tile);
@@ -229,6 +243,7 @@ namespace OpenLoop.App
         /// <summary>撤掉全部方块控件：先退订真实数据源上的事件（会话还活着，不能留下悬空订阅）。</summary>
         private void ReleaseTiles()
         {
+            HideInfoTip();
             foreach (var tile in _tiles)
             {
                 UnbindTile(tile);
@@ -420,6 +435,39 @@ namespace OpenLoop.App
             tile.Resize += (_, _) => PlaceCommands(tile);
 
             close.Click += (_, _) => BeginInvoke(new Action(() => Remove(item)));
+
+            // 标题右键：总结标题 / 移出平铺视图 / 固定到首位
+            title.MouseUp += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Right) return;
+                HideInfoTip();
+                var items = new List<AntdUI.IContextMenuStripItem>
+                {
+                    new AntdUI.ContextMenuStripItem(Localization.T("总结标题")) { ID = "retitle" },
+                    new AntdUI.ContextMenuStripItem(Localization.T("移出平铺视图")) { ID = "detach" },
+                    new AntdUI.ContextMenuStripItemDivider(),
+                    item.Pinned
+                        ? new AntdUI.ContextMenuStripItem(Localization.T("取消固定")) { ID = "unpin" }
+                        : new AntdUI.ContextMenuStripItem(Localization.T("固定到首位")) { ID = "pin" }
+                };
+                // 菜单锚在本视图上：回调里会把方块（连同 title）拆掉，别让锚变成已销毁的控件
+                var config = new AntdUI.ContextMenuStrip.Config(this, chosen => RunFromMenu(item, chosen?.ID), items.ToArray())
+                {
+                    PaddRatio = [0.7f, 0.2f]
+                };
+                config.SetGap(0.12f);
+                AntdUI.ContextMenuStrip.open(config);
+            };
+            // 标题行主图标悬停：弹出「会话信息」tooltip（工作区/提供商/模型/强度/上下文）
+            title.MouseMove += (_, e) =>
+            {
+                if (e.X > Dip(30)) { HideInfoTip(); return; }
+                if (_infoShown && ReferenceEquals(_infoTile, tile)) return;
+                _infoTile = tile;
+                _infoShown = true;
+                _infoTip.Show(InfoText(item), title, e.X + Dip(14), e.Y + Dip(18), 15000);
+            };
+            title.MouseLeave += (_, _) => HideInfoTip();
             // 边框用画的不占布局：header/正文/输入框都是 Dock，塞不进额外的线
             tile.Paint += (_, e) =>
             {
@@ -429,6 +477,19 @@ namespace OpenLoop.App
             // 拖动落点指示画在置顶透明层上：正文 FCTB 是子控件，画在 tile 本体上会被盖住
             tile.Overlay.Paint += (_, e) =>
             {
+                // 非正常中止（接口报错/额度耗尽等）：警示色外框提醒用户点开查看；恢复运行后由节拍清掉
+                if (Abnormal(item))
+                {
+                    using var warn = new Pen(UiStyle.Error, Dip(2));
+                    e.Graphics.DrawRectangle(warn, 1, 1, tile.Width - 3, tile.Height - 3);
+                }
+                // 固定到首位：琥珀色内圈（与红色失败框、蓝色拖放框都区分得开）
+                if (item.Pinned)
+                {
+                    int inset = Dip(4);
+                    using var pin = new Pen(UiStyle.Wait, Dip(2));
+                    e.Graphics.DrawRectangle(pin, inset, inset, tile.Width - inset * 2 - 1, tile.Height - inset * 2 - 1);
+                }
                 if (!ReferenceEquals(_dragTarget, tile)) return;
                 using var hot = new Pen(UiStyle.Accent, Dip(3));
                 var r = new Rectangle(1, 1, tile.Width - 3, tile.Height - 3);
@@ -772,6 +833,118 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>方块标题右键菜单的动作：菜单回调所在时机可能正拆控件，统一延后到消息循环下一轮。</summary>
+        private void RunFromMenu(TiledItem item, string id)
+        {
+            Action act = id switch
+            {
+                "retitle" => () => RetitleRequested?.Invoke(item),
+                "detach" => () => MoveOutRequested?.Invoke(item),
+                "pin" => () => Pin(item),
+                "unpin" => () => Unpin(item),
+                _ => null
+            };
+            if (act == null) return;
+            if (IsHandleCreated) BeginInvoke(act);
+            else act();
+        }
+
+        /// <summary>固定到首位：同一视图里只固定一个，排到最前并画专属高亮。</summary>
+        private void Pin(TiledItem item)
+        {
+            if (!_items.Contains(item)) return;
+            foreach (var other in _items) other.Pinned = ReferenceEquals(other, item);
+            _items.Remove(item);
+            _items.Insert(0, item);
+            ReorderTiles();
+            foreach (var tile in _tiles) tile.Overlay.Invalidate();
+        }
+
+        private void Unpin(TiledItem item)
+        {
+            if (!item.Pinned) return;
+            item.Pinned = false;
+            foreach (var tile in _tiles) tile.Overlay.Invalidate();
+        }
+
+        /// <summary>拖放换位后把固定项挪回首位：固定就是固定，不许被拖走。</summary>
+        private void EnsurePinnedFirst()
+        {
+            var pinned = _items.FirstOrDefault(i => i.Pinned);
+            if (pinned == null || _items.IndexOf(pinned) == 0) return;
+            _items.Remove(pinned);
+            _items.Insert(0, pinned);
+        }
+
+        private void HideInfoTip()
+        {
+            if (!_infoShown) return;
+            _infoShown = false;
+            if (_infoTile?.Title is { IsDisposed: false } anchor) _infoTip.Hide(anchor);
+            _infoTile = null;
+        }
+
+        /// <summary>「会话信息」tooltip 正文：一行一项，空值跳过，模型按 provider/名称 拆开。</summary>
+        private static string InfoText(TiledItem item)
+        {
+            string workspace = "", model = "", effort = "";
+            int tokens = 0, limit = 0, steps = 0;
+            switch (item.Owner)
+            {
+                case Session session:
+                    workspace = session.Workspace;
+                    model = session.View?.Model ?? "";
+                    effort = session.View?.Effort ?? "";
+                    tokens = session.View?.ContextTokens ?? 0;
+                    limit = session.View?.ContextLimitUsed ?? 0;
+                    steps = session.Steps;
+                    break;
+                case LoopView loop:
+                    workspace = loop.Workspace;
+                    model = loop.Model ?? "";
+                    effort = loop.Effort ?? "";
+                    tokens = loop.ContextTokens;
+                    limit = loop.ContextLimitUsed;
+                    break;
+            }
+
+            string provider = "", name = model;
+            int slash = model.IndexOf('/');
+            if (slash > 0)
+            {
+                provider = model[..slash];
+                name = model[(slash + 1)..];
+            }
+
+            var lines = new List<string> { Localization.T("工作区") + "：" + workspace };
+            if (provider.Length > 0) lines.Add(Localization.T("提供商") + "：" + provider);
+            if (name.Length > 0) lines.Add(Localization.T("模型") + "：" + name);
+            lines.Add(Localization.T("强度") + "：" + (effort.Length > 0 ? effort : Localization.T("默认")));
+            string context = limit > 0
+                ? $"{tokens:N0} / {limit:N0}（{tokens * 100.0 / limit:0}%）"
+                : tokens.ToString("N0");
+            lines.Add(Localization.T("上下文") + "：" + context);
+            lines.Add(Localization.T("轮数") + "：" + (item.Book?.Turns.Count ?? 0));
+            if (steps > 0) lines.Add(Localization.T("步数") + "：" + steps);
+            return string.Join("\n", lines);
+        }
+
+        /// <summary>最近一轮非正常中止（接口报错/额度耗尽等，不含用户停止）：方块画警示色外框。
+        /// 失败标记在壳里丢失时（如重启后重开历史会话），按失败轮正文前缀兜底。</summary>
+        private static bool Abnormal(TiledItem item) => item.Owner switch
+        {
+            Session session => session.Failed || FailedTurn(session.Book),
+            LoopView loop => loop.Failed || FailedTurn(loop.Book),
+            _ => false
+        };
+
+        private static bool FailedTurn(ChatTurnBook book)
+        {
+            var turn = book?.Turns.LastOrDefault();
+            return turn?.AssistantText?.StartsWith(OpenLoop.Core.Messages.ServerNotice.FailedPrefix,
+                StringComparison.Ordinal) == true;
+        }
+
         private static string WorkspaceOf(TiledItem item) => item.Owner switch
         {
             Session session => session.Workspace,
@@ -884,6 +1057,8 @@ namespace OpenLoop.App
             if (from < 0 || to < 0 || to == from) return;
             _items.RemoveAt(from);
             _items.Insert(to, item);
+            // 固定到首位的方块不许被拖离首位
+            EnsurePinnedFirst();
             // 只换位置：方块控件复用，别重建（重建 = 每轮 markdown 重新解析一遍）
             ReorderTiles();
         }
@@ -907,6 +1082,13 @@ namespace OpenLoop.App
                 if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
                 if (tile.Queue == null) BindQueue(tile, tile.Popup);
                 if (!_holding) SyncMirror(tile);   // 布局还没停手：正文等 ReleaseHold 一次渲染
+                // 非正常中止的方块画警示色外框（失败/恢复运行都在这里跟上，状态变化才重画）
+                bool abnormal = Abnormal(item);
+                if (tile.Abnormal != abnormal)
+                {
+                    tile.Abnormal = abnormal;
+                    tile.Overlay.Invalidate();
+                }
                 if (tile.Input != null && !tile.Input.IsDisposed) item.Draft = tile.Input.Text;
             }
         }
@@ -962,6 +1144,8 @@ namespace OpenLoop.App
             public ChatTurn Mirrored { get; set; }
             /// <summary>上一拍看到的流式状态：用于在收尾那一刻整表重排一次。</summary>
             public bool Streaming { get; set; }
+            /// <summary>上一拍看到的「非正常中止」：变化时才重画外框。</summary>
+            public bool Abnormal { get; set; }
             /// <summary>本会话的排队队列（由真实视图注入）；null = 还没建视图或取不到。</summary>
             public PendingQueue Queue { get; set; }
             public PendingQueueView Popup { get; set; }

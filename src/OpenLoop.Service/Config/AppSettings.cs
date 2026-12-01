@@ -262,6 +262,12 @@ namespace OpenLoop.Service.Config
         /// <summary>新回话的「思考与工具过程」默认展开。</summary>
         public bool ThinkingExpandedByDefault { get; set; }
 
+        /// <summary>
+        /// 流式输出样式：round（按轮，工具行在思维区）/ step（按步，工具行在思维区）/
+        /// step-tools（按步，工具行在正文）。空 = round。
+        /// </summary>
+        public string StreamStyle { get; set; } = "";
+
         /// <summary>正文按 markdown 渲染的字符上限；超过改用纯文本（默认 3000）。</summary>
         public int MarkdownMaxChars { get; set; } = 3000;
 

@@ -2,21 +2,37 @@
 
 namespace OpenLoop.Core.Agent
 {
+    /// <summary>聊天区的分段方式（设置项「流式输出样式」）。</summary>
+    public enum PhaseStyle
+    {
+        /// <summary>按轮：正文出现即分段，工具行与思维混在同一折叠区（旧行为）。</summary>
+        Round,
+
+        /// <summary>按步：一次模型请求一段，工具行进折叠区。</summary>
+        Step,
+
+        /// <summary>按步：一次模型请求一段，工具行按发生顺序进正文。</summary>
+        StepTools,
+    }
+
     /// <summary>
     /// 一次运行里「思维片段 → 工具调用 → 正文」的先后顺序。旧数据只存了 ReasoningText / ToolLines
     /// 两段文本，时序在采集时就丢了；这里在回调发生的当下按块记下来，供聊天窗口交替展示。
     /// </summary>
     public sealed class RunTimeline
     {
-        /// <summary>顺序块：思维（默认）、工具行、正文（作为分段边界）。</summary>
+        /// <summary>顺序块：思维（默认）、工具行、正文（作为分段边界）、步边界标记（Step &gt; 0）。</summary>
         private sealed class Block
         {
             public bool Tool;
             public bool Answer;
+            /// <summary>步边界标记（一次模型请求开始）：不承载文本，只用来切段。</summary>
+            public int Step;
             public readonly StringBuilder Text = new();
         }
 
         private readonly List<Block> _blocks = [];
+        private int _step;
 
         /// <summary>Render() 的缓存：内容没变（<see cref="Version"/> 没动）就复用上次拼好的文本。</summary>
         private readonly object _renderGate = new();
@@ -27,12 +43,21 @@ namespace OpenLoop.Core.Agent
         public int Version { get; private set; }
 
         public bool IsEmpty => _blocks.Count == 0;
+        /// <summary>已开始的模型请求数（= 步数）。</summary>
+        public int StepCount => _step;
+
+        /// <summary>记一步开始（一次模型请求）。分段按它切；不产生文本。</summary>
+        public void Step()
+        {
+            Version++;
+            _blocks.Add(new Block { Step = ++_step });
+        }
 
         /// <summary>追加思维流片段；与上一块连续时并入同一块，正文之后的思维另起一块。</summary>
         public void Thinking(string piece)
         {
             if (string.IsNullOrEmpty(piece)) return;
-            if (_blocks.Count == 0 || _blocks[^1].Tool || _blocks[^1].Answer)
+            if (_blocks.Count == 0 || _blocks[^1].Tool || _blocks[^1].Answer || _blocks[^1].Step > 0)
                 _blocks.Add(new Block());
             Version++;
             _blocks[^1].Text.Append(piece);
@@ -61,7 +86,7 @@ namespace OpenLoop.Core.Agent
         /// <summary>流式重发前丢弃已生成的思维片段，避免重发后重复。</summary>
         public void DropThinking()
         {
-            if (_blocks.Count > 0 && !_blocks[^1].Tool) _blocks.RemoveAt(_blocks.Count - 1);
+            if (_blocks.Count > 0 && !_blocks[^1].Tool && _blocks[^1].Step == 0) _blocks.RemoveAt(_blocks.Count - 1);
         }
 
         /// <summary>按发生顺序拼成文本（只含思维与工具，正文另走分段渲染）；工具块用空行隔开。</summary>
@@ -74,7 +99,7 @@ namespace OpenLoop.Core.Agent
                 var sb = new StringBuilder();
                 foreach (var block in _blocks)
                 {
-                    if (block.Answer) continue;
+                    if (block.Answer || block.Step > 0) continue;
                     if (sb.Length > 0) sb.Append("\n\n");
                     sb.Append(block.Text.ToString().TrimEnd());
                 }
@@ -84,34 +109,114 @@ namespace OpenLoop.Core.Agent
             }
         }
 
+        /// <summary>设置项文本 → 分段方式；认不出就按轮（旧行为）。</summary>
+        public static PhaseStyle StyleOf(string text) => (text ?? "").Trim().ToLowerInvariant() switch
+        {
+            "step" => PhaseStyle.Step,
+            "step-tools" => PhaseStyle.StepTools,
+            _ => PhaseStyle.Round
+        };
+
         /// <summary>
-        /// 按「正文出现即分段」切分：（本段的思维与工具过程，本段的正文）。
-        /// 正文之后又出现思维/工具就另起一段，末段正文可能为空串（仍在流）。始终至少一段。
+        /// 按分段方式切分：（起始步号、跨了几步、本段的思维与工具、本段的正文）。
+        /// 步号 0 = 不分步（按轮），界面据此不标「第 N 步」。始终至少一段。
+        /// </summary>
+        public List<(int Step, int StepSpan, string Thinking, string Answer)> RenderPhases(
+            PhaseStyle style = PhaseStyle.Round)
+            => style == PhaseStyle.Round ? RenderRoundPhases() : RenderStepPhases(style);
+
+        /// <summary>
+        /// 按轮（旧行为）：正文之后又出现思维/工具就另起一段。
         /// 正文停在句子中间时不分段：模型常在答案写到一半时插一次工具调用，断在这里会把一句话劈到两个折叠区之间。
         /// </summary>
-        public List<(string Thinking, string Answer)> RenderPhases()
+        private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderRoundPhases()
         {
-            var phases = new List<(string Thinking, string Answer)>();
+            var phases = new List<(int Step, int StepSpan, string Thinking, string Answer)>();
             var thinking = new StringBuilder();
             var answer = new StringBuilder();
             foreach (var block in _blocks)
             {
+                if (block.Step > 0) continue;
                 if (block.Answer)
                 {
                     answer.Append(block.Text);
                     continue;
                 }
-                // 本段已有正文，又回到思维/工具：停在自然断点才收尾，否则并入本段（正文继续接在后面）
                 if (answer.Length > 0 && EndsAtBreak(answer))
                 {
-                    phases.Add((thinking.ToString().TrimEnd(), answer.ToString()));
+                    phases.Add((0, 0, thinking.ToString().TrimEnd(), answer.ToString()));
                     thinking.Clear();
                     answer.Clear();
                 }
                 if (thinking.Length > 0) thinking.Append("\n\n");
                 thinking.Append(block.Text.ToString().TrimEnd());
             }
-            phases.Add((thinking.ToString().TrimEnd(), answer.ToString()));
+            phases.Add((0, 0, thinking.ToString().TrimEnd(), answer.ToString()));
+            return phases;
+        }
+
+        /// <summary>
+        /// 按步：一次模型请求一段。步边界落在半句中间时并到下一段（模型常写完半句就去调工具，
+        /// 回来接着写），所以段数可能少于步数，用 StepSpan 标出这一段的步范围。
+        /// </summary>
+        private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderStepPhases(PhaseStyle style)
+        {
+            var phases = new List<(int Step, int StepSpan, string Thinking, string Answer)>();
+            var thinking = new StringBuilder();
+            var answer = new StringBuilder();
+            int step = 0, span = 0;
+            bool open = false, toolTail = false;
+            foreach (var block in _blocks)
+            {
+                if (block.Step > 0)
+                {
+                    // 有正文、且正文停在自然断点才切；工具行在正文档（StepTools）里本身就是一行的断点
+                    bool breakNow = answer.Length == 0 || EndsAtBreak(answer)
+                        || (style == PhaseStyle.StepTools && toolTail);
+                    bool hasContent = thinking.Length > 0 || answer.Length > 0;
+                    if (open && hasContent && breakNow)
+                    {
+                        phases.Add((step, span, thinking.ToString().TrimEnd(), answer.ToString()));
+                        thinking.Clear();
+                        answer.Clear();
+                        open = false;
+                    }
+                    if (!open) { step = block.Step; span = 1; open = true; }
+                    else span = block.Step - step + 1;
+                    continue;
+                }
+                if (block.Answer)
+                {
+                    // 正文直接接在工具行后面的话先换行（StepTools：工具行在正文档里自成一行）
+                    if (toolTail && answer.Length > 0 && answer[^1] != '\n') answer.Append('\n');
+                    answer.Append(block.Text);
+                    open = true;
+                    toolTail = false;
+                    continue;
+                }
+                // 工具行：StepTools 进正文（与正文同序），其余进折叠区；只有工具行才让下一段正文另起一行
+                if (block.Tool)
+                {
+                    if (style == PhaseStyle.StepTools)
+                    {
+                        if (answer.Length > 0 && answer[^1] != '\n') answer.Append('\n');
+                        answer.Append(block.Text.ToString().TrimEnd());
+                    }
+                    else
+                    {
+                        if (thinking.Length > 0) thinking.Append("\n\n");
+                        thinking.Append(block.Text.ToString().TrimEnd());
+                    }
+                    open = true;
+                    toolTail = true;
+                    continue;
+                }
+                // 思维块：任何样式都进折叠区；不会被当成工具尾巴往正文里塞换行
+                if (thinking.Length > 0) thinking.Append("\n\n");
+                thinking.Append(block.Text.ToString().TrimEnd());
+                open = true;
+            }
+            if (open || phases.Count == 0) phases.Add((step, span, thinking.ToString().TrimEnd(), answer.ToString()));
             return phases;
         }
 

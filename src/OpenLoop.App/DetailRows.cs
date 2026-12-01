@@ -193,6 +193,10 @@ namespace OpenLoop.App
         internal static int SelectedContext(AntdUI.Select select)
             => select.SelectedValue is int value ? value : 0;
 
+        /// <summary>工作区目录名的展示名：openloop 统一显示为 OpenLoop（仓库名大小写美观）。</summary>
+        internal static string DisplayName(string folder)
+            => string.Equals(folder, "openloop", StringComparison.OrdinalIgnoreCase) ? "OpenLoop" : folder;
+
         /// <summary>工作区只显示文件夹名，tooltip 另给全路径。</summary>
         internal static string WorkspaceName(string path)
         {
@@ -200,7 +204,8 @@ namespace OpenLoop.App
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (trimmed.Length == 0) return "—";
             string name = Path.GetFileName(trimmed);
-            return string.IsNullOrEmpty(name) ? trimmed : name;   // 盘根（D:）没有名字，退回原样
+            if (string.IsNullOrEmpty(name)) return trimmed;   // 盘根（D:）没有名字，退回原样
+            return DisplayName(name);
         }
 
         /// <summary>网格宽度跟随滚动容器：FlowLayoutPanel 不替子控件拉伸，得自己算。</summary>

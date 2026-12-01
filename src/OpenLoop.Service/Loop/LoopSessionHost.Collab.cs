@@ -8,6 +8,9 @@ using OpenLoop.Service.Source;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Web;
 using OpenLoop.Service.Worker;
+using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Loop.LoopTurn>;
+using PendingSend = OpenLoop.Service.Sessions.PendingSend;
+using Prompt = OpenLoop.Service.Sessions.HostPrompt;
 
 namespace OpenLoop.Service.Loop
 {

@@ -49,8 +49,6 @@ namespace OpenLoop.App
         private int? _contextTokens;
         private bool _running;
 
-        /// <summary>用户轮数：宿主消息（压缩进度之类，User 为空）不算，与 Worker 同一口径。</summary>
-        private int UserTurnCount => _book.Turns.Count(t => t.User != null);
         private bool _fillingImages;
         private ModelPicker _picker;
         private bool _iterating;
@@ -158,23 +156,27 @@ namespace OpenLoop.App
         /// <summary>「旁路」页在侧栏标签里的下标；-1 = 没启用旁路，标签不出现（用过 /btw 才插）。</summary>
         private int _sideWorkPage = -1;
 
+        /// <summary>「Puppet」/「LoopApp」页：/puppet、/loopapp 打开过才有标签（默认不存在），闲置到点收回。</summary>
+        private bool _puppetTab;
+        private bool _loopAppTab;
+
         /// <summary>旁路页插在「明细」之后，插上后后面的页整体右移一位。</summary>
         private int SideShift => _sideWorkPage >= 0 ? 1 : 0;
 
         /// <summary>「Harness」页在侧栏标签里的下标（可演进参数管理）。</summary>
         private int HarnessPage => 1 + SideShift;
 
-        /// <summary>「Puppet」页在侧栏标签里的下标（Action 清单，/puppet 打开）。</summary>
-        private int PuppetPage => 2 + SideShift;
+        /// <summary>「Puppet」页在侧栏标签里的下标（只有打开后才有；没开时这一位是 LoopApp 的）。</summary>
+        private int PuppetPage => HarnessPage + 1;
 
-        /// <summary>「LoopApp」页在侧栏标签里的下标（本工作区生成过的应用）。</summary>
-        private int LoopAppPage => 3 + SideShift;
+        /// <summary>「LoopApp」页在侧栏标签里的下标（本工作区生成过的应用，同样按需插入）。</summary>
+        private int LoopAppPage => PuppetPage + (_puppetTab ? 1 : 0);
 
         /// <summary>「后台」页在侧栏标签里的下标（宿主后台命令明细）。</summary>
-        private int TasksPage => 4 + SideShift;
+        private int TasksPage => LoopAppPage + (_loopAppTab ? 1 : 0);
 
         /// <summary>「网页」页在侧栏标签里的下标（内嵌浏览器）。</summary>
-        private int BrowserPage => 5 + SideShift;
+        private int BrowserPage => TasksPage + 1;
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public BrowserView Browser => _browser;
@@ -341,6 +343,53 @@ namespace OpenLoop.App
         /// <summary>/new：开一个新的空 Loop 会话（沿用当前模型与强度）。第三参数 true = 这条请求是宿主拼的（/review 的盘点清单），按宿主提示落进会话。</summary>
         internal event Action<LoopView, string, bool> NewSessionRequested;
 
+        /// <summary>「改进此页」：请求宿主针对本 Loop 聊天页/面板起一个改进会话（第二参数 = 界面区域描述）。</summary>
+        internal event Action<LoopView, string> ImprovePageRequested;
+
+        /// <summary>把 SplitContainer 面板的「改进此面板」右键菜单挂到两个拆分器上（命中 Panel1/Panel2 的露出区域）。</summary>
+        internal void AttachSplitMenus(Func<string, string> menu)
+        {
+            _upperSplit.MouseUp += (_, e) => SplitMenu(_upperSplit, e, menu);
+            _targetSplit.MouseUp += (_, e) => SplitMenu(_targetSplit, e, menu);
+        }
+
+        private void SplitMenu(SplitContainer split, MouseEventArgs e, Func<string, string> menu)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            string region = null;
+            if (split.Panel1.RectangleToScreen(split.Panel1.ClientRectangle).Contains(split.PointToScreen(e.Location)))
+                region = "Panel1";
+            else if (split.Panel2.RectangleToScreen(split.Panel2.ClientRectangle).Contains(split.PointToScreen(e.Location)))
+                region = "Panel2";
+            if (region == null) return; // 落在 Separator 上，不弹
+            // 聊天流自己有右键（行内操作菜单）：命中 _chat 时让给 ChatFlow，别双弹
+            if (region == "Panel1" && _chat != null &&
+                _chat.RectangleToScreen(_chat.ClientRectangle).Contains(split.PointToScreen(e.Location)))
+                return;
+            var item = new AntdUI.ContextMenuStripItem(Localization.T("改进此面板"))
+            { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) };
+            AntdUI.ContextMenuStrip.open(split, selected =>
+            {
+                if (selected?.ID == "improve") ImprovePageRequested?.Invoke(this, menu(region));
+            }, new AntdUI.IContextMenuStripItem[] { item });
+        }
+
+        /// <summary>给 SplitContainer 面板内 Dock=Fill 的内容控件挂「改进此面板」右键（fill 容器是右键的宿主）。</summary>
+        private void AttachPanelMenu(Control host, string region)
+        {
+            if (host == null) return;
+            host.MouseUp += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Right) return;
+                var item = new AntdUI.ContextMenuStripItem(Localization.T("改进此面板"))
+                { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) };
+                AntdUI.ContextMenuStrip.open(host, selected =>
+                {
+                    if (selected?.ID == "improve") ImprovePageRequested?.Invoke(this, region);
+                }, new AntdUI.IContextMenuStripItem[] { item });
+            };
+        }
+
         /// <summary>/complain：把对 Loop 表现的不满交给壳新起一个 Loop 会话处理（与 Worker 同一条路径）。</summary>
         internal event Action<string> ComplaintRequested;
 
@@ -358,6 +407,13 @@ namespace OpenLoop.App
 
         /// <summary>当前轮状态（Running=运行中，Done=上一轮正常收尾，Interrupted=停止/失败）。</summary>
         internal SessionState State { get; private set; }
+
+        /// <summary>最近一轮非正常中止（接口报错/额度耗尽等，不含用户停止）：平铺视图据此画警示色外框。</summary>
+        internal bool Failed { get; private set; }
+
+        /// <summary>平铺视图「会话信息」tooltip：上下文占用与上限（模型/强度用已有的 Model/Effort）。</summary>
+        internal int ContextTokens => _contextTokens ?? 0;
+        internal int ContextLimitUsed => DetailContextLimit();
 
         internal IReadOnlyList<ChatTurn> Turns => _book.Turns;
 
@@ -473,6 +529,16 @@ namespace OpenLoop.App
             _chat.Bind(_book);
             UpdateSelectionMenu();
             _tips.SetToolTip(_btnSummary, Localization.T("用当前模型重新总结会话标题"));
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
+            // SplitContainer 面板的「改进此面板」：宿主取 Panel 内 Dock=Fill 的内容控件，右键在聊天流/侧栏/目标面板上呼出
+            AttachSplitMenus(region => region switch
+            {
+                "Panel1" => "目标面板（左栏）",
+                "Panel2" => "右侧栏",
+                _ => region
+            });
+            AttachPanelMenu(_side, "右侧栏");
+            AttachPanelMenu(_targetPane, "目标面板（左栏）");
             string savedTitle = LoopIndex.Title(_workspace, _sessionId);
             // 标题格式与 Worker 对齐（工作区文件夹名 · 内容简述），Loop 身份靠页头图标与颜色
             _lblTitle.Text = Session.ComposeTitle(_workspace, savedTitle);
@@ -537,48 +603,37 @@ namespace OpenLoop.App
 
         private void OnSummarize(object sender, EventArgs e) => _ = SummarizeTitleAsync();
 
-        /// <summary>
-        /// 用当前模型把这段 Loop 对话总结成标题，覆盖页头并记进 loops.json。
-        /// 自动触发只有新会话开跑 5 秒那一次；失败静默、不重试，点标题左侧的重算图标可手动覆盖。
-        /// </summary>
-        private async Task SummarizeTitleAsync(bool notify = true)
-        {
-            var turns = _book.Turns;
-            if (turns.Count == 0) return;
+        /// <summary>「改进此页」：请求宿主针对本 Loop 聊天页/面板起一个改进会话（第二参数 = 界面区域描述）。</summary>
+        private void OnImprovePage(object sender, EventArgs e) => ImprovePageRequested?.Invoke(this, "");
 
-            string previous = LoopIndex.Title(_workspace, _sessionId);
-            try
-            {
-                string title = await SessionView.AskTitleAsync(_settings(), _workspace, _model,
-                    SessionView.TitleInput(turns), CancellationToken.None);
-                if (title.Length == 0)
+        /// <summary>平铺视图方块标题右键「总结标题」：强制重算一次。</summary>
+        internal void Retitle() => _ = SummarizeTitleAsync();
+
+        /// <summary>标题以 loops.json 为准（I 自动生成的、手动总结的都写在那里）：轮次收尾后回显一次。</summary>
+        private void AdoptTitle()
+        {
+            string title = LoopIndex.Title(_workspace, _sessionId);
+            if (string.IsNullOrWhiteSpace(title)) return;
+            string shown = Session.ComposeTitle(_workspace, title);
+            if (string.Equals(shown, _lblTitle.Text, StringComparison.Ordinal)) return;
+            _lblTitle.Text = shown;
+            TitleChanged?.Invoke(shown);
+        }
+
+        /// <summary>
+        /// 用当前模型把这段 Loop 对话总结成标题，覆盖页头并记进 loops.json（与 Worker 同一份生成逻辑）。
+        /// 自动生成在 I 的首轮收尾做，这里只剩手动重算与旧占位标题的补一次；失败静默、不重试。
+        /// </summary>
+        private Task SummarizeTitleAsync(bool notify = true)
+            => SessionView.GenerateTitleAsync(_settings(), _workspace, _model, _book.Turns,
+                LoopIndex.Title(_workspace, _sessionId),
+                title =>
                 {
-                    AppLog.Warn("生成 Loop 标题：模型没有返回可用正文（轮数 " + turns.Count + "，模型 " + _model + "）");
-                    return;
-                }
-                LoopIndex.Rename(_workspace, _sessionId, title);
-                _lblTitle.Text = Session.ComposeTitle(_workspace, title);
-                TitleChanged?.Invoke(_lblTitle.Text);
-                if (notify) Notify(string.Equals(previous, title, StringComparison.Ordinal) ? Localization.T("标题未变化") : Localization.T("标题已更新"), _lblTitle.Text);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("生成 Loop 标题失败：" + ex.Message);
-                if (notify) Notify(Localization.T("总结失败"), ex.Message, error: true);
-            }
-        }
-
-        /// <summary>
-        /// 新会话开跑 5 秒后补一次标题：先等主会话把首个请求发出去（否则两条会抢同一个模型），
-        /// 再用这条需求起标题。失败静默、不重试。
-        /// </summary>
-        private async Task SummarizeStartTitleAsync()
-        {
-            await Task.Delay(TimeSpan.FromSeconds(5));
-            if (IsDisposed || _closed || UserTurnCount == 0) return;
-            if (LoopIndex.HasTitle(_workspace, _sessionId)) return;
-            await SummarizeTitleAsync(notify: false);
-        }
+                    LoopIndex.Rename(_workspace, _sessionId, title);
+                    _lblTitle.Text = Session.ComposeTitle(_workspace, title);
+                    TitleChanged?.Invoke(_lblTitle.Text);
+                    return _lblTitle.Text;
+                }, "生成 Loop 标题", notify, Notify);
 
         public void SetModel(string model)
         {
@@ -866,6 +921,7 @@ namespace OpenLoop.App
                 _pending.Sync();
                 if (fromInput) _txtInput.Clear();
                 SetRunning(false);
+                Failed = true;
                 SetState(SessionState.Interrupted);
                 _lblStatus.Text = Localization.T("状态: error");
                 Notify(Localization.T("Loop 不可用"),
@@ -1141,10 +1197,10 @@ namespace OpenLoop.App
                 }
             }
             _fileView.Visible = index >= 0 && index == _filePage;
-            _puppetView.Visible = index == PuppetPage;
-            if (index == PuppetPage) _puppetView.Reload();
-            _loopAppView.Visible = index == LoopAppPage;
-            if (index == LoopAppPage) _loopAppView.Reload();
+            _puppetView.Visible = _puppetTab && index == PuppetPage;
+            if (_puppetView.Visible) { _puppetView.Reload(); _puppetSeenUtc = DateTime.UtcNow; }
+            _loopAppView.Visible = _loopAppTab && index == LoopAppPage;
+            if (_loopAppView.Visible) { _loopAppView.Reload(); _loopAppSeenUtc = DateTime.UtcNow; }
             _tasksView.Visible = index == TasksPage;
             if (index == 0)
             {
@@ -1243,11 +1299,15 @@ namespace OpenLoop.App
         /// <summary>详情页显示的模型：跑着的那一轮实际用的为准，不在跑才看下拉。</summary>
         private string DetailModel => string.IsNullOrWhiteSpace(_activeModel) ? _model : _activeModel;
 
-        /// <summary>详情页的上下文窗口：跑着按那一轮开轮时的窗口，不在跑按所选模型算。</summary>
+        /// <summary>详情页的上下文窗口：跑着按那一轮开轮时的窗口，不在跑按所选模型算。
+        /// 用户刚改了上下文下拉（_ctxOverride 非 0）时优先显示新值：改完立刻有反馈，
+        /// 不被下一拍轮询用旧 active 窗口刷回；开轮/收尾（UpdateActiveModel）时清掉交还给快照。</summary>
         private int DetailContextLimit()
-            => !string.IsNullOrWhiteSpace(_activeModel) && _activeContextLimit > 0
-                ? _activeContextLimit
-                : ModelChoices.ContextLimit(DetailModel, _settings());
+            => _ctxOverride > 0
+                ? _ctxOverride
+                : !string.IsNullOrWhiteSpace(_activeModel) && _activeContextLimit > 0
+                    ? _activeContextLimit
+                    : ModelChoices.ContextLimit(DetailModel, _settings());
 
         /// <summary>底部模型下拉只在轮次切换（开轮/收尾）时跟着实际在用的那一轮刷一次：
         /// 轮内不跟用户抢——中途选的模型留给下一轮。</summary>
@@ -1308,10 +1368,15 @@ namespace OpenLoop.App
 
         private bool _fillingContext;
 
+        /// <summary>用户刚改的上下文上限（>0 时优先显示）；开轮/收尾快照刷新时清掉交还真实值。</summary>
+        private int _ctxOverride;
+
         /// <summary>详情页工作区行的 tooltip 缓存：只在路径变了才重设，免得高频 ApplyDetail 把 tooltip 顶掉。</summary>
         private string _detailWorkspace = "";
 
-        /// <summary>详情页的上下文下拉：写进设置里的逐模型覆盖，0 = 自动（目录 / 内置表）。</summary>
+        /// <summary>详情页的上下文下拉：写进设置里的逐模型覆盖，0 = 自动（目录 / 内置表）。
+        /// 保存后推给 I 重算会话上限：只写设置的话 I 侧 session.ContextLimit 不变，
+        /// 轮询快照回来又把下拉刷回旧档（32K 锁死、改了被改回即此例）。</summary>
         private void OnContextLimitChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
             if (_fillingContext || string.IsNullOrWhiteSpace(_model)) return;
@@ -1328,7 +1393,29 @@ namespace OpenLoop.App
                 if (props == null) s.ModelProps[key] = props = new ModelProps();
                 props.ContextLimit = value;
             });
+            // 让 I 侧立即按新覆盖重算会话上限（/model 会走 ModelCatalog.ContextLimit）：
+            // 失败也不回滚设置，只留日志；下次开轮/换模型会自然读到新覆盖。
+            _ctxOverride = value;
+            if (!string.IsNullOrWhiteSpace(_sessionId))
+                _ = PushContextLimitAsync(value);
             ApplyDetail();
+        }
+
+        /// <summary>把上下文覆盖推给 I：/model 端点重算会话 ContextLimit 并触发 Changed。
+        /// 只 ApplySnapshot 让快照统一更新显示：运行中 ActiveContextLimit（当前轮窗口）不变、如实显示旧值；
+        /// 空闲时 ActiveContextLimit=0，DetailContextLimit 回退到按新设置算出的值。</summary>
+        private async Task PushContextLimitAsync(int value)
+        {
+            try
+            {
+                var snapshot = await SessionClient.SessionSetModelAsync(_sessionId, _model, _effort, CancellationToken.None);
+                if (snapshot != null)
+                    Remote.ApplySnapshot(new Remote.LoopRemoteSnapshot(snapshot));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("推送上下文上限失败：" + ex.Message);
+            }
         }
 
         /// <summary>详情页的审批开关：只作用于本 Loop 会话工作区（全局开关在设置里）。</summary>
@@ -1576,12 +1663,38 @@ namespace OpenLoop.App
             SendAsync(text);
         }
 
-        /// <summary>展开右侧栏并切到「Puppet」页（Action 清单）。</summary>
+        /// <summary>展开右侧栏并切到「Puppet」页（Action 清单）：页默认不存在，第一次打开时才插入。</summary>
         public void ShowPuppetActions()
         {
             if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
+            if (!_puppetTab)
+            {
+                int page = PuppetPage;
+                _sideTabs.Items.Insert(page, new AntdUI.SegmentedItem { Text = "Puppet" });
+                _puppetTab = true;
+                _puppetSeenUtc = DateTime.UtcNow;
+                if (_filePage >= page) _filePage++;
+                StartSideIdle();
+            }
             ShowSidePage(PuppetPage);
             _puppetView.Reload();
+        }
+
+        /// <summary>展开右侧栏并切到「LoopApp」页（本工作区生成过的应用）：与 Puppet 页同一套按需插入。</summary>
+        public void ShowLoopAppPage()
+        {
+            if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
+            if (!_loopAppTab)
+            {
+                int page = LoopAppPage;
+                _sideTabs.Items.Insert(page, new AntdUI.SegmentedItem { Text = "LoopApp" });
+                _loopAppTab = true;
+                _loopAppSeenUtc = DateTime.UtcNow;
+                if (_filePage >= page) _filePage++;
+                StartSideIdle();
+            }
+            ShowSidePage(LoopAppPage);
+            _loopAppView.Reload();
         }
 
         /// <summary>/loopapp：把生成指示作为宿主提示插进本会话队列，由 Loop 用 LoopApp 工具执行。</summary>
@@ -1668,9 +1781,10 @@ namespace OpenLoop.App
 
             if (SessionView.IsCommand(text, "/puppet"))
             {
+                // 只带命令名 = 打开右侧清单；带了 action 就交给会话执行（不再顺手开页）
                 string request = text[7..].Trim();
-                ShowPuppetActions();
-                if (request.Length > 0) _ = RunPuppetActionAsync(request);
+                if (request.Length == 0) ShowPuppetActions();
+                else _ = RunPuppetActionAsync(request);
                 return true;
             }
 
@@ -1718,13 +1832,10 @@ namespace OpenLoop.App
 
             if (SessionView.IsCommand(text, "/loopapp"))
             {
+                // 只带命令名 = 打开右侧 LoopApp 页；带了描述才让会话生成界面
                 string request = text[8..].Trim();
-                if (request.Length == 0)
-                {
-                    Notify(Localization.T("缺少请求"), Localization.T("/loopapp 后面要描述需要的界面，例如：/loopapp 一个展示本会话工具调用耗时的表格。"), error: true);
-                    return false;
-                }
-                _ = Task.Run(() => RunLoopApp(request));
+                if (request.Length == 0) ShowLoopAppPage();
+                else _ = Task.Run(() => RunLoopApp(request));
                 return true;
             }
 
@@ -1873,7 +1984,16 @@ namespace OpenLoop.App
 
                 int before = result.Before, after = result.After;
                 _contextTokens = after;
-                host.AssistantText = Localization.T("已压缩上下文") + $"：{before:N0} → {after:N0} tokens";
+                // 与 I 同一份写法：压缩结果作为一条宿主消息挂在最近一轮末尾（摘要在折叠区里）
+                var anchor = _book.Turns.LastOrDefault(t => t.User != null);
+                if (anchor != null && result.Messages is { Count: > 0 })
+                    anchor.Notes.Add(new ChatNote
+                    {
+                        Kind = "compact",
+                        Text = ChatHistory.CompactionNote(before, after, AgentContext.SummaryOf(result.Messages))
+                    });
+                // 进度行功成身退：压缩结果已挂成宿主消息
+                _book.RemoveTurns(new HashSet<ChatTurn> { host });
                 RefreshChat();
                 SaveLoopChat();
                 Notify(Localization.T("已压缩上下文"), $"{before:N0} → {after:N0} tokens");
@@ -1904,7 +2024,7 @@ namespace OpenLoop.App
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
             ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新的 Loop 会话（可继续对话）并跳转")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
-            ("/loopapp", Localization.T("/loopapp <描述>：由本会话生成一个 LoopApp 单页界面（表格/表单/图表等）")),
+            ("/loopapp", Localization.T("打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp <描述> 由本会话生成一个单页界面")),
             ("/review", Localization.T("盘点来源会话的避坑经验与各组件优化点，新开 Loop 会话等确认后实施")),
             ("/optimize", Localization.T("盘点同上并直接实施（不切会话）")),
             ("/new", Localization.T("开一个新的 Loop 会话，沿用当前的模型与强度"))
@@ -2492,6 +2612,8 @@ namespace OpenLoop.App
         {
             if (State == state) return;
             State = state;
+            // 又开始跑了：上一轮的失败标记到此为止，平铺视图的警示外框跟着恢复正常
+            if (state == SessionState.Running) Failed = false;
             // 冷历史一活跃（开始跑一轮/外部轮次接入）就退出冷加载：新内容恢复默认展开策略
             if (state == SessionState.Running && _chat.ColdLoadMode)
             {

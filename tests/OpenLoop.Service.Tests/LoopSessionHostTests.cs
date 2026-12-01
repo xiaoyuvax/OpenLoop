@@ -215,7 +215,7 @@ namespace OpenLoop.Service.Tests
             ]);
             var host = new LoopSessionHost((_, _) => Task.FromResult(new List<LlmMessage>
             {
-                new("user", "摘要：之前的对话"),
+                new("user", OpenLoop.Core.Agent.AgentContext.SummaryPrefix + "摘要：之前的对话"),
                 new("assistant", "好的")
             }));
             host.Create(_workspace, "m1", "", Settings, id: "loop-cmp01");
@@ -224,10 +224,16 @@ namespace OpenLoop.Service.Tests
 
             Assert.NotNull(result);
             Assert.True(result.Ok, result.Error);
-            Assert.Equal("摘要：之前的对话", result.Messages[0].Content);
+            Assert.Equal(OpenLoop.Core.Agent.AgentContext.SummaryPrefix + "摘要：之前的对话",
+                result.Messages[0].Content);
             // 压缩后的 transcript 挂回宿主会话：下一轮 BuildHistory 以它为准
-            Assert.Contains("摘要：之前的对话",
-                OpenLoop.Service.Storage.ChatHistory.Read(_workspace, "loop-cmp01")[^1].Messages?[0].Content ?? "");
+            var entry = OpenLoop.Service.Storage.ChatHistory.Read(_workspace, "loop-cmp01")[^1];
+            Assert.Contains("摘要：之前的对话", entry.Messages?[0].Content ?? "");
+            // 同时记一条宿主消息：首行占用、折叠区里是摘要（手动与自动压缩同一形态）
+            var note = Assert.Single(entry.Notes);
+            Assert.Equal("compact", note.Kind);
+            Assert.EndsWith("tokens", note.Text.Split('\n')[0]);
+            Assert.Contains("摘要：之前的对话", note.Text);
         }
 
         [Fact]

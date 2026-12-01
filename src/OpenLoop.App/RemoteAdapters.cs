@@ -23,8 +23,8 @@ namespace OpenLoop.App.Remote
         public string Status => _t.Status;
         public string Checkpoint => _t.Checkpoint;
         public List<LlmMessage> Transcript => _t.Transcript;
-        public List<(string Thinking, string Answer)> PhasePairs =>
-            _t.Phases?.Select(p => (p.Thinking, p.Answer)).ToList();
+        public List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs =>
+            _t.Phases?.Select(p => (p.Step, p.StepSpan, p.Thinking, p.Answer)).ToList();
         public IReadOnlyList<(string Text, string Kind)> Notes =>
             _t.Notes?.Select(n => (n.Text, n.Kind)).ToList() ?? [];
     }
@@ -91,8 +91,8 @@ namespace OpenLoop.App.Remote
         public string Status => _t.Status;
         public string Checkpoint => _t.Checkpoint;
         public List<LlmMessage> Transcript => _t.Transcript;
-        public List<(string Thinking, string Answer)> PhasePairs =>
-            _t.Phases?.Select(p => (p.Thinking, p.Answer)).ToList();
+        public List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs =>
+            _t.Phases?.Select(p => (p.Step, p.StepSpan, p.Thinking, p.Answer)).ToList();
         public IReadOnlyList<(string Text, string Kind)> Notes =>
             _t.Notes?.Select(n => (n.Text, n.Kind)).ToList() ?? [];
     }

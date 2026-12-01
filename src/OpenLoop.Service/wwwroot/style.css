@@ -31,6 +31,14 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-dot-running { animation: ol-dot-breath .8s ease-in-out infinite alternate; }
 @keyframes ol-dot-breath { from { opacity: .35; } to { opacity: 1; } }
 
+/* 后台命令正在跑：转圈，与 WinForms 侧栏「后台」页的转圈图标同义 */
+.ol-spin {
+  width: 12px; height: 12px; flex: none; border-radius: 50%;
+  border: 2px solid #faad14; border-top-color: transparent;
+  animation: ol-spin .8s linear infinite;
+}
+@keyframes ol-spin { to { transform: rotate(360deg); } }
+
 /* 会话列表 */
 .ol-table { border: 1px solid #f0f0f0; border-radius: 8px; overflow: hidden; }
 .ol-thead, .ol-trow {

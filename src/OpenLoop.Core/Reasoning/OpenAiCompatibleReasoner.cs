@@ -267,7 +267,7 @@ namespace OpenLoop.Core.Reasoning
         {
             int transientAttempt = 0;
             int paramRetried = 0;
-            Report("等待模型响应", 0, TimeSpan.Zero);
+            Report("等待模型响应…", 0, TimeSpan.Zero);
             while (true)
             {
                 HttpResponseMessage response;

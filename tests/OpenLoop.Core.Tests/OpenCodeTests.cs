@@ -11,6 +11,7 @@ using Xunit;
 
 namespace OpenLoop.Core.Tests;
 
+[Collection("core-process-global")]   // 见 ProcessRunnerTests：进程级状态只在同一集合内串行（F-6c525ea8）
 public sealed class OpenCodeTests
 {
     [Fact]
@@ -186,7 +187,8 @@ public sealed class OpenCodeTests
 
         Assert.Contains("\"decision\":\"once\"", replies["p_in"]);
         Assert.Contains("\"decision\":\"once\"", replies["p_out"]);
-        Assert.Contains("\"decision\":\"once\"", replies["p_shell"]);
+        // shell/task 结构性拒绝，用户点「允许」也不放行（F-1880408d）
+        Assert.Contains("\"decision\":\"reject\"", replies["p_shell"]);
     }
 
     [Fact]

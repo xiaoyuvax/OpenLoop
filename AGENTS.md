@@ -124,6 +124,7 @@
 - `AntdUI.Menu` 竖向模式的 `SubText` 会被裁切 → 项目列表用单行 `Text`，路径另放标签。
 - `AntdUI.Button` 放进 `TableLayoutPanel` 时必须显式给 `Height`（或 `Dock=Fill`）：不给高度会算成 0，控件树里可见、画面上完全没有（Puppet 页的发送按钮就这样丢过）。
 - `AntdUI.Label` 带 `PrefixSvg` 时默认 `IconGap=0`，会与文字重叠，显式设 `IconGap`。
+- `AntdUI` 控件放进 `FlowLayoutPanel` 时不能设 `Dock=Fill`（没有可用宽度可依，会缩成 0 尺寸、界面上看不见）；长说明文字不要用 `AutoSize` 单行标签（首选宽度远超声量区、被裁掉半边），给它固定宽度并允许换行。
 - 模型很多（数百个）时 `Select` 只放过滤后的列表；免费模型用绿点 + “免费”副标题标识。
 - 新增 `ChatFlowControl` 必须在 `InitializeComponent()` 后、`Bind` 前显式设 `ChatFont`——它不是 `Control.Font`，字体遍历/`Font` 赋值不会自动覆盖。
 - 给 `FastColoredTextBox` 赋比例字体（雅黑/Segoe 等非等宽）前必须先设 `AllowProportionalFont = true`：FCTB 2.19.2 起构造期 `SetFont` 直接抛异常，整个视图构造失败（会话/Loop tab 打不开）；等宽代码场景（Consolas）不受影响。TargetPane 即因此炸掉两类会话页（2026-11-24）。

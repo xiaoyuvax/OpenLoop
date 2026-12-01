@@ -334,6 +334,8 @@ namespace OpenLoop.App
             if (harness) _hideDoneHarness = check.Checked;
             else if (ReferenceEquals(check.Tag, _lstSource)) _hideDoneSource = check.Checked;
             else return;
+            // 显示过滤不进签名：不清掉就会在 Reload 里走「无变化」早退，勾了像没生效（F-9e274bfb）
+            _signature = null;
             Log(string.Format(Localization.T("LedgerHideToggled"),
                 check.Checked ? Localization.T("已隐藏") : Localization.T("已显示"),
                 harness ? "Harness" : Localization.T("源码")));

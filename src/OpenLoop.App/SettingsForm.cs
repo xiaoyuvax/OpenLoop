@@ -69,14 +69,24 @@ namespace OpenLoop.App
             _switchReadFileBoost.Checked = _source.ReadFileBoost;
             _switchToolOutputCompress.Checked = _source.ToolOutputCompress;
             _switchThinking.Checked = _source.ThinkingExpandedByDefault;
+            _cboStreamStyle.SelectedValue = string.IsNullOrWhiteSpace(_source.StreamStyle) ? "round" : _source.StreamStyle;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
             _switchEnableCollab.Checked = _source.EnableCollab;
             _cboCollabPoll.SelectedValue = PollChoice(_source.CollabPollSeconds);
             _switchCollabReuse.Checked = _source.CollabReuseContext;
             _switchOutsideWrite.Checked = _source.AllowOutsideWorkspace;
-            _switchSensitive.Checked = _source.AllowSensitiveActions;
             _filling = false;
+
+            // 安全开关联动：完全许可 ⊇ 自动审批 ⊇ 工作区外访问。打开上级时自动勾选并禁用下级，
+            // 取消时恢复各自勾选前的状态（侧栏详情页的工作区开关不受影响，运行时是 OR）。
+            _savedFull = _source.FullAccess;
+            _savedAuto = _source.AutoApprove;
+            _savedOutside = _source.AllowOutsideWorkspace;
+            _switchFullAccess.CheckedChanged += OnApprovalToggled;
+            _switchAutoApprove.CheckedChanged += OnApprovalToggled;
+            _switchOutsideWrite.CheckedChanged += OnApprovalToggled;
+            ApplyApprovalLinks();
 
             RefreshProviderCombo(_providers.FirstOrDefault());
             _loaded = _providers.FirstOrDefault();
@@ -84,6 +94,38 @@ namespace OpenLoop.App
             _ = LoadPluginProvidersAsync();
             // 打开设置页也顺手辨认一次决策模型（30 秒节流，已明确类型的模型会跳过）
             _ = DecisionEngine.DetectAsync(_source);
+        }
+
+        private bool _savedFull, _savedAuto, _savedOutside;
+
+        /// <summary>用户手动拨动开关时记下意图（被禁用的开关是联动值，不记）；随后按意图重算显示。</summary>
+        private void OnApprovalToggled(object sender, EventArgs e)
+        {
+            if (_filling) return;
+            if (sender == _switchFullAccess) _savedFull = _switchFullAccess.Checked;
+            else if (sender == _switchAutoApprove) _savedAuto = _switchAutoApprove.Checked;
+            else if (sender == _switchOutsideWrite) _savedOutside = _switchOutsideWrite.Checked;
+            ApplyApprovalLinks();
+        }
+
+        /// <summary>按意图重算三个开关的显示：完全许可 ⊇ 自动审批 ⊇ 工作区外访问；被包含的下级禁用。</summary>
+        private void ApplyApprovalLinks()
+        {
+            if (_filling) return;
+            if (_savedFull)
+            {
+                _switchAutoApprove.Enabled = false;
+                _switchAutoApprove.Checked = true;
+                _switchOutsideWrite.Enabled = false;
+                _switchOutsideWrite.Checked = true;
+            }
+            else
+            {
+                _switchAutoApprove.Enabled = true;
+                _switchAutoApprove.Checked = _savedAuto;
+                _switchOutsideWrite.Enabled = !_savedAuto;
+                _switchOutsideWrite.Checked = _savedAuto || _savedOutside;
+            }
         }
 
         public AppSettings Result { get; private set; }
@@ -798,13 +840,15 @@ namespace OpenLoop.App
                 FullAccess = _switchFullAccess.Checked,
                 AutoApprove = _switchAutoApprove.Checked,
                 WebFetchMode = _cboWebFetch.SelectedValue as string ?? _source.WebFetchMode,
-                //审批弹框的「后续都许可」只记进程内，不再写这两项；这里由用户显式开关控制
+                //审批弹框的「后续都许可」只记进程内，不再写这两项；这里由用户显式开关控制。
+                //设置页已删掉全局「风险操作」开关（被自动审批覆盖），AllowSensitiveActions 保留旧值兼容旧 settings.json
                 AllowOutsideWorkspace = _switchOutsideWrite.Checked,
-                AllowSensitiveActions = _switchSensitive.Checked,
+                AllowSensitiveActions = _source.AllowSensitiveActions,
                 UseAgentsMd = _switchAgents.Checked,
                 ReadFileBoost = _switchReadFileBoost.Checked,
                 ToolOutputCompress = _switchToolOutputCompress.Checked,
                 ThinkingExpandedByDefault = _switchThinking.Checked,
+                StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle,
                 MarkdownMaxChars = _source.MarkdownMaxChars,
                 AutoEvolve = _switchAutoEvolve.Checked,
                 AutoIterate = _switchAutoIterate.Checked,
@@ -861,6 +905,16 @@ namespace OpenLoop.App
             // 对话框是模态的，必须先关掉用户才能去 Loop 页答话；未保存的改动按「取消」处理
             AiConfigPage = (_tabs.SelectedTab as AntdUI.TabPage)?.Text ?? "";
             DialogResult = DialogResult.Cancel;
+        }
+
+        /// <summary>「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）。</summary>
+        private void OnImprovePage(object sender, EventArgs e)
+        {
+            var page = _tabs.SelectedTab as AntdUI.TabPage;
+            string pageName = page?.Text ?? "";
+            if (Owner is MainForm main)
+                main.OpenImproveSession("设置页 Tab", pageName, "设置窗体",
+                    $"{nameof(SettingsForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签", "");
         }
     }
 }

@@ -3,6 +3,9 @@ using Xunit;
 
 namespace OpenLoop.Core.Tests
 {
+    // 进程级可变状态（ProcessRunner.Progress 等）在整批并行时会与 OpenCodeTests 互相踩：
+    // 放进同一命名集合里串行跑，不依赖 runsettings（F-6c525ea8）。
+    [Collection("core-process-global")]
     public class ProcessRunnerTests
     {
         [Fact]

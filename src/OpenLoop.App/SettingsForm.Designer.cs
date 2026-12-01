@@ -64,6 +64,10 @@ namespace OpenLoop.App
         private FlowLayoutPanel _thinkingFlow;
         private AntdUI.Switch _switchThinking;
         private AntdUI.Label _lblThinkingHint;
+        private AntdUI.Label _lblStreamStyle;
+        private AntdUI.Select _cboStreamStyle;
+        private AntdUI.Label _lblStreamStyleHint;
+        private FlowLayoutPanel _streamStyleFlow;
         private AntdUI.Label _lblAutoEvolve;
         private FlowLayoutPanel _autoEvolveFlow;
         private AntdUI.Switch _switchAutoEvolve;
@@ -77,10 +81,6 @@ namespace OpenLoop.App
     private FlowLayoutPanel _outsideWriteFlow;
     private AntdUI.Switch _switchOutsideWrite;
     private AntdUI.Label _lblOutsideWriteHint;
-    private AntdUI.Label _lblSensitive;
-    private FlowLayoutPanel _sensitiveFlow;
-    private AntdUI.Switch _switchSensitive;
-    private AntdUI.Label _lblSensitiveHint;
 
         private TableLayoutPanel _models;
         private AntdUI.Label _lblProvider;
@@ -128,6 +128,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnCancel;
         private AntdUI.Button _btnSave;
         private AntdUI.Button _btnAiConfig;
+        private AntdUI.Button _btnImprove;
         private ToolTip _tips;
 
         protected override void Dispose(bool disposing)
@@ -204,6 +205,10 @@ namespace OpenLoop.App
             _thinkingFlow = new FlowLayoutPanel();
             _switchThinking = new AntdUI.Switch();
             _lblThinkingHint = new AntdUI.Label();
+            _lblStreamStyle = new AntdUI.Label();
+            _cboStreamStyle = new AntdUI.Select();
+            _lblStreamStyleHint = new AntdUI.Label();
+            _streamStyleFlow = new FlowLayoutPanel();
             _lblAutoEvolve = new AntdUI.Label();
             _autoEvolveFlow = new FlowLayoutPanel();
             _switchAutoEvolve = new AntdUI.Switch();
@@ -217,10 +222,6 @@ namespace OpenLoop.App
             _outsideWriteFlow = new FlowLayoutPanel();
             _switchOutsideWrite = new AntdUI.Switch();
             _lblOutsideWriteHint = new AntdUI.Label();
-            _lblSensitive = new AntdUI.Label();
-            _sensitiveFlow = new FlowLayoutPanel();
-            _switchSensitive = new AntdUI.Switch();
-            _lblSensitiveHint = new AntdUI.Label();
 
             _collab = new TableLayoutPanel();
             _lblEnableCollab = new AntdUI.Label();
@@ -267,6 +268,7 @@ namespace OpenLoop.App
             _btnCancel = new AntdUI.Button();
             _btnSave = new AntdUI.Button();
             _btnAiConfig = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
 
             SuspendLayout();
 
@@ -332,6 +334,7 @@ namespace OpenLoop.App
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _general.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _general.Padding = new Padding(8, 16, 8, 8);
 
@@ -344,7 +347,6 @@ namespace OpenLoop.App
             ConfigureLabel(_lblAutoEvolve, Localization.T("AutoEvolve"));
             ConfigureLabel(_lblAutoIterate, Localization.T("AutoIterate"));
             ConfigureLabel(_lblOutsideWrite, Localization.T("OutsideWrite"));
-            ConfigureLabel(_lblSensitive, Localization.T("Sensitive"));
 
             _cboLanguage.Dock = DockStyle.Fill;
             _cboLanguage.Radius = 8;
@@ -433,6 +435,27 @@ namespace OpenLoop.App
             _thinkingFlow.Controls.Add(_switchThinking);
             _thinkingFlow.Controls.Add(_lblThinkingHint);
 
+            // 流式输出样式：按轮（工具行在思维区，旧行为）/ 按步 / 按步且工具行在正文
+            ConfigureLabel(_lblStreamStyle, Localization.T("StreamStyle"));
+            _lblStreamStyle.TextMultiLine = true;
+            _streamStyleFlow.Dock = DockStyle.Fill;
+            _streamStyleFlow.FlowDirection = FlowDirection.LeftToRight;
+            _streamStyleFlow.WrapContents = false;
+            _streamStyleFlow.Margin = new Padding(0);
+            _cboStreamStyle.Width = 240;
+            _cboStreamStyle.Radius = 8;
+            _cboStreamStyle.Margin = new Padding(0, 8, 12, 0);
+            _cboStreamStyle.Items.Add(new AntdUI.SelectItem(Localization.T("StreamStyleRound")) { Tag = "round" });
+            _cboStreamStyle.Items.Add(new AntdUI.SelectItem(Localization.T("StreamStyleStep")) { Tag = "step" });
+            _cboStreamStyle.Items.Add(new AntdUI.SelectItem(Localization.T("StreamStyleStepTools")) { Tag = "step-tools" });
+            _lblStreamStyleHint.AutoSize = true;
+            _lblStreamStyleHint.Text = Localization.T("StreamStyleHint");
+            _lblStreamStyleHint.Font = new Font("Segoe UI", 8.5F);
+            _lblStreamStyleHint.ForeColor = UiStyle.Muted;
+            _lblStreamStyleHint.Margin = new Padding(0, 14, 0, 0);
+            _streamStyleFlow.Controls.Add(_cboStreamStyle);
+            _streamStyleFlow.Controls.Add(_lblStreamStyleHint);
+
             _autoEvolveFlow.Dock = DockStyle.Fill;
             _autoEvolveFlow.FlowDirection = FlowDirection.LeftToRight;
             _autoEvolveFlow.WrapContents = false;
@@ -495,44 +518,29 @@ namespace OpenLoop.App
             _outsideWriteFlow.Controls.Add(_switchOutsideWrite);
             _outsideWriteFlow.Controls.Add(_lblOutsideWriteHint);
 
-            _sensitiveFlow.Dock = DockStyle.Fill;
-            _sensitiveFlow.FlowDirection = FlowDirection.LeftToRight;
-            _sensitiveFlow.WrapContents = false;
-            _sensitiveFlow.Margin = new Padding(0);
-
-            _switchSensitive.Width = 44;
-            _switchSensitive.Height = 22;
-            _switchSensitive.Margin = new Padding(0, 9, 8, 0);
-
-            _lblSensitiveHint.AutoSize = true;
-            _lblSensitiveHint.Text = Localization.T("SensitiveHint");
-            _lblSensitiveHint.Font = new Font("Segoe UI", 8.5F);
-            _lblSensitiveHint.ForeColor = UiStyle.Muted;
-            _lblSensitiveHint.Margin = new Padding(0, 11, 0, 0);
-
-            _sensitiveFlow.Controls.Add(_switchSensitive);
-            _sensitiveFlow.Controls.Add(_lblSensitiveHint);
-
             _general.Controls.Add(_lblLanguage, 0, 0);
             _general.Controls.Add(_cboLanguage, 1, 0);
             _general.Controls.Add(_lblTheme, 0, 1);
             _general.Controls.Add(_cboTheme, 1, 1);
+            // 安全与审批（三个开关一组，按包含关系排列）
             _general.Controls.Add(_lblFullAccess, 0, 2);
             _general.Controls.Add(_fullFlow, 1, 2);
             _general.Controls.Add(_lblAutoApprove, 0, 3);
             _general.Controls.Add(_autoApproveFlow, 1, 3);
-            _general.Controls.Add(_lblAgents, 0, 4);
-            _general.Controls.Add(_agentsFlow, 1, 4);
-            _general.Controls.Add(_lblThinking, 0, 5);
-            _general.Controls.Add(_thinkingFlow, 1, 5);
-            _general.Controls.Add(_lblAutoEvolve, 0, 6);
-            _general.Controls.Add(_autoEvolveFlow, 1, 6);
-            _general.Controls.Add(_lblAutoIterate, 0, 7);
-            _general.Controls.Add(_autoIterateFlow, 1, 7);
-            _general.Controls.Add(_lblOutsideWrite, 0, 8);
-            _general.Controls.Add(_outsideWriteFlow, 1, 8);
-            _general.Controls.Add(_lblSensitive, 0, 9);
-            _general.Controls.Add(_sensitiveFlow, 1, 9);
+            _general.Controls.Add(_lblOutsideWrite, 0, 4);
+            _general.Controls.Add(_outsideWriteFlow, 1, 4);
+            // 会话行为
+            _general.Controls.Add(_lblAgents, 0, 5);
+            _general.Controls.Add(_agentsFlow, 1, 5);
+            _general.Controls.Add(_lblThinking, 0, 6);
+            _general.Controls.Add(_thinkingFlow, 1, 6);
+            _general.Controls.Add(_lblStreamStyle, 0, 7);
+            _general.Controls.Add(_streamStyleFlow, 1, 7);
+            // 自动化
+            _general.Controls.Add(_lblAutoEvolve, 0, 8);
+            _general.Controls.Add(_autoEvolveFlow, 1, 8);
+            _general.Controls.Add(_lblAutoIterate, 0, 9);
+            _general.Controls.Add(_autoIterateFlow, 1, 9);
             _general.Controls.Add(_lblGeneralNote, 0, 10);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
@@ -1027,9 +1035,19 @@ namespace OpenLoop.App
             _btnAiConfig.Margin = new Padding(0, 6, 8, 6);
             _btnAiConfig.Click += OnAiConfig;
 
+            //「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.Size = new Size(120, 34);
+            _btnImprove.Margin = new Padding(0, 6, 8, 6);
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Click += OnImprovePage;
+
             _buttons.Controls.Add(_btnSave);
             _buttons.Controls.Add(_btnCancel);
             _buttons.Controls.Add(_btnAiConfig);
+            _buttons.Controls.Add(_btnImprove);
 
             _root.Controls.Add(_tabs, 0, 0);
             _root.Controls.Add(_buttons, 0, 1);

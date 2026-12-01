@@ -15,7 +15,7 @@ namespace OpenLoop.Core.Agent
         public decimal? ChatCost { get; set; }
         public bool Compressed => Guards.Compressions > 0;
 
-        /// <summary>本轮最后一次补全前估算的输入占用（与压缩阈值同一套估算），供界面算占比。</summary>
+        /// <summary>本轮最后一次补全前实测的输入占用（上游 usage.prompt_tokens；通道不报时退回本地估算），供界面算占比。</summary>
         public int? ContextTokens { get; set; }
 
         /// <summary>用户请求停止后，在下一轮开始前终止。</summary>
@@ -26,6 +26,9 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>本轮护栏/恢复机制命中计数，用于评估参数调整（只观测，不参与决策）。</summary>
         public AgentGuardStats Guards { get; } = new();
+
+        /// <summary>本轮最后一次压缩（自动压缩）：宿主按宿主消息展示摘要，不进模型上下文。</summary>
+        public AgentCompaction Compaction { get; set; }
     }
 
     public sealed class AgentGuardStats

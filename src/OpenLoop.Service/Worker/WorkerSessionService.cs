@@ -121,6 +121,10 @@ namespace OpenLoop.Service.Worker
         public string FinalAnswer { get; set; } = "";
         public IReadOnlyList<LlmMessage> Transcript { get; set; }
         public bool Compressed { get; set; }
+
+        /// <summary>本轮最后一次上下文压缩（自动压缩）：宿主在轮次末尾记一条摘要宿主消息。</summary>
+        public AgentCompaction Compaction { get; set; }
+
         public int? ContextTokens { get; set; }
         public string TraceDirectory { get; set; }
         public string ErrorMessage { get; set; }
@@ -328,6 +332,7 @@ namespace OpenLoop.Service.Worker
                 result.FinalAnswer = answer;
                 result.Transcript = run.Transcript;
                 result.Compressed = run.Compressed;
+                result.Compaction = run.Compaction;
                 result.ContextTokens = run.ContextTokens;
                 result.BudgetExhausted = run.BudgetExhausted;
                 result.StoppedByUser = run.StoppedByUser;

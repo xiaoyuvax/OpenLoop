@@ -111,7 +111,7 @@
     <value>自动审批</value>
   </data>
   <data name="AutoApproveHint" xml:space="preserve">
-    <value>一切工具调用都无需审批（含工作区外访问与风险操作）</value>
+    <value>一切工具调用都无需审批（含工作区外访问与风险操作；打开后设置页的「工作区外访问」一并生效）</value>
   </data>
   <data name="AutoEvolve" xml:space="preserve">
     <value>自动演进</value>
@@ -762,6 +762,9 @@
   <data name="MenuAbout" xml:space="preserve">
     <value>关于</value>
   </data>
+  <data name="MenuImprovePage" xml:space="preserve">
+    <value>改进此页</value>
+  </data>
   <data name="MenuExit" xml:space="preserve">
     <value>退出</value>
   </data>
@@ -956,16 +959,16 @@
     <value>打开工作区</value>
   </data>
   <data name="OutsideWrite" xml:space="preserve">
-    <value>工作区外写入</value>
+    <value>工作区外访问</value>
   </data>
   <data name="OutsideWriteHint" xml:space="preserve">
-    <value>打开后所有工作区的工作区外写入都不再弹审批</value>
+    <value>打开后所有工作区的工作区外读/写/执行都不再弹审批；被「完全许可」「自动审批」包含时自动勾选并禁用</value>
   </data>
   <data name="Sensitive" xml:space="preserve">
-    <value>风险操作</value>
+    <value>风险操作（侧栏详情页）</value>
   </data>
   <data name="SensitiveHint" xml:space="preserve">
-    <value>打开后所有工作区的危险命令等风险操作都不再弹审批</value>
+    <value>仅用于侧栏详情页的「风险操作（本工作区）」开关；设置页的全局开关已删，风险操作由「自动审批」覆盖</value>
   </data>
   <data name="PickDraft" xml:space="preserve">
     <value>从左侧选择一条草稿。</value>
@@ -1412,7 +1415,7 @@
     <value>内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符。Worker 与 Loop 同时生效。</value>
   </data>
   <data name="ReadFileBoost" xml:space="preserve">
-    <value>ReadFile 工具强化</value>
+    <value>ReadFile 优化</value>
   </data>
   <data name="ReadFileBoostHint" xml:space="preserve">
     <value>开启后，ReadFile 读取大文件（超过 800 行）时不把全文一次塞进上下文：先返回骨架（结构行 + 头尾 + 关键词命中片段），支持 pattern 参数按正则返回相关行段，模型要细节时用同一工具带 offset 续读；已读文件缓存在内存，重复读取不重复解码。大文件阅读的 token 消耗显著下降，细节按需取回、不丢失。</value>
@@ -1488,6 +1491,21 @@
   </data>
   <data name="WebFetchAsk" xml:space="preserve">
     <value>每次审批</value>
+  </data>
+  <data name="StreamStyle" xml:space="preserve">
+    <value>流式输出样式</value>
+  </data>
+  <data name="StreamStyleRound" xml:space="preserve">
+    <value>按轮 · 工具行在思维区</value>
+  </data>
+  <data name="StreamStyleStep" xml:space="preserve">
+    <value>按步 · 工具行在思维区</value>
+  </data>
+  <data name="StreamStyleStepTools" xml:space="preserve">
+    <value>按步 · 工具行在正文</value>
+  </data>
+  <data name="StreamStyleHint" xml:space="preserve">
+    <value>一步 = 一次模型请求；工具行在正文时执行轨迹不再收进折叠区</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理</value>
@@ -1988,6 +2006,9 @@
   <data name="平铺视图" xml:space="preserve">
     <value>平铺视图</value>
   </data>
+  <data name="加入平铺视图" xml:space="preserve">
+    <value>加入平铺视图</value>
+  </data>
   <data name="关闭右侧所有页面" xml:space="preserve">
     <value>关闭右侧所有页面</value>
   </data>
@@ -2005,6 +2026,36 @@
   </data>
   <data name="关闭全部页面" xml:space="preserve">
     <value>关闭全部页面</value>
+  </data>
+  <data name="打开" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="当前页面" xml:space="preserve">
+    <value>当前页面</value>
+  </data>
+  <data name="其他页面" xml:space="preserve">
+    <value>其他页面</value>
+  </data>
+  <data name="左侧所有页面" xml:space="preserve">
+    <value>左侧所有页面</value>
+  </data>
+  <data name="右侧所有页面" xml:space="preserve">
+    <value>右侧所有页面</value>
+  </data>
+  <data name="所有活动会话" xml:space="preserve">
+    <value>所有活动会话</value>
+  </data>
+  <data name="所有非活动会话" xml:space="preserve">
+    <value>所有非活动会话</value>
+  </data>
+  <data name="所有 Worker 会话" xml:space="preserve">
+    <value>所有 Worker 会话</value>
+  </data>
+  <data name="所有 Loop 会话" xml:space="preserve">
+    <value>所有 Loop 会话</value>
+  </data>
+  <data name="全部页面" xml:space="preserve">
+    <value>全部页面</value>
   </data>
   <data name="用当前模型重新总结会话标题" xml:space="preserve">
     <value>用当前模型重新总结会话标题</value>
@@ -2916,6 +2967,21 @@
   <data name="Worker「{0}」的旁路" xml:space="preserve">
     <value>Worker「{0}」的旁路</value>
   </data>
+  <data name="Worker「{0}」的目标编辑（未保存）" xml:space="preserve">
+    <value>Worker「{0}」的目标编辑（未保存）</value>
+  </data>
+  <data name="Loop「{0}」的目标编辑（未保存）" xml:space="preserve">
+    <value>Loop「{0}」的目标编辑（未保存）</value>
+  </data>
+  <data name="当前已是该主题。" xml:space="preserve">
+    <value>当前已是该主题。</value>
+  </data>
+  <data name="已保存，正在重启 OpenLoop 生效。" xml:space="preserve">
+    <value>已保存，正在重启 OpenLoop 生效。</value>
+  </data>
+  <data name="已保存，稍后重启 OpenLoop 生效。" xml:space="preserve">
+    <value>已保存，稍后重启 OpenLoop 生效。</value>
+  </data>
   <data name="不变" xml:space="preserve">
     <value>不变</value>
   </data>
@@ -3116,5 +3182,38 @@
   </data>
   <data name="跳过限流失败" xml:space="preserve">
     <value>跳过限流失败</value>
+  </data>
+  <data name="总结标题" xml:space="preserve">
+    <value>总结标题</value>
+  </data>
+  <data name="移出平铺视图" xml:space="preserve">
+    <value>移出平铺视图</value>
+  </data>
+  <data name="固定到首位" xml:space="preserve">
+    <value>固定到首位</value>
+  </data>
+  <data name="取消固定" xml:space="preserve">
+    <value>取消固定</value>
+  </data>
+  <data name="工作区" xml:space="preserve">
+    <value>工作区</value>
+  </data>
+  <data name="提供商" xml:space="preserve">
+    <value>提供商</value>
+  </data>
+  <data name="强度" xml:space="preserve">
+    <value>强度</value>
+  </data>
+  <data name="上下文" xml:space="preserve">
+    <value>上下文</value>
+  </data>
+  <data name="默认" xml:space="preserve">
+    <value>默认</value>
+  </data>
+  <data name="轮数" xml:space="preserve">
+    <value>轮数</value>
+  </data>
+  <data name="步数" xml:space="preserve">
+    <value>步数</value>
   </data>
 </root>

@@ -111,7 +111,7 @@ Allow?</value>
     <value>Auto approve</value>
   </data>
   <data name="AutoApproveHint" xml:space="preserve">
-    <value>No tool call needs approval (including outside-workspace access and risky actions)</value>
+    <value>No tool call needs approval (including outside-workspace access and risky actions; turns on the outside-workspace access switch below)</value>
   </data>
   <data name="AutoEvolve" xml:space="preserve">
     <value>Auto evolve</value>
@@ -762,6 +762,9 @@ Iterate with the local code anyway?</value>
   <data name="MenuAbout" xml:space="preserve">
     <value>About</value>
   </data>
+  <data name="MenuImprovePage" xml:space="preserve">
+    <value>Improve this page</value>
+  </data>
   <data name="MenuExit" xml:space="preserve">
     <value>Exit</value>
   </data>
@@ -956,16 +959,16 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>Open workspace</value>
   </data>
   <data name="OutsideWrite" xml:space="preserve">
-    <value>Outside-workspace writes</value>
+    <value>Outside-workspace access</value>
   </data>
   <data name="OutsideWriteHint" xml:space="preserve">
-    <value>When on, outside-workspace writes are approved silently in every workspace</value>
+    <value>When on, reads/writes/executions outside the workspace are approved silently in every workspace; auto-checked and disabled when covered by Full access / Auto approve</value>
   </data>
   <data name="Sensitive" xml:space="preserve">
-    <value>Risky actions</value>
+    <value>Risky actions (sidebar detail page)</value>
   </data>
   <data name="SensitiveHint" xml:space="preserve">
-    <value>When on, dangerous commands and similar risky actions are approved silently in every workspace</value>
+    <value>Only for the sidebar "Risky actions (this workspace)" switch; the global switch was removed — risky actions are covered by Auto approve</value>
   </data>
   <data name="PickDraft" xml:space="preserve">
     <value>Pick a draft on the left.</value>
@@ -1489,6 +1492,21 @@ The whole folder will be deleted and cannot be restored:
   <data name="WebFetchAsk" xml:space="preserve">
     <value>Ask every time</value>
   </data>
+  <data name="StreamStyle" xml:space="preserve">
+    <value>Stream layout</value>
+  </data>
+  <data name="StreamStyleRound" xml:space="preserve">
+    <value>Per turn · tools folded</value>
+  </data>
+  <data name="StreamStyleStep" xml:space="preserve">
+    <value>Per step · tools folded</value>
+  </data>
+  <data name="StreamStyleStepTools" xml:space="preserve">
+    <value>Per step · tools inline</value>
+  </data>
+  <data name="StreamStyleHint" xml:space="preserve">
+    <value>A step is one model request; with tools inline, the tool trail stays in the reply body</value>
+  </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>Read-only fetch of http/https page bodies into plain text; no JavaScript, content is treated as untrusted</value>
   </data>
@@ -1988,6 +2006,9 @@ Click Unlock above to use it yourself</value>
   <data name="平铺视图" xml:space="preserve">
     <value>Tiled view</value>
   </data>
+  <data name="加入平铺视图" xml:space="preserve">
+    <value>Add to tiled view</value>
+  </data>
   <data name="关闭右侧所有页面" xml:space="preserve">
     <value>Close all right-side pages</value>
   </data>
@@ -2005,6 +2026,36 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="关闭全部页面" xml:space="preserve">
     <value>Close all pages</value>
+  </data>
+  <data name="打开" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="当前页面" xml:space="preserve">
+    <value>Current page</value>
+  </data>
+  <data name="其他页面" xml:space="preserve">
+    <value>Other pages</value>
+  </data>
+  <data name="左侧所有页面" xml:space="preserve">
+    <value>All left-side pages</value>
+  </data>
+  <data name="右侧所有页面" xml:space="preserve">
+    <value>All right-side pages</value>
+  </data>
+  <data name="所有活动会话" xml:space="preserve">
+    <value>All active sessions</value>
+  </data>
+  <data name="所有非活动会话" xml:space="preserve">
+    <value>All inactive sessions</value>
+  </data>
+  <data name="所有 Worker 会话" xml:space="preserve">
+    <value>All Worker sessions</value>
+  </data>
+  <data name="所有 Loop 会话" xml:space="preserve">
+    <value>All Loop sessions</value>
+  </data>
+  <data name="全部页面" xml:space="preserve">
+    <value>All pages</value>
   </data>
   <data name="用当前模型重新总结会话标题" xml:space="preserve">
     <value>Re-summarize the session title with the current model</value>
@@ -2916,6 +2967,21 @@ Cancel = do not {1}</value>
   <data name="Worker「{0}」的旁路" xml:space="preserve">
     <value>Side work of Worker "{0}"</value>
   </data>
+  <data name="Worker「{0}」的目标编辑（未保存）" xml:space="preserve">
+    <value>Unsaved target edit in Worker "{0}"</value>
+  </data>
+  <data name="Loop「{0}」的目标编辑（未保存）" xml:space="preserve">
+    <value>Unsaved target edit in Loop "{0}"</value>
+  </data>
+  <data name="当前已是该主题。" xml:space="preserve">
+    <value>This theme is already active.</value>
+  </data>
+  <data name="已保存，正在重启 OpenLoop 生效。" xml:space="preserve">
+    <value>Saved. Restarting OpenLoop to apply.</value>
+  </data>
+  <data name="已保存，稍后重启 OpenLoop 生效。" xml:space="preserve">
+    <value>Saved. Restart OpenLoop later to apply.</value>
+  </data>
   <data name="不变" xml:space="preserve">
     <value>keep</value>
   </data>
@@ -3116,5 +3182,38 @@ Cancel = do not {1}</value>
   </data>
   <data name="跳过限流失败" xml:space="preserve">
     <value>Failed to bypass throttle</value>
+  </data>
+  <data name="总结标题" xml:space="preserve">
+    <value>Summarize title</value>
+  </data>
+  <data name="移出平铺视图" xml:space="preserve">
+    <value>Move out of tiled view</value>
+  </data>
+  <data name="固定到首位" xml:space="preserve">
+    <value>Pin to first</value>
+  </data>
+  <data name="取消固定" xml:space="preserve">
+    <value>Unpin</value>
+  </data>
+  <data name="工作区" xml:space="preserve">
+    <value>Workspace</value>
+  </data>
+  <data name="提供商" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="强度" xml:space="preserve">
+    <value>Effort</value>
+  </data>
+  <data name="上下文" xml:space="preserve">
+    <value>Context</value>
+  </data>
+  <data name="默认" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="轮数" xml:space="preserve">
+    <value>Turns</value>
+  </data>
+  <data name="步数" xml:space="preserve">
+    <value>Steps</value>
   </data>
 </root>

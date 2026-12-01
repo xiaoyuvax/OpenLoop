@@ -13,6 +13,7 @@ namespace OpenLoop.App
         private FlowLayoutPanel _rightFlow;
         private AntdUI.Button _btnSettings;
         private AntdUI.Button _btnNotifications;
+        private AntdUI.Button _btnImprove;
         private AntdUI.Button _btnMin;
         private AntdUI.Button _btnMax;
         private AntdUI.Button _btnClose;
@@ -40,6 +41,7 @@ namespace OpenLoop.App
             _rightFlow = new FlowLayoutPanel();
             _btnSettings = new AntdUI.Button();
         _btnNotifications = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
             _btnMin = new AntdUI.Button();
             _btnMax = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
@@ -91,6 +93,7 @@ namespace OpenLoop.App
             _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLanguageAuto")) { Tag = "lang-auto" });
             _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLanguageZh")) { Tag = "lang-zh" });
             _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLanguageEn")) { Tag = "lang-en" });
+            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuImprovePage")) { Tag = "improve" });
             _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuAbout")) { Tag = "about" });
             _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuSettings")) { Tag = "settings" });
             _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuExit")) { Tag = "exit" });
@@ -138,6 +141,15 @@ namespace OpenLoop.App
             _btnNotifications.Margin = new Padding(0, 10, 4, 10);
             _btnNotifications.Click += OnNotifications;
 
+            _btnImprove.Name = "btnImprove";
+            _btnImprove.Width = 38;
+            _btnImprove.Height = 34;
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Margin = new Padding(0, 10, 4, 10);
+            _btnImprove.Click += OnImprove;
+
             _btnMin.Name = "btnMin";
             _btnMin.Width = 38;
             _btnMin.Height = 34;
@@ -169,6 +181,7 @@ namespace OpenLoop.App
             _rightFlow.Controls.Add(_btnClose);
             _rightFlow.Controls.Add(_btnMax);
             _rightFlow.Controls.Add(_btnMin);
+            _rightFlow.Controls.Add(_btnImprove);
             _rightFlow.Controls.Add(_btnSettings);
             _rightFlow.Controls.Add(_btnNotifications);
 

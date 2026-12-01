@@ -74,6 +74,12 @@ namespace OpenLoop.Core.Agent
         /// <summary>服务端上下文超限后已强制压缩的次数（压缩无效时防止无限重试）。</summary>
         public int ContextOverflows { get; set; }
 
+        /// <summary>
+        /// 本轮最后一次模型调用前实测的输入 token（上游 usage.prompt_tokens；通道不报时为本地估算）。
+        /// 压缩判据与界面占比都用它，避免本地估算（代码/路径 0.25/字）与上游真实 token 严重脱节。
+        /// </summary>
+        public int? LastPromptTokens { get; set; }
+
         /// <summary>输出复读（退化）后重发同一请求的次数（重发无效时防止无限重试）。</summary>
         public int DegenerateRetries { get; set; }
 

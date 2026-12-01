@@ -5,6 +5,9 @@ using OpenLoop.Core.Tools;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Storage;
+using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Worker.WorkerTurn>;
+using PendingSend = OpenLoop.Service.Sessions.PendingSend;
+using Prompt = OpenLoop.Service.Sessions.HostPrompt;
 
 namespace OpenLoop.Service.Worker
 {
@@ -221,7 +224,7 @@ namespace OpenLoop.Service.Worker
                     Start(session, tag ?? "collab", text, noticeKind: tag ?? "collab");
             }
 
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             return true;
         }
 

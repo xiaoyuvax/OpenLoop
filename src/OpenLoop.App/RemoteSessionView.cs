@@ -23,7 +23,7 @@ namespace OpenLoop.App.Remote
         string Status { get; }
         string Checkpoint { get; }
         List<LlmMessage> Transcript { get; }
-        List<(string Thinking, string Answer)> PhasePairs { get; }
+        List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs { get; }
 
         /// <summary>这一轮中途插进来的宿主消息（后台回调等）：界面单独折行显示。</summary>
         IReadOnlyList<(string Text, string Kind)> Notes { get; }
@@ -222,8 +222,9 @@ namespace OpenLoop.App.Remote
                 turn.ToolTraceText = remote.ToolLines ?? "";
                 turn.TimelineText = remote.Timeline ?? "";
                 turn.Phases.Clear();
-                foreach (var (thinking, answer) in remote.PhasePairs ?? [])
-                    turn.Phases.Add((thinking, LlmTextSanitizer.StripSafetyLines(answer ?? "")));
+                foreach (var phase in remote.PhasePairs ?? [])
+                    turn.Phases.Add((phase.Step, phase.StepSpan, phase.Thinking,
+                        LlmTextSanitizer.StripSafetyLines(phase.Answer ?? "")));
                 turn.ToolStepCount = remote.Steps;
                 turn.ToolTotalMs = remote.Ms;
                 turn.Streaming = remote.Streaming;

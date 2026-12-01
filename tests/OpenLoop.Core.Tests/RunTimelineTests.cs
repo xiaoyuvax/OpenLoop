@@ -61,8 +61,8 @@ namespace OpenLoop.Core.Tests
 
             var phases = timeline.RenderPhases();
             Assert.Equal(2, phases.Count);
-            Assert.Equal(("想", "正文一。"), phases[0]);
-            Assert.Equal(("再想", "正文二。"), phases[1]);
+            Assert.Equal((0, 0, "想", "正文一。"), phases[0]);
+            Assert.Equal((0, 0, "再想", "正文二。"), phases[1]);
         }
 
         [Fact]
@@ -90,10 +90,10 @@ namespace OpenLoop.Core.Tests
 
             var phases = timeline.RenderPhases();
             Assert.Equal(2, phases.Count);
-            Assert.Equal(("想", "正文一。"), phases[0]);
-            Assert.Equal(("还在流", ""), phases[1]);
+            Assert.Equal((0, 0, "想", "正文一。"), phases[0]);
+            Assert.Equal((0, 0, "还在流", ""), phases[1]);
 
-            Assert.Equal(("", ""), new RunTimeline().RenderPhases()[0]);
+            Assert.Equal((0, 0, "", ""), new RunTimeline().RenderPhases()[0]);
         }
 
         [Fact]
@@ -106,7 +106,7 @@ namespace OpenLoop.Core.Tests
 
             var phases = timeline.RenderPhases();
             Assert.Single(phases);
-            Assert.Equal(("思考", "前半后半"), phases[0]);
+            Assert.Equal((0, 0, "思考", "前半后半"), phases[0]);
 
             timeline.FeedAnswerTail("完全对不上的文本");
             Assert.Equal("前半后半", timeline.RenderPhases()[0].Answer);
@@ -140,6 +140,89 @@ namespace OpenLoop.Core.Tests
 
             Assert.True(timeline.Version > before, "FeedAnswerTail must bump Version");
             Assert.Equal("前半后半", timeline.RenderPhases()[0].Answer);
+        }
+
+        [Fact]
+        public void StepStyleSplitsEveryModelRequest()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("想一");
+            timeline.Answer("正文一。");
+            timeline.Step();
+            timeline.Thinking("想二");
+            timeline.Answer("正文二。");
+
+            var phases = timeline.RenderPhases(PhaseStyle.Step);
+            Assert.Equal(2, phases.Count);
+            Assert.Equal((1, 1, "想一", "正文一。"), phases[0]);
+            Assert.Equal((2, 1, "想二", "正文二。"), phases[1]);
+        }
+
+        [Fact]
+        public void StepStyleMergesStepsThatBreakMidSentence()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("想一");
+            timeline.Answer("这些改动要在下一次迭代换版（A/I/");
+            timeline.Step();
+            timeline.Thinking("想二");
+            timeline.Answer("壳）后才生效。");
+
+            // 上一步正文停在半句：并到下一段，别把一句话劈到两个折叠区之间
+            var phases = timeline.RenderPhases(PhaseStyle.Step);
+            Assert.Single(phases);
+            Assert.Equal(1, phases[0].Step);
+            Assert.Equal(2, phases[0].StepSpan);
+            Assert.Equal("想一\n\n想二", phases[0].Thinking);
+            Assert.Equal("这些改动要在下一次迭代换版（A/I/壳）后才生效。", phases[0].Answer);
+        }
+
+        [Fact]
+        public void StepStyleKeepsToolLinesInThinking()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("先看仓库。");
+            timeline.Tool(">> Read[src] · 1s");
+            timeline.Step();
+            timeline.Answer("改完了。");
+
+            var phases = timeline.RenderPhases(PhaseStyle.Step);
+            Assert.Equal(2, phases.Count);
+            Assert.Contains(">> Read[src] · 1s", phases[0].Thinking);
+            Assert.Equal("", phases[0].Answer);
+            Assert.Equal((2, 1, "", "改完了。"), phases[1]);
+        }
+
+        [Fact]
+        public void StepToolsPutsToolLinesInBodyInOrder()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("先看仓库。");
+            timeline.Answer("改这里。");
+            timeline.Tool(">> Read[src] · 1s");
+            timeline.Answer("改完了。");
+
+            var phases = timeline.RenderPhases(PhaseStyle.StepTools);
+            Assert.Single(phases);
+            // 工具行在正文里、与正文同序；折叠区只剩思维
+            Assert.Equal("先看仓库。", phases[0].Thinking);
+            Assert.Equal("改这里。\n>> Read[src] · 1s\n改完了。", phases[0].Answer);
+            // 整轮时间线仍是思维 + 工具（正文不进折叠区）
+            Assert.Equal("先看仓库。\n\n>> Read[src] · 1s", timeline.Render());
+        }
+
+        [Fact]
+        public void StyleOfFallsBackToRound()
+        {
+            Assert.Equal(PhaseStyle.Round, RunTimeline.StyleOf(null));
+            Assert.Equal(PhaseStyle.Round, RunTimeline.StyleOf(""));
+            Assert.Equal(PhaseStyle.Round, RunTimeline.StyleOf("轮"));
+            Assert.Equal(PhaseStyle.Step, RunTimeline.StyleOf("step"));
+            Assert.Equal(PhaseStyle.StepTools, RunTimeline.StyleOf(" step-tools "));
         }
     }
 }

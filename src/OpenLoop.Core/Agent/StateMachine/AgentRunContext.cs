@@ -32,7 +32,7 @@ namespace OpenLoop.Core.Agent
         /// </summary>
         public IReadOnlyList<IToolHook> Hooks { get; init; } = [];
 
-        /// <summary>每次真正调用模型前回调：实际发送的消息与估算 token（供 trace 记录）。</summary>
+        /// <summary>每次真正调用模型前回调：实际发送的消息与输入 token（上游 usage.prompt_tokens，不报时本地估算）。</summary>
         public Action<IReadOnlyList<LlmMessage>, int> OnRequest { get; init; }
 
         /// <summary>需要宿主确认时调用；返回 false 表示停止。为 null 时直接停止。</summary>

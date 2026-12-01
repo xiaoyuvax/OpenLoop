@@ -21,6 +21,9 @@ namespace OpenLoop.App
         public ChatTurnBook Book { get; } = new();
         public SessionState State { get; set; } = SessionState.Idle;
 
+        /// <summary>最近一轮非正常中止（接口报错/额度耗尽等，不含用户停止）：平铺视图据此画警示色外框。</summary>
+        public bool Failed { get; set; }
+
         /// <summary>还在等回调的后台命令数（Shell background=true）：空闲时标签页与列表显示「等待回调」。</summary>
         public int Waiting { get; set; }
 
@@ -56,7 +59,7 @@ namespace OpenLoop.App
         /// <summary>用户重命名或模型总结出来的内容简述；空值只显示工作目录名。</summary>
         public string CustomTitle { get; set; }
 
-        /// <summary>标题是用户手动改的：自动总结（开跑 5 秒/轮次结束时）不再覆盖。</summary>
+        /// <summary>标题是用户手动改的：自动总结（会话启动时那次）不再覆盖。</summary>
         public bool ManualTitle { get; set; }
 
         /// <summary>[Loop] 页的行：标题按 Loop 规格带前缀。</summary>
@@ -93,6 +96,11 @@ namespace OpenLoop.App
             }
 
             string body = string.Join(" · ", new[] { folder, summary?.Trim() }
+                .Where(part => !string.IsNullOrEmpty(part)));
+            // 工作区文件夹名的展示规格：openloop 显示为 OpenLoop（与 DetailRows.WorkspaceName 同一套）
+            string shown = string.Equals(folder, "openloop", StringComparison.OrdinalIgnoreCase)
+                ? "OpenLoop" : folder;
+            body = string.Join(" · ", new[] { shown, summary?.Trim() }
                 .Where(part => !string.IsNullOrEmpty(part)));
             return loop ? Localization.T("Loop工作区") + (body.Length == 0 ? "" : " · " + body) : body;
         }

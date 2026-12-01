@@ -1,14 +1,14 @@
 using System.Text;
 using OpenLoop.Core.Messages;
-using OpenLoop.Core.Safety;
 using OpenLoop.Service.Config;
+using OpenLoop.Service.Logging;
 using OpenLoop.Service.Models;
 
 namespace OpenLoop.Service.Worker
 {
     /// <summary>
-    /// 会话标题的总结：新会话首轮成功后自动起标题、界面上手动重算，以及 Web / WinForms 两侧，
-    /// 都用这一套提示词、输入拼装与清洗——别在界面里再抄一份。
+    /// 会话标题的生成：提示词、输入拼装、清洗与一次模型调用只在这里一份，
+    /// Worker 与 Loop、WinForms 与 Web 都调它，别在界面里再抄一套。
     /// </summary>
     public static class SessionTitles
     {
@@ -22,68 +22,87 @@ namespace OpenLoop.Service.Worker
         /// <summary>清洗后的标题长度上限（汉字）。</summary>
         public const int MaxLength = 20;
 
-        /// <summary>给标题模型的完整请求：系统提示词 + 最近几轮问答。</summary>
-        public static List<LlmMessage> Messages(IReadOnlyList<(string User, string Assistant)> turns) =>
-        [
-            new("system", Prompt),
-            new("user", Input(turns))
-        ];
-
-        /// <summary>给标题模型的输入：最近几轮问答，助手正文截断，够判断主题即可。</summary>
+        /// <summary>给标题模型的输入：最近几轮问答，正文截断；宿主消息（User 为空）不是对话内容。</summary>
         public static string Input(IReadOnlyList<(string User, string Assistant)> turns)
         {
             if (turns == null || turns.Count == 0) return "";
             var sb = new StringBuilder();
             foreach (var (user, assistant) in turns.Skip(Math.Max(0, turns.Count - MaxTurns)))
             {
+                if (user == null) continue;
                 sb.Append("用户：").AppendLine(Clip(user));
                 sb.Append("助手：").AppendLine(Clip(assistant));
             }
             return sb.ToString();
         }
 
-        public static string Clip(string text, int max = MaxChars)
-            => string.IsNullOrEmpty(text) || text.Length <= max ? text ?? "" : text[..max] + "…";
+        private static string Clip(string text)
+            => string.IsNullOrEmpty(text) || text.Length <= MaxChars ? text ?? "" : text[..MaxChars] + "…";
 
-        /// <summary>取第一行、去引号/井号/星号、去句末标点，超长截断。</summary>
+        /// <summary>只认像正文的第一行：协议行（[system] 之类标签、tool-call 样板）不是标题候选。</summary>
         public static string Clean(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
             string line = raw.Replace("\r", "\n").Split('\n').Select(l => l.Trim())
-                .FirstOrDefault(l => l.Length > 0) ?? "";
+                .FirstOrDefault(l => l.Length > 0 && !l.StartsWith("[") && !l.StartsWith("tool-call:")) ?? "";
             line = line.Trim('"', '\'', '“', '”', '‘', '’', '「', '」', '#', '*', ' ');
             line = line.TrimEnd('。', '.', '：', ':');
             return line.Length <= MaxLength ? line : line[..MaxLength];
         }
 
-        /// <summary>
-        /// 调一次模型拿标题：渠道与聊天一致（dsh / opencode / OpenAI 兼容），所以会话换模型时
-        /// 标题也能跟着换。失败或没给出可用标题时返回空串，由调用方决定要不要提示。
-        /// </summary>
-        public static async Task<string> SummarizeAsync(AppSettings settings, string workspace, string model,
-            string effort, IReadOnlyList<(string User, string Assistant)> turns, CancellationToken ct = default)
+        /// <summary>调一次标题模型：渠道与聊天一致（会话换模型时标题也能跟着换）；空串 = 这次没生成。</summary>
+        public static async Task<string> AskAsync(AppSettings settings, string workspace, string model,
+            IReadOnlyList<(string User, string Assistant)> turns, CancellationToken ct = default)
         {
-            if (settings == null || string.IsNullOrWhiteSpace(model) || turns == null || turns.Count == 0)
-                return "";
-            var reasoner = Reasoners.Create(settings, model, effort, workspace, _ => ApprovalDecision.Deny);
-            var completion = await reasoner.CompleteAsync(Messages(turns), ct).ConfigureAwait(false);
-            return Clean(completion?.Content);
+            if (settings == null || string.IsNullOrWhiteSpace(model) || turns == null || turns.Count == 0) return "";
+            string input = Input(turns);
+            if (input.Length == 0) return "";
+            var (baseUrl, _) = settings.EndpointFor(model);
+            if (baseUrl?.Trim().Length == 0 && !DshAcpHub.IsDsh(model)) return "";
+            // 免费模型必须保留原生工具表才过得去 OpenCode Zen 的门禁（deny 会被判成 free-limit），
+            // 标题却只要一行字：真去调工具会被拒、正文为空，补一句「别调工具」再试一次。
+            // shortcut: 模型若坚持调工具，标题仍会拿空串；等上游放宽门禁再改回 keepTools: false。
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var messages = new List<LlmMessage>
+                {
+                    new("system", Prompt),
+                    new("user", attempt == 0 ? input : input + "\n\n只输出标题，不要调用任何工具。")
+                };
+                var completion = await Reasoners.Create(settings, model, "", workspace)
+                    .CompleteAsync(messages, ct);
+                string title = Clean(completion?.Content);
+                if (title.Length > 0) return title;
+            }
+            return "";
         }
-    }
 
-    /// <summary>标题接口的响应：空串 = 这次没生成（已有标题且 force=false，或模型没给出可用标题）。</summary>
-    public sealed class WorkerTitleResult
-    {
-        public string Title { get; set; } = "";
-    }
-
-    /// <summary>标题通道的输入：测试替换通道实现时用，不必真调模型。</summary>
-    public sealed class WorkerTitleRequest
-    {
-        public AppSettings Settings { get; init; }
-        public string Workspace { get; init; }
-        public string Model { get; init; }
-        public string Effort { get; init; }
-        public IReadOnlyList<(string User, string Assistant)> Turns { get; init; }
+        /// <summary>
+        /// 首轮收尾后自动起一次标题并写回：Web / Puppet 建的会话没有壳，标题只能在这里生成。
+        /// 已有标题（含用户手动改的）不动；失败静默、不重试。写回方式由调用方给（A 写 chats 索引、I 写 loops.json）。
+        /// </summary>
+        public static void TryAuto(AppSettings settings, string workspace, string model,
+            IReadOnlyList<(string User, string Assistant)> turns, Func<bool> hasTitle, Action<string> apply)
+        {
+            if (turns == null || turns.Count == 0 || hasTitle()) return;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    string title = await AskAsync(settings, workspace, model, turns).ConfigureAwait(false);
+                    if (title.Length == 0)
+                    {
+                        // 空返回也留痕：静默放弃只会让用户以为「自动总结没工作」又无从查起
+                        AppLog.Warn("自动生成标题：模型没有返回可用正文（模型 " + model + "）");
+                        return;
+                    }
+                    apply(title);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("自动生成标题失败：" + ex.Message);
+                }
+            });
+        }
     }
 }

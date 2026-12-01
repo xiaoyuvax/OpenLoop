@@ -5,6 +5,7 @@ using Wima.Web;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
+using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
@@ -12,8 +13,8 @@ using OpenLoop.Service.Worker;
 namespace OpenLoop.Service.Web
 {
     /// <summary>
-    /// Worker 鐨勪細璇?API锛圓 杩涚▼锛夈€俉inForms 涓庢祻瑙堝櫒璧板悓涓€缁勭鐐癸紝
-    /// 鍥犳鐣岄潰閫昏緫鍙湁涓€浠姐€?    /// </summary>
+    /// Worker 的会话 API（A 进程）。WinForms 与浏览器走同一组端点，因此界面逻辑只有一份。
+    /// </summary>
     public sealed class WorkerApiHandler
     {
         private readonly WorkerSessionHost _host;
@@ -36,7 +37,14 @@ namespace OpenLoop.Service.Web
             // parts: api / sessions / {id} / {action}
 
             if (method == "GET" && parts.Length == 2 && parts[1] == "capabilities")
-                return Json(req, new { worker = true, loop = true, workspace = AppSettings.Load()?.Workspace ?? "" });
+            {
+                string workspace = AppSettings.Load()?.Workspace ?? "";
+                return Json(req, new
+                {
+                    worker = true, loop = true, workspace,
+                    browserIdle = LoopAppLayout.IdleMinutes(workspace)
+                });
+            }
 
             if (method == "GET" && parts.Length == 2 && parts[1] == "models")
             {
@@ -114,7 +122,7 @@ namespace OpenLoop.Service.Web
                 });
             }
 
-            // 鍒殑涓€寰嬩笉璁わ紙/api/loop/* 鐢卞弽浠ｅ鐞嗗櫒鎺ヨ蛋锛夛紝浜ょ粰鍚庨潰鐨勫鐞嗗櫒
+            // 别的路径一律不认（/api/loop/* 由反代处理器接走），交给后面的处理器
             if (parts.Length < 2 || parts[1] != "sessions") return false;
 
             if (method == "GET" && parts.Length == 2)
@@ -274,6 +282,9 @@ namespace OpenLoop.Service.Web
                         props.ContextLimit = body.Limit;
                     }
                     settings.Save();
+                    // 覆盖写进设置后立刻重算会话上限：否则 A 侧会话缓存的值不变，快照 ContextLimit 仍是旧档
+                    if (current.ContextLimit > 0)
+                        _host.SetModel(id, current.Model, current.Effort);
                     return Json(req, _host.Get(id));
                 }
                 // 详情页工作区行的图标按钮：在本机文件管理器里打开该会话的工作区

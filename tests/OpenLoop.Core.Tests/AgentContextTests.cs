@@ -15,6 +15,18 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void SummaryOf_StripsTheRecognisedPrefixes()
+        {
+            Assert.Equal("摘要一", AgentContext.SummaryOf(
+                [new("system", "sys"), new("user", AgentContext.SummaryPrefix + "摘要一")]));
+            Assert.Equal("摘要二", AgentContext.SummaryOf(
+                [new("user", AgentContext.CompactionPrefix + "摘要二")]));
+            // 确定性丢弃中间段（没有摘要）与空列表都返回空：界面只显示压缩前后的占用
+            Assert.Equal("", AgentContext.SummaryOf([new("user", AgentContext.OmittedPrefix + "略")]));
+            Assert.Equal("", AgentContext.SummaryOf(null));
+        }
+
+        [Fact]
         public void SplitKeepsSystemAndRecentMessages()
         {
             var messages = new List<LlmMessage>

@@ -19,6 +19,7 @@ function applyLanguage(value) {
 // 带 ${} 插值的句子：整句进表，用 {name} 占位，避免把一句话拆成几段各翻各的。
 const TPL = {
   '已压缩上下文：{before} → {after} tokens': 'Context compacted: {before} → {after} tokens',
+  '上下文压缩': 'Context compacted',
   '{command} 是 WinForms 壳的命令，Web 壳暂不支持；请在 WinForms 壳里用': '{command} is a WinForms shell command, not supported in the web shell; use it in the WinForms shell',
   '已选 {n}/8': 'Selected {n}/8',
   '移除附件「{name}」？': 'Remove attachment "{name}"?',
@@ -260,7 +261,9 @@ const EN = {
   "完全许可": "Full access",
   "关闭路径边界、命令审批与环境隔离，可直连网络": "Turns off path boundaries, command approval and env isolation; direct network access",
   "自动审批": "Auto-approve",
-  "一切工具调用都无需审批（含工作区外访问与风险操作）": "No approval for any tool call (including outside-workspace access and risky operations)",
+  "一切工具调用都无需审批（含工作区外访问与风险操作；打开后下面的「工作区外访问」一并生效）": "No approval for any tool call (including outside-workspace access and risky operations; the outside-workspace access switch below turns on with it)",
+  "工作区外访问": "Outside-workspace access",
+  "工作区外的读/写/执行都不再弹审批；被「完全许可」「自动审批」包含时自动勾选并禁用": "Reads/writes/executions outside the workspace are approved silently; auto-checked and disabled when covered by Full access / Auto-approve",
   "把全局与项目 AGENTS.md 注入系统提示词": "Inject global and project AGENTS.md into the system prompt",
   "思考过程": "Reasoning",
   "新回话默认展开「思考与工具过程」": "New turns expand \"reasoning and tool steps\" by default",
@@ -387,9 +390,11 @@ const EN = {
   "正在等待配额释放…": "Waiting for a quota slot…",
   "点击可跳过限流 5 / 10 / 30 分钟（可能触发上游限流）": "Click to bypass the throttle for 5 / 10 / 30 minutes (may trigger upstream rate limiting)",
   "会话列表还没加载完": "The session list is still loading",
-  "打开所有活动会话": "Open all active sessions",
-  "关闭所有非活动会话": "Close all inactive sessions",
-  "关闭所有 Worker 会话": "Close all Worker sessions",
+  "打开": "Open",
+  "当前页面": "Current page",
+  "所有活动会话": "All active sessions",
+  "所有非活动会话": "All inactive sessions",
+  "所有 Worker 会话": "All Worker sessions",
   "正在连接…": "Connecting…",
   "创建": "Create",
   "工作目录（绝对路径）": "Working directory (absolute path)",
@@ -443,7 +448,7 @@ async function apiSince(path, since) {
 
 // 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 只接自己能真正执行的，其余明确回绝，别把「/命令」当正文发给模型
 const WEB_COMMANDS = ['/compact'];
-const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/review', '/optimize'];
+const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/loopapp', '/review', '/optimize'];
 const commandOf = text => {
   const m = /^(\S+)(?:\s|$)/.exec(text || '');
   return m ? m[1].toLowerCase() : '';
@@ -451,7 +456,8 @@ const commandOf = text => {
 
 function baseName(path) {
   const s = (path || '').replace(/[\\/]+$/, '');
-  return s.split(/[\\/]/).pop() || s || '—';
+  const name = s.split(/[\\/]/).pop() || s || '—';
+  return /^openloop$/i.test(name) ? 'OpenLoop' : name;
 }
 
 const stateDot = state => ({
@@ -759,7 +765,8 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
   // 轮内插进来的宿主消息（后台回调等）：与 WinForms 同一套宿主提示折行，紧跟用户消息
   const notes = turn.notes || [];
   const noteSummary = (n) => {
-    const label = n.kind === 'collab' ? t('协作提示') : n.kind === 'host' ? t('宿主提示') : '';
+    const label = n.kind === 'collab' ? t('协作提示') : n.kind === 'host' ? t('宿主提示')
+      : n.kind === 'compact' ? t('上下文压缩') : '';
     const first = (n.text || '').split('\n')[0];
     return label ? label + ' · ' + first : first;
   };
@@ -783,9 +790,9 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },
         h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
         h('pre', null, host)) : null,
-    notes.map((n, i) => h('details', { key: 'note' + i, className: 'ol-details ol-notice' },
-      h('summary', null, noteSummary(n)),
-      h('pre', null, n.text || ''))),
+    (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },
+        h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
+        h('pre', null, host)) : null,
     (!turn.notice && userBody) ? h('div', { className: 'ol-msg ol-msg-user' },
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
@@ -806,11 +813,15 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
         h('summary', null, t('思考')),
         h('pre', null, turn.reasoning)) : null,
       (turn.timeline || turn.toolLines) ? h('pre', { className: 'ol-tools' }, turn.timeline || turn.toolLines) : null)
-      : null);
+      : null,
+    // 轮内宿主消息（后台回调 / 上下文压缩）：放在答复之后单独成行（摘要落在被压缩的正文下方）
+    notes.map((n, i) => h('details', { key: 'note' + i, className: 'ol-details ol-notice' },
+      h('summary', null, noteSummary(n)),
+      h('pre', null, n.text || ''))));
 }
 
 function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot, onModel, onDelete, reloadModels,
-  base = '/api/sessions', role = 'worker' }) {
+  base = '/api/sessions', role = 'worker', caps }) {
   const loop = role === 'loop';
   const [text, setText] = useState('');
   const [model, setModel] = useState('');
@@ -820,6 +831,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const [sideOpen, setSideOpen] = useState(true);
   const [sideTab, setSideTab] = useState('detail');
   const [puppetSheet, setPuppetSheet] = useState(null);   // Puppet Action 清单：null=未读，{error} 或壳的 manifest
+  const [puppetOpen, setPuppetOpen] = useState(false);    // Puppet 页签默认不存在：/puppet 打开过才有，闲置收回
   const [puppetFilter, setPuppetFilter] = useState('');
   const [selectMode, setSelectMode] = useState(false);
   const [files, setFiles] = useState([]);
@@ -889,6 +901,32 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     catch (e) { setPuppetSheet({ error: e.message }); }
   };
   useEffect(() => { if (sideOpen && sideTab === 'puppet') loadPuppet(); }, [sideTab, sideOpen]);
+
+  // Puppet 页闲置回收：与 WinForms 侧栏同一套（无激活达到 limit.browser_idle，默认 30 分钟就收回）
+  const puppetSeen = useRef(Date.now());
+  useEffect(() => {
+    if (sideOpen && sideTab === 'puppet') puppetSeen.current = Date.now();
+  }, [sideOpen, sideTab]);
+  useEffect(() => {
+    if (!puppetOpen) return;
+    const limit = (caps?.browserIdle || 30) * 60000;
+    const id = setInterval(() => {
+      if (sideOpen && sideTab === 'puppet') { puppetSeen.current = Date.now(); return; }
+      if (Date.now() - puppetSeen.current >= limit) {
+        setPuppetOpen(false);
+        setSideTab(v => v === 'puppet' ? 'detail' : v);
+      }
+    }, 60000);
+    return () => clearInterval(id);
+  }, [puppetOpen, sideOpen, sideTab, caps?.browserIdle]);
+
+  // 后台命令还在跑：每秒重画一次，「已跑时长」要看得见在涨（与 WinForms 侧栏同一口径）
+  const [, tickTasks] = useState(0);
+  useEffect(() => {
+    if (!(snapshot?.backgroundTasks || []).length) return;
+    const id = setInterval(() => tickTasks(x => x + 1), 1000);
+    return () => clearInterval(id);
+  }, [snapshot?.backgroundTasks?.length]);
 
   useEffect(() => {
     const el = chatRef.current;
@@ -1013,6 +1051,15 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         setText('');
         if (r?.ok) message.success(r.message); else message.warning(r?.message || t('缺少内容'));
       } catch (e) { message.error(t('记录失败：') + e.message); }
+      return;
+    }
+    // /puppet 不带参数 = 打开右侧 Action 清单（与 WinForms 壳同一个入口，清单走 /api/puppet/actions）；
+    // 带 action 的是壳的具名动作，Web 壳仍不支持
+    if (command === '/puppet' && !value.slice(7).trim()) {
+      setText('');
+      setSideOpen(true);
+      setPuppetOpen(true);
+      setSideTab('puppet');
       return;
     }
     if (SHELL_COMMANDS.includes(command)) {
@@ -1346,9 +1393,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
           key: (b.pid || 0) + '-' + i,
           style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 }
         },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            h('span', { className: 'ol-spin', style: b.timedOut ? { borderColor: '#ff4d4f', borderTopColor: 'transparent' } : undefined }),
+            h('span', { style: { color: b.timedOut ? '#ff4d4f' : '#faad14', fontWeight: 600 } },
+              (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)),
+            h(Muted, null, 'PID ' + (b.pid || '—'))),
           h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label || '—'),
-          h(Muted, null, (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)
-            + ' · PID ' + (b.pid || '—')),
           h('div', {
             title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
             onClick: () => {
@@ -1369,9 +1419,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         block: true, size: 'small', value: sideTab, onChange: setSideTab,
         options: loop
           ? [{ label: t('详情'), value: 'detail' }, { label: 'Harness', value: 'loop' },
+            ...(puppetOpen ? [{ label: 'Puppet', value: 'puppet' }] : []),
             { label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }]
           : [{ label: t('详情'), value: 'detail' },
-            { label: 'Harness', value: 'loop' }, { label: 'Puppet', value: 'puppet' },
+            { label: 'Harness', value: 'loop' },
+            // Puppet 页默认不存在：/puppet 打开后才出现在侧栏（与 WinForms 壳同一套）
+            ...(puppetOpen ? [{ label: 'Puppet', value: 'puppet' }] : []),
             { label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }]
       })),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
@@ -1743,10 +1796,10 @@ const SettingHint = ({ children, warn }) => h('div', {
   style: { fontSize: 12, color: warn ? '#ff4d4f' : '#8c8c8c', margin: '-4px 0 12px 98px' }
 }, children);
 
-const SwitchRow = ({ label, checked, onChange, hint, warn }) => h('div', null,
+const SwitchRow = ({ label, checked, onChange, hint, warn, disabled }) => h('div', null,
   h(SettingRow, { label },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-      h(Switch, { checked: !!checked, onChange }),
+      h(Switch, { checked: !!checked, disabled: !!disabled, onChange }),
       hint ? h('span', { style: { fontSize: 12, color: warn ? '#ff4d4f' : '#8c8c8c' } }, hint) : null)));
 
 const blankProvider = () => ({
@@ -1859,7 +1912,13 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
           callsPerMinute: p?.callsPerMinute || 0
         };
       }
-      await post('/api/settings', { ...draft, modelProps });
+      // 联动值落库：完全许可/自动审批包含工作区外访问（与 WinForms 设置页同语义）
+      const body = {
+        ...draft,
+        modelProps,
+        allowOutsideWorkspace: !!(draft.fullAccess || draft.autoApprove || draft.allowOutsideWorkspace)
+      };
+      await post('/api/settings', body);
       message.success(t('已保存'));
       await reload();
     } catch (e) { message.error(t('保存失败：') + e.message); }
@@ -2034,7 +2093,14 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     h(SwitchRow, {
       key: 'auto', label: t('自动审批'), checked: draft.autoApprove,
       onChange: v => patch({ autoApprove: v }),
-      hint: t('一切工具调用都无需审批（含工作区外访问与风险操作）')
+      hint: t('一切工具调用都无需审批（含工作区外访问与风险操作；打开后下面的「工作区外访问」一并生效）')
+    }),
+    h(SwitchRow, {
+      key: 'outside', label: t('工作区外访问'), checked: draft.allowOutsideWorkspace,
+      disabled: draft.fullAccess || draft.autoApprove,
+      onChange: v => patch({ allowOutsideWorkspace: v }),
+      hint: t('工作区外的读/写/执行都不再弹审批；被「完全许可」「自动审批」包含时自动勾选并禁用'),
+      warn: false
     }),
     h(SwitchRow, {
       key: 'agents', label: 'AGENTS.md', checked: draft.useAgentsMd,
@@ -2106,7 +2172,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     h(SettingHint, { key: 'hint' }, t('只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。')),
     h(SettingHint, { key: 'note' }, t('内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。')),
     h(SwitchRow, {
-      key: 'readfile-boost', label: t('ReadFile 工具强化'), checked: draft.readFileBoost,
+      key: 'readfile-boost', label: t('ReadFile 优化'), checked: draft.readFileBoost,
       onChange: v => patch({ readFileBoost: v }),
       hint: t('开启后，ReadFile 读取大文件（超过 800 行）时不把全文一次塞进上下文：先返回骨架（结构行 + 头尾 + 关键词命中片段），支持 pattern 参数按正则返回相关行段，模型要细节时用同一工具带 offset 续读；已读文件缓存在内存，重复读取不重复解码。')
     }),
@@ -2741,7 +2807,7 @@ function App() {
   };
 
   // 标签栏右键（与 WinForms 壳同一组动作，同一套分组）：活动 = 正在跑的会话
-  // 分组：打开/关闭非活动 → 批量关闭 → 隔线，可关闭的 Tab 菜单没有针对自己的项（Web Tab 本身只承担切换）
+  // 一级只有「打开」「关闭」两组，二级去掉开/关字样；Web Tab 只承担切换，没有重命名与平铺视图
   const isRunningTab = key => {
     const loop = key.startsWith('loop:');
     const id = loop ? key.slice(5) : key;
@@ -2773,11 +2839,18 @@ function App() {
   };
   const tabMenu = id => ({
     items: [
-      ...(id ? [{ key: 'close', label: t('关闭') }, { type: 'divider' }] : []),
-      { key: 'openactive', label: t('打开所有活动会话') },
-      { type: 'divider' },
-      { key: 'closenactive', label: t('关闭所有非活动会话') },
-      { key: 'closeworker', label: t('关闭所有 Worker 会话') }
+      {
+        key: 'open-group', label: t('打开'),
+        children: [{ key: 'openactive', label: t('所有活动会话') }]
+      },
+      {
+        key: 'close-group', label: t('关闭'),
+        children: [
+          ...(id ? [{ key: 'close', label: t('当前页面') }, { type: 'divider' }] : []),
+          { key: 'closenactive', label: t('所有非活动会话') },
+          { key: 'closeworker', label: t('所有 Worker 会话') }
+        ]
+      }
     ],
     onClick: ({ key }) => {
       if (key === 'close' && id) {
@@ -2830,7 +2903,7 @@ function App() {
     });
   } else {
     page = h(SessionPage, {
-      snapshot, models, recent, images, activeId, shot, setShot, reloadModels,
+      snapshot, models, recent, images, activeId, shot, setShot, reloadModels, caps,
       base: activeBase, role: loopActive ? 'loop' : 'worker',
       onModel: (m, e) => post(`${activeBase}/${activeId}/model`, { model: m, effort: e }),
       onDelete: id => deleteSession(id, loopActive ? 'loop' : 'worker')

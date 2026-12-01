@@ -92,7 +92,7 @@ namespace OpenLoop.Service.Tests
             }));
             var s = host.Create(_chats, "m", "", () => new AppSettings(), "diag1");
             host.Send(s.Id, "task", "hi");
-            await Task.Delay(500);
+            await WaitAsync(() => ChatHistory.Index().Any(e => e.Id == "diag1"));
             var index = ChatHistory.Index();
             Assert.True(index.Any(e => e.Id == "diag1"),
                 "count=" + index.Count + " state=" + host.Get(s.Id)?.State + " file=" +

@@ -138,6 +138,11 @@ namespace OpenLoop.App
         public const string Warning =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 3l10 18H2zm0 4.6L5.7 19h12.6zM11 10h2v5h-2zm0 6h2v2h-2z'/></svg>";
 
+        /// <summary>改进此页：画笔 + 页签（针对象限外的页面/区域提出修订意见）。</summary>
+        public const string Improve =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M4 18.5l.8-3.2L14.2 5.9a1.4 1.4 0 012 2L6.8 17.3z'/>"
+            + "<path fill='{0}' d='M4 21h16v1.6H4zM15.6 4.7l1.4-1.4a1.5 1.5 0 012.1 0l1.6 1.6a1.5 1.5 0 010 2.1l-1.4 1.4z'/></svg>";
+
         public static string Dot(Color color) => Of(DotShape, color);
 
         /// <summary>

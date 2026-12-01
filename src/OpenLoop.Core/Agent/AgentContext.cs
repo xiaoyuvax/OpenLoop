@@ -157,6 +157,23 @@ namespace OpenLoop.Core.Agent
             return rebuilt;
         }
 
+        /// <summary>
+        /// 压缩后历史里的摘要正文（去掉前缀）；确定性丢弃中间段（没有摘要）时返回空。
+        /// 宿主用它在折叠区里展示「模型现在还记得什么」。
+        /// </summary>
+        public static string SummaryOf(IReadOnlyList<LlmMessage> compacted)
+        {
+            if (compacted == null) return "";
+            foreach (var message in compacted)
+            {
+                string text = message?.Content;
+                if (string.IsNullOrEmpty(text)) continue;
+                if (text.StartsWith(SummaryPrefix, StringComparison.Ordinal)) return text[SummaryPrefix.Length..].Trim();
+                if (text.StartsWith(CompactionPrefix, StringComparison.Ordinal)) return text[CompactionPrefix.Length..].Trim();
+            }
+            return "";
+        }
+
         public static string RenderForSummary(IEnumerable<LlmMessage> messages)
         {
             var sb = new StringBuilder();

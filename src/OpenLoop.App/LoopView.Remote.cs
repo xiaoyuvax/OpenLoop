@@ -68,6 +68,9 @@ namespace OpenLoop.App
             _activeModel = model;
             _activeEffort = effort;
             _activeContextLimit = limit;
+            // 开轮/收尾快照刷新：用户手动改的覆盖已交给 I 侧（session.ContextLimit 已重算），
+            // 显示交还给「当前轮实际窗口 / 设置算出的值」，不再粘住手改的旧值。
+            _ctxOverride = 0;
             SyncPickerModel();
             ApplyDetail();
         }
@@ -131,8 +134,6 @@ namespace OpenLoop.App
             SetRunning(true);
             SetState(SessionState.Running);
             _lblStatus.Text = Localization.T("状态: 运行中…");
-            if (UserTurnCount == 1 && !LoopIndex.HasTitle(_workspace, _sessionId))
-                _ = SummarizeStartTitleAsync();
 
             LoopSessionSnapshot snapshot = null;
             string failure = null;
@@ -210,6 +211,9 @@ namespace OpenLoop.App
                 AppLog.Warn("读取 Loop 会话状态失败：" + ex.Message);
             }
 
+            // I 首轮收尾后自动起标题并写进 loops.json：页头与标签页跟上，别停在种子标题
+            AdoptTitle();
+
             string outcome = failure == "stopped" ? "stopped"
                 : failure != null ? "error"
                 : snapshot?.Outcome ?? "error";
@@ -241,7 +245,7 @@ namespace OpenLoop.App
                 _lblDCost.Text = Localization.T("Cost") + $": {(cost.HasValue ? cost.Value.ToString("0.0000") : "—")} · {steps} {Localization.T("Steps")}";
             }
 
-            if (outcome == "ok")
+            if (outcome == "ok" && (snapshot?.Waiting ?? Waiting) == 0)
                 Notify(Localization.T("任务完成"), string.Format(Localization.T("StepsCostLine"), remoteTurn?.Steps ?? 0, snapshot?.Cost?.ToString("0.0000") ?? "—"));
             else if (outcome == "budget")
                 Notify(Localization.T("预算用尽"), Localization.T("本次执行到达步数上限。"), error: true);
@@ -256,6 +260,7 @@ namespace OpenLoop.App
 
             SetRunning(false);
             LoopIndex.Touch(_workspace, _sessionId, remoteTurn?.Steps ?? snapshot?.Steps ?? 0);
+            Failed = outcome == "error";
             SetState(outcome is "ok" or "budget" ? SessionState.Done : SessionState.Interrupted);
             RefreshChat();
             if (outcome == "ok" && turn != null && IsHandleCreated)
@@ -311,6 +316,7 @@ namespace OpenLoop.App
             }
 
             Remote.ApplySnapshot(new LoopRemoteSnapshot(snapshot));
+            Failed = snapshot.State == LoopSessionHost.Interrupted && snapshot.Outcome == "error";
             _lblStatus.Text = Localization.T("状态: ")
                               + (string.IsNullOrEmpty(snapshot.Outcome) ? "" : snapshot.Outcome);
         }

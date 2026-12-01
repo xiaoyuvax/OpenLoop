@@ -834,6 +834,8 @@ namespace OpenLoop.App
             view.NewSessionRequested += NewLoopSession;
             view.ComplaintRequested += text => PostComplaint(target, text, view.Model, view.Effort,
                 view.SessionId, "loop", target);
+            view.ImprovePageRequested += (v, region) => OpenImproveSession("Loop 页", v.Title,
+                "Loop 会话", $"{nameof(LoopView)} → {v.SessionId}（{v.Workspace}）", region);
             // 平铺方块放不下左右侧栏：要展开侧栏时先摘出平铺视图（延后一轮，别在方块输入框的按键事件里拆方块）
             view.NeedsFullView += () => PromoteFromTiledLater(view);
             // 协作的启动与监测都在 I（LoopSessionHost.StartCollab/CollabMonitor）：
@@ -1461,10 +1463,15 @@ namespace OpenLoop.App
             foreach (var session in _sessions)
             {
                 if (session.View?.SideBusy == true) running.Add(string.Format(Localization.T("Worker「{0}」的旁路"), session.Title));
+                // 目标编辑只在壳内存里，重启壳会连同未保存的修改一起丢掉
+                if (session.View?.TargetPane is { IsDirty: true })
+                    running.Add(string.Format(Localization.T("Worker「{0}」的目标编辑（未保存）"), session.Title));
             }
             foreach (var loop in _loops.Values)
             {
                 if (loop.View?.Busy == true) running.Add(string.Format(Localization.T("Loop「{0}」"), loop.Page?.Text));
+                if (loop.View?.TargetPane is { IsDirty: true })
+                    running.Add(string.Format(Localization.T("Loop「{0}」的目标编辑（未保存）"), loop.Page?.Text));
             }
             return string.Join("\n", running);
         }
@@ -1742,6 +1749,8 @@ namespace OpenLoop.App
                 .ToList());
             view.StateChanged += OnSessionStateChanged;
             view.ComplaintRequested += OnComplaint;
+            view.ImprovePageRequested += (s, region) => OpenImproveSession("聊天页", s.Title,
+                "Worker 会话", $"{nameof(SessionView)} → {s.Title}（{s.Workspace}）", region);
             view.ForkRequested += ForkSession;
             view.NewSessionRequested += NewSessionFrom;
             view.LoopSessionRequested += NewLoopFromWorker;
@@ -1994,6 +2003,8 @@ namespace OpenLoop.App
                     {
                         session.State = state;
                         session.Waiting = waiting;
+                        // 平铺视图的警示色外框：A 侧判成接口报错/额度耗尽才算，用户停止不算
+                        session.Failed = state == SessionState.Interrupted && brief.Outcome == "error";
                         OnSessionStateChanged(session);
                     }
                     ApplyBackground(session, brief.BackgroundTasks);
@@ -2514,6 +2525,29 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 「加入平铺视图」：只把这一页收进去，其它标签页一个都不动。
+        /// 还没有平铺页就新建一个（里面只有它）；已有平铺页就追加成方块并切过去。
+        /// </summary>
+        private void AddToTiled(AntdUI.TabPage page)
+        {
+            if (page?.Tag is not (Session or LoopView)) return;
+            // 没有平铺页时菜单根本不出现（单会话平铺页会被「空了就解散」立刻收掉），这里只兜住竞态
+            if (_tiledPage == null) return;
+            if (InTiled(page.Tag))
+            {
+                _tabs.SelectTab(_tiledPage);
+                return;
+            }
+            if (page.Parent != null) _tabs.Pages.Remove(page);
+            // 与 OpenTiledView 收页同口径：会话页被收走就释放 WebView2，页面重开时由 ShowBrowser 重建
+            if (page.Tag is Session dropSession) dropSession.View?.CloseBrowserPage();
+            _tiled.Add(page.Tag, page);
+            UpdateTabIcon(page);
+            _tabs.SelectTab(_tiledPage);
+            SaveOpenTabs();
+        }
+
+        /// <summary>
         /// 协作启动：主控排第一，协作会话依次摆进同一个平铺页，页标题「协作：&lt;主控标题&gt;」。
         /// 只收这一组成员，其它标签页不动；同时只留一个平铺页，旧的先收掉（方块还原成标签页）。
         /// </summary>
@@ -2545,6 +2579,9 @@ namespace OpenLoop.App
             }
             if (items.Count == 0) return;
 
+            // 主控固定到首位：协作视图里它永远排第一并带专属高亮（与普通平铺视图同一个「固定」语义）
+            var pinnedItem = items.FirstOrDefault(i => ReferenceEquals(i.Owner, initiator));
+            if (pinnedItem != null) pinnedItem.Pinned = true;
             // 收进平铺的会话不再占标签页（CloseTab 只摘页面，会话与视图继续活着）
             foreach (var item in items)
                 if (item.Page.Parent != null) CloseTab(item.Page);
@@ -2572,6 +2609,16 @@ namespace OpenLoop.App
             view.DetachRequested += OnTiledDetach;
             view.DetachHoverChanged += OnTiledDetachHover;
             view.Emptied += OnTiledEmptied;
+            // 方块标题右键：按角色让会话重新起标题 / 把这一块摘回普通标签页
+            view.RetitleRequested += item =>
+            {
+                switch (item.Owner)
+                {
+                    case Session session: session.View?.Retitle(); break;
+                    case LoopView loop: loop.Retitle(); break;
+                }
+            };
+            view.MoveOutRequested += item => PromoteFromTiled(item.Owner);
             view.HostEnsureView = session => EnsureView(session);
             // 方块输入的命令要展开左右侧栏时：先把会话摘出平铺视图、挂回普通标签页并激活
             view.HostPromote = PromoteOwner;
@@ -2963,31 +3010,57 @@ namespace OpenLoop.App
             if (page == null) return;
 
             //「会话」页标签没有「自己」可关/可重命名，只给全局动作。
-            // 可关闭的标签第一项必须是「关闭」；菜单按 当前标签 → 视图与活动会话 → 批量关闭 → 全部关闭 分组，隔线隔开。
+            // 一级只留「打开」「关闭」两组（子项去掉开/关字样），另加当前标签自己的「重命名」。
             bool global = page == _overviewPage;
+            bool tiledItem = !global && IsSessionTab(page) && _tiledPage != null && !InTiled(page.Tag);
+
+            var open = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>
+            {
+                new AntdUI.ContextMenuStripItem(Localization.T("所有活动会话")) { ID = "openactive" }
+            };
+            // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
+            // 没有平铺页时不给「加入平铺视图」：单会话平铺页没有意义，还会被「空了就解散」的收尾立刻收掉。
+            if (global)
+                open.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
+            else if (tiledItem)
+                open.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
+
+            var close = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>();
+            if (!global)
+            {
+                close.Add(new AntdUI.ContextMenuStripItem(Localization.T("当前页面")) { ID = "close" });
+                close.Add(new AntdUI.ContextMenuStripItem(Localization.T("其他页面")) { ID = "others" });
+                close.Add(new AntdUI.ContextMenuStripItem(Localization.T("左侧所有页面")) { ID = "left" });
+                close.Add(new AntdUI.ContextMenuStripItem(Localization.T("右侧所有页面")) { ID = "right" });
+                close.Add(new AntdUI.ContextMenuStripItemDivider());
+            }
+            close.Add(new AntdUI.ContextMenuStripItem(Localization.T("所有非活动会话")) { ID = "closenactive" });
+            close.Add(new AntdUI.ContextMenuStripItemDivider());
+            close.Add(new AntdUI.ContextMenuStripItem(Localization.T("所有 Worker 会话")) { ID = "closeworker" });
+            close.Add(new AntdUI.ContextMenuStripItem(Localization.T("所有 Loop 会话")) { ID = "closeloop" });
+            close.Add(new AntdUI.ContextMenuStripItemDivider());
+            close.Add(new AntdUI.ContextMenuStripItem(Localization.T("全部页面")) { ID = "all" });
+
             var items = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>();
             if (!global)
             {
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("Close")) { ID = "close" });
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("重命名")) { ID = "rename" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
-            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开所有活动会话")) { ID = "openactive" });
-            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭所有非活动会话")) { ID = "closenactive" });
-            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
+            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开")) { Sub = open.ToArray() });
+            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("Close")) { Sub = close.ToArray() });
             items.Add(new AntdUI.ContextMenuStripItemDivider());
-            if (!global)
-            {
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭右侧所有页面")) { ID = "right" });
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭左侧所有页面")) { ID = "left" });
-            }
-            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭所有 Worker 会话")) { ID = "closeworker" });
-            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭所有 Loop 会话")) { ID = "closeloop" });
-            items.Add(new AntdUI.ContextMenuStripItemDivider());
-            if (!global) items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭其他页面")) { ID = "others" });
-            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭全部页面")) { ID = "all" });
+            // 最后一项：改进此 Tab 页（统一图标，起改进 Loop 会话，输入框预填界面层次信息）
+            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("改进此Tab页"))
+                { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) });
 
-            AntdUI.ContextMenuStrip.open(_tabs, selected => OnTabMenu(page, selected?.ID), items.ToArray());
+            // 条目偏多：缩小行内边距与行间距，避免菜单拉得过长（AntdUI 的条目高度按文字高度 × 比例算）
+            var config = new AntdUI.ContextMenuStrip.Config(_tabs, selected => OnTabMenu(page, selected?.ID), items.ToArray())
+            {
+                PaddRatio = [0.7f, 0.2f]
+            };
+            config.SetGap(0.12f);
+            AntdUI.ContextMenuStrip.open(config);
         }
 
         private void OnTabMenu(AntdUI.TabPage target, string id)
@@ -2999,12 +3072,17 @@ namespace OpenLoop.App
                 case "openactive": OpenActiveTabs(); break;
                 case "closenactive": CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page)); break;
                 case "tile": OpenTiledView(); break;
+                case "addtile": AddToTiled(target); break;
                 case "right": CloseRange(target, 1); break;
                 case "left": CloseRange(target, -1); break;
                 case "closeworker": CloseTabsWhere(page => page.Tag is Session); break;
                 case "closeloop": CloseTabsWhere(page => page.Tag is LoopView); break;
                 case "others": CloseOthers(target); break;
                 case "all": CloseAll(); break;
+                case "improve":
+                    OpenImproveSession("Tab 页", target.Text, "主窗体",
+                        $"{nameof(MainForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(target)}] 页签", "");
+                    break;
             }
         }
 
@@ -3156,6 +3234,12 @@ namespace OpenLoop.App
             string model = null, string effort = null, string sourceId = null)
         {
             if (turns == null || turns.Count == 0) return;
+            // OpenLoop 自身工作区的旁路属于 Loop（它才是 OpenLoop 的 Worker）：落成 Loop 会话
+            if (Paths.Same(workspace, global::OpenLoop.Service.Source.LoopScope.SessionWorkspace))
+            {
+                EvictSideWorkToLoop(workspace, turns, model, effort, sourceId);
+                return;
+            }
             int steps = turns[^1].ToolStepCount;
             if (_closing)
             {
@@ -3178,6 +3262,26 @@ namespace OpenLoop.App
             RefreshOverview();
             // 旁路跑完：直接打开结果页（与普通会话同一体验，可继续对话）
             ShowSession(session);
+        }
+
+        /// <summary>
+        /// OpenLoop 自身工作区的旁路落成 Loop 会话（Loop 才是 OpenLoop 的 Worker）：
+        /// 历史写进 LoopIndex，打开后与普通 Loop 会话一样可继续对话。
+        /// </summary>
+        private void EvictSideWorkToLoop(string workspace, IReadOnlyList<ChatTurn> turns,
+            string model, string effort, string sourceId)
+        {
+            string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(target)) return;
+            string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+            ChatStore.Save(target, turns.Select(CloneTurn).ToList(), id, model, effort);
+            LoopIndex.Rename(target, id, Localization.T("旁路"), seed: true);
+            string role = _loops.Values.Any(l => string.Equals(l.View?.SessionId, sourceId, StringComparison.Ordinal))
+                ? "loop"
+                : "worker";
+            LinkSession(id, "loop", target, sourceId, role, workspace, SessionLineage.Btw);
+            if (_closing) return;
+            EnsureLoop(target, select: true, id, model: model, effort: effort, sourceWorkspace: workspace);
         }
 
         private static Color StateColor(SessionState state) => state switch
@@ -3377,6 +3481,7 @@ namespace OpenLoop.App
                     case "lang-zh": ApplyLanguage("zh"); break;
                     case "lang-en": ApplyLanguage("en"); break;
                     case "settings": OpenSettings(); break;
+                    case "improve": ImproveCurrentPage(); break;
                     case "about": ShowAbout(); break;
                     case "exit": Close(); break;
                 }
@@ -3388,6 +3493,51 @@ namespace OpenLoop.App
         }
 
         private void OnSettings(object sender, EventArgs e) => OpenSettings();
+
+        /// <summary>顶栏「改进此页」按钮：对当前选中的主窗体区域（Tab 页/会话页）起改进会话。</summary>
+        private void OnImprove(object sender, EventArgs e) => ImproveCurrentPage();
+
+        /// <summary>
+        /// 「改进此页」：以用户当前看到的页面/区域为对象，另起一个 Loop 会话，
+        /// 输入框预填界面元素的准确名称、归属与层次路径，提示用户继续在下方录入修订意见。
+        /// 会话工作区恒为 OpenLoop 自身工作区（改动落在 OpenLoop 源码树），当前项目只读。
+        /// </summary>
+        internal void OpenImproveSession(string kind, string name, string owner, string path, string note)
+        {
+            string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(workspace))
+                workspace = Current?.Workspace ?? _settings.Projects.FirstOrDefault()
+                    ?? global::OpenLoop.Service.Runtime.AppPaths.DataRoot;
+            var view = EnsureLoop(workspace, select: true, sessionId: "",
+                title: Localization.T("改进 ") + DateTime.Now.ToString("HH:mm"), seedTitle: true);
+            if (view == null) return;
+            view.ComposerText = UiImprovePrompt(kind, name, owner, path, note);
+        }
+
+        /// <summary>顶栏按钮/菜单「改进此页」：对象 = 当前选中的 Tab 页（或该页内当前可见的会话/面板区域）。</summary>
+        private void ImproveCurrentPage()
+        {
+            var page = _tabs.SelectedTab as AntdUI.TabPage;
+            if (page == null) return;
+            OpenImproveSession("页", page.Text, "主窗体",
+                $"{nameof(MainForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签", "");
+        }
+
+        /// <summary>
+        /// 预填进改进会话输入框的提示文案：给模型足够准的名字/归属/层次路径，方便按名字定位源码文件；
+        /// 提示用户继续在下方录入对当前区域的修订意见。
+        /// </summary>
+        internal static string UiImprovePrompt(string kind, string name, string owner, string path, string note)
+            => $"""
+            请先依据下面的界面元素定位源码，再等待用户录入修订意见：
+
+            - 类型：{kind}
+            - 名称：{name}
+            - 归属：{owner}
+            - 界面层次路径：{path}
+            {(string.IsNullOrWhiteSpace(note) ? "" : $"- 说明：{note}\n")}
+            你不需要立刻改动：用户会在下方继续描述对当前区域的布局与功能修订意见，逐条答复并落盘即可。
+            """;
 
         /// <summary>顶栏铃铛：随时打开通知记录。</summary>
         private void OnNotifications(object sender, EventArgs e) => NotificationsForm.ShowLog(this);
@@ -3422,9 +3572,28 @@ namespace OpenLoop.App
 
         private void ApplyTheme(string theme)
         {
+            string current = string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme;
+            if (string.Equals(current, theme, StringComparison.OrdinalIgnoreCase))
+            {
+                AppNotify.info(this, Localization.T("主题"), Localization.T("当前已是该主题。"), AntdUI.TAlignFrom.TR, null, 2);
+                return;
+            }
             _settings.Theme = theme;
             try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存主题失败：" + ex.Message); }
-            AppNotify.info(this, Localization.T("主题"), Localization.T("已保存，重启 OpenLoop 后生效。"), AntdUI.TAlignFrom.TR, null, 3);
+            RestartForTheme();
+        }
+
+        /// <summary>
+        /// 三套配色只在启动时应用一次（Program.cs:35）：主题改完走壳交接重启生效，
+        /// A/I 与正在跑的 Worker 会话不动；壳自己进程里有活或目标编辑未保存时拒绝并提示。
+        /// </summary>
+        private void RestartForTheme()
+        {
+            var restart = RestartShell();
+            if (restart.Ok)
+                AppNotify.success(this, Localization.T("主题"), Localization.T("已保存，正在重启 OpenLoop 生效。"), AntdUI.TAlignFrom.TR, null, 3);
+            else
+                AppNotify.warn(this, Localization.T("主题"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.TR, null, 6);
         }
 
         private void OpenSettings()
@@ -3441,6 +3610,8 @@ namespace OpenLoop.App
                 return;
             }
 
+            string themeBefore = _settings.Theme;
+
             using (dialog)
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -3452,6 +3623,10 @@ namespace OpenLoop.App
 
                 _settings = dialog.Result;
                 ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+                bool themeChanged = !string.Equals(
+                    string.IsNullOrWhiteSpace(themeBefore) ? "light" : themeBefore,
+                    string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme,
+                    StringComparison.OrdinalIgnoreCase);
                 try
                 {
                     _settings.Save();
@@ -3460,6 +3635,7 @@ namespace OpenLoop.App
                     _ = DecisionEngine.DetectAsync(_settings, force: true);
                     AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
                         AntdUI.TAlignFrom.TR, null, 2);
+                    if (themeChanged) RestartForTheme();
                 }
                 catch (Exception ex)
                 {
@@ -3538,7 +3714,7 @@ namespace OpenLoop.App
             3. 用户答复后自己动手改，不要直接改 settings.json（运行中的壳不会重新读取）：
                - 开关与下拉：Puppet(target=self, action=invoke, instance=MainForm, method=SetSetting, args=["字段名","新值"])，字段名用 SettingsSummary 里的名字。
                - 提供商与模型：method=ConfigureProvider，args=["名称","接口地址","kind","模型1,模型2","密钥"]；密钥只在用户明确给出时填，没有就传空字符串（表示沿用已保存的）。
-               - 「完全许可」「自动审批」会放宽安全边界，必须逐项拿到用户明确同意才改。
+               - 「完全许可」「自动审批」「工作区外访问」会放宽安全边界，必须逐项拿到用户明确同意才改。
             4. 改完再读一次 SettingsSummary，把实际生效的值告诉用户。主题与语言要重启 OpenLoop 才生效；模型要用户点设置页的「测试连接」或发一条消息验证。
             5. 技能页的启用/停用/安装只能由用户点按钮，你负责说清该动哪个（技能名与来源），用户改完请他确认。
             拿不准就问，不要猜。
@@ -3663,9 +3839,11 @@ namespace OpenLoop.App
                     "Theme=" + (_settings.Theme ?? ""),
                     "FullAccess=" + _settings.FullAccess,
                     "AutoApprove=" + _settings.AutoApprove,
+                    "AllowOutsideWorkspace=" + _settings.AllowOutsideWorkspace,
                     "WebFetchMode=" + (_settings.WebFetchMode ?? ""),
                     "UseAgentsMd=" + _settings.UseAgentsMd,
                     "ThinkingExpandedByDefault=" + _settings.ThinkingExpandedByDefault,
+                    "StreamStyle=" + (_settings.StreamStyle ?? ""),
                     "AutoEvolve=" + _settings.AutoEvolve,
                     "AutoIterate=" + _settings.AutoIterate
                 };
@@ -3698,15 +3876,21 @@ namespace OpenLoop.App
                     if (v is not ("allow" or "ask" or "off")) return OperationResult.Failure("WebFetchMode 只能是 allow / ask / off");
                     _settings.WebFetchMode = v;
                     break;
+                case "StreamStyle":
+                    if (v is not ("round" or "step" or "step-tools"))
+                        return OperationResult.Failure("StreamStyle 只能是 round / step / step-tools");
+                    _settings.StreamStyle = v;
+                    break;
                 case "FullAccess": _settings.FullAccess = flag; break;
                 case "AutoApprove": _settings.AutoApprove = flag; break;
+                case "AllowOutsideWorkspace": _settings.AllowOutsideWorkspace = flag; break;
                 case "UseAgentsMd": _settings.UseAgentsMd = flag; break;
                 case "ThinkingExpandedByDefault": _settings.ThinkingExpandedByDefault = flag; break;
                 case "AutoEvolve": _settings.AutoEvolve = flag; break;
                 case "AutoIterate": _settings.AutoIterate = flag; break;
                 default:
-                    return OperationResult.Failure($"不支持的设置项：{k}（可用 Language/Theme/FullAccess/AutoApprove/" +
-                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/AutoEvolve/AutoIterate）");
+                    return OperationResult.Failure($"不支持的设置项：{k}（可用 Language/Theme/FullAccess/AutoApprove/AllowOutsideWorkspace/" +
+                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/AutoEvolve/AutoIterate）");
             }
             return SaveSettings("已保存 " + k + "=" + value);
         }

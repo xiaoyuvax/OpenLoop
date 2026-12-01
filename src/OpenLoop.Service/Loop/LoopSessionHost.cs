@@ -7,69 +7,22 @@ using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
 using OpenLoop.Service.Storage;
+using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Loop.LoopTurn>;
+using PendingSend = OpenLoop.Service.Sessions.PendingSend;
+using Prompt = OpenLoop.Service.Sessions.HostPrompt;
 
 namespace OpenLoop.Service.Loop
 {
-    /// <summary>Loop 会话的一轮。字段与 <see cref="WorkerSessionHost"/> 的 WorkerTurn 同一套，界面共用同一渲染口径。</summary>
-    public sealed class LoopTurn
+    /// <summary>Loop 会话的一轮。字段与 <see cref="WorkerSessionHost"/> 的 WorkerTurn 共用 <see cref="Sessions.SessionTurn"/>，只保留角色差异。</summary>
+    public sealed class LoopTurn : Sessions.SessionTurn
     {
-        public string User { get; set; } = "";
-        public string Assistant { get; set; } = "";
-        public string Reasoning { get; set; } = "";
-        public string ToolLines { get; set; } = "";
-
-        /// <summary>思维片段与工具调用按发生顺序穿插后的文本；旧记录为空，界面回退到两段式。</summary>
-        public string Timeline { get; set; } = "";
-
-        /// <summary>采集中的顺序块，只在本进程内用，投影出去的是 <see cref="Timeline"/>。</summary>
-        internal RunTimeline TimelineRun { get; set; }
-
         /// <summary>分段投影：正文出现前的思维/工具一段，正文之后又出现思维另起一段（空 = 旧行为）。</summary>
         public List<LoopPhase> Phases { get; set; } = [];
-        public int Steps { get; set; }
-        public long Ms { get; set; }
-        public bool Streaming { get; set; }
-        public bool Failed { get; set; }
-
-        /// <summary>这一轮实际调用的模型与强度（开轮时从会话抄下来）：中途改模型只影响下一轮，
-        /// 详情页靠它显示正在跑的那一轮真正在用的参数。</summary>
-        public string Model { get; set; } = "";
-        public string Effort { get; set; } = "";
-
-        /// <summary>这一轮开始时的上下文窗口（与 Model 同源）。</summary>
-        public int ContextLimit { get; set; }
-
-        /// <summary>即时状态（例如「等待审批：shell …」）：运行中显示在对话尾部，结束时清空。</summary>
-        public string Status { get; set; } = "";
-
-        /// <summary>这一轮开始前的 git 快照 id，界面「撤回对话」用它恢复文件。</summary>
-        public string Checkpoint { get; set; }
-
-        /// <summary>模型结束原因（content_filter 等），界面据此解释空回复。</summary>
-        public string FinishReason { get; set; }
-
-        /// <summary>agent 自动插入的协作提示：界面折叠成一行标题、淡黄底，与用户敲的区分。</summary>
-        public bool Notice { get; set; }
-
-        /// <summary>自动提示的来源：collab（协作）/ mention（私信）/ puppet（Puppet 动作）。</summary>
-        public string NoticeKind { get; set; } = string.Empty;
-
-        /// <summary>被排队里的「立即」消息顶替（不是用户停止）：正文为空时不补占位说明。</summary>
-        public bool Superseded { get; set; }
-
-        /// <summary>这一轮运行期间插进来的宿主消息（后台回调 / 同伴播报）：界面按宿主提示折成一行，
-        /// 不占轮次、也不进模型上下文（模型侧已经按 transcript 的 user 消息收到）。</summary>
-        public List<ChatNoteEntry> Notes { get; set; } = [];
-
-        /// <summary>这一轮结束时的完整消息（含工具调用/结果），用于下一轮的上下文。</summary>
-        public List<LlmMessage> Transcript { get; set; }
     }
 
     /// <summary>一轮里的一段：（本段思维与工具过程，本段正文）。</summary>
-    public sealed class LoopPhase
+    public sealed class LoopPhase : Sessions.SessionPhase
     {
-        public string Thinking { get; set; }
-        public string Answer { get; set; }
     }
 
     /// <summary>等待界面应答的审批/确认。答案经 /api/loop/sessions/{id}/approval 回来。</summary>
@@ -149,15 +102,8 @@ namespace OpenLoop.Service.Loop
     /// Loop 会话宿主：拥有会话、队列与运行状态，跑在 I 进程里，不依赖任何界面。
     /// 结构逐件对齐 WorkerSessionHost（壳只是轮询视图，跨进程用 revision 轮询）。
     /// </summary>
-    public sealed partial class LoopSessionHost
+    public sealed partial class LoopSessionHost : OpenLoop.Service.Sessions.SessionHostBase<LoopTurn>
     {
-        public const string Idle = "idle";
-        public const string Running = "running";
-        public const string Done = "done";
-        public const string Interrupted = "interrupted";
-
-        private readonly Dictionary<string, Session> _sessions = new(StringComparer.OrdinalIgnoreCase);
-        private readonly object _lock = new();
         /// <summary>落盘的串行锁：checkpoint、收尾、退出兜底可能同时写同一个文件（共用 .tmp 名，撞了会丢内容）。</summary>
         private readonly object _persistGate = new();
 
@@ -172,9 +118,6 @@ namespace OpenLoop.Service.Loop
         /// 它跑在 A，不在本宿主的会话表里（F-73bb7db9）。I 接线时注入，测试可给假实现。
         /// </summary>
         public IWorkerSessionSource WorkerSessions { get; set; }
-
-        /// <summary>会话有任何变化时触发（参数是会话 id）。可能在线程池线程上触发。</summary>
-        public event Action<string> Changed;
 
         /// <summary>有会话正在跑（/bus/restart 忙时拒绝）。</summary>
         public bool IsBusy
@@ -256,6 +199,12 @@ namespace OpenLoop.Service.Loop
             {
                 AppLog.Warn("计算上下文上限失败：" + ex.Message);
             }
+
+            // 冷启动（Web 打开旧会话）：标题在 loops.json 里，快照也要带，否则页头丢标题
+            var ledger = LoopLedgerList()
+                .FirstOrDefault(i => LoopLedgerRef_SamePath(i.Workspace, session.Workspace)
+                                     && string.Equals(i.Id, session.Id, StringComparison.Ordinal));
+            session.Title = ledger.Title;
 
             lock (_lock) _sessions[session.Id] = session;
             // I 重启后会话是懒建的：上次登记的协作监测在这里接着跑（与 A 侧 ResumeCollab 同语义）
@@ -341,101 +290,8 @@ namespace OpenLoop.Service.Loop
                     if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
                 }
 
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             return true;
-        }
-
-        /// <summary>用户点「跳过限流」：本地限流对当前模型暂停一段时间（代价是可能触发上游 429）。</summary>
-        public bool SkipThrottle(string id, int minutes)
-        {
-            if (minutes <= 0) return false;
-            string model;
-            lock (_lock)
-            {
-                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
-                model = session.Model;
-            }
-            OpenLoop.Core.Reasoning.CallRate.Skip(model, TimeSpan.FromMinutes(minutes));
-            Changed?.Invoke(id);
-            return true;
-        }
-
-        /// <summary>空闲时立即开跑；运行中则排队，等当前轮结束按顺序执行。immediate=运行中插到队首并软打断本轮。</summary>
-        /// <param name="noticeKind">非空 = 宿主生成的提示（不是用户敲的）：界面折成一行、淡黄底。</param>
-        public bool Send(string id, string tag, string text, bool immediate = false,
-            string imageModel = null, IReadOnlyList<string> attachments = null, string context = null,
-            string noticeKind = null)
-        {
-            if (string.IsNullOrWhiteSpace(text) && (attachments == null || attachments.Count == 0)) return false;
-            // 宿主消息与用户消息完全分开：宿主消息不带附件（调用方误传也丢掉，丢完没正文就不发）
-            if (!string.IsNullOrWhiteSpace(noticeKind))
-            {
-                attachments = null;
-                if (string.IsNullOrWhiteSpace(text)) return false;
-            }
-
-            string described = Attachments.Describe(attachments);
-            if (described.Length > 0)
-                text = string.IsNullOrWhiteSpace(text) ? described : text.TrimEnd() + "\n\n" + described;
-
-            Session session;
-            lock (_lock)
-            {
-                if (!_sessions.TryGetValue(id ?? "", out session)) return false;
-                session.UserEpoch++;
-                // 用户又说话了：上一轮「停止」留下的暂停到此为止，轮后队列照常续发
-                session.Paused = false;
-                if (!string.IsNullOrWhiteSpace(imageModel)) session.ImageModel = imageModel;
-                if (session.State == Running)
-                {
-                    if (immediate)
-                    {
-                        session.Pending.Insert(0, new PendingSend
-                        {
-                            Text = text, Tag = tag ?? "task", Immediate = true,
-                            ImageModel = imageModel, Attachments = attachments, Context = context,
-                            NoticeKind = noticeKind
-                        });
-                    }
-                    else session.Pending.Add(new PendingSend
-                    {
-                        Text = text, Tag = tag ?? "task",
-                        ImageModel = imageModel, Attachments = attachments, Context = context,
-                        NoticeKind = noticeKind
-                    });
-                    session.Revision++;
-                }
-                else
-                {
-                    Start(session, tag ?? "task", text, imageModel, attachments, context, noticeKind);
-                }
-            }
-
-            Changed?.Invoke(id);
-            return true;
-        }
-
-        /// <summary>停止当前轮，并暂停自动续跑（队列保留）。StopSource 不在此预写（与 Worker 侧同语义：收尾时推断）。</summary>
-        public bool Stop(string id)
-        {
-            lock (_lock)
-            {
-                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
-                session.Paused = true;
-                session.Cancel?.Cancel();
-                session.UserEpoch++;
-                session.Revision++;
-            }
-
-            Changed?.Invoke(id);
-            return true;
-        }
-
-        /// <summary>当前轮该在下一个 step 前收尾吗：显式软停止，或队列里还有「立即」项。</summary>
-        private bool ShouldStopRun(Session session)
-        {
-            // 只有「立即」项才算插队：同伴播报这类顺带告知排在队尾、不标 Immediate（F-e5cec5a7）
-            lock (_lock) return session.Interrupt || session.Pending.Exists(p => p.Immediate);
         }
 
         /// <summary>
@@ -453,7 +309,7 @@ namespace OpenLoop.Service.Loop
                 session.Revision++;
             }
 
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             return true;
         }
 
@@ -476,42 +332,7 @@ namespace OpenLoop.Service.Loop
                 }
             }
 
-            Changed?.Invoke(id);
-            return true;
-        }
-
-        /// <summary>丢掉第 keepTurns 轮之后的历史。服务端不删文件，下一次发送会把撤回的轮次带回来。</summary>
-        public bool Truncate(string id, int keepTurns)
-        {
-            Session session;
-            lock (_lock)
-            {
-                if (!_sessions.TryGetValue(id ?? "", out session)) return false;
-                if (session.State == Running) return false;
-                int keep = Math.Clamp(keepTurns, 0, session.Turns.Count);
-                if (keep == session.Turns.Count) return true;
-                session.Turns.RemoveRange(keep, session.Turns.Count - keep);
-                session.UserEpoch++;
-                session.Revision++;
-            }
-
-            Changed?.Invoke(id);
-            Persist(session);
-            return true;
-        }
-
-        public bool RemovePending(string id, int index)
-        {
-            lock (_lock)
-            {
-                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
-                if (index < 0 || index >= session.Pending.Count) return false;
-                session.Pending.RemoveAt(index);
-                session.UserEpoch++;
-                session.Revision++;
-            }
-
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             return true;
         }
 
@@ -543,14 +364,14 @@ namespace OpenLoop.Service.Loop
                         Auto = item.Auto
                     };
                     session.Cancel?.Cancel();
-                    Changed?.Invoke(id);
+                    RaiseChanged(id);
                     return true;
                 }
 
                 Start(session, item.Tag ?? "task", item.Text, item.ImageModel, item.Attachments, item.Context, NoticeKindOf(item));
             }
 
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             return true;
         }
 
@@ -577,7 +398,7 @@ namespace OpenLoop.Service.Loop
                 if (session.State == Running)
                 {
                     // 打断由 Pending 里的即时项驱动（见 ShouldStopRun），撤回该项后自然不再截断
-                    Changed?.Invoke(id);
+                    RaiseChanged(id);
                     return true;
                 }
 
@@ -586,7 +407,7 @@ namespace OpenLoop.Service.Loop
                     MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]));
             }
 
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             return true;
         }
 
@@ -601,24 +422,9 @@ namespace OpenLoop.Service.Loop
                 session.Cancel?.Cancel();
             }
 
-            Changed?.Invoke(id);
+            RaiseChanged(id);
             OpenLoop.Service.Web.SessionBoard.Leaving(
                 OpenLoop.Core.Agent.AgentIdentity.IdForLoop(session.Id, session.Workspace), LastWords(session));
-            return true;
-        }
-
-        /// <summary>回答一个等待中的审批/确认：0 = 拒绝，1 = 允许一次，2 = 同类后续都允许。</summary>
-        public bool ResolvePrompt(string id, string promptId, int decision)
-        {
-            Prompt prompt;
-            lock (_lock)
-            {
-                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
-                prompt = session.Prompts.FirstOrDefault(p => p.Id == promptId);
-            }
-
-            if (prompt == null) return false;
-            prompt.Decision.TrySetResult(decision);
             return true;
         }
 
@@ -646,7 +452,7 @@ namespace OpenLoop.Service.Loop
                 session.Revision++;
             }
 
-            Changed?.Invoke(resolved);
+            RaiseChanged(resolved);
             return true;
         }
 
@@ -664,14 +470,6 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        /// <summary>会话关闭时留给留言板的最后一句：优先最后一条回答。</summary>
-        private static string LastWords(Session session)
-        {
-            var last = session.Turns.LastOrDefault();
-            if (last?.Streaming == true) return "（会话被关闭，任务未完成）";
-            return string.IsNullOrWhiteSpace(last?.Assistant) ? "（会话结束）" : last.Assistant;
-        }
-
         /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮。</summary>
         private static List<PendingSend> TakeBatch(List<PendingSend> pending)
         {
@@ -682,9 +480,6 @@ namespace OpenLoop.Service.Loop
             foreach (var item in batch) pending.Remove(item);
             return batch;
         }
-
-        private static bool IsNotice(PendingSend item)
-            => item.Auto || !string.IsNullOrWhiteSpace(item.NoticeKind);
 
         /// <summary>合并批次的提示来源：agent 自动插入（Auto）与宿主显式标记（NoticeKind）都按协作提示样式显示。</summary>
         private static string NoticeKindOf(PendingSend item)
@@ -712,10 +507,13 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>按时间线切段投影；没有采集数据（旧会话）时沿用已有分段。</summary>
-        private static List<LoopPhase> PhasesOf(LoopTurn turn)
+        private static List<LoopPhase> PhasesOf(LoopTurn turn, PhaseStyle style)
         {
-            var phases = turn.TimelineRun?.RenderPhases()
-                .Select(p => new LoopPhase { Thinking = p.Thinking, Answer = p.Answer }).ToList()
+            var phases = turn.TimelineRun?.RenderPhases(style)
+                .Select(p => new LoopPhase
+                {
+                    Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
+                }).ToList()
                 ?? turn.Phases ?? [];
             // 失败/停止轮的正文是接口提示：挂到末段，否则被分段的正文顶掉、用户看不到报错
             if (phases.Count > 0 && !turn.Streaming && ServerNotice.IsNotice(turn.Assistant))
@@ -730,6 +528,7 @@ namespace OpenLoop.Service.Loop
             Model = session.Model,
             Effort = session.Effort,
             ImageModel = session.ImageModel,
+            Title = session.Title,
             State = session.State,
             Revision = session.Revision,
             Paused = session.Paused,
@@ -771,6 +570,7 @@ namespace OpenLoop.Service.Loop
             Revision = session.Revision,
             Paused = session.Paused,
             TraceDirectory = session.TraceDirectory,
+            Title = session.Title,
             Outcome = session.Outcome,
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
@@ -792,7 +592,7 @@ namespace OpenLoop.Service.Loop
                 Reasoning = t.Reasoning,
                 ToolLines = t.ToolLines,
                 Timeline = t.TimelineRun?.Render() ?? t.Timeline,
-                Phases = PhasesOf(t),
+                Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle)),
                 Steps = t.Steps,
                 Ms = t.Ms,
                 Streaming = t.Streaming,
@@ -869,119 +669,5 @@ namespace OpenLoop.Service.Loop
             : string.IsNullOrEmpty(status) ? line
             : status.Contains(line) ? status
             : status + "\n" + line;
-
-        private sealed class PendingSend
-        {
-            public string Text { get; init; }
-            public string Tag { get; init; }
-            public bool Immediate { get; set; }
-
-            /// <summary>只给模型看的补充上下文（@ 引用的其他会话），不写进界面上的用户消息。</summary>
-            public string Context { get; init; }
-
-            /// <summary>agent 自动插入（协作监测汇报等），不是用户敲的。</summary>
-            public bool Auto { get; init; }
-
-            /// <summary>宿主显式给的提示来源（如 host）：非空即按宿主提示显示。</summary>
-            public string NoticeKind { get; init; }
-            public string ImageModel { get; init; }
-            public IReadOnlyList<string> Attachments { get; init; }
-        }
-
-        private sealed class Session
-        {
-            public string Id { get; init; }
-            public string Workspace { get; init; }
-            public string Model { get; set; }
-            public string Effort { get; set; }
-            public string ImageModel { get; set; }
-            public Func<AppSettings> Settings { get; init; }
-            public DateTime CreatedAt { get; } = DateTime.UtcNow;
-            public List<LoopTurn> Turns { get; } = [];
-            public List<PendingSend> Pending { get; } = [];
-            public List<Prompt> Prompts { get; } = [];
-
-            /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
-            public List<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; } = [];
-
-            /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项。</summary>
-            public List<(string Text, string Label, string Kind)> Inbox { get; } = [];
-
-            /// <summary>已交给当前轮、还没换来下一次模型请求的宿主消息：收尾时放回队列。</summary>
-            public List<(string Text, string Label, string Kind)> InboxHanded { get; } = [];
-
-            /// <summary>已经提醒过「原生 shell 后台不会回来」：同一个会话只提醒一次，别把模型推进重试循环。</summary>
-            public bool BackgroundWarned { get; set; }
-
-            public string State { get; set; } = Idle;
-            public int Revision { get; set; }
-
-            /// <summary>用户动过这个会话的次数；免费额度自愈靠它判断该不该继续重试。</summary>
-            public int UserEpoch { get; set; }
-            public bool Paused { get; set; }
-
-            /// <summary>软停止：让当前轮在下一个 step 前收尾（进行中的工具不打断）。</summary>
-            public bool Interrupt { get; set; }
-
-            /// <summary>「立即发送」顶替当前轮：本轮停稳后只发这一条。</summary>
-            public PendingSend SendSingleAfterStop { get; set; }
-
-            /// <summary>手动 /compact 进行中：防止并发触发；轮询/发送路径可据此提示。</summary>
-            public bool Compacting { get; set; }
-
-            public int Steps { get; set; }
-            public string TraceDirectory { get; set; }
-            public string Outcome { get; set; }
-            public decimal? Cost { get; set; }
-            public int? ContextTokens { get; set; }
-
-            /// <summary>
-            /// 上下文上限：建会话 / 换模型时算一次存下来。快照每 250ms 投影一次，
-            /// 每次按模型查设置与上限表是不必要的开销（settings.json 读盘）。
-            /// </summary>
-            public int ContextLimit { get; set; }
-
-            /// <summary>本地限流拦下请求的计数与最近一次详情（界面按 Seq 判断有没有新的要弹通知）。</summary>
-            public int ThrottleSeq { get; set; }
-            public string ThrottleModel { get; set; }
-            public int ThrottlePerMinute { get; set; }
-            public int ThrottleWaitedMs { get; set; }
-
-            /// <summary>上次投影给客户端的等待状态：翻转时推一下 Revision，否则正文没变时客户端不会换帧。</summary>
-            public bool ThrottleWaiting { get; set; }
-
-            /// <summary>这份会话最后一次落盘的时间（从文件 mtime 取）；null = 新会话。</summary>
-            public DateTime? LastSavedAt { get; set; }
-
-            /// <summary>上一次中途快照的时间；与 CheckpointEvery 一起做节流。</summary>
-            public DateTime LastCheckpointAt { get; set; }
-
-            /// <summary>中途快照的节流间隔：开轮时从账本读一次。</summary>
-            public TimeSpan CheckpointEvery { get; set; } = ChatHistory.DefaultCheckpointInterval;
-
-            /// <summary>历史是用别的模型写的（前缀缓存对不上）。</summary>
-            public bool ModelChanged { get; set; }
-
-            /// <summary>冷启动整理只做一次。</summary>
-            public bool HistoryPruned { get; set; }
-
-            /// <summary>已经提醒过的环境缺口（缺 git / 源码过旧等）：每个会话只提示一次。</summary>
-            public bool EnvironmentNoticed { get; set; }
-            public string StopSource { get; set; }
-            public CancellationTokenSource Cancel { get; set; }
-        }
-
-        private sealed class Prompt
-        {
-            public string Id { get; init; }
-            public string Kind { get; init; }
-            public string Category { get; init; }
-            public string Text { get; init; }
-            public string Tool { get; init; }
-            public string Detail { get; init; }
-            public string Reason { get; init; }
-            public TaskCompletionSource<int> Decision { get; } =
-                new(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
     }
 }

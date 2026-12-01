@@ -139,8 +139,10 @@ namespace OpenLoop.Service.Tests
             // markdown 以 JSON 字符串嵌入：原文里的 | 与中文都在脚本里
             string escaped = System.Text.Json.JsonSerializer.Serialize(markdown);
             Assert.Contains(escaped, js, StringComparison.Ordinal);
-            // 脚本是一次性 IIFE，注入后返回行列数与 max-content 量出的宽高/视口宽
-            Assert.Contains("JSON.stringify({header:header.length,rows:rows.length,width:tw,height:ph,viewport:window.innerWidth})", js);
+            // 脚本是一次性 IIFE，注入后返回行列数与表格自身的自然宽高（不能量页面高度：模板里 html,body 是 100% 高）
+            Assert.Contains("width:tw,height:theight,viewport:window.innerWidth,overflowX:over", js);
+            Assert.Contains("tbl.getBoundingClientRect().height", js);
+            Assert.DoesNotContain("documentElement.scrollHeight", js);
             // 不写盘：脚本没有任何文件/磁盘操作
             Assert.DoesNotContain("File", js);
             Assert.DoesNotContain("fetch", js);
@@ -159,6 +161,28 @@ namespace OpenLoop.Service.Tests
             Assert.Null(LoopAppLayout.ParseTableMetric(null));
             Assert.Null(LoopAppLayout.ParseTableMetric(""));
             Assert.Null(LoopAppLayout.ParseTableMetric("null"));
+        }
+
+        /// <summary>
+        /// 独立窗口客户区 = 内容尺寸 + 留白，封顶屏幕工作区 90%，并换算回物理像素。
+        /// 250% DPI 下：内容 680x90 DIP → 728x180 DIP（高度取下限）→ 1820x450 物理像素。
+        /// </summary>
+        [Fact]
+        public void Float_window_client_size_follows_the_content_and_the_screen()
+        {
+            var small = LoopAppLayout.FitWindow(680, 90, 2560, 1400, 2.5);
+            Assert.Equal(1820, small.Width);
+            Assert.Equal(450, small.Height);
+
+            // 内容比屏幕还大：封顶工作区 90%（2560x1400 物理 → 921x504 DIP）
+            var huge = LoopAppLayout.FitWindow(3000, 2000, 2560, 1400, 2.5);
+            Assert.Equal(2302, huge.Width);
+            Assert.Equal(1260, huge.Height);
+
+            // 100% DPI：不留 DPI 换算的误差
+            var plain = LoopAppLayout.FitWindow(300, 120, 1920, 1080, 1);
+            Assert.Equal(348, plain.Width);
+            Assert.Equal(180, plain.Height);
         }
 
         [Fact]

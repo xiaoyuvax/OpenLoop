@@ -71,6 +71,10 @@ namespace OpenLoop.Service.Storage
     /// <summary>一轮里的一段：（本段思维与工具过程，本段正文）。</summary>
     public sealed class ChatPhaseEntry
     {
+        /// <summary>本段起始的步号（一次模型请求一步）；0 = 不分步（按轮）。</summary>
+        public int Step { get; set; }
+        /// <summary>本段跨了几步。</summary>
+        public int StepSpan { get; set; }
         public string Thinking { get; set; }
         public string Answer { get; set; }
     }
@@ -142,6 +146,14 @@ namespace OpenLoop.Service.Storage
                 : OpenLoop.Core.Messages.ServerNotice.BlankTurn;
             return head + (steps > 0 ? $"，已执行 {steps} 步；说「继续」会接着做。）" : "；说「继续」会重新开一轮。）");
         }
+
+        /// <summary>
+        /// 上下文压缩的宿主消息：首行是压缩前后的占用，空行后接摘要（界面把摘要折在标题下，
+        /// 用户按需展开核对「模型现在还记得什么」）。
+        /// </summary>
+        public static string CompactionNote(int before, int after, string summary)
+            => $"{before:N0} → {after:N0} tokens"
+                + (string.IsNullOrWhiteSpace(summary) ? "" : "\n\n" + summary.Trim());
 
         public static string Dir => Root ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenLoop", "chats");
@@ -619,7 +631,7 @@ namespace OpenLoop.Service.Storage
         public string Workspace { get; set; }
         public string Title { get; set; }
 
-        /// <summary>标题是用户手动改的：自动总结（首轮/结束时）不再覆盖；旧索引没有这一项 = false。</summary>
+        /// <summary>标题是用户手动改的：自动总结（会话启动时那次）不再覆盖；旧索引没有这一项 = false。</summary>
         public bool TitleManual { get; set; }
 
         /// <summary>最后一轮的步数（与界面一致）：会话列表在冷启动时不读 30MB 的对话文件也能显示步数。</summary>

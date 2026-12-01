@@ -108,12 +108,14 @@ namespace OpenLoop.Service.Tests
             string aBody = Encoding.UTF8.GetString(a.Response.Buffer);
             Assert.Contains("\"worker\":true", aBody);
             Assert.Contains("\"loop\":true", aBody);
+            Assert.Contains("\"browserIdle\":", aBody);
 
             var i = Get("/api/capabilities", header: Key);
             Assert.True(new LoopApiHandler(new LoopService(), new IterationService(), Key).Handle(i));
             string iBody = Encoding.UTF8.GetString(i.Response.Buffer);
             Assert.Contains("\"worker\":false", iBody);
             Assert.Contains("\"loop\":true", iBody);
+            Assert.Contains("\"browserIdle\":", iBody);
         }
     }
 }

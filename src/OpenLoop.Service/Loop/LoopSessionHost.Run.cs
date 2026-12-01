@@ -16,6 +16,9 @@ using OpenLoop.Service.Source;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Web;
 using OpenLoop.Service.Worker;
+using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Loop.LoopTurn>;
+using PendingSend = OpenLoop.Service.Sessions.PendingSend;
+using Prompt = OpenLoop.Service.Sessions.HostPrompt;
 
 namespace OpenLoop.Service.Loop
 {
@@ -65,7 +68,7 @@ namespace OpenLoop.Service.Loop
                 session.Prompts.Add(prompt);
                 session.Revision++;
             }
-            Changed?.Invoke(session.Id);
+            RaiseChanged(session.Id);
 
             try
             {
@@ -84,7 +87,7 @@ namespace OpenLoop.Service.Loop
                     session.Prompts.Remove(prompt);
                     session.Revision++;
                 }
-                Changed?.Invoke(session.Id);
+                RaiseChanged(session.Id);
             }
         }
 
@@ -107,7 +110,7 @@ namespace OpenLoop.Service.Loop
 
         private static readonly TimeSpan IdleBeforePrune = TimeSpan.FromMinutes(60);
 
-        private void Start(Session session, string tag, string text,
+        private protected override void Start(Session session, string tag, string text,
             string imageModel = null, IReadOnlyList<string> attachments = null, string context = null,
             string noticeKind = null)
         {
@@ -279,6 +282,8 @@ namespace OpenLoop.Service.Loop
                 {
                     lock (_lock)
                     {
+                        // 一次模型请求 = 一步：分段按它切（设置项「流式输出样式」）
+                        (turn.TimelineRun ??= new RunTimeline()).Step();
                         promptTokens = tokens;
                         liveTokens = 0;
                         session.ContextTokens = tokens;
@@ -359,6 +364,13 @@ namespace OpenLoop.Service.Loop
                     turn.Failed = result.Outcome == "error";
                     turn.FinishReason = result.FinishReason;
                     turn.Transcript = result.Transcript?.ToList();
+                    // 本轮自动压缩过：在轮次末尾留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）
+                    if (result.Compaction is { } compaction)
+                        turn.Notes.Add(new ChatNoteEntry
+                        {
+                            Kind = "compact",
+                            Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary)
+                        });
                     (turn.TimelineRun ??= new RunTimeline()).FeedAnswerTail(turn.Assistant);
                     session.Outcome = result.Outcome;
                     session.Cost = result.Cost;
@@ -392,12 +404,14 @@ namespace OpenLoop.Service.Loop
                     }
                 }
 
+                MaybeAutoTitle(session);
+
                 // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
                 if (!startedNext)
                     OpenLoop.Service.Web.SessionBoard.Finished(
                         AgentIdentity.IdForLoop(session.Id, session.Workspace));
 
-                Changed?.Invoke(id);
+                RaiseChanged(id);
                 Persist(session);
 
                 // 本轮把命令交给了运行时的后台（随会话清理被杀、不会回调）：提醒模型改用 background=true，
@@ -432,7 +446,7 @@ namespace OpenLoop.Service.Loop
                 session.Background.Add(command);
                 session.Revision++;
             }
-            Changed?.Invoke(session.Id);
+            RaiseChanged(session.Id);
 
             _ = Task.Run(async () =>
             {
@@ -457,7 +471,7 @@ namespace OpenLoop.Service.Loop
                             session.Background.Remove(command);
                             session.Revision++;
                         }
-                        Changed?.Invoke(session.Id);
+                        RaiseChanged(session.Id);
                     });
                 }
                 else
@@ -470,7 +484,7 @@ namespace OpenLoop.Service.Loop
                 }
 
                 if (!Deliver(session.Id, text, command.Label)) return;
-                Changed?.Invoke(session.Id);
+                RaiseChanged(session.Id);
             });
         }
 
@@ -557,7 +571,7 @@ namespace OpenLoop.Service.Loop
                     Start(session, tag, text, noticeKind: tag);
             }
 
-            Changed?.Invoke(session.Id);
+            RaiseChanged(session.Id);
             return true;
         }
 
@@ -727,6 +741,7 @@ namespace OpenLoop.Service.Loop
                 result.FinalAnswer = answer;
                 result.Transcript = run.Transcript;
                 result.Compressed = run.Compressed;
+                result.Compaction = run.Compaction;
                 result.ContextTokens = run.ContextTokens;
                 result.BudgetExhausted = run.BudgetExhausted;
                 result.StoppedByUser = run.StoppedByUser;
@@ -815,7 +830,7 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>把会话的轮次写到 chats/（kind=loop，与壳内 Loop 会话同一个文件格式）。</summary>
-        private void Persist(Session session)
+        private protected override void Persist(Session session)
         {
             List<ChatEntry> entries;
             string workspace;
@@ -834,8 +849,11 @@ namespace OpenLoop.Service.Loop
                     Reasoning = t.Reasoning,
                     ToolLines = t.ToolLines,
                     Timeline = t.TimelineRun?.Render() ?? t.Timeline,
-                    Phases = PhasesOf(t).Select(p => new ChatPhaseEntry
-                    { Thinking = p.Thinking, Answer = p.Answer }).ToList(),
+                    Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle))
+                        .Select(p => new ChatPhaseEntry
+                        {
+                            Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
+                        }).ToList(),
                     Steps = t.Steps,
                     Ms = t.Ms,
                     Superseded = t.Superseded,
@@ -865,6 +883,42 @@ namespace OpenLoop.Service.Loop
                 // Loop 会话小账本（loops.json）：Service 层没有 App 的 LoopIndex，这里按同一 JSON 形状直接维护
                 LoopLedgerTouch(workspace, id, steps);
             }
+        }
+
+        /// <summary>
+        /// 首轮收尾后自动起标题并写回 loops.json：Web / Puppet 建的 Loop 会话没有壳，标题只能在这里生成
+        /// （壳的手动「总结标题」仍可覆盖）。已有标题或建会话时的占位标题不动，失败静默、不重试。
+        /// </summary>
+        private void MaybeAutoTitle(Session session)
+        {
+            string workspace;
+            string sid;
+            string model;
+            AppSettings settings;
+            List<(string User, string Assistant)> turns;
+            lock (_lock)
+            {
+                if (session.Turns.Count(t => !t.Notice) != 1) return;
+                workspace = session.Workspace;
+                sid = string.IsNullOrWhiteSpace(session.Id) ? "loop" : session.Id;
+                model = session.Model;
+                settings = session.Settings();
+                turns = session.Turns.Where(t => !t.Notice && t.User != null)
+                    .Select(t => (t.User, t.Assistant ?? "")).ToList();
+            }
+            SessionTitles.TryAuto(settings, workspace, model, turns,
+                () => LoopLedgerList().Any(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
+                    && string.Equals(i.Id, sid, StringComparison.Ordinal)
+                    && !i.Seed && !string.IsNullOrWhiteSpace(i.Title)),
+                title =>
+                {
+                    lock (_lock)
+                    {
+                        session.Title = title;
+                        session.Revision++;
+                    }
+                    LoopLedgerTouch(workspace, sid, null, title);
+                });
         }
 
         /// <summary>loops.json 的 Service 侧读写（与 App 的 LoopIndex 同一文件、同一形状）。</summary>
@@ -908,7 +962,7 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        private static void LoopLedgerTouch(string workspace, string sessionId, int? steps)
+        private static void LoopLedgerTouch(string workspace, string sessionId, int? steps, string title = null)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             try
@@ -928,9 +982,10 @@ namespace OpenLoop.Service.Loop
                     Workspace = workspace,
                     UpdatedAt = DateTimeOffset.Now,
                     Id = id,
-                    Title = existing?.Title,
+                    Title = title ?? existing?.Title,
                     Steps = steps ?? existing?.Steps ?? 0,
-                    Seed = existing?.Seed ?? false
+                    // 自动生成的标题不算占位：设过标题就把 Seed 收掉
+                    Seed = title == null && (existing?.Seed ?? false)
                 });
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
                 string temp = path + ".tmp";

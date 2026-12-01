@@ -9,9 +9,18 @@ namespace OpenLoop.Core.OpenCode
         public static Func<OpenCodePermission, bool> Decider(string workspace, ApprovalHandler approve)
             => approve == null
                 ? null
-                : permission => approve(new ApprovalRequest(
-                    KindFor(workspace, permission), permission.Action, Describe(permission), "OpenCode"))
-                    != ApprovalDecision.Deny;
+                : permission => !IsBlockedAction(permission.Action)
+                    && approve(new ApprovalRequest(
+                        KindFor(workspace, permission), permission.Action, Describe(permission), "OpenCode"))
+                        != ApprovalDecision.Deny;
+
+        /// <summary>
+        /// OpenCode 自带的命令执行与子任务一律拒绝，不走审批（F-1880408d）：
+        /// 点「允许」就等于让运行时进程绕过宿主 Shell（超时/后台/输出上限）直接跑，
+        /// 与「禁止原生 shell」的约定冲突；受控入口是宿主自己的 Shell 工具。
+        /// </summary>
+        public static bool IsBlockedAction(string action)
+            => (action ?? "").Trim().ToLowerInvariant() is "shell" or "bash" or "task";
 
         public static ApprovalKind KindFor(string workspace, OpenCodePermission permission)
         {

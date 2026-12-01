@@ -10,6 +10,7 @@
         private FlowLayoutPanel _headerRight;
         private AntdUI.Button _btnPanel;
         private AntdUI.Button _btnSummary;
+        private AntdUI.Button _btnImprove;
         private Panel _line;
         private SplitContainer _upperSplit;
         private SplitContainer _targetSplit;
@@ -71,6 +72,7 @@
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing) StopSideIdle();
             if (disposing) _tips?.Dispose();
             if (disposing && (components != null)) components.Dispose();
             base.Dispose(disposing);
@@ -87,6 +89,7 @@
             _headerRight = new FlowLayoutPanel();
             _btnPanel = new AntdUI.Button();
             _btnSummary = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
             _line = new Panel();
             _upperSplit = new SplitContainer();
             _targetSplit = new SplitContainer();
@@ -207,10 +210,21 @@
             _btnSummary.Margin = new Padding(0, 5, 6, 5);
             _btnSummary.Click += OnSummarize;
 
+            // 「改进此页」：对当前 Loop 页起改进会话（Loop 自身也是 OpenLoop 的界面，照常可提）
+            _btnImprove.Name = "btnImprove";
+            _btnImprove.Width = 30;
+            _btnImprove.Height = 30;
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Margin = new Padding(0, 5, 6, 5);
+            _btnImprove.Click += OnImprovePage;
+
             _header.Controls.Add(_btnSummary, 0, 0);
             _header.Controls.Add(_lblTitle, 1, 0);
             _header.Controls.Add(_headerRight, 2, 0);
             _headerRight.Controls.Add(_btnPanel);
+            _headerRight.Controls.Add(_btnImprove);
 
             _line.Dock = DockStyle.Fill;
             _line.BackColor = UiStyle.Border;
@@ -257,10 +271,8 @@
             _sideTabs.Height = 32;
             _sideTabs.Margin = new Padding(0);
             _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = Localization.T("TabDetail") });
-            // 「旁路」页不预置：用过 /btw 才有这一页，平时不占位（与「网页」页同一套按需出现）
+            // 「旁路」「Puppet」「LoopApp」页都不预置：分别是 /btw、/puppet、/loopapp 用到时才插
             _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = "Harness" });
-            _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = "Puppet" });
-            _sideTabs.Items.Add(new AntdUI.SegmentedItem { Text = "LoopApp" });
             // 「网页」页不预置：只有 Agent 打开浏览器时才插入，用户点不出一个空 WebView
             _sideTabs.SelectIndex = 0;
             _sideTabs.SelectIndexChanged += OnSidePageChanged;

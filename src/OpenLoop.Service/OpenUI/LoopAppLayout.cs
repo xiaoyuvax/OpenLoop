@@ -104,6 +104,31 @@ namespace OpenLoop.Service.OpenUI
                    || content.OverflowX > OverflowTolerance;
         }
 
+        /// <summary>独立窗口比内容多留的空白（DIP）：滚动条、页边距，不让内容贴边</summary>
+        public const int FitMargin = 48;
+
+        /// <summary>独立窗口客户区的下限（DIP）：再小的内容也给一个能读的窗</summary>
+        public const int FitMinWidth = 260;
+        public const int FitMinHeight = 180;
+
+        /// <summary>窗口最多占屏幕工作区的比例；再大就交给页面滚动条</summary>
+        private const double FitMaxRatio = 0.9;
+
+        /// <summary>
+        /// 独立窗口的客户区尺寸（物理像素）：内容尺寸（DIP）+ 留白，封顶屏幕工作区的 90%，再按 DPI 换算。
+        /// 内容尺寸来自页面实测（表格自然宽高），窗口才贴合内容，而不是固定开一个 1100x800。
+        /// </summary>
+        public static (int Width, int Height) FitWindow(
+            int contentWidth, int contentHeight, int areaWidth, int areaHeight, double scale)
+        {
+            double dpi = scale > 0 ? scale : 1;
+            int maxW = Math.Max(FitMinWidth, (int)(areaWidth * FitMaxRatio / dpi));
+            int maxH = Math.Max(FitMinHeight, (int)(areaHeight * FitMaxRatio / dpi));
+            int width = Math.Clamp(contentWidth + FitMargin, FitMinWidth, maxW);
+            int height = Math.Clamp(contentHeight + FitMargin, FitMinHeight, maxH);
+            return ((int)Math.Round(width * dpi), (int)Math.Round(height * dpi));
+        }
+
         /// <summary>解析表格渲染脚本的返回值（width/height/viewport/overflowX），量不到返回 null。</summary>
         public static LoopAppTableMetric ParseTableMetric(string raw)
         {

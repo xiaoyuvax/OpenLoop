@@ -224,23 +224,27 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 表格渲染完后按自然尺寸决定呈现：窄表留在侧栏，宽表弹独立窗口并让窗口贴合内容。
-        /// 宽度判据 = 表格自然宽（max-content）比侧栏可用宽宽，或渲染脚本量出横向溢出。
-        /// 窗口尺寸 = 表格自然宽高 + 留白，封顶屏幕工作区 90%（仍放不下时滚动条自然出现）。
+        /// 宽度判据 = 表格自然宽（max-content）比侧栏可用宽宽，或渲染脚本量出横向溢出；
+        /// agent 显式指定了 dock/float 就按它来，不再看内容。
         /// </summary>
         private void FitTableWindow(string value)
         {
             var metric = LoopAppLayout.ParseTableMetric(value);
             if (metric == null || metric.Width <= 0) return;
-            // 表格自然宽是 WebView 的 CSS 像素（DIP），侧栏宽度要换算成 DIP 再比（250% DPI 下直接比物理像素会误判）
-            int sideWidth = (int)Math.Round(ClientSize.Width * 96.0 / DeviceDpi);
-            if (metric.Width <= sideWidth && metric.OverflowX <= LoopAppLayout.OverflowTolerance)
-                return;   // 窄表：留在侧栏即可
             if (_userDocked) return;   // 用户自己关过窗 = 他要停靠：不再自动浮出
-            FitFloat(metric.Width + TableMargin, metric.Height + TableMargin);
+            if (_windowMode == "dock") return;
+            if (_windowMode != "float")
+            {
+                // 表格自然宽是 WebView 的 CSS 像素（DIP），侧栏宽度要换算成 DIP 再比（250% DPI 下直接比物理像素会误判）
+                int sideWidth = (int)Math.Round(ClientSize.Width * 96.0 / DeviceDpi);
+                if (metric.Width <= sideWidth && metric.OverflowX <= LoopAppLayout.OverflowTolerance)
+                    return;   // 窄表：留在侧栏即可
+            }
+            FitFloat(metric.Width, metric.Height);
         }
 
         /// <summary>
-        /// 浮出独立窗口并按内容尺寸自适应：宽高 = 表格自然尺寸 + 留白，封顶屏幕工作区 90%。
+        /// 浮出独立窗口并按内容尺寸自适应：客户区 = 内容自然尺寸 + 留白，封顶屏幕工作区 90%，开好后居中。
         /// 封顶后仍放不下的表格由 table-wrap 的滚动条承接（自然且必要）。
         /// </summary>
         private void FitFloat(int width, int height)
@@ -251,15 +255,23 @@ namespace OpenLoop.App
                 if (!IsUndocked) Undock();
                 else _undocked.Activate();
                 if (!IsUndocked) return;
-                // 表格尺寸与窗口尺寸都是 DIP：屏幕工作区（物理像素）先换算成 DIP 再算上限，最后统一转回物理像素
-                double scale = DeviceDpi / 96.0;
+                // 内容尺寸是 DIP、屏幕工作区是物理像素：换算交给纯函数（LoopAppLayout.FitWindow），避免 250% 下算错
                 var area = Screen.FromControl(_undocked).WorkingArea;
-                int maxW = (int)(area.Width * 0.9 / scale);
-                int maxH = (int)(area.Height * 0.9 / scale);
-                int w = Math.Clamp(width, 480, maxW);
-                int h = Math.Clamp(height, 320, maxH);
-                _undocked.Size = new Size(Dip(w), Dip(h));
+                var (w, h) = LoopAppLayout.FitWindow(width, height, area.Width, area.Height, DeviceDpi / 96.0);
+                _undocked.ClientSize = new Size(w, h);
+                CenterOnScreen();
             });
+        }
+
+        /// <summary>把独立窗口在所在屏的工作区里居中（CenterScreen 只在 Show 时定位一次，改过尺寸要重算）</summary>
+        private void CenterOnScreen()
+        {
+            if (!IsUndocked) return;
+            var area = Screen.FromControl(_undocked).WorkingArea;
+            var bounds = _undocked.Bounds;
+            _undocked.Location = new Point(
+                area.Left + (area.Width - bounds.Width) / 2,
+                area.Top + (area.Height - bounds.Height) / 2);
         }
 
         /// <summary>

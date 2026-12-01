@@ -6,6 +6,7 @@ using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Logging;
+using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Source;
 
@@ -42,7 +43,14 @@ namespace OpenLoop.Service.Web
             // parts: api / loop / {action} [/ {sub}] 或 api / capabilities
 
             if (method == "GET" && parts.Length == 2 && parts[1] == "capabilities")
-                return Json(req, new { worker = false, loop = true, workspace = AppSettings.Load()?.Workspace ?? "" });
+            {
+                string workspace = AppSettings.Load()?.Workspace ?? "";
+                return Json(req, new
+                {
+                    worker = false, loop = true, workspace,
+                    browserIdle = LoopAppLayout.IdleMinutes(workspace)
+                });
+            }
 
             // Loop 会话（服务侧化后跑在 I 里）：/api/loop/sessions/*，镜像 Worker 的 /api/sessions/*
             if (parts.Length >= 3 && parts[1] == "loop" && parts[2] == "sessions")
@@ -494,6 +502,10 @@ namespace OpenLoop.Service.Web
                         props.ContextLimit = body.Limit;
                     }
                     settings.Save();
+                    // 覆盖写进设置后立刻重算会话上限：不重算的话 I 侧会话缓存的值不变，
+                    // 快照里 ContextLimit/ActiveContextLimit 仍是旧的，壳的下拉一刷新就被刷回旧档（32K 锁死即此例）。
+                    if (current.ContextLimit > 0)
+                        _sessions.SetModel(id, current.Model, current.Effort);
                     return Json(req, _sessions.Get(id));
                 }
                 // 详情页工作区行的图标按钮：在本机文件管理器里打开该会话的工作区
