@@ -808,10 +808,16 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
   // 段带 step 锚点，流式时每步快照只在对应段内更新，不整块重建；无 phases（旧会话）回退整轮两块。
   const phases = (turn.phases || []).filter(p => p && (p.thinking || p.answer));
   const phased = phases.length > 0;
+  // 折叠头摘要：首行（≤60 字符），与 WinForms ChatFlowItem.ThinkingHeaderText 同一口径
+  const headLine = s => {
+    const first = (s || '').split('\n')[0].trim();
+    if (!first) return '';
+    return first.length <= 60 ? first : first.slice(0, 60) + '…';
+  };
   const answerBlock = phased
     ? phases.map((p, i) => h('div', { key: 'ph' + (p.step || i), className: 'ol-phase' },
         p.thinking ? h('details', { className: 'ol-details' },
-          h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '')),
+          h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : '')),
           h('pre', null, p.thinking)) : null,
         p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
           renderBodyText(p.answer)) : null))

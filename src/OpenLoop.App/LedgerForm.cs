@@ -395,11 +395,7 @@ namespace OpenLoop.App
             };
             if (source || harness)
             {
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("隐藏已处理"))
-                {
-                    ID = "hidetoggle",
-                    Checked = harness ? _hideDoneHarness : _hideDoneSource
-                });
+                // 「隐藏已处理」是显示状态，只在底部工具栏的勾选框上设，不进右键菜单（菜单只放命令）
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("清理已处理")) { ID = "cleanup" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
                 // 已分诊的终态条目允许重新分诊 / 改判分类：triage 记录追加保留，账本原文不动
@@ -440,10 +436,6 @@ namespace OpenLoop.App
                     break;
                 case "delete":
                     Delete(list);
-                    break;
-                case "hidetoggle":
-                    var check = ReferenceEquals(list, _lstHarness) ? _chkHideDoneHarness : _chkHideDoneSource;
-                    check.Checked = !check.Checked;   // OnHideDoneChanged 里 Reload
                     break;
                 case "cleanup":
                     CleanupDone(list);

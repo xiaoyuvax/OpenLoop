@@ -649,7 +649,8 @@ namespace OpenLoop.App
                 list.MouseUp += OnListMouseUp;
             }
 
-            // 底部操作条：常用/主操作靠右（右手鼠标），全选、删除等不常用与敏感操作靠左（远离鼠标本能落点）。
+            // 底部操作条：贴列表左右边界各一组。左组 = 次要操作与状态（全选 / 删除 / 隐藏已处理 / 清理已处理 / 刷新状态），
+            // 右组 = 主操作（启动处理会话 / 启动评测 / 演进一轮 / 启动分诊），中间是弹性空档（Harness 栏放候选包状态）。
             // 每栏都是三格：左组（AutoSize）· 中间弹性空档 · 右组（AutoSize）。
             foreach (var bar in new[] { _barSource, _barHarness, _barUnknown })
             {
@@ -824,13 +825,14 @@ namespace OpenLoop.App
             _txtLog.BorderStyle = BorderStyle.FixedSingle;
             _txtLog.Margin = new Padding(0, 2, 0, 0);
 
-            // 左组从左往右：全选 → 删除 → 隐藏已处理 → 清理已处理
+            // 左组（次要操作与状态）贴列表左边界：全选 → 删除 → 隐藏已处理 → 清理已处理 → 刷新状态
             _groupSourceLeft.Controls.Add(_btnSelectAllSource);
             _groupSourceLeft.Controls.Add(_btnDeleteSource);
             _groupSourceLeft.Controls.Add(_chkHideDoneSource);
             _groupSourceLeft.Controls.Add(_btnCleanupSource);
+            _groupSourceLeft.Controls.Add(_btnSourceRefresh);
+            // 右组（主操作）贴列表右边界
             _groupSourceRight.Controls.Add(_btnSourceStart);
-            _groupSourceRight.Controls.Add(_btnSourceRefresh);
             _barSource.Controls.Add(_groupSourceLeft, 0, 0);
             _barSource.Controls.Add(_groupSourceRight, 2, 0);
 
@@ -838,23 +840,22 @@ namespace OpenLoop.App
             _groupHarnessLeft.Controls.Add(_btnDeleteHarness);
             _groupHarnessLeft.Controls.Add(_chkHideDoneHarness);
             _groupHarnessLeft.Controls.Add(_btnCleanupHarness);
+            _groupHarnessLeft.Controls.Add(_btnHarnessRefresh);
             _groupHarnessRight.Controls.Add(_btnAdopt);
             _groupHarnessRight.Controls.Add(_btnEvalStart);
-            _groupHarnessRight.Controls.Add(_btnHarnessRefresh);
             _barHarness.Controls.Add(_groupHarnessLeft, 0, 0);
             _barHarness.Controls.Add(_lblCandidate, 1, 0);
             _barHarness.Controls.Add(_groupHarnessRight, 2, 0);
 
             _groupUnknownLeft.Controls.Add(_btnSelectAllUnknown);
             _groupUnknownLeft.Controls.Add(_btnDeleteUnknown);
+            _groupUnknownLeft.Controls.Add(_btnUnknownRefresh);
             _groupUnknownRight.Controls.Add(_btnTriageStart);
-            _groupUnknownRight.Controls.Add(_btnUnknownRefresh);
             _barUnknown.Controls.Add(_groupUnknownLeft, 0, 0);
             _barUnknown.Controls.Add(_groupUnknownRight, 2, 0);
 
             // 右组从右往左排，间距要放在左边（右组最外侧贴边，不留空）
-            foreach (var button in new[] { _btnSourceStart, _btnSourceRefresh, _btnAdopt, _btnEvalStart,
-                                           _btnHarnessRefresh, _btnTriageStart, _btnUnknownRefresh })
+            foreach (var button in new[] { _btnSourceStart, _btnAdopt, _btnEvalStart, _btnTriageStart })
                 button.Margin = new Padding(8, 6, 0, 0);
 
             _pageSource.Controls.Add(_filterSource, 0, 0);
@@ -891,7 +892,7 @@ namespace OpenLoop.App
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Surface;
             ClientSize = new Size(1000, 720);
-            // Harness 栏左侧组（全选/删除/隐藏/清理 408 DIP）+ 右侧组（演进/评测/刷新 375 DIP）合计约 783 DIP，
+            // Harness 栏左侧组（全选/删除/隐藏/清理/刷新 约 514 DIP）+ 右侧组（演进/评测 约 246 DIP）合计约 760 DIP，
             // 决策引擎那一行（含末尾提示文字）约 830 DIP；窗口再窄两组会叠在一起、提示文字被裁，最小宽度按后者给足
             MinimumSize = new Size(900, 520);
             StartPosition = FormStartPosition.CenterParent;
@@ -1003,7 +1004,7 @@ namespace OpenLoop.App
             refresh.Text = Localization.T("刷新状态");
             refresh.Radius = 8;
             refresh.Size = new Size(110, 32);
-            refresh.Margin = new Padding(8, 6, 0, 0);
+            refresh.Margin = new Padding(0, 6, 8, 0);
             refresh.Click += OnRefresh;
 
             primary.Type = AntdUI.TTypeMini.Primary;
@@ -1013,9 +1014,9 @@ namespace OpenLoop.App
 
             left.Controls.Add(selectAll);
             left.Controls.Add(delete);
+            left.Controls.Add(refresh);
             right.Controls.Add(primary);
             right.Controls.Add(pass);
-            right.Controls.Add(refresh);
             bar.Controls.Add(left, 0, 0);
             bar.Controls.Add(right, 2, 0);
 

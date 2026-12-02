@@ -1401,7 +1401,15 @@ namespace OpenLoop.App
             if (!_targetPane.Bind(spec, SessionId, _ => SyncTarget(kind, workspace))) return;
             NeedsFullView?.Invoke();
             _targetSplit.Panel1Collapsed = false;
-            ApplyTargetLayout();
+            // 折叠态刚解除时 SplitContainer 还没重算 Width，同步量 SplitterDistance 会被夹回 0、
+            // 面板等于看不见（实测：TargetOpen 返回 visible=true 但界面上没有面板）。
+            // 延后到消息循环下一拍再量，与 OnViewLoad 里 BeginInvoke(ApplyLayout) 同一做法。
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed || _targetSplit.IsDisposed) return;
+                _targetSplit.PerformLayout();
+                ApplyTargetLayout();
+            }));
         }
 
         /// <summary>关闭只是折叠：内容与脏标志留在面板里（TCF 的「关闭=隐藏」）。</summary>
