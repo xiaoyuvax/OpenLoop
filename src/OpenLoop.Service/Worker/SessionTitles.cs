@@ -52,6 +52,27 @@ namespace OpenLoop.Service.Worker
             => string.IsNullOrEmpty(text) || text.Length <= MaxChars ? text ?? "" : text[..MaxChars] + "…";
 
         /// <summary>
+        /// 截到标题长度上限：优先切在标点/空格后（半句也比半截标识符像标题），
+        /// 但只在切掉的尾巴很短时才让位给标点（否则「对 Loop 表现不满：标题自动总结失效」
+        /// 会被砍成「对 Loop 表现不满」）；再退到英文词边界。实测兜底标题落成
+        /// 「用户在「问题账本」里选择了这些源码类 f」。
+        /// </summary>
+        private static string ClipTitle(string line)
+        {
+            if (string.IsNullOrEmpty(line) || line.Length <= MaxLength) return line ?? "";
+            for (int i = MaxLength - 1; i >= MaxLength - 6; i--)
+                if (ClauseBreaks.Contains(line[i])) return line[..i].TrimEnd();
+            int cut = MaxLength;
+            while (cut > 0 && IsWordChar(line[cut - 1])) cut--;
+            return (cut > 0 ? line[..cut] : line[..MaxLength]).TrimEnd();
+        }
+
+        private const string ClauseBreaks = "，、；：,;:。 ";
+
+        private static bool IsWordChar(char c)
+            => c < 128 && (char.IsLetterOrDigit(c) || c == '_' || c == '-');
+
+        /// <summary>
         /// 只认像正文的第一行：协议行（[system] 之类标签、tool-call 样板、原生调用的 JSON）不是标题候选。
         /// 实测有过标题落成 `{"tool":"Shell","arg…` 的会话。
         /// </summary>
@@ -62,7 +83,7 @@ namespace OpenLoop.Service.Worker
                 .FirstOrDefault(l => l.Length > 0 && !LooksProtocol(l)) ?? "";
             line = line.Trim('"', '\'', '“', '”', '‘', '’', '「', '」', '#', '*', ' ');
             line = line.TrimEnd('。', '.', '：', ':');
-            return line.Length <= MaxLength ? line : line[..MaxLength];
+            return ClipTitle(line);
         }
 
         /// <summary>状态词不是标题（实测生成过「持续进行中」「无法继续处理」这类）：判成没生成，走兜底。</summary>
@@ -144,7 +165,7 @@ namespace OpenLoop.Service.Worker
                     line = line.Trim('"', '\'', '“', '”', '‘', '’', '「', '」', '#', '*', ' ');
                     line = line.TrimEnd('。', '.', '：', ':');
                     if (!Usable(line)) continue;   // 「继续」「已定位」这类状态词不是标题：看下一行
-                    return line.Length <= MaxLength ? line : line[..MaxLength];
+                    return ClipTitle(line);
                 }
             }
             return "";

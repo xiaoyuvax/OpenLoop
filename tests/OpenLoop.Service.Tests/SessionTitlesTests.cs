@@ -42,6 +42,17 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Fallback_cuts_on_a_clause_boundary_not_mid_token()
+        {
+            string title = SessionTitles.Fallback(
+                [("用户在「问题账本」里选择了这些源码类 findings，逐条处理（一条一个对象）", "")]);
+
+            Assert.DoesNotContain("find", title);
+            Assert.True(title.Length <= SessionTitles.MaxLength);
+            Assert.EndsWith("源码类", title);
+        }
+
+        [Fact]
         public void Status_words_are_not_titles()
         {
             Assert.False(SessionTitles.Usable("持续进行中"));

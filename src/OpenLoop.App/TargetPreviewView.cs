@@ -104,12 +104,28 @@ namespace OpenLoop.App
         {
             error = null;
             _lastSvg = svg ?? "";
-            if (!EnsureCore(null, out error)) return error == null;
+            // 推迟（容器还没尺寸）不是成功：内容已记进 _lastSvg，等尺寸就绪后由 ReplayPending 重放，
+            // 这里必须返回 false，否则调用方以为画好了（实测空白画面的成因之一）。
+            if (!EnsureCore(null, out error)) return false;
             // shortcut: 整段脚本一次送进页面，受 WebView2 单次脚本体积上限约束（约 2MB 文本）；
             // 更大的 svg 需要分块注入，真遇到再改。
             string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(_lastSvg));
-            string script = "window.tcf && window.tcf.showSvg(" + JsonSerializer.Serialize(b64) + ");'ok'";
-            return Eval(script, out _, out error);
+            // 不能写成 `window.tcf && window.tcf.showSvg(..)`：桥还没定义时短路，脚本照样返回成功，
+            // 页面却什么都没画（实测：诊断里 #tcf-svg 的 src 为空、其余全部正常）。这里显式报错。
+            string script =
+                "(function(){ if(!window.tcf) return 'no-bridge';"
+                + " window.tcf.showSvg(" + JsonSerializer.Serialize(b64) + ");"
+                + " var e=document.getElementById('tcf-svg'); return (e && e.src) ? 'ok' : 'not-applied'; })()";
+            if (!Eval(script, out string value, out error)) return false;
+            string status = Unquote(value);
+            if (status == "ok") return true;
+            error = status switch
+            {
+                "no-bridge" => "预览页的桥还没就绪（window.tcf 未定义）",
+                "not-applied" => "svg 已送出但页面没有应用（src 为空）",
+                _ => "预览返回：" + status
+            };
+            return false;
         }
 
         /// <summary>用目标目录里的入口文件做 html 预览（同目录 css/js/图由虚拟域取，只读）。</summary>
@@ -119,8 +135,16 @@ namespace OpenLoop.App
             _lastHtml = (assetDir, fileName);
             if (!EnsureCore(assetDir, out error)) return error == null;
             string url = "https://" + AssetHost + "/" + Uri.EscapeDataString(fileName ?? "index.html");
-            string script = "window.tcf && window.tcf.showHtml(" + JsonSerializer.Serialize(url) + ");'ok'";
-            return Eval(script, out _, out error);
+            // 同 ShowSvg：不能靠 `window.tcf && ...` 短路，桥没就绪要明确报错而不是静默成功
+            string script =
+                "(function(){ if(!window.tcf) return 'no-bridge';"
+                + " window.tcf.showHtml(" + JsonSerializer.Serialize(url) + ");"
+                + " var e=document.getElementById('tcf-html'); return (e && e.src) ? 'ok' : 'not-applied'; })()";
+            if (!Eval(script, out string value, out error)) return false;
+            string status = Unquote(value);
+            if (status == "ok") return true;
+            error = status == "no-bridge" ? "预览页的桥还没就绪（window.tcf 未定义）" : "html 预览返回：" + status;
+            return false;
         }
 
         /// <summary>加载 gltf/glb 资产（只读，同目录 .bin/贴图由虚拟域取），等页面报就绪。</summary>
@@ -243,7 +267,7 @@ namespace OpenLoop.App
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
             {
                 _pendingAssetDir = assetDir;
-                error = null;   // 不是失败：推迟到容器有尺寸
+                error = "预览容器还没有尺寸，等布局完成后再加载";   // 推迟：调用方据此延后重试
                 return false;
             }
 

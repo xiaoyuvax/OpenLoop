@@ -15,7 +15,7 @@
         private FlowLayoutPanel _modeRow;
         private AntdUI.Label _lblMode;
         private AntdUI.Select _selMode;
-        private FlowLayoutPanel _buttons;
+        private TableLayoutPanel _buttons;
         private FlowLayoutPanel _buttonsRight;
         private AntdUI.Button _btnStart;
         private AntdUI.Button _btnRollback;
@@ -45,7 +45,7 @@
             _modeRow = new FlowLayoutPanel();
             _lblMode = new AntdUI.Label();
             _selMode = new AntdUI.Select();
-            _buttons = new FlowLayoutPanel();
+            _buttons = new TableLayoutPanel();
             _buttonsRight = new FlowLayoutPanel();
             _btnStart = new AntdUI.Button();
             _btnRollback = new AntdUI.Button();
@@ -147,12 +147,20 @@
             _modeRow.Controls.Add(_lblMode);
             _modeRow.Controls.Add(_selMode);
 
-            // 底行拆两块：右簇仍是主操作（右到左排），「改进此页」单独 anchor 到左边，
-            // 与上方摘要/日志文本框的左边界对齐
+            // 底行三格：左格「改进此页」（贴左，与上方摘要/日志文本框左边界对齐）· 中间弹性空档 · 右格主操作簇（右到左排）。
+            // 用 TableLayoutPanel 而不是 FlowLayoutPanel：后者忽略子控件的 Dock=Fill，
+            // 右簇会缩成内容宽度、与左侧按钮挤在一起重叠（实测「提交」「提交并推送」被「改进此页」盖住）。
             _buttons.Dock = DockStyle.Fill;
+            _buttons.ColumnCount = 3;
+            _buttons.RowCount = 1;
+            _buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _buttons.Margin = new Padding(0);
 
-            _buttonsRight.Dock = DockStyle.Fill;
+            _buttonsRight.AutoSize = true;
+            _buttonsRight.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             _buttonsRight.FlowDirection = FlowDirection.RightToLeft;
             _buttonsRight.WrapContents = false;
             _buttonsRight.Margin = new Padding(0);
@@ -204,7 +212,7 @@
             _btnImprove.Width = 96;
             _btnImprove.Height = 32;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(0);
+            _btnImprove.Margin = new Padding(0, 0, 8, 0);
             _btnImprove.Click += OnImprovePage;
 
             _buttonsRight.Controls.Add(_btnStart);
@@ -212,8 +220,8 @@
             _buttonsRight.Controls.Add(_btnCommit);
             _buttonsRight.Controls.Add(_btnPush);
             _buttonsRight.Controls.Add(_btnClose);
-            _buttons.Controls.Add(_btnImprove);
-            _buttons.Controls.Add(_buttonsRight);
+            _buttons.Controls.Add(_btnImprove, 0, 0);
+            _buttons.Controls.Add(_buttonsRight, 2, 0);
 
             _planScroll.Controls.Add(_planHost);
             _root.Controls.Add(_planScroll, 0, 0);
