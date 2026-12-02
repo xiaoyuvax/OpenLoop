@@ -765,6 +765,9 @@ Iterate with the local code anyway?</value>
   <data name="MenuImprovePage" xml:space="preserve">
     <value>Improve this page</value>
   </data>
+  <data name="要为「{0}」启动改进会话吗？可以向 Agent 描述对此页的改进需求，Agent 会等待你的意见，不做任何改动。" xml:space="preserve">
+    <value>Start an improvement session for "{0}"? You can describe what you want improved about this page; the Agent will wait for your input and make no changes on its own.</value>
+  </data>
   <data name="MenuExit" xml:space="preserve">
     <value>Exit</value>
   </data>
@@ -2045,6 +2048,9 @@ Click Unlock above to use it yourself</value>
   <data name="所有活动会话" xml:space="preserve">
     <value>All active sessions</value>
   </data>
+  <data name="最近5个会话" xml:space="preserve">
+    <value>Recent 5 sessions</value>
+  </data>
   <data name="所有非活动会话" xml:space="preserve">
     <value>All inactive sessions</value>
   </data>
@@ -3215,5 +3221,29 @@ Cancel = do not {1}</value>
   </data>
   <data name="步数" xml:space="preserve">
     <value>Steps</value>
+  </data>
+  <data name="等待回调" xml:space="preserve">
+    <value>Awaiting callback</value>
+  </data>
+  <data name="等待 {0}" xml:space="preserve">
+    <value>Waiting {0}</value>
+  </data>
+  <data name="协作 {0}" xml:space="preserve">
+    <value>Collaborating {0}</value>
+  </data>
+  <data name="后台 {0}" xml:space="preserve">
+    <value>Background {0}</value>
+  </data>
+  <data name="运行中 · 后台 {0}" xml:space="preserve">
+    <value>Running · background {0}</value>
+  </data>
+  <data name="运行中 · 协作 {0}" xml:space="preserve">
+    <value>Running · collaborating {0}</value>
+  </data>
+  <data name="  · 后台 {0}" xml:space="preserve">
+    <value>  · background {0}</value>
+  </data>
+  <data name="  · 协作 {0}" xml:space="preserve">
+    <value>  · collaborating {0}</value>
   </data>
 </root>

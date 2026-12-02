@@ -27,6 +27,7 @@ namespace OpenLoop.App
         private AntdUI.TabPage _tabUnknown;
         private AntdUI.TabPage _tabSource;
         private AntdUI.TabPage _tabHarness;
+        private AntdUI.Button _btnImprove;
         private TableLayoutPanel _pageSource;
         private TableLayoutPanel _pageHarness;
         private TableLayoutPanel _pageUnknown;
@@ -160,6 +161,7 @@ namespace OpenLoop.App
             _btnHarnessRefresh = new AntdUI.Button();
             _btnUnknownRefresh = new AntdUI.Button();
             _btnTriageStart = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
             _lblCandidate = new AntdUI.Label();
             _txtLog = new TextBox();
             _timer = new System.Windows.Forms.Timer(components);
@@ -177,9 +179,10 @@ namespace OpenLoop.App
             _root.Padding = new Padding(12, 10, 12, 8);
 
             _header.Dock = DockStyle.Fill;
-            _header.ColumnCount = 1;
+            _header.ColumnCount = 2;
             _header.RowCount = 3;
             _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
@@ -193,7 +196,18 @@ namespace OpenLoop.App
             _lblTitle.AutoEllipsis = true;
             _lblTitle.Margin = new Padding(0);
 
+            // 「改进此页」：对当前账本页签起改进 Loop 会话（Owner 是 MainForm 时才可用），贴标题行右侧
+            _btnImprove.Name = "btnImprove";
+            _btnImprove.Dock = DockStyle.Fill;
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Margin = new Padding(6, 4, 0, 0);
+            _btnImprove.Click += OnImprovePage;
+
             _header.Controls.Add(_lblTitle, 0, 0);
+            _header.Controls.Add(_btnImprove, 1, 0);
 
             // 处理 findings 用的模型（不写回设置，只作用于本窗口启动的会话）
             _modelBar.Dock = DockStyle.Fill;

@@ -32,7 +32,7 @@ namespace OpenLoop.App
 
         /// <summary>上一次真正重建的项目菜单与表格行；相同就不动控件（切标签会连续触发两次刷新）。</summary>
         private List<string> _builtProjects = [];
-        private readonly List<(string Id, SessionState State, string Title, int Steps, int Waiting)> _shownRows = [];
+        private readonly List<(string Id, SessionState State, string Title, int Steps, int Waiting, int CollabWaiting)> _shownRows = [];
 
         /// <summary>搜索框防抖：每敲一个字就整表重置重绘代价太大。</summary>
         private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 250 };
@@ -228,7 +228,7 @@ namespace OpenLoop.App
                     var row = _rows[i];
                     var shown = _shownRows[i];
                     if (shown.Id != row.Id || shown.State != row.State || shown.Steps != row.Steps
-                        || shown.Waiting != row.Waiting
+                        || shown.Waiting != row.Waiting || shown.CollabWaiting != row.CollabWaiting
                         || !string.Equals(shown.Title, row.Title, StringComparison.Ordinal))
                     {
                         same = false;
@@ -239,7 +239,7 @@ namespace OpenLoop.App
             if (!same)
             {
                 _shownRows.Clear();
-                foreach (var row in _rows) _shownRows.Add((row.Id, row.State, row.Title, row.Steps, row.Waiting));
+                foreach (var row in _rows) _shownRows.Add((row.Id, row.State, row.Title, row.Steps, row.Waiting, row.CollabWaiting));
                 _table.DataSource = null;
                 _table.DataSource = _rows;
             }
@@ -307,11 +307,17 @@ namespace OpenLoop.App
                     session.State == SessionState.Running
                         ? string.Format(Localization.T("运行中 · 后台 {0}"), session.Waiting)
                         : string.Format(Localization.T("等待 {0}"), session.Waiting))
-                : session?.State switch
+                : session is { CollabWaiting: > 0 }
+                    ? new AntdUI.CellBadge(AntdUI.TState.Warn,
+                        session.State == SessionState.Running
+                            ? string.Format(Localization.T("运行中 · 协作 {0}"), session.CollabWaiting)
+                            : string.Format(Localization.T("协作 {0}"), session.CollabWaiting))
+                    : session?.State switch
         {
             SessionState.Running => new AntdUI.CellBadge(AntdUI.TState.Processing),
             SessionState.Interrupted => new AntdUI.CellBadge(AntdUI.TState.Error),
             SessionState.Done => new AntdUI.CellBadge(AntdUI.TState.Success),
+            SessionState.Waiting => new AntdUI.CellBadge(AntdUI.TState.Warn, Localization.T("等待回调")),
             _ => new AntdUI.CellBadge(AntdUI.TState.Default)
         };
 
@@ -409,9 +415,19 @@ namespace OpenLoop.App
 
         private void OnSettings(object sender, EventArgs e) => SettingsRequested?.Invoke();
 
+        /// <summary>「改进此页」：对会话总览页（项目栏 + 会话区）起改进 Loop 会话（宿主是 MainForm 时才可用）。</summary>
+        private void OnImprovePage(object sender, EventArgs e)
+        {
+            if (FindForm() is not MainForm main) return;
+            main.OpenImproveSession("会话总览", _project == LoopTag ? "[Loop]" : _project == PuppetTag ? "[Puppet]" : _project,
+                "会话总览页", $"{nameof(SessionOverview)} → 项目栏 / 会话区（{_project}）", "");
+        }
+
         private void OnCellClick(object sender, AntdUI.TableClickEventArgs e)
         {
             if (e?.Record is not Session session) return;
+            // 右键留给右键菜单，只有左键点行才打开会话
+            if (e.Button != MouseButtons.Left) return;
             // 复选列只勾选，Ctrl/Shift 多选也不打开会话（AntdUI 在触发 CellClick 前已经处理完选择）
             if (e.Column is AntdUI.ColumnCheck) return;
             if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;

@@ -74,14 +74,16 @@ namespace OpenLoop.App
         /// <summary>SkillCache 既在界面线程读、也在后台取回来后写：一把锁兜住。</summary>
         private static readonly object SkillLock = new();
 
-        /// <summary>最后一个方块也没了：宿主关掉平铺视图页。</summary>
-        internal event Action Emptied;
+        /// <summary>方块只剩一个（或一个不剩）：宿主解散平铺视图页，余下的会话还原成普通标签页。</summary>
+        internal event Action Dissolved;
 
         /// <summary>方块标题右键「总结标题」：宿主按角色让会话重新起标题。</summary>
         internal event Action<TiledItem> RetitleRequested;
 
         /// <summary>方块标题右键「移出平铺视图」：宿主把会话挂回普通标签页。</summary>
         internal event Action<TiledItem> MoveOutRequested;
+        /// <summary>「改进此页」：对方块里的会话页起改进 Loop 会话（宿主 MainForm 接线）。</summary>
+        internal event Action<TiledItem> ImproveRequested;
 
         /// <summary>方块标题的「会话信息」tooltip：只在指针压在标题行主图标上时弹出。</summary>
         private readonly ToolTip _infoTip = new() { InitialDelay = 300, ReshowDelay = 100, AutoPopDelay = 15000 };
@@ -157,7 +159,7 @@ namespace OpenLoop.App
             if (!_tick.Enabled) _tick.Start();
         }
 
-        /// <summary>去掉一个方块（拖出、关闭、删除会话）；没了就通知宿主收页。</summary>
+        /// <summary>去掉一个方块（拖出、关闭、删除会话）；只剩一个就没有可铺的了，通知宿主解散平铺页。</summary>
         internal void Remove(TiledItem item)
         {
             if (!_items.Remove(item)) return;
@@ -173,11 +175,11 @@ namespace OpenLoop.App
                 LayoutTiles();
                 ReleaseHold();
             }
-            if (_items.Count == 0)
+            if (_items.Count <= 1)
             {
                 _tick.Stop();
-                if (IsHandleCreated) BeginInvoke(new Action(() => Emptied?.Invoke()));
-                else Emptied?.Invoke();
+                if (IsHandleCreated) BeginInvoke(new Action(() => Dissolved?.Invoke()));
+                else Dissolved?.Invoke();
             }
         }
 
@@ -334,6 +336,7 @@ namespace OpenLoop.App
                 Height = headerHeight,
                 BackColor = UiStyle.SecondaryBack
             };
+            tile.Bar = bar;
             var close = new AntdUI.Button
             {
                 Dock = DockStyle.Right,
@@ -436,7 +439,7 @@ namespace OpenLoop.App
 
             close.Click += (_, _) => BeginInvoke(new Action(() => Remove(item)));
 
-            // 标题右键：总结标题 / 移出平铺视图 / 固定到首位
+            // 标题右键：总结标题 / 移出平铺视图 / 固定到首位 / 改进此页
             title.MouseUp += (_, e) =>
             {
                 if (e.Button != MouseButtons.Right) return;
@@ -445,6 +448,8 @@ namespace OpenLoop.App
                 {
                     new AntdUI.ContextMenuStripItem(Localization.T("总结标题")) { ID = "retitle" },
                     new AntdUI.ContextMenuStripItem(Localization.T("移出平铺视图")) { ID = "detach" },
+                    new AntdUI.ContextMenuStripItemDivider(),
+                    new AntdUI.ContextMenuStripItem(Localization.T("MenuImprovePage")) { ID = "improve" },
                     new AntdUI.ContextMenuStripItemDivider(),
                     item.Pinned
                         ? new AntdUI.ContextMenuStripItem(Localization.T("取消固定")) { ID = "unpin" }
@@ -468,32 +473,29 @@ namespace OpenLoop.App
                 _infoTip.Show(InfoText(item), title, e.X + Dip(14), e.Y + Dip(18), 15000);
             };
             title.MouseLeave += (_, _) => HideInfoTip();
-            // 边框用画的不占布局：header/正文/输入框都是 Dock，塞不进额外的线
+            // 边框用画的不占布局：header/正文/输入框都是 Dock，塞不进额外的线。
+            // 状态规格统一：默认 1px 普通边框；异常深红 / 正常停止 / 固定 / 拖放目标各自按 2px 高亮画在置顶层。
+            int radius = Dip(8);   // 轻度圆角：与整体风格配合（AntdUI 控件普遍 6-12 DIP 圆角）
             tile.Paint += (_, e) =>
             {
-                using var pen = new Pen(UiStyle.Border);
-                e.Graphics.DrawRectangle(pen, 0, 0, tile.Width - 1, tile.Height - 1);
+                using var pen = new Pen(UiStyle.Border, 1);
+                DrawRounded(e.Graphics, pen, 0, 0, tile.Width - 1, tile.Height - 1, radius);
             };
             // 拖动落点指示画在置顶透明层上：正文 FCTB 是子控件，画在 tile 本体上会被盖住
             tile.Overlay.Paint += (_, e) =>
             {
-                // 非正常中止（接口报错/额度耗尽等）：警示色外框提醒用户点开查看；恢复运行后由节拍清掉
-                if (Abnormal(item))
-                {
-                    using var warn = new Pen(UiStyle.Error, Dip(2));
-                    e.Graphics.DrawRectangle(warn, 1, 1, tile.Width - 3, tile.Height - 3);
-                }
-                // 固定到首位：琥珀色内圈（与红色失败框、蓝色拖放框都区分得开）
-                if (item.Pinned)
-                {
-                    int inset = Dip(4);
-                    using var pin = new Pen(UiStyle.Wait, Dip(2));
-                    e.Graphics.DrawRectangle(pin, inset, inset, tile.Width - inset * 2 - 1, tile.Height - inset * 2 - 1);
-                }
-                if (!ReferenceEquals(_dragTarget, tile)) return;
-                using var hot = new Pen(UiStyle.Accent, Dip(3));
-                var r = new Rectangle(1, 1, tile.Width - 3, tile.Height - 3);
-                e.Graphics.DrawRectangle(hot, r);
+                // 优先级：异常中止 > 正常停止 > 固定 > 拖放目标（同一时刻只画一种状态框，避免叠加成花框）
+                Color state;
+                if (Abnormal(item)) state = UiStyle.Error;                       // 接口报错/额度耗尽：深红
+                else if (Stopped(item)) state = NormalStopColor;                 // 用户停止：dark green
+                else if (item.Pinned) state = PinnedColor;                       // 固定到首位：dark cyan
+                else if (ReferenceEquals(_dragTarget, tile)) state = UiStyle.Accent;  // 拖放落点
+                else state = Color.Transparent;
+                if (state.A == 0) return;
+                int inset = Dip(1);
+                using var pen = new Pen(state, Dip(2));
+                DrawRounded(e.Graphics, pen, inset, inset,
+                    tile.Width - inset * 2 - 1, tile.Height - inset * 2 - 1, radius);
             };
             // Overlay 只保留四条边框条（Region 镂空中间）：WinForms 的 Color.Transparent
             // 只透父控件背景、不透兄弟控件，整面盖住会把正文/标题全遮成白板。
@@ -523,11 +525,13 @@ namespace OpenLoop.App
                     cmds.Accept();
                     return;
                 }
-                if (e.KeyData != Keys.Enter && e.KeyData != (Keys.Control | Keys.Enter)) return;
+                bool ctrl = e.KeyData == (Keys.Control | Keys.Enter);
+                if (e.KeyData != Keys.Enter && !ctrl) return;
                 e.Result = false;
                 // 联想浮层开着且还没敲全命令：这一下只补全，不发送（与主输入框一致）
                 if (cmds.IsOpen && !cmds.IsExact(input.Text)) { cmds.Accept(); return; }
-                SendFromTile(tile);
+                // 与主输入框同一套键位语义：Enter=本步后发送（软打断），Ctrl+Enter=本轮后发送（入队）
+                SendFromTile(tile, immediate: !ctrl);
             };
 
             // 真实簿换轮（新轮次）→ 立刻镜像进方块；轮内流式由 400ms 节拍跟进
@@ -538,6 +542,8 @@ namespace OpenLoop.App
             void Down(object sender, MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) return;
+                // 固定到首位的方块不能拖动调整顺序：不进入拖拽（松开也不会触发 Drop）
+                if (item.Pinned) return;
                 _dragItem = item;
                 _dragFrom = Cursor.Position;
                 _moved = false;
@@ -581,8 +587,9 @@ namespace OpenLoop.App
             return tile;
         }
 
-        /// <summary>方块输入框回车：复用普通会话视图的发送管线（空闲直接开跑，运行中进队列）。</summary>
-        private void SendFromTile(TileBox tile)
+        /// <summary>方块输入框回车：复用普通会话视图的发送管线（空闲直接开跑，运行中进队列）。
+        /// immediate=true = 本步后发送（软打断）；false = 本轮后发送（Ctrl+Enter，进队列）。</summary>
+        private void SendFromTile(TileBox tile, bool immediate = true)
         {
             string text = tile.Input.Text.Trim();
             if (text.Length == 0) return;
@@ -598,12 +605,17 @@ namespace OpenLoop.App
                 InvokeOnHost(() =>
                 {
                     Promote(owner);
-                    if (SendTo(owner, text)) ClearInput(tile);
+                    if (SendTo(owner, text, immediate)) ClearInput(tile);
                     else RestoreInput(tile, text);
                 });
                 return;
             }
-            if (SendTo(owner, text)) ClearInput(tile);
+            if (SendTo(owner, text, immediate))
+            {
+                ClearInput(tile);
+                // 普通消息立即回显到方块里（命令不产生对话轮次，不 Echo）
+                if (!text.StartsWith('/')) ShowEcho(tile, text);
+            }
         }
 
         /// <summary>清空方块输入框（方块可能已被摘掉）。</summary>
@@ -643,11 +655,51 @@ namespace OpenLoop.App
             catch (InvalidOperationException ex) { AppLog.Warn("平铺方块的动作没排上：" + ex.Message); }
         }
 
+        /// <summary>发出消息后把这条用户输入立即显示到方块里。
+        /// 真实簿（Session/Loop）要等 A/I 的回帧才出现，方块里会有一段时间「发了却没显示」，
+        /// 用户看起来像没发出去。这里在镜像簿上先占一行（Echo），真实帧到达后由 SyncMirror 撤掉。</summary>
+        private void ShowEcho(TileBox tile, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || tile.IsDisposed) return;
+            var turn = new ChatFlow.ChatTurn
+            {
+                User = new ChatFlow.ChatMessage("user", text),
+                Assistant = new ChatFlow.ChatMessage("assistant", ""),
+                Notice = false
+            };
+            var oldEcho = tile.Echo;
+            tile.Echo = turn;
+            if (oldEcho != null && tile.Mirror.Turns.Contains(oldEcho))
+                tile.Mirror.RemoveTurns(new HashSet<ChatFlow.ChatTurn> { oldEcho });
+            tile.Mirror.AddTurn(turn);
+            tile.Chat?.ScrollToEnd();
+        }
+
+        /// <summary>真实簿里是否已经有这条用户消息（A/I 回帧后就有）：有就不再补 Echo。</summary>
+        private static bool BookHasUserText(ChatTurnBook book, string text)
+            => string.IsNullOrWhiteSpace(text) == false
+               && book?.Turns.Any(t => t.User != null
+                                       && string.Equals(t.User.Text, text, StringComparison.Ordinal)) == true;
+
+        /// <summary>Echo 还在且真实簿没跟上时补进镜像；真实帧已包含这条用户消息则撤掉（含从镜像删除占位）。</summary>
+        private static void ApplyEcho(TileBox tile, ChatTurnBook book)
+        {
+            if (tile.Echo == null) return;
+            if (BookHasUserText(book, tile.Echo.User?.Text))
+            {
+                var echo = tile.Echo;
+                tile.Echo = null;
+                if (tile.Mirror.Turns.Contains(echo)) tile.Mirror.RemoveTurns(new HashSet<ChatFlow.ChatTurn> { echo });
+                return;
+            }
+            if (!tile.Mirror.Turns.Contains(tile.Echo)) tile.Mirror.AddTurn(tile.Echo);
+        }
+
         /// <summary>
         /// 把一段输入交给会话/Loop 自己的发送管线（/命令、排队、软打断都在那一侧处理）。
         /// 返回是否真的交出去了：会话视图没建出来时必须如实回 false，调用方据此保留输入框内容。
         /// </summary>
-        private bool SendTo(object owner, string text)
+        private bool SendTo(object owner, string text, bool immediate = true)
         {
             switch (owner)
             {
@@ -656,10 +708,10 @@ namespace OpenLoop.App
                     if (session.View == null && HostEnsureView != null) HostEnsureView(session);
                     if (session.View == null) return false;
                     session.View.ComposerText = text;
-                    session.View.SendMode("task", immediate: true);
+                    session.View.SendMode("task", immediate);
                     return true;
                 case LoopView loop:
-                    loop.SubmitText(text, immediate: true);
+                    loop.SubmitText(text, immediate);
                     return true;
             }
             return false;
@@ -842,6 +894,7 @@ namespace OpenLoop.App
                 "detach" => () => MoveOutRequested?.Invoke(item),
                 "pin" => () => Pin(item),
                 "unpin" => () => Unpin(item),
+                "improve" => () => ImproveRequested?.Invoke(item),
                 _ => null
             };
             if (act == null) return;
@@ -974,6 +1027,8 @@ namespace OpenLoop.App
                 if (turn == null) return;
                 bool wasStreaming = tile.Streaming;
                 tile.Streaming = turn.Streaming;
+                // Echo 还没撤（真实帧未跟上）：真实轮次变化时补进镜像；真实帧已含该用户消息则撤掉
+                ApplyEcho(tile, book);
                 if (turn.Streaming) tile.Chat?.UpdateStreamingMessage(turn, null);   // 原地重绑，别每拍整表重建
                 else if (wasStreaming) tile.Mirror.RaiseChanged();                   // 刚收尾：重排一次撤掉「工作中」指示行
                 return;
@@ -982,6 +1037,7 @@ namespace OpenLoop.App
             tile.Streaming = turn?.Streaming == true;
             tile.Mirror.Clear();
             if (turn != null) tile.Mirror.AddTurn(turn);
+            ApplyEcho(tile, book);   // 真实帧还没跟上的用户消息，作为 Echo 补在镜像末尾
         }
 
         /// <summary>
@@ -1089,6 +1145,25 @@ namespace OpenLoop.App
                     tile.Abnormal = abnormal;
                     tile.Overlay.Invalidate();
                 }
+                // 状态高亮统一走签名：a=异常中止（深红）/ s=正常停止（深绿）/ p=固定（深青）/ n=普通。
+                // 异常与固定同时存在时异常优先（失败框要看得见），固定与停止并存时固定优先。
+                string sig = abnormal ? "a"
+                    : item.Pinned ? "p"
+                    : Stopped(item) ? "s"
+                    : "n";
+                if (tile.StateSig != sig)
+                {
+                    tile.StateSig = sig;
+                    tile.Overlay.Invalidate();
+                    if (tile.Bar != null && !tile.Bar.IsDisposed)
+                        tile.Bar.BackColor = sig switch
+                        {
+                            "a" => UiStyle.Error,
+                            "s" => NormalStopColor,
+                            "p" => PinnedColor,
+                            _ => UiStyle.SecondaryBack
+                        };
+                }
                 if (tile.Input != null && !tile.Input.IsDisposed) item.Draft = tile.Input.Text;
             }
         }
@@ -1117,6 +1192,37 @@ namespace OpenLoop.App
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
+        /// <summary>统一的状态色：固定 = dark cyan（深青），正常停止 = dark green（深绿）。
+        /// 固定优先于停止：协作主控固定后始终显示深青，不被「正常停止」盖掉。</summary>
+        private static readonly Color PinnedColor = Color.FromArgb(0, 128, 128);        // dark cyan
+        private static readonly Color NormalStopColor = Color.FromArgb(0, 100, 0);      // dark green
+
+        /// <summary>用户主动停止（非异常中止）：状态为 Interrupted 且不是失败轮。点击后由宿主恢复状态，标记随之消失。</summary>
+        private static bool Stopped(TiledItem item) => item.Owner switch
+        {
+            Session session => session.State == SessionState.Interrupted && !session.Failed
+                               && !FailedTurn(session.Book),
+            LoopView loop => loop.State == SessionState.Interrupted && !loop.Failed
+                             && !FailedTurn(loop.Book),
+            _ => false
+        };
+
+        /// <summary>画圆角矩形边框：宽度/高度为矩形总尺寸，笔按外沿内收半个线宽绘制，四角一致。</summary>
+        private static void DrawRounded(Graphics g, Pen pen, int x, int y, int w, int h, int radius)
+        {
+            if (w <= 0 || h <= 0) return;
+            int r = Math.Max(1, Math.Min(radius, Math.Min(w, h) / 2));
+            var path = new System.Drawing.Drawing2D.GraphicsPath();
+            int d = r * 2;
+            path.AddArc(x, y, d, d, 180, 90);
+            path.AddArc(x + w - d, y, d, d, 270, 90);
+            path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            path.AddArc(x, y + h - d, d, d, 90, 90);
+            path.CloseFigure();
+            g.DrawPath(pen, path);
+            path.Dispose();
+        }
+
         private sealed class TileBox : Panel
         {
             public TiledItem Item { get; init; }
@@ -1135,6 +1241,10 @@ namespace OpenLoop.App
             }
             public AntdUI.Label Title { get; set; }
             public AntdUI.Input Input { get; set; }
+            /// <summary>标题条（Panel）：状态高亮时背景跟着状态色一起变。</summary>
+            public Panel Bar { get; set; }
+            /// <summary>上一拍的状态签名（a=异常/s=停止/p=固定/n=普通）：变了才重画状态高亮。</summary>
+            public string StateSig { get; set; } = "n";
             /// <summary>输入框上方的命令联想浮层（「上拉提示」）。</summary>
             public CommandPopup Commands { get; set; }
             public ChatFlowControl Chat { get; set; }
@@ -1146,6 +1256,8 @@ namespace OpenLoop.App
             public bool Streaming { get; set; }
             /// <summary>上一拍看到的「非正常中止」：变化时才重画外框。</summary>
             public bool Abnormal { get; set; }
+            /// <summary>用户消息的本地回显占位（真实簿回帧前）：真实帧跟上后由 SyncMirror 撤掉。</summary>
+            public ChatFlow.ChatTurn Echo { get; set; }
             /// <summary>本会话的排队队列（由真实视图注入）；null = 还没建视图或取不到。</summary>
             public PendingQueue Queue { get; set; }
             public PendingQueueView Popup { get; set; }

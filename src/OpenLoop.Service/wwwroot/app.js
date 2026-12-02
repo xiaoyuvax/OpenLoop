@@ -36,7 +36,9 @@ const TPL = {
   '已跳过限流，剩余 {d}': 'Throttle bypassed, {d} left',
   '跳过限流 {n} 分钟': 'Bypass throttle for {n} min',
   ' · 后台 {n}': ' · {n} background',
+  ' · 协作 {n}': ' · {n} collaborating',
   '后台 {n} 条命令在跑': '{n} background command(s) running',
+  '协作 {n} 个会话在跑': '{n} collab session(s) running',
   '{h} 小时 {m} 分': '{h} h {m} min',
   '{m} 分 {s} 秒': '{m} min {s} s',
   '{s} 秒': '{s} s'
@@ -65,6 +67,8 @@ const EN = {
   "删除选中": "Delete selected",
   "等待 ": "Waiting ",
   "运行中 · 后台 ": "Running · background ",
+  "运行中 · 协作 ": "Running · collaborating ",
+  "协作 ": "Collaborating ",
   "后台": "Background",
   "没有后台命令": "No background commands",
   "运行中": "Running",
@@ -86,6 +90,7 @@ const EN = {
   "协作提示": "Collab notice",
   "输出中…": "Streaming…",
   "思考": "Reasoning",
+  "步": "step",
   "最近使用": "Recent",
   "全部模型": "All models",
   "附件最多 8 个": "At most 8 attachments",
@@ -109,6 +114,20 @@ const EN = {
   "压缩上下文": "Compact context",
   "复制工作区": "Copy workspace path",
   "已复制工作区": "Workspace path copied",
+  "转给 Loop": "Transfer to Loop",
+  "转给 Worker": "Transfer to Worker",
+  "复制选中轮次": "Copy selected turns",
+  "已复制选中轮次": "Selected turns copied",
+  "删除选中轮次": "Delete selected turns",
+  "删除选中的 {n} 轮？": "Delete {n} selected turns?",
+  "已转交 {n} 轮": "{n} turns transferred",
+  "已选 ": "Selected ",
+  "轮": " turns",
+  "转交失败": "Transfer failed",
+  "转交失败：": "Transfer failed: ",
+  "已删除 {n} 轮": "Deleted {n} turns",
+  "LoopApp 应用（本工作区 .openloop/tmp/LoopApps）": "LoopApp apps (this workspace's .openloop/tmp/LoopApps)",
+  "还没有 LoopApp": "No LoopApp yet",
   "已执行": "Done",
   "操作 ▾": "Actions ▾",
   "上下文占用：": "Context usage: ",
@@ -448,7 +467,7 @@ async function apiSince(path, since) {
 
 // 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 只接自己能真正执行的，其余明确回绝，别把「/命令」当正文发给模型
 const WEB_COMMANDS = ['/compact'];
-const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/loopapp', '/review', '/optimize'];
+const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/review', '/optimize'];
 const commandOf = text => {
   const m = /^(\S+)(?:\s|$)/.exec(text || '');
   return m ? m[1].toLowerCase() : '';
@@ -464,13 +483,14 @@ const stateDot = state => ({
   running: '#1677ff', done: '#52c41a', interrupted: '#ff4d4f', idle: '#bfbfbf'
 }[state] || '#bfbfbf');
 
-// 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令在跑（waiting>0）时换成「等待」图标：
-// 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令，与这一轮状态无关）。
-const Dot = ({ state, waiting }) => {
+// 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令或协作会话在等回调（waiting/collab>0）时换成「等待」图标：
+// 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令/协作会话，与这一轮状态无关）。
+const Dot = ({ state, waiting, collab }) => {
   const n = Number(waiting) || 0;
-  return n > 0
+  const c = Number(collab) || 0;
+  return n > 0 || c > 0
     ? h('span', {
-        title: tf('后台 {n} 条命令在跑', { n }),
+        title: n > 0 ? tf('后台 {n} 条命令在跑', { n }) : tf('协作 {n} 个会话在跑', { n: c }),
         style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 10, height: 10, marginRight: 6, flex: 'none' }
       },
         h('svg', { width: 10, height: 10, viewBox: '0 0 24 24' },
@@ -641,14 +661,16 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
-                h(Dot, { state: s.state, waiting: s.waiting }),
+                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
               h('span', { style: { width: 90 } }, h(Muted, null,
                 s.waiting > 0
                   ? (s.state === 'running' ? t('运行中 · 后台 ') : t('等待 ')) + s.waiting
-                  : (s.state || 'idle'))),
+                  : s.collabWaiting > 0
+                    ? (s.state === 'running' ? t('运行中 · 协作 ') : t('协作 ')) + s.collabWaiting
+                    : (s.state || 'idle'))),
               h('span', { style: { width: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 h(Muted, null, s.workspace || '—'))))))));
 }
@@ -753,7 +775,7 @@ function renderBodyText(text) {
 
 function Turn({ turn, bodyRef, throttle, onSkip }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
-  const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines);
+  const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
   // 单独一条淡黄底、默认收起，用户气泡里只留用户自己写的那段。
   const host = turn.hostPrefix || '';
@@ -782,6 +804,21 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     : notice
       ? [h('span', { key: 'head', className: 'ol-notice-head' }, notice.head), notice.rest]
       : renderBodyText(turn.assistant);
+  // 分段 Phases（与 WinForms 三档「流式输出样式」对齐）：每段 = 折叠思考（Thinking）+ 该段正文（Answer）。
+  // 段带 step 锚点，流式时每步快照只在对应段内更新，不整块重建；无 phases（旧会话）回退整轮两块。
+  const phases = (turn.phases || []).filter(p => p && (p.thinking || p.answer));
+  const phased = phases.length > 0;
+  const answerBlock = phased
+    ? phases.map((p, i) => h('div', { key: 'ph' + (p.step || i), className: 'ol-phase' },
+        p.thinking ? h('details', { className: 'ol-details' },
+          h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '')),
+          h('pre', null, p.thinking)) : null,
+        p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
+          renderBodyText(p.answer)) : null))
+    : turn.assistant
+      ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
+          bodyChildren)
+      : null;
   return h('div', { className: 'ol-turn' },
     // 协作提示（agent 自动插入的仿用户消息）：折叠成一行标题 + 淡黄底，详情点开看
     turn.notice ? h('details', { className: 'ol-details ol-notice' },
@@ -797,8 +834,7 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
     (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice ? ' ol-msg-next' : '') },
-      turn.assistant ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
-        bodyChildren) : null,
+      answerBlock,
       turn.streaming ? (throttle
         ? h(Dropdown, {
             trigger: ['click'],
@@ -808,11 +844,13 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
             }
           }, h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…')))
         : h('div', { className: 'ol-streaming' }, turn.status || t('输出中…'))) : null,
-      // 思考区一律默认样式（宿主消息之后的答复轮也不沿用提示行的淡黄底）
-      turn.reasoning ? h('details', { className: 'ol-details' },
-        h('summary', null, t('思考')),
-        h('pre', null, turn.reasoning)) : null,
-      (turn.timeline || turn.toolLines) ? h('pre', { className: 'ol-tools' }, turn.timeline || turn.toolLines) : null)
+      // 无 phases 的旧会话退回整轮两块：整轮一个思考折叠区 + 一块原始工具轨迹（分段版思维已含在各段 Thinking 里）
+      phased ? null
+        : turn.reasoning ? h('details', { className: 'ol-details' },
+            h('summary', null, t('思考')),
+            h('pre', null, turn.reasoning)) : null,
+      phased ? null
+        : (turn.timeline || turn.toolLines) ? h('pre', { className: 'ol-tools' }, turn.timeline || turn.toolLines) : null)
       : null,
     // 轮内宿主消息（后台回调 / 上下文压缩）：放在答复之后单独成行（摘要落在被压缩的正文下方）
     notes.map((n, i) => h('details', { key: 'note' + i, className: 'ol-details ol-notice' },
@@ -834,6 +872,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const [puppetOpen, setPuppetOpen] = useState(false);    // Puppet 页签默认不存在：/puppet 打开过才有，闲置收回
   const [puppetFilter, setPuppetFilter] = useState('');
   const [selectMode, setSelectMode] = useState(false);
+  const [selTurns, setSelTurns] = useState([]);        // 逐轮选择：勾选的轮次下标（selectMode 开启时出现）
   const [files, setFiles] = useState([]);
   const [imageModel, setImageModel] = useState('');
   const [imageOpen, setImageOpen] = useState(false);
@@ -902,14 +941,15 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   };
   useEffect(() => { if (sideOpen && sideTab === 'puppet') loadPuppet(); }, [sideTab, sideOpen]);
 
-  // Puppet 页闲置回收：与 WinForms 侧栏同一套（无激活达到 limit.browser_idle，默认 30 分钟就收回）
+  // Puppet 页闲置回收：与 WinForms 侧栏同一套（无激活达到 limit.browser_idle，默认 30 分钟就收回）；
+  // 阈值按当前会话工作区（快照带 BrowserIdleMinutes），不能用 /api/capabilities 的默认工作区值（F-49ed4737）
   const puppetSeen = useRef(Date.now());
   useEffect(() => {
     if (sideOpen && sideTab === 'puppet') puppetSeen.current = Date.now();
   }, [sideOpen, sideTab]);
   useEffect(() => {
     if (!puppetOpen) return;
-    const limit = (caps?.browserIdle || 30) * 60000;
+    const limit = ((snapshot?.browserIdleMinutes || caps?.browserIdle || 30) * 60000);
     const id = setInterval(() => {
       if (sideOpen && sideTab === 'puppet') { puppetSeen.current = Date.now(); return; }
       if (Date.now() - puppetSeen.current >= limit) {
@@ -918,7 +958,58 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       }
     }, 60000);
     return () => clearInterval(id);
-  }, [puppetOpen, sideOpen, sideTab, caps?.browserIdle]);
+  }, [puppetOpen, sideOpen, sideTab, snapshot?.browserIdleMinutes, caps?.browserIdle]);
+
+  // LoopApp 侧栏页（F-ef81f25b）：/loopapp 无参数打开，列出当前工作区的 LoopApp；
+  // 点开在 iframe 里渲染 index.html（服务端 /api/loopapps/file 代理本地文件）。闲置回收同 Puppet 页。
+  const loopAppSeen = useRef(Date.now());
+  const [loopAppOpen, setLoopAppOpen] = useState(false);
+  const [loopApps, setLoopApps] = useState([]);
+  const [loopAppOpenName, setLoopAppOpenName] = useState('');
+  const loadLoopApps = async () => {
+    try {
+      const r = await api('/api/loopapps?ws=' + encodeURIComponent(snapshot?.workspace || ''));
+      setLoopApps(r?.apps || []);
+    } catch { setLoopApps([]); }
+  };
+  useEffect(() => { if (sideOpen && sideTab === 'loopapp') loadLoopApps(); }, [sideTab, sideOpen, snapshot?.workspace]);
+  useEffect(() => {
+    if (sideOpen && sideTab === 'loopapp') loopAppSeen.current = Date.now();
+  }, [sideOpen, sideTab]);
+  useEffect(() => {
+    if (!loopAppOpen) return;
+    const limit = ((snapshot?.browserIdleMinutes || caps?.browserIdle || 30) * 60000);
+    const id = setInterval(() => {
+      if (sideOpen && sideTab === 'loopapp') { loopAppSeen.current = Date.now(); return; }
+      if (Date.now() - loopAppSeen.current >= limit) {
+        setLoopAppOpen(false);
+        setLoopAppOpenName('');
+        setSideTab(v => v === 'loopapp' ? 'detail' : v);
+      }
+    }, 60000);
+    return () => clearInterval(id);
+  }, [loopAppOpen, sideOpen, sideTab, snapshot?.browserIdleMinutes, caps?.browserIdle]);
+
+  // 后台页按需出现：有命令在跑才摆出来；结束后 30 分钟无活动自动收起（与 WinForms 侧栏同一套）
+  const tasksSeen = useRef(Date.now());
+  const tasksRunning = (snapshot?.backgroundTasks || []).length > 0;
+  const [tasksTab, setTasksTab] = useState(false);
+  useEffect(() => {
+    if (!tasksRunning) return;
+    tasksSeen.current = Date.now();
+    setTasksTab(true);
+  }, [tasksRunning]);
+  useEffect(() => {
+    if (!tasksTab) return;
+    const id = setInterval(() => {
+      // 还有命令在跑就不收回（与 WinForms 每次快照刷新 seen 同一口径）
+      if (tasksRunning || (sideOpen && sideTab === 'tasks')) { tasksSeen.current = Date.now(); return; }
+      if (Date.now() - tasksSeen.current < 30 * 60000) return;
+      setTasksTab(false);
+      setSideTab(v => v === 'tasks' ? 'detail' : v);
+    }, 30000);
+    return () => clearInterval(id);
+  }, [tasksTab, tasksRunning, sideOpen, sideTab]);
 
   // 后台命令还在跑：每秒重画一次，「已跑时长」要看得见在涨（与 WinForms 侧栏同一口径）
   const [, tickTasks] = useState(0);
@@ -1038,6 +1129,59 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     } catch (e) { hide(); message.error(t('压缩失败：') + e.message); }
   };
 
+  // 逐轮选择：勾选轮次拼成 user/assistant 纯文本写剪贴板（浏览器端完成，不落盘）
+  const copySelTurns = () => {
+    const turns = snapshot?.turns || [];
+    const picked = selTurns.slice().sort((a, b) => a - b);
+    const text = picked.map(i => {
+      const t = turns[i];
+      if (!t) return '';
+      return (t.user ? '你：' + t.user + '\n' : '') + (t.assistant ? 'OpenLoop：' + t.assistant : '');
+    }).join('\n\n');
+    if (!text) return message.warning(t('缺少内容'));
+    navigator.clipboard?.writeText(text);
+    return message.success(t('已复制选中轮次'));
+  };
+
+  // 逐轮选择：转给对面角色。Worker 页 → Loop（服务端 I 建 Loop 会话）；Loop 页 → Worker（服务端 A 建 Worker 会话）
+  const transferSelTurns = async (target) => {
+    if (!activeId || selTurns.length === 0) return;
+    const turns = snapshot?.turns || [];
+    const picked = selTurns.slice().sort((a, b) => a - b);
+    const entries = picked.map(i => {
+      const t = turns[i];
+      return {
+        user: t.user || '', assistant: t.assistant || '',
+        reasoning: t.reasoning || '', toolLines: t.toolLines || '', timeline: t.timeline || '',
+        phases: t.phases || [], steps: t.steps || 0, ms: t.ms || 0,
+        notice: t.notice || false, noticeKind: t.noticeKind || '', notes: t.notes || []
+      };
+    });
+    try {
+      const body = target === 'loop' ? { turns: entries } : { workspace: snapshot?.workspace || '', turns: entries };
+      const r = await post(`${base}/${activeId}/transfer`, body);
+      if (r?.ok) {
+        message.success(tf('已转交 {n} 轮', { n: entries.length }));
+        setSelTurns([]);
+        setSelectMode(false);
+      } else message.warning(r?.error || t('转交失败'));
+    } catch (e) { message.error(t('转交失败：') + e.message); }
+  };
+
+  // 逐轮选择：删除勾选轮次 = truncate 保留到第一个勾选轮之前（服务端语义：丢掉第 keep 轮之后的历史）
+  const deleteSelTurns = async () => {
+    if (!activeId || selTurns.length === 0) return;
+    const first = Math.min(...selTurns);
+    try {
+      const r = await post(`${base}/${activeId}/truncate`, { keep: first });
+      if (r?.id) {
+        message.success(tf('已删除 {n} 轮', { n: selTurns.length }));
+        setSelTurns([]);
+        setSelectMode(false);
+      } else message.warning(t('删除失败'));
+    } catch (e) { message.error(t('删除失败：') + e.message); }
+  };
+
   const send = async (immediate = true) => {
     if (!activeId) return;
     // 命令不走普通对话：/compact 直接执行（Worker 与 Loop 会话同一条路，压缩都在服务端做）；
@@ -1060,6 +1204,14 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       setSideOpen(true);
       setPuppetOpen(true);
       setSideTab('puppet');
+      return;
+    }
+    // /loopapp 无参数 = 打开右侧 LoopApp 页（与 WinForms 壳同一个入口；Web 壳最小可用：列出应用 + iframe 打开）
+    if (command === '/loopapp' && !value.slice(8).trim()) {
+      setText('');
+      setSideOpen(true);
+      setLoopAppOpen(true);
+      setSideTab('loopapp');
       return;
     }
     if (SHELL_COMMANDS.includes(command)) {
@@ -1109,21 +1261,32 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
     }
   },
-    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting }),
+    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting }),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
     snapshot?.waiting > 0
       ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('后台 ') + snapshot.waiting)
       : null,
+    snapshot?.collabWaiting > 0
+      ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('协作 ') + snapshot.collabWaiting)
+      : null,
     h('div', { style: { flex: 1 } }),
     h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
-      h('input', { type: 'checkbox', checked: selectMode, onChange: e => setSelectMode(e.target.checked) }), t('选择')),
+      h('input', { type: 'checkbox', checked: selectMode, onChange: e => { setSelectMode(e.target.checked); if (!e.target.checked) setSelTurns([]); } }), t('选择')),
+    // 逐轮选择模式：勾选轮次后可 复制 / 转给对面角色 / 删除（与 WinForms ChatFlow 的 SelectionActions 三项对齐）
     selectMode
-      ? h(Popconfirm, {
-          title: t('删除这个会话？'), description: t('对话历史会一起删除，不可恢复。'),
-          okText: t('删除'), cancelText: t('取消'), okButtonProps: { danger: true },
-          onConfirm: () => onDelete(snapshot?.id)
-        }, h(Button, { size: 'small', danger: true }, t('删除')))
+      ? h(Space, { size: 4 },
+          h(Muted, { style: { fontSize: 12 } }, t('已选 ') + selTurns.length + ' 轮'),
+          h(Button, { size: 'small', disabled: selTurns.length === 0, onClick: copySelTurns }, t('复制')),
+          role === 'worker'
+            ? h(Button, { size: 'small', disabled: selTurns.length === 0, onClick: () => transferSelTurns('loop') }, t('转给 Loop'))
+            : h(Button, { size: 'small', disabled: selTurns.length === 0, onClick: () => transferSelTurns('worker') }, t('转给 Worker')),
+          h(Popconfirm, {
+            title: tf('删除选中的 {n} 轮？', { n: selTurns.length }),
+            description: t('对话历史会一起删除，不可恢复。'),
+            okText: t('删除'), cancelText: t('取消'), okButtonProps: { danger: true },
+            onConfirm: deleteSelTurns
+          }, h(Button, { size: 'small', danger: true, disabled: selTurns.length === 0 }, t('删除'))))
       : h(Dropdown, {
           menu: {
             items: [
@@ -1155,8 +1318,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
       : (snapshot.turns || []).length === 0
         ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
-        : (snapshot.turns || []).map((t, i) => h(Turn, {
-            key: i, turn: t,
+        : (snapshot.turns || []).map((t, i) => h('div', { key: 'turnwrap' + i, className: 'ol-turnrow' },
+        selectMode ? h('label', { className: 'ol-turncheck', title: t('选择') },
+          h('input', { type: 'checkbox', checked: selTurns.includes(i), onChange: e =>
+            setSelTurns(list => e.target.checked ? [...list, i] : list.filter(x => x !== i)) })) : null,
+        h(Turn, {
+            turn: t,
             bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined,
             // 限流中：只在真的卡在等待里才换标签（等待结束、请求发出后回「输出中…」），
             // 悬停看规则与剩余配额，点开可跳过 N 分钟
@@ -1169,7 +1336,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
                 }
               : null,
             onSkip: minutes => act('throttle', { minutes }, tf('跳过限流 {n} 分钟', { n: minutes }))
-          })),
+          }))),
     (snapshot?.prompts || []).map(p => {
       // 「继续/确认」类问题只要是/否两键；审批类才有「同类都允许」（与 WinForms 的弹框一致）
       const isAsk = p.kind === 'continue';
@@ -1408,6 +1575,25 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
           }, b.logPath || '—'))),
     h(Muted, null, t('这些命令由宿主盯着：结束或超时会把结果送回本会话。')));
 
+  // LoopApp 侧栏页（F-ef81f25b 最小可用版）：列出会话工作区 LoopApps 下的应用，点开在 iframe 里渲染 index.html
+  const loopAppSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
+    h(Muted, null, t('LoopApp 应用（本工作区 .openloop/tmp/LoopApps）')),
+    h(Button, { size: 'small', onClick: loadLoopApps }, t('刷新')),
+    loopApps.length === 0
+      ? h(Muted, null, t('还没有 LoopApp'))
+      : h('div', { style: { display: 'grid', gap: 4 } },
+          loopApps.map(a => h('div', { key: a.slug, className: 'ol-item', style: { padding: '6px 8px', cursor: 'pointer' },
+              onClick: () => setLoopAppOpenName(loopAppOpenName === a.slug ? '' : a.slug),
+              title: a.slug },
+            h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, a.title || a.slug)))),
+    loopAppOpenName
+      ? h('iframe', {
+          src: '/api/loopapps/file?ws=' + encodeURIComponent(snapshot?.workspace || '')
+            + '&t=' + encodeURIComponent(loopAppOpenName),
+          style: { width: '100%', height: 420, border: '1px solid #f0f0f0', borderRadius: 6, background: '#fff' }
+        })
+      : null);
+
   const side = h('div', {
     style: {
       width: 372, flex: 'none', borderLeft: '1px solid #f0f0f0', background: '#fff',
@@ -1420,19 +1606,23 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         options: loop
           ? [{ label: t('详情'), value: 'detail' }, { label: 'Harness', value: 'loop' },
             ...(puppetOpen ? [{ label: 'Puppet', value: 'puppet' }] : []),
-            { label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }]
+            // 后台页默认不存在：有命令在跑才出现（与 WinForms 壳同一套）
+            ...(tasksTab ? [{ label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }] : []),
+            ...(loopAppOpen ? [{ label: 'LoopApp', value: 'loopapp' }] : [])]
           : [{ label: t('详情'), value: 'detail' },
             { label: 'Harness', value: 'loop' },
             // Puppet 页默认不存在：/puppet 打开后才出现在侧栏（与 WinForms 壳同一套）
             ...(puppetOpen ? [{ label: 'Puppet', value: 'puppet' }] : []),
-            { label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }]
+            ...(tasksTab ? [{ label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }] : []),
+            ...(loopAppOpen ? [{ label: 'LoopApp', value: 'loopapp' }] : [])]
       })),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
       sideTab === 'loop' ? loopSide
         : sideTab === 'detail' ? detailSide
           : sideTab === 'puppet' ? puppetSide
-            : sideTab === 'tasks' ? taskSide
-              : h('div', { style: { padding: 24 } }, h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('旁路未接入浏览器') }))));
+            : sideTab === 'loopapp' ? loopAppSide
+              : sideTab === 'tasks' ? taskSide
+                : h('div', { style: { padding: 24 } }, h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('旁路未接入浏览器') }))));
 
   return h('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     header,
@@ -1723,9 +1913,11 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
               key: s.id, className: 'ol-item', style: { padding: '4px 8px' },
               title: s.workspace || '', onClick: () => onOpen && onOpen(s.id)
             },
-              h(Dot, { state: s.state, waiting: s.waiting }),
+              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting }),
               h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                s.title || s.model || s.id)))),
+                (s.title || s.model || s.id)
+                + (s.waiting > 0 ? tf(' · 后台 {n}', { n: s.waiting }) : '')
+                + (s.collabWaiting > 0 ? tf(' · 协作 {n}', { n: s.collabWaiting }) : ''))))),
       h(Muted, { style: { marginTop: 8 } }, t('账本')), h('div', null, ledger || '—'),
       h(Muted, { style: { marginTop: 8 } }, t('技能')), h('div', null, skills.length ? skills.length + t(' 个启用') : t('（无）')),
       skills.length ? h('pre', { className: 'ol-tools', style: { maxHeight: 240 } }, skills.join('\n')) : null));
@@ -2870,13 +3062,15 @@ function App() {
     const mine = snapshot && snapshot.id === id && activeKey === key;
     const state = (mine ? snapshot.state : row?.state) || 'idle';
     const waiting = (mine ? snapshot.waiting : row?.waiting) || 0;
-    // 后台命令数直接写进标签文字：图标有时看不清（与 WinForms 的「· 后台 N」后缀同一套）
+    const collab = (mine ? snapshot.collabWaiting : row?.collabWaiting) || 0;
+    // 后台命令数/协作会话数直接写进标签文字：图标有时看不清（与 WinForms 的「· 后台 N」「· 协作 N」后缀同一套）
     const label = (mine ? (snapshot.title || id) : (row?.title || row?.model || id))
-      + (waiting > 0 ? tf(' · 后台 {n}', { n: waiting }) : '');
+      + (waiting > 0 ? tf(' · 后台 {n}', { n: waiting }) : '')
+      + (collab > 0 ? tf(' · 协作 {n}', { n: collab }) : '');
     return {
       key,
       label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 240 } },
-        h(Dot, { state, waiting }),
+        h(Dot, { state, waiting, collab }),
         h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)), key)
     };
   };

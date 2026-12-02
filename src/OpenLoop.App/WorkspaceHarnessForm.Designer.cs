@@ -17,6 +17,7 @@ namespace OpenLoop.App
         private FlowLayoutPanel _buttons;
         private AntdUI.Button _btnAiConfig;
         private AntdUI.Button _btnClose;
+        private AntdUI.Button _btnImprove;
 
         protected override void Dispose(bool disposing)
         {
@@ -46,6 +47,7 @@ namespace OpenLoop.App
             _buttons = new FlowLayoutPanel();
             _btnAiConfig = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
 
             SuspendLayout();
 
@@ -115,8 +117,17 @@ namespace OpenLoop.App
             _btnAiConfig.Margin = new Padding(0, 6, 8, 6);
             _btnAiConfig.Click += OnAiConfig;
 
+            //「改进此页」：对 Harness 配置窗体当前页起改进 Loop 会话（Owner 是 MainForm 时才可用）
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.Radius = 8;
+            _btnImprove.Font = new Font("Microsoft YaHei UI", 8F);
+            _btnImprove.Size = new Size(96, 34);
+            _btnImprove.Margin = new Padding(0, 6, 8, 6);
+            _btnImprove.Click += OnImprovePage;
+
             _buttons.Controls.Add(_btnClose);
             _buttons.Controls.Add(_btnAiConfig);
+            _buttons.Controls.Add(_btnImprove);
 
             // 页面必须显式登记到 Tabs.Pages：只 new 出来不 Add，窗体上就一个页签都没有
             _tabs.Pages.Add(_pageSkills);

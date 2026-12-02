@@ -13,7 +13,7 @@ namespace OpenLoop.App
     public partial class SessionView
     {
         /// <summary>把新建的浏览器接成这个会话的 LoopApp 宿主（owner 由 Session 决定，页面无从指定）。</summary>
-        private void AttachLoopApp(BrowserView browser)
+        protected override void AttachLoopApp(BrowserView browser)
         {
             if (browser == null || Session == null) return;
             browser.Configure(Session.Id, LoopAppPaths.Root(Session.Workspace));

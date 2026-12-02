@@ -52,6 +52,9 @@ body ::-webkit-scrollbar-track { background: transparent; }
 /* 对话：角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再有角色标注 */
 .ol-turn { padding: 10px 0; border-bottom: 1px solid #f5f5f5; }
 .ol-turn:last-child { border-bottom: 0; }
+/* 逐轮选择：勾选框贴左，轮次内容跟右（selectMode 开启时） */
+.ol-turnrow { display: flex; gap: 8px; align-items: flex-start; }
+.ol-turncheck { display: flex; align-items: center; margin-top: 12px; flex: none; cursor: pointer; }
 .ol-msg { display: flex; flex-direction: column; }
 .ol-msg-ai { align-items: stretch; }
 .ol-msg-next { margin-top: 10px; }

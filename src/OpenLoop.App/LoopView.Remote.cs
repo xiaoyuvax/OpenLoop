@@ -228,7 +228,7 @@ namespace OpenLoop.App
                     ? OpenLoop.Core.Messages.ServerNotice.FailedPrefix + (failure ?? "执行失败")
                     : turn.Notice && string.IsNullOrWhiteSpace(raw)
                         ? turn.AssistantText
-                        : CleanAnswer(raw, remoteTurn?.FinishReason);
+                        : ChatText.CleanAnswer(raw, remoteTurn?.FinishReason);
             }
 
             _lblStatus.Text = Localization.T("状态: ") + outcome switch

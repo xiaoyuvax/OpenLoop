@@ -997,7 +997,7 @@ namespace OpenLoop.App
             // 会话列表里 Loop 行的状态取自仍然存活的视图（标签页关掉后仍在跑）
             _overview.LoopState = (workspace, sessionId) =>
                 _loops.TryGetValue(LoopKey(workspace, sessionId), out var live)
-                    ? live.View.State
+                    ? live.View.DisplayState
                     : SessionState.Idle;
             _overview.PuppetRequested += (host, agentId) => EnsurePuppet(host, agentId);
             _overview.NewSessionRequested += OpenNewSessionTab;
@@ -1999,10 +1999,12 @@ namespace OpenLoop.App
 
                     var state = StateOf(brief.State);
                     int waiting = brief.Waiting;
-                    if (session.State != state || session.Waiting != waiting)
+                    int collabWaiting = brief.CollabWaiting;
+                    if (session.State != state || session.Waiting != waiting || session.CollabWaiting != collabWaiting)
                     {
                         session.State = state;
                         session.Waiting = waiting;
+                        session.CollabWaiting = collabWaiting;
                         // 平铺视图的警示色外框：A 侧判成接口报错/额度耗尽才算，用户停止不算
                         session.Failed = state == SessionState.Interrupted && brief.Outcome == "error";
                         OnSessionStateChanged(session);
@@ -2025,6 +2027,7 @@ namespace OpenLoop.App
                 {
                     stale.State = SessionState.Idle;
                     stale.Waiting = 0;
+                    stale.CollabWaiting = 0;
                     stale.Background = [];
                     stale.BackgroundSig = "";
                     stale.View?.SetBackgroundTasks([]);
@@ -2061,7 +2064,6 @@ namespace OpenLoop.App
         /// </summary>
         private async Task SyncLoopSessionsAsync()
         {
-            if (_loops.Count == 0) return;
             try
             {
                 // 复用一个客户端：每 3 秒 new 一个会反复丢弃连接池、每次都重读 bus key
@@ -2070,26 +2072,32 @@ namespace OpenLoop.App
                 foreach (var brief in await client.SessionListAsync(summary: true))
                 {
                     if (brief?.Id == null) continue;
-                    var entry = _loops.Values.FirstOrDefault(e => e.View != null && e.View.SessionId == brief.Id);
-                    if (entry.View == null || entry.View.IsDisposed) continue;
+                    var view = LoopOf(brief.Id);
+                    // I 侧起的协作会话：壳里没有视图时补建一个，否则它既不进会话列表也没有平铺页可摆
+                    if (view == null && !string.IsNullOrWhiteSpace(brief.Parent))
+                        view = EnsureLoop(brief.Workspace, select: false, sessionId: brief.Id);
+                    if (view == null || view.IsDisposed) continue;
                     // 空闲但还有后台命令在跑：标签页换成「等待回调」图标、标题带「· 后台 N」；
                     // 明细同时推给侧栏「后台」页（运行中也显示，不只在空闲时）
-                    ApplyBackground(entry.View, brief);
-                    UpdateLoopTabText(entry);
+                    ApplyBackground(view, brief);
+                    if (_loops.TryGetValue(LoopKey(view.Workspace, view.SessionId), out var entry))
+                    {
+                        UpdateLoopTabText(entry);
+                        UpdateTabIcon(entry.Page);
+                    }
                     // I 侧起的协作会话（Parent = 发起方）：与 Worker 侧同一套，摆进一个平铺页
                     if (!string.IsNullOrWhiteSpace(brief.Parent))
                     {
                         if (!loopCollab.TryGetValue(brief.Parent, out var members))
                             loopCollab[brief.Parent] = members = [];
-                        members.Add(entry.View);
+                        members.Add(view);
                     }
                     // 不能写 LoopSessionHost.Running：MainForm.OpenLoop 方法名把 Loop 命名空间遮住了
                     if (!string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase)) continue;
                     // 只同步打开着且空闲的页：页自己在跑（远端或本地发起）就不用接
-                    // （值元组无匹配时是 (null,null)，用 View 判空而不是 entry 判空）
-                    if (entry.View.Busy) continue;
+                    if (view.Busy) continue;
                     var snapshot = await client.SessionGetAsync(brief.Id);
-                    if (snapshot != null) entry.View.SyncFromI(snapshot);
+                    if (snapshot != null) view.SyncFromI(snapshot);
                 }
 
                 // 同一批协作会话只摆一次（Parent 会一直在，别每 3 秒重建页面）；新一批协作再摆
@@ -2097,17 +2105,24 @@ namespace OpenLoop.App
                 {
                     if (members.All(m => _collabSeen.Contains(m.SessionId))) continue;
                     foreach (var member in members) _collabSeen.Add(member.SessionId);
-                    var initiator = _loops.Values
-                        .FirstOrDefault(e => e.View != null && e.View.SessionId == parent).View;
+                    // 主控会话没开着也要建出视图：平铺页固定把它排第一，标题取它的
+                    var initiator = LoopOf(parent)
+                        ?? EnsureLoop(members[0].Workspace, select: false, sessionId: parent);
                     if (initiator != null) OpenCollabView(initiator, members);
                 }
             }
             catch (Exception ex)
             {
                 // I 没起/没开协作都很正常，静默；异常也别打断 Worker 侧同步
-                AppLog.Warn("同步 I 的 Loop 会话失败：" + ex.Message);
+                if (_loops.Count > 0) AppLog.Warn("同步 I 的 Loop 会话失败：" + ex.Message);
             }
         }
+
+        /// <summary>壳里已建好的 Loop 会话视图（按 I 侧会话 id 找）。</summary>
+        private LoopView LoopOf(string sessionId) => _loops.Values
+            .FirstOrDefault(e => e.View != null && !e.View.IsDisposed
+                                 && string.Equals(e.View.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+            .View;
 
         /// <summary>打开一条会话时先对一次 A：它可能在别处又跑过几轮，界面还是旧的。</summary>
         private async Task SyncSessionAsync(Session session)
@@ -2119,10 +2134,12 @@ namespace OpenLoop.App
                 if (snapshot == null) return;
                 session.View?.SyncFromWorker(snapshot);
                 var state = StateOf(snapshot.State);
-                if (session.State != state || session.Waiting != snapshot.Waiting)
+                if (session.State != state || session.Waiting != snapshot.Waiting
+                    || session.CollabWaiting != snapshot.CollabWaiting)
                 {
                     session.State = state;
                     session.Waiting = snapshot.Waiting;
+                    session.CollabWaiting = snapshot.CollabWaiting;
                     OnSessionStateChanged(session);
                 }
                 ApplyBackground(session, snapshot.BackgroundTasks);
@@ -2515,7 +2532,7 @@ namespace OpenLoop.App
                         break;
                 }
             }
-            if (items.Count == 0) return;
+            if (items.Count <= 1) return;   // 只有一个会话就没有可铺的：留在普通标签页
 
             // 先收走原来的会话页（CloseTab 只摘页面，会话与视图继续活着），再挂平铺页
             foreach (var other in _tabs.Pages.ToList())
@@ -2531,7 +2548,7 @@ namespace OpenLoop.App
         private void AddToTiled(AntdUI.TabPage page)
         {
             if (page?.Tag is not (Session or LoopView)) return;
-            // 没有平铺页时菜单根本不出现（单会话平铺页会被「空了就解散」立刻收掉），这里只兜住竞态
+            // 没有平铺页时菜单根本不出现（只剩一个会话就解散平铺页），这里只兜住竞态
             if (_tiledPage == null) return;
             if (InTiled(page.Tag))
             {
@@ -2577,7 +2594,7 @@ namespace OpenLoop.App
                     Icon = () => page.IconSvg
                 });
             }
-            if (items.Count == 0) return;
+            if (items.Count <= 1) return;   // 只有一个会话就没有可铺的：留在普通标签页
 
             // 主控固定到首位：协作视图里它永远排第一并带专属高亮（与普通平铺视图同一个「固定」语义）
             var pinnedItem = items.FirstOrDefault(i => ReferenceEquals(i.Owner, initiator));
@@ -2608,7 +2625,7 @@ namespace OpenLoop.App
             var view = new TiledView { Dock = DockStyle.Fill };
             view.DetachRequested += OnTiledDetach;
             view.DetachHoverChanged += OnTiledDetachHover;
-            view.Emptied += OnTiledEmptied;
+            view.Dissolved += () => OnTiledDissolved(view);
             // 方块标题右键：按角色让会话重新起标题 / 把这一块摘回普通标签页
             view.RetitleRequested += item =>
             {
@@ -2619,6 +2636,21 @@ namespace OpenLoop.App
                 }
             };
             view.MoveOutRequested += item => PromoteFromTiled(item.Owner);
+            // 平铺方块「改进此页」：让对应会话页按角色带上下文起改进 Loop 会话
+            view.ImproveRequested += item =>
+            {
+                switch (item.Owner)
+                {
+                    case Session session:
+                        OpenImproveSession("平铺页", session.Title, "Worker 会话",
+                            $"{nameof(TiledView)} → {session.Title}（{session.Workspace}）", "");
+                        break;
+                    case LoopView loop:
+                        OpenImproveSession("平铺页", loop.Title, "Loop 会话",
+                            $"{nameof(TiledView)} → {loop.SessionId}（{loop.Workspace}）", "");
+                        break;
+                }
+            };
             view.HostEnsureView = session => EnsureView(session);
             // 方块输入的命令要展开左右侧栏时：先把会话摘出平铺视图、挂回普通标签页并激活
             view.HostPromote = PromoteOwner;
@@ -2644,9 +2676,20 @@ namespace OpenLoop.App
             SaveOpenTabs();
         }
 
-        private void OnTiledEmptied()
+        private void OnTiledDissolved(TiledView view)
         {
-            if (_tiledPage != null) CloseTab(_tiledPage);
+            // 延后到这里才解散：余下的会话由 CloseTab 还原成普通标签页（一个不剩时只收页）
+            if (_tiledPage == null || !ReferenceEquals(_tiledPage.Tag, view)) return;
+            var page = _tiledPage;
+            var last = view.Items.FirstOrDefault();
+            bool wasSelected = _tabs.SelectedTab == page;
+            CloseTab(page);
+            // 正看着平铺页就顺势看那个剩下的会话，别把用户丢回「会话」总览
+            if (wasSelected && last?.Page?.Parent != null)
+            {
+                _tabs.SelectTab(last.Page);
+                SaveOpenTabs();   // CloseTab 里的那次落盘记的是「会话」总览
+            }
         }
 
         /// <summary>
@@ -3016,14 +3059,12 @@ namespace OpenLoop.App
 
             var open = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>
             {
-                new AntdUI.ContextMenuStripItem(Localization.T("所有活动会话")) { ID = "openactive" }
+                new AntdUI.ContextMenuStripItem(Localization.T("所有活动会话")) { ID = "openactive" },
+                new AntdUI.ContextMenuStripItem(Localization.T("最近5个会话")) { ID = "recent5" }
             };
             // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
-            // 没有平铺页时不给「加入平铺视图」：单会话平铺页没有意义，还会被「空了就解散」的收尾立刻收掉。
-            if (global)
-                open.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
-            else if (tiledItem)
-                open.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
+            // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
+            // 平铺相关项放菜单一级，不进「打开」子菜单。
 
             var close = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>();
             if (!global)
@@ -3048,6 +3089,11 @@ namespace OpenLoop.App
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开")) { Sub = open.ToArray() });
+            // 一级：平铺视图（会话页收编所有会话）/ 加入平铺视图（聊天页把自己收进去）
+            if (global)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
+            else if (tiledItem)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("Close")) { Sub = close.ToArray() });
             items.Add(new AntdUI.ContextMenuStripItemDivider());
             // 最后一项：改进此 Tab 页（统一图标，起改进 Loop 会话，输入框预填界面层次信息）
@@ -3070,6 +3116,7 @@ namespace OpenLoop.App
                 case "close": CloseTab(target); break;
                 case "rename": RenameTab(target); break;
                 case "openactive": OpenActiveTabs(); break;
+                case "recent5": OpenRecentSessions(5); break;
                 case "closenactive": CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page)); break;
                 case "tile": OpenTiledView(); break;
                 case "addtile": AddToTiled(target); break;
@@ -3106,6 +3153,28 @@ namespace OpenLoop.App
             foreach (var (view, page) in _loops.Values.ToList())
                 if (page.Parent == null && IsActiveTab(page) && !InTiled(view))
                     EnsureLoop(view.Workspace, select: false, sessionId: view.SessionId);
+            if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
+        }
+
+        /// <summary>
+        /// 「最近 N 个会话」：把最近活动的 N 个会话（Worker + Loop，不限状态与类型）摆回标签栏。
+        /// 会话页与聊天页都能点；已开标签、在平铺里的不动，不抢当前选中页。
+        /// </summary>
+        private void OpenRecentSessions(int count)
+        {
+            var selected = _tabs.SelectedTab;
+            foreach (var session in _sessions
+                         .OrderByDescending(s => s.LastActiveAt)
+                         .Take(count).ToList())
+                if (session.Page.Parent == null && !InTiled(session)) ShowSession(session);
+            foreach (var loop in LoopIndex.List()
+                         .OrderByDescending(l => l.UpdatedAt)
+                         .Take(count).ToList())
+            {
+                if (!_loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var entry)) continue;
+                if (entry.Page.Parent == null && !InTiled(entry.View))
+                    EnsureLoop(entry.View.Workspace, select: false, sessionId: entry.View.SessionId);
+            }
             if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
         }
 
@@ -3288,15 +3357,17 @@ namespace OpenLoop.App
         {
             SessionState.Done => UiStyle.Success,
             SessionState.Interrupted => UiStyle.Error,
+            SessionState.Waiting => UiStyle.Wait,
             _ => UiStyle.Muted
         };
 
-        /// <summary>会话标签页标题：标题 + 待答问卷 ● + 后台命令数（两者可共存）。</summary>
+        /// <summary>会话标签页标题：标题 + 待答问卷 ● + 后台命令数 + 协作会话数（都可共存）。</summary>
         private static string TabText(Session session)
         {
             string text = session.Title;
             if (session.SurveyPending > 0) text += "  ●";
             if (session.Waiting > 0) text += string.Format(Localization.T("  · 后台 {0}"), session.Waiting);
+            if (session.CollabWaiting > 0) text += string.Format(Localization.T("  · 协作 {0}"), session.CollabWaiting);
             return text;
         }
 
@@ -3332,18 +3403,25 @@ namespace OpenLoop.App
             if (view == null) return;
             var tasks = brief?.BackgroundTasks ?? [];
             string sig = BackgroundSig(tasks);
-            view.Waiting = brief?.Waiting ?? tasks.Count;
+            int waiting = brief?.Waiting ?? tasks.Count;
+            int collab = brief?.CollabWaiting ?? 0;
+            // 等待数变了要刷会话列表：[Loop] 页的「等待回调」徽标读 DisplayState，只靠标签页刷新看不到
+            bool counts = view.Waiting != waiting || view.CollabWaiting != collab;
+            view.Waiting = waiting;
+            view.CollabWaiting = collab;
+            if (counts) RefreshOverview();
             if (string.Equals(view.BackgroundSig, sig, StringComparison.Ordinal)) return;
             view.BackgroundSig = sig;
             view.SetBackgroundTasks(tasks);
         }
 
-        /// <summary>Loop 标签页标题：会话标题 + 后台命令数（与 Worker 侧同一套）。</summary>
+        /// <summary>Loop 标签页标题：会话标题 + 后台命令数 + 协作会话数（与 Worker 侧同一套）。</summary>
         private void UpdateLoopTabText((LoopView View, AntdUI.TabPage Page) entry)
         {
             if (entry.Page == null) return;
             string text = LoopTabText(entry.View.Workspace, entry.View.SessionId)
-                + (entry.View.Waiting > 0 ? string.Format(Localization.T("  · 后台 {0}"), entry.View.Waiting) : "");
+                + (entry.View.Waiting > 0 ? string.Format(Localization.T("  · 后台 {0}"), entry.View.Waiting) : "")
+                + (entry.View.CollabWaiting > 0 ? string.Format(Localization.T("  · 协作 {0}"), entry.View.CollabWaiting) : "");
             if (!string.Equals(entry.Page.Text, text, StringComparison.Ordinal)) entry.Page.Text = text;
         }
 
@@ -3362,13 +3440,13 @@ namespace OpenLoop.App
                         ? FeatureIcon(UiIcons.List, UiStyle.Puppet, session.State)
                         : session.State == SessionState.Running
                             ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
-                            : session.Waiting > 0
-                                ? UiIcons.Wait(StateColor(session.State))
+                            : session.DisplayState == SessionState.Waiting
+                                ? UiIcons.Wait(UiStyle.Wait)
                                 : UiIcons.Dot(StateColor(session.State));
                     break;
                 case LoopView loop:
-                    svg = loop.Waiting > 0 && loop.State != SessionState.Running
-                        ? UiIcons.Wait(StateColor(loop.State))
+                    svg = loop.DisplayState == SessionState.Waiting
+                        ? UiIcons.Wait(UiStyle.Wait)
                         : FeatureIcon(UiIcons.Loop, UiStyle.Loop, loop.State);
                     break;
                 case PuppetView puppet:
@@ -3498,12 +3576,20 @@ namespace OpenLoop.App
         private void OnImprove(object sender, EventArgs e) => ImproveCurrentPage();
 
         /// <summary>
-        /// 「改进此页」：以用户当前看到的页面/区域为对象，另起一个 Loop 会话，
-        /// 输入框预填界面元素的准确名称、归属与层次路径，提示用户继续在下方录入修订意见。
+        /// 「改进此页」：以用户当前看到的页面/区域为对象，另起一个 Loop 会话。
+        /// 启动前先弹框确认并告知用户可向 Agent 描述改进需求；确认后提示词由宿主
+        /// 按「宿主提示」落进会话（不冒充用户输入），等待用户录入修订意见。
         /// 会话工作区恒为 OpenLoop 自身工作区（改动落在 OpenLoop 源码树），当前项目只读。
         /// </summary>
         internal void OpenImproveSession(string kind, string name, string owner, string path, string note)
         {
+            if (MessageBox.Show(this,
+                    string.Format(Localization.T(
+                        "要为「{0}」启动改进会话吗？可以向 Agent 描述对此页的改进需求，Agent 会等待你的意见，不做任何改动。"), name),
+                    Localization.T("MenuImprovePage"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
             string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(workspace))
                 workspace = Current?.Workspace ?? _settings.Projects.FirstOrDefault()
@@ -3511,7 +3597,7 @@ namespace OpenLoop.App
             var view = EnsureLoop(workspace, select: true, sessionId: "",
                 title: Localization.T("改进 ") + DateTime.Now.ToString("HH:mm"), seedTitle: true);
             if (view == null) return;
-            view.ComposerText = UiImprovePrompt(kind, name, owner, path, note);
+            view.Post(UiImprovePrompt(kind, name, owner, path, note), "host");
         }
 
         /// <summary>顶栏按钮/菜单「改进此页」：对象 = 当前选中的 Tab 页（或该页内当前可见的会话/面板区域）。</summary>
@@ -3524,19 +3610,19 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 预填进改进会话输入框的提示文案：给模型足够准的名字/归属/层次路径，方便按名字定位源码文件；
-        /// 提示用户继续在下方录入对当前区域的修订意见。
+        /// 落进改进会话的宿主提示：告诉模型本次会话的目标（定位源码并等待修订意见），
+        /// 明确要求不要做任何动作，等用户提出改进需求即可。
         /// </summary>
         internal static string UiImprovePrompt(string kind, string name, string owner, string path, string note)
             => $"""
-            请先依据下面的界面元素定位源码，再等待用户录入修订意见：
+            改进此页：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。
 
             - 类型：{kind}
             - 名称：{name}
             - 归属：{owner}
             - 界面层次路径：{path}
             {(string.IsNullOrWhiteSpace(note) ? "" : $"- 说明：{note}\n")}
-            你不需要立刻改动：用户会在下方继续描述对当前区域的布局与功能修订意见，逐条答复并落盘即可。
+            用户接下来会描述对当前区域的改进意见，请逐条答复并落盘。
             """;
 
         /// <summary>顶栏铃铛：随时打开通知记录。</summary>

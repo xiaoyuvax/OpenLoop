@@ -155,6 +155,15 @@ namespace OpenLoop.Service.Tests
                 Assert.True(turn.Notice);
                 Assert.Equal("collab", turn.NoticeKind);
             });
+
+            // 协作会话一起就有 loops.json 登记（壳的 [Loop] 列表读它）：不等第一轮落盘才看得见
+            var ledger = LoopSessionHost.LoopLedgerList()
+                .Where(l => l.Title is "A" or "B"
+                            && string.Equals(Path.GetFullPath(l.Workspace), Path.GetFullPath(_workspace),
+                                StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            Assert.Equal(2, ledger.Count);
+            Assert.All(ledger, l => Assert.Contains(l.Id, kids.Select(k => k.Id)));
         }
 
         [Fact]

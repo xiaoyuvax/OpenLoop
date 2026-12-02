@@ -14,6 +14,7 @@ namespace OpenLoop.App
         internal static string StateText(SessionState state) => state switch
         {
             SessionState.Running => Localization.T("运行中"),
+            SessionState.Waiting => Localization.T("等待回调"),
             SessionState.Done => Localization.T("已正常结束"),
             SessionState.Interrupted => Localization.T("已停止/异常结束"),
             _ => Localization.T("空闲（尚未开跑）")
@@ -35,7 +36,7 @@ namespace OpenLoop.App
         }
 
         internal static string Describe(LoopView view, int offset, int step, int count, int steps, string query)
-            => OpenLoop.Core.Tools.SessionQuery.Render(PlainTitle(view), StateText(view.State),
+            => OpenLoop.Core.Tools.SessionQuery.Render(PlainTitle(view), StateText(view.DisplayState),
                 SessionMemoryTool.TurnsOf(view.TurnSnapshot()), offset, step, count, steps, query);
 
         private static string Line(LoopView view)
@@ -44,7 +45,7 @@ namespace OpenLoop.App
 
             var turns = view.TurnSnapshot();
             var last = turns.LastOrDefault();
-            string text = $"- {view.SessionId} {StateText(view.State)} · {turns.Count} 轮";
+            string text = $"- {view.SessionId} {StateText(view.DisplayState)} · {turns.Count} 轮";
             if (last != null && last.ToolStepCount > 0) text += $" · {last.ToolStepCount} 步";
 
             if (view.Running)

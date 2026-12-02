@@ -8,6 +8,7 @@ using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
+using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Storage;
 using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Worker.WorkerTurn>;
 using PendingSend = OpenLoop.Service.Sessions.PendingSend;
@@ -61,8 +62,14 @@ namespace OpenLoop.Service.Worker
         /// <summary>true=本进程内存里已有（可直接 GET）；false=只在 chats/ 索引里（要带 id POST 建会话）</summary>
         public bool Live { get; set; }
 
+        /// <summary>本会话工作区的账本 limit.browser_idle（分钟）：Web 侧页闲置回收按当前会话工作区取值，不能用默认工作区。</summary>
+        public int BrowserIdleMinutes { get; set; } = 30;
+
         /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
         public int Waiting { get; set; }
+
+        /// <summary>发起方还在等几个协作会话的回调（监测中仍在跑的协作会话数）：标签页显示「· 协作 N」。</summary>
+        public int CollabWaiting { get; set; }
 
         /// <summary>后台命令明细（含已超时仍在跑的）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
         public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasks { get; set; } = [];
@@ -334,6 +341,7 @@ namespace OpenLoop.Service.Worker
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
+            CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Parent = ParentOf(session.Id)
         };
@@ -620,6 +628,31 @@ namespace OpenLoop.Service.Worker
             OpenLoop.Service.Web.SessionBoard.Leaving(
                 AgentIdentity.IdFor("A", session.Id), LastWords(session));
             return true;
+        }
+
+        /// <summary>
+        /// Worker 页「转给 Loop」：把勾选轮次原样落成 I 里的新 Loop 会话历史（目标工作区 = Loop 自身工作区），
+        /// 返回新会话 id；失败返回 null。与 WinForms TransferToLoop 同一语义。
+        /// </summary>
+        public string TransferToLoop(string id, IReadOnlyList<ChatEntry> turns)
+        {
+            if (_loop == null || turns == null || turns.Count == 0) return null;
+            Session session;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return null;
+            }
+            try
+            {
+                return _loop.TransferToLoopAsync(
+                    session.Workspace, session.Model, session.Effort, session.Id, turns)
+                    .GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("转给 Loop 失败：" + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>同工作区有新会话时往当前轮插一条协作提示（宿主消息，下一个 step 边界交给模型）。</summary>
@@ -1294,6 +1327,8 @@ namespace OpenLoop.Service.Worker
                     Reasoning = t.Reasoning,
                     ToolLines = t.ToolLines,
                     Timeline = t.TimelineRun?.Render() ?? t.Timeline,
+                    // 写盘时的分段档位：SlimForStorage 据此判 step-tools 档的 Timeline 能否重建（null=旧文件）
+                    StreamStyle = RunTimeline.StyleOf(session.Settings().StreamStyle).ToString(),
                     Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle))
                         .Select(p => new ChatPhaseEntry
                         {
@@ -1472,6 +1507,7 @@ namespace OpenLoop.Service.Worker
         {
             Id = session.Id,
             Workspace = session.Workspace,
+            BrowserIdleMinutes = LoopAppLayout.IdleMinutes(session.Workspace),
             Model = session.Model,
             Effort = session.Effort,
             ActiveModel = active?.Model ?? "",
@@ -1495,6 +1531,7 @@ namespace OpenLoop.Service.Worker
             RuleCount = session.RuleCount,
             Live = true,
             Waiting = session.Background.Count,
+            CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Turns = session.Turns.Select(t => new WorkerTurn
             {

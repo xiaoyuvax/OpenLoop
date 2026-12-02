@@ -849,6 +849,8 @@ namespace OpenLoop.Service.Loop
                     Reasoning = t.Reasoning,
                     ToolLines = t.ToolLines,
                     Timeline = t.TimelineRun?.Render() ?? t.Timeline,
+                    // 写盘时的分段档位：SlimForStorage 据此判 step-tools 档的 Timeline 能否重建（null=旧文件）
+                    StreamStyle = RunTimeline.StyleOf(session.Settings().StreamStyle).ToString(),
                     Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle))
                         .Select(p => new ChatPhaseEntry
                         {
@@ -927,6 +929,9 @@ namespace OpenLoop.Service.Loop
 
         private static string LedgerFile => LoopLedgerPath ?? Path.Combine(AppPaths.DataRoot, "loops.json");
 
+        /// <summary>小账本是进程级共享文件：多个会话宿主并发落盘时读改写会互相覆盖，必须串行。</summary>
+        private static readonly object LedgerGate = new();
+
         /// <summary>
         /// 小账本是运行态文件（壳的 [Loop] 列表读它），不是每次落盘的会话正文：
         /// 只有当这一轮真的产生了内容（steps&gt;0 或已有登记）才写，避免测试/空轮往真实账本塞无标题条目。
@@ -964,13 +969,19 @@ namespace OpenLoop.Service.Loop
 
         private static void LoopLedgerTouch(string workspace, string sessionId, int? steps, string title = null)
         {
+            lock (LedgerGate) LoopLedgerTouchCore(workspace, sessionId, steps, title);
+        }
+
+        private static void LoopLedgerTouchCore(string workspace, string sessionId, int? steps, string title)
+        {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             try
             {
                 string path = LedgerFile;
                 string id = string.IsNullOrWhiteSpace(sessionId) ? "loop" : sessionId;
-                // 空轮（steps=0 且账本里没登记过）不登账：否则每次落盘空轮都会造出一条无标题会话
-                if (!LedgerNeedsTouch(path, workspace, id, steps)) return;
+                // 空轮（steps=0 且账本里没登记过）不登账：否则每次落盘空轮都会造出一条无标题会话；
+                // 带标题的登记（新建协作会话）不受这条限制，否则它要等第一轮落盘才看得见
+                if (string.IsNullOrWhiteSpace(title) && !LedgerNeedsTouch(path, workspace, id, steps)) return;
                 var items = File.Exists(path)
                     ? System.Text.Json.JsonSerializer.Deserialize<List<LoopLedgerRef>>(File.ReadAllText(path)) ?? []
                     : [];
@@ -988,7 +999,7 @@ namespace OpenLoop.Service.Loop
                     Seed = title == null && (existing?.Seed ?? false)
                 });
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-                string temp = path + ".tmp";
+                string temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
                 File.WriteAllText(temp,
                     System.Text.Json.JsonSerializer.Serialize(
                         items.OrderByDescending(i => i.UpdatedAt).ToList()),

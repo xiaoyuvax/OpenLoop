@@ -46,6 +46,38 @@ namespace OpenLoop.Service.Web
                 });
             }
 
+            // Web 壳的 LoopApp 侧栏页（F-ef81f25b 最小可用版）：列出会话工作区 LoopApps 下的应用，
+            // 再用 /api/loopapps/file 代理读应用目录里的文件（浏览器不能直接读本地文件）。
+            // 相对资源走 rel 参数（index.html 里 src="./runtime/x" 这类由前端在打开时改写成绝对 URL）。
+            if (method == "GET" && parts.Length == 2 && parts[1] == "loopapps")
+            {
+                string ws = Query(req, "ws");
+                var apps = LoopAppPaths.List(ws)
+                    .Select(a => new { slug = a.Slug, title = a.Title })
+                    .ToList();
+                return Json(req, new { ok = true, apps }, 200);
+            }
+            if (method == "GET" && parts.Length == 3 && parts[1] == "loopapps" && parts[2] == "file")
+            {
+                string ws = Query(req, "ws");
+                string target = Query(req, "t");
+                string rel = Query(req, "rel");
+                if (string.IsNullOrWhiteSpace(ws) || string.IsNullOrWhiteSpace(target)) return NotFound(req);
+                var hit = LoopAppPaths.List(ws).FirstOrDefault(a =>
+                    string.Equals(a.Slug, target, StringComparison.OrdinalIgnoreCase));
+                if (hit.Directory == null) return NotFound(req);
+                string appRoot = Path.GetFullPath(hit.Directory).TrimEnd(Path.DirectorySeparatorChar)
+                                 + Path.DirectorySeparatorChar;
+                string name = string.IsNullOrWhiteSpace(rel) ? "index.html" : rel.Replace('\\', '/');
+                if (name.Contains("..", StringComparison.Ordinal)) return NotFound(req);
+                string file = Path.GetFullPath(Path.Combine(hit.Directory, name.Replace('/', Path.DirectorySeparatorChar)));
+                if (!file.StartsWith(appRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return NotFound(req);
+                req.Response.Headers.Set("Content-Type", ContentTypeOf(file));
+                req.Response.Headers.Set("Cache-Control", "no-cache");
+                req.Response.Buffer = File.ReadAllBytes(file);
+                return true;
+            }
+
             if (method == "GET" && parts.Length == 2 && parts[1] == "models")
             {
                 if (Models.OpenCodeHub.Models.Count == 0) Models.OpenCodeHub.EnsureFresh();
@@ -248,6 +280,17 @@ namespace OpenLoop.Service.Web
                         ? Json(req, _host.Get(id))
                         : NotFound(req);
                 }
+                // Worker 页「转给 Loop」：勾选轮次经 I 的 /api/loop/transfer 落成新 Loop 会话（目标工作区 = Loop 自身工作区）
+                case "transfer":
+                {
+                    var body = ReadBody<WorkerTransferRequest>(req);
+                    if (body == null || body.Turns == null || body.Turns.Count == 0)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    string newId = _host.TransferToLoop(id, body.Turns);
+                    return newId == null
+                        ? Json(req, new { ok = false, error = "transfer failed" }, 400)
+                        : Json(req, new { ok = true, id = newId }, 200);
+                }
                 case "compact":
                 {
                     // Wima 管道是同步的：压缩是真异步（不占线程），这里只能同步等它完成。
@@ -335,6 +378,22 @@ namespace OpenLoop.Service.Web
         /// <summary>查询串里的整数参数：缺省或非法一律按「未给」（0），由 SessionQuery 取默认值。</summary>
         private static int Int(WebRequest req, string name)
             => int.TryParse(req.Queries?[name], out int value) ? value : 0;
+
+        /// <summary>查询串里的字符串参数（可能为 null）。</summary>
+        private static string Query(WebRequest req, string name)
+            => req.Queries?[name];
+
+        private static string ContentTypeOf(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+        {
+            ".html" => "text/html; charset=utf-8",
+            ".css" => "text/css; charset=utf-8",
+            ".js" => "text/javascript; charset=utf-8",
+            ".json" => "application/json; charset=utf-8",
+            ".svg" => "image/svg+xml",
+            ".png" => "image/png",
+            ".ico" => "image/x-icon",
+            _ => "application/octet-stream"
+        };
 
         private static bool Json(WebRequest req, object value, int status = 0)
         {
@@ -438,6 +497,13 @@ namespace OpenLoop.Service.Web
         private sealed class TruncateRequest
         {
             public int Keep { get; set; }
+        }
+
+        /// <summary>Loop 页「转给 Worker」请求体：勾选轮次原样搬到新的 Worker 会话。</summary>
+        private sealed class WorkerTransferRequest
+        {
+            public string Workspace { get; set; }
+            public List<Storage.ChatEntry> Turns { get; set; }
         }
 
         private sealed class SkipThrottleRequest

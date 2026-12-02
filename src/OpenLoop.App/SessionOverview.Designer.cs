@@ -22,6 +22,7 @@ namespace OpenLoop.App
         private AntdUI.Input _txtSearch;
         private AntdUI.Button _btnDelete;
         private AntdUI.Button _btnNewSession;
+        private AntdUI.Button _btnImprove;
         private AntdUI.Label _lblProjectPath;
         private AntdUI.Table _table;
         private AntdUI.ColumnCheck _colCheck;
@@ -58,6 +59,7 @@ namespace OpenLoop.App
             _txtSearch = new AntdUI.Input();
             _btnDelete = new AntdUI.Button();
             _btnNewSession = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
             _lblProjectPath = new AntdUI.Label();
             _table = new AntdUI.Table();
             _colCheck = new AntdUI.ColumnCheck("Selected");
@@ -235,9 +237,27 @@ namespace OpenLoop.App
             _btnNewSession.Margin = new Padding(0, 9, 0, 9);
             _btnNewSession.Click += OnNewSession;
 
+            //「改进此页」：对会话总览页起改进 Loop 会话（宿主是 MainForm 时才可用）
+            _btnImprove.Name = "btnImprove";
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.Dock = DockStyle.Fill;
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Margin = new Padding(8, 9, 0, 9);
+            _btnImprove.Click += OnImprovePage;
+
             _rightBar.Controls.Add(_txtSearch, 0, 0);
             _rightBar.Controls.Add(_btnDelete, 1, 0);
             _rightBar.Controls.Add(_btnNewSession, 2, 0);
+            _rightBar.Controls.Add(_btnImprove, 3, 0);
+
+            _rightBar.ColumnCount = 4;
+            _rightBar.ColumnStyles.Clear();
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
 
             _table.Name = "tableSessions";
             _table.Dock = DockStyle.Fill;

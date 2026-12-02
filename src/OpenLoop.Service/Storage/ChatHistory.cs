@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Core.Agent;
 using OpenLoop.Service.Logging;
 
 namespace OpenLoop.Service.Storage
@@ -32,11 +33,20 @@ namespace OpenLoop.Service.Storage
         /// <summary>自动提示的来源（collab / mention / puppet）；旧文件没有该字段。</summary>
         public string NoticeKind { get; set; }
 
-        /// <summary>写这份 transcript 时用的模型；旧文件没有该字段（null = 未知）。</summary>
+        /// <summary>
+        /// 写这份 transcript 时用的模型；旧文件没有该字段（null = 未知）。
+        /// </summary>
         public string Model { get; set; }
 
         /// <summary>同一份 transcript 的推理力度；旧文件没有该字段（null = 未知）。</summary>
         public string Effort { get; set; }
+
+        /// <summary>
+        /// 写这份 transcript 时用的流式分段档位（<see cref="RunTimeline.StyleOf"/> 的结果）；
+        /// step-tools 档把工具行混进正文，Timeline 无法从 Phases 拼回，SlimForStorage 据此保守不丢。
+        /// 旧文件没有该字段（null = 未知，按旧判据处理）。
+        /// </summary>
+        public string StreamStyle { get; set; }
         public List<ChatMessageEntry> Messages { get; set; }
 
         /// <summary>这一轮中途插进来的宿主消息（后台回调、同伴播报）：界面按宿主观感折成一行，旧文件没有该字段。</summary>
@@ -228,12 +238,16 @@ namespace OpenLoop.Service.Storage
         /// <summary>
         /// 写盘前去掉与 Phases 重复的思维链副本（Timeline / Reasoning 可从分段拼回）。
         /// 只在 Timeline 与分段拼出的内容完全一致时才丢：界面中途更新过、两者不同步时宁可多存，也不丢内容。
+        /// step-tools 档把工具行混进正文（Timeline 里的工具行无法从 Phases 的 Thinking 拼回），
+        /// 除非能按档位重建一致，否则保守不丢。
         /// </summary>
         internal static void SlimForStorage(List<ChatEntry> entries)
         {
             foreach (var entry in entries)
             {
                 if (entry?.Phases is not { Count: > 0 }) continue;
+                // step-tools 档：Timeline = 思维 + 工具行，工具行在 Answer 里无法可靠区分，保守不丢
+                if (IsStepTools(entry)) continue;
                 string joined = JoinThinking(entry.Phases);
                 if (!string.IsNullOrEmpty(entry.Timeline) && !string.Equals(entry.Timeline, joined, StringComparison.Ordinal))
                     continue;
@@ -241,6 +255,10 @@ namespace OpenLoop.Service.Storage
                 entry.Timeline = null;
             }
         }
+
+        /// <summary>写盘时记的流式分段档位是 step-tools（工具行进正文）；null = 旧文件，按旧判据。</summary>
+        private static bool IsStepTools(ChatEntry entry)
+            => string.Equals(entry.StreamStyle, PhaseStyle.StepTools.ToString(), StringComparison.OrdinalIgnoreCase);
 
         /// <summary>会话最后使用的模型与推理力度（旧文件没有时为 null）：重开会话按它恢复，而不是全局上次的。</summary>
         public static (string Model, string Effort) LastModel(string workspace, string kind)

@@ -9,7 +9,7 @@ namespace OpenLoop.App
     public partial class LoopView
     {
         /// <summary>把新建的浏览器接成这个 Loop 会话的 LoopApp 宿主。</summary>
-        private void AttachLoopApp(BrowserView browser)
+        protected override void AttachLoopApp(BrowserView browser)
         {
             if (browser == null) return;
             browser.Configure(_sessionId, OpenLoop.Service.OpenUI.LoopAppPaths.Root(_workspace));

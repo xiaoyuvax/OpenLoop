@@ -5,6 +5,7 @@ using OpenLoop.Service.Bus;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Source;
+using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
 
 namespace OpenLoop.Service.Web
@@ -96,6 +97,18 @@ namespace OpenLoop.Service.Web
         /// <summary>把 A 投在 spool 里的运行记录并进账本。</summary>
         public async Task<int> DrainSpoolAsync(string workspace, CancellationToken ct = default)
             => (await PostAsync<DrainResult>("/api/loop/spool/drain", new { workspace }, ct).ConfigureAwait(false))?.Drained ?? 0;
+
+        /// <summary>Worker 页「转给 Loop」：在 I 里把勾选的轮次落成新 Loop 会话的历史，返回新会话 id。</summary>
+        public async Task<string> TransferToLoopAsync(
+            string workspace, string model, string effort, string sourceId,
+            IReadOnlyList<ChatEntry> turns, CancellationToken ct = default)
+            => (await PostAsync<TransferResult>("/api/loop/transfer",
+                new { workspace, model, effort, sourceId, turns }, ct).ConfigureAwait(false))?.Id;
+
+        private sealed class TransferResult
+        {
+            public string Id { get; set; }
+        }
 
         /// <summary>托管仓库的改动预览：每个仓库一份文件清单与 token，提交时原样带回。</summary>
         public async Task<GitStatusResult> GitStatusAsync(CancellationToken ct = default)

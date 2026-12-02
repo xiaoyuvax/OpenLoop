@@ -20,6 +20,7 @@ namespace OpenLoop.App
         private AntdUI.Label _lblFree;
         private AntdUI.Select _selEffort;
         private AntdUI.Button _btnSend;
+        private AntdUI.Button _btnImprove;
         private TableLayoutPanel _projectRow;
         private AntdUI.Label _lblProject;
         private AntdUI.Select _selProject;
@@ -54,6 +55,7 @@ namespace OpenLoop.App
             _lblFree = new AntdUI.Label();
             _selEffort = new AntdUI.Select();
             _btnSend = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
             _projectRow = new TableLayoutPanel();
             _lblProject = new AntdUI.Label();
             _selProject = new AntdUI.Select();
@@ -200,6 +202,18 @@ namespace OpenLoop.App
             _toolbarLeft.Controls.Add(_freeSwitch);
             _toolbarLeft.Controls.Add(_lblFree);
             _toolbarLeft.Controls.Add(_selEffort);
+            _toolbarLeft.Controls.Add(_btnImprove);
+
+            //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）
+            _btnImprove.Name = "btnImprove";
+            _btnImprove.Width = 96;
+            _btnImprove.Height = 34;
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Margin = new Padding(8, 2, 0, 0);
+            _btnImprove.Click += OnImprovePage;
 
             _btnSend.Name = "btnSend";
             _btnSend.Type = AntdUI.TTypeMini.Primary;

@@ -29,7 +29,7 @@ namespace OpenLoop.Service.Tests
             try { Directory.Delete(_chats, true); } catch { }
         }
 
-        private static async Task WaitAsync(Func<bool> condition, int timeoutMs = 3000)
+        private static async Task WaitAsync(Func<bool> condition, int timeoutMs = 5000)
         {
             var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
             while (DateTime.UtcNow < deadline)

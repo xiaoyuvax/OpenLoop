@@ -61,6 +61,21 @@ namespace OpenLoop.Service.Web
             string action = parts[2];
             switch (action)
             {
+                // Worker 页「转给 Loop」：A 经 LoopApiClient 调到这里，把勾选轮次落成新 Loop 会话
+                case "transfer":
+                {
+                    if (method != "POST" || parts.Length != 3) return NotFound(req);
+                    var body = ReadBody<LoopTransferRequest>(req);
+                    if (body == null || body.Turns == null || body.Turns.Count == 0)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    string id = _sessions.TransferFromWorker(
+                        body.Workspace ?? "", body.Model ?? "", body.Effort ?? "",
+                        body.SourceId ?? "", body.Turns);
+                    return id == null
+                        ? Json(req, new { ok = false, error = "transfer failed" }, 400)
+                        : Json(req, new { ok = true, id }, 200);
+                }
+
                 case "evolve":
                     if (method == "GET" && parts.Length == 3)
                         return Json(req, _loop.GetState(Query(req, "workspace")));
@@ -468,7 +483,52 @@ namespace OpenLoop.Service.Web
                         ? Json(req, _sessions.Get(id))
                         : NotFound(req);
                 }
-                // 手动压缩（/compact）：压缩要调一次模型，与 Worker 的 compact 同一条路
+                // Loop 页「转给 Worker」：勾选轮次落成新的 Worker 会话历史（目标工作区 = 来源工作区），
+                // 先写共享 ChatHistory + Touch，再让 A 建会话（与 WinForms TransferToWorker 同一语义）
+                case "transfer":
+                {
+                    var body = ReadBody<LoopToWorkerRequest>(req);
+                    if (body == null || body.Turns == null || body.Turns.Count == 0)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var current = _sessions.Get(id);
+                    if (current == null) return NotFound(req);
+                    string target = body.Workspace ?? current.Workspace;
+                    if (string.IsNullOrWhiteSpace(target))
+                        return Json(req, new { ok = false, error = "workspace missing" }, 400);
+                    string newId = Guid.NewGuid().ToString("N")[..8];
+                    string title = "转交 " + DateTime.Now.ToString("HH:mm");
+                    try
+                    {
+                        ChatHistory.Write(target, newId, body.Turns);
+                        ChatHistory.Touch(target, newId, title);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("转给 Worker 落历史失败：" + ex.Message);
+                        return Json(req, new { ok = false, error = "transfer failed" }, 400);
+                    }
+                    SessionLineage.Link(new SessionLink
+                    {
+                        Id = newId,
+                        Role = "worker",
+                        Workspace = target,
+                        SourceId = current.Id,
+                        SourceRole = "loop",
+                        SourceWorkspace = current.Workspace,
+                        Purpose = SessionLineage.Transfer
+                    });
+                    try
+                    {
+                        using var worker = new WorkerApiClient();
+                        worker.CreateAsync(newId, target, current.Model, current.Effort)
+                            .GetAwaiter().GetResult();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("转给 Worker 通知 A 建会话失败：" + ex.Message);
+                    }
+                    return Json(req, new { ok = true, id = newId }, 200);
+                }
                 case "compact":
                 {
                     var compact = _sessions.Compact(id).GetAwaiter().GetResult();
@@ -712,6 +772,23 @@ namespace OpenLoop.Service.Web
         private sealed class TruncateRequest
         {
             public int Keep { get; set; }
+        }
+
+        /// <summary>Worker 页「转给 Loop」请求体：勾选轮次原样搬到新 Loop 会话。</summary>
+        private sealed class LoopTransferRequest
+        {
+            public string Workspace { get; set; }
+            public string Model { get; set; }
+            public string Effort { get; set; }
+            public string SourceId { get; set; }
+            public List<Storage.ChatEntry> Turns { get; set; }
+        }
+
+        /// <summary>Loop 页「转给 Worker」请求体：勾选轮次原样搬到新的 Worker 会话。</summary>
+        private sealed class LoopToWorkerRequest
+        {
+            public string Workspace { get; set; }
+            public List<Storage.ChatEntry> Turns { get; set; }
         }
 
         private sealed class SkipThrottleRequest

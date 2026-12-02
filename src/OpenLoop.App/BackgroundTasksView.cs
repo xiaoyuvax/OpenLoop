@@ -18,6 +18,9 @@ namespace OpenLoop.App
         /// <summary>点日志路径：宿主把它送进「文件」页（与聊天区链接同一套分流）。</summary>
         public Action<string> OpenLog { get; set; }
 
+        /// <summary>还有命令在跑：侧栏闲置回收据此延后，别把正在跑的明细页收掉。</summary>
+        public bool HasTasks => _rows.Count > 0;
+
         private sealed class Row
         {
             public Panel Panel;

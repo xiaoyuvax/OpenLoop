@@ -420,7 +420,7 @@ namespace OpenLoop.App
                 turn.ToolStatusText = null;
                 lock (reasoningBuffer) turn.ReasoningText = reasoningBuffer.ToString();
                 lock (timeline) turn.TimelineText = timeline.Render();
-                turn.AssistantText = CleanAnswer(result.FinalAnswer, result.FinishReason);
+                turn.AssistantText = ChatText.CleanAnswer(result.FinalAnswer, result.FinishReason);
                 lock (timeline) timeline.FeedAnswerTail(turn.AssistantText);
                 lock (timeline) SyncPhases(turn, timeline);
                 trace.Message("assistant", turn.AssistantText);
@@ -485,28 +485,6 @@ namespace OpenLoop.App
             foreach (var phase in timeline.RenderPhases(style))
                 turn.Phases.Add((phase.Step, phase.StepSpan, phase.Thinking,
                     LlmTextSanitizer.StripSafetyLines(phase.Answer ?? "")));
-        }
-
-        private static string CleanAnswer(string text, string finishReason = null)
-        {
-            string raw = text ?? "";
-            string clean = LlmTextSanitizer.StripSafetyLines(raw).Trim();
-            if (clean.Length > 0) return clean;
-
-            bool blocked = finishReason != null
-                && (finishReason.Contains("content_filter", StringComparison.OrdinalIgnoreCase)
-                    || finishReason.Contains("refusal", StringComparison.OrdinalIgnoreCase)
-                    || finishReason.Contains("blocked", StringComparison.OrdinalIgnoreCase));
-            string head = blocked
-                ? Localization.T("EmptyBlocked")
-                : LlmTextSanitizer.IsSafetyOnly(raw)
-                    ? Localization.T("EmptySafetyOnly")
-                    : Localization.T("EmptyNoBody");
-            if (raw.Trim().Length == 0) return head;
-
-            string detail = raw.Trim();
-            if (detail.Length > 800) detail = detail[..800] + "…";
-            return head + "\n\n" + Localization.T("RawResponse") + "\n```\n" + detail + "\n```";
         }
 
         private void SetRunning(bool running)

@@ -6,6 +6,7 @@ using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
+using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Storage;
 using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Loop.LoopTurn>;
 using PendingSend = OpenLoop.Service.Sessions.PendingSend;
@@ -59,8 +60,14 @@ namespace OpenLoop.Service.Loop
         public string Title { get; set; }
         public bool Live { get; set; }
 
+        /// <summary>本会话工作区的账本 limit.browser_idle（分钟）：Web 侧页闲置回收按当前会话工作区取值，不能用默认工作区。</summary>
+        public int BrowserIdleMinutes { get; set; } = 30;
+
         /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
         public int Waiting { get; set; }
+
+        /// <summary>发起方还在等几个协作会话的回调（监测中仍在跑的协作会话数）：标签页显示「· 协作 N」。</summary>
+        public int CollabWaiting { get; set; }
 
         /// <summary>后台命令明细（含已超时仍在跑的）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
         public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasks { get; set; } = [];
@@ -210,6 +217,41 @@ namespace OpenLoop.Service.Loop
             // I 重启后会话是懒建的：上次登记的协作监测在这里接着跑（与 A 侧 ResumeCollab 同语义）
             ResumeCollab(session.Id, session.Workspace);
             return snapshot(session);
+        }
+
+        /// <summary>
+        /// Worker 页「转给 Loop」：把勾选的轮次落成新 Loop 会话的历史（目标工作区 = Loop 自身工作区），
+        /// 登记 loops.json 与衍生关系。新会话不建内存态：用户打开时走 Create 从历史懒建（与 WinForms TransferToLoop 同语义）。
+        /// </summary>
+        public string TransferFromWorker(string sourceWorkspace, string model, string effort, string sourceId,
+            IReadOnlyList<ChatEntry> turns)
+        {
+            if (turns == null || turns.Count == 0) return null;
+            string target = Source.LoopScope.SessionWorkspace;
+            if (string.IsNullOrWhiteSpace(target)) return null;
+            string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+            try
+            {
+                ChatHistory.Write(target, id, turns);
+                LoopLedgerTouch(target, id, turns.LastOrDefault()?.Steps ?? 0,
+                    "转交 " + DateTime.Now.ToString("HH:mm"));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("转给 Loop 落历史失败：" + ex.Message);
+                return null;
+            }
+            SessionLineage.Link(new SessionLink
+            {
+                Id = id,
+                Role = "loop",
+                Workspace = target,
+                SourceId = sourceId ?? "",
+                SourceRole = "worker",
+                SourceWorkspace = sourceWorkspace ?? "",
+                Purpose = SessionLineage.Transfer
+            });
+            return id;
         }
 
         public IReadOnlyList<LoopSessionSnapshot> List(bool summary = false)
@@ -538,6 +580,7 @@ namespace OpenLoop.Service.Loop
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
+            CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Parent = ParentOf(session.Id)
         };
@@ -560,6 +603,7 @@ namespace OpenLoop.Service.Loop
         {
             Id = session.Id,
             Workspace = session.Workspace,
+            BrowserIdleMinutes = LoopAppLayout.IdleMinutes(session.Workspace),
             Model = session.Model,
             Effort = session.Effort,
             ActiveModel = active?.Model ?? "",
@@ -580,6 +624,7 @@ namespace OpenLoop.Service.Loop
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
+            CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
             Parent = ParentOf(session.Id),
             Turns = session.Turns.Select(t => new LoopTurn

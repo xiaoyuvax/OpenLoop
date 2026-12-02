@@ -1,3 +1,4 @@
+using OpenLoop.Core.Agent;
 using OpenLoop.Service.Storage;
 using Xunit;
 
@@ -58,6 +59,57 @@ namespace OpenLoop.Service.Tests
             Assert.Equal("old think", entry.Reasoning);
             Assert.Equal("old think\n\nTool(a) · 1s", entry.Timeline);
             Assert.Null(entry.Phases);
+        }
+
+        [Fact]
+        public void StepTools_timeline_is_kept_when_tool_lines_live_in_answers()
+        {
+            // step-tools 档把工具行混进正文档：Timeline（思维 + 工具行）无法从 Phases 的 Thinking 拼回，
+            // 即使 Timeline 看起来「只多了工具行」也不能丢——工具行在 Answer 里没有可靠标记。
+            var entry = new ChatEntry
+            {
+                User = "hi",
+                Assistant = "done",
+                Reasoning = "think\n\nTool(a) · 1s",
+                Timeline = "think\n\nTool(a) · 1s",
+                StreamStyle = PhaseStyle.StepTools.ToString(),
+                Phases =
+                [
+                    new ChatPhaseEntry { Step = 1, StepSpan = 1, Thinking = "think", Answer = "done\nTool(a) · 1s" }
+                ]
+            };
+
+            ChatHistory.SlimForStorage([entry]);
+
+            // 保守不丢：Timeline / Reasoning 原样保留
+            Assert.Equal("think\n\nTool(a) · 1s", entry.Timeline);
+            Assert.Equal("think\n\nTool(a) · 1s", entry.Reasoning);
+        }
+
+        [Fact]
+        public void Step_style_with_tools_in_thinking_still_slims()
+        {
+            // step 档工具行在折叠区（Thinking 里）：Timeline == JoinThinking 成立，照旧可丢
+            var entry = new ChatEntry
+            {
+                User = "hi",
+                Assistant = "done",
+                Reasoning = "think\n\nTool(a) · 1s",
+                Timeline = "think\n\nTool(a) · 1s",
+                StreamStyle = PhaseStyle.Step.ToString(),
+                Phases =
+                [
+                    new ChatPhaseEntry { Step = 1, StepSpan = 1, Thinking = "think\n\nTool(a) · 1s", Answer = "done" }
+                ]
+            };
+
+            ChatHistory.SlimForStorage([entry]);
+
+            Assert.Null(entry.Reasoning);
+            Assert.Null(entry.Timeline);
+
+            ChatHistory.RestoreDerived(entry);
+            Assert.Equal("think\n\nTool(a) · 1s", entry.Timeline);
         }
     }
 }

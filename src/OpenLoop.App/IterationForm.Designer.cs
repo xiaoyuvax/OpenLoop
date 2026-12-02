@@ -21,6 +21,7 @@
         private AntdUI.Button _btnCommit;
         private AntdUI.Button _btnPush;
         private AntdUI.Button _btnClose;
+        private AntdUI.Button _btnImprove;
 
         protected override void Dispose(bool disposing)
         {
@@ -49,6 +50,7 @@
             _btnCommit = new AntdUI.Button();
             _btnPush = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
 
             SuspendLayout();
 
@@ -189,11 +191,21 @@
             _btnClose.Margin = new Padding(0);
             _btnClose.Click += OnClose;
 
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.Ghost = true;
+            _btnImprove.Radius = 8;
+            _btnImprove.Width = 96;
+            _btnImprove.Height = 32;
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
+            _btnImprove.Margin = new Padding(8, 0, 0, 0);
+            _btnImprove.Click += OnImprovePage;
+
             _buttons.Controls.Add(_btnStart);
             _buttons.Controls.Add(_btnRollback);
             _buttons.Controls.Add(_btnCommit);
             _buttons.Controls.Add(_btnPush);
             _buttons.Controls.Add(_btnClose);
+            _buttons.Controls.Add(_btnImprove);
 
             _planScroll.Controls.Add(_planHost);
             _root.Controls.Add(_planScroll, 0, 0);

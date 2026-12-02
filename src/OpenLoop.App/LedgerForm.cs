@@ -140,6 +140,16 @@ namespace OpenLoop.App
 
         private MainForm Host => Owner as MainForm;
 
+        /// <summary>「改进此页」：对当前账本页签起改进 Loop 会话（Owner 是 MainForm 时才可用）。</summary>
+        private void OnImprovePage(object sender, EventArgs e)
+        {
+            if (Host == null) return;
+            var page = _tabs.SelectedTab as AntdUI.TabPage;
+            string pageName = page?.Text ?? "";
+            Host.OpenImproveSession("问题账本页签", pageName, "问题账本窗体",
+                $"{nameof(LedgerForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签（{_workspace}）", "");
+        }
+
         private void Reload()
         {
             if (IsDisposed) return;

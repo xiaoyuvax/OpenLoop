@@ -19,6 +19,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnMode;
         private AntdUI.Button _btnTriage;
         private AntdUI.Button _btnSourceFindings;
+        private AntdUI.Button _btnImprove;
         private SunkenSeparator _sepLedger;
         private AntdUI.Label _lblCandidate;
         private AntdUI.Label _lblHint;
@@ -50,6 +51,7 @@ namespace OpenLoop.App
             _btnRule = new AntdUI.Button();
             _btnTriage = new AntdUI.Button();
             _btnSourceFindings = new AntdUI.Button();
+            _btnImprove = new AntdUI.Button();
             _sepLedger = new SunkenSeparator();
             _btnPrompt = new AntdUI.Button();
             _btnAgents = new AntdUI.Button();
@@ -151,6 +153,16 @@ namespace OpenLoop.App
             _btnSourceFindings.Margin = new Padding(0, 0, 0, 8);
             _btnSourceFindings.Click += OnOpenLedgerTab;
 
+            //「改进此页」：对 Harness 侧栏页起改进 Loop 会话（宿主是 MainForm 时才可用）
+            _btnImprove.Name = "btnImprove";
+            _btnImprove.Text = Localization.T("MenuImprovePage");
+            _btnImprove.Radius = 8;
+            _btnImprove.Height = 34;
+            _btnImprove.Width = 236;
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text);
+            _btnImprove.Margin = new Padding(0, 0, 0, 8);
+            _btnImprove.Click += OnImprovePage;
+
             _btnRollback.Name = "btnRollback";
             _btnRollback.Text = Localization.T("Rollback");
             _btnRollback.Radius = 8;
@@ -247,6 +259,7 @@ namespace OpenLoop.App
             _flow.Controls.Add(_sepLedger);
             _flow.Controls.Add(_btnTriage);
             _flow.Controls.Add(_btnSourceFindings);
+            _flow.Controls.Add(_btnImprove);
             _flow.Controls.Add(_lblCandidate);
             _flow.Controls.Add(_lblHint);
 

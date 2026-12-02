@@ -24,6 +24,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>发起方 id → 监测循环的取消源（同一发起方只留一个循环）。</summary>
         private readonly Dictionary<string, CancellationTokenSource> _collabLoops = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>发起方 id → 正在盯的协作关系：快照据此报告「还有几个协作会话在跑」。</summary>
+        private readonly Dictionary<string, CollabWatch> _collabWatches = new(StringComparer.OrdinalIgnoreCase);
+
         private string ParentOf(string sessionId)
         {
             if (string.IsNullOrWhiteSpace(sessionId)) return null;
@@ -308,6 +311,16 @@ namespace OpenLoop.Service.Worker
             }
         }
 
+        /// <summary>发起方还在等几个协作会话的回调：监测清单里仍在跑的数量。</summary>
+        private int CollabWaitingOf(string initiatorId)
+        {
+            if (string.IsNullOrWhiteSpace(initiatorId)) return 0;
+            lock (_lock)
+                return _collabWatches.TryGetValue(initiatorId, out var watch)
+                    ? watch.Sessions.Count(id => _sessions.TryGetValue(id, out var s) && s.State == Running)
+                    : 0;
+        }
+
         private void StartCollabLoop(CollabWatch watch)
         {
             var cts = new CancellationTokenSource();
@@ -315,6 +328,7 @@ namespace OpenLoop.Service.Worker
             {
                 if (_collabLoops.TryGetValue(watch.Initiator, out var old)) old.Cancel();
                 _collabLoops[watch.Initiator] = cts;
+                _collabWatches[watch.Initiator] = watch;
             }
             _ = Task.Run(() => CollabLoopAsync(watch, cts));
         }
@@ -366,8 +380,12 @@ namespace OpenLoop.Service.Worker
             finally
             {
                 lock (_lock)
+                {
                     if (_collabLoops.TryGetValue(watch.Initiator, out var current) && ReferenceEquals(current, cts))
                         _collabLoops.Remove(watch.Initiator);
+                    if (_collabWatches.TryGetValue(watch.Initiator, out var watched) && ReferenceEquals(watched, watch))
+                        _collabWatches.Remove(watch.Initiator);
+                }
                 // 全部收尾后不留档案：下次重建会话不会把已经结束的协作又捞起来
                 if (Get(watch.Initiator) == null || !watch.Sessions.Any(id => Get(id)?.State == Running))
                     CollabSidecar.Delete(watch.Workspace, watch.Initiator);

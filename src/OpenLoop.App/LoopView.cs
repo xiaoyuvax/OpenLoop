@@ -23,7 +23,7 @@ namespace OpenLoop.App
     /// Loop 的会话视图：与 Worker 页同一套聊天界面，但提示词是「OpenLoop 自己的 Worker」角色
     /// （源码开发与迭代编排），历史单独存（ChatStore kind="loop"）。
     /// </summary>
-    public partial class LoopView : UserControl
+    public partial class LoopView : ChatViewBase
     {
         private readonly ChatTurnBook _book = new();
 
@@ -63,9 +63,6 @@ namespace OpenLoop.App
         /// <summary>Initialize 读出的对话条目：模型恢复 / 历史加载 / 冷启动整理共用一次文件解析。</summary>
         private List<ChatEntry> _loadedEntries;
 
-        /// <summary>「文件」页在侧栏标签里的下标；第一次点文件路径时才加出来（-1 = 还没有）。</summary>
-        private int _filePage = -1;
-
         /// <summary>「后台」页：宿主后台命令明细（标签、状态、已跑时长、日志路径）。</summary>
         private BackgroundTasksView _tasksView;
 
@@ -95,7 +92,7 @@ namespace OpenLoop.App
             _tasksView = new BackgroundTasksView { Dock = DockStyle.Fill, Visible = false };
             _tasksView.OpenLog = ShowFilePage;
             _sideHost.Controls.Add(_tasksView);
-            _sideTabs.Items.Insert(TasksPage, new AntdUI.SegmentedItem { Text = Localization.T("后台") });
+            // 「后台」页按需出现：有后台命令在跑时才插这一页（见 ApplyTasks）
         }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -132,17 +129,6 @@ namespace OpenLoop.App
         public string SideTabNames => string.Join("\n",
             _sideTabs.Items.OfType<AntdUI.SegmentedItem>().Select(i => i.Text));
 
-        /// <summary>
-        /// 切右侧栏页。<paramref name="promote"/> = 需要侧栏时先把本会话从平铺方块里挂回普通标签页
-        /// （用户点侧栏才需要）；Puppet 动作面只是「切一页」，不该顺手改掉用户当前的布局。
-        /// </summary>
-        public void ShowSidePage(int index, bool promote = true)
-        {
-            if (promote) NeedsFullView?.Invoke();
-            _sideTabs.SelectIndex = index;
-            UpdateSideVisibility(index);
-        }
-
         /// <summary>只有选中的标签页持续渲染：切走暂停（Loop 轮照常写数据，切回滚到底再按最新数据重建）。
         /// 与 Worker 的 SessionView.SetActive 同一口径。</summary>
         internal void SetActive(bool active) => _chat.SuspendRendering = !active;
@@ -153,89 +139,8 @@ namespace OpenLoop.App
         /// <summary>平铺方块里点了 markdown 表格标签：同上，挂回普通标签页后照常走 /loopapp 流程。</summary>
         internal void OpenTableFromTile(ChatTableAppClickedEventArgs e) => OnChatTableAppClicked(_chat, e);
 
-        /// <summary>「旁路」页在侧栏标签里的下标；-1 = 没启用旁路，标签不出现（用过 /btw 才插）。</summary>
-        private int _sideWorkPage = -1;
-
-        /// <summary>「Puppet」/「LoopApp」页：/puppet、/loopapp 打开过才有标签（默认不存在），闲置到点收回。</summary>
-        private bool _puppetTab;
-        private bool _loopAppTab;
-
-        /// <summary>旁路页插在「明细」之后，插上后后面的页整体右移一位。</summary>
-        private int SideShift => _sideWorkPage >= 0 ? 1 : 0;
-
-        /// <summary>「Harness」页在侧栏标签里的下标（可演进参数管理）。</summary>
-        private int HarnessPage => 1 + SideShift;
-
-        /// <summary>「Puppet」页在侧栏标签里的下标（只有打开后才有；没开时这一位是 LoopApp 的）。</summary>
-        private int PuppetPage => HarnessPage + 1;
-
-        /// <summary>「LoopApp」页在侧栏标签里的下标（本工作区生成过的应用，同样按需插入）。</summary>
-        private int LoopAppPage => PuppetPage + (_puppetTab ? 1 : 0);
-
-        /// <summary>「后台」页在侧栏标签里的下标（宿主后台命令明细）。</summary>
-        private int TasksPage => LoopAppPage + (_loopAppTab ? 1 : 0);
-
-        /// <summary>「网页」页在侧栏标签里的下标（内嵌浏览器）。</summary>
-        private int BrowserPage => TasksPage + 1;
-
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public BrowserView Browser => _browser;
-
-        /// <summary>「网页」页现在是不是摆在侧栏里（收起后实例还在，但标签摘了）。</summary>
-        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        public bool BrowserVisible => _browser != null && !_browserTabHidden;
-
-        /// <summary>展开右侧栏并切到「网页」页（Agent 用内嵌浏览器时的入口）；页被关掉时重新建。</summary>
-        public void ShowBrowser()
-        {
-            if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
-            if (_browser == null)
-            {
-                _browser = new BrowserView { Dock = DockStyle.Fill, Visible = false };
-                AttachLoopApp(_browser);
-                _sideHost.Controls.Add(_browser);
-                _sideTabs.Items.Insert(BrowserPage, new AntdUI.SegmentedItem { Text = Localization.T("网页") });
-                if (_filePage >= BrowserPage) _filePage++;
-            }
-            else if (_browserTabHidden)
-            {
-                // 收起来过：实例还在，把标签插回原位就是（不重建 WebView2）
-                _sideTabs.Items.Insert(BrowserPage, new AntdUI.SegmentedItem { Text = Localization.T("网页") });
-                if (_filePage >= BrowserPage) _filePage++;
-                _browserTabHidden = false;
-            }
-            ShowSidePage(BrowserPage);
-        }
-
-        /// <summary>关掉「网页」页：销毁 WebView2 实例释放内存，再用时由 ShowBrowser 重建。</summary>
-        public void CloseBrowserPage()
-        {
-            if (_browser == null) return;
-            int selected = _sideTabs.SelectIndex;
-            // 标签已经被收起（实例还留着）时不再摘一次，否则删掉的是别人
-            if (_sideTabs.Items.Count > BrowserPage) _sideTabs.Items.RemoveAt(BrowserPage);
-            if (_filePage > BrowserPage) _filePage--;
-            var browser = _browser;
-            _browser = null;
-            _sideHost.Controls.Remove(browser);
-            browser.Dispose();
-            _browserTabHidden = false;
-            // 关掉的不是当前页就停在原页（下标可能前移一位）
-            ShowSidePage(selected == BrowserPage ? 0 : Math.Max(0, selected > BrowserPage ? selected - 1 : selected));
-        }
-
-        private void OnSideTabsMouseUp(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Right || _browser == null) return;
-            var items = new AntdUI.IContextMenuStripItem[]
-            {
-                new AntdUI.ContextMenuStripItem(Localization.T("关闭网页")) { ID = "closebrowser" }
-            };
-            AntdUI.ContextMenuStrip.open(_sideTabs, item =>
-            {
-                if (item?.ID == "closebrowser") CloseBrowserPage();
-            }, items);
-        }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string ComposerText
@@ -729,6 +634,14 @@ namespace OpenLoop.App
         /// <summary>还在等回调的后台命令数（I 侧快照）：空闲时标签页与列表显示「等待回调」。</summary>
         internal int Waiting { get; set; }
 
+        /// <summary>发起方还在等几个协作会话的回调（I 侧快照）：标签页显示「· 协作 N」。</summary>
+        internal int CollabWaiting { get; set; }
+
+        /// <summary>展示状态：运行中照旧；空闲但有回调在等时是「等待回调」，与正常停止区分（列表可按它筛选）。</summary>
+        internal SessionState DisplayState => State == SessionState.Running || (Waiting == 0 && CollabWaiting == 0)
+            ? State
+            : SessionState.Waiting;
+
         /// <summary>后台明细的签名（标签/PID/超时态）：只在变化时重建侧栏「后台」页的控件。</summary>
         internal string BackgroundSig { get; set; } = "";
         internal string Title => LoopIndex.Title(_workspace, _sessionId);
@@ -937,28 +850,6 @@ namespace OpenLoop.App
         internal static string FailedText(string error)
             => OpenLoop.Core.Messages.ServerNotice.FailedPrefix + error;
 
-        private static string CleanAnswer(string text, string finishReason = null)
-        {
-            string raw = text ?? "";
-            string clean = LlmTextSanitizer.StripSafetyLines(raw).Trim();
-            if (clean.Length > 0) return clean;
-
-            bool blocked = finishReason != null
-                && (finishReason.Contains("content_filter", StringComparison.OrdinalIgnoreCase)
-                    || finishReason.Contains("refusal", StringComparison.OrdinalIgnoreCase)
-                    || finishReason.Contains("blocked", StringComparison.OrdinalIgnoreCase));
-            string head = blocked
-                ? Localization.T("EmptyBlocked")
-                : LlmTextSanitizer.IsSafetyOnly(raw)
-                    ? Localization.T("EmptySafetyOnly")
-                    : Localization.T("EmptyNoBody");
-            if (raw.Trim().Length == 0) return head;
-
-            string detail = raw.Trim();
-            if (detail.Length > 800) detail = detail[..800] + "…";
-            return head + "\n\n" + Localization.T("RawResponse") + "\n```\n" + detail + "\n```";
-        }
-
         public void NoteSurveyAnswer(string workspace, string title, string summary)
         {
             if (!string.Equals(workspace, _workspace, StringComparison.OrdinalIgnoreCase)) return;
@@ -1127,7 +1018,7 @@ namespace OpenLoop.App
         }
 
 
-        private void OnToggleSide(object sender, EventArgs e)
+        protected override void OnToggleSide(object sender, EventArgs e)
             => UiTiming.Measure(_upperSplit.Panel2Collapsed ? "打开右侧栏" : "收起右侧栏", ToggleSide);
 
         private void ToggleSide()
@@ -1177,7 +1068,7 @@ namespace OpenLoop.App
             ShowSidePage(0);
         }
 
-        private void UpdateSideVisibility(int index)
+        protected override void UpdateSideVisibility(int index)
             => UiTiming.Measure("侧栏切页", () => UpdateSideVisibilityCore(index));
 
         private void UpdateSideVisibilityCore(int index)
@@ -1201,7 +1092,8 @@ namespace OpenLoop.App
             if (_puppetView.Visible) { _puppetView.Reload(); _puppetSeenUtc = DateTime.UtcNow; }
             _loopAppView.Visible = _loopAppTab && index == LoopAppPage;
             if (_loopAppView.Visible) { _loopAppView.Reload(); _loopAppSeenUtc = DateTime.UtcNow; }
-            _tasksView.Visible = index == TasksPage;
+            _tasksView.Visible = _tasksTab && index == TasksPage;
+            if (_tasksView.Visible) _tasksSeenUtc = DateTime.UtcNow;
             if (index == 0)
             {
                 ApplyDetail();
@@ -1289,7 +1181,7 @@ namespace OpenLoop.App
 
         /// <summary>宿主推来的后台命令明细（与 I 的快照同源）：侧栏「后台」页显示。</summary>
         internal void SetBackgroundTasks(IReadOnlyList<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> tasks)
-            => _tasksView?.SetTasks(tasks);
+            => ApplyTasks(tasks);
 
         private void ApplyDetail()
         {
@@ -1436,33 +1328,6 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(_workspace)) return;
             try { WorkspacePermissions.Set(_workspace, _switchDOutside.Checked, _switchDSensitive.Checked); }
             catch (Exception ex) { AppLog.Warn("保存工作区审批设置失败：" + ex.Message); }
-        }
-
-        /// <summary>启用旁路：把「旁路」页签插到「明细」之后并切过去（默认没有这一页）。</summary>
-        private void ShowSideWorkPage()
-        {
-            if (_sideWorkPage < 0)
-            {
-                _sideTabs.Items.Insert(1, new AntdUI.SegmentedItem { Text = Localization.T("TabSideWork") });
-                _sideWorkPage = 1;
-                if (_filePage >= _sideWorkPage) _filePage++;
-            }
-            ShowSidePage(_sideWorkPage);
-        }
-
-        /// <summary>旁路结果已落成会话页：收起侧栏这一页，没有旁路时就该看不见它。</summary>
-        private void HideSideWorkPage()
-        {
-            if (_sideWorkPage < 0) return;
-            int selected = _sideTabs.SelectIndex;
-            int removed = _sideWorkPage;
-            _sideTabs.Items.RemoveAt(removed);
-            _sideWorkPage = -1;
-            if (_filePage > removed) _filePage--;
-            if (selected < removed) return;
-            int next = Math.Max(0, selected - 1);
-            _sideTabs.SelectIndex = next;
-            UpdateSideVisibility(next);
         }
 
         private void RunSideWork(string request, bool hostNotice = false)
@@ -1661,40 +1526,6 @@ namespace OpenLoop.App
             if (text.Length == 0 && _attachments.Count == 0) return;
             _txtInput.Clear();
             SendAsync(text);
-        }
-
-        /// <summary>展开右侧栏并切到「Puppet」页（Action 清单）：页默认不存在，第一次打开时才插入。</summary>
-        public void ShowPuppetActions()
-        {
-            if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
-            if (!_puppetTab)
-            {
-                int page = PuppetPage;
-                _sideTabs.Items.Insert(page, new AntdUI.SegmentedItem { Text = "Puppet" });
-                _puppetTab = true;
-                _puppetSeenUtc = DateTime.UtcNow;
-                if (_filePage >= page) _filePage++;
-                StartSideIdle();
-            }
-            ShowSidePage(PuppetPage);
-            _puppetView.Reload();
-        }
-
-        /// <summary>展开右侧栏并切到「LoopApp」页（本工作区生成过的应用）：与 Puppet 页同一套按需插入。</summary>
-        public void ShowLoopAppPage()
-        {
-            if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
-            if (!_loopAppTab)
-            {
-                int page = LoopAppPage;
-                _sideTabs.Items.Insert(page, new AntdUI.SegmentedItem { Text = "LoopApp" });
-                _loopAppTab = true;
-                _loopAppSeenUtc = DateTime.UtcNow;
-                if (_filePage >= page) _filePage++;
-                StartSideIdle();
-            }
-            ShowSidePage(LoopAppPage);
-            _loopAppView.Reload();
         }
 
         /// <summary>/loopapp：把生成指示作为宿主提示插进本会话队列，由 Loop 用 LoopApp 工具执行。</summary>
@@ -2279,20 +2110,6 @@ namespace OpenLoop.App
             }
         }
 
-        private void CopyTurns(IReadOnlyList<ChatTurn> turns)
-        {
-            string text = string.Join("\n\n", turns.Select(t =>
-            {
-                string user = t.UserText?.Trim() ?? "";
-                string ai = t.AssistantText?.Trim() ?? "";
-                return (user.Length == 0 ? "" : Localization.T("用户：") + "\n" + user)
-                       + (ai.Length == 0 ? "" : (user.Length == 0 ? "" : "\n\n") + "AI：\n" + ai);
-            }).Where(block => block.Length > 0));
-            if (text.Length == 0) return;
-            try { Clipboard.SetText(text); } catch { }
-            Notify(Localization.T("已复制"), string.Format(Localization.T("CopiedTurns"), turns.Count));
-        }
-
         private void TransferTurns(IReadOnlyList<ChatTurn> turns)
         {
             if (TransferToWorker == null || !TransferToWorker(turns))
@@ -2803,7 +2620,7 @@ namespace OpenLoop.App
 
         /// <summary>分级审批：越界访问与风险操作才问用户，可「后续都许可」。</summary>
 
-        private void Notify(string title, string text, bool error = false)
+        protected override void Notify(string title, string text, bool error = false)
         {
             var form = FindForm();
             if (form == null) return;

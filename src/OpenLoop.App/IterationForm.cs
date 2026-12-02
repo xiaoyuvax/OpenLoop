@@ -517,6 +517,14 @@ namespace OpenLoop.App
             Close();
         }
 
+        /// <summary>「改进此页」：对迭代确认窗口起改进 Loop 会话（Owner 是 MainForm 时才可用）。</summary>
+        private void OnImprovePage(object sender, EventArgs e)
+        {
+            if (Owner is not MainForm main) return;
+            main.OpenImproveSession("迭代窗口", "迭代确认", "迭代窗体",
+                $"{nameof(IterationForm)} → 计划 / 模式 / 进度框（{_workspace}）", "");
+        }
+
         private void Log(string line)
         {
             if (string.IsNullOrWhiteSpace(line) || IsDisposed) return;

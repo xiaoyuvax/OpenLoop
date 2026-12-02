@@ -7,6 +7,8 @@ namespace OpenLoop.App
     {
         Idle,
         Running,
+        /// <summary>空闲但还在等回调（后台命令 / 协作监测）：与「正常停止」区分，列表按它筛选。</summary>
+        Waiting,
         Done,
         Interrupted
     }
@@ -26,6 +28,14 @@ namespace OpenLoop.App
 
         /// <summary>还在等回调的后台命令数（Shell background=true）：空闲时标签页与列表显示「等待回调」。</summary>
         public int Waiting { get; set; }
+
+        /// <summary>发起方还在等几个协作会话的回调（监测中仍在跑的协作会话数）：标签页显示「· 协作 N」。</summary>
+        public int CollabWaiting { get; set; }
+
+        /// <summary>展示状态：运行中照旧；空闲但有回调在等时是「等待回调」，与正常停止区分（列表可按它筛选）。</summary>
+        public SessionState DisplayState => State == SessionState.Running || (Waiting == 0 && CollabWaiting == 0)
+            ? State
+            : SessionState.Waiting;
 
         /// <summary>后台命令明细（与 Waiting 同源）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
         public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> Background { get; set; } = [];
