@@ -238,6 +238,9 @@ namespace OpenLoop.Service.Worker
                     }).ToList() ?? [],
                     Steps = entry.Steps,
                     Ms = entry.Ms,
+                    // 这一轮当时用的模型/强度：读回来才能原样再落盘，也让 ModelChanged 判得准
+                    Model = entry.Model ?? "",
+                    Effort = entry.Effort ?? "",
                     Transcript = entry.Messages?
                         .Where(m => !string.IsNullOrEmpty(m?.Content))
                         .Select(m => new LlmMessage(m.Role ?? "user", m.Content))
@@ -281,9 +284,8 @@ namespace OpenLoop.Service.Worker
 
             lock (_lock) _sessions[session.Id] = session;
             // 老会话从来没有标题（自动总结只在收尾时试过、失败就放弃）：打开时补一次。
-            // 已有真标题 / 占位以外的不动，MaybeAutoTitle 内部按预算与 hasTitle 判断。
-            if (session.Turns.Count > 0
-                && (string.IsNullOrWhiteSpace(session.Title) || SessionTitles.IsPlaceholder(session.Title)))
+            // 已有真标题的不动，MaybeAutoTitle 内部按预算与 hasTitle 判断。
+            if (session.Turns.Count > 0 && SessionTitles.NeedsTitle(session.Title))
                 MaybeAutoTitle(session);
             // 留言板上建立本会话唯一的状态消息（角色/工作区/模型/标题）：同工作区的会话据此知道它是谁
             OpenLoop.Service.Web.SessionBoard.Created(
@@ -364,11 +366,18 @@ namespace OpenLoop.Service.Worker
         {
             Func<AppSettings> settings;
             string currentModel;
+            string switchNotice = null;
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                string previousModel = session.Model;
+                string previousEffort = session.Effort;
                 session.Model = model ?? session.Model;
                 if (effort != null) session.Effort = effort;
+                // 换模型要留痕：下一轮起就是新模型了，用户得知道「从哪个换到了哪个」。
+                // 同一值重复设置不算换（下拉框刷新会反复调），会话还没有轮次也没什么可说明的。
+                if (session.Turns.Count > 0)
+                    switchNotice = ModelSwitchNotice(previousModel, session.Model, previousEffort, session.Effort);
                 session.UserEpoch++;
                 session.Revision++;
                 settings = session.Settings;
@@ -393,9 +402,34 @@ namespace OpenLoop.Service.Worker
                     if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
                 }
 
+            // 换模型/强度要留痕（宿主提示）：落进对话的一行提示，不自己开一轮——
+            // 为一句说明白打一次模型，正是这次要修的放大模式。
+            if (switchNotice != null) NoteHost(id, switchNotice);
+
             RaiseChanged(id);
             return true;
         }
+
+        /// <summary>
+        /// 换模型/强度的说明文案：只写实际变了的那项，两项都变就写两条。
+        /// 返回 null = 没变（同一值重复设置不插提示）。
+        /// </summary>
+        internal static string ModelSwitchNotice(string previousModel, string currentModel,
+            string previousEffort, string currentEffort)
+        {
+            var parts = new List<string>();
+            if (!string.Equals(previousModel ?? "", currentModel ?? "", StringComparison.OrdinalIgnoreCase))
+                parts.Add($"模型已从 {Describe(previousModel)} 切换为 {Describe(currentModel)}");
+            if (!string.Equals(previousEffort ?? "", currentEffort ?? "", StringComparison.OrdinalIgnoreCase))
+                parts.Add($"推理强度已从 {Describe(previousEffort)} 切换为 {Describe(currentEffort)}");
+            return parts.Count == 0 ? null : string.Join("；", parts);
+        }
+
+        /// <summary>
+        /// 服务商/模型的可读写法：model id 本身就是「服务商/模型」形状（<c>opencode/xxx</c>），原样给出；缺项写「未设置」。
+        /// </summary>
+        internal static string Describe(string modelId)
+            => string.IsNullOrWhiteSpace(modelId) ? "未设置" : modelId;
 
         /// <summary>
         /// 软停止：只标记，让当前轮在下一个 step 之前收尾（进行中的工具不打断），
@@ -1130,14 +1164,17 @@ namespace OpenLoop.Service.Worker
                         "host", immediate: false);
                 }
 
-                // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」
+                // 免费额度耗尽：先判额度是不是真的耗尽（上游给了「很久以后重置」就停，换节点没用），
+                // 否则让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
+                // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
                 if (result.Outcome == "error"
                     && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
                     && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
                 {
                     // 自愈发的「继续」是宿主生成的消息：界面上按宿主提示显示，不当成用户自己敲的
-                    FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
-                        text => Send(id, "task", text, noticeKind: "host"));
+                    FreeLimitRecovery.TryStart(id, failedModel, result.ErrorMessage, () => UserEpochOf(id),
+                        text => Send(id, "task", text, noticeKind: "host"),
+                        text => NoteHost(id, text));
                 }
             });
         }
@@ -1267,6 +1304,34 @@ namespace OpenLoop.Service.Worker
         private static string FailedText(string error)
             => ServerNotice.FailedPrefix + error;
 
+        /// <summary>
+        /// 往对话里落一条宿主提示（noticeKind=host）：只写进已有轮次的 Notes，不新开一轮、不进模型上下文。
+        /// 额度耗尽这类「再试也是同一堵墙」的结论用它——自愈发「继续」会真的再打一次模型。
+        /// </summary>
+        internal bool NoteHost(string id, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                var turn = session.Turns.LastOrDefault();
+                if (turn != null)
+                {
+                    turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
+                    session.Revision++;
+                }
+                else
+                {
+                    // 一轮都没有（理论上不会走到）：只能按宿主提示排队，界面仍是折行淡黄底
+                    session.Pending.Add(new PendingSend { Text = text, Tag = "host", NoticeKind = "host" });
+                    session.Revision++;
+                }
+            }
+
+            RaiseChanged(id);
+            return true;
+        }
+
         /// <summary>会话的用户动作计数；会话已不存在返回 null（免费额度自愈据此收工）。</summary>
         private int? UserEpochOf(string id)
         {
@@ -1352,8 +1417,10 @@ namespace OpenLoop.Service.Worker
                     Notice = t.Notice,
                     NoticeKind = t.NoticeKind,
                     Notes = t.Notes?.ToList(),
-                    Model = session.Model,
-                    Effort = session.Effort,
+                    // 每一轮实际用的模型/强度（开轮时抄下来的）：写会话当前值会让换模型前后的轮次
+                    // 全被记成同一个，ModelChanged 与「这一轮用的什么」都失真。
+                    Model = t.Model,
+                    Effort = t.Effort,
                     // 中途快照：这一轮还在跑，读回来据此区分「跑到一半崩了」与「真的什么都没产出」
                     Streaming = t.Streaming,
                     Messages = t.Transcript?
@@ -1412,9 +1479,7 @@ namespace OpenLoop.Service.Worker
                     // 占位标题（「转交 09:05」「分叉 11:20」「HarnessConfigPrompt 10:00」）不算已有标题：
                     // 与 Loop 的 Seed 同一口径，否则这类会话永远停在占位名上。
                     var entry = ChatHistory.Index().FirstOrDefault(e => e.Id == id);
-                    return entry != null && (entry.TitleManual
-                        || (!string.IsNullOrWhiteSpace(entry.Title)
-                            && !SessionTitles.IsPlaceholder(entry.Title)));
+                    return entry != null && (entry.TitleManual || !SessionTitles.NeedsTitle(entry.Title));
                 },
                 title =>
                 {

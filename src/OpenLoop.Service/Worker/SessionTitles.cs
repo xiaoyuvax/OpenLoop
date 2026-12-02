@@ -141,6 +141,15 @@ namespace OpenLoop.Service.Worker
                    DateTimeStyles.None, out _);
 
         /// <summary>
+        /// 这个标题还要不要重新生成：空标题、建会话时的占位（「反馈 15:19」「转交 09:05」）、
+        /// 以及状态词（「持续进行中」「无法继续处理」——旧提示词生成过这种，看着有标题其实认不出是哪个会话）。
+        /// 调用方一律用它判「已有标题」，不要各自拼 <see cref="IsPlaceholder"/> + 空串判据：
+        /// 状态词那类当初只在生成时被 <see cref="Usable"/> 挡掉，写进账本以后就再没有回头重试的口子。
+        /// </summary>
+        public static bool NeedsTitle(string title)
+            => string.IsNullOrWhiteSpace(title) || IsPlaceholder(title) || !Usable(title);
+
+        /// <summary>
         /// 模型没给出标题时的兜底：用第一条用户消息的第一行当标题。
         /// 单轮会话（/complain 的用户反馈、账本派单）没有下一轮可重试，没有兜底就永远停在「反馈 15:19」。
         /// </summary>

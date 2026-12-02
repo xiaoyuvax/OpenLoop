@@ -49,9 +49,11 @@ namespace OpenLoop.App
             {
                 if (_ready || _pendingAssetDir == null) return;
                 if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+                AppLog.Info($"TCF 预览：容器有尺寸了（{ClientSize.Width}x{ClientSize.Height}），补做加载");
                 string assetDir = _pendingAssetDir;
                 _pendingAssetDir = null;
-                EnsureCore(assetDir, out _);
+                EnsureCore(assetDir, out string error);
+                if (error != null) AppLog.Warn("TCF 预览：补做 EnsureCore 失败（" + error + "）");
                 ReplayPending();
             };
         }
@@ -246,9 +248,24 @@ namespace OpenLoop.App
         /// <summary>容器有尺寸后把推迟期间收到的内容重放一次（核心刚建好时页面还是空的）。</summary>
         private void ReplayPending()
         {
-            if (!_ready) return;
-            if (!string.IsNullOrEmpty(_lastSvg)) ShowSvg(_lastSvg, out _);
-            else if (_lastHtml.File != null) ShowHtml(_lastHtml.Dir, _lastHtml.File, out _);
+            if (!_ready) { AppLog.Warn("TCF 预览：ReplayPending 时核心未就绪，跳过"); return; }
+            if (!string.IsNullOrEmpty(_lastSvg))
+            {
+                if (!ShowSvg(_lastSvg, out string error))
+                    AppLog.Warn("TCF 预览：重放 svg 失败（" + error + "）");
+            }
+            else if (_lastHtml.File != null)
+            {
+                if (!ShowHtml(_lastHtml.Dir, _lastHtml.File, out string error))
+                    AppLog.Warn("TCF 预览：重放 html 失败（" + error + "）");
+            }
+        }
+
+        /// <summary>排查用：在页面里执行 JS 并返回结果（正常业务不走这条路）。</summary>
+        internal bool EvalForDebug(string js, out string value, out string error)
+        {
+            if (!_ready) { value = null; error = "预览页尚未就绪"; return false; }
+            return Eval(js ?? "", out value, out error);
         }
 
         private bool EnsureCore(string assetDir, out string error)

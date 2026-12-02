@@ -21,6 +21,9 @@ namespace OpenLoop.App
         private AntdUI.Select _selEffort;
         private AntdUI.Button _btnSend;
         private AntdUI.Button _btnImprove;
+        private AntdUI.Dropdown _btnAttach;
+        private AntdUI.Label _lblAttach;
+        private FlowLayoutPanel _toolbarRight;
         private TableLayoutPanel _projectRow;
         private AntdUI.Label _lblProject;
         private AntdUI.Select _selProject;
@@ -56,6 +59,9 @@ namespace OpenLoop.App
             _selEffort = new AntdUI.Select();
             _btnSend = new AntdUI.Button();
             _btnImprove = new AntdUI.Button();
+            _btnAttach = new AntdUI.Dropdown();
+            _lblAttach = new AntdUI.Label();
+            _toolbarRight = new FlowLayoutPanel();
             _projectRow = new TableLayoutPanel();
             _lblProject = new AntdUI.Label();
             _selProject = new AntdUI.Select();
@@ -163,7 +169,7 @@ namespace OpenLoop.App
             _selProvider.SelectedValueChanged += OnProviderChanged;
 
             _selModel.Name = "selModel";
-            _selModel.Width = 220;
+            _selModel.Width = 196;
             _selModel.Height = 34;
             _selModel.Radius = 8;
             _selModel.ListAutoWidth = true;
@@ -204,9 +210,32 @@ namespace OpenLoop.App
             _toolbarLeft.Controls.Add(_selEffort);
             _toolbarLeft.Controls.Add(_btnImprove);
 
+            //附件：与对话页同一套（下拉第一项加附件，其余每项是待移除的附件），与发送按钮同一组、贴在它左侧
+            _btnAttach.Name = "btnAttach";
+            _btnAttach.Width = 30;
+            _btnAttach.Height = 34;
+            _btnAttach.Ghost = true;
+            _btnAttach.Radius = 8;
+            _btnAttach.IconSvg = UiIcons.Of(UiIcons.Attach, UiStyle.Muted);
+            _btnAttach.Margin = new Padding(4, 4, 4, 0);
+            _btnAttach.MaxCount = 20;
+            _btnAttach.SelectedValueChanged += OnAttachMenu;
+
+            _lblAttach.Name = "lblAttach";
+            _lblAttach.AutoSize = false;
+            _lblAttach.Width = 48;
+            _lblAttach.Height = 34;
+            _lblAttach.Text = "";
+            _lblAttach.Font = new Font("Segoe UI", 8.5F);
+            _lblAttach.ForeColor = UiStyle.Muted;
+            _lblAttach.TextAlign = ContentAlignment.MiddleLeft;
+            _lblAttach.AutoEllipsis = true;
+            _lblAttach.Visible = false;
+            _lblAttach.Margin = new Padding(0, 4, 0, 0);
+
             //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）
             _btnImprove.Name = "btnImprove";
-            _btnImprove.Width = 96;
+            _btnImprove.Width = 80;
             _btnImprove.Height = 34;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
@@ -225,8 +254,19 @@ namespace OpenLoop.App
             _btnSend.Margin = new Padding(8, 4, 0, 4);
             _btnSend.Click += OnSend;
 
+            // 右组：附件（计数 + 按钮）贴着「开始」，与对话页的右到左排布一致（先加的靠右）
+            _toolbarRight.FlowDirection = FlowDirection.RightToLeft;
+            _toolbarRight.WrapContents = false;
+            _toolbarRight.AutoSize = true;
+            _toolbarRight.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _toolbarRight.Anchor = AnchorStyles.Right;
+            _toolbarRight.Margin = new Padding(0);
+            _toolbarRight.Controls.Add(_btnSend);
+            _toolbarRight.Controls.Add(_btnAttach);
+            _toolbarRight.Controls.Add(_lblAttach);
+
             _toolbar.Controls.Add(_toolbarLeft, 0, 0);
-            _toolbar.Controls.Add(_btnSend, 1, 0);
+            _toolbar.Controls.Add(_toolbarRight, 1, 0);
 
             _composerLayout.Controls.Add(_txtInput, 0, 0);
             _composerLayout.Controls.Add(_toolbar, 0, 1);

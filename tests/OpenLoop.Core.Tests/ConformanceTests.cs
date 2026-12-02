@@ -72,7 +72,12 @@ public sealed class ConformanceTests : IDisposable
 
         if (!result.Ok && (result.Error ?? "").Contains("启动失败", StringComparison.Ordinal))
             return; // 环境没有 git：该向量在本机不可判定
-        Assert.DoesNotContain("pwned", result.Data + result.Error);
+
+        // 判据是「echo 没被 shell 执行」，不是「输出里不出现 pwned」：argv 里的这段文字
+        // 本身就会被子进程回显（git 的 usage 会原样打印那个未知选项）。
+        // 真被 shell 执行时 echo 会单独产出一行 pwned。
+        string output = result.Data + result.Error;
+        Assert.DoesNotMatch(@"(?m)^\s*pwned\s*$", output);
     }
 
     [Fact]

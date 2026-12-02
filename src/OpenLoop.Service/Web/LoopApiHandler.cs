@@ -183,7 +183,8 @@ namespace OpenLoop.Service.Web
                         if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
                         try
                         {
-                            return Json(req, _iteration.Start(body.Workspace, body.Shell, body.PublishMode), 202);
+                            return Json(req, _iteration.Start(body.Workspace, body.Shell, body.PublishMode,
+                                body.ShellOnly), 202);
                         }
                         catch (InvalidOperationException ex)
                         {
@@ -648,6 +649,9 @@ namespace OpenLoop.Service.Web
 
             /// <summary>是否连壳一起换；Puppet 的无窗口迭代传 false。</summary>
             public bool Shell { get; set; } = true;
+
+            /// <summary>只换壳：壳以外的节点一律不动（不发布、不登记、不重启 A/I）。</summary>
+            public bool ShellOnly { get; set; }
 
             /// <summary>发布形态：framework（默认，需本机装 .NET）/ selfcontained（自带框架）。</summary>
             public string PublishMode { get; set; }

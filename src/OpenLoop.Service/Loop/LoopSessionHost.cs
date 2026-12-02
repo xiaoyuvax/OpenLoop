@@ -172,6 +172,9 @@ namespace OpenLoop.Service.Loop
                     }).ToList() ?? [],
                     Steps = entry.Steps,
                     Ms = entry.Ms,
+                    // 这一轮当时用的模型/强度：读回来才能原样再落盘，也让 ModelChanged 判得准
+                    Model = entry.Model ?? "",
+                    Effort = entry.Effort ?? "",
                     Transcript = entry.Messages?
                         .Where(m => !string.IsNullOrEmpty(m?.Content))
                         .Select(m => new LlmMessage(m.Role ?? "user", m.Content))
@@ -215,9 +218,8 @@ namespace OpenLoop.Service.Loop
 
             lock (_lock) _sessions[session.Id] = session;
             // 老会话从来没有标题（自动总结只在收尾时试过、失败就放弃）：打开时补一次。
-            // 已有真标题 / 占位以外的不动，MaybeAutoTitle 内部按预算与 hasTitle 判断。
-            if (session.Turns.Count > 0
-                && (string.IsNullOrWhiteSpace(session.Title) || Worker.SessionTitles.IsPlaceholder(session.Title)))
+            // 已有真标题的不动，MaybeAutoTitle 内部按预算与 hasTitle 判断。
+            if (session.Turns.Count > 0 && Worker.SessionTitles.NeedsTitle(session.Title))
                 MaybeAutoTitle(session);
             // 留言板上建立本会话唯一的状态消息（角色/工作区/模型/标题）：同工作区的会话据此知道它是谁
             OpenLoop.Service.Web.SessionBoard.Created(
@@ -312,11 +314,19 @@ namespace OpenLoop.Service.Loop
         {
             Func<AppSettings> settings;
             string currentModel;
+            string switchNotice = null;
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                string previousModel = session.Model;
+                string previousEffort = session.Effort;
                 session.Model = model ?? session.Model;
                 if (effort != null) session.Effort = effort;
+                // 换模型要留痕：下一轮起就是新模型了，用户得知道「从哪个换到了哪个」。
+                // 同一值重复设置不算换（下拉框刷新会反复调），会话还没有轮次也没什么可说明的。
+                if (session.Turns.Count > 0)
+                    switchNotice = Worker.WorkerSessionHost.ModelSwitchNotice(
+                        previousModel, session.Model, previousEffort, session.Effort);
                 session.UserEpoch++;
                 session.Revision++;
                 settings = session.Settings;
@@ -339,6 +349,15 @@ namespace OpenLoop.Service.Loop
                 {
                     if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
                 }
+
+            // 换模型/强度要留痕（宿主提示）：落进对话的一行提示，不自己开一轮——
+            // 为一句说明白打一次模型，正是这次要修的放大模式。
+            if (switchNotice != null)
+            {
+                Session target = null;
+                lock (_lock) _sessions.TryGetValue(id ?? "", out target);
+                if (target != null) NoteHost(target, switchNotice);
+            }
 
             RaiseChanged(id);
             return true;
@@ -556,6 +575,25 @@ namespace OpenLoop.Service.Loop
         private int? UserEpochOf(string id)
         {
             lock (_lock) return _sessions.TryGetValue(id ?? "", out var session) ? session.UserEpoch : null;
+        }
+
+        /// <summary>
+        /// 往对话里落一条宿主提示（noticeKind=host）：只写进已有轮次的 Notes，不新开一轮、不进模型上下文。
+        /// 额度耗尽这类「再试也是同一堵墙」的结论用它——自愈发「继续」会真的再打一次模型。
+        /// </summary>
+        internal bool NoteHost(Session session, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || session == null) return false;
+            lock (_lock)
+            {
+                var turn = session.Turns.LastOrDefault();
+                if (turn == null) return false;
+                turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
+                session.Revision++;
+            }
+
+            RaiseChanged(session.Id);
+            return true;
         }
 
         /// <summary>按时间线切段投影；没有采集数据（旧会话）时沿用已有分段。</summary>

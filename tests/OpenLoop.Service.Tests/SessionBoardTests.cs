@@ -51,6 +51,12 @@ namespace OpenLoop.Service.Tests
             }
         }
 
+        /// <summary>
+        /// 会话在留言板上只有一条状态消息：创建（reset）+ 标题更新 + 轮次收尾都追加进同一条。
+        /// 这三个事件在 SessionBoard 里各自 <c>Task.Run</c>，先后不保证；创建那条带 reset，
+        /// 若它晚于标题/收尾事件执行，会把后者追加的内容整条覆盖掉。所以先等创建落定，
+        /// 再推进后面两个事件，别赌调度顺序。
+        /// </summary>
         [Fact]
         public void Host_keeps_one_status_message_per_session()
         {
@@ -58,6 +64,8 @@ namespace OpenLoop.Service.Tests
             try
             {
                 SessionBoard.Created(id, "Worker", @"D:\w", "model-x", "初版标题");
+                Assert.Contains("标题：初版标题", WaitStatus(id, "Worker · D:\\w · model-x"));
+
                 SessionBoard.TitleChanged(id, "新标题");
                 SessionBoard.RoundEnded(id, "error", "boom");
 

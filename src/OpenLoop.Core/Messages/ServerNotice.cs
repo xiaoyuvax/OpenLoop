@@ -76,5 +76,64 @@ namespace OpenLoop.Core.Messages
                && !IsFreeLimit(text)
                && (RateLimitCode.IsMatch(text)
                    || RateLimitSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase)));
+
+        /// <summary>失败文案末尾的等待提示：「（上游建议 21.7 小时后重试）」。格式只在这一处定义。</summary>
+        private static readonly System.Text.RegularExpressions.Regex RetryHintPattern = new(
+            @"（上游建议\s*(\d+(?:\.\d+)?)\s*(秒|分钟|小时|天)后重试）",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>把上游给的等待时长写成人能读的一段：不足 1 分钟按秒，其余按分/时/天，保留一位小数。</summary>
+        public static string RetryHint(TimeSpan wait)
+        {
+            if (wait <= TimeSpan.Zero) return "";
+            string number;
+            string unit;
+            if (wait.TotalDays >= 1)
+            {
+                number = wait.TotalDays.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                unit = "天";
+            }
+            else if (wait.TotalHours >= 1)
+            {
+                number = wait.TotalHours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                unit = "小时";
+            }
+            else if (wait.TotalMinutes >= 1)
+            {
+                number = wait.TotalMinutes.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                unit = "分钟";
+            }
+            else
+            {
+                number = Math.Ceiling(wait.TotalSeconds)
+                    .ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                unit = "秒";
+            }
+
+            return $"（上游建议 {number} {unit}后重试）";
+        }
+
+        /// <summary>
+        /// 从失败文案里取上游建议的等待时长（<see cref="RetryHint"/> 写的格式）。
+        /// 宿主据此判「该等」还是「该停」：免费额度按天重置时等不起，直接停。
+        /// </summary>
+        public static bool TryParseRetryHint(string text, out TimeSpan wait)
+        {
+            wait = TimeSpan.Zero;
+            if (string.IsNullOrEmpty(text)) return false;
+            var match = RetryHintPattern.Match(text);
+            if (!match.Success) return false;
+            if (!double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double value))
+                return false;
+            wait = match.Groups[2].Value switch
+            {
+                "秒" => TimeSpan.FromSeconds(value),
+                "分钟" => TimeSpan.FromMinutes(value),
+                "小时" => TimeSpan.FromHours(value),
+                _ => TimeSpan.FromDays(value)
+            };
+            return wait > TimeSpan.Zero;
+        }
     }
 }

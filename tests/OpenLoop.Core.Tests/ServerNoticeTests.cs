@@ -41,5 +41,46 @@ namespace OpenLoop.Core.Tests
         [InlineData("", false)]
         public void Free_limit_needs_its_own_signal(string text, bool expected)
             => Assert.Equal(expected, ServerNotice.IsFreeLimit(text));
+
+        [Theory]
+        [InlineData(21.7 * 3600, "（上游建议 21.7 小时后重试）")]
+        [InlineData(2 * 86400, "（上游建议 2 天后重试）")]
+        [InlineData(300, "（上游建议 5 分钟后重试）")]
+        [InlineData(4.5, "（上游建议 5 秒后重试）")]
+        public void Retry_hint_is_written_in_one_format(double seconds, string expected)
+            => Assert.Equal(expected, ServerNotice.RetryHint(TimeSpan.FromSeconds(seconds)));
+
+        [Fact]
+        public void Retry_hint_is_empty_for_non_positive_wait()
+            => Assert.Equal("", ServerNotice.RetryHint(TimeSpan.Zero));
+
+        [Theory]
+        [InlineData("执行失败：provider.free-limit：Free usage limit reached.（上游建议 21.7 小时后重试）", 78120)]
+        [InlineData("执行失败：HTTP 429（上游建议 5 分钟后重试）", 300)]
+        [InlineData("执行失败：HTTP 429（上游建议 5 秒后重试）", 5)]
+        [InlineData("执行失败：provider.free-limit：Free usage limit reached.", -1)]
+        [InlineData("执行失败：connection refused", -1)]
+        [InlineData("", -1)]
+        [InlineData(null, -1)]
+        public void Retry_hint_round_trips_from_failure_text(string text, double expectedSeconds)
+        {
+            bool parsed = ServerNotice.TryParseRetryHint(text, out TimeSpan wait);
+
+            Assert.Equal(expectedSeconds > 0, parsed);
+            if (parsed) Assert.Equal(expectedSeconds, wait.TotalSeconds, 0);
+        }
+
+        /// <summary>写出去再读回来必须一致：宿主靠这一对判「该等」还是「该停」。</summary>
+        [Theory]
+        [InlineData(60)]
+        [InlineData(3600)]
+        [InlineData(78120)]
+        public void Retry_hint_survives_format_and_parse(double seconds)
+        {
+            string hint = ServerNotice.RetryHint(TimeSpan.FromSeconds(seconds));
+
+            Assert.True(ServerNotice.TryParseRetryHint("执行失败：x" + hint, out TimeSpan wait));
+            Assert.Equal(seconds, wait.TotalSeconds, 0);
+        }
     }
 }

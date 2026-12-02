@@ -656,6 +656,44 @@ public sealed class OpenCodeTests
         Assert.DoesNotContain("permissions", body);
     }
 
+    [Fact]
+    public void Failure_text_keeps_type_and_message_and_appends_retry_hint()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+        {"error":{"type":"provider.free-limit","message":"Free usage limit reached.","status":429,"retryAfterMs":78120000}}
+        """);
+
+        string text = OpenCodeClient.DescribeFailure(doc.RootElement);
+
+        // 前缀形状不能动：ServerNotice.IsFreeLimit / LooksQuota 都靠它
+        Assert.StartsWith("provider.free-limit：Free usage limit reached.", text);
+        Assert.Contains("（HTTP 429）", text);
+        Assert.Contains("（上游建议 21.7 小时后重试）", text);
+        Assert.True(ServerNotice.TryParseRetryHint(text, out TimeSpan wait));
+        Assert.Equal(21.7, wait.TotalHours, 1);
+    }
+
+    [Fact]
+    public void Failure_text_omits_status_already_present_in_message()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+        {"error":{"type":"rate-limit","message":"HTTP 429 Too Many Requests"}}
+        """);
+
+        string text = OpenCodeClient.DescribeFailure(doc.RootElement);
+
+        Assert.Equal("rate-limit：HTTP 429 Too Many Requests", text);
+        Assert.DoesNotContain("（HTTP", text);
+    }
+
+    [Fact]
+    public void Failure_text_without_error_object_is_empty()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"sessionID":"ses_x"}""");
+
+        Assert.Equal("", OpenCodeClient.DescribeFailure(doc.RootElement));
+    }
+
     private static HttpResponseMessage Create(HttpRequestMessage request, Action<string> capture, string sessionID)
     {
         capture(request.Content?.ReadAsStringAsync().GetAwaiter().GetResult());

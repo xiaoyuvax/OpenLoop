@@ -18,6 +18,7 @@
         private TableLayoutPanel _buttons;
         private FlowLayoutPanel _buttonsRight;
         private AntdUI.Button _btnStart;
+        private AntdUI.Button _btnShellOnly;
         private AntdUI.Button _btnRollback;
         private AntdUI.Button _btnCommit;
         private AntdUI.Button _btnPush;
@@ -48,6 +49,7 @@
             _buttons = new TableLayoutPanel();
             _buttonsRight = new FlowLayoutPanel();
             _btnStart = new AntdUI.Button();
+            _btnShellOnly = new AntdUI.Button();
             _btnRollback = new AntdUI.Button();
             _btnCommit = new AntdUI.Button();
             _btnPush = new AntdUI.Button();
@@ -173,6 +175,14 @@
             _btnStart.Margin = new Padding(8, 0, 0, 0);
             _btnStart.Click += OnStart;
 
+            _btnShellOnly.Text = Localization.T("IterShellOnly");
+            _btnShellOnly.Ghost = true;
+            _btnShellOnly.Radius = 8;
+            _btnShellOnly.Width = 108;
+            _btnShellOnly.Height = 32;
+            _btnShellOnly.Margin = new Padding(8, 0, 0, 0);
+            _btnShellOnly.Click += OnStartShellOnly;
+
             _btnRollback.Text = Localization.T("IterRollback");
             _btnRollback.Ghost = true;
             _btnRollback.Radius = 8;
@@ -209,13 +219,17 @@
             _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
-            _btnImprove.Width = 96;
+            // 宽度按文字自适应（高度仍固定 32）：AntdUI.Button 的内容恒在矩形内居中，
+            // 固定 96 宽时文字会离左边一截，看起来不像贴着文本框左边界
+            _btnImprove.AutoSize = true;
+            _btnImprove.AutoSizeMode = AntdUI.TAutoSize.Width;
             _btnImprove.Height = 32;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Margin = new Padding(0, 0, 8, 0);
             _btnImprove.Click += OnImprovePage;
 
             _buttonsRight.Controls.Add(_btnStart);
+            _buttonsRight.Controls.Add(_btnShellOnly);
             _buttonsRight.Controls.Add(_btnRollback);
             _buttonsRight.Controls.Add(_btnCommit);
             _buttonsRight.Controls.Add(_btnPush);

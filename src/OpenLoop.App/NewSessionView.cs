@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Drawing;
+using OpenLoop.Service.Media;
 
 namespace OpenLoop.App
 {
-    internal sealed record NewSessionRequest(string Workspace, string Text, string Model, string Effort);
+    internal sealed record NewSessionRequest(string Workspace, string Text, string Model, string Effort,
+        IReadOnlyList<string> Attachments = null);
 
     /// <summary>
     /// “新建会话”标签页：LOGO + 初始对话框（模型 / 强度 / 项目路径）。
@@ -28,12 +30,16 @@ namespace OpenLoop.App
         private int _gripStartY;
         private int _gripStartHeight;
         private bool _gripHot;
+        private readonly List<string> _attachments = [];
 
         public NewSessionView()
         {
             InitializeComponent();
             Load += OnViewLoad;
             Resize += OnViewResize;
+            _tips.SetToolTip(_btnAttach, Localization.T("添加附件（也可拖放或粘贴文件/图片）"));
+            AttachmentsUi.EnableDrop(_composer, AddDroppedFiles);
+            UpdateAttachments();
         }
 
         internal event Action<NewSessionRequest> Submit;
@@ -76,6 +82,50 @@ namespace OpenLoop.App
             SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort, _selProject);
         }
 
+        /// <summary>附件数量上限按当前模型的类别取（与对话页同一口径）。</summary>
+        private int AttachLimit => MediaModels.AttachmentLimit(_picker?.SelectedModel is { Length: > 0 } picked ? picked : _model);
+
+        private void OnAttachClick(object sender, EventArgs e)
+        {
+            int limit = AttachLimit;
+            var picked = AttachmentsUi.Pick(FindForm(), _attachments, limit, out bool overflow);
+            if (picked == null) return;
+            _attachments.Clear();
+            _attachments.AddRange(picked);
+            if (overflow) Notify(Localization.T("附件太多") + "：" + string.Format(Localization.T("TooManyAttachmentsBody"), limit), AntdUI.TState.Warn);
+            UpdateAttachments(announce: true);
+        }
+
+        /// <summary>拖放到输入区的文件追加成附件（和附件按钮同一套上限与去重）。</summary>
+        private void AddDroppedFiles(string[] paths)
+        {
+            int limit = AttachLimit;
+            if (AttachmentsUi.Add(_attachments, paths, limit))
+                Notify(Localization.T("附件太多") + "：" + string.Format(Localization.T("TooManyAttachmentsBody"), limit), AntdUI.TState.Warn);
+            UpdateAttachments(announce: true);
+        }
+
+        private void OnAttachMenu(object sender, AntdUI.ObjectNEventArgs e)
+        {
+            string key = _btnAttach.SelectedValue as string;
+            _btnAttach.SelectedValue = null;
+            _btnAttach.Invalidate(); // AntdUI 复位 SelectedValue 不重绘，无文本的图标按钮会停在空白态
+            if (string.IsNullOrEmpty(key)) return;
+            if (key == AttachmentsUi.AddAttachmentTag) { OnAttachClick(sender, EventArgs.Empty); return; }
+            AttachmentsUi.AskRemove(FindForm(), _attachments, key);
+            UpdateAttachments();
+        }
+
+        private void UpdateAttachments(bool announce = false)
+        {
+            int limit = AttachLimit;
+            AttachmentsUi.FillMenu(_btnAttach, _attachments);
+            _lblAttach.Text = AttachmentsUi.Label(_attachments, limit);
+            _lblAttach.Visible = _attachments.Count > 0;
+            if (_attachments.Count > 0) _tips.SetToolTip(_lblAttach, string.Join("\n", _attachments));
+            if (announce && _attachments.Count > 0)
+                Notify(Localization.T("已添加附件") + " " + AttachmentsUi.Label(_attachments, limit), AntdUI.TState.Success);
+        }
         private void FillProviders()
         {
             _picker.FillProviders();
@@ -342,7 +392,8 @@ namespace OpenLoop.App
         private void OnSend(object sender, EventArgs e)
         {
             string text = _txtInput.Text?.Trim() ?? "";
-            if (text.Length == 0)
+            // 只挂附件、不写字也是合法消息（与对话页同一口径）
+            if (text.Length == 0 && _attachments.Count == 0)
             {
                 Notify(Localization.T("请先描述任务"), AntdUI.TState.Warn);
                 _txtInput.Focus();
@@ -363,12 +414,24 @@ namespace OpenLoop.App
                 try { _settings.Save(); }
                 catch (Exception ex) { AppLog.Warn("保存设置失败：" + ex.Message); }
             }
-            Submit?.Invoke(new NewSessionRequest(_project, text, model, effort));
+            Submit?.Invoke(new NewSessionRequest(_project, text, model, effort,
+                _attachments.Count > 0 ? _attachments.ToList() : null));
         }
 
         /// <summary>与对话页一致：Enter 发送，Shift+Enter 换行，Ctrl+Enter 发送。</summary>
         private void OnComposerKeyboard(object sender, AntdUI.InputVerifyKeyboardEventArgs e)
         {
+            if (e.KeyData == (Keys.Control | Keys.V))
+            {
+                int pasteLimit = AttachLimit;
+                if (AttachmentsUi.TryPaste(_attachments, pasteLimit, out bool overflow))
+                {
+                    e.Result = false;
+                    if (overflow) Notify(Localization.T("附件太多") + "：" + string.Format(Localization.T("TooManyAttachmentsBody"), pasteLimit), AntdUI.TState.Warn);
+                    UpdateAttachments(announce: true);
+                    return;
+                }
+            }
             if (e.KeyData == Keys.Up && ComposerKeys.MoveToFirstLineStart(_txtInput))
             {
                 e.Result = false;
@@ -380,7 +443,7 @@ namespace OpenLoop.App
 
             e.Result = false;
             if (shift) { ComposerKeys.InsertSoftNewline(_txtInput); return; }
-            if (_txtInput.Text.Trim().Length == 0) return;
+            if (_txtInput.Text.Trim().Length == 0 && _attachments.Count == 0) return;
             OnSend(sender, EventArgs.Empty);
         }
 

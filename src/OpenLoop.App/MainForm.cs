@@ -1259,6 +1259,16 @@ namespace OpenLoop.App
 
             // 交接标记：A/I 不随旧壳退出，等新壳发布 pid 后改守护它；新壳按落盘的标签页接回原会话
             // 让这次 Puppet 响应先写回去，再退出
+            ExitForShellHandoff();
+            return OperationResult.Success("交接 helper 已起来，壳即将退出并由它拉起新壳（A/I 与 Worker 会话保持运行）");
+        }
+
+        /// <summary>
+        /// 交接 helper 已起来：打交接标记、让本次响应先写回去，再退出本进程。
+        /// 迭代成功后重启壳（IterationForm.ShellRestart）与 Puppet 的 RestartShellOnly 共用这一处。
+        /// </summary>
+        private void ExitForShellHandoff()
+        {
             var exit = new System.Windows.Forms.Timer { Interval = 500 };
             exit.Tick += (_, _) =>
             {
@@ -1268,7 +1278,126 @@ namespace OpenLoop.App
                 Application.Exit();
             };
             exit.Start();
-            return OperationResult.Success("交接 helper 已起来，壳即将退出并由它拉起新壳（A/I 与 Worker 会话保持运行）");
+        }
+
+        /// <summary>
+        /// 壳已发布：起交接 helper，确认起来了才退出本进程；返回 false = 这次不重启（留在当前壳）。
+        /// 迭代窗口的「壳重启」与 Puppet 的 RestartShellOnly 共用这一处，别各写一份。
+        /// </summary>
+        private bool RestartToShell(string dir, string version, string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                AppLog.Error("壳重启跳过：没有发布目录");
+                return false;
+            }
+            bool started = IterationRunner.LaunchRestarter(new ShellStage(dir, version), workspace);
+            ExitTrace.Write("壳重启请求：started=" + started + " dir=" + dir);
+            if (!started)
+            {
+                // helper 没起来就退出等于把整个壳丢掉（没人接手）：留在当前版本，把原因说清楚
+                AppLog.Error("壳重启没有启动起来，继续用当前壳：" + dir);
+                return false;
+            }
+            // 交接标记：A/I 不随旧壳退出，新壳启动后接手；正在跑的 Worker 会话不断
+            ExitForShellHandoff();
+            return true;
+        }
+
+        /// <summary>迭代窗口/无窗口迭代用的工作区：会话、Loop 页、设置依次兜底。</summary>
+        private string IterationWorkspace(string workspace)
+        {
+            string target = workspace;
+            if (string.IsNullOrWhiteSpace(target)) target = _loopView?.Workspace ?? "";
+            if (string.IsNullOrWhiteSpace(target)) target = Workspace;
+            if (string.IsNullOrWhiteSpace(target)) target = _lastSession?.Workspace ?? "";
+            if (string.IsNullOrWhiteSpace(target)) target = _settings.Workspace ?? "";
+            return target;
+        }
+
+        /// <summary>
+        /// Puppet 用：只换壳——先出计划，壳没有变化就直接拒绝；有变化则后台跑一轮「只发布壳」的迭代，
+        /// 成功后走同一条交接链路重启自己。A/I 不发布、不登记、不重启（换版期间它们照常跑）。
+        /// </summary>
+        [PuppetAction(Risk = "High",
+            Desc = "只换壳：编译并发布壳，成功后重启界面（A/I 不发布、不登记、不重启）；壳没有变化时直接拒绝。进度看 IterationStatus/IterationSteps")]
+        public async Task<OperationResult> RestartShellOnly(string workspace = "")
+        {
+            string target = IterationWorkspace(workspace);
+
+            string busy = BusyInShell();
+            if (busy.Length > 0)
+                return OperationResult.Failure("壳自己进程里的活还在跑（重启会中断），先停下：\n" + busy);
+            if (_iterationStatus is "running" or "restarting")
+                return OperationResult.Failure("迭代正在进行，等它自己重启壳");
+
+            IterationPlanResult planned;
+            try
+            {
+                using var client = new LoopApiClient();
+                planned = await client.IterationPlanAsync(target);
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Failure("算不出迭代计划：" + ex.Message);
+            }
+
+            var shell = (planned?.Plan ?? []).FirstOrDefault(p => p.Role == "shell");
+            if (shell?.Update != true)
+                return OperationResult.Failure("壳没有变化（当前 " +
+                    (string.IsNullOrWhiteSpace(shell?.Current) ? "未知" : shell.Current) + "），不需要换壳");
+
+            _iterationStatus = "running";
+            _iterationSteps.Clear();
+            _iterationSteps.Add("plan shell-only " + shell.Current + "→" + shell.Target);
+            // 其他节点也有改动时照实说：这一轮不会应用它们（它们要等全量迭代）
+            string others = string.Join("、", (planned?.Plan ?? [])
+                .Where(p => p.Role != "shell" && p.Update).Select(p => p.Label));
+            if (others.Length > 0) _iterationSteps.Add("本轮不换：" + others);
+            _ = RunShellOnlyAsync(target);
+            return OperationResult.Success("已开始只换壳的迭代（" + shell.Current + " → " + shell.Target +
+                "），成功后壳会退出并由交接 helper 拉起；A/I 不动" +
+                (others.Length > 0 ? "（" + others + " 本轮也不换）" : ""));
+        }
+
+        /// <summary>只换壳的后台一轮：提交 → 轮询 → 发布目录到手就切壳。</summary>
+        private async Task RunShellOnlyAsync(string workspace)
+        {
+            try
+            {
+                using var client = new LoopApiClient();
+                await client.StartIterationAsync(workspace, shell: true, publishMode: null, ct: default,
+                    shellOnly: true);
+                var state = await client.WaitIterationAsync(workspace, line => _iterationSteps.Add(line));
+
+                var report = state.Report ?? new IterationReport { Workspace = workspace };
+                report.Ok = state.Ok;
+                report.Version = state.Version;
+                report.ShellDir = state.ShellDir;
+                report.RolledBack = state.RolledBack;
+
+                if (state.State != "done" || string.IsNullOrWhiteSpace(report.ShellDir))
+                {
+                    _iterationStatus = "failed";
+                    string why = state.Error ?? "没有拿到壳的发布目录";
+                    _iterationSteps.Add("FAIL 只换壳：" + why);
+                    AppLog.Error("只换壳迭代失败：" + why);
+                    return;
+                }
+
+                IterationRunner.WriteReport(report);
+                if (RestartToShell(report.ShellDir, report.Version, report.Workspace)) return;
+
+                // 壳已发布但没切过去（helper 没起来）：留在当前壳，目录写进状态等下一轮
+                _iterationStatus = "staged";
+                _iterationSteps.Add("壳已发布但没切过去：" + report.ShellDir);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("只换壳迭代失败", ex);
+                _iterationSteps.Add("FAIL " + ex.Message);
+                _iterationStatus = "failed";
+            }
         }
 
         /// <summary>
@@ -1297,11 +1426,7 @@ namespace OpenLoop.App
             var plan = planned?.Plan ?? [];
             string summary = planned?.Summary ?? "";
 
-            string target = workspace;
-            if (string.IsNullOrWhiteSpace(target)) target = _loopView?.Workspace ?? "";
-            if (string.IsNullOrWhiteSpace(target)) target = Workspace;
-            if (string.IsNullOrWhiteSpace(target)) target = _lastSession?.Workspace ?? "";
-            if (string.IsNullOrWhiteSpace(target)) target = _settings.Workspace ?? "";
+            string target = IterationWorkspace(workspace);
             var form = new IterationForm(target, plan, summary, planned?.UpstreamNewer == true, IterationNotes(planned));
             form.ShellRestart = report =>
             {
@@ -1317,18 +1442,7 @@ namespace OpenLoop.App
                 }
 
                 IterationRunner.WriteReport(report);
-                bool started = IterationRunner.LaunchRestarter(new ShellStage(report.ShellDir, report.Version), report.Workspace);
-                ExitTrace.Write("壳重启请求：started=" + started + " dir=" + report.ShellDir);
-                if (!started)
-                {
-                    // helper 没起来就退出等于把整个壳丢掉（没人接手）：留在当前版本，把原因说清楚
-                    AppLog.Error("壳重启没有启动起来，继续用当前壳：" + report.ShellDir);
-                    return false;
-                }
-                // 交接标记：A/I 不随旧壳退出，新壳启动后接手；正在跑的 Worker 会话不断
-                ShellHandoff.Begin();
-                Application.Exit();
-                return true;
+                return RestartToShell(report.ShellDir, report.Version, report.Workspace);
             };
             form.FormClosed += (_, _) => _iterationForm = null;
             _iterationForm = form;
@@ -3526,6 +3640,7 @@ namespace OpenLoop.App
                 ShowSession(session);
                 session.View.SetModel(request.Model);
                 session.View.SetEffort(request.Effort);
+                if (request.Attachments is { Count: > 0 }) session.View.AddAttachments(request.Attachments);
                 session.View.ComposerText = request.Text;
                 session.View.SendMode("task");
             };
@@ -3769,8 +3884,20 @@ namespace OpenLoop.App
                 AppNotify.warn(this, Localization.T("主题"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.TR, null, 6);
         }
 
+        /// <summary>非模态设置窗只有一份：重复点菜单时把已打开的那份提前。</summary>
+        private SettingsForm _settingsForm;
+
         private void OpenSettings()
         {
+            if (_settingsForm is { IsDisposed: false })
+            {
+                if (_settingsForm.WindowState == FormWindowState.Minimized)
+                    _settingsForm.WindowState = FormWindowState.Normal;
+                _settingsForm.Activate();
+                _settingsForm.BringToFront();
+                return;
+            }
+
             SettingsForm dialog;
             try
             {
@@ -3783,38 +3910,56 @@ namespace OpenLoop.App
                 return;
             }
 
-            string themeBefore = _settings.Theme;
-
-            using (dialog)
+            _settingsForm = dialog;
+            // 非模态：保存/取消都由窗口自己 Close，宿主在事件里做原来 ShowDialog 之后的事
+            dialog.Saved += form => ApplySettings(form);
+            dialog.FormClosed += (_, _) =>
             {
-                if (dialog.ShowDialog(this) != DialogResult.OK)
-                {
-                    if (!string.IsNullOrWhiteSpace(dialog.AiConfigPage))
-                        OpenSettingsAssistant(dialog.AiConfigPage);
-                    return;
-                }
-
-                _settings = dialog.Result;
-                ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
-                bool themeChanged = !string.Equals(
-                    string.IsNullOrWhiteSpace(themeBefore) ? "light" : themeBefore,
-                    string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme,
-                    StringComparison.OrdinalIgnoreCase);
+                if (ReferenceEquals(_settingsForm, dialog)) _settingsForm = null;
+                // 「让 AI 帮我配置」：窗口按取消关闭，关掉后再起 Loop 会话（用户才看得到它）
+                string page = dialog.AiConfigPage;
+                // 非模态窗口不会自己释放：关完之后统一处置（延后一拍，别在自己关闭的事件里释放）
                 try
                 {
-                    _settings.Save();
-                    ModelCatalog.Set(ModelCatalog.All.ToList());
-                    // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
-                    _ = DecisionEngine.DetectAsync(_settings, force: true);
-                    AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
-                        AntdUI.TAlignFrom.TR, null, 2);
-                    if (themeChanged) RestartForTheme();
+                    BeginInvoke(() =>
+                    {
+                        dialog.Dispose();
+                        if (!string.IsNullOrWhiteSpace(page)) OpenSettingsAssistant(page);
+                    });
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Error("保存设置失败", ex);
-                    AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 4);
+                    // 壳正在退出（句柄已拆）：窗口随进程一起走，不必再处置
+                    AppLog.Warn("设置窗关闭后处置失败：" + ex.Message);
                 }
+            };
+            dialog.Show(this);
+        }
+
+        /// <summary>设置窗点了「保存」：把结果落到 _settings 并刷新依赖它的东西（原 ShowDialog 之后的全部逻辑）。</summary>
+        private void ApplySettings(SettingsForm dialog)
+        {
+            string themeBefore = _settings.Theme;
+            _settings = dialog.Result;
+            ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+            bool themeChanged = !string.Equals(
+                string.IsNullOrWhiteSpace(themeBefore) ? "light" : themeBefore,
+                string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme,
+                StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                _settings.Save();
+                ModelCatalog.Set(ModelCatalog.All.ToList());
+                // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
+                _ = DecisionEngine.DetectAsync(_settings, force: true);
+                AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
+                    AntdUI.TAlignFrom.TR, null, 2);
+                if (themeChanged) RestartForTheme();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("保存设置失败", ex);
+                AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 4);
             }
         }
 

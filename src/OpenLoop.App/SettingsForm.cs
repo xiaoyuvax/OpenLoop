@@ -867,9 +867,19 @@ namespace OpenLoop.App
                 Providers = _providers
             };
             DialogResult = DialogResult.OK;
+            // 非模态：不再靠 ShowDialog 的返回值，改由宿主订阅「已保存」后自行收尾（先通知再关窗，宿主拿到的是活对象）
+            try { Saved?.Invoke(this); }
+            finally { Close(); }
         }
 
-        private void OnCancel(object sender, EventArgs e) => DialogResult = DialogResult.Cancel;
+        /// <summary>用户点了「保存」且 Result 已就绪：宿主在这里应用设置（非模态窗口，ShowDialog 不参与）。</summary>
+        internal event Action<SettingsForm> Saved;
+
+        private void OnCancel(object sender, EventArgs e)
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        }
 
         /// <summary>设置里的秒数落到下拉档位：没有正好相等的档就取最近的上一档。</summary>
         private static int PollChoice(int seconds) => seconds switch
@@ -902,9 +912,10 @@ namespace OpenLoop.App
 
         private void OnAiConfig(object sender, EventArgs e)
         {
-            // 对话框是模态的，必须先关掉用户才能去 Loop 页答话；未保存的改动按「取消」处理
+            // 先关掉设置窗，用户才能去 Loop 页答话；未保存的改动按「取消」处理（关窗后由宿主起会话）
             AiConfigPage = (_tabs.SelectedTab as AntdUI.TabPage)?.Text ?? "";
             DialogResult = DialogResult.Cancel;
+            Close();
         }
 
         /// <summary>「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）。</summary>

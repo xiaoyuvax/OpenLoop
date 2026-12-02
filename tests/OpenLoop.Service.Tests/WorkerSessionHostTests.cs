@@ -673,10 +673,13 @@ namespace OpenLoop.Service.Tests
             var session = host.Create(_workspace, "m", "", () => new AppSettings(), "sess03");
             host.Send(session.Id, "task", "hi");
             await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
+            // Done 在锁内置位，收尾落盘在锁外：等索引里真的出现这条会话，别赌调度顺序
+            await WaitAsync(() => ChatHistory.Index().Any(e => e.Id == "sess03"));
             Assert.Single(ChatHistory.Index());
 
             Assert.True(host.Truncate(session.Id, 0));
 
+            await WaitAsync(() => ChatHistory.Index().Count == 0);
             Assert.Empty(ChatHistory.Index());
             Assert.False(File.Exists(ChatHistory.PathFor(_workspace, "sess03")));
         }

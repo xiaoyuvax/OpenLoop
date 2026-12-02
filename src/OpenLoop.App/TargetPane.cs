@@ -546,6 +546,7 @@ namespace OpenLoop.App
                         System.IO.Path.GetFileName(_spec.Path), out error);
             }
             if (!ok) AppLog.Warn("目标预览刷新失败：" + _spec.Path + "（" + error + "）");
+            else AppLog.Info($"目标预览已刷新：editor={_spec.Editor} pane={_preview.ClientSize.Width}x{_preview.ClientSize.Height}");
         }
 
         /// <summary>gltf 首开：没有覆盖层就由渲染器 dump 一份节点骨架落盘，作为可写缓冲的基线。</summary>
@@ -707,6 +708,16 @@ namespace OpenLoop.App
             return OperationResult.Success(
                 $"editor={_spec.Editor} showSource={_showSource} expanded={_expanded} pane={ClientSize.Width}x{ClientSize.Height} | {preview}",
                 new Dictionary<string, object> { ["state"] = StateObject() });
+        }
+
+        /// <summary>在预览页里执行一段 JS 并返回结果（排查用）。</summary>
+        internal OperationResult PreviewEval(string js)
+        {
+            if (_spec == null || IsDisposed) return Missing();
+            if (_preview == null) return Fail("预览页尚未创建");
+            return _preview.EvalForDebug(js, out string value, out string error)
+                ? OperationResult.Success("已执行", new Dictionary<string, object> { ["result"] = value, ["state"] = StateObject() })
+                : Fail(error);
         }
 
         /// <summary>截预览页（svg / html / gltf）；面板在源码页时先切回预览页。PNG 走 Puppet asset 通道。</summary>

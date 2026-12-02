@@ -56,7 +56,7 @@ namespace OpenLoop.App
         protected abstract string SideWorkspace { get; }
         protected abstract bool Closed { get; }
 
-        /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述）。</summary>
+        /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述，= 被右击的侧栏页名）。</summary>
         protected abstract void RequestImproveSidePage(string region);
 
         /// <summary>把新建的浏览器接成这个会话的 LoopApp 宿主（两侧 owner 与队列落点不同）。</summary>
@@ -161,20 +161,43 @@ namespace OpenLoop.App
         protected void OnSideTabsMouseUp(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Right) return;
+            // 被右击的那一页优先（不一定是当前页）；拿不到时退回当前选中页，并在文案里写明是哪一页
+            int hit = SideTabAt(e.Location);
+            int index = hit >= 0 ? hit : SideTabs.SelectIndex;
+            string page = index >= 0 && index < SideTabs.Items.Count ? SideTabs.Items[index].Text : "";
+            string improve = hit >= 0 || string.IsNullOrEmpty(page)
+                ? Localization.T("改进此页")
+                : string.Format(Localization.T("改进此页（{0}）"), page);
             var items = new List<AntdUI.IContextMenuStripItem>
             {
-                new AntdUI.ContextMenuStripItem(Localization.T("改进此页"))
+                new AntdUI.ContextMenuStripItem(improve)
                 { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) }
             };
             if (BrowserSlot != null)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭网页")) { ID = "closebrowser" });
-            int index = SideTabs.SelectIndex;
-            string page = index >= 0 && index < SideTabs.Items.Count ? SideTabs.Items[index].Text : "";
             AntdUI.ContextMenuStrip.open(SideTabs, item =>
             {
                 if (item?.ID == "improve") RequestImproveSidePage(page);
                 else if (item?.ID == "closebrowser") CloseBrowserPage();
             }, items.ToArray());
+        }
+
+        /// <summary>AntdUI.Segmented 的页签矩形（internal），反射取一次：没有公开命中测试。</summary>
+        private static readonly System.Reflection.PropertyInfo SegmentedItemRect =
+            typeof(AntdUI.SegmentedItem).GetProperty("Rect",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        /// <summary>按控件坐标找被点的页签下标；取不到（库升级改了实现）返回 -1。</summary>
+        private int SideTabAt(Point point)
+        {
+            if (SegmentedItemRect == null) return -1;
+            for (int i = 0; i < SideTabs.Items.Count; i++)
+            {
+                if (SideTabs.Items[i] is not AntdUI.SegmentedItem item) continue;
+                if (SegmentedItemRect.GetValue(item) is not Rectangle rect) continue;
+                if (rect.Contains(point)) return i;
+            }
+            return -1;
         }
 
         // ── 「/」命令联想与发送按钮（SessionView 与 LoopView 逐字相同的部分）──

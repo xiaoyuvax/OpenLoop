@@ -646,6 +646,15 @@ The shell stays on its current version.</value>
   <data name="IterSelfContained" xml:space="preserve">
     <value>Self-contained</value>
   </data>
+  <data name="IterShellOnly" xml:space="preserve">
+    <value>Update shell only</value>
+  </data>
+  <data name="IterShellOnlyHint" xml:space="preserve">
+    <value>Only the shell changed: use "Update shell only" to skip publishing/restarting A and I.</value>
+  </data>
+  <data name="IterShellOnlyLog" xml:space="preserve">
+    <value>Shell only: A/I untouched; the shell restarts after publishing.</value>
+  </data>
   <data name="IterShellRestarted" xml:space="preserve">
     <value> (shell restarted)</value>
   </data>
@@ -764,6 +773,9 @@ Iterate with the local code anyway?</value>
   </data>
   <data name="MenuImprovePage" xml:space="preserve">
     <value>Improve this page</value>
+  </data>
+  <data name="改进此页（{0}）" xml:space="preserve">
+    <value>Improve this page ({0})</value>
   </data>
   <data name="确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。" xml:space="preserve">
     <value>Improve the features and appearance of "{0}"? An OpenLoop workspace session will open so you can pick a model and submit your improvement requests.</value>

@@ -141,8 +141,7 @@ namespace OpenLoop.App
             // 打开时补一次（与 LoopView 同口径）。A 侧的生成只在收尾时发生，旧会话碰不到。
             // 每个会话本进程只补一次：反复开同一个会话不该反复打模型。
             if (!session.ManualTitle && saved.Count > 0
-                && (string.IsNullOrWhiteSpace(session.CustomTitle)
-                    || OpenLoop.Service.Worker.SessionTitles.IsPlaceholder(session.CustomTitle))
+                && OpenLoop.Service.Worker.SessionTitles.NeedsTitle(session.CustomTitle)
                 && TitleBackfill.Mark(session.Workspace, session.Id))
                 _ = SummarizeTitleAsync(force: false);
             _chat.UndoRequested += OnChatUndo;
@@ -537,6 +536,21 @@ namespace OpenLoop.App
         {
             get => _txtInput.Text;
             set => _txtInput.Text = value;
+        }
+
+        /// <summary>
+        /// 宿主把新建会话页收集的附件带进会话（与附件按钮/拖放同一套上限与去重）；
+        /// 返回是否有文件因超过上限被丢弃。
+        /// </summary>
+        internal bool AddAttachments(IEnumerable<string> paths)
+        {
+            if (paths == null) return false;
+            int limit = MediaModels.AttachmentLimit(_model);
+            bool overflow = AttachmentsUi.Add(_attachments, paths, limit);
+            UpdateAttachments();
+            if (overflow)
+                Notify(Localization.T("附件太多"), string.Format(Localization.T("TooManyAttachmentsBody"), limit), error: true);
+            return overflow;
         }
 
         /// <summary>只有选中的会话页持续渲染：切走暂停（A 的快照照常并进数据），切回滚到底再按最新数据重建。</summary>
@@ -1248,7 +1262,7 @@ namespace OpenLoop.App
         /// <summary>「改进此页」：请求宿主针对本聊天页/面板起一个改进 Loop 会话（第二参数 = 界面区域描述）。</summary>
         private void OnImprovePage(object sender, EventArgs e) => ImprovePageRequested?.Invoke(Session, "");
 
-        /// <summary>侧栏页签右键「改进此页」：对象是当前选中的侧栏页。</summary>
+        /// <summary>侧栏页签右键「改进此页」：对象是被右击的那一页（拿不到时退回当前页）。</summary>
         protected override void RequestImproveSidePage(string region)
             => ImprovePageRequested?.Invoke(Session, string.IsNullOrEmpty(region) ? "" : "侧栏「" + region + "」页");
 
@@ -2468,8 +2482,7 @@ namespace OpenLoop.App
             // 已有的真标题（用户改的或手动总结的）不动，免得 A 内存里的旧值把人改的标题顶回去
             string indexTitle = snapshot.Title ?? "";
             if (!Session.ManualTitle && indexTitle.Length > 0
-                && (string.IsNullOrEmpty(Session.CustomTitle)
-                    || OpenLoop.Service.Worker.SessionTitles.IsPlaceholder(Session.CustomTitle))
+                && OpenLoop.Service.Worker.SessionTitles.NeedsTitle(Session.CustomTitle)
                 && !string.Equals(indexTitle, Session.CustomTitle, StringComparison.Ordinal))
             {
                 Session.CustomTitle = indexTitle;

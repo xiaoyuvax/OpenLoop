@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Agent;
 
@@ -532,13 +533,38 @@ namespace OpenLoop.Core.OpenCode
             return messages;
         }
 
-        private static string DescribeFailure(JsonElement data)
+        internal static string DescribeFailure(JsonElement data)
         {
             if (!data.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object) return "";
             string type = OpenCodeEndpoint.Str(error, "type");
             string message = OpenCodeEndpoint.Str(error, "message");
             if (message.Length == 0) message = OpenCodeEndpoint.Str(error, "detail");
-            return type.Length == 0 ? message : (message.Length == 0 ? type : type + "：" + message);
+            string text = type.Length == 0 ? message : (message.Length == 0 ? type : type + "：" + message);
+            return text + StatusPart(error, text) + RetryHintPart(error);
+        }
+
+        /// <summary>
+        /// 上游给的状态码（429/402…）：文案里已经写了就不重复。
+        /// 用户看到它才知道这是「等一会儿」还是「这里根本没有这个模型」。
+        /// </summary>
+        private static string StatusPart(JsonElement error, string text)
+        {
+            int status = OpenCodeEndpoint.Int(error, "status");
+            if (status <= 0) return "";
+            string code = status.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (text.Contains(code, StringComparison.Ordinal)) return "";
+            return "（HTTP " + code + "）";
+        }
+
+        /// <summary>
+        /// 上游建议的重置/重试时长（error.retryAfterMs）：免费额度按天重置，等多久用户得看得见。
+        /// 格式由 <see cref="ServerNotice.RetryHint"/> 定义，宿主用 <see cref="ServerNotice.TryParseRetryHint"/> 读回来判该等还是该停。
+        /// </summary>
+        private static string RetryHintPart(JsonElement error)
+        {
+            long retryAfterMs = OpenCodeEndpoint.Num(error, "retryAfterMs");
+            if (retryAfterMs <= 0) return "";
+            return ServerNotice.RetryHint(TimeSpan.FromMilliseconds(retryAfterMs));
         }
 
         public async Task DeleteSessionAsync(string sessionID, CancellationToken ct = default)

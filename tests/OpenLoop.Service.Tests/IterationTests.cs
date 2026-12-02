@@ -1,11 +1,48 @@
+using OpenLoop.Service.Loop;
 using OpenLoop.Service.Source;
 using Xunit;
 
 namespace OpenLoop.Service.Tests
 {
-    /// <summary>迭代轮次的纯函数部分（目录命名、日志裁剪）。</summary>
+    /// <summary>迭代轮次的纯函数部分（目录命名、日志裁剪、只换壳的计划与 promote 口径）。</summary>
     public class IterationTests
     {
+        private static readonly List<RolePlan> Plan =
+        [
+            new("shell", "壳", "0.2.0", "0.2.1", true, ""),
+            new("a", "Worker", "0.2.0", "0.2.1", true, ""),
+            new("i", "Loop", "0.2.0", "0.2.1", true, ""),
+            new("core", "Core", "0.2.0", "0.2.0", false, "")
+        ];
+
+        [Fact]
+        public void ShellOnlyPlan_keeps_shell_and_clears_every_other_node()
+        {
+            var plan = IterationService.ShellOnlyPlan(Plan);
+
+            Assert.True(plan.First(p => p.Role == "shell").Update);
+            Assert.All(plan.Where(p => p.Role != "shell"), p => Assert.False(p.Update));
+            // 版本号照旧带出去：报告头还要用它
+            Assert.Equal("0.2.1", plan.First(p => p.Role == "shell").Target);
+            Assert.Equal(4, plan.Count);
+        }
+
+        [Fact]
+        public void ShellOnlyPlan_does_not_touch_the_original_list()
+        {
+            IterationService.ShellOnlyPlan(Plan);
+
+            Assert.All(Plan.Where(p => p.Role is "a" or "i"), p => Assert.True(p.Update));
+        }
+
+        [Fact]
+        public void SkipPromote_keeps_the_old_baseline_for_untouched_nodes()
+        {
+            Assert.Empty(IterationService.SkipPromote(includeShell: true, shellOnly: false, Plan));
+            Assert.Equal(["shell"], IterationService.SkipPromote(includeShell: false, shellOnly: false, Plan));
+            Assert.Equal(["a", "i", "core"], IterationService.SkipPromote(includeShell: true, shellOnly: true, Plan));
+        }
+
         [Fact]
         public void VersionDirName_uses_version_and_sha8()
             => Assert.Equal("0.2.0-01234567", Iteration.VersionDirName("0.2.0", "0123456789abcdef"));

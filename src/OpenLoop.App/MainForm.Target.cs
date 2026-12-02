@@ -48,6 +48,11 @@ namespace OpenLoop.App
         public OperationResult TargetPreviewDiagnostics(string sessionId)
             => OnTarget(sessionId, pane => pane.PreviewDiagnostics());
 
+        /// <summary>在预览页里执行一段 JS 并返回结果（排查空白画面用；页面无回传通道，只走宿主单向调用）。</summary>
+        [PuppetAction(Desc = "在目标面板的预览页里执行 JS 并返回结果（排查预览问题用）")]
+        public OperationResult TargetPreviewEval(string sessionId, string js)
+            => OnTarget(sessionId, pane => pane.PreviewEval(js));
+
         /// <summary>截预览页（svg / html / gltf），PNG 经 Puppet asset 通道返回。</summary>
         [PuppetAction(Desc = "截取目标面板的预览画面（svg / html / gltf），PNG 作为可下载产物返回；面板在源码页时自动切回预览页")]
         public OperationResult TargetShot(string sessionId)

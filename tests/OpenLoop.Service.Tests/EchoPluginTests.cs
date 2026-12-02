@@ -78,8 +78,11 @@ namespace OpenLoop.Service.Tests
             if (!HasNode()) return;
             string dir = Install();
             string manifest = Path.Combine(dir, "plugin.json");
+            // 1500ms：要明显宽于「进程启动 + 一次往返」（并行负载下 node 冷启动可能几百毫秒），
+            // 又要明显短于 __sleep__ 的 5000ms——300ms 时热身后的往返也可能被负载挤超，
+            // 那样测到的就不是「超时生效」而是「调度慢」。
             File.WriteAllText(manifest,
-                File.ReadAllText(manifest).Replace("\"timeoutMs\": 30000", "\"timeoutMs\": 300"));
+                File.ReadAllText(manifest).Replace("\"timeoutMs\": 30000", "\"timeoutMs\": 1500"));
 
             using var catalog = PluginCatalog.Load(_workspace);
             var tool = EchoTool(catalog);

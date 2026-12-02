@@ -646,6 +646,15 @@
   <data name="IterSelfContained" xml:space="preserve">
     <value>自带框架</value>
   </data>
+  <data name="IterShellOnly" xml:space="preserve">
+    <value>仅更新壳</value>
+  </data>
+  <data name="IterShellOnlyHint" xml:space="preserve">
+    <value>本次只有壳有变化：可以点「仅更新壳」，A/I 不发布、不重启。</value>
+  </data>
+  <data name="IterShellOnlyLog" xml:space="preserve">
+    <value>只换壳：A/I 不动，发布完重启壳。</value>
+  </data>
   <data name="IterShellRestarted" xml:space="preserve">
     <value>（壳已重启）</value>
   </data>
@@ -764,6 +773,9 @@
   </data>
   <data name="MenuImprovePage" xml:space="preserve">
     <value>改进此页</value>
+  </data>
+  <data name="改进此页（{0}）" xml:space="preserve">
+    <value>改进此页（{0}）</value>
   </data>
   <data name="确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。" xml:space="preserve">
     <value>确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。</value>

@@ -427,13 +427,16 @@ namespace OpenLoop.Service.Loop
                         "host");
                 }
 
-                // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」
+                // 免费额度耗尽：先判额度是不是真的耗尽（上游给了「很久以后重置」就停，换节点没用），
+                // 否则让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
+                // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
                 if (result.Outcome == "error"
                     && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
                     && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
                 {
-                    FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
-                        t => Send(id, "task", t, noticeKind: "host"));
+                    FreeLimitRecovery.TryStart(id, failedModel, result.ErrorMessage, () => UserEpochOf(id),
+                        t => Send(id, "task", t, noticeKind: "host"),
+                        t => NoteHost(session, t));
                 }
             });
         }
@@ -866,8 +869,10 @@ namespace OpenLoop.Service.Loop
                     Notice = t.Notice,
                     NoticeKind = t.NoticeKind,
                     Notes = t.Notes?.ToList(),
-                    Model = session.Model,
-                    Effort = session.Effort,
+                    // 每一轮实际用的模型/强度（开轮时抄下来的）：写会话当前值会让换模型前后的轮次
+                    // 全被记成同一个，ModelChanged 与「这一轮用的什么」都失真。
+                    Model = t.Model,
+                    Effort = t.Effort,
                     // 中途快照：这一轮还在跑，读回来据此区分「跑到一半崩了」与「真的什么都没产出」
                     Streaming = t.Streaming,
                     Messages = t.Transcript?
@@ -924,9 +929,7 @@ namespace OpenLoop.Service.Loop
             bool started = SessionTitles.TryAuto(settings, workspace, model, turns,
                 () => LoopLedgerList().Any(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
                     && string.Equals(i.Id, sid, StringComparison.Ordinal)
-                    && !i.Seed && !string.IsNullOrWhiteSpace(i.Title)
-                    // 占位标题（分叉/转交时直接写进小账本的「分叉 11:20」）不算已有标题
-                    && !SessionTitles.IsPlaceholder(i.Title)),
+                    && !i.Seed && !SessionTitles.NeedsTitle(i.Title)),
                 title =>
                 {
                     lock (_lock)

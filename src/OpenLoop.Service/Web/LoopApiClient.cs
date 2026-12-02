@@ -132,9 +132,10 @@ namespace OpenLoop.Service.Web
                 "/api/loop/iteration/plan?workspace=" + Uri.EscapeDataString(workspace ?? ""), null, ct).ConfigureAwait(false);
 
         public async Task<IterationState> StartIterationAsync(
-            string workspace, bool shell = true, string publishMode = null, CancellationToken ct = default)
+            string workspace, bool shell = true, string publishMode = null, CancellationToken ct = default,
+            bool shellOnly = false)
             => await PostAsync<IterationState>("/api/loop/iteration",
-                new { workspace, shell, publishMode }, ct).ConfigureAwait(false);
+                new { workspace, shell, publishMode, shellOnly }, ct).ConfigureAwait(false);
 
         public async Task<IterationState> IterationStateAsync(string workspace, CancellationToken ct = default)
             => await SendAsync<IterationState>(HttpMethod.Get,

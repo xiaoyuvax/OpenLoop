@@ -52,6 +52,8 @@ namespace OpenLoop.App
             // 环境自足：缺 git、源码拉不下来、只有本地副本都在这窗口里给文字说明（二进制照常跑）
             foreach (string note in notes ?? [])
                 if (!string.IsNullOrWhiteSpace(note)) Log(note);
+            // 只有壳变了：告诉用户这次可以「仅更新壳」，不必把 A/I 一起重启
+            if (ShellNeedsUpdate && !OthersNeedUpdate) Log(Localization.T("IterShellOnlyHint"));
             SyncButtons();
         }
 
@@ -79,6 +81,7 @@ namespace OpenLoop.App
             _root.RowStyles[1] = new RowStyle(SizeType.Absolute, 0F);
             _root.RowStyles[2] = new RowStyle(SizeType.Absolute, 0F);
             _btnStart.Visible = false;
+            _btnShellOnly.Visible = false;
             _modeRow.Visible = false;
             _root.RowStyles[5] = new RowStyle(SizeType.Absolute, 0F);
             _btnClose.Text = Localization.T("Close");
@@ -173,6 +176,19 @@ namespace OpenLoop.App
             StartAsync(confirmUpstream: true);
         }
 
+        /// <summary>只换壳：A/I 不发布、不登记、不重启，只发布壳并在成功后重启自己。</summary>
+        private void OnStartShellOnly(object sender, EventArgs e)
+        {
+            if (_pendingRestart != null) { RestartShell(); return; }
+            StartAsync(confirmUpstream: true, shellOnly: true);
+        }
+
+        /// <summary>计划里壳要更新（只有它变了才谈得上「只换壳」）。</summary>
+        private bool ShellNeedsUpdate => _plan.Any(p => p.Role == "shell" && p.Update);
+
+        /// <summary>计划里除壳以外还有节点要更新：此时全量迭代才有意义。</summary>
+        private bool OthersNeedUpdate => _plan.Any(p => p.Role != "shell" && p.Update);
+
         /// <summary>壳已发布、等用户点头再切：成功会退出进程；返回说明这次仍不重启，按钮留着。</summary>
         private void RestartShell()
         {
@@ -180,9 +196,10 @@ namespace OpenLoop.App
             if (ShellRestart?.Invoke(_pendingRestart) == true) _pendingRestart = null;
         }
 
-        private async void StartAsync(bool confirmUpstream)
+        private async void StartAsync(bool confirmUpstream, bool shellOnly = false)
         {
-            if (_running || _rollingBack || _reportMode || !_btnStart.Enabled) return;
+            if (_running || _rollingBack || _reportMode) return;
+            if (!(shellOnly ? _btnShellOnly.Enabled : _btnStart.Enabled)) return;
 
             // 上游更新只做提醒，不禁止：用户可以选择仍用本地代码迭代
             if (confirmUpstream && _upstreamNewer &&
@@ -194,6 +211,7 @@ namespace OpenLoop.App
 
             _running = true;
             _btnStart.Enabled = false;
+            _btnShellOnly.Enabled = false;
             _btnClose.Enabled = false;
             _btnClose.Text = Localization.T("IterBusy");
             SyncButtons();
@@ -206,9 +224,11 @@ namespace OpenLoop.App
                 using var client = new LoopApiClient();
                 string mode = _selMode.SelectedValue as string ?? Iteration.FrameworkMode;
                 Log(Localization.T("IterModeLabel") + (mode == Iteration.SelfContainedMode ? Localization.T("IterSelfContained") : Localization.T("IterFrameworkDependent")));
-                await client.StartIterationAsync(_workspace, true, mode, _cts.Token);
-                Log(Localization.T("IterStartLog") + (_plan.Where(p => p.Update).Select(p => $"{p.Label} {p.Current}→{p.Target}")
-                    .DefaultIfEmpty(Localization.T("IterRebuildOnly")).Aggregate((a, b) => a + Localization.T("ListSep") + b)));
+                if (shellOnly) Log(Localization.T("IterShellOnlyLog"));
+                await client.StartIterationAsync(_workspace, true, mode, _cts.Token, shellOnly);
+                var updating = shellOnly ? _plan.Where(p => p.Role == "shell" && p.Update) : _plan.Where(p => p.Update);
+                Log(Localization.T("IterStartLog") + updating.Select(p => $"{p.Label} {p.Current}→{p.Target}")
+                    .DefaultIfEmpty(Localization.T("IterRebuildOnly")).Aggregate((a, b) => a + Localization.T("ListSep") + b));
 
                 var state = await client.WaitIterationAsync(_workspace, Log, TimeSpan.FromMinutes(15), _cts.Token);
                 var report = state.Report ?? new IterationReport { Workspace = _workspace };
@@ -281,6 +301,8 @@ namespace OpenLoop.App
             _btnStart.Text = Localization.T(_pendingRestart != null ? "IterRestartShell" : "IterStart");
             _btnStart.Enabled = !_reportMode && !_running
                 && (_pendingRestart != null || _plan.Any(p => p.Update));
+            // 只换壳：计划里壳要变、且没有待重启的壳时才有意义（A/I 不变，换版期间不打断它们）
+            _btnShellOnly.Enabled = !_reportMode && !_running && _pendingRestart == null && ShellNeedsUpdate;
             _btnCommit.Enabled = _hasGitChanges && !_running && !_gitBusy && !_rollingBack;
             // 只有本地副本时推送按钮无效（推不出去）：灰掉，原因写进进度框（别让用户以为点了就同步了）
             _btnPush.Enabled = _btnCommit.Enabled && !_pushBlocked;

@@ -77,5 +77,16 @@ namespace OpenLoop.Service.Tests
             Assert.False(SessionTitles.IsPlaceholder("会话标题自动总结失效"));
             Assert.False(SessionTitles.IsPlaceholder(""));
         }
+
+        [Fact]
+        public void Status_word_titles_count_as_missing()
+        {
+            // 旧提示词生成过这种：看着有标题，其实认不出是哪个会话 —— 打开时要重新生成
+            Assert.True(SessionTitles.NeedsTitle("持续进行中"));
+            Assert.True(SessionTitles.NeedsTitle("无法继续处理"));
+            Assert.True(SessionTitles.NeedsTitle("反馈 15:19"));
+            Assert.True(SessionTitles.NeedsTitle(""));
+            Assert.False(SessionTitles.NeedsTitle("会话标题自动总结失效"));
+        }
     }
 }

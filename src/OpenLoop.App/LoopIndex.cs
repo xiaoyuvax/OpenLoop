@@ -73,10 +73,9 @@ namespace OpenLoop.App
 
         /// <summary>真正总结出来的标题：有它就不再自动覆盖（新会话开跑 5 秒那次除外）。</summary>
         public static bool HasTitle(string workspace, string sessionId)
-        {
-            string title = Title(workspace, sessionId);
-            return !string.IsNullOrWhiteSpace(title) && !IsSeedTitle(workspace, sessionId);
-        }
+            // 状态词（「持续进行中」「无法继续处理」）也算没标题：旧提示词生成过这种，看着有标题其实认不出会话
+            => !OpenLoop.Service.Worker.SessionTitles.NeedsTitle(Title(workspace, sessionId))
+               && !IsSeedTitle(workspace, sessionId);
 
         /// <summary>标题是建会话时的占位（「反馈 15:19」「转交 09:05」）：自动总结可以盖掉它。</summary>
         public static bool IsSeedTitle(string workspace, string sessionId)

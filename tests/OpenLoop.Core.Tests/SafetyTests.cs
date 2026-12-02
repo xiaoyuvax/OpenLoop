@@ -242,7 +242,10 @@ public sealed class SafetyTests : IDisposable
     [Fact]
     public async Task RunCommand_Argument_Path_Outside_Workspace_Needs_Approval()
     {
-        string outside = Path.Combine(Path.GetTempPath(), "openloop-outside", Guid.NewGuid().ToString("N"), "secret.txt");
+        // 越界参数必须「只是越界」：本机 TEMP 被指到仓库的 .openloop\tmp\temp 下，
+        // 直接拿 Path.GetTempPath() 拼出来的路径里带着 .openloop，会先命中
+        // CommandPolicy 的「受保护运行态目录」判据，测到的就不是参数越界这条分支。
+        string outside = Path.Combine(OutsideBase(), "sandbox-outside", Guid.NewGuid().ToString("N"), "secret.txt");
         var scope = new WorkspaceScope(_root);
 
         // 没有审批通道：不执行，也不碰那个文件
@@ -304,6 +307,19 @@ public sealed class SafetyTests : IDisposable
         string sha = Snapshots.Create(_root, "test");
         Assert.NotNull(sha);
         Assert.Matches("^[0-9a-f]{40}$", sha);
+    }
+
+    /// <summary>
+    /// 「工作区之外」的临时根：本机 TEMP 落在仓库 <c>.openloop\tmp\temp</c> 下，
+    /// 用它拼出来的路径本身就带 .openloop，会让「参数越界」与「受保护运行态目录」两条判据混在一起。
+    /// 这种情况退到盘符根当锚点：路径仍是绝对的，且不含 .openloop。
+    /// </summary>
+    private static string OutsideBase()
+    {
+        string temp = Path.GetTempPath();
+        if (!temp.Replace('\\', '/').Contains("/.openloop/", StringComparison.OrdinalIgnoreCase))
+            return temp;
+        return Path.GetPathRoot(Path.GetFullPath(temp)) ?? temp;
     }
 
     private static bool Git(string dir, params string[] args)

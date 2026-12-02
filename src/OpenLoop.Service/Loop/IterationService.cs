@@ -60,6 +60,9 @@ namespace OpenLoop.Service.Loop
     {
         public static string StatePath => Path.Combine(AppPaths.RuntimeDir, "iteration.json");
 
+        /// <summary>壳在计划里的角色名（A/I 用 <see cref="BusRoles"/>）。</summary>
+        internal const string ShellRole = "shell";
+
         private readonly object _sync = new();
         private PersistedJob _job;
         private CancellationTokenSource _cts;
@@ -114,9 +117,16 @@ namespace OpenLoop.Service.Loop
             };
         }
 
-        public IterationState Start(string workspace, bool includeShell, string publishMode = null)
+        /// <param name="shellOnly">
+        /// 只换壳：壳以外的节点一律不动（不发布、不登记、不重启 A/I），只发布壳并由调用方重启自己。
+        /// 与 <paramref name="includeShell"/> 组合成三种口径——全量（默认）/ 只换 A、I（includeShell=false）/
+        /// 只换壳（shellOnly=true）。
+        /// </param>
+        public IterationState Start(string workspace, bool includeShell, string publishMode = null,
+            bool shellOnly = false)
         {
-            if (!includeShell) EnsureNothingUnexpectedPending();
+            // 只换壳不碰 A/I：没有「顺手把别人的改动发上线」的风险，工作树脏也不拦（壳改动本来就在工作树里）
+            if (!includeShell && !shellOnly) EnsureNothingUnexpectedPending();
 
             PersistedJob job;
             lock (_sync)
@@ -128,6 +138,7 @@ namespace OpenLoop.Service.Loop
                     throw new InvalidOperationException("还没有计划：先算一次计划");
 
                 job.IncludeShell = includeShell;
+                job.ShellOnly = shellOnly;
                 job.PublishMode = publishMode;
                 job.StartedAt = DateTimeOffset.Now.ToString("O");
                 job.State = new IterationState
@@ -136,7 +147,7 @@ namespace OpenLoop.Service.Loop
                     State = "running",
                     Steps =
                     [
-                        "plan " + string.Join(" | ", job.Plan.Select(p =>
+                        "plan " + string.Join(" | ", (shellOnly ? ShellOnlyPlan(job.Plan) : job.Plan).Select(p =>
                             $"{p.Label} {p.Current}→{p.Target} {(p.Update ? "升版" : "不变")}"))
                     ]
                 };
@@ -148,6 +159,26 @@ namespace OpenLoop.Service.Loop
             AutoIterate.NoteAttempt(null);
             _ = Task.Run(() => RunAsync(job, token));
             return Clone(job.State);
+        }
+
+        /// <summary>
+        /// 只换壳的计划：壳以外的节点一律标成「不变」，A/I 的发布/登记/重启因此全部跳过
+        /// （<see cref="IterationRunner.RunAsync"/> 按 Update 决定做哪一段）。
+        /// </summary>
+        internal static List<RolePlan> ShellOnlyPlan(IReadOnlyList<RolePlan> plan)
+            => (plan ?? [])
+                .Select(p => p.Role == ShellRole ? p : p with { Update = false })
+                .ToList();
+
+        /// <summary>
+        /// 本轮没参与的节点要沿用旧基准（记成「已发布」会让下一轮以为它换过了，从此不再升它）：
+        /// 全量一轮不用跳过任何节点；只换 A/I 跳过壳；只换壳跳过除壳以外的全部。
+        /// </summary>
+        internal static string[] SkipPromote(bool includeShell, bool shellOnly, IReadOnlyList<RolePlan> plan)
+        {
+            if (shellOnly)
+                return (plan ?? []).Where(p => p.Role != ShellRole).Select(p => p.Role).ToArray();
+            return includeShell ? [] : [ShellRole];
         }
 
         /// <summary>
@@ -203,13 +234,17 @@ namespace OpenLoop.Service.Loop
             void Progress(string line) => AppendStep(job, line);
             try
             {
-                var plan = job.IncludeShell
-                    ? job.Plan
-                    : job.Plan.Select(p => p.Role == "shell" ? p with { Update = false } : p).ToList();
+                var plan = job.ShellOnly
+                    ? ShellOnlyPlan(job.Plan)
+                    : job.IncludeShell
+                        ? job.Plan
+                        : job.Plan.Select(p => p.Role == ShellRole ? p with { Update = false } : p).ToList();
 
                 var report = await IterationRunner.RunAsync(
                     plan, job.State.Workspace, Progress, ct, job.PublishMode,
-                    job.IncludeShell ? [] : ["shell"]);
+                    SkipPromote(job.IncludeShell, job.ShellOnly, job.Plan));
+                // 报告里列的是这一轮真正要动的节点（只换壳时 A/I 不该显示成「升版」）
+                report.Plan ??= [.. plan];
                 report.Before ??= job.Before;
                 if (!report.Ok)
                 {
@@ -231,7 +266,9 @@ namespace OpenLoop.Service.Loop
                     Save(job);
                 }
 
-                if (report.Ok) await MarkIteratedAsync(CancellationToken.None);
+                // 只换壳、而 A/I 还有待发布的改动时不能挪自动迭代基准：那会把没发布的提交记成已发布
+                bool othersPending = job.Plan.Any(p => p.Role != ShellRole && p.Update);
+                if (report.Ok && !(job.ShellOnly && othersPending)) await MarkIteratedAsync(CancellationToken.None);
             }
             catch (OperationCanceledException)
             {
@@ -268,10 +305,10 @@ namespace OpenLoop.Service.Loop
             var (ok, detail, version) = ReadLoopResult();
             if (ok == true)
             {
-                VersionState.Promote(job.IncludeShell ? [] : ["shell"]);
+                VersionState.Promote(SkipPromote(job.IncludeShell, job.ShellOnly, job.Plan));
                 AppendStep(job, "OK update i " + detail);
                 // 换 I 的结果里只有 I 的版本；报告头用的是这一轮壳的目标版本
-                string shellVersion = job.Plan.FirstOrDefault(p => p.Role == "shell")?.Target;
+                string shellVersion = job.Plan.FirstOrDefault(p => p.Role == ShellRole)?.Target;
                 lock (_sync) job.State.Version = string.IsNullOrWhiteSpace(shellVersion) ? version : shellVersion;
                 Finish(job, "done", null);
                 await MarkIteratedAsync(CancellationToken.None);
@@ -410,7 +447,7 @@ namespace OpenLoop.Service.Loop
                 if (line.StartsWith(shellStep, StringComparison.Ordinal))
                 {
                     job.State.ShellDir = line[shellStep.Length..].Trim();
-                    string target = job.Plan.FirstOrDefault(p => p.Role == "shell")?.Target;
+                    string target = job.Plan.FirstOrDefault(p => p.Role == ShellRole)?.Target;
                     if (!string.IsNullOrWhiteSpace(target)) job.State.Version = target;
                 }
                 Save(job);
@@ -502,6 +539,9 @@ namespace OpenLoop.Service.Loop
             public List<RolePlan> Plan { get; set; } = [];
             public Dictionary<string, VersionEntry> Before { get; set; }
             public bool IncludeShell { get; set; } = true;
+
+            /// <summary>只换壳：壳以外的节点一律不动。换 I 时本进程会被杀，重启后按它判 promote 口径。</summary>
+            public bool ShellOnly { get; set; }
             /// <summary>发布形态（framework / selfcontained）；换 I 时由 A 按这个形态发布。</summary>
             public string PublishMode { get; set; }
             public string StartedAt { get; set; }
