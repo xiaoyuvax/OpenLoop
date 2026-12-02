@@ -2942,6 +2942,9 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetBannerCandidate" xml:space="preserve">
     <value> A/B evaluation mode: edits go only to the candidate package and apply only if it scores better; the live file and active set stay unchanged.</value>
   </data>
+  <data name="TargetBannerCloseTip" xml:space="preserve">
+    <value>Hide this hint (editing and saving are unaffected)</value>
+  </data>
   <data name="TargetCommandAgents" xml:space="preserve">
     <value>/agentsmd &lt;requirement&gt; (/agents is the same)</value>
   </data>

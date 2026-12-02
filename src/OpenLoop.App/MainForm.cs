@@ -2308,7 +2308,9 @@ namespace OpenLoop.App
         internal void OpenWorkerSession(string workspace, string title, string model, string effort, string prompt)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return;
-            var session = CreateSession(workspace, title: title, titleManual: true);
+            // 标题只是「处理源码 findings 09:46」这类占位（带时:分）：不标手动，
+            // 否则自动总结永远不会把它换成真正的主题
+            var session = CreateSession(workspace, title: title);
             ShowSession(session);
             var view = session.View;
             if (view == null) return;

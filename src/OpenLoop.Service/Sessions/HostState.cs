@@ -19,6 +19,13 @@ namespace OpenLoop.Service.Sessions
         /// <summary>会话标题（chats/index.json 或 loops.json 里那份）：首轮收尾自动生成后写回这里，
         /// 快照带上它，开着的标签页与 Web 才能跟着换标题。</summary>
         public string Title { get; set; }
+
+        /// <summary>
+        /// 这个会话已经自动试过几次标题：失败（免费额度耗尽、429、上游报错）是一次性的，
+        /// 只在首轮试一次就放弃会让会话永远停在占位标题上；每轮都试又会白打模型。
+        /// </summary>
+        public int TitleAttempts { get; set; }
+
         public Func<AppSettings> Settings { get; init; }
         public DateTime CreatedAt { get; } = DateTime.UtcNow;
         public List<TTurn> Turns { get; } = [];

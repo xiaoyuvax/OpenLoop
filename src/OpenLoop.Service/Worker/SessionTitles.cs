@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using OpenLoop.Core.Messages;
 using OpenLoop.Service.Config;
@@ -12,8 +13,13 @@ namespace OpenLoop.Service.Worker
     /// </summary>
     public static class SessionTitles
     {
-        /// <summary>标题模型只吐标题本身：12 个汉字以内，不带引号与解释。</summary>
-        public const string Prompt = "你给对话起标题。只输出标题本身：不超过 12 个汉字，不加引号、不加句号、不解释。";
+        /// <summary>
+        /// 标题模型只吐标题本身：12 个汉字以内，不带引号与解释。
+        /// 「继续」「进行中」「已定位」这类状态词不是标题（实测生成过「持续进行中」这种）：
+        /// 要求说明具体主题，否则用户还是认不出这是哪个会话。
+        /// </summary>
+        public const string Prompt = "你给对话起标题。只输出标题本身：不超过 12 个汉字，不加引号、不加句号、不解释。" +
+                                     "标题要说明这段对话在做什么具体的事；不要用「继续」「进行中」「已定位」「处理中」这类状态词。";
 
         /// <summary>参与总结的轮数上限与每段截断长度：够判断主题即可，别把整段历史送进去。</summary>
         public const int MaxTurns = 4;
@@ -21,6 +27,12 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>清洗后的标题长度上限（汉字）。</summary>
         public const int MaxLength = 20;
+
+        /// <summary>
+        /// 每个会话最多自动试几次：失败（免费额度耗尽、429、上游报错）是一次性的，
+        /// 只在首轮试一次就放弃，会话就永远停在占位标题上；也不能每轮都打一次模型。
+        /// </summary>
+        public const int MaxAttempts = 3;
 
         /// <summary>给标题模型的输入：最近几轮问答，正文截断；宿主消息（User 为空）不是对话内容。</summary>
         public static string Input(IReadOnlyList<(string User, string Assistant)> turns)
@@ -39,16 +51,37 @@ namespace OpenLoop.Service.Worker
         private static string Clip(string text)
             => string.IsNullOrEmpty(text) || text.Length <= MaxChars ? text ?? "" : text[..MaxChars] + "…";
 
-        /// <summary>只认像正文的第一行：协议行（[system] 之类标签、tool-call 样板）不是标题候选。</summary>
+        /// <summary>
+        /// 只认像正文的第一行：协议行（[system] 之类标签、tool-call 样板、原生调用的 JSON）不是标题候选。
+        /// 实测有过标题落成 `{"tool":"Shell","arg…` 的会话。
+        /// </summary>
         public static string Clean(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
             string line = raw.Replace("\r", "\n").Split('\n').Select(l => l.Trim())
-                .FirstOrDefault(l => l.Length > 0 && !l.StartsWith("[") && !l.StartsWith("tool-call:")) ?? "";
+                .FirstOrDefault(l => l.Length > 0 && !LooksProtocol(l)) ?? "";
             line = line.Trim('"', '\'', '“', '”', '‘', '’', '「', '」', '#', '*', ' ');
             line = line.TrimEnd('。', '.', '：', ':');
             return line.Length <= MaxLength ? line : line[..MaxLength];
         }
+
+        /// <summary>状态词不是标题（实测生成过「持续进行中」「无法继续处理」这类）：判成没生成，走兜底。</summary>
+        private static readonly string[] StatusWords =
+        [
+            "继续", "持续进行中", "进行中", "处理中", "无法继续处理", "继续请求已中止",
+            "已定位", "已定位待改", "继续处理", "待处理", "已停止", "处理完成"
+        ];
+
+        /// <summary>这一行像不像可用的标题（状态词、空串都不算）。</summary>
+        public static bool Usable(string title)
+            => !string.IsNullOrWhiteSpace(title)
+               && !StatusWords.Any(w => string.Equals(title.Trim(), w, StringComparison.Ordinal));
+
+        /// <summary>协议行：方括号标签、tool-call 样板、原生工具调用的 JSON 片段。</summary>
+        private static bool LooksProtocol(string line)
+            => line.StartsWith("[") || line.StartsWith("tool-call:", StringComparison.OrdinalIgnoreCase)
+               || line.StartsWith("tool-result:", StringComparison.OrdinalIgnoreCase)
+               || line.StartsWith("{") || line.StartsWith("```");
 
         /// <summary>调一次标题模型：渠道与聊天一致（会话换模型时标题也能跟着换）；空串 = 这次没生成。</summary>
         public static async Task<string> AskAsync(AppSettings settings, string workspace, string model,
@@ -72,37 +105,125 @@ namespace OpenLoop.Service.Worker
                 var completion = await Reasoners.Create(settings, model, "", workspace)
                     .CompleteAsync(messages, ct);
                 string title = Clean(completion?.Content);
-                if (title.Length > 0) return title;
+                if (Usable(title)) return title;
             }
             return "";
         }
 
         /// <summary>
-        /// 首轮收尾后自动起一次标题并写回：Web / Puppet 建的会话没有壳，标题只能在这里生成。
-        /// 已有标题（含用户手动改的）不动；失败静默、不重试。写回方式由调用方给（A 写 chats 索引、I 写 loops.json）。
+        /// 占位标题（建会话时写的「反馈 15:19」「转交 09:05」「分叉 11:20」）：自动总结可以覆盖它。
+        /// 与壳的 LoopIndex.LooksSeeded 同一判据（短前缀 + 空格 + 时:分），别在两处各写一套。
         /// </summary>
-        public static void TryAuto(AppSettings settings, string workspace, string model,
-            IReadOnlyList<(string User, string Assistant)> turns, Func<bool> hasTitle, Action<string> apply)
+        public static bool IsPlaceholder(string title)
+            => !string.IsNullOrWhiteSpace(title) && title.Length > 6 && title[^6] == ' '
+               && DateTime.TryParseExact(title[^5..], "HH:mm", CultureInfo.InvariantCulture,
+                   DateTimeStyles.None, out _);
+
+        /// <summary>
+        /// 模型没给出标题时的兜底：用第一条用户消息的第一行当标题。
+        /// 单轮会话（/complain 的用户反馈、账本派单）没有下一轮可重试，没有兜底就永远停在「反馈 15:19」。
+        /// </summary>
+        public static string Fallback(IReadOnlyList<(string User, string Assistant)> turns)
         {
-            if (turns == null || turns.Count == 0 || hasTitle()) return;
+            if (turns == null) return "";
+            foreach (var (user, _) in turns)
+            {
+                if (string.IsNullOrWhiteSpace(user)) continue;
+                foreach (string raw in user.Replace("\r", "\n").Split('\n'))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0) continue;
+                    // 宿主拼的首条消息常带一个方括号标签（「[用户反馈] …」「[system] …」）：
+                    // 标签本身不是主题，去掉再看剩下的像不像正文
+                    if (line.StartsWith("["))
+                    {
+                        int close = line.IndexOf(']');
+                        if (close > 0) line = line[(close + 1)..].Trim();
+                    }
+                    if (line.Length == 0 || LooksProtocol(line)) continue;
+                    line = line.Trim('"', '\'', '“', '”', '‘', '’', '「', '」', '#', '*', ' ');
+                    line = line.TrimEnd('。', '.', '：', ':');
+                    if (!Usable(line)) continue;   // 「继续」「已定位」这类状态词不是标题：看下一行
+                    return line.Length <= MaxLength ? line : line[..MaxLength];
+                }
+            }
+            return "";
+        }
+
+        /// <summary>
+        /// 参与总结的问答对。宿主提示轮（/complain 的用户反馈、账本派单、环境自足提示）也是这段对话的
+        /// 内容：这类会话常常只有一轮提示、没有普通用户轮，按「只取普通轮」筛就永远没有可总结的输入。
+        /// 有普通轮次时仍只取普通轮次，别让宿主提示把主题带偏。
+        /// </summary>
+        public static List<(string User, string Assistant)> Dialog(
+            IEnumerable<(string User, string Assistant, bool Notice)> turns)
+        {
+            var all = (turns ?? []).Where(t => !string.IsNullOrWhiteSpace(t.User)).ToList();
+            var real = all.Where(t => !t.Notice).ToList();
+            return (real.Count > 0 ? real : all)
+                // 失败轮/占位说明不是模型说的话（「执行失败：…」「（本轮提前收尾）」），
+                // 喂给标题模型只会把主题带偏
+                .Select(t => (t.User, ServerNotice.IsNotice(t.Assistant) ? "" : t.Assistant ?? ""))
+                .ToList();
+        }
+
+        /// <summary>
+        /// 轮次收尾后自动起标题并写回：Web / Puppet 建的会话没有壳，标题只能在这里生成。
+        /// 已有标题（含用户手动改的）不动。写回方式由调用方给（A 写 chats 索引、I 写 loops.json）。
+        /// <paramref name="attemptsLeft"/> = 这次最多还能试几次（调用方按 <see cref="MaxAttempts"/> 记账）：
+        /// 失败（429、免费额度耗尽）多是瞬时的，但单轮会话（/complain 的用户反馈、账本派单）
+        /// 没有下一轮可重试——所以在这里按退避自己再试，用尽后用首条需求兜底，
+        /// 不能把标题永远留在「反馈 15:19」上。返回 true = 真的发起了调用。
+        /// </summary>
+        public static bool TryAuto(AppSettings settings, string workspace, string model,
+            IReadOnlyList<(string User, string Assistant)> turns, Func<bool> hasTitle, Action<string> apply,
+            int attemptsLeft = 1)
+        {
+            if (turns == null || turns.Count == 0 || hasTitle()) return false;
+            int budget = Math.Clamp(attemptsLeft, 1, MaxAttempts);
             _ = Task.Run(async () =>
             {
-                try
+                for (int attempt = 0; attempt < budget; attempt++)
                 {
-                    string title = await AskAsync(settings, workspace, model, turns).ConfigureAwait(false);
-                    if (title.Length == 0)
+                    if (hasTitle()) return;   // 这期间用户手动改了标题：别再覆盖
+                    if (attempt > 0)
                     {
-                        // 空返回也留痕：静默放弃只会让用户以为「自动总结没工作」又无从查起
-                        AppLog.Warn("自动生成标题：模型没有返回可用正文（模型 " + model + "）");
-                        return;
+                        try { await Task.Delay(RetryDelay(attempt)).ConfigureAwait(false); }
+                        catch (Exception) { return; }
                     }
-                    apply(title);
+                    string title;
+                    try
+                    {
+                        title = await AskAsync(settings, workspace, model, turns).ConfigureAwait(false);
+                        if (title.Length == 0)
+                            // 空返回也留痕：静默放弃只会让用户以为「自动总结没工作」又无从查起
+                            AppLog.Warn($"自动生成标题：模型没有返回可用正文（第 {attempt + 1}/{budget} 次，模型 {model}）");
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn($"自动生成标题失败（第 {attempt + 1}/{budget} 次）：" + ex.Message);
+                        title = "";
+                    }
+                    if (title.Length == 0) continue;
+                    try { apply(title); }
+                    catch (Exception ex) { AppLog.Warn("写入标题失败：" + ex.Message); }
+                    return;
                 }
-                catch (Exception ex)
-                {
-                    AppLog.Warn("自动生成标题失败：" + ex.Message);
-                }
+                // 模型这条路上拿不到标题：用用户那句需求的第一行兜底，总比永远停在占位标题好
+                string fallback = Fallback(turns);
+                if (fallback.Length == 0 || hasTitle()) return;
+                try { apply(fallback); }
+                catch (Exception ex) { AppLog.Warn("写入兜底标题失败：" + ex.Message); }
             });
+            return true;
         }
+
+        /// <summary>重试间隔：限流/额度是分钟级的，等太短等于白打一次模型。</summary>
+        private static TimeSpan RetryDelay(int attempt) => TimeSpan.FromSeconds(attempt switch
+        {
+            1 => 20,
+            2 => 60,
+            _ => 180
+        });
     }
 }

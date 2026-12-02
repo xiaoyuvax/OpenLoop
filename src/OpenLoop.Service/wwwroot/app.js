@@ -2621,7 +2621,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
 
   return h('div', null,
     h(Tabs, {
-      size: 'small', activeKey: tab, onChange: setTab,
+      size: 'small', type: 'card', activeKey: tab, onChange: setTab,
       items: [
         { key: 'general', label: t('普通'), children: h('div', { style: { paddingTop: 12 } }, general) },
         { key: 'tools', label: t('工具'), children: h('div', { style: { paddingTop: 12 } }, tools) },

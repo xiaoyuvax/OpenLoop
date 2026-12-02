@@ -490,9 +490,12 @@ namespace OpenLoop.App
             // 高亮 = 一圈实色圆角边框（置顶、不吃命中）。不能用透明面板：WinForms 的
             // Color.Transparent 会让父控件背景重画进来，反而在标题条上盖出一条白边。
             // 普通态 = 空 Region，什么都不画；颜色变了由 ApplyState 重建。
+            // 几何一律按方块自身尺寸算：Overlay 的 Dock 结果不可信（它排在 z 序最前，
+            // Fill 只拿到标题栏排完后的剩余区域），用它的 Width/Height 会把外框画成
+            // 「标题栏以下那个方框」的边，正文区上沿就多出两个圆角和两个缺口。
             Action syncFrameRegion = () =>
             {
-                int w = tile.Overlay.Width, h = tile.Overlay.Height;
+                int w = tile.ClientSize.Width, h = tile.ClientSize.Height;
                 tile.Overlay.Region?.Dispose();
                 if (w <= 0 || h <= 0 || tile.State.A == 0)
                 {
@@ -518,9 +521,12 @@ namespace OpenLoop.App
             tile.Overlay.Resize += (_, _) => syncFrameRegion();
             tile.Resize += (_, _) =>
             {
+                // 置顶层显式铺满整块（不用 Dock：见 TileBox.Overlay 的说明）
+                tile.Overlay.Bounds = tile.ClientRectangle;
                 syncFrameRegion();
                 syncTileRegion();
             };
+            tile.Overlay.Bounds = tile.ClientRectangle;
             syncFrameRegion();
             syncTileRegion();
 
@@ -1256,7 +1262,8 @@ namespace OpenLoop.App
             {
                 Overlay = new Panel
                 {
-                    Dock = DockStyle.Fill,
+                    // 不 Dock：Dock=Fill 排在 z 序最前，只会拿到标题栏排完后的剩余区域，
+                    // 高亮外框就画成了正文区的边。尺寸由方块 Resize 显式铺满整块。
                     Enabled = false,   // 命中放行：鼠标事件穿透到下面的输入框/正文
                     BackColor = Color.Transparent
                 };

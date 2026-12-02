@@ -25,6 +25,9 @@ namespace OpenLoop.App
         private bool? _webgl;
         private bool _gltfReady;
         private string _gltfUrl;
+        private string _pendingAssetDir;   // 容器还没尺寸时记下要映射的资产目录，尺寸就绪后补做
+        private string _lastSvg;           // 最后一次要展示的 svg（尺寸就绪后重放）
+        private (string Dir, string File) _lastHtml;
 
         internal TargetPreviewView()
         {
@@ -40,10 +43,47 @@ namespace OpenLoop.App
             };
             Controls.Add(_web);
             Controls.Add(_overlay);
+            // 面板展开是延后一拍完成的：容器从 0 尺寸变成真实尺寸时补做之前被推迟的加载，
+            // 并把推迟期间收到的内容重放一次（否则核心建好了页面还是空的）。
+            SizeChanged += (_, _) =>
+            {
+                if (_ready || _pendingAssetDir == null) return;
+                if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+                string assetDir = _pendingAssetDir;
+                _pendingAssetDir = null;
+                EnsureCore(assetDir, out _);
+                ReplayPending();
+            };
         }
 
         /// <summary>预览页与脚本的源（%APPDATA%\OpenLoop\tcf\runtime，由迭代末尾的同步步骤发布）。</summary>
         internal static string RuntimeDir => OpenLoop.Service.Runtime.AppPaths.TcfRuntimeDir;
+
+        /// <summary>WebView2 核心与预览页是否已就绪（面板据此决定要不要延后补一次加载）。</summary>
+        internal bool Ready => _ready;
+
+        /// <summary>
+        /// 预览页内部的真实状态（排查空白画面用）：就绪标志、容器尺寸、页面 readyState、
+        /// 三个展示元素的显示与尺寸。空白画面靠它定位是哪一层出的问题。
+        /// </summary>
+        internal string PreviewDiagnostics
+        {
+            get
+            {
+                if (!_ready || _web.CoreWebView2 == null)
+                    return $"ready=false failed={_failed} overlay={( _overlay.Visible ? _overlay.Text : "")} size={ClientSize.Width}x{ClientSize.Height}";
+                string probe =
+                    "JSON.stringify({"
+                    + "state:document.readyState,"
+                    + "hasTcf:typeof window.tcf!=='undefined',"
+                    + "svg:(e=>e?{d:getComputedStyle(e).display,w:e.clientWidth,h:e.clientHeight,src:(e.src||'').slice(0,24)}:null)(document.getElementById('tcf-svg')),"
+                    + "msg:(e=>e?{d:getComputedStyle(e).display,t:e.textContent}:null)(document.getElementById('tcf-msg')),"
+                    + "body:document.body.clientWidth+'x'+document.body.clientHeight"
+                    + "})";
+                Eval(probe, out string value, out string error);
+                return $"ready={_ready} size={ClientSize.Width}x{ClientSize.Height} err={error ?? ""} page={value}";
+            }
+        }
 
         /// <summary>WebView2 是否提供 WebGL2（three.js r187 起只支持 WebGL2）；只在初始化后查询一次。</summary>
         internal bool WebGl2
@@ -63,10 +103,11 @@ namespace OpenLoop.App
         internal bool ShowSvg(string svg, out string error)
         {
             error = null;
-            if (!EnsureCore(null, out error)) return false;
+            _lastSvg = svg ?? "";
+            if (!EnsureCore(null, out error)) return error == null;
             // shortcut: 整段脚本一次送进页面，受 WebView2 单次脚本体积上限约束（约 2MB 文本）；
             // 更大的 svg 需要分块注入，真遇到再改。
-            string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(svg ?? ""));
+            string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(_lastSvg));
             string script = "window.tcf && window.tcf.showSvg(" + JsonSerializer.Serialize(b64) + ");'ok'";
             return Eval(script, out _, out error);
         }
@@ -75,7 +116,8 @@ namespace OpenLoop.App
         internal bool ShowHtml(string assetDir, string fileName, out string error)
         {
             error = null;
-            if (!EnsureCore(assetDir, out error)) return false;
+            _lastHtml = (assetDir, fileName);
+            if (!EnsureCore(assetDir, out error)) return error == null;
             string url = "https://" + AssetHost + "/" + Uri.EscapeDataString(fileName ?? "index.html");
             string script = "window.tcf && window.tcf.showHtml(" + JsonSerializer.Serialize(url) + ");'ok'";
             return Eval(script, out _, out error);
@@ -177,6 +219,14 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>容器有尺寸后把推迟期间收到的内容重放一次（核心刚建好时页面还是空的）。</summary>
+        private void ReplayPending()
+        {
+            if (!_ready) return;
+            if (!string.IsNullOrEmpty(_lastSvg)) ShowSvg(_lastSvg, out _);
+            else if (_lastHtml.File != null) ShowHtml(_lastHtml.Dir, _lastHtml.File, out _);
+        }
+
         private bool EnsureCore(string assetDir, out string error)
         {
             error = null;
@@ -186,6 +236,15 @@ namespace OpenLoop.App
             {
                 MapAsset(assetDir, out error);
                 return error == null;
+            }
+
+            // WebView2 在零尺寸容器里建起来，合成器拿不到有效视口，之后即使容器变大也只画一片空白
+            // （实测：控件树 vis/on、尺寸 1050x1743，截图却是整片空）。先记下待办，等真有尺寸再建。
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+            {
+                _pendingAssetDir = assetDir;
+                error = null;   // 不是失败：推迟到容器有尺寸
+                return false;
             }
 
             try

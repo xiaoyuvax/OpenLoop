@@ -16,6 +16,7 @@
         private AntdUI.Label _lblMode;
         private AntdUI.Select _selMode;
         private FlowLayoutPanel _buttons;
+        private FlowLayoutPanel _buttonsRight;
         private AntdUI.Button _btnStart;
         private AntdUI.Button _btnRollback;
         private AntdUI.Button _btnCommit;
@@ -45,6 +46,7 @@
             _lblMode = new AntdUI.Label();
             _selMode = new AntdUI.Select();
             _buttons = new FlowLayoutPanel();
+            _buttonsRight = new FlowLayoutPanel();
             _btnStart = new AntdUI.Button();
             _btnRollback = new AntdUI.Button();
             _btnCommit = new AntdUI.Button();
@@ -145,10 +147,15 @@
             _modeRow.Controls.Add(_lblMode);
             _modeRow.Controls.Add(_selMode);
 
+            // 底行拆两块：右簇仍是主操作（右到左排），「改进此页」单独 anchor 到左边，
+            // 与上方摘要/日志文本框的左边界对齐
             _buttons.Dock = DockStyle.Fill;
-            _buttons.FlowDirection = FlowDirection.RightToLeft;
-            _buttons.WrapContents = false;
             _buttons.Margin = new Padding(0);
+
+            _buttonsRight.Dock = DockStyle.Fill;
+            _buttonsRight.FlowDirection = FlowDirection.RightToLeft;
+            _buttonsRight.WrapContents = false;
+            _buttonsRight.Margin = new Padding(0);
 
             _btnStart.Text = Localization.T("IterStart");
             _btnStart.Type = AntdUI.TTypeMini.Primary;
@@ -197,15 +204,16 @@
             _btnImprove.Width = 96;
             _btnImprove.Height = 32;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(8, 0, 0, 0);
+            _btnImprove.Margin = new Padding(0);
             _btnImprove.Click += OnImprovePage;
 
-            _buttons.Controls.Add(_btnStart);
-            _buttons.Controls.Add(_btnRollback);
-            _buttons.Controls.Add(_btnCommit);
-            _buttons.Controls.Add(_btnPush);
-            _buttons.Controls.Add(_btnClose);
+            _buttonsRight.Controls.Add(_btnStart);
+            _buttonsRight.Controls.Add(_btnRollback);
+            _buttonsRight.Controls.Add(_btnCommit);
+            _buttonsRight.Controls.Add(_btnPush);
+            _buttonsRight.Controls.Add(_btnClose);
             _buttons.Controls.Add(_btnImprove);
+            _buttons.Controls.Add(_buttonsRight);
 
             _planScroll.Controls.Add(_planHost);
             _root.Controls.Add(_planScroll, 0, 0);

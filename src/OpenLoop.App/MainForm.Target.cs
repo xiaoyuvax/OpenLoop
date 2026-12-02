@@ -43,6 +43,11 @@ namespace OpenLoop.App
         public OperationResult TargetDiscard(string sessionId)
             => OnTarget(sessionId, pane => pane.DiscardEdits());
 
+        /// <summary>预览页内部的真实状态（Puppet 排查用）；空 sessionId = 当前标签页。</summary>
+        [PuppetAction(Desc = "读目标面板预览页的内部状态：就绪标志、容器尺寸、页面 readyState、元素显示与尺寸（排查空白画面用）")]
+        public OperationResult TargetPreviewDiagnostics(string sessionId)
+            => OnTarget(sessionId, pane => pane.PreviewDiagnostics());
+
         /// <summary>截预览页（svg / html / gltf），PNG 经 Puppet asset 通道返回。</summary>
         [PuppetAction(Desc = "截取目标面板的预览画面（svg / html / gltf），PNG 作为可下载产物返回；面板在源码页时自动切回预览页")]
         public OperationResult TargetShot(string sessionId)

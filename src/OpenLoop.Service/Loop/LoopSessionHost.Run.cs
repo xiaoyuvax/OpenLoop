@@ -892,8 +892,9 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>
-        /// 首轮收尾后自动起标题并写回 loops.json：Web / Puppet 建的 Loop 会话没有壳，标题只能在这里生成
-        /// （壳的手动「总结标题」仍可覆盖）。已有标题或建会话时的占位标题不动，失败静默、不重试。
+        /// 收尾后自动起标题并写回 loops.json：Web / Puppet 建的 Loop 会话没有壳，标题只能在这里生成
+        /// （壳的手动「总结标题」仍可覆盖）。已有真标题不动；占位标题（「反馈 15:19」「分叉 11:20」）
+        /// 与空标题都可以覆盖。失败按预算重试，用尽后用首条需求兜底——不能让会话永远停在占位名上。
         /// </summary>
         private void MaybeAutoTitle(Session session)
         {
@@ -902,20 +903,30 @@ namespace OpenLoop.Service.Loop
             string model;
             AppSettings settings;
             List<(string User, string Assistant)> turns;
+            int attempts;
             lock (_lock)
             {
-                if (session.Turns.Count(t => !t.Notice) != 1) return;
+                // 收尾就试（不限于首轮）：失败一次（429/免费额度耗尽）之后还有机会补上，
+                // 但预算按会话计（SessionTitles.MaxAttempts），不会每轮都打一次模型。
+                // 宿主提示轮（/complain 的用户反馈、账本派单）也是这段对话的内容：
+                // 这类会话常常只有一轮提示，按「只取普通轮」筛就永远没有可总结的输入。
+                turns = SessionTitles.Dialog(session.Turns
+                    .Select(t => (t.User, t.Assistant ?? "", t.Notice)));
+                attempts = session.TitleAttempts;
+                if (turns.Count == 0 || attempts >= SessionTitles.MaxAttempts) return;
                 workspace = session.Workspace;
                 sid = string.IsNullOrWhiteSpace(session.Id) ? "loop" : session.Id;
                 model = session.Model;
                 settings = session.Settings();
-                turns = session.Turns.Where(t => !t.Notice && t.User != null)
-                    .Select(t => (t.User, t.Assistant ?? "")).ToList();
+                // 先把预算记满再发：失败路径也要算一次，否则每轮收尾都会重打一次模型
+                session.TitleAttempts = SessionTitles.MaxAttempts;
             }
-            SessionTitles.TryAuto(settings, workspace, model, turns,
+            bool started = SessionTitles.TryAuto(settings, workspace, model, turns,
                 () => LoopLedgerList().Any(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
                     && string.Equals(i.Id, sid, StringComparison.Ordinal)
-                    && !i.Seed && !string.IsNullOrWhiteSpace(i.Title)),
+                    && !i.Seed && !string.IsNullOrWhiteSpace(i.Title)
+                    // 占位标题（分叉/转交时直接写进小账本的「分叉 11:20」）不算已有标题
+                    && !SessionTitles.IsPlaceholder(i.Title)),
                 title =>
                 {
                     lock (_lock)
@@ -925,7 +936,9 @@ namespace OpenLoop.Service.Loop
                     }
                     LoopLedgerTouch(workspace, sid, null, title);
                     OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdForLoop(sid, workspace), title);
-                });
+                }, SessionTitles.MaxAttempts - attempts);
+            // 已有标题时不算一次尝试：把预算还回去
+            if (!started) lock (_lock) session.TitleAttempts = attempts;
         }
 
         /// <summary>loops.json 的 Service 侧读写（与 App 的 LoopIndex 同一文件、同一形状）。</summary>

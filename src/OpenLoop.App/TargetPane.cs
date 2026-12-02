@@ -182,6 +182,8 @@ namespace OpenLoop.App
         private Form _undocked;
         private string _session = "";
         private bool _expanded;
+        private bool _bannerHidden;           // 用户点了提示条上的 ×：本次目标绑定内不再显示（换目标时复位）
+        private bool _fitting;                // FitBanner 改高度会触发 _bannerBar.SizeChanged：防重入
 
         private TargetPreviewView _preview;
         private bool _showSource;              // web 目标：正文区显示源码页而不是预览页
@@ -217,6 +219,8 @@ namespace OpenLoop.App
                 DestroyPreview();
             };
             SizeChanged += (_, _) => FitBanner();
+            // 拆出去独立窗口后本控件尺寸不变，提示条宽度跟着窗体走：量高度也要跟着它
+            _bannerBar.SizeChanged += (_, _) => FitBanner();
         }
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
@@ -260,10 +264,11 @@ namespace OpenLoop.App
             _segMode.Visible = spec != null && (web || spec.Actual != null);
             _actual = false;
             _showSource = false;
+            _bannerHidden = false;
             _segMode.SelectIndex = 0;
             Touch();
             if (web) EnsurePreview();
-            _banner.Visible = spec != null;
+            _bannerBar.Visible = spec != null && !_bannerHidden;
             // 不能读 _banner.Visible 判断：Bind 时面板还在折叠的 SplitContainer 里，Visible 读到的是有效可见性 false
             ShowBanner();
             _tips.SetToolTip(_lblTitle, _spec?.Asset == null ? Path : _spec.Asset + " → " + Path);
@@ -286,8 +291,11 @@ namespace OpenLoop.App
         /// <summary>重新展开：干净就重读磁盘，脏就保留并标记「磁盘已变」。</summary>
         internal void Expand()
         {
+            // 面板从折叠态重新打开算一次新展开：用户收掉的提示条重新出现（同一目标不重复 Bind）
+            if (!_expanded) _bannerHidden = false;
             _expanded = true;
             Touch();
+            if (_spec != null) _bannerBar.Visible = !_bannerHidden;
             if (_spec?.Web == true) EnsurePreview();
             Watch();
             Reload();
@@ -331,11 +339,23 @@ namespace OpenLoop.App
         private void FitBanner()
         {
             // 同理不能读 _banner.Visible：展开前高度也要按真实宽度量好
-            if (_spec == null) return;
-            int width = Math.Max(120, ClientSize.Width - _banner.Padding.Horizontal);
+            if (_spec == null || _fitting) return;
+            int chrome = _btnBannerClose.Width + _btnBannerClose.Margin.Horizontal;
+            int outer = _bannerBar.ClientSize.Width > 0 ? _bannerBar.ClientSize.Width : ClientSize.Width;
+            int width = Math.Max(120, outer - chrome - _banner.Padding.Horizontal);
             int height = TextRenderer.MeasureText(
                 _banner.Text, _banner.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height;
-            _banner.Height = Math.Max(28, height + _banner.Padding.Vertical + 2);
+            _fitting = true;
+            try { _bannerBar.Height = Math.Max(28, height + _banner.Padding.Vertical + 2); }
+            finally { _fitting = false; }
+        }
+
+        /// <summary>用户收掉提示条：只隐藏这次绑定里的说明，不影响正文与保存；换目标时重新出现。</summary>
+        private void OnBannerClose(object sender, EventArgs e)
+        {
+            _bannerHidden = true;
+            _bannerBar.Visible = false;
+            Touch();
         }
 
         /// <summary>watcher / 重新展开时调：脏缓冲不覆盖，只记「磁盘已变」。</summary>
@@ -486,6 +506,10 @@ namespace OpenLoop.App
             if (_preview != null || _spec?.Web != true) return;
             _preview = new TargetPreviewView { Dock = DockStyle.Fill, Visible = false };
             Controls.Add(_preview);
+            // Dock 顺序决定层叠：后加的在上面。预览要垫在工具栏与提示条之下，
+            // 否则 WebView2（独立 HWND）会把 _bar / _banner 整块盖住（实测：面板只有一片空白，
+            // 控件树却报 vis/on）。与 Designer 里 _text 先加、_banner / _bar 后加同一顺序。
+            Controls.SetChildIndex(_preview, Controls.Count - 1);
             _lastTouchUtc = DateTime.UtcNow;
         }
 
@@ -497,6 +521,9 @@ namespace OpenLoop.App
             if (_preview != null) _preview.Visible = preview;
             if (preview) RefreshPreview();
             else ShowBanner();
+            // 预览在面板刚展开时容器可能还没尺寸（Bind 早于布局完成）：延后一拍补一次
+            if (preview && _preview != null && !_preview.Ready)
+                BeginInvoke(new Action(() => { if (!IsDisposed && _preview is { Visible: true }) RefreshPreview(); }));
         }
 
         /// <summary>svg 取缓冲（改动即见）；html 取磁盘（外部资源靠同目录解析，预览的是已保存版本）；gltf 资产 + 缓冲覆盖层实时叠加。</summary>
@@ -672,6 +699,16 @@ namespace OpenLoop.App
             return OperationResult.Success(null, new Dictionary<string, object> { ["state"] = StateObject() });
         }
 
+        /// <summary>预览页内部状态（排查空白画面用）：面板与预览两层都报。</summary>
+        internal OperationResult PreviewDiagnostics()
+        {
+            if (_spec == null || IsDisposed) return Missing();
+            string preview = _preview == null ? "preview=null（还没创建）" : _preview.PreviewDiagnostics;
+            return OperationResult.Success(
+                $"editor={_spec.Editor} showSource={_showSource} expanded={_expanded} pane={ClientSize.Width}x{ClientSize.Height} | {preview}",
+                new Dictionary<string, object> { ["state"] = StateObject() });
+        }
+
         /// <summary>截预览页（svg / html / gltf）；面板在源码页时先切回预览页。PNG 走 Puppet asset 通道。</summary>
         internal OperationResult Shot()
         {
@@ -831,6 +868,7 @@ namespace OpenLoop.App
             ["pendingSave"] = _status == Pending,
             ["previewStale"] = _spec?.Web == true && _spec.Editor == TargetSpec.EditorHtml && IsDirty,
             ["idleBlocked"] = _idleBlocked ? "dirty" : "",
+            ["banner"] = _spec != null && !_bannerHidden,
             ["lines"] = buffer.Split('\n').Length,
             ["chars"] = buffer.Length,
             ["lastError"] = _lastError,
@@ -956,12 +994,12 @@ namespace OpenLoop.App
             };
             // 工具栏与提示条一起搬：保存按钮/状态不能留在被折叠的面板里；预览面同受这块布局管理
             Controls.Remove(_text);
-            Controls.Remove(_banner);
+            Controls.Remove(_bannerBar);
             Controls.Remove(_bar);
             if (_preview != null) Controls.Remove(_preview);
             form.Controls.Add(_text);
             if (_preview != null) form.Controls.Add(_preview);
-            form.Controls.Add(_banner);
+            form.Controls.Add(_bannerBar);
             form.Controls.Add(_bar);
             _text.Dock = DockStyle.Fill;
             form.FormClosed += (_, _) =>
@@ -970,7 +1008,7 @@ namespace OpenLoop.App
                 if (IsDisposed) return;
                 Controls.Add(_text);
                 if (_preview != null) Controls.Add(_preview);
-                Controls.Add(_banner);
+                Controls.Add(_bannerBar);
                 Controls.Add(_bar);
                 Controls.SetChildIndex(_text, 0);
                 FitBanner();

@@ -389,7 +389,7 @@ namespace OpenLoop.App
             _header.Controls.Add(_decisionBar, 0, 2);
 
             _tabs.Dock = DockStyle.Fill;
-            _tabs.Type = AntdUI.TabType.Line;   // 与设置页、Harness 页同一套外观
+            _tabs.Type = AntdUI.TabType.Card;   // 卡片型页签：页头有边框与底色区分，可切换性可见（与设置页、Harness 页同一套外观）
             _tabs.Gap = 18;
             _tabs.Font = new Font("Segoe UI", 9F);
             _tabs.Margin = new Padding(0, 4, 0, 6);

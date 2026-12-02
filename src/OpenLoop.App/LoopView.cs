@@ -438,8 +438,10 @@ namespace OpenLoop.App
             // 标题格式与 Worker 对齐（工作区文件夹名 · 内容简述），Loop 身份靠页头图标与颜色
             _lblTitle.Text = Session.ComposeTitle(_workspace, savedTitle);
             // 建会话时的占位标题不算：旧会话的「反馈 15:19」这类标题打开时补一次
-            if (!LoopIndex.HasTitle(_workspace, _sessionId)
-                && !string.IsNullOrWhiteSpace(savedTitle) && _book.Turns.Count > 0)
+            //（标题为空也一样：这类会话往往从没成功生成过标题，打开时补比永远空着好；
+            // 每个会话本进程只补一次，反复开不该反复打模型）
+            if (!LoopIndex.HasTitle(_workspace, _sessionId) && _book.Turns.Count > 0
+                && TitleBackfill.Mark(_workspace, _sessionId))
                 _ = SummarizeTitleAsync(notify: false);
             _chat.ScrollToEnd();
 

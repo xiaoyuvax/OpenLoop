@@ -9,7 +9,9 @@ namespace OpenLoop.App
         private AntdUI.Button _btnSave;
         private AntdUI.Button _btnUndock;
         private AntdUI.Button _btnClose;
+        private System.Windows.Forms.TableLayoutPanel _bannerBar;
         private System.Windows.Forms.Label _banner;
+        private AntdUI.Button _btnBannerClose;
         private FastColoredTextBoxNS.FastColoredTextBox _text;
         private System.Windows.Forms.ToolTip _tips;
 
@@ -28,10 +30,13 @@ namespace OpenLoop.App
             _btnSave = new AntdUI.Button();
             _btnUndock = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
+            _bannerBar = new System.Windows.Forms.TableLayoutPanel();
             _banner = new System.Windows.Forms.Label();
+            _btnBannerClose = new AntdUI.Button();
             _text = new FastColoredTextBoxNS.FastColoredTextBox();
             _tips = new System.Windows.Forms.ToolTip(components);
             _bar.SuspendLayout();
+            _bannerBar.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)_text).BeginInit();
             SuspendLayout();
 
@@ -97,16 +102,39 @@ namespace OpenLoop.App
             _btnClose.Click += OnClose;
             _tips.SetToolTip(_btnClose, Localization.T("TargetTipClose"));
 
+            _bannerBar.Name = "targetBannerBar";
+            _bannerBar.Dock = System.Windows.Forms.DockStyle.Top;
+            _bannerBar.BackColor = UiStyle.AutoInsertBack;
+            _bannerBar.Margin = new System.Windows.Forms.Padding(0);
+            _bannerBar.Padding = new System.Windows.Forms.Padding(0);
+            _bannerBar.ColumnCount = 2;
+            _bannerBar.RowCount = 1;
+            _bannerBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            _bannerBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+            _bannerBar.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            _bannerBar.Visible = false;
+
             _banner.Name = "targetBanner";
-            _banner.Dock = System.Windows.Forms.DockStyle.Top;
+            _banner.Dock = System.Windows.Forms.DockStyle.Fill;
             _banner.AutoSize = false;
             _banner.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            _banner.Padding = new System.Windows.Forms.Padding(10, 6, 10, 6);
+            _banner.Padding = new System.Windows.Forms.Padding(10, 6, 4, 6);
             _banner.Margin = new System.Windows.Forms.Padding(0);
             _banner.Font = new System.Drawing.Font("Microsoft YaHei UI", 8F);
             _banner.BackColor = UiStyle.AutoInsertBack;
             _banner.ForeColor = UiStyle.Text;
-            _banner.Visible = false;
+
+            // 提示条右侧的关闭按钮：提示只是说明，用户看过就该能收掉（下次打开目标面板再出现）
+            _btnBannerClose.Name = "targetBannerClose";
+            _btnBannerClose.Ghost = true;
+            _btnBannerClose.Radius = 6;
+            _btnBannerClose.IconSvg = UiIcons.Of(UiIcons.Close, UiStyle.Muted);
+            _btnBannerClose.Height = 22;
+            _btnBannerClose.Width = 22;
+            _btnBannerClose.Anchor = System.Windows.Forms.AnchorStyles.None;   // 行高随折行变化：垂直居中，不贴顶
+            _btnBannerClose.Margin = new System.Windows.Forms.Padding(0, 2, 6, 2);
+            _btnBannerClose.Click += OnBannerClose;
+            _tips.SetToolTip(_btnBannerClose, Localization.T("TargetBannerCloseTip"));
 
             _text.Name = "targetText";
             _text.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -129,13 +157,17 @@ namespace OpenLoop.App
             _bar.Controls.Add(_btnUndock, 3, 0);
             _bar.Controls.Add(_btnClose, 4, 0);
 
+            _bannerBar.Controls.Add(_banner, 0, 0);
+            _bannerBar.Controls.Add(_btnBannerClose, 1, 0);
+
             Controls.Add(_text);
-            Controls.Add(_banner);
+            Controls.Add(_bannerBar);
             Controls.Add(_bar);
             Name = "TargetPane";
             BackColor = UiStyle.Surface;
 
             _bar.ResumeLayout(false);
+            _bannerBar.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)_text).EndInit();
             ResumeLayout(false);
         }

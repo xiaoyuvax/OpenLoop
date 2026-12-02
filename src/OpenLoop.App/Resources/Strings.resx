@@ -2942,6 +2942,9 @@
   <data name="TargetBannerCandidate" xml:space="preserve">
     <value> A/B 评测模式：改动只写入候选包，考核题更好才启用；正式文件与当前生效内容不变。</value>
   </data>
+  <data name="TargetBannerCloseTip" xml:space="preserve">
+    <value>收起这条提示（不影响编辑与保存）</value>
+  </data>
   <data name="TargetCommandAgents" xml:space="preserve">
     <value>/agentsmd &lt;要求&gt;（/agents 同义）</value>
   </data>

@@ -1,9 +1,7 @@
 namespace OpenLoop.Service.Loop
 {
     /// <summary>
-    /// Loop（OpenLoop 自己的 Worker）的角色提示词：与壳内 LoopPrompt 同一份口径，
-    /// 但放在 Service 层——I 进程里跑的 Loop 会话不引用 WinForms 程序集。
-    /// 改这里时同步检查 src/OpenLoop.App/LoopPrompt.cs（壳内旧路径，壳剥离后移除）。
+    /// Loop（OpenLoop 自己的 Worker）的角色提示词：I 进程里跑的 Loop 会话不引用 WinForms 程序集。
     /// </summary>
     internal static class LoopRolePrompt
     {

@@ -137,6 +137,14 @@ namespace OpenLoop.App
                 // 旧索引没有步数：打开一次就补上，列表里不用再读整份对话文件
                 if (session.Steps > 0) ChatStore.Touch(session.Workspace, session.Id, null, session.Steps);
             }
+            // 老会话从来没有标题（自动总结失败一次就放弃过），或只有「转交 09:05」这类占位：
+            // 打开时补一次（与 LoopView 同口径）。A 侧的生成只在收尾时发生，旧会话碰不到。
+            // 每个会话本进程只补一次：反复开同一个会话不该反复打模型。
+            if (!session.ManualTitle && saved.Count > 0
+                && (string.IsNullOrWhiteSpace(session.CustomTitle)
+                    || OpenLoop.Service.Worker.SessionTitles.IsPlaceholder(session.CustomTitle))
+                && TitleBackfill.Mark(session.Workspace, session.Id))
+                _ = SummarizeTitleAsync(force: false);
             _chat.UndoRequested += OnChatUndo;
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
@@ -2455,10 +2463,14 @@ namespace OpenLoop.App
                 _snapshotRevision = snapshot.Revision;
             }
 
-            // A 首轮收尾后自动起标题并写回索引（Web/Puppet 建的会话没有壳）：本地还没有标题时跟上，
-            // 已有的（用户改的或手动总结的）不动，免得 A 内存里的旧值把人改的标题顶回去
+            // A 收尾后自动起标题并写回索引（Web/Puppet 建的会话没有壳）：本地还没有标题、
+            // 或只有建会话时的占位标题（「转交 09:05」「分叉 11:20」）时跟上；
+            // 已有的真标题（用户改的或手动总结的）不动，免得 A 内存里的旧值把人改的标题顶回去
             string indexTitle = snapshot.Title ?? "";
-            if (!Session.ManualTitle && string.IsNullOrEmpty(Session.CustomTitle) && indexTitle.Length > 0)
+            if (!Session.ManualTitle && indexTitle.Length > 0
+                && (string.IsNullOrEmpty(Session.CustomTitle)
+                    || OpenLoop.Service.Worker.SessionTitles.IsPlaceholder(Session.CustomTitle))
+                && !string.Equals(indexTitle, Session.CustomTitle, StringComparison.Ordinal))
             {
                 Session.CustomTitle = indexTitle;
                 _lblTitle.Text = Session.Title;
