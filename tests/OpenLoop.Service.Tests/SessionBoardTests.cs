@@ -50,5 +50,38 @@ namespace OpenLoop.Service.Tests
                 AgentBook.Release(other);
             }
         }
+
+        [Fact]
+        public void Host_keeps_one_status_message_per_session()
+        {
+            string id = "A-" + Guid.NewGuid().ToString("N")[..8];
+            try
+            {
+                SessionBoard.Created(id, "Worker", @"D:\w", "model-x", "初版标题");
+                SessionBoard.TitleChanged(id, "新标题");
+                SessionBoard.RoundEnded(id, "error", "boom");
+
+                string text = WaitStatus(id, "标题：新标题", "轮次失败：boom");
+                Assert.Contains("Worker · D:\\w · model-x", text);
+                Assert.Contains("标题：初版标题", text);
+                Assert.Single(AgentBook.GetChat(from: id));
+            }
+            finally
+            {
+                SessionBoard.Leaving(id, "bye");
+            }
+        }
+
+        private static string WaitStatus(string id, params string[] parts)
+        {
+            string text = null;
+            for (int i = 0; i < 60; i++)
+            {
+                text = AgentBook.StatusOf(id);
+                if (text != null && parts.All(p => text.Contains(p))) return text;
+                System.Threading.Thread.Sleep(50);
+            }
+            return text;
+        }
     }
 }

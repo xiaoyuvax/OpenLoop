@@ -1,0 +1,350 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace OpenLoop.App
+{
+    /// <summary>
+    /// 目标面板的预览面（TCF 的 Web 呈现）：一个薄 WebView2，只渲染宿主推进来的内容。
+    /// 页面 → 宿主没有通道（不装 shim、不收消息、不注册 Puppet 实例）；
+    /// 宿主 → 页面只走 ExecuteScriptAsync。初始化与脚本调用用消息泵同步等待（与 BrowserView 同一做法）。
+    /// 预览页本身来自运行时资产目录（tcf.local），目标目录挂在 tcf-asset.local（供 html 的同目录资源取用）。
+    /// </summary>
+    internal sealed class TargetPreviewView : UserControl
+    {
+        private const int WaitTimeoutMs = 20000;
+        private const string Host = "tcf.local";
+        private const string AssetHost = "tcf-asset.local";
+
+        private readonly WebView2 _web;
+        private readonly Label _overlay;
+        private bool _ready;
+        private bool _failed;
+        private string _assetDir;
+        private bool? _webgl;
+        private bool _gltfReady;
+        private string _gltfUrl;
+
+        internal TargetPreviewView()
+        {
+            BackColor = UiStyle.Surface;
+            _web = new WebView2 { Dock = DockStyle.Fill };
+            _overlay = new Label
+            {
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = UiStyle.Muted,
+                BackColor = UiStyle.Surface,
+                Visible = false
+            };
+            Controls.Add(_web);
+            Controls.Add(_overlay);
+        }
+
+        /// <summary>预览页与脚本的源（%APPDATA%\OpenLoop\tcf\runtime，由迭代末尾的同步步骤发布）。</summary>
+        internal static string RuntimeDir => OpenLoop.Service.Runtime.AppPaths.TcfRuntimeDir;
+
+        /// <summary>WebView2 是否提供 WebGL2（three.js r187 起只支持 WebGL2）；只在初始化后查询一次。</summary>
+        internal bool WebGl2
+        {
+            get
+            {
+                if (_webgl.HasValue) return _webgl.Value;
+                if (!_ready) return false;
+                _webgl = Eval(
+                    "typeof WebGL2RenderingContext !== 'undefined' && !!document.createElement('canvas').getContext('webgl2')",
+                    out string value, out _) && value == "true";
+                return _webgl.Value;
+            }
+        }
+
+        /// <summary>按 svg 文本重绘（每次改动都调；内容只在内存里，不落盘）。</summary>
+        internal bool ShowSvg(string svg, out string error)
+        {
+            error = null;
+            if (!EnsureCore(null, out error)) return false;
+            // shortcut: 整段脚本一次送进页面，受 WebView2 单次脚本体积上限约束（约 2MB 文本）；
+            // 更大的 svg 需要分块注入，真遇到再改。
+            string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(svg ?? ""));
+            string script = "window.tcf && window.tcf.showSvg(" + JsonSerializer.Serialize(b64) + ");'ok'";
+            return Eval(script, out _, out error);
+        }
+
+        /// <summary>用目标目录里的入口文件做 html 预览（同目录 css/js/图由虚拟域取，只读）。</summary>
+        internal bool ShowHtml(string assetDir, string fileName, out string error)
+        {
+            error = null;
+            if (!EnsureCore(assetDir, out error)) return false;
+            string url = "https://" + AssetHost + "/" + Uri.EscapeDataString(fileName ?? "index.html");
+            string script = "window.tcf && window.tcf.showHtml(" + JsonSerializer.Serialize(url) + ");'ok'";
+            return Eval(script, out _, out error);
+        }
+
+        /// <summary>加载 gltf/glb 资产（只读，同目录 .bin/贴图由虚拟域取），等页面报就绪。</summary>
+        internal bool ShowGltf(string assetDir, string fileName, out string error)
+        {
+            error = null;
+            if (!EnsureCore(assetDir, out error)) return false;
+            if (!WebGl2)
+            {
+                error = "当前 WebView2 不支持 WebGL2，3D 预览不可用";
+                return false;
+            }
+            string url = "https://" + AssetHost + "/" + Uri.EscapeDataString(fileName ?? "");
+            if (_gltfReady && string.Equals(url, _gltfUrl, StringComparison.Ordinal)) return true;
+            _gltfReady = false;
+            _gltfUrl = null;
+            if (!Eval("window.tcf.showGltf(" + JsonSerializer.Serialize(url) + ");'ok'", out _, out error))
+                return false;
+            long start = Environment.TickCount64;
+            while (Environment.TickCount64 - start < WaitTimeoutMs)
+            {
+                if (!Eval("window.tcf.sceneState", out string value, out error)) return false;
+                if (value == "\"ready\"")
+                {
+                    _gltfReady = true;
+                    _gltfUrl = url;
+                    return true;
+                }
+                if (value != null && value.StartsWith("\"error:", StringComparison.Ordinal))
+                {
+                    error = value.Trim('"')[7..];
+                    return false;
+                }
+                Thread.Sleep(20);
+            }
+            error = "3D 预览加载超时（模型过大或缺解码器）";
+            return false;
+        }
+
+        /// <summary>把覆盖层 JSON 叠到已加载的模型上（内存实时，不重读资产）。</summary>
+        internal bool ApplyGltfOverlay(string json, out string error)
+        {
+            error = null;
+            if (!_gltfReady) { error = "3D 预览尚未就绪"; return false; }
+            if (string.IsNullOrWhiteSpace(json)) return true;
+            if (!Eval("window.tcf.applyOverlay(" + JsonSerializer.Serialize(json ?? "") + ")", out string value, out error))
+                return false;
+            string status = Unquote(value);
+            if (status == "ok") return true;
+            error = status ?? "覆盖层无效";
+            return false;
+        }
+
+        /// <summary>首开 dump：全量节点骨架 + 材质 + 相机 + 背景（覆盖层 JSON 文本）。</summary>
+        internal bool DumpScene(out string json, out string error)
+        {
+            json = null;
+            error = null;
+            if (!_gltfReady) { error = "3D 预览尚未就绪"; return false; }
+            if (!Eval("window.tcf.dumpScene()", out string value, out error)) return false;
+            json = Unquote(value);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                error = "模型里没有可枚举的节点";
+                return false;
+            }
+            return true;
+        }
+
+        private static string Unquote(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json == "null") return null;
+            try { return JsonSerializer.Deserialize<string>(json); }
+            catch (JsonException) { return null; }
+        }
+
+        /// <summary>截当前画面（PNG 的 base64）；预览页没摆在前台时 CapturePreviewAsync 会挂到超时。</summary>
+        internal bool Shot(out string base64Png, out string error)
+        {
+            base64Png = null;
+            error = null;
+            if (!EnsureCore(_assetDir, out error)) return false;
+            try
+            {
+                using var stream = new MemoryStream();
+                var task = _web.CoreWebView2.CapturePreviewAsync(
+                    CoreWebView2CapturePreviewImageFormat.Png, stream);
+                if (!Pump(task)) { error = PumpFailure(task) ?? "截图超时（预览页没显示在前台）"; return false; }
+                base64Png = Convert.ToBase64String(stream.ToArray());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private bool EnsureCore(string assetDir, out string error)
+        {
+            error = null;
+            if (!_ready && _failed) { error = _overlay.Text; return false; }
+
+            if (_ready)
+            {
+                MapAsset(assetDir, out error);
+                return error == null;
+            }
+
+            try
+            {
+                if (!File.Exists(Path.Combine(RuntimeDir, "viewer.html")))
+                {
+                    _failed = true;
+                    _overlay.Text = "缺少 TCF 预览资产（" + RuntimeDir + "）：迭代换版后会同步。";
+                    _overlay.Visible = true;
+                    error = _overlay.Text;
+                    return false;
+                }
+
+                var task = _web.EnsureCoreWebView2Async(null);
+                if (!Pump(task))
+                {
+                    _failed = true;
+                    _overlay.Text = Localization.T("WebView2 初始化超时：检查是否装了 WebView2 Runtime");
+                    _overlay.Visible = true;
+                    error = _overlay.Text;
+                    return false;
+                }
+
+                var core = _web.CoreWebView2;
+                try
+                {
+                    core.Profile.PreferredColorScheme = UiStyle.Theme == AppTheme.Dark
+                        ? CoreWebView2PreferredColorScheme.Dark
+                        : CoreWebView2PreferredColorScheme.Light;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("设置预览页配色失败：" + ex.Message);
+                }
+
+                // 预览页只渲染宿主推来的内容：不给页面任何出口
+                core.Settings.IsWebMessageEnabled = false;
+                core.Settings.AreDevToolsEnabled = false;
+                core.Settings.AreDefaultContextMenusEnabled = false;
+                core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                core.Settings.IsStatusBarEnabled = false;
+                core.Settings.IsSwipeNavigationEnabled = false;
+                core.NewWindowRequested += (_, e) => e.Handled = true;
+                core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+
+                // 只放行两个虚拟域与空白页：页面（含 html 预览里的脚本）不能把 WebView 导到外网
+                core.NavigationStarting += (_, e) => { if (!Allowed(e.Uri)) e.Cancel = true; };
+                core.FrameNavigationStarting += (_, e) => { if (!Allowed(e.Uri)) e.Cancel = true; };
+
+                core.SetVirtualHostNameToFolderMapping(Host, RuntimeDir,
+                    CoreWebView2HostResourceAccessKind.Allow);
+                if (!string.IsNullOrWhiteSpace(assetDir))
+                    core.SetVirtualHostNameToFolderMapping(AssetHost, assetDir,
+                        CoreWebView2HostResourceAccessKind.Allow);
+                _assetDir = assetDir;
+
+                core.Navigate("https://" + Host + "/viewer.html");
+                if (!WaitReady(out error))
+                {
+                    _failed = true;
+                    _overlay.Text = error;
+                    _overlay.Visible = true;
+                    return false;
+                }
+
+                _ready = true;
+                _overlay.Visible = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _failed = true;
+                _overlay.Text = Localization.T("WebView2 初始化失败：") + ex.Message;
+                _overlay.Visible = true;
+                error = _overlay.Text;
+                return false;
+            }
+        }
+
+        /// <summary>目标换了目录就换映射（同一 WebView2 不重建）。</summary>
+        private void MapAsset(string assetDir, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(assetDir) || string.Equals(assetDir, _assetDir, StringComparison.OrdinalIgnoreCase))
+                return;
+            try
+            {
+                _web.CoreWebView2.SetVirtualHostNameToFolderMapping(AssetHost, assetDir,
+                    CoreWebView2HostResourceAccessKind.Allow);
+                _assetDir = assetDir;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+        }
+
+        private static bool Allowed(string uri)
+            => string.IsNullOrEmpty(uri)
+               || uri == "about:blank"
+               || uri.StartsWith("https://" + Host + "/", StringComparison.OrdinalIgnoreCase)
+               || uri.StartsWith("https://" + AssetHost + "/", StringComparison.OrdinalIgnoreCase)
+               || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>导航是异步的，脚本要等文档与预览桥就绪才能跑。</summary>
+        private bool WaitReady(out string error)
+        {
+            error = null;
+            long start = Environment.TickCount64;
+            while (Environment.TickCount64 - start < WaitTimeoutMs)
+            {
+                if (Eval("document.readyState + '|' + (window.tcf ? '1' : '0')", out string value, out _)
+                    && value == "\"complete|1\"")
+                    return true;
+                Thread.Sleep(10);
+            }
+            error = "预览页加载超时（缺运行时资产？" + RuntimeDir + "）";
+            return false;
+        }
+
+        private bool Eval(string script, out string value, out string error)
+        {
+            value = null;
+            error = null;
+            try
+            {
+                var task = _web.CoreWebView2.ExecuteScriptAsync(script);
+                if (!Pump(task)) { error = PumpFailure(task) ?? "预览脚本超时"; return false; }
+                value = task.Result;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        // WebView2 的 await 要回到 UI 线程，而 Puppet 调用是同步等待的：这里抽一下消息，等任务自己跑完。
+        private static bool Pump(Task task)
+        {
+            long start = Environment.TickCount64;
+            while (!task.IsCompleted && Environment.TickCount64 - start < WaitTimeoutMs)
+            {
+                Application.DoEvents();
+                Thread.Sleep(5);
+            }
+            return task.IsCompletedSuccessfully;
+        }
+
+        /// <summary>判失败后取真实原因：faulted / canceled 不是「超时」。</summary>
+        private static string PumpFailure(Task task)
+        {
+            if (task.IsFaulted)
+            {
+                var ex = task.Exception?.InnerException ?? task.Exception;
+                return ex?.Message ?? "task faulted";
+            }
+            return task.IsCanceled ? "task canceled" : null;
+        }
+    }
+}

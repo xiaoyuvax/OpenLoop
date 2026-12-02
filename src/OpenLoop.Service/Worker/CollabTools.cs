@@ -250,7 +250,7 @@ namespace OpenLoop.Service.Worker
             var sb = new StringBuilder();
             sb.AppendLine("## 协作约定（宿主自动注入，不是你被交代的任务）");
             sb.AppendLine($"- 你是主控会话 {initiatorBoardId} 分解出的协作会话之一（同工作区、平级），只做下面「你要做的」这一段，不要替别的会话动手。");
-            sb.AppendLine("- 开工前用 Puppet(target=\"self\", action=\"say\", text=\"我负责 …，计划改 …（文件/目录）\") 广播一次；同工作区的其他会话用 ReadSession（不带 session 参数）列出、用 ReadSession(session=\"<id 或标题>\") 读它们的轮次，用 Puppet(target=\"self\", action=\"chat\") 看留言、Puppet(target=\"self\", action=\"book\") 看谁在跑。");
+            sb.AppendLine("- 你的状态消息由宿主自动维护（工作区、标题、每轮开始与结果），不用自己广播；同工作区的其他会话用 ReadSession（不带 session 参数）列出、用 ReadSession(session=\"<id 或标题>\") 读它们的轮次，用 Puppet(target=\"self\", action=\"chat\") 看留言、Puppet(target=\"self\", action=\"book\") 看谁在跑。");
             sb.AppendLine("- 只改自己范围内的文件；发现必须改别人范围（同一文件/同一函数/同一配置）时先私信该会话协商（say 带 to），达不成一致报主控裁决，不要两边同时改。");
             sb.AppendLine($"- 完成、阻塞或范围变化，私信主控：Puppet(target=\"self\", action=\"say\", text=\"…\", to=\"{initiatorBoardId}\")。");
             sb.AppendLine();

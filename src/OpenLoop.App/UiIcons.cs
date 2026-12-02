@@ -138,6 +138,22 @@ namespace OpenLoop.App
         public const string Warning =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 3l10 18H2zm0 4.6L5.7 19h12.6zM11 10h2v5h-2zm0 6h2v2h-2z'/></svg>";
 
+        /// <summary>主菜单「主题」二级菜单（调色板）。</summary>
+        public const string Theme =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 3a9 9 0 000 18c1.1 0 2-.9 2-2 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1.1.9-2 2-2h1.5A4.5 4.5 0 0021 10c0-3.9-4-7-9-7zM7.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z'/></svg>";
+
+        /// <summary>主菜单「语言」二级菜单（地球）。</summary>
+        public const string Language =
+            "<svg viewBox='0 0 24 24'><g fill='none' stroke='{0}' stroke-width='1.8'><circle cx='12' cy='12' r='9'/><ellipse cx='12' cy='12' rx='4' ry='9'/><path d='M3 12h18M4.5 7h15M4.5 17h15'/></g></svg>";
+
+        /// <summary>关于。</summary>
+        public const string Info =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 2a8 8 0 100 16 8 8 0 000-16zm-1 5h2v2h-2zm0 3h2v6h-2z'/></svg>";
+
+        /// <summary>退出（门 + 外指箭头）。</summary>
+        public const string Exit =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M10 3h8a1 1 0 011 1v16a1 1 0 01-1 1h-8v-2h7V5h-7zM8.6 7.4L13.2 12l-4.6 4.6-1.4-1.4 2.2-2.2H3v-2h6.4L7.2 8.8z'/></svg>";
+
         /// <summary>改进此页：画笔 + 页签（针对象限外的页面/区域提出修订意见）。</summary>
         public const string Improve =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M4 18.5l.8-3.2L14.2 5.9a1.4 1.4 0 012 2L6.8 17.3z'/>"

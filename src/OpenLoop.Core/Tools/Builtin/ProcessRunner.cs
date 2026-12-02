@@ -18,11 +18,12 @@ namespace OpenLoop.Core.Tools.Builtin
         public static readonly AsyncLocal<Action<string>> Progress = new();
 
         /// <param name="retainChars">成功输出保留的字符数：开启工具输出压缩时放宽，让收编拿到完整输出（下游 ToolText.Clip 仍封顶）。</param>
+        /// <param name="tempRoot">子进程 TEMP/TMP/TMPDIR 指向的目录（null = 保持白名单里的原值）。</param>
         public static async Task<AgentToolResult> RunAsync(
             IReadOnlyList<string> argv, string workingDirectory, int timeoutSeconds, CancellationToken ct,
-            bool inheritEnvironment = false, int retainChars = 6000)
+            bool inheritEnvironment = false, int retainChars = 6000, string tempRoot = null)
         {
-            var psi = CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string resolveError);
+            var psi = CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string resolveError, tempRoot);
             if (psi == null) return AgentToolResult.Failure("拒绝执行：" + resolveError);
 
             using var process = new Process { StartInfo = psi };
@@ -104,8 +105,9 @@ namespace OpenLoop.Core.Tools.Builtin
             => stream == null || stream.Length == 0 ? "" : TextCodec.Decode(stream.ToArray()).Text;
 
         /// <summary>同步与后台执行共用的启动信息；解析失败返回 null 并给出原因。</summary>
+        /// <param name="tempRoot">子进程临时目录（null = 保持白名单里的原值）。</param>
         internal static ProcessStartInfo CreateStartInfo(IReadOnlyList<string> argv, string workingDirectory,
-            bool inheritEnvironment, out string error)
+            bool inheritEnvironment, out string error, string tempRoot = null)
         {
             error = null;
             // PATH 里的 npm 垫片（ocr、npx…）只补扩展名找不到，CreateProcess 直接报「找不到文件」
@@ -129,6 +131,15 @@ namespace OpenLoop.Core.Tools.Builtin
             foreach (string arg in prefix) psi.ArgumentList.Add(arg);
             for (int i = 1; i < argv.Count; i++) psi.ArgumentList.Add(argv[i]);
             ChildEnvironment.Apply(psi, inheritEnvironment);
+            if (!inheritEnvironment && !string.IsNullOrEmpty(tempRoot))
+            {
+                // 令牌处于低完整性/受限时，子工具链写系统 %TEMP% 会被 OS 拒绝；
+                // 统一指到工作区 .openloop/tmp/temp（该目录已 gitignore，符合「临时文件只放 .openloop/tmp」约定）。
+                Directory.CreateDirectory(tempRoot);
+                psi.Environment["TEMP"] = tempRoot;
+                psi.Environment["TMP"] = tempRoot;
+                psi.Environment["TMPDIR"] = tempRoot;
+            }
             return psi;
         }
     }

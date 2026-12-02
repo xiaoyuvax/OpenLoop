@@ -443,6 +443,7 @@ namespace OpenLoop.App
             _streamStyleFlow.WrapContents = false;
             _streamStyleFlow.Margin = new Padding(0);
             _cboStreamStyle.Width = 240;
+            _cboStreamStyle.Height = 30;
             _cboStreamStyle.Radius = 8;
             _cboStreamStyle.Margin = new Padding(0, 8, 12, 0);
             _cboStreamStyle.Items.Add(new AntdUI.SelectItem(Localization.T("StreamStyleRound")) { Tag = "round" });

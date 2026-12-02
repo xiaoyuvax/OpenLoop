@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;
 using Puppet.Core;
 
@@ -24,6 +25,17 @@ namespace OpenLoop.Service.Web
 
         /// <summary>每个会话最近一次写成功的宿主：遗言要回到有它历史的那个板上。</summary>
         private static readonly Dictionary<string, string> HostOf = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 状态消息的保活节拍：会话还开着就每分钟刷一次时间戳（内容不变），
+        /// 空闲超过保留期（<see cref="AgentBook.Retention"/>）的会话才自然过期。
+        /// 模型不用自己广播状态，也不需要自己续期。
+        /// 保留期是节拍的 30 倍（30 分钟 vs 1 分钟），留 29 倍余量：进程崩溃后
+        /// 没有任何续期，状态消息也还要 30 分钟才被清——改动任一常量时保持
+        /// Retention &gt;= 3 × KeepAliveInterval，否则正常心跳也会被误清。
+        /// </summary>
+        private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromMinutes(1);
+        private static Timer _keepAlive;
 
         /// <summary>
         /// 正在跑一轮时的 EstimatedWaitSeconds（非 0 = 留言板上 Status=Active）：
@@ -81,18 +93,40 @@ namespace OpenLoop.Service.Web
         public static bool PostTo(BoardHost host, string path, object body)
             => host == null || host.Local ? false : PostTo(host.Endpoint, path, body);
 
-        /// <summary>会话开跑：首次报到时附一句自我介绍（身份 + 当前任务），之后每次只更新在做什么。</summary>
+        /// <summary>
+        /// 会话创建：在留言板上建立本会话唯一的那条状态消息（角色、工作区、模型、标题），
+        /// 让同工作区的其他会话不用等它开口就知道它是谁、在哪个工作区、任务是什么。
+        /// </summary>
+        public static void Created(string agentId, string role, string workspace, string model, string title)
+        {
+            if (string.IsNullOrWhiteSpace(agentId)) return;
+            lock (Gate) Greeted.Add(agentId);
+            EnsureKeepAlive();
+
+            string purpose = $"{role} 会话 · {workspace}";
+            var text = new StringBuilder(role).Append(" · ").Append(workspace);
+            if (!string.IsNullOrWhiteSpace(model)) text.Append(" · ").Append(Clip(model, 80));
+            if (!string.IsNullOrWhiteSpace(title)) text.Append("\n标题：").Append(Clip(title.Trim(), 120));
+            _ = Task.Run(() => Send(agentId, purpose, "", text.ToString(), reset: true, remote: false, waitEst: 0));
+        }
+
+        /// <summary>标题更新（自动生成或用户手动改）：追加进状态消息，别的会话据此知道本会话在做什么。</summary>
+        public static void TitleChanged(string agentId, string title, bool remote = false)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return;
+            PushStatus(agentId, "标题：" + Clip(title.Trim(), 120), reset: false, remote);
+        }
+
+        /// <summary>会话开跑：更新在做什么，并把本轮任务追加进状态消息（状态消息由宿主维护，模型不必自己广播）。</summary>
         public static void Opening(string agentId, string role, string workspace, string model, string task, bool remote = false)
         {
-            bool first;
-            lock (Gate) first = Greeted.Add(agentId);
+            lock (Gate) Greeted.Add(agentId);
+            EnsureKeepAlive();
 
             string purpose = $"{role} 会话 · {workspace}";
             string doing = Clip(task, 160);
-            string say = first
-                ? $"我是 {agentId}（{role}，工作区 {workspace}，模型 {model}）：当前任务：{Clip(task, 200)}"
-                : null;
-            _ = Task.Run(() => Send(agentId, purpose, doing, say, remote, RunningWaitSeconds));
+            string status = "开始：" + Clip(task, 120);
+            _ = Task.Run(() => Send(agentId, purpose, doing, status, reset: false, remote: remote, waitEst: RunningWaitSeconds));
         }
 
         /// <summary>会话关闭：清掉本会话之前的留言，只留最后一句遗言。</summary>
@@ -117,6 +151,19 @@ namespace OpenLoop.Service.Web
                 else
                     lock (Gate) HostOf[agentId] = host;
             });
+        }
+
+        /// <summary>一轮收尾：把结果追加进状态消息（正常、停止、失败都记）。</summary>
+        public static void RoundEnded(string agentId, string outcome, string detail = null, bool remote = false)
+        {
+            string line = outcome switch
+            {
+                "error" => "轮次失败：" + Clip(detail ?? "", 200),
+                "stopped" => "轮次中断（已停止）",
+                "budget" => "轮次结束（预算用尽）",
+                _ => "轮次结束（正常）"
+            };
+            PushStatus(agentId, line, reset: false, remote);
         }
 
         /// <summary>
@@ -205,12 +252,66 @@ namespace OpenLoop.Service.Web
             };
         }
 
-        private static void Send(string agentId, string purpose, string op, string say, bool remote, int waitEst = 0)
+        /// <summary>会话还开着：启动一次保活节拍（进程内只起一个定时器）。</summary>
+        private static void EnsureKeepAlive()
         {
-            if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, purpose, op, say, waitEst }, agentId, out string host))
-                AgentBook.Heartbeat(agentId, purpose, op, waitEst, "openloop", note: null, message: say);
-            else
-                lock (Gate) HostOf[agentId] = host;
+            lock (Gate)
+            {
+                if (_keepAlive != null) return;
+                // 保活节拍必须远小于保留期（现状 1 分钟 vs 30 分钟）：否则正常心跳也会被保留期误清。
+                // 防御写在这里而不是启动处，避免把异常抛到会话开轮路径上。
+                if (AgentBook.Retention < 3 * KeepAliveInterval)
+                    AppLog.Warn("SessionBoard 保活节拍与留言保留期比例异常：" + KeepAliveInterval + " vs " + AgentBook.Retention);
+                _keepAlive = new Timer(_ => KeepAliveTick(), null, KeepAliveInterval, KeepAliveInterval);
+            }
+        }
+
+        /// <summary>把还开着的会话的状态消息时间戳刷新一遍；已关闭的不再刷新，留到保留期自然过期。</summary>
+        private static void KeepAliveTick()
+        {
+            string[] ids;
+            lock (Gate) ids = Greeted.ToArray();
+            foreach (string id in ids) Touch(id);
+        }
+
+        private static void Touch(string agentId)
+        {
+            _ = Task.Run(() =>
+            {
+                if (!PostAny("/agent/book/status", new { id = agentId, touch = true }, agentId, out string host))
+                    AgentBook.TouchStatus(agentId);
+                else
+                    lock (Gate) HostOf[agentId] = host;
+            });
+        }
+
+        /// <summary>状态消息只走状态通道，不改心跳/等待时间：标题更新、轮次结束这类事件不能把运行中的会话标成空闲。</summary>
+        private static void PushStatus(string agentId, string line, bool reset, bool remote)
+        {
+            if (string.IsNullOrWhiteSpace(agentId) || string.IsNullOrWhiteSpace(line)) return;
+            string text = Clip(line.Trim(), 600);
+            _ = Task.Run(() =>
+            {
+                if (!remote || !PostAny("/agent/book/status", new { id = agentId, status = text, reset }, agentId, out string host))
+                    AgentBook.AppendStatus(agentId, text, reset);
+                else
+                    lock (Gate) HostOf[agentId] = host;
+            });
+        }
+
+        private static void Send(string agentId, string purpose, string op, string status, bool reset, bool remote, int waitEst)
+        {
+            _ = Task.Run(() =>
+            {
+                if (!remote || !PostAny("/agent/book/heartbeat",
+                        new { id = agentId, purpose, op, status, statusReset = reset, waitEst }, agentId, out string host))
+                {
+                    AgentBook.Heartbeat(agentId, purpose, op, waitEst, "openloop");
+                    if (!string.IsNullOrWhiteSpace(status)) AgentBook.AppendStatus(agentId, status, reset);
+                }
+                else
+                    lock (Gate) HostOf[agentId] = host;
+            });
         }
 
         private static void Leave(string agentId, string farewell, bool remote)

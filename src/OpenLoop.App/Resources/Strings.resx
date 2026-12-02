@@ -765,20 +765,23 @@
   <data name="MenuImprovePage" xml:space="preserve">
     <value>改进此页</value>
   </data>
-  <data name="要为「{0}」启动改进会话吗？可以向 Agent 描述对此页的改进需求，Agent 会等待你的意见，不做任何改动。" xml:space="preserve">
-    <value>要为「{0}」启动改进会话吗？可以向 Agent 描述对此页的改进需求，Agent 会等待你的意见，不做任何改动。</value>
+  <data name="确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。" xml:space="preserve">
+    <value>确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。</value>
   </data>
   <data name="MenuExit" xml:space="preserve">
     <value>退出</value>
   </data>
+  <data name="MenuLanguage" xml:space="preserve">
+    <value>语言</value>
+  </data>
   <data name="MenuLanguageAuto" xml:space="preserve">
-    <value>语言：跟随系统</value>
+    <value>跟随系统</value>
   </data>
   <data name="MenuLanguageEn" xml:space="preserve">
-    <value>语言：English</value>
+    <value>English</value>
   </data>
   <data name="MenuLanguageZh" xml:space="preserve">
-    <value>语言：中文</value>
+    <value>中文</value>
   </data>
   <data name="MenuLoop" xml:space="preserve">
     <value>Loop 会话</value>
@@ -795,14 +798,17 @@
   <data name="MenuSettings" xml:space="preserve">
     <value>设置…</value>
   </data>
+  <data name="MenuTheme" xml:space="preserve">
+    <value>主题</value>
+  </data>
   <data name="MenuThemeDark" xml:space="preserve">
-    <value>主题：深色</value>
+    <value>深色</value>
   </data>
   <data name="MenuThemeGrayBlue" xml:space="preserve">
-    <value>主题：灰蓝</value>
+    <value>灰蓝</value>
   </data>
   <data name="MenuThemeLight" xml:space="preserve">
-    <value>主题：浅色</value>
+    <value>浅色</value>
   </data>
   <data name="MissingConfig" xml:space="preserve">
     <value>缺少配置</value>
@@ -1068,6 +1074,9 @@
   </data>
   <data name="PuppetBroadcast" xml:space="preserve">
     <value>（广播）</value>
+  </data>
+  <data name="PuppetStatusTag" xml:space="preserve">
+    <value>（状态）</value>
   </data>
   <data name="PuppetChatHint" xml:space="preserve">
     <value>Puppet 留言板：各会话的 agent 在这里自行对话；你也可以输入参与。</value>
@@ -2590,6 +2599,57 @@
   <data name="LedgerSourceFindings" xml:space="preserve">
     <value>源码问题</value>
   </data>
+  <data name="LedgerVerify" xml:space="preserve">
+    <value>回归核验</value>
+  </data>
+  <data name="人工核验" xml:space="preserve">
+    <value>人工核验</value>
+  </data>
+  <data name="Puppet 核验" xml:space="preserve">
+    <value>Puppet 核验</value>
+  </data>
+  <data name="自动分类" xml:space="preserve">
+    <value>自动分类</value>
+  </data>
+  <data name="启动核验会话" xml:space="preserve">
+    <value>启动核验会话</value>
+  </data>
+  <data name="核验通过" xml:space="preserve">
+    <value>核验通过</value>
+  </data>
+  <data name="核验未通过" xml:space="preserve">
+    <value>核验未通过</value>
+  </data>
+  <data name="核验未通过原因" xml:space="preserve">
+    <value>现象或原因（会写进新建的源码问题）</value>
+  </data>
+  <data name="LedgerVerifyManualHint" xml:space="preserve">
+    <value>改动后待核验的点（需人工观察）。其中 {0} 条未分类，可点「自动分类」或右键分类。</value>
+  </data>
+  <data name="LedgerVerifyManualHintNone" xml:space="preserve">
+    <value>改动后待核验的点（需人工观察）。</value>
+  </data>
+  <data name="LedgerVerifyPuppetHint" xml:space="preserve">
+    <value>可自动核验的点（构建 / 命令 / Puppet 动作 / 截图），共 {0} 条。</value>
+  </data>
+  <data name="分类为人工核验" xml:space="preserve">
+    <value>分类为人工核验</value>
+  </data>
+  <data name="分类为 Puppet 核验" xml:space="preserve">
+    <value>分类为 Puppet 核验</value>
+  </data>
+  <data name="已通过" xml:space="preserve">
+    <value>已通过</value>
+  </data>
+  <data name="未通过" xml:space="preserve">
+    <value>未通过</value>
+  </data>
+  <data name="待分类" xml:space="preserve">
+    <value>待分类</value>
+  </data>
+  <data name="回归" xml:space="preserve">
+    <value>回归</value>
+  </data>
   <data name="HarnessTabRules" xml:space="preserve">
     <value>规则</value>
   </data>
@@ -2787,7 +2847,7 @@
     <value>0 = 不限制</value>
   </data>
   <data name="OutsideWriteWorkspace" xml:space="preserve">
-    <value>工作区外写入（本工作区）</value>
+    <value>工作区外访问（本工作区）</value>
   </data>
   <data name="OutsideWriteWorkspaceHint" xml:space="preserve">
     <value>仅对本工作区生效；设置里的全局开关对所有工作区生效</value>
@@ -2915,8 +2975,23 @@
   <data name="TargetTabActual" xml:space="preserve">
     <value>实际</value>
   </data>
+  <data name="TargetTabPreview" xml:space="preserve">
+    <value>预览</value>
+  </data>
+  <data name="TargetTabSource" xml:space="preserve">
+    <value>源码</value>
+  </data>
   <data name="TargetTabTemplate" xml:space="preserve">
     <value>模板</value>
+  </data>
+  <data name="TargetBannerStale" xml:space="preserve">
+    <value>（预览为已保存版本，保存后更新）</value>
+  </data>
+  <data name="TargetCommandFileDesc" xml:space="preserve">
+    <value>/target &lt;路径&gt; [要求]：打开工作区内文件的目标面板，.svg/.html/gltf 带预览；带要求=让本会话按它改</value>
+  </data>
+  <data name="SessionTargetPathNeeded" xml:space="preserve">
+    <value>/target 后面要写文件路径（本工作区内，例如 assets/logo.svg）</value>
   </data>
   <data name="TargetTipClean" xml:space="preserve">
     <value>无改动</value>
@@ -3245,5 +3320,26 @@
   </data>
   <data name="  · 协作 {0}" xml:space="preserve">
     <value>  · 协作 {0}</value>
+  </data>
+  <data name="重置为未分诊" xml:space="preserve">
+    <value>重置为未分诊</value>
+  </data>
+  <data name="转为源码类" xml:space="preserve">
+    <value>转为源码类</value>
+  </data>
+  <data name="转为Harness方案类" xml:space="preserve">
+    <value>转为Harness方案类</value>
+  </data>
+  <data name="LedgerResetTriageConfirm" xml:space="preserve">
+    <value>把这 {0} 条重置为未分诊？它们会回到「未分诊」栏重新分诊（triage 记录追加保留）。</value>
+  </data>
+  <data name="LedgerResetTriageDone" xml:space="preserve">
+    <value>重置为未分诊</value>
+  </data>
+  <data name="LedgerRetargetConfirm" xml:space="preserve">
+    <value>把这 {0} 条转为「{1}」？分类会立即生效（triage 记录追加保留）。</value>
+  </data>
+  <data name="LedgerRetargetTitle" xml:space="preserve">
+    <value>调整分类</value>
   </data>
 </root>

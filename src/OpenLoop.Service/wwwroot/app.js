@@ -911,7 +911,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   // 底部模型/强度下拉只在开轮/收尾时跟着「正在跑的那一轮实际用的」刷一次（WinForms 同一口径）：
   // 轮内不跟用户抢——中途选的模型留给下一轮。
   useEffect(() => {
-    const active = snapshot?.activeModel || '';
+    // 只有真的在跑才认「运行轮实际用的模型」：停止/中断收尾那一帧可能与 /stop 赛跑、仍带
+    // activeModel，认它会把用户刚选的模型拉回旧值（WinForms 侧同一口径）。
+    const active = snapshot?.state === 'running' ? (snapshot?.activeModel || '') : '';
     const shown = active || snapshot?.model || '';
     if (!shown) return;
     // 显示中的模型没变就不重刷（轮内手动选过之后 snapshot.model 跟上也不重刷）
@@ -1472,8 +1474,11 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       ? 'v' + snapshot.activationVersion + ' · ' + snapshot.featureCount + t(' 特征 · ') + snapshot.ruleCount + t(' 规则') : '—')));
 
   // 与 WinForms 的 DetailRows 同序：工作区（名 + 打开按钮）/ 模型 / 强度 / 上下文（上限下拉）/ 成本 / 状态
-  // 模型/强度/窗口以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮（activeModel 空 = 没在跑）
-  const activeModel = snapshot?.activeModel || '';
+  // 模型/强度/窗口以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮（activeModel 空 = 没在跑）。
+  // 非 running 帧一律当「没有在跑的那一轮」：停止/中断收尾帧可能仍带 activeModel（与 /stop 赛跑），
+  // 认它会压住用户新选的模型（详情页显示旧模型），而此后没有新帧来清。
+  const runningNow = snapshot?.state === 'running';
+  const activeModel = runningNow ? (snapshot?.activeModel || '') : '';
   const activeEffort = activeModel ? (snapshot?.activeEffort || '') : (snapshot?.effort || '');
   const contextLimit = (activeModel ? snapshot?.activeContextLimit : 0) || snapshot?.contextLimit || 0;
   const contextChoices = [

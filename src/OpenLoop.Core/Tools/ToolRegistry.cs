@@ -74,6 +74,7 @@ namespace OpenLoop.Core.Tools
             [
                 new Builtin.ReadEvidenceTool(workspaceRoot),
                 new Builtin.RecordFindingTool(workspaceRoot),
+                new Builtin.RecordRegressionTool(workspaceRoot),
                 new Builtin.MarkFindingTool(workspaceRoot),
                 new Builtin.ProposeTaskTool(workspaceRoot),
             ]).Concat(extra ?? []));

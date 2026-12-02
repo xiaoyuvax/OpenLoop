@@ -214,6 +214,9 @@ namespace OpenLoop.Service.Loop
             session.Title = ledger.Title;
 
             lock (_lock) _sessions[session.Id] = session;
+            // 留言板上建立本会话唯一的状态消息（角色/工作区/模型/标题）：同工作区的会话据此知道它是谁
+            OpenLoop.Service.Web.SessionBoard.Created(
+                AgentIdentity.IdForLoop(session.Id, session.Workspace), "Loop", session.Workspace, session.Model, session.Title);
             // I 重启后会话是懒建的：上次登记的协作监测在这里接着跑（与 A 侧 ResumeCollab 同语义）
             ResumeCollab(session.Id, session.Workspace);
             return snapshot(session);
@@ -485,7 +488,9 @@ namespace OpenLoop.Service.Loop
                     Immediate = true, Auto = true
                 });
 
-                if (session.State != Running)
+                // 用户停止过（Paused）的会话不因 agent 自动插的提示自己动起来：消息留在队列，
+                // 等新的用户输入激活它（与 WorkerSessionHost.EnqueueAuto 同一口径）。
+                if (session.State != Running && !session.Paused)
                 {
                     var batch = TakeBatch(session.Pending);
                     if (batch.Count > 0) Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel,

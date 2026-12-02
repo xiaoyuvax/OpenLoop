@@ -300,10 +300,13 @@ namespace OpenLoop.Service.Source
                 "src\\OpenLoop.I\\OpenLoop.I.csproj",
                 // openui 资产不是版本节点：改它必须同步改壳里的指纹常数（OpenUiAssets.cs），
                 // 两处一起构成本轮计划内的改动（壳升版 → 迭代末尾同步技能）。
-                "src\\OpenLoop.App\\OpenUiAssets.cs"
+                "src\\OpenLoop.App\\OpenUiAssets.cs",
+                // TCF 预览资产同理，指纹在 TcfAssets.cs，迭代末尾同步到 %APPDATA%\OpenLoop\tcf\runtime。
+                "src\\OpenLoop.App\\TcfAssets.cs"
             };
             // 技能资产整目录都算本轮计划内
             string openUiSkill = "src\\OpenUI\\skills\\openui\\";
+            string tcfRuntime = "src\\TCF\\runtime\\";
 
             var offending = new List<string>();
             foreach (string line in statusLines ?? [])
@@ -315,6 +318,7 @@ namespace OpenLoop.Service.Source
                 path = path.Trim('"').Replace('/', '\\');
                 if (allowed.Contains(path)) continue;
                 if (path.StartsWith(openUiSkill, StringComparison.OrdinalIgnoreCase)) continue;
+                if (path.StartsWith(tcfRuntime, StringComparison.OrdinalIgnoreCase)) continue;
                 offending.Add(path);
             }
             return offending;
@@ -451,6 +455,13 @@ namespace OpenLoop.Service.Source
                 AppSettings.GlobalSkillsPath, out string skillError);
             Add(new Iteration.Step("openui", skillError == null,
                 skillError ?? $"已同步 openui 技能 {skillFiles} 个文件到 {AppSettings.GlobalSkillsPath}"));
+
+            // TCF 预览页资产同一路径：壳内预览从 %APPDATA%\OpenLoop\tcf\runtime 加载
+            int tcfFiles = TcfPaths.SyncRuntime(
+                Path.Combine(SourceSync.SourceRoot, "src", "TCF", "runtime"),
+                AppPaths.TcfRuntimeDir, out string tcfError);
+            Add(new Iteration.Step("tcf", tcfError == null,
+                tcfError ?? $"已同步 TCF 预览资产 {tcfFiles} 个文件到 {AppPaths.TcfRuntimeDir}"));
 
             // 整轮成功才把本轮指纹提升为基准；失败保持旧基准，下一轮按同一个号重试
             VersionState.Promote(skipPromote ?? []);

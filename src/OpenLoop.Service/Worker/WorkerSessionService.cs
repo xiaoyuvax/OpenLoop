@@ -222,6 +222,9 @@ namespace OpenLoop.Service.Worker
                     .Concat([
                         new OpenLoop.Core.Tools.Builtin.RecordFindingTool(
                             workspace, source: "worker", projectScoped: true),
+                        // 改动后待回归核验的点（等本项目下一轮构建/换版后再验）
+                        new OpenLoop.Core.Tools.Builtin.RecordRegressionTool(
+                            workspace, source: "worker", projectScoped: true),
                         // 问题账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）
                         new OpenLoop.Core.Tools.Builtin.MarkFindingTool(workspace),
                         // 涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区（与用户渠道 /complain、/report host 平行）

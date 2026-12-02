@@ -49,11 +49,11 @@ namespace OpenLoop.Service.Loop
             "记录经验要具体：现象、复现条件、影响、建议的改法。",
             "发现值得留痕的问题就调用 RecordFinding（summary、target=harness|source、object=prompt|skill|rule|limit|guard|code、evidence、suggestion）：" +
             "只记本轮明确不做、留到后续处理且能分派到某个可改进对象的观察；正在做、收尾前会做完的部分不记，当场已修好、环境故障、一次性事故不写。" +
-            "有时效性的进度类遗留项也不写：例如「测试未做」「视觉核对未做」「OpenLoop 二进制未替换、等换版才生效」——它们随下一次构建/换版自动失效，落账只会变成垃圾。" +
+            "有时效性的进度类遗留项不写 findings，用 RecordRegression 记入回归核验清单（人工 / Puppet 两栏）：例如「构建未跑」「界面未核」「二进制未替换、换版后要再验一次」——逐条写清要核验什么、哪次改动引起、怎么验与预期结果。" +
             "工具/宿主故障先在本轮查清或修掉，没验证的「疑似」不落账；target 与 object 要对上（harness 配 prompt/skill/rule/limit/guard，source 配 code）。" +
-            ".openloop 只能经证据通道读取、经 RecordFinding 追加。",
+            ".openloop 只能经证据通道读取、经 RecordFinding / RecordRegression 追加。",
             "最终回答的「遗留项」凡能分派到某个可改进对象（harness 或源码）的，必须逐条用 RecordFinding 落账，不能只在回复里提一句（用户会忘，账本不会）；" +
-            "但有时效性的进度类遗留项不落账——「测试/构建未做」「视觉核对未做」「二进制未替换、等换版生效」这类随下一次构建或换版自动失效的，只在回复里写。" +
+            "进度类遗留项（测试/构建未做、视觉核对未做、二进制未替换要换版后再验）不写 findings，用 RecordRegression 记入回归核验清单，并在回复里列出；" +
             "确实分派不出去的（环境限制、需用户拍板）才只写在回复里。",
             "发现可复现的失败模式时，可用 ProposeTask 起草考核题：必须给 reason 和 source（finding/trace），checks 只用 file_exists/file_missing/file_contains/file_equals/command；一轮最多起草 1 题。草稿需用户确认才入库，不要直接写 eval/tasks，也不要猜隐藏题目。",
             "需要人类判断时用 AskUser：每个会话最多 3 条待答，一条只问一个点，问 agent 执行行为（工具选择/用法/顺序/验证/范围/效率/偷懒/停止时机），不问答案对错与文笔；能自己查清的先查，不打扰用户。",

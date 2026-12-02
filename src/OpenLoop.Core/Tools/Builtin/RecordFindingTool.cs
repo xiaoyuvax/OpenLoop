@@ -27,10 +27,10 @@ namespace OpenLoop.Core.Tools.Builtin
             ? "把一条本工作区项目尚未处置的问题追加写入 .openloop/loop/findings.jsonl（只追加）。" +
               "只记本工作区项目的问题，不记 OpenLoop 自身（OpenLoop 的问题用 ReportHost，用户走 /complain）；" +
               "只记能分派到 Prompt/Skill/Rule/Limit/Guard/源码的问题，一条只记一个对象；" +
-              "当场已修好的、环境故障、一次性事故不写；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项也不写。"
+              "当场已修好的、环境故障、一次性事故不写；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项不写 findings，用 RecordRegression 记入回归核验清单。"
             : "把一条尚未处置的观察追加写入 .openloop/loop/findings.jsonl（只追加，不改账本与 trace）。" +
               "只记能分派到 Prompt/Skill/Rule/Limit/Guard/源码的问题，一条只记一个对象；" +
-              "当场已修好的、环境故障、一次性事故不写；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项也不写。";
+              "当场已修好的、环境故障、一次性事故不写；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项不写 findings，用 RecordRegression 记入回归核验清单。";
         public string ParamsSchema =>
             "summary: string（一句话结论）; target: string（harness|source|unknown，默认 unknown）; " +
             "object: string（prompt|skill|rule|limit|guard|code|other，默认 other）; " +

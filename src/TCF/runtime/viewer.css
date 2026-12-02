@@ -1,0 +1,41 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #fff;
+}
+
+#tcf-svg {
+  display: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 8px;
+}
+
+#tcf-html {
+  display: none;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+}
+
+#tcf-canvas {
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+#tcf-msg {
+  display: none;
+  position: absolute;
+  inset: 0;
+  padding: 12px;
+  overflow: auto;
+  font: 12px/1.5 "Segoe UI", sans-serif;
+  color: #b3261e;
+  background: #fff;
+  white-space: pre-wrap;
+}

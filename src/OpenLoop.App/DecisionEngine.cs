@@ -267,11 +267,13 @@ namespace OpenLoop.App
         public sealed record DecisionAnswer(string Choice, double? Confidence, IReadOnlyDictionary<string, double> Probabilities);
 
         /// <summary>
-        /// 决策分诊：把一条 finding 当一个 state，问它该归哪一类（choice：harness / source / unknown）。
+        /// 决策分诊：把一条 finding 当一个 state，问它该归哪一类（默认 choice：harness / source / unknown）。
+        /// criteria 可换一套可选值（回归核验分类用 manual / puppet）。
         /// 返回 null = 该模型/端点不支持决策调用（调用方回落文本模型）。
         /// </summary>
         public static async Task<DecisionAnswer> AskAsync(AppSettings settings, string model, string state,
-            string instructions, CancellationToken ct = default)
+            string instructions, CancellationToken ct = default,
+            IReadOnlyDictionary<string, string> criteria = null)
         {
             var (baseUrl, key) = settings.EndpointFor(model);
             string endpoint = baseUrl?.Trim()?.TrimEnd('/') + "/systemone";
@@ -287,7 +289,7 @@ namespace OpenLoop.App
                     {
                         type = "choice",
                         instructions,
-                        criteria = new Dictionary<string, string>
+                        criteria = criteria ?? new Dictionary<string, string>
                         {
                             ["harness"] = "问题出在工作区可演进参数（提示词/技能/规则/限制/护栏），改配置能修",
                             ["source"] = "问题出在源码（Core/Service/A/I/壳/组件）的缺陷或设计，要改代码",

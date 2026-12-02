@@ -1,6 +1,7 @@
 # 设计：TCF —— TargetCentricFacility（左栏文本编辑器与目标工具架构）
 
 > 状态：**架构定稿（2026-11-24，用户给出设计要求）；实现完成（2026-11-25）**；运行时验收需迭代换版后按 §8.3 执行，现状见 §8.1。
+> 非文本目标（svg / html / gltf）**设计定稿（2026-12-02，用户拍板）**：svg / html 已实现，gltf 待补（实现状态见 §10.11）。
 > 目标读者：实现者；也用于判断改动是否越界。
 
 ## 1. 定性
@@ -273,4 +274,151 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 - **不做强制覆盖**：冲突只能 Reload 后重做。
 - **不做 Undo 动作**：回滚用反向替换。
 - **不做多缓冲**：切 Kind 有脏内容时三选一。
-- 非文本 Kind（svg / gltf / 网页）：沿用 `TargetSpec` 扩展约定，动作集到时候另定。
+- 非文本 Kind（svg / gltf / 网页）见 §10：方案已定，尚未实现。
+
+## 10. Web 呈现：SVG / HTML / glTF（三类均已实现）
+
+### 10.1 拍板结论（2026-12-02）
+
+用户采纳以下六条，实现时不再讨论：
+
+1. **HTML 包**：v1 只编辑入口 `.html`，同目录 css/js/图只读、预览取自磁盘；多文件可编辑留 v2。
+2. **glTF 雕塑面**：编辑覆盖层 sidecar，不直接改 `.gltf` / `.glb`。
+3. **3D 相机**：只有 gltf 预览允许用户拖轨道、滚轮缩放；SVG / HTML 预览保持锁定。
+4. **three.js vendor 进仓库**（离线可用），不从 CDN 取。
+5. **覆盖层落点**：`<workspace>/.openloop/tcf/`，不污染源文件所在目录。
+6. **闲置回收**：面板 30 分钟无动作自动关闭并销毁 WebView2 实例（详见 §10.6）。
+
+### 10.2 呈现与缓冲
+
+关键约束：**预览换控件，编辑仍走文本缓冲**——§4 的保存状态机、基线 hash 冲突、原子写回、
+三选一关闭一行不改。
+
+| 类型 | 只读资产 | 可写缓冲（面板正文） | 预览来源 |
+|---|---|---|---|
+| svg | — | `.svg` 文本本身 | 缓冲（`data:image/svg+xml` 进 `<img>`，不执行脚本） |
+| html | 同目录 css/js/图（只读） | 入口 `.html` 文本 | 磁盘已保存版本（外部资源靠同目录解析） |
+| gltf | `.gltf`/`.glb` + `.bin`/贴图（只读） | 覆盖层 JSON（节点 TRS/可见性、材质、相机、背景） | 资产 + 覆盖层叠加，内存实时 |
+
+- HTML 有脏缓冲时预览仍是已保存版本，面板提示条写「预览为已保存版本，保存后更新」；
+  SVG 每次编辑即时重渲染；glTF 覆盖层在内存里即时叠加到已加载资产（不重读文件）。
+- 注意 svg / glTF 与 html 的差别：前两者改缓冲就立刻能看到效果，html 要保存后才更新
+  （预览走磁盘，同目录 css/js 只能按已保存版本解析）。
+- glTF 覆盖层首次打开由渲染器 dump 全量节点骨架（每个节点当前 TRS）：它既是雕塑面，
+  也是 agent 的「目录」，不另加 `TargetOutline`。
+- 明确不做：把覆盖层烘焙回 glTF（`GLTFExporter` 留待以后）。
+
+### 10.3 TargetSpec 扩展
+
+- `TargetSpec` 加三字段：`Editor`（`text|svg|html|gltf`）、`Asset`（只读资产路径，gltf 用）、
+  `Sidecar`（可写缓冲路径，只有 gltf 与 `Path` 不同）。
+- `Kind` 仍是 `file`：`MainForm.Target.cs` 的转发、`TargetOpen` 白名单、寻址与账本登记都不动。
+  `TargetSpec.File` 按扩展名选 `Editor`：`.svg` → svg，`.html`/`.htm` → html，
+  `.gltf`/`.glb` → gltf，其余 → text。
+- `Path` 的含义按编辑器定：svg/html 就是源文件；gltf 时 `Path` = sidecar（可写）、
+  `Asset` = 模型文件（只读）。状态与提示分别报两个路径，不只报一个。
+- 寻址与白名单不动：`TargetSpec.File()`（`TargetPane.cs:77`）只校验传进来的那一个路径是否在
+  工作区根下，gltf 用它校验模型（`Asset`）；sidecar 由宿主固定在
+  `<workspace>/.openloop/tcf/` 下生成，本身就在工作区内，不需要第二条放行规则。
+  `SessionView.SyncTarget` / `LoopView.SyncTarget` 对 `FileKind` 直接早退，三类编辑器
+  都不登记账本、不参与 A/B 评测。
+
+### 10.4 预览控件
+
+- 新控件 `TargetPreviewView`：薄封装 WebView2，照 `BrowserView` 的 `EnsureCore`/`Pump` 模式，
+  **不复制** LoopApp 那套桥。
+- 两个虚拟域：`tcf.local` → 运行时资产目录（viewer 页 + three.js），
+  `tcf-asset.local` → 目标所在目录（不映射工作区根，避免页面 fetch 到工作区其它文件）。
+  `SetVirtualHostNameToFolderMapping` 按 CoreWebView2 实例生效，与 LoopApp 的
+  `openui.local`（`BrowserView.OpenUi.cs:25`，另一个实例）不冲突。
+- 不能用 `file://`：glTF 的外部 `.bin`/贴图在 `file://` 下被 CORS 挡。
+- 宿主 → 页面只走 `ExecuteScriptAsync`（`window.tcf.setSource(text)` / `setScene(json)`）；
+  **页面 → 宿主无通道**：不装 shim、不上报消息、不注册 Puppet 实例。
+- 安全：`IsWebMessageEnabled=false`、`IsDevToolsEnabled=false`、右键菜单关；
+  `NewWindowRequested` 全取消；只允许两个虚拟域与 `about:blank`；`PermissionRequested` 全拒；
+  HTML 再套 `iframe sandbox="allow-scripts"`（不给 `allow-same-origin`）。
+- 「模板 / 实际」两页对 web 类变成「预览 / 源码」（预览页只读）；源码页仍是只读 FCTB——
+  用户不直接打字，与 §8 一致。「实际」页仍只有 prompt 有。
+- undock 时工具栏一起搬（§8.1 已修，预览控件同受 `TargetPane` 布局管理）。
+
+### 10.5 动作
+
+- 6 个动作语义不变（`TargetRead/Replace/Append/Reload/RequestSave/Discard`），
+  行号 = 可写缓冲的行号（gltf 即覆盖层 JSON）。
+- 新增 `TargetShot`：截预览页，PNG 走 `PuppetArtifact`；面板在源码页时先切预览页再截，
+  面板折叠或未绑定目标时明确失败。形态照 `BrowserView.OpenUi.cs` 的 `LoopAppShot`。
+- 不新增 `TargetOutline` / `TargetSetNode`：节点与材质都在覆盖层里，读改即够。
+- `TargetState` 增 `editor`、`asset`、`sidecar`、`previewStale`、`webgl`；
+  `OperationResult` 形状不变。
+- 提示按 editor 分叉：svg/html 说「改源码行、用 TargetShot 看效果」；
+  gltf 说「改覆盖层 JSON，不要动资产文件」。
+
+### 10.6 闲置回收
+
+- 面板 30 分钟无动作 → 关闭面板并销毁 WebView2 实例（真正释放内存），不是只折叠。
+- 「动作」= 任一 `Target*` 动作成功、面板上的界面交互（切页 / 保存 / undock / dock / 关闭）、
+  外部文件 watcher 触发的刷新；页面内相机拖动不算（页面无回传通道，宿主看不到）。
+- 计时值复用账本 `limit.browser_idle`（默认 30，`FeatureCatalog.DefaultBrowserIdleMinutes`，
+  经 `LoopAppLayout.IdleMinutes(workspace)` 读取，按会话工作区取值），不新增 limit key：
+  两类设施回收的都是壳内 WebView2，共用同一份策略。
+- 例外（数据安全优先）：有未保存改动时到期不销毁，计时清零、状态标 `idleBlocked=dirty`；
+  脏内容不得因无人值守被静默丢弃。变干净后重新计时。
+- 销毁后重新打开 = 重建 WebView2 与缓冲（磁盘内容 + gltf 重新 dump 骨架），
+  不承诺保留页面状态。
+- 计时器在壳内（面板所属会话视图），A / I 不参与；undock 的独立窗口关闭即销毁，不走计时。
+
+### 10.7 资产与迭代
+
+- 仓库新增 `src/TCF/runtime/`：`viewer.html` / `viewer.js` / `viewer.css` /
+  `three/`（`three.module.min.js` + `GLTFLoader.js` + `BufferGeometryUtils.js` +
+  `SkeletonUtils.js` + `OrbitControls.js`）+ `LICENSE`（MIT）。
+- 运行位置 `%APPDATA%\OpenLoop\tcf\runtime`，由迭代末尾的同步步骤（与 `LoopAppPaths.SyncSkill`
+  同处）拷过去。
+- **指纹门**：照 `VerifyOpenUiAssetsGate`（`src/OpenLoop.App/OpenLoop.App.csproj`）加
+  `TcfAssets.Hash`。该目录不是版本节点，不同步指纹壳就不升版、迭代不会发这批资产——硬约束。
+- three.js 是 ESM 包：viewer 页用 `<script type="module">` + import map。Draco / KTX2 / meshopt
+  解码器默认不带，遇到 `extensionsRequired` 给明确错误（「该资产用了 Draco，当前预览不支持」），
+  不静默渲染空白。
+
+### 10.8 入口
+
+- 用户入口 `/target <路径> [要求]`（Worker / Loop 共用 `SessionView.TargetCommand`，
+  进 `Commands` 与 `FullViewCommands`）：不带要求只开面板；带要求 = 开面板 + 现有启用提示拼在消息前。
+- `TargetOpen(kind=file, path=…)` 继续可用，扩展名决定编辑器；agent 也能自己开。
+- 聊天区链接分流不动（`.svg`/`.html`/`.gltf` 仍进右侧文件预览），要雕塑面用 `/target`。
+
+### 10.9 实现顺序
+
+1. `TargetSpec.Editor/Asset/Sidecar` + `TargetPane` 双正文（FCTB / 预览）+ 两页模式，
+   先落 **svg**（单文件、实时预览、风险最小）。
+2. `TargetPreviewView`（虚拟域、导航白名单、无桥）+ `TargetShot` + 闲置回收（§10.6），svg 一并验证。
+3. **html**（预览走磁盘 + 脏提示）。
+4. **gltf**：viewer 页（three + GLTFLoader + OrbitControls）、首开 dump 骨架、覆盖层保存。
+5. 资产同步 + 指纹门 + 文档与 `AGENTS.md` 一句话。
+
+### 10.10 验收
+
+| 用例 | 判定 |
+|---|---|
+| svg | 改文本 → 预览即时变；保存后磁盘变；外部改文件 → 保存被拒 |
+| html | 改文本 → 提示「预览为已保存版本」；保存 → 预览刷新 |
+| gltf | 首开生成覆盖层（节点齐全）；改节点位置 → 预览变；保存只写覆盖层、资产 hash 不变 |
+| 安全 | 页面里 `fetch('/../.openloop/loop/findings.jsonl')` 打不到；`window.open` 被拦；无 Puppet 实例注册 |
+| 寻址 | 后台会话调 `TargetShot` 只截它自己的面板 |
+| 降级 | WebGL2 不可用 → `state.webgl=false` + 面板文案，不崩 |
+| 空闲 | 干净面板 30 分钟无动作 → 面板关闭、WebView2 销毁；脏面板到期不销毁、状态标 `idleBlocked` |
+| 窄栏 | 420 DIP 下可用；undock 后工具栏一起搬 |
+
+### 10.11 实现状态（2026-12-02）
+
+- 已实现：svg / html / **gltf** 三类 `TargetSpec.Editor` + 预览面
+  （`src/TCF/runtime/viewer.*` + `three/`，虚拟域 `tcf.local` / `tcf-asset.local`，无页面→宿主通道）、
+  「预览 / 源码」两页、`TargetShot`、闲置回收（`limit.browser_idle`，脏面板只标 `idleBlocked`）、
+  `/target <路径> [要求]`、运行时资产发布（`TcfPaths.SyncRuntime`，迭代步骤 `tcf` →
+  `%APPDATA%\OpenLoop\tcf\runtime`）。
+- gltf 细节：首开由渲染器 dump 节点骨架到覆盖层 sidecar（`<workspace>/.openloop/tcf/`），
+  覆盖层改动在内存里即时叠加到资产预览；保存只写覆盖层、资产文件 hash 不变。
+- 指纹门已落地：`TcfAssets.Hash` + `VerifyTcfAssetsGate`（`OpenLoop.App.csproj`），
+  改 `src/TCF/runtime` 不更新指纹会直接编译失败，迭代因此会同步新资产。
+- 直接跑工作树（不迭代）时预览资产不会自动发布：手工把 `src/TCF/runtime` 拷到
+  `%APPDATA%\OpenLoop\tcf\runtime`，否则面板提示「缺少 TCF 预览资产」。

@@ -25,6 +25,8 @@ namespace OpenLoop.App
         private readonly List<FindingEntry> _sourceEntries = new();
         private readonly List<FindingEntry> _harnessEntries = new();
         private readonly List<FindingEntry> _unknownEntries = new();
+        private readonly List<FindingEntry> _verifyManualEntries = new();
+        private readonly List<FindingEntry> _verifyPuppetEntries = new();
         private readonly Dictionary<CheckedListBox, int> _anchor = new();
         private bool _bulkCheck;
         // 「隐藏已处理」只影响显示，不改状态；对源码/Harness 两个终态栏生效
@@ -35,6 +37,8 @@ namespace OpenLoop.App
         internal const int TabUnknown = 0;
         internal const int TabSource = 1;
         internal const int TabHarness = 2;
+        internal const int TabVerifyManual = 3;
+        internal const int TabVerifyPuppet = 4;
 
         public LedgerForm()
         {
@@ -168,7 +172,8 @@ namespace OpenLoop.App
                 .ToList();
 
             // 定时刷新只重建有变化的部分：每 5 秒重排一次会让勾选/滚动位置在用户手里乱跳
-            string signature = string.Join("|", entries.Select(e => e.Finding.Id + ":" + e.Status + ":" + e.Target + ":" + e.Triaged));
+            string signature = string.Join("|", entries.Select(e =>
+                e.Finding.Id + ":" + e.Status + ":" + e.Target + ":" + e.Triaged + ":" + e.Verify));
             if (_populated && signature == _signature)
             {
                 _lblCandidate.Text = CandidateText(workspace);
@@ -179,9 +184,15 @@ namespace OpenLoop.App
 
             // 三栏按「是否正式分诊过」分：落账时自报的 target 只是初判，要过一次分诊才算分类。
             // 已分诊的条目是终态：done 也留在源码/Harness 栏（除非用户删除），不再回未分诊栏。
-            var source = entries.Where(e => e.Triaged && IsTarget(e, FindingTriage.Source)).ToList();
-            var harness = entries.Where(e => e.Triaged && IsTarget(e, FindingTriage.Harness)).ToList();
-            var unknown = entries.Where(e => !e.Triaged).ToList();
+            // 回归核验项不是待分诊的问题，只进「人工核验 / Puppet 核验」两栏。
+            var source = entries.Where(e => !e.Finding.Regression && e.Triaged && IsTarget(e, FindingTriage.Source)).ToList();
+            var harness = entries.Where(e => !e.Finding.Regression && e.Triaged && IsTarget(e, FindingTriage.Harness)).ToList();
+            var unknown = entries.Where(e => !e.Finding.Regression && !e.Triaged).ToList();
+
+            // 核验已通过（verified）或未通过已收尾（done）的条目不再排队；未分类的落在人工核验栏并标「待分类」
+            var verifyOpen = entries.Where(e => e.Finding.Regression && !IsVerifyClosed(e)).ToList();
+            var verifyManual = verifyOpen.Where(e => !IsPuppetVerify(e)).ToList();
+            var verifyPuppet = verifyOpen.Where(IsPuppetVerify).ToList();
 
             // 「隐藏已处理」：只影响显示（FindVisible 在 Show 里过滤），不改状态、不删记录
             if (_hideDoneSource) source = source.Where(e => !IsDone(e)).ToList();
@@ -193,15 +204,28 @@ namespace OpenLoop.App
             _harnessEntries.AddRange(harness);
             _unknownEntries.Clear();
             _unknownEntries.AddRange(unknown);
+            _verifyManualEntries.Clear();
+            _verifyManualEntries.AddRange(verifyManual);
+            _verifyPuppetEntries.Clear();
+            _verifyPuppetEntries.AddRange(verifyPuppet);
 
             Show(_lstSource, _sourceEntries, e => e.Status == FindingTriage.Open && e.Finding.Severity == "high");
             Show(_lstHarness, _harnessEntries, e => e.Status == FindingTriage.Open);
             Show(_lstUnknown, _unknownEntries, _ => false);
+            Show(_lstVerifyManual, _verifyManualEntries, _ => false);
+            Show(_lstVerifyPuppet, _verifyPuppetEntries, _ => false);
             _populated = true;
 
             _tabSource.Text = TabText(Localization.T("源码"), source);
             _tabHarness.Text = TabText(Localization.T("Harness 方案"), harness);
             _tabUnknown.Text = TabText(Localization.T("未分诊"), unknown);
+            _tabVerifyManual.Text = TabText(Localization.T("人工核验"), verifyManual);
+            _tabVerifyPuppet.Text = TabText(Localization.T("Puppet 核验"), verifyPuppet);
+            int pendingClassify = verifyManual.Count(e => string.IsNullOrEmpty(e.Verify));
+            _lblVerifyManualHint.Text = pendingClassify > 0
+                ? string.Format(Localization.T("LedgerVerifyManualHint"), pendingClassify)
+                : Localization.T("LedgerVerifyManualHintNone");
+            _lblVerifyPuppetHint.Text = string.Format(Localization.T("LedgerVerifyPuppetHint"), verifyPuppet.Count);
             _lblCandidate.Text = CandidateText(workspace);
             SyncTriageButton();
         }
@@ -226,6 +250,13 @@ namespace OpenLoop.App
         /// <summary>已处理 = 处理会话已回写 done（dropped 在 Reload 里就被滤掉，不算「已处理」）。</summary>
         private static bool IsDone(FindingEntry entry)
             => string.Equals(entry.Status, FindingTriage.Done, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>核验通过（verified）或未通过已收尾（done）：回归核验项不再排队。</summary>
+        private static bool IsVerifyClosed(FindingEntry entry)
+            => entry.Status is FindingTriage.Verified or FindingTriage.Done;
+
+        private static bool IsPuppetVerify(FindingEntry entry)
+            => string.Equals(entry.Verify, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase);
 
         private static string Count(string label, List<FindingEntry> entries)
         {
@@ -280,6 +311,9 @@ namespace OpenLoop.App
 
         private (string Query, string Type, string Status, string Level) FilterOf(CheckedListBox list)
         {
+            // 核验两页没有筛选条：别借用未分诊页的搜索框，否则那边输入会连带过滤核验列表
+            if (ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet))
+                return ("", "", "", "");
             var (search, type, status, level) = list == _lstSource
                 ? (_txtSearchSource, _cboTypeSource, _cboStatusSource, _cboLevelSource)
                 : list == _lstHarness
@@ -291,7 +325,11 @@ namespace OpenLoop.App
         }
 
         private List<FindingEntry> EntriesOf(CheckedListBox list)
-            => list == _lstSource ? _sourceEntries : list == _lstHarness ? _harnessEntries : _unknownEntries;
+            => list == _lstSource ? _sourceEntries
+                : list == _lstHarness ? _harnessEntries
+                : list == _lstVerifyManual ? _verifyManualEntries
+                : list == _lstVerifyPuppet ? _verifyPuppetEntries
+                : _unknownEntries;
 
         private void OnFilterChanged(object sender, EventArgs e)
         {
@@ -302,8 +340,11 @@ namespace OpenLoop.App
 
         /// <summary>全选：全部勾上；再点一次全部取消（只作用于当前筛选出来的行）。</summary>
         private void OnSelectAll(object sender, EventArgs e)
+            => SelectAll((sender as Control)?.Tag as CheckedListBox);
+
+        private void SelectAll(CheckedListBox list)
         {
-            if ((sender as Control)?.Tag is not CheckedListBox list || list.Items.Count == 0) return;
+            if (list == null || list.Items.Count == 0) return;
             bool clear = list.CheckedIndices.Count >= list.Items.Count;
             _bulkCheck = true;
             try
@@ -318,8 +359,11 @@ namespace OpenLoop.App
 
         /// <summary>删除：记为 dropped 并从列表隐去；账本原文保留（findings.jsonl 只追加）。</summary>
         private void OnDelete(object sender, EventArgs e)
+            => Delete((sender as Control)?.Tag as CheckedListBox);
+
+        private void Delete(CheckedListBox list)
         {
-            if ((sender as Control)?.Tag is not CheckedListBox list) return;
+            if (list == null) return;
             var ids = Checked(list);
             if (ids.Count == 0)
             {
@@ -334,6 +378,407 @@ namespace OpenLoop.App
                 FindingTriage.Append(_workspace, id, FindingTriage.Dropped, note: "用户删除", by: "user");
             Log($"已删除 {ids.Count} 条：{string.Join("、", ids)}");
             Reload();
+        }
+
+        /// <summary>列表右键菜单：把底部操作搬进菜单（入口冗余），另加「重置为未分诊」与改判分类。</summary>
+        private void OnListMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right || sender is not CheckedListBox list) return;
+            bool harness = ReferenceEquals(list, _lstHarness);
+            bool source = ReferenceEquals(list, _lstSource);
+            bool verify = ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet);
+
+            var items = new List<AntdUI.IContextMenuStripItem>
+            {
+                new AntdUI.ContextMenuStripItem(Localization.T("全选")) { ID = "selectall" },
+                new AntdUI.ContextMenuStripItem(Localization.T("删除")) { ID = "delete" }
+            };
+            if (source || harness)
+            {
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("隐藏已处理"))
+                {
+                    ID = "hidetoggle",
+                    Checked = harness ? _hideDoneHarness : _hideDoneSource
+                });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("清理已处理")) { ID = "cleanup" });
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+                // 已分诊的终态条目允许重新分诊 / 改判分类：triage 记录追加保留，账本原文不动
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("重置为未分诊")) { ID = "reset" });
+                items.Add(new AntdUI.ContextMenuStripItem(
+                    Localization.T(source ? "转为Harness方案类" : "转为源码类")) { ID = "retarget" });
+            }
+            else if (verify)
+            {
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("核验通过")) { ID = "verifypass" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("核验未通过")) { ID = "verifyfail" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为人工核验")) { ID = "verifymanual" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为 Puppet 核验")) { ID = "verifypuppet" });
+            }
+            else
+            {
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("启动分诊")) { ID = "triagestart" });
+            }
+            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("刷新状态")) { ID = "refresh" });
+            items.Add(new AntdUI.ContextMenuStripItemDivider());
+            items.Add(new AntdUI.ContextMenuStripItem(Localization.T("MenuImprovePage"))
+            {
+                ID = "improve",
+                IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text)
+            });
+
+            AntdUI.ContextMenuStrip.open(list, item => OnListMenu(list, item?.ID), items.ToArray());
+        }
+
+        private void OnListMenu(CheckedListBox list, string id)
+        {
+            switch (id)
+            {
+                case "selectall":
+                    SelectAll(list);
+                    break;
+                case "delete":
+                    Delete(list);
+                    break;
+                case "hidetoggle":
+                    var check = ReferenceEquals(list, _lstHarness) ? _chkHideDoneHarness : _chkHideDoneSource;
+                    check.Checked = !check.Checked;   // OnHideDoneChanged 里 Reload
+                    break;
+                case "cleanup":
+                    CleanupDone(list);
+                    break;
+                case "reset":
+                    ResetToUnknown(list);
+                    break;
+                case "retarget":
+                    Retarget(list);
+                    break;
+                case "verifypass":
+                    VerifyPass(list);
+                    break;
+                case "verifyfail":
+                    VerifyFail(list);
+                    break;
+                case "verifymanual":
+                    SetVerify(list, FindingTriage.VerifyManual);
+                    break;
+                case "verifypuppet":
+                    SetVerify(list, FindingTriage.VerifyPuppet);
+                    break;
+                case "triagestart":
+                    OnTriageStart(list, EventArgs.Empty);
+                    break;
+                case "refresh":
+                    OnRefresh(list, EventArgs.Empty);
+                    break;
+                case "improve":
+                    OnImprovePage(list, EventArgs.Empty);
+                    break;
+            }
+        }
+
+        /// <summary>重置为未分诊：勾选条目写 target=unknown 回到未分诊栏重新分诊（triage 记录追加保留）。</summary>
+        private void ResetToUnknown(CheckedListBox list)
+        {
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要重置的 findings");
+                return;
+            }
+            if (MessageBox.Show(this,
+                    string.Format(Localization.T("LedgerResetTriageConfirm"), ids.Count),
+                    Localization.T("LedgerResetTriageDone"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, status: null, target: FindingTriage.Unknown,
+                    note: "用户重置为未分诊", by: "user");
+            Log($"已重置 {ids.Count} 条为未分诊：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        /// <summary>手动改判分类：源码栏勾选条目转 Harness、Harness 栏转源码（triage 记录追加保留）。</summary>
+        private void Retarget(CheckedListBox list)
+        {
+            bool toHarness = ReferenceEquals(list, _lstSource);
+            string target = toHarness ? FindingTriage.Harness : FindingTriage.Source;
+            string label = Localization.T(toHarness ? "转为Harness方案类" : "转为源码类");
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要调整分类的 findings");
+                return;
+            }
+            if (MessageBox.Show(this,
+                    string.Format(Localization.T("LedgerRetargetConfirm"), ids.Count, label),
+                    Localization.T("LedgerRetargetTitle"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, status: null, target: target,
+                    note: "用户手动调整分类", by: "user");
+            Log($"已转 {ids.Count} 条为{label}：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        // ── 回归核验：人工 / Puppet 两栏 ───────────────────────────────────────────
+
+        /// <summary>核验通过：收尾该核验项（status=verified, verify=passed），从两栏隐去。</summary>
+        private void OnVerifyPass(object sender, EventArgs e)
+            => VerifyPass((sender as Control)?.Tag as CheckedListBox);
+
+        private void VerifyPass(CheckedListBox list)
+        {
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要核验的条目");
+                return;
+            }
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, FindingTriage.Verified,
+                    verify: FindingTriage.VerifyPassed, note: "用户核验通过", by: "user");
+            Log($"核验通过 {ids.Count} 条：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        /// <summary>
+        /// 核验未通过：收尾该核验项（done + verify=failed），并为每条新建一条源码问题
+        /// （核验项不是问题，未通过说明改动还有缺陷，回到源码栏处理）。
+        /// </summary>
+        private void OnVerifyFail(object sender, EventArgs e)
+            => VerifyFail((sender as Control)?.Tag as CheckedListBox);
+
+        private void VerifyFail(CheckedListBox list)
+        {
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要标记未通过的条目");
+                return;
+            }
+
+            var input = new AntdUI.Input
+            {
+                Text = "",
+                Width = 320,
+                Height = 34,
+                Radius = 8,
+                BorderWidth = 1,
+                PlaceholderText = Localization.T("核验未通过原因")
+            };
+            if (AntdUI.Modal.open(this, Localization.T("核验未通过"), input) != DialogResult.OK) return;
+            string reason = input.Text?.Trim() ?? "";
+            if (reason.Length == 0) reason = "未说明";
+
+            var entries = FindingTriage.Entries(_workspace)
+                .Where(entry => ids.Contains(entry.Finding.Id))
+                .ToList();
+            foreach (var entry in entries)
+            {
+                FindingTriage.Append(_workspace, entry.Finding.Id, FindingTriage.Done,
+                    verify: FindingTriage.VerifyFailed, note: "核验未通过：" + reason, by: "user");
+                string id = FindingsLog.Append(_workspace,
+                    "回归核验未通过：" + (entry.Finding.Summary ?? entry.Finding.Id),
+                    source: "user", target: FindingTriage.Source, objectKind: "code",
+                    kind: "quality", severity: "warn",
+                    evidence: $"回归核验 {entry.Finding.Id} 未通过：{reason}",
+                    suggestion: entry.Finding.Suggestion);
+                // 未通过已经确定是源码缺陷：直接判 source，落进「源码」栏等处理，不再走一轮分诊
+                FindingTriage.Append(_workspace, id, FindingTriage.Open, target: FindingTriage.Source,
+                    note: "回归核验未通过，自动转源码", by: "user");
+            }
+            Log($"核验未通过 {entries.Count} 条，已为每条新建源码问题：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        /// <summary>手动分类：人工 / Puppet（只改 verify，状态留在 open）。</summary>
+        private void SetVerify(CheckedListBox list, string verify)
+        {
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要分类的条目");
+                return;
+            }
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, status: null, verify: verify,
+                    note: "用户手动分类", by: "user");
+            Log($"已分类 {ids.Count} 条为{(verify == FindingTriage.VerifyPuppet ? "Puppet 核验" : "人工核验")}：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        private static readonly IReadOnlyDictionary<string, string> VerifyCriteria = new Dictionary<string, string>
+        {
+            [FindingTriage.VerifyManual] = "必须人工核验：涉及视觉、交互手感、需要人判断的效果，自动化观察不到",
+            [FindingTriage.VerifyPuppet] = "可 Puppet 核验：能用 Puppet / 命令 / 构建 / 截图 / 状态读取自动观察结果"
+        };
+
+        /// <summary>人工核验栏「自动分类」：把待分类（verify 为空）的条目判成 manual / puppet。</summary>
+        private async void OnVerifyClassify(object sender, EventArgs e)
+        {
+            if (_busy) return;
+            var ids = Checked(_lstVerifyManual);
+            var entries = _verifyManualEntries
+                .Where(entry => string.IsNullOrEmpty(entry.Verify))
+                .Where(entry => ids.Count == 0 || ids.Contains(entry.Finding.Id))
+                .ToList();
+            if (entries.Count == 0)
+            {
+                Log("人工核验栏没有待分类条目");
+                return;
+            }
+
+            string decisionModel = DecisionModel;
+            var host = Host;
+            if (decisionModel.Length == 0)
+            {
+                // 没有决策模型就回落文本模型会话分类（与分诊的回落路径同一套）
+                if (host == null || _model.Length == 0)
+                {
+                    Log("没有配置模型，无法分类");
+                    return;
+                }
+                StartSession(host, "回归核验分类 " + DateTime.Now.ToString("HH:mm"),
+                    _model, BuildVerifyClassifyPrompt(entries, loop: IsHostWorkspace));
+                Log($"分类会话已打开：{entries.Count} 条；模型 {_model}（回落文本模型）");
+                return;
+            }
+
+            var settings = _settings?.Invoke();
+            _busy = true;
+            try
+            {
+                var results = new List<(FindingEntry Entry, string Choice, double? Confidence, string Error)>();
+                foreach (var entry in entries)
+                {
+                    string state = string.Join("\n", new[]
+                    {
+                        $"id: {entry.Finding.Id}",
+                        "summary: " + entry.Finding.Summary,
+                        string.IsNullOrWhiteSpace(entry.Finding.Evidence) ? null : "evidence: " + entry.Finding.Evidence,
+                        string.IsNullOrWhiteSpace(entry.Finding.Suggestion) ? null : "suggestion: " + entry.Finding.Suggestion
+                    }.Where(line => line != null));
+                    try
+                    {
+                        var answer = await DecisionEngine.AskAsync(settings, decisionModel, state,
+                            "这条待回归核验项该由谁核验？", CancellationToken.None, VerifyCriteria);
+                        results.Add((entry, answer.Choice, answer.Confidence, null));
+                    }
+                    catch (Exception ex)
+                    {
+                        results.Add((entry, null, null, ex.Message));
+                    }
+                }
+
+                var ok = results.Where(r => r.Error == null).ToList();
+                if (ok.Count == 0)
+                {
+                    Log("决策引擎调用全部失败（" + string.Join("；", results.Select(r => r.Error).Distinct().Take(2))
+                        + "），未分类；可在右键菜单手动分类");
+                    return;
+                }
+                foreach (var r in ok)
+                {
+                    string verify = string.Equals(r.Choice, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase)
+                        ? FindingTriage.VerifyPuppet
+                        : FindingTriage.VerifyManual;
+                    FindingTriage.Append(_workspace, r.Entry.Finding.Id, status: null, verify: verify,
+                        note: $"决策引擎 {decisionModel} 分类（confidence={r.Confidence?.ToString("0.00") ?? "—"}）",
+                        by: "decision-engine");
+                    Log($"  {r.Entry.Finding.Id} → {(verify == FindingTriage.VerifyPuppet ? "Puppet 核验" : "人工核验")}：{r.Entry.Finding.Summary}");
+                }
+                Reload();
+                Log($"分类完成（{decisionModel}）：{ok.Count} 条"
+                    + (results.Count > ok.Count ? $"，{results.Count - ok.Count} 条调用失败（未分类）" : ""));
+            }
+            finally
+            {
+                _busy = false;
+            }
+        }
+
+        /// <summary>Puppet 核验栏「启动核验会话」：起会话逐条自动核验，回写 verified / done+failed。</summary>
+        private void OnVerifyStart(object sender, EventArgs e)
+        {
+            var ids = Checked(_lstVerifyPuppet);
+            var entries = ids.Count == 0
+                ? _verifyPuppetEntries.ToList()
+                : _verifyPuppetEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
+            if (entries.Count == 0)
+            {
+                Log("Puppet 核验栏没有条目");
+                return;
+            }
+            var host = Host;
+            if (host == null)
+            {
+                Log("无法启动会话：宿主窗体不可用");
+                return;
+            }
+            if (_model.Length == 0)
+            {
+                Log("没有配置模型，无法启动核验会话");
+                return;
+            }
+            foreach (var entry in entries)
+                FindingTriage.Append(_workspace, entry.Finding.Id, FindingTriage.Processing,
+                    note: "已启动核验会话", by: "user");
+            StartSession(host, "核验回归项 " + DateTime.Now.ToString("HH:mm"),
+                _model, BuildVerifyPrompt(entries, loop: IsHostWorkspace));
+            Log($"已启动核验会话：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；"
+                + $"{(IsHostWorkspace ? "Loop" : "Worker")} 会话");
+            Reload();
+        }
+
+        private static string BuildVerifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("用户在「问题账本」的「Puppet 核验」栏选了这些回归核验项，逐条自动核验。");
+            sb.AppendLine("它们都是「改动已落盘、结果还没验证」的观察点：要构建、换版、真实操作或多轮会话之后才能看到结果。");
+            sb.AppendLine();
+            foreach (var entry in entries)
+            {
+                sb.Append("- ").Append(entry.Finding.Id).Append(" · ").AppendLine(entry.Finding.Summary);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
+                    sb.Append("  哪次改动引起：").AppendLine(entry.Finding.Evidence);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Suggestion))
+                    sb.Append("  怎么验：").AppendLine(entry.Finding.Suggestion);
+            }
+            sb.AppendLine();
+            sb.AppendLine("做法：");
+            sb.AppendLine("1. 先按「怎么验」跑真实路径：构建 / 测试 / 命令 / 工具表里的 Puppet 动作 / 截图 / 状态读取；没有 Puppet 工具就用 Shell 与构建。");
+            sb.AppendLine("2. 一条只判一条；一次操作能同时观察到的合并判断。");
+            sb.AppendLine("3. 通过：MarkFinding(id=\"F-xxx\", status=\"verified\", note=\"怎么验的 + 实际结果\")。");
+            sb.AppendLine("4. 未通过：MarkFinding(id=\"F-xxx\", status=\"done\", verify=\"failed\", note=\"现象 + 原因\")，");
+            sb.AppendLine("   并另用 RecordFinding 记一条源码问题（target=\"source\", object=\"code\", evidence=原核验项 id + 现象）。");
+            sb.AppendLine("5. 没法核验（缺环境 / 缺权限 / 需用户操作）：保留原状态，在回复里说明卡点，不要标 verified。");
+            sb.AppendLine("6. 不要提交、不要发布、不要替换二进制。");
+            if (loop)
+                sb.AppendLine("   你是本工作区的 Loop：二进制替换与换版一律走迭代流程。");
+            return sb.ToString();
+        }
+
+        private static string BuildVerifyClassifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("用户在「问题账本」里要求把这些回归核验项分成「人工核验 / Puppet 核验」两类，逐条判，一条一个调用：");
+            sb.AppendLine();
+            foreach (var entry in entries)
+            {
+                sb.Append("- ").Append(entry.Finding.Id).Append(" · ").AppendLine(entry.Finding.Summary);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
+                    sb.Append("  哪次改动引起：").AppendLine(entry.Finding.Evidence);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Suggestion))
+                    sb.Append("  怎么验：").AppendLine(entry.Finding.Suggestion);
+            }
+            sb.AppendLine();
+            sb.AppendLine("判据：能用自动化观察（构建、命令、Puppet 动作、截图、状态读取）得到确定结果的 → MarkFinding(id, verify=\"puppet\")；");
+            sb.AppendLine("只能人看 / 人判断（视觉、交互手感、主观效果）→ MarkFinding(id, verify=\"manual\")。");
+            sb.AppendLine("只分类，不要核验、不要改代码。");
+            return sb.ToString();
         }
 
         /// <summary>「隐藏已处理」开关：只影响当前栏的显示，状态与账本不动。</summary>
@@ -357,8 +802,11 @@ namespace OpenLoop.App
         /// 会丢掉这些条目在账本里的可见性，必须经用户确认；随「隐藏已处理」打开时一键收纳。
         /// </summary>
         private void OnCleanupDone(object sender, EventArgs e)
+            => CleanupDone((sender as Control)?.Tag as CheckedListBox);
+
+        private void CleanupDone(CheckedListBox list)
         {
-            if ((sender as Control)?.Tag is not CheckedListBox list) return;
+            if (list == null) return;
             bool harness = ReferenceEquals(list, _lstHarness);
             string tab = harness ? "Harness" : Localization.T("源码");
             var entries = (harness ? _harnessEntries : _sourceEntries).Where(IsDone).ToList();
@@ -420,7 +868,8 @@ namespace OpenLoop.App
         private void OnRefresh(object sender, EventArgs e)
         {
             Reload();
-            Log($"已刷新：源码 {_lstSource.Items.Count} · Harness {_lstHarness.Items.Count} · 未分诊 {_lstUnknown.Items.Count}");
+            Log($"已刷新：源码 {_lstSource.Items.Count} · Harness {_lstHarness.Items.Count} · 未分诊 {_lstUnknown.Items.Count}"
+                + $" · 人工核验 {_lstVerifyManual.Items.Count} · Puppet 核验 {_lstVerifyPuppet.Items.Count}");
         }
 
         private void OnTick(object sender, EventArgs e)
@@ -820,6 +1269,18 @@ namespace OpenLoop.App
                 var finding = Entry.Finding;
                 string summary = finding.Summary ?? "";
                 if (summary.Length > 90) summary = summary[..90] + "…";
+                if (finding.Regression)
+                {
+                    string verify = Entry.Verify switch
+                    {
+                        FindingTriage.VerifyPuppet => Localization.T("Puppet 核验"),
+                        FindingTriage.VerifyManual => Localization.T("人工核验"),
+                        FindingTriage.VerifyPassed => Localization.T("已通过"),
+                        FindingTriage.VerifyFailed => Localization.T("未通过"),
+                        _ => Localization.T("待分类")
+                    };
+                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}] · {summary}";
+                }
                 string status = Entry.Status switch
                 {
                     FindingTriage.Open => Localization.T("LedgerStatusOpen"),

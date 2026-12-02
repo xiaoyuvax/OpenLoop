@@ -14,6 +14,12 @@ namespace OpenLoop.Core.Store
         /// <summary>分诊改判的方向（harness/source/unknown）；没改判过为 null。</summary>
         public string Target { get; init; }
 
+        /// <summary>
+        /// 回归核验的归属与结果（只对 <see cref="FindingRecord.Regression"/> 条目有意义）：
+        /// manual（必须人工）/ puppet（可 Puppet）/ passed（已通过）/ failed（未通过）；没分类过为 null。
+        /// </summary>
+        public string Verify { get; init; }
+
         public string Batch { get; init; }
         public string Note { get; init; }
         public string By { get; init; }
@@ -33,6 +39,9 @@ namespace OpenLoop.Core.Store
         public string Status { get; init; } = FindingTriage.Open;
         public string Batch { get; init; }
         public string Note { get; init; }
+
+        /// <summary>回归核验归属与结果（manual/puppet/passed/failed）；非回归条目恒为 null。</summary>
+        public string Verify { get; init; }
     }
 
     /// <summary>
@@ -47,6 +56,14 @@ namespace OpenLoop.Core.Store
         public const string Processing = "processing";
         public const string Done = "done";
         public const string Dropped = "dropped";
+
+        /// <summary>回归核验项通过后的终态（只用于 Regression 条目）。</summary>
+        public const string Verified = "verified";
+
+        public const string VerifyManual = "manual";
+        public const string VerifyPuppet = "puppet";
+        public const string VerifyPassed = "passed";
+        public const string VerifyFailed = "failed";
 
         public const string Harness = "harness";
         public const string Source = "source";
@@ -69,7 +86,8 @@ namespace OpenLoop.Core.Store
 
         public static void Append(
             string workspace, string id, string status,
-            string batch = null, string note = null, string by = "loop", string target = null)
+            string batch = null, string note = null, string by = "loop", string target = null,
+            string verify = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("工作区与 finding id 不能为空");
@@ -80,6 +98,7 @@ namespace OpenLoop.Core.Store
                 at = DateTimeOffset.UtcNow.ToString("O"),
                 status = string.IsNullOrWhiteSpace(status) ? Open : status.Trim(),
                 target = string.IsNullOrWhiteSpace(target) ? null : target.Trim(),
+                verify = string.IsNullOrWhiteSpace(verify) ? null : verify.Trim(),
                 batch,
                 note,
                 by = string.IsNullOrWhiteSpace(by) ? "loop" : by.Trim()
@@ -112,16 +131,18 @@ namespace OpenLoop.Core.Store
             return list;
         }
 
-        /// <summary>该 finding 的最后状态；从没分诊过返回 null。</summary>
+        /// <summary>该 finding 的最后状态；从没分诊过返回 open（账本口径：无记录 = 未分诊 = open）。</summary>
         public static string StatusOf(string workspace, string id)
-            => Read(workspace).LastOrDefault(r => string.Equals(r.Id, id, StringComparison.Ordinal))?.Status;
+            => Read(workspace).LastOrDefault(r => string.Equals(r.Id, id, StringComparison.Ordinal))?.Status
+               ?? Open;
 
-        /// <summary>还没被处置的 findings（从没分诊过，或最后状态是 open）。</summary>
+        /// <summary>还没被处置的 findings（从没分诊过，或最后状态是 open）。回归核验项不算问题，不进这个队列。</summary>
         public static IReadOnlyList<FindingRecord> OpenFindings(string workspace)
         {
             var status = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var record in Read(workspace)) status[record.Id] = record.Status ?? Open;
             return FindingsLog.Read(workspace)
+                .Where(f => !f.Regression)
                 .Where(f => !status.TryGetValue(f.Id, out var s) || s == Open)
                 .ToList();
         }
@@ -135,30 +156,40 @@ namespace OpenLoop.Core.Store
             // 否则条目会在账本「源码」栏与「未分诊」栏之间跳（AGENTS.md：triage.jsonl 里
             // 有带 target 的记录就算分诊过）；显式改判（带 target）仍以最后一次为准。
             var targetOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            var verifyOf = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var record in Read(workspace))
             {
                 latest[record.Id] = record;
                 if (!string.IsNullOrWhiteSpace(record.Target)) targetOf[record.Id] = record.Target;
+                if (!string.IsNullOrWhiteSpace(record.Verify)) verifyOf[record.Id] = record.Verify;
             }
             return FindingsLog.Read(workspace).Select(f =>
             {
                 latest.TryGetValue(f.Id, out var record);
                 targetOf.TryGetValue(f.Id, out var target);
+                verifyOf.TryGetValue(f.Id, out var verify);
+                // target=unknown 不算正式分诊：决策引擎判 unknown、以及账本「重置为未分诊」
+                // 都写 target=unknown，条目据此回到未分诊栏重新分诊（否则三栏都不显示）
+                bool triaged = !string.IsNullOrWhiteSpace(target)
+                    && !string.Equals(target, Unknown, StringComparison.OrdinalIgnoreCase);
                 return new FindingEntry
                 {
                     Finding = f,
                     Target = string.IsNullOrWhiteSpace(target) ? f.Target : target,
-                    Triaged = !string.IsNullOrWhiteSpace(target),
+                    Triaged = triaged,
                     Status = record?.Status ?? Open,
                     Batch = record?.Batch,
-                    Note = record?.Note
+                    Note = record?.Note,
+                    Verify = verify
                 };
             }).ToList();
         }
 
-        /// <summary>还没被处置的 findings（带有效方向）：分诊与派单按它过滤。</summary>
+        /// <summary>还没被处置的 findings（带有效方向）：分诊与派单按它过滤。回归核验项不参与分诊。</summary>
         public static IReadOnlyList<FindingEntry> OpenEntries(string workspace)
-            => Entries(workspace).Where(e => e.Status == Open).ToList();
+            => Entries(workspace)
+                .Where(e => !e.Finding.Regression && e.Status == Open)
+                .ToList();
 
         /// <summary>把源码类 findings 写成交给下一次 Loop 会话处理的派单。</summary>
         // shortcut: 派单只写一次、处理完不回收，队列随批次累积；要清理时再加「处理完回写 done」

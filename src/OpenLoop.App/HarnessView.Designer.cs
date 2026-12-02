@@ -19,6 +19,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnMode;
         private AntdUI.Button _btnTriage;
         private AntdUI.Button _btnSourceFindings;
+        private AntdUI.Button _btnVerify;
         private AntdUI.Button _btnImprove;
         private SunkenSeparator _sepLedger;
         private AntdUI.Label _lblCandidate;
@@ -51,6 +52,7 @@ namespace OpenLoop.App
             _btnRule = new AntdUI.Button();
             _btnTriage = new AntdUI.Button();
             _btnSourceFindings = new AntdUI.Button();
+            _btnVerify = new AntdUI.Button();
             _btnImprove = new AntdUI.Button();
             _sepLedger = new SunkenSeparator();
             _btnPrompt = new AntdUI.Button();
@@ -152,6 +154,16 @@ namespace OpenLoop.App
             _btnSourceFindings.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
             _btnSourceFindings.Margin = new Padding(0, 0, 0, 8);
             _btnSourceFindings.Click += OnOpenLedgerTab;
+
+            // 「回归核验」：改动后待核验的点（等下一轮构建/换版后处理），打开账本的人工核验页
+            _btnVerify.Name = "btnVerify";
+            _btnVerify.Text = Localization.T("LedgerVerify");
+            _btnVerify.Radius = 8;
+            _btnVerify.Height = 34;
+            _btnVerify.Width = 236;
+            _btnVerify.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
+            _btnVerify.Margin = new Padding(0, 0, 0, 8);
+            _btnVerify.Click += OnOpenLedgerTab;
 
             //「改进此页」：对 Harness 侧栏页起改进 Loop 会话（宿主是 MainForm 时才可用）
             _btnImprove.Name = "btnImprove";
@@ -259,6 +271,7 @@ namespace OpenLoop.App
             _flow.Controls.Add(_sepLedger);
             _flow.Controls.Add(_btnTriage);
             _flow.Controls.Add(_btnSourceFindings);
+            _flow.Controls.Add(_btnVerify);
             _flow.Controls.Add(_btnImprove);
             _flow.Controls.Add(_lblCandidate);
             _flow.Controls.Add(_lblHint);

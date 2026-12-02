@@ -27,6 +27,8 @@ namespace OpenLoop.App
         private AntdUI.TabPage _tabUnknown;
         private AntdUI.TabPage _tabSource;
         private AntdUI.TabPage _tabHarness;
+        private AntdUI.TabPage _tabVerifyManual;
+        private AntdUI.TabPage _tabVerifyPuppet;
         private AntdUI.Button _btnImprove;
         private TableLayoutPanel _pageSource;
         private TableLayoutPanel _pageHarness;
@@ -79,6 +81,30 @@ namespace OpenLoop.App
         private TextBox _txtLog;
         private System.Windows.Forms.Timer _timer;
 
+        // 回归核验两页（简化布局：提示行 + 列表 + 操作条，不做类型/状态筛选）
+        private TableLayoutPanel _pageVerifyManual;
+        private TableLayoutPanel _pageVerifyPuppet;
+        private AntdUI.Label _lblVerifyManualHint;
+        private AntdUI.Label _lblVerifyPuppetHint;
+        private CheckedListBox _lstVerifyManual;
+        private CheckedListBox _lstVerifyPuppet;
+        private TableLayoutPanel _barVerifyManual;
+        private TableLayoutPanel _barVerifyPuppet;
+        private FlowLayoutPanel _groupVerifyManualLeft;
+        private FlowLayoutPanel _groupVerifyManualRight;
+        private FlowLayoutPanel _groupVerifyPuppetLeft;
+        private FlowLayoutPanel _groupVerifyPuppetRight;
+        private AntdUI.Button _btnSelectAllVerifyManual;
+        private AntdUI.Button _btnSelectAllVerifyPuppet;
+        private AntdUI.Button _btnDeleteVerifyManual;
+        private AntdUI.Button _btnDeleteVerifyPuppet;
+        private AntdUI.Button _btnPassVerifyManual;
+        private AntdUI.Button _btnPassVerifyPuppet;
+        private AntdUI.Button _btnClassifyVerify;
+        private AntdUI.Button _btnVerifyStart;
+        private AntdUI.Button _btnVerifyManualRefresh;
+        private AntdUI.Button _btnVerifyPuppetRefresh;
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -114,6 +140,30 @@ namespace OpenLoop.App
             _tabUnknown = new AntdUI.TabPage();
             _tabSource = new AntdUI.TabPage();
             _tabHarness = new AntdUI.TabPage();
+            _tabVerifyManual = new AntdUI.TabPage();
+            _tabVerifyPuppet = new AntdUI.TabPage();
+            _pageVerifyManual = new TableLayoutPanel();
+            _pageVerifyPuppet = new TableLayoutPanel();
+            _lblVerifyManualHint = new AntdUI.Label();
+            _lblVerifyPuppetHint = new AntdUI.Label();
+            _lstVerifyManual = new CheckedListBox();
+            _lstVerifyPuppet = new CheckedListBox();
+            _barVerifyManual = new TableLayoutPanel();
+            _barVerifyPuppet = new TableLayoutPanel();
+            _groupVerifyManualLeft = new FlowLayoutPanel();
+            _groupVerifyManualRight = new FlowLayoutPanel();
+            _groupVerifyPuppetLeft = new FlowLayoutPanel();
+            _groupVerifyPuppetRight = new FlowLayoutPanel();
+            _btnSelectAllVerifyManual = new AntdUI.Button();
+            _btnSelectAllVerifyPuppet = new AntdUI.Button();
+            _btnDeleteVerifyManual = new AntdUI.Button();
+            _btnDeleteVerifyPuppet = new AntdUI.Button();
+            _btnPassVerifyManual = new AntdUI.Button();
+            _btnPassVerifyPuppet = new AntdUI.Button();
+            _btnClassifyVerify = new AntdUI.Button();
+            _btnVerifyStart = new AntdUI.Button();
+            _btnVerifyManualRefresh = new AntdUI.Button();
+            _btnVerifyPuppetRefresh = new AntdUI.Button();
             _pageSource = new TableLayoutPanel();
             _pageHarness = new TableLayoutPanel();
             _pageUnknown = new TableLayoutPanel();
@@ -182,7 +232,9 @@ namespace OpenLoop.App
             _header.ColumnCount = 2;
             _header.RowCount = 3;
             _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            // 第二列必须给绝对宽度：AutoSize 列 + Dock=Fill 的子控件没有 preferred size，列宽会被算成 0，
+            // 「改进此页」按钮因此被挤没（用户报告被右侧遮挡、几乎看不到）
+            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
@@ -594,6 +646,7 @@ namespace OpenLoop.App
                 list.BorderStyle = BorderStyle.FixedSingle;
                 list.Margin = new Padding(0);
                 list.ItemCheck += OnItemCheck;
+                list.MouseUp += OnListMouseUp;
             }
 
             // 底部操作条：常用/主操作靠右（右手鼠标），全选、删除等不常用与敏感操作靠左（远离鼠标本能落点）。
@@ -676,6 +729,8 @@ namespace OpenLoop.App
             _chkHideDoneSource.Margin = new Padding(0, 6, 8, 0);
             _chkHideDoneSource.Tag = _lstSource;
             _chkHideDoneSource.CheckedChanged += OnHideDoneChanged;
+            // 默认隐藏已处理：账本打开时直接看待处置条目（用户可随时切换回显示）
+            _chkHideDoneSource.Checked = true;
 
             _chkHideDoneHarness.Text = Localization.T("隐藏已处理");
             _chkHideDoneHarness.AutoSize = false;
@@ -685,6 +740,8 @@ namespace OpenLoop.App
             _chkHideDoneHarness.Margin = new Padding(0, 6, 8, 0);
             _chkHideDoneHarness.Tag = _lstHarness;
             _chkHideDoneHarness.CheckedChanged += OnHideDoneChanged;
+            // 默认隐藏已处理：与源码栏同一口径（用户可随时切换回显示）
+            _chkHideDoneHarness.Checked = true;
 
             _btnCleanupSource.Text = Localization.T("清理已处理");
             _btnCleanupSource.Radius = 8;
@@ -819,6 +876,9 @@ namespace OpenLoop.App
             _tabs.Pages.Add(_tabUnknown);
             _tabs.Pages.Add(_tabSource);
             _tabs.Pages.Add(_tabHarness);
+            _tabs.Pages.Add(_tabVerifyManual);
+            _tabs.Pages.Add(_tabVerifyPuppet);
+            BuildVerifyPages();
 
             _root.Controls.Add(_header, 0, 0);
             _root.Controls.Add(_tabs, 0, 1);
@@ -839,6 +899,130 @@ namespace OpenLoop.App
 
             Controls.Add(_root);
             ResumeLayout(false);
+        }
+
+        /// <summary>
+        /// 回归核验两页：结构相同（提示行 + 列表 + 操作条），只有最右主操作不同
+        /// （人工页「自动分类」、Puppet 页「启动核验会话」），统一在这里装配。
+        /// </summary>
+        private void BuildVerifyPages()
+        {
+            _btnClassifyVerify.Text = Localization.T("自动分类");
+            _btnClassifyVerify.Click += OnVerifyClassify;
+            _btnVerifyStart.Text = Localization.T("启动核验会话");
+            _btnVerifyStart.Click += OnVerifyStart;
+
+            BuildVerifyPage(_tabVerifyManual, _pageVerifyManual, _lblVerifyManualHint, _lstVerifyManual,
+                _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
+                _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
+                _btnVerifyManualRefresh, _btnClassifyVerify);
+            BuildVerifyPage(_tabVerifyPuppet, _pageVerifyPuppet, _lblVerifyPuppetHint, _lstVerifyPuppet,
+                _barVerifyPuppet, _groupVerifyPuppetLeft, _groupVerifyPuppetRight,
+                _btnSelectAllVerifyPuppet, _btnDeleteVerifyPuppet, _btnPassVerifyPuppet,
+                _btnVerifyPuppetRefresh, _btnVerifyStart);
+        }
+
+        private void BuildVerifyPage(
+            AntdUI.TabPage tab, TableLayoutPanel page, AntdUI.Label hint, CheckedListBox list,
+            TableLayoutPanel bar, FlowLayoutPanel left, FlowLayoutPanel right,
+            AntdUI.Button selectAll, AntdUI.Button delete, AntdUI.Button pass,
+            AntdUI.Button refresh, AntdUI.Button primary)
+        {
+            tab.Padding = new Padding(6);
+            tab.Dock = DockStyle.Fill;
+
+            page.Dock = DockStyle.Fill;
+            page.ColumnCount = 1;
+            page.RowCount = 3;
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            page.Margin = new Padding(0);
+
+            hint.Dock = DockStyle.Fill;
+            hint.AutoSize = false;
+            hint.AutoEllipsis = true;
+            hint.TextMultiLine = false;
+            hint.TextAlign = ContentAlignment.MiddleLeft;
+            hint.Font = new Font("Segoe UI", 8.5F);
+            hint.ForeColor = UiStyle.Muted;
+            hint.Margin = new Padding(0);
+
+            list.Dock = DockStyle.Fill;
+            list.IntegralHeight = false;
+            // 只有点在勾选框本身才切换；点行文字只选中（与三栏同一口径）
+            list.CheckOnClick = false;
+            list.Font = new Font("Segoe UI", 9F);
+            list.BorderStyle = BorderStyle.FixedSingle;
+            list.Margin = new Padding(0);
+            list.ItemCheck += OnItemCheck;
+            list.MouseUp += OnListMouseUp;
+
+            bar.Dock = DockStyle.Fill;
+            bar.ColumnCount = 3;
+            bar.RowCount = 1;
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            bar.Margin = new Padding(0);
+
+            foreach (var group in new[] { left, right })
+            {
+                group.AutoSize = true;
+                group.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                group.WrapContents = false;
+                group.Margin = new Padding(0);
+            }
+            left.FlowDirection = FlowDirection.LeftToRight;
+            // 右组从右往左排：第一个加进去的贴最右，加序即「主操作在前」
+            right.FlowDirection = FlowDirection.RightToLeft;
+
+            selectAll.Text = Localization.T("全选");
+            selectAll.Radius = 8;
+            selectAll.Size = new Size(72, 32);
+            selectAll.Margin = new Padding(0, 6, 8, 0);
+            selectAll.Tag = list;
+            selectAll.Click += OnSelectAll;
+
+            delete.Text = Localization.T("删除");
+            delete.Radius = 8;
+            delete.Size = new Size(72, 32);
+            delete.Margin = new Padding(0, 6, 8, 0);
+            delete.Tag = list;
+            delete.Click += OnDelete;
+
+            pass.Text = Localization.T("核验通过");
+            pass.Radius = 8;
+            pass.Size = new Size(110, 32);
+            pass.Margin = new Padding(8, 6, 0, 0);
+            pass.Tag = list;
+            pass.Click += OnVerifyPass;
+
+            refresh.Text = Localization.T("刷新状态");
+            refresh.Radius = 8;
+            refresh.Size = new Size(110, 32);
+            refresh.Margin = new Padding(8, 6, 0, 0);
+            refresh.Click += OnRefresh;
+
+            primary.Type = AntdUI.TTypeMini.Primary;
+            primary.Radius = 8;
+            primary.Size = new Size(150, 32);
+            primary.Margin = new Padding(8, 6, 0, 0);
+
+            left.Controls.Add(selectAll);
+            left.Controls.Add(delete);
+            right.Controls.Add(primary);
+            right.Controls.Add(pass);
+            right.Controls.Add(refresh);
+            bar.Controls.Add(left, 0, 0);
+            bar.Controls.Add(right, 2, 0);
+
+            page.Controls.Add(hint, 0, 0);
+            page.Controls.Add(list, 0, 1);
+            page.Controls.Add(bar, 0, 2);
+            tab.Controls.Add(page);
         }
     }
 }

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TCF preview</title>
+<link rel="stylesheet" href="./viewer.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./three/three.module.min.js",
+    "three/addons/": "./three/"
+  }
+}
+</script>
+</head>
+<body>
+<img id="tcf-svg" alt="">
+<iframe id="tcf-html" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<canvas id="tcf-canvas"></canvas>
+<script src="./viewer.js"></script>
+</body>
+</html>

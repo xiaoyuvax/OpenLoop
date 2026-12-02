@@ -7,6 +7,8 @@ using System.Windows.Forms;
 using ChatFlow;
 using OpenLoop.Core.Tools.Builtin;
 using OpenLoop.Service.OpenUI;
+using OpenLoop.Service.Pending;
+using OpenLoop.Service.Web;
 
 namespace OpenLoop.App
 {
@@ -53,6 +55,9 @@ namespace OpenLoop.App
         protected abstract BrowserView BrowserSlot { get; set; }
         protected abstract string SideWorkspace { get; }
         protected abstract bool Closed { get; }
+
+        /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述）。</summary>
+        protected abstract void RequestImproveSidePage(string region);
 
         /// <summary>把新建的浏览器接成这个会话的 LoopApp 宿主（两侧 owner 与队列落点不同）。</summary>
         protected abstract void AttachLoopApp(BrowserView browser);
@@ -155,16 +160,153 @@ namespace OpenLoop.App
 
         protected void OnSideTabsMouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Right || BrowserSlot == null) return;
-            var items = new AntdUI.IContextMenuStripItem[]
+            if (e.Button != MouseButtons.Right) return;
+            var items = new List<AntdUI.IContextMenuStripItem>
             {
-                new AntdUI.ContextMenuStripItem(Localization.T("关闭网页")) { ID = "closebrowser" }
+                new AntdUI.ContextMenuStripItem(Localization.T("改进此页"))
+                { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) }
             };
+            if (BrowserSlot != null)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭网页")) { ID = "closebrowser" });
+            int index = SideTabs.SelectIndex;
+            string page = index >= 0 && index < SideTabs.Items.Count ? SideTabs.Items[index].Text : "";
             AntdUI.ContextMenuStrip.open(SideTabs, item =>
             {
-                if (item?.ID == "closebrowser") CloseBrowserPage();
-            }, items);
+                if (item?.ID == "improve") RequestImproveSidePage(page);
+                else if (item?.ID == "closebrowser") CloseBrowserPage();
+            }, items.ToArray());
         }
+
+        // ── 「/」命令联想与发送按钮（SessionView 与 LoopView 逐字相同的部分）──
+
+        private readonly List<(string Command, string Description)> _cmdMatches = [];
+        /// <summary>启用中的技能命令表（派生类 Submit 时也要读它做「/技能名」展开）。</summary>
+        protected IReadOnlyList<(string Command, string Description)> _skillCommands = [];
+        private DateTime _skillsAt;
+        /// <summary>浮层当前列的是 @ 会话（否则是 / 命令）：选中后替换 @token 而不是整段输入。</summary>
+        private bool _mentionMode;
+
+        /// <summary>启用中的技能也进「/」列表；30 秒内复用上次结果，避免每敲一个字都去问 I。</summary>
+        protected void EnsureSkillCommands()
+        {
+            if (DateTime.UtcNow - _skillsAt < TimeSpan.FromSeconds(30)) return;
+            _skillsAt = DateTime.UtcNow;
+            string workspace = ComposerWorkspace;
+            var loop = LoopClient;
+            _ = Task.Run(async () =>
+            {
+                var commands = await SlashCommands.SkillsAsync(loop, workspace);
+                if (IsDisposed || workspace != ComposerWorkspace) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed) return;
+                        _skillCommands = commands;
+                        UpdateCommandPopup();
+                    }));
+                }
+                catch (ObjectDisposedException) { }
+            });
+        }
+
+        /// <summary>输入以 / 开头且还没写参数时列命令；末尾是 @token 时列同工作区其他会话。</summary>
+        protected void UpdateCommandPopup()
+        {
+            string text = ComposerInput?.Text ?? "";
+            bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
+            _cmdMatches.Clear();
+            _mentionMode = false;
+            if (want)
+            {
+                EnsureSkillCommands();
+                foreach (var command in CommandItems)
+                    if (command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
+                        _cmdMatches.Add(command);
+                foreach (var command in _skillCommands)
+                    if (!CommandItems.Any(c => string.Equals(c.Command, command.Command, StringComparison.OrdinalIgnoreCase))
+                        && command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
+                        _cmdMatches.Add(command);
+            }
+            else if (MentionPicker.Detect(text) is { } mention)
+            {
+                _mentionMode = true;
+                _cmdMatches.AddRange(MentionPicker.Items(MentionTargets(), mention.Query));
+            }
+
+            if (_cmdMatches.Count == 0)
+            {
+                _mentionMode = false;
+                CommandPopupControl.Close();
+                return;
+            }
+
+            CommandPopupControl.Open(_cmdMatches);
+            CommandPopupControl.PlaceAbove(InputArea);
+        }
+
+        /// <summary>选中命令/会话：命令整段替换，@ 只替换末尾那个 token。</summary>
+        protected void OnCommandAccepted(string command)
+        {
+            string text = _mentionMode ? ComposerInput?.Text ?? "" : "";
+            if (_mentionMode && MentionPicker.Detect(text) is { } mention) text = text[..mention.Start];
+            _mentionMode = false;
+            ComposerInput.Text = text + command + " ";
+            ComposerInput.SelectionStart = ComposerInput.Text.Length;
+            ComposerInput.Focus();
+        }
+
+        protected void OnInputKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!CommandPopupControl.IsOpen) return;
+            if (e.KeyCode == Keys.Down) { CommandPopupControl.MoveSelection(1); e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Up) { CommandPopupControl.MoveSelection(-1); e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Escape) { CommandPopupControl.Close(); e.SuppressKeyPress = true; return; }
+        }
+
+        /// <summary>运行中：输入框有内容 = 立即发送（打断本轮），清空 = 停止；编辑排队项时按钮是「保存」。</summary>
+        protected void UpdateSendButton()
+        {
+            bool editing = _editing != null;
+            bool hasAttachments = _attachments.Count > 0;
+            bool stop = !editing && _running && !hasAttachments && (ComposerInput?.Text.Trim().Length ?? 0) == 0;
+            bool retry = !editing && !stop && !hasAttachments && (ComposerInput?.Text.Trim().Length ?? 0) == 0 && QuotaOnLastTurn;
+            SendButton.Text = editing
+                ? Localization.T("SettingsSave")
+                : Localization.T(retry ? "Continue" : stop ? "Stop" : "Send");
+            SendButton.IconSvg = UiIcons.Of(stop ? UiIcons.Stop : UiIcons.Send,
+                stop ? UiStyle.Error : Color.White);
+            SendButton.Type = stop ? AntdUI.TTypeMini.Error : AntdUI.TTypeMini.Primary;
+            SendButton.Ghost = stop;
+        }
+
+        // ── 派生类接线：输入框/浮层/按钮与命令表、@ 候选、额度、附件、队列编辑 ──
+
+        /// <summary>附件清单：非空时发送按钮的停止/继续语义被附件盖住。</summary>
+        protected readonly List<string> _attachments = [];
+        /// <summary>正在编辑的排队项：编辑状态下发送按钮是「保存」。</summary>
+        protected PendingItem _editing;
+        /// <summary>本会话忙闲：运行中（输入为空 = 停止按钮）。</summary>
+        protected bool _running;
+
+        /// <summary>输入框控件（设计器字段）。</summary>
+        internal abstract AntdUI.Input ComposerInput { get; }
+        /// <summary>命令联想浮层（设计器字段，浮层摆在其上沿）。</summary>
+        internal abstract CommandPopup CommandPopupControl { get; }
+        /// <summary>输入区容器（设计器字段）。</summary>
+        internal abstract TableLayoutPanel InputArea { get; }
+        /// <summary>发送按钮（设计器字段）。</summary>
+        internal abstract AntdUI.Button SendButton { get; }
+        /// <summary>本视图的「/」命令表（静态表，与平铺方块共用）。</summary>
+        internal abstract (string Command, string Description)[] CommandItems { get; }
+        /// <summary>LoopApiClient：取启用技能用。</summary>
+        internal abstract OpenLoop.Service.Web.LoopApiClient LoopClient { get; }
+        /// <summary>@ 可引用的会话（同工作区、除自己外）。</summary>
+        internal abstract List<MentionTarget> MentionTargets();
+        /// <summary>上一轮是否免费额度失败（决定「继续」按钮）。</summary>
+        internal abstract bool QuotaOnLastTurn { get; }
+        /// <summary>当前工作区（取技能命令用）。</summary>
+        internal abstract string ComposerWorkspace { get; }
 
         /// <summary>展开右侧栏并切到「Puppet」页（Action 清单）：页默认不存在，第一次打开时才插入。</summary>
         public void ShowPuppetActions()

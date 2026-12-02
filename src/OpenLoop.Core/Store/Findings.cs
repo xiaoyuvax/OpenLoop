@@ -28,6 +28,12 @@ namespace OpenLoop.Core.Store
         public string Summary { get; init; }
         public string Evidence { get; init; }
         public string Suggestion { get; init; }
+
+        /// <summary>
+        /// 回归核验项（RecordRegression 记的）：改动已落盘、结果要构建/换版/真实操作后才能观察。
+        /// 不进演进分诊与派单，只在账本的「人工核验 / Puppet 核验」两栏排队。
+        /// </summary>
+        public bool Regression { get; init; }
     }
 
     /// <summary>
@@ -56,7 +62,7 @@ namespace OpenLoop.Core.Store
             string workspace, string summary,
             string source = "loop", string target = "unknown", string objectKind = "other",
             string kind = "other", string severity = "info",
-            string evidence = null, string suggestion = null)
+            string evidence = null, string suggestion = null, bool regression = false)
         {
             if (string.IsNullOrWhiteSpace(workspace))
                 throw new ArgumentException("工作区不能为空", nameof(workspace));
@@ -75,7 +81,8 @@ namespace OpenLoop.Core.Store
                 severity = string.IsNullOrWhiteSpace(severity) ? "info" : severity.Trim(),
                 summary = summary.Trim(),
                 evidence = evidence?.Trim(),
-                suggestion = suggestion?.Trim()
+                suggestion = suggestion?.Trim(),
+                regression
             }, Json);
 
             lock (Gate)

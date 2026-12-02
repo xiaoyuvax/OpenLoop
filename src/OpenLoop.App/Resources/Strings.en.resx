@@ -765,20 +765,23 @@ Iterate with the local code anyway?</value>
   <data name="MenuImprovePage" xml:space="preserve">
     <value>Improve this page</value>
   </data>
-  <data name="要为「{0}」启动改进会话吗？可以向 Agent 描述对此页的改进需求，Agent 会等待你的意见，不做任何改动。" xml:space="preserve">
-    <value>Start an improvement session for "{0}"? You can describe what you want improved about this page; the Agent will wait for your input and make no changes on its own.</value>
+  <data name="确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。" xml:space="preserve">
+    <value>Improve the features and appearance of "{0}"? An OpenLoop workspace session will open so you can pick a model and submit your improvement requests.</value>
   </data>
   <data name="MenuExit" xml:space="preserve">
     <value>Exit</value>
   </data>
+  <data name="MenuLanguage" xml:space="preserve">
+    <value>Language</value>
+  </data>
   <data name="MenuLanguageAuto" xml:space="preserve">
-    <value>Language: System</value>
+    <value>System</value>
   </data>
   <data name="MenuLanguageEn" xml:space="preserve">
-    <value>Language: English</value>
+    <value>English</value>
   </data>
   <data name="MenuLanguageZh" xml:space="preserve">
-    <value>Language: 中文</value>
+    <value>中文</value>
   </data>
   <data name="MenuLoop" xml:space="preserve">
     <value>Loop chat</value>
@@ -795,14 +798,17 @@ Iterate with the local code anyway?</value>
   <data name="MenuSettings" xml:space="preserve">
     <value>Settings…</value>
   </data>
+  <data name="MenuTheme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
   <data name="MenuThemeDark" xml:space="preserve">
-    <value>Theme: Dark</value>
+    <value>Dark</value>
   </data>
   <data name="MenuThemeGrayBlue" xml:space="preserve">
-    <value>Theme: Gray blue</value>
+    <value>Gray blue</value>
   </data>
   <data name="MenuThemeLight" xml:space="preserve">
-    <value>Theme: Light</value>
+    <value>Light</value>
   </data>
   <data name="MissingConfig" xml:space="preserve">
     <value>Missing configuration</value>
@@ -1068,6 +1074,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="PuppetBroadcast" xml:space="preserve">
     <value>(broadcast)</value>
+  </data>
+  <data name="PuppetStatusTag" xml:space="preserve">
+    <value>(status)</value>
   </data>
   <data name="PuppetChatHint" xml:space="preserve">
     <value>Puppet board: agents from each session talk here; you can join in too.</value>
@@ -2590,6 +2599,57 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name="LedgerSourceFindings" xml:space="preserve">
     <value>Source findings</value>
   </data>
+  <data name="LedgerVerify" xml:space="preserve">
+    <value>Regression checks</value>
+  </data>
+  <data name="人工核验" xml:space="preserve">
+    <value>Manual checks</value>
+  </data>
+  <data name="Puppet 核验" xml:space="preserve">
+    <value>Puppet checks</value>
+  </data>
+  <data name="自动分类" xml:space="preserve">
+    <value>Auto-classify</value>
+  </data>
+  <data name="启动核验会话" xml:space="preserve">
+    <value>Start check session</value>
+  </data>
+  <data name="核验通过" xml:space="preserve">
+    <value>Passed</value>
+  </data>
+  <data name="核验未通过" xml:space="preserve">
+    <value>Check failed</value>
+  </data>
+  <data name="核验未通过原因" xml:space="preserve">
+    <value>What went wrong (goes into the new source finding)</value>
+  </data>
+  <data name="LedgerVerifyManualHint" xml:space="preserve">
+    <value>Points to verify after a change (need a human look). {0} unclassified: use Auto-classify or the context menu.</value>
+  </data>
+  <data name="LedgerVerifyManualHintNone" xml:space="preserve">
+    <value>Points to verify after a change (need a human look).</value>
+  </data>
+  <data name="LedgerVerifyPuppetHint" xml:space="preserve">
+    <value>Points a machine can verify (build / command / Puppet / screenshot): {0}.</value>
+  </data>
+  <data name="分类为人工核验" xml:space="preserve">
+    <value>Classify as manual check</value>
+  </data>
+  <data name="分类为 Puppet 核验" xml:space="preserve">
+    <value>Classify as Puppet check</value>
+  </data>
+  <data name="已通过" xml:space="preserve">
+    <value>passed</value>
+  </data>
+  <data name="未通过" xml:space="preserve">
+    <value>failed</value>
+  </data>
+  <data name="待分类" xml:space="preserve">
+    <value>unclassified</value>
+  </data>
+  <data name="回归" xml:space="preserve">
+    <value>regression</value>
+  </data>
   <data name="HarnessTabRules" xml:space="preserve">
     <value>Rules</value>
   </data>
@@ -2787,7 +2847,7 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value>0 = unlimited</value>
   </data>
   <data name="OutsideWriteWorkspace" xml:space="preserve">
-    <value>Outside writes (this workspace)</value>
+    <value>Outside access (this workspace)</value>
   </data>
   <data name="OutsideWriteWorkspaceHint" xml:space="preserve">
     <value>Applies to this workspace only; the global switch in Settings covers every workspace</value>
@@ -2915,8 +2975,23 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetTabActual" xml:space="preserve">
     <value>Actual</value>
   </data>
+  <data name="TargetTabPreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="TargetTabSource" xml:space="preserve">
+    <value>Source</value>
+  </data>
   <data name="TargetTabTemplate" xml:space="preserve">
     <value>Template</value>
+  </data>
+  <data name="TargetBannerStale" xml:space="preserve">
+    <value> (preview shows the saved version; it updates after saving)</value>
+  </data>
+  <data name="TargetCommandFileDesc" xml:space="preserve">
+    <value>/target &lt;path&gt; [request]: open a workspace file in the target pane; .svg/.html/gltf get a preview; with a request the session edits it</value>
+  </data>
+  <data name="SessionTargetPathNeeded" xml:space="preserve">
+    <value>/target needs a file path inside this workspace (for example assets/logo.svg)</value>
   </data>
   <data name="TargetTipClean" xml:space="preserve">
     <value>No changes</value>
@@ -3245,5 +3320,26 @@ Cancel = do not {1}</value>
   </data>
   <data name="  · 协作 {0}" xml:space="preserve">
     <value>  · collaborating {0}</value>
+  </data>
+  <data name="重置为未分诊" xml:space="preserve">
+    <value>Reset to untriaged</value>
+  </data>
+  <data name="转为源码类" xml:space="preserve">
+    <value>Move to source findings</value>
+  </data>
+  <data name="转为Harness方案类" xml:space="preserve">
+    <value>Move to harness proposals</value>
+  </data>
+  <data name="LedgerResetTriageConfirm" xml:space="preserve">
+    <value>Reset these {0} items to untriaged? They will return to the Untriaged tab for re-triage (triage history is kept).</value>
+  </data>
+  <data name="LedgerResetTriageDone" xml:space="preserve">
+    <value>Reset to untriaged</value>
+  </data>
+  <data name="LedgerRetargetConfirm" xml:space="preserve">
+    <value>Move these {0} items to "{1}"? The category takes effect immediately (triage history is kept).</value>
+  </data>
+  <data name="LedgerRetargetTitle" xml:space="preserve">
+    <value>Adjust category</value>
   </data>
 </root>

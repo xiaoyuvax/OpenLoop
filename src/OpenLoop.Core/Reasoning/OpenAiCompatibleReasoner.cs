@@ -159,13 +159,22 @@ namespace OpenLoop.Core.Reasoning
                 {
                     // 网关把上游错误塞进 200 的 SSE 帧（实测 AMD 中转回 "Trae 嵌套流式事件无效"）：
                     // 这类中转故障多是瞬时的，一次坏帧不该作废整轮（那一轮已跑了 195 步）。
-                    // 额度/鉴权类重发没用，直接交出去让宿主按原路径处理（免费额度自愈认它的文案）。
-                    if (ServerNotice.LooksQuota(ex.Message)) throw;
-                    stalls++;
-                    failure = ex.Message;
-                    if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
-                        throw new UpstreamStreamFailureException(
-                            $"上游网关连续 {stalls} 次返回流式错误（{failure}）。");
+                    // 免费额度耗尽重发没用，直接交出去让宿主走 ConnMan 换节点；
+                    // 瞬时限流（429 / 模型并发打满）与中转故障一样重发，只是不占停滞额度。
+                    if (ServerNotice.LooksQuota(ex.Message) && !ServerNotice.LooksRateLimited(ex.Message)) throw;
+                    if (ServerNotice.LooksRateLimited(ex.Message))
+                    {
+                        stalls = 0;
+                        failure = $"接口限流：{ex.Message}";
+                    }
+                    else
+                    {
+                        stalls++;
+                        failure = ex.Message;
+                        if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
+                            throw new UpstreamStreamFailureException(
+                                $"上游网关连续 {stalls} 次返回流式错误（{failure}）。");
+                    }
                 }
                 catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested)
                 {
@@ -256,9 +265,9 @@ namespace OpenLoop.Core.Reasoning
 
         /// <summary>
         /// 发送与失败重试策略（用户约定，重试到用户中断为止）：
-        /// 429 限流、401/402/403 鉴权/额度 → 立即失败，不重试；
-        /// 其余 4xx（参数/请求构造类）→ 同一请求最多重试 1 次（循环里内容变了计数自然刷新）；
-        /// 5xx / 网络异常 / 连接中断 / 超时 → 指数退避（1s 起步、封顶 30s）一直重试，只有取消令牌能中断。
+        /// 429 瞬时限流、5xx / 网络异常 / 连接中断 / 超时 → 指数退避（1s 起步、封顶 30s）一直重试，只有取消令牌能中断；
+        /// 免费额度耗尽（provider.free-limit）与 401/402/403 鉴权/额度 → 立即失败，不重试（前者交给 ConnMan 换节点）；
+        /// 其余 4xx（参数/请求构造类）→ 同一请求最多重试 1 次（循环里内容变了计数自然刷新）。
         /// 正文阶段的断流由 <see cref="StreamAsync"/> 自己整轮重发（含 onRestart 通知宿主清屏）。
         /// </summary>
         private async Task<HttpResponseMessage> SendWithRetryAsync(
@@ -306,7 +315,7 @@ namespace OpenLoop.Core.Reasoning
                     throw new ToolsUnsupportedException();
                 }
 
-                switch (ClassifyStatus(code))
+                switch (ClassifyStatus(code, body))
                 {
                     case StatusClass.NoRetry:
                         throw ApiError(code, phrase, body);
@@ -314,7 +323,8 @@ namespace OpenLoop.Core.Reasoning
                         throw ApiError(code, phrase, body);
                 }
                 transientAttempt++;
-                await RetryLaterAsync(transientAttempt, $"HTTP {code}", ct);
+                await RetryLaterAsync(transientAttempt,
+                    code == 429 ? $"接口限流（429）：{ErrorBrief(body)}" : $"HTTP {code}", ct);
             }
         }
 
@@ -373,11 +383,16 @@ namespace OpenLoop.Core.Reasoning
 
         internal enum StatusClass { Transient, NoRetry, ParamRetry }
 
-        /// <summary>按状态码分类重试策略：5xx=瞬时（退避重试）；429/401/402/403=不重试；其余 4xx=同请求重试 1 次。</summary>
-        internal static StatusClass ClassifyStatus(int code)
+        /// <summary>
+        /// 按状态码分类重试策略：5xx=瞬时（退避重试）；429=瞬时限流，同 5xx 退避重试到好
+        /// （只有免费额度耗尽 provider.free-limit 例外，交给宿主走 ConnMan 换节点）；
+        /// 401/402/403=鉴权/额度，不重试；其余 4xx=同请求重试 1 次。
+        /// </summary>
+        internal static StatusClass ClassifyStatus(int code, string body = null)
         {
             if (code >= 500) return StatusClass.Transient;
-            if (code is 429 or 401 or 402 or 403) return StatusClass.NoRetry;
+            if (code == 429) return ServerNotice.IsFreeLimit(body) ? StatusClass.NoRetry : StatusClass.Transient;
+            if (code is 401 or 402 or 403) return StatusClass.NoRetry;
             return StatusClass.ParamRetry;
         }
 
@@ -395,18 +410,27 @@ namespace OpenLoop.Core.Reasoning
             try
             {
                 using var doc = JsonDocument.Parse(body);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object
-                    && doc.RootElement.TryGetProperty("error", out var error)
-                    && error.ValueKind == JsonValueKind.Object
-                    && error.TryGetProperty("message", out var message)
-                    && message.ValueKind == JsonValueKind.String
-                    && message.GetString() is { Length: > 0 } text)
-                    return text;
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    // 常见两种形状：{"error":{"message":…}} 与 {"detail":{"error":{"message":…}}}（实测 AMD 中转用后者）
+                    if (Message(doc.RootElement) is { Length: > 0 } text) return text;
+                    if (doc.RootElement.TryGetProperty("detail", out var detail)
+                        && detail.ValueKind == JsonValueKind.Object
+                        && Message(detail) is { Length: > 0 } nested) return nested;
+                }
             }
             catch (JsonException)
             {
             }
             return body.Length <= 500 ? body : body[..500] + "…";
+
+            static string Message(JsonElement node)
+                => node.TryGetProperty("error", out var error)
+                   && error.ValueKind == JsonValueKind.Object
+                   && error.TryGetProperty("message", out var message)
+                   && message.ValueKind == JsonValueKind.String
+                    ? message.GetString()
+                    : null;
         }
 
         /// <summary>

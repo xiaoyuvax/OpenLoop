@@ -271,6 +271,7 @@ namespace OpenLoop.App
         {
             if (sender == _btnTriage) OpenLedger(LedgerForm.TabUnknown);
             else if (sender == _btnSourceFindings) OpenLedger(LedgerForm.TabSource);
+            else if (sender == _btnVerify) OpenLedger(LedgerForm.TabVerifyManual);
             else OpenLedger(LedgerForm.TabHarness);
         }
 

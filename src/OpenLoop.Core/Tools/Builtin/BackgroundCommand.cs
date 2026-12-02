@@ -30,9 +30,9 @@ namespace OpenLoop.Core.Tools.Builtin
         public bool TimedOut { get; private set; }
 
         public static BackgroundCommand Start(IReadOnlyList<string> argv, string workingDirectory,
-            string logDirectory, int timeoutSeconds, bool inheritEnvironment = false)
+            string logDirectory, int timeoutSeconds, bool inheritEnvironment = false, string tempRoot = null)
         {
-            var psi = ProcessRunner.CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string error);
+            var psi = ProcessRunner.CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string error, tempRoot);
             if (psi == null) throw new InvalidOperationException(error);
 
             Directory.CreateDirectory(logDirectory);

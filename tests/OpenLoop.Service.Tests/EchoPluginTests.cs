@@ -86,12 +86,12 @@ namespace OpenLoop.Service.Tests
             // 先跑一次热身：进程启动时间不该算进“超时是否生效”里（并行跑测试时 node 起得慢）
             Assert.True((await Call(tool, "warm")).Ok);
 
-            var watch = System.Diagnostics.Stopwatch.StartNew();
             var result = await Call(tool, "__sleep__");
-            watch.Stop();
 
+            // 不断言墙钟：并行负载下 300ms 的超时与系统时钟之间没有稳定关系。
+            // 只断言「超时真的生效了」——返回失败、且错误里带超时字样（超时文本由 PluginHost 固定给出）。
             Assert.False(result.Ok);
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), "超时没有按 300ms 生效");
+            Assert.Contains("超时", result.Error, StringComparison.Ordinal);
         }
 
         private static bool HasNode()

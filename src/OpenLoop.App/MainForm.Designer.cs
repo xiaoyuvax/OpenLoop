@@ -6,7 +6,7 @@ namespace OpenLoop.App
 
         private TableLayoutPanel _root;
         private TableLayoutPanel _topBar;
-        private AntdUI.Dropdown _btnMenu;
+        private AntdUI.Button _btnMenu;
         private FlowLayoutPanel _titleFlow;
         private AntdUI.Label _lblTitle;
         private AntdUI.Label _lblSub;
@@ -34,7 +34,7 @@ namespace OpenLoop.App
 
             _root = new TableLayoutPanel();
             _topBar = new TableLayoutPanel();
-            _btnMenu = new AntdUI.Dropdown();
+            _btnMenu = new AntdUI.Button();
             _titleFlow = new FlowLayoutPanel();
             _lblTitle = new AntdUI.Label();
             _lblSub = new AntdUI.Label();
@@ -80,23 +80,8 @@ namespace OpenLoop.App
             _btnMenu.Margin = new Padding(0, 10, 6, 10);
             _btnMenu.Ghost = true;
             _btnMenu.Radius = 8;
-            _btnMenu.MaxCount = 20;
             _btnMenu.IconSvg = UiIcons.Of(UiIcons.Menu, UiStyle.Text);
-            _btnMenu.SelectedValueChanged += OnMenuSelect;
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuNewSession")) { Tag = "new" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuSessionList")) { Tag = "list" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuNotifications")) { Tag = "notifications" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLoop")) { Tag = "loop" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuThemeLight")) { Tag = "theme-light" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuThemeDark")) { Tag = "theme-dark" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuThemeGrayBlue")) { Tag = "theme-grayblue" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLanguageAuto")) { Tag = "lang-auto" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLanguageZh")) { Tag = "lang-zh" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuLanguageEn")) { Tag = "lang-en" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuImprovePage")) { Tag = "improve" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuAbout")) { Tag = "about" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuSettings")) { Tag = "settings" });
-            _btnMenu.Items.Add(new AntdUI.SelectItem(Localization.T("MenuExit")) { Tag = "exit" });
+            _btnMenu.Click += OnMenuClick;
 
             _titleFlow.Dock = DockStyle.Fill;
             _titleFlow.FlowDirection = FlowDirection.LeftToRight;

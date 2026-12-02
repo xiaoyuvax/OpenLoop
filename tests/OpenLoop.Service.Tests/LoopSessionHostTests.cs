@@ -80,6 +80,25 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void EnqueueAuto_Does_Not_Restart_Stopped_Session()
+        {
+            // 用户 Stop 之后（Paused=true），agent 自动插的消息不能把会话重新拉起来：
+            // Loop 会话同工作区互相发私信/协作汇报时，这条路径曾让「已停止」的会话
+            // 过一会儿又变成 running，壳据此把旧模型钉在详情页上、切模型看起来不生效。
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test05a");
+            _host.Send("loop-test05a", "task", "先跑一轮");
+            _host.Stop("loop-test05a");
+
+            Assert.True(_host.EnqueueAuto("loop-test05a", "协作提示：别人发的私信", "collab"));
+
+            var snapshot = _host.Get("loop-test05a");
+            Assert.True(snapshot.Paused);
+            // 消息留在队列里等新的用户输入，且没有因此开出一轮新的
+            Assert.Single(snapshot.Pending);
+            Assert.Single(snapshot.Turns);
+        }
+
+        [Fact]
         public void Stop_And_Interrupt_Toggle()
         {
             _host.Create(_workspace, "m1", "", Settings, id: "loop-test05");

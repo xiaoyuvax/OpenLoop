@@ -284,8 +284,9 @@ namespace OpenLoop.Core.OpenCode
 
         /// <summary>
         /// 连接层的失败（本地 opencode/代理没起来、DNS 没通、上游连接被重置、对方未就绪的 408/502/503）
-        /// 不算这一轮失败：退避重试到连上为止。500/504 只重试两次。用户停止（ct）或软打断就按「已停止」收尾；
-        /// 其余 HTTP 状态错误、额度与模型报错照旧直接抛。
+        /// 与瞬时限流（429）都不算这一轮失败：退避重试到连上/等到上游有容量为止。500/504 只重试两次。
+        /// 免费额度耗尽（provider.free-limit）、其余 HTTP 状态错误与模型报错照旧直接抛；
+        /// 用户停止（ct）或软打断就按「已停止」收尾。
         /// </summary>
         private async Task<OpenCodeTurn> RetryConnectAsync(Func<Task<OpenCodeTurn>> call, CancellationToken ct, Action onRestart)
         {
@@ -300,9 +301,9 @@ namespace OpenLoop.Core.OpenCode
                     if (retried) OnNotice?.Invoke(null);
                     return turn;
                 }
-                catch (Exception ex) when (IsConnectFailure(ex) || IsLimitedRetry(ex))
+                catch (Exception ex) when (IsConnectFailure(ex) || IsLimitedRetry(ex) || IsRateLimited(ex))
                 {
-                    bool limited = !IsConnectFailure(ex);
+                    bool limited = !IsConnectFailure(ex) && !IsRateLimited(ex);
                     if (!policy.ConnectRetry) throw;
                     // 500/504 可能是这一轮本身不行，只重试两次就交回宿主报错，不占用「一直等到连上」的额度。
                     if (limited && ++limitedRetries > LimitedRetryLimit) throw;
@@ -316,7 +317,9 @@ namespace OpenLoop.Core.OpenCode
                         attempt, policy.ConnectRetryBaseSeconds, policy.ConnectRetryMaxSeconds);
                     OnNotice?.Invoke(limited
                         ? $"网关/服务端错误，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次，最多 {LimitedRetryLimit} 次）"
-                        : $"连接失败，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）");
+                        : IsRateLimited(ex)
+                            ? $"模型接口限流，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）"
+                            : $"连接失败，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）");
                     var deadline = DateTime.UtcNow + delay;
                     while (DateTime.UtcNow < deadline)
                     {
@@ -358,6 +361,20 @@ namespace OpenLoop.Core.OpenCode
         /// <summary>500/504：重试次数有上限的那一类，不是连接层失败。</summary>
         internal static bool IsLimitedRetry(Exception ex) =>
             ex is OpenCodeHttpException http && LimitedRetryStatuses.Contains(http.Status);
+
+        /// <summary>
+        /// 瞬时限流（429 / 模型并发打满 / 上游排队）：与连接层同样退避重试到好。
+        /// 免费额度耗尽（provider.free-limit）不算——它要交给宿主走 ConnMan 换节点。
+        /// </summary>
+        internal static bool IsRateLimited(Exception ex)
+            => ex switch
+            {
+                // opencode 自己回 429，或它把上游限流包成别的状态码但文案里带限流信号
+                OpenCodeHttpException http => !ServerNotice.IsFreeLimit(http.Message)
+                    && (http.Status == 429 || ServerNotice.LooksRateLimited(http.Message)),
+                InvalidOperationException => ServerNotice.LooksRateLimited(ex.Message),
+                _ => false
+            };
 
         /// <summary>
         /// 把一次调用里的原生工具与中间正文还原成历史消息：每次原生调用补一行 tool-call 和一行

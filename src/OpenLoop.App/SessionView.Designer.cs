@@ -63,6 +63,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnWorkspaceConfig;
     private AntdUI.Button _btnTriage;
     private AntdUI.Button _btnSourceFindings;
+    private AntdUI.Button _btnVerify;
     private SunkenSeparator _sepLedger;
         private AntdUI.Button _btnMode;
         private AntdUI.Label _lblCandidate;
@@ -151,6 +152,7 @@ namespace OpenLoop.App
             _btnEvolve = new AntdUI.Button();
             _btnTriage = new AntdUI.Button();
             _btnSourceFindings = new AntdUI.Button();
+            _btnVerify = new AntdUI.Button();
             _sepLedger = new SunkenSeparator();
             _btnRollback = new AntdUI.Button();
             _btnRule = new AntdUI.Button();
@@ -467,6 +469,15 @@ namespace OpenLoop.App
             _btnSourceFindings.Margin = new Padding(0, 0, 0, 8);
             _btnSourceFindings.Click += OnOpenLedgerTab;
 
+            _btnVerify.Name = "btnVerify";
+            _btnVerify.Text = Localization.T("LedgerVerify");
+            _btnVerify.Radius = 8;
+            _btnVerify.Height = 34;
+            _btnVerify.Width = 236;
+            _btnVerify.IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text);
+            _btnVerify.Margin = new Padding(0, 0, 0, 8);
+            _btnVerify.Click += OnOpenLedgerTab;
+
             _btnRollback.Name = "btnRollback";
             _btnRollback.Text = Localization.T("Rollback");
             _btnRollback.Radius = 8;
@@ -612,6 +623,7 @@ namespace OpenLoop.App
             _loopFlow.Controls.Add(_sepLedger);
             _loopFlow.Controls.Add(_btnTriage);
             _loopFlow.Controls.Add(_btnSourceFindings);
+            _loopFlow.Controls.Add(_btnVerify);
             _loopFlow.Controls.Add(_lblCandidate);
             // 说明文字放最后：所有按钮之下，占住底部空白区
             _loopFlow.Controls.Add(_lblEvolveHint);

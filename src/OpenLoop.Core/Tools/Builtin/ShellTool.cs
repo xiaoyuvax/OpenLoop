@@ -86,7 +86,8 @@ namespace OpenLoop.Core.Tools.Builtin
                 try
                 {
                     command = BackgroundCommand.Start(argv, workingDir,
-                        Path.Combine(_scope.Root, ".openloop", "tmp", "background"), wait, _inheritEnvironment);
+                        Path.Combine(_scope.Root, ".openloop", "tmp", "background"), wait, _inheritEnvironment,
+                        tempRoot: Path.Combine(_scope.Root, ".openloop", "tmp", "temp"));
                 }
                 catch (Exception ex)
                 {
@@ -107,7 +108,8 @@ namespace OpenLoop.Core.Tools.Builtin
 
             int timeoutSeconds = Math.Clamp(args.Int("timeoutSeconds", 60), 1, 600);
             return await ProcessRunner.RunAsync(argv, workingDir, timeoutSeconds, ct, _inheritEnvironment,
-                _collectOutput ? CollectRetainChars : 6000);
+                _collectOutput ? CollectRetainChars : 6000,
+                tempRoot: Path.Combine(_scope.Root, ".openloop", "tmp", "temp"));
         }
 
         /// <summary>参数里第一个越界的绝对路径；没有就返回 null。</summary>

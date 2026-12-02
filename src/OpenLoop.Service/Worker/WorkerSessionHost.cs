@@ -280,6 +280,9 @@ namespace OpenLoop.Service.Worker
             session.Title = ChatHistory.Index().FirstOrDefault(e => e.Id == session.Id)?.Title;
 
             lock (_lock) _sessions[session.Id] = session;
+            // 留言板上建立本会话唯一的状态消息（角色/工作区/模型/标题）：同工作区的会话据此知道它是谁
+            OpenLoop.Service.Web.SessionBoard.Created(
+                AgentIdentity.IdFor("A", session.Id), "Worker", session.Workspace, session.Model, session.Title);
             // A 重启后会话是懒建的：上次登记的协作监测在这里接着跑
             ResumeCollab(session.Id, session.Workspace);
             return snapshot(session);
@@ -1102,6 +1105,10 @@ namespace OpenLoop.Service.Worker
 
                 MaybeAutoTitle(session);
 
+                // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
+                OpenLoop.Service.Web.SessionBoard.RoundEnded(
+                    AgentIdentity.IdFor("A", session.Id), result.Outcome, result.ErrorMessage);
+
                 // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
                 if (!startedNext)
                     OpenLoop.Service.Web.SessionBoard.Finished(AgentIdentity.IdFor("A", session.Id));
@@ -1397,6 +1404,7 @@ namespace OpenLoop.Service.Worker
                         session.Revision++;
                     }
                     ChatHistory.Touch(workspace, id, title);
+                    OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdFor("A", id), title);
                 });
         }
 

@@ -12,6 +12,9 @@ namespace OpenLoop.Service.Runtime
         public static string RuntimeDir => Path.Combine(DataRoot, "runtime");
         public static string VersionsDir => Path.Combine(DataRoot, "versions");
 
+        /// <summary>TCF 预览页资产（viewer.html / viewer.js / viewer.css），由迭代末尾的同步步骤从 src/TCF/runtime 发布。</summary>
+        public static string TcfRuntimeDir => Path.Combine(DataRoot, "tcf", "runtime");
+
         /// <summary>挂钩与 MCP 的全局安装根（各一个子目录，清单在目录里）。可用环境变量覆盖，便于测试与便携部署。</summary>
         public static string HooksRoot { get; } = ResolveExtensionRoot("hooks");
         public static string McpRoot { get; } = ResolveExtensionRoot("mcp");

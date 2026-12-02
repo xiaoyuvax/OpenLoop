@@ -43,13 +43,18 @@ namespace OpenLoop.App
         public OperationResult TargetDiscard(string sessionId)
             => OnTarget(sessionId, pane => pane.DiscardEdits());
 
+        /// <summary>截预览页（svg / html / gltf），PNG 经 Puppet asset 通道返回。</summary>
+        [PuppetAction(Desc = "截取目标面板的预览画面（svg / html / gltf），PNG 作为可下载产物返回；面板在源码页时自动切回预览页")]
+        public OperationResult TargetShot(string sessionId)
+            => OnTarget(sessionId, pane => pane.Shot());
+
         /// <summary>当前标签页目标面板的状态（后台会话以各动作返回的 data.state 为准）。</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string TargetState
             => JsonSerializer.Serialize(TargetPaneFor(null)?.StateObject() ?? EmptyTargetState());
 
         /// <summary>在会话左栏打开目标面板；空 sessionId = 当前标签页。</summary>
-        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|globalagents|file；file 需给 path（本工作区内的文件）；空 sessionId=当前标签页")]
+        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|globalagents|file；file 需给 path（本工作区内的文件），扩展名决定编辑器（.svg/.html 带预览）；空 sessionId=当前标签页")]
         public OperationResult TargetOpen(string sessionId, string kind = TargetSpec.GlobalAgentsKind, string path = null)
         {
             kind = string.IsNullOrWhiteSpace(kind) ? TargetSpec.GlobalAgentsKind : kind.Trim().ToLowerInvariant();
@@ -130,8 +135,14 @@ namespace OpenLoop.App
             ["candidate"] = false,
             ["actual"] = false,
             ["visible"] = false,
+            ["editor"] = TargetSpec.EditorText,
+            ["asset"] = "",
+            ["sidecar"] = "",
+            ["webgl"] = false,
             ["dirty"] = false,
             ["pendingSave"] = false,
+            ["previewStale"] = false,
+            ["idleBlocked"] = "",
             ["lines"] = 0,
             ["chars"] = 0,
             ["lastError"] = "",

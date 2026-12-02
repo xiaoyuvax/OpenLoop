@@ -3224,6 +3224,8 @@ namespace OpenLoop.App
                 session.CustomTitle = name;
                 session.ManualTitle = true;
                 ChatStore.Touch(session.Workspace, session.Id, name, manual: true);
+                global::OpenLoop.Service.Web.SessionBoard.TitleChanged(
+                    global::OpenLoop.Core.Agent.AgentIdentity.IdFor("A", session.Id), name, remote: true);
                 page.Text = session.Title;
             }
             else
@@ -3295,6 +3297,8 @@ namespace OpenLoop.App
         {
             UpdateTabText(session);
             ChatStore.Touch(session.Workspace, session.Id, session.CustomTitle);
+            global::OpenLoop.Service.Web.SessionBoard.TitleChanged(
+                global::OpenLoop.Core.Agent.AgentIdentity.IdFor("A", session.Id), session.CustomTitle, remote: true);
             RefreshOverview();
         }
 
@@ -3537,15 +3541,87 @@ namespace OpenLoop.App
             _tabs.SelectTab(_newPage);
         }
 
-        private void OnMenuSelect(object sender, AntdUI.ObjectNEventArgs e)
+        /// <summary>二级菜单的单选项：当前生效的那一项打勾。</summary>
+        private static AntdUI.ContextMenuStripItem Choice(string key, string id, bool selected)
+            => new(Localization.T(key)) { ID = id, Checked = selected };
+
+        /// <summary>
+        /// 顶栏主菜单：按类别分组（组间分隔线），主题/语言收进二级菜单（当前项打勾），重要操作带图标。
+        /// </summary>
+        private AntdUI.IContextMenuStripItem[] BuildMainMenu()
         {
-            if (_menuBusy) return;
+            string themeNow = string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme;
+            string langNow = _settings.Language ?? "";
+            var theme = new List<AntdUI.IContextMenuStripItem>
+            {
+                Choice("MenuThemeLight", "theme-light", themeNow == "light"),
+                Choice("MenuThemeDark", "theme-dark", themeNow == "dark"),
+                Choice("MenuThemeGrayBlue", "theme-grayblue", themeNow == "grayblue")
+            };
+            var language = new List<AntdUI.IContextMenuStripItem>
+            {
+                Choice("MenuLanguageAuto", "lang-auto", langNow.Length == 0),
+                Choice("MenuLanguageZh", "lang-zh", langNow == "zh"),
+                Choice("MenuLanguageEn", "lang-en", langNow == "en")
+            };
+            return
+            [
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuNewSession"))
+                {
+                    ID = "new", IconSvg = UiIcons.Of(UiIcons.Plus, UiStyle.Text)
+                },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuSessionList"))
+                {
+                    ID = "list", IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text)
+                },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuNotifications"))
+                {
+                    ID = "notifications", IconSvg = UiIcons.Of(UiIcons.Bell, UiStyle.Text)
+                },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuLoop"))
+                {
+                    ID = "loop", IconSvg = UiIcons.Of(UiIcons.Loop, UiStyle.Text)
+                },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuTheme"))
+                {
+                    IconSvg = UiIcons.Of(UiIcons.Theme, UiStyle.Text), Sub = theme.ToArray()
+                },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuLanguage"))
+                {
+                    IconSvg = UiIcons.Of(UiIcons.Language, UiStyle.Text), Sub = language.ToArray()
+                },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuSettings"))
+                {
+                    ID = "settings", IconSvg = UiIcons.Of(UiIcons.Settings, UiStyle.Text)
+                },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuImprovePage"))
+                {
+                    ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text)
+                },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuAbout"))
+                {
+                    ID = "about", IconSvg = UiIcons.Of(UiIcons.Info, UiStyle.Muted)
+                },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuExit"))
+                {
+                    ID = "exit", IconSvg = UiIcons.Of(UiIcons.Exit, UiStyle.Text)
+                }
+            ];
+        }
+
+        private void OnMenuClick(object sender, EventArgs e)
+            => AntdUI.ContextMenuStrip.open(_btnMenu, item => OnMenuSelect(item?.ID), BuildMainMenu());
+
+        private void OnMenuSelect(string key)
+        {
+            if (_menuBusy || string.IsNullOrEmpty(key)) return;
             _menuBusy = true;
             try
             {
-                string key = _btnMenu.SelectedValue as string;
-                _btnMenu.SelectedValue = null;
-
                 switch (key)
                 {
                     case "new": OpenNewSessionTab(""); break;
@@ -3583,12 +3659,13 @@ namespace OpenLoop.App
         /// </summary>
         internal void OpenImproveSession(string kind, string name, string owner, string path, string note)
         {
-            if (MessageBox.Show(this,
-                    string.Format(Localization.T(
-                        "要为「{0}」启动改进会话吗？可以向 Agent 描述对此页的改进需求，Agent 会等待你的意见，不做任何改动。"), name),
-                    Localization.T("MenuImprovePage"),
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                return;
+            var ask = AntdUI.Modal.config(this, Localization.T("MenuImprovePage"),
+                string.Format(Localization.T(
+                    "确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。"), name),
+                AntdUI.TType.Info);
+            ask.OkText = Localization.T("Start");
+            ask.CancelText = Localization.T("SettingsCancel");
+            if (AntdUI.Modal.open(ask) != DialogResult.OK) return;
 
             string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(workspace))
@@ -3597,7 +3674,9 @@ namespace OpenLoop.App
             var view = EnsureLoop(workspace, select: true, sessionId: "",
                 title: Localization.T("改进 ") + DateTime.Now.ToString("HH:mm"), seedTitle: true);
             if (view == null) return;
-            view.Post(UiImprovePrompt(kind, name, owner, path, note), "host");
+            // 滞后发送：提示先落进会话历史并在聊天区渲染（不立刻触发模型轮），
+            // 用户选好模型发第一条消息时由 I 从历史读出、随该请求一并提交
+            view.PostDeferredNotice(UiImprovePrompt(kind, name, owner, path, note));
         }
 
         /// <summary>顶栏按钮/菜单「改进此页」：对象 = 当前选中的 Tab 页（或该页内当前可见的会话/面板区域）。</summary>
@@ -3631,14 +3710,20 @@ namespace OpenLoop.App
         /// <summary>Puppet 用：与「关于」窗口同一份版本数据（壳 / Worker / Loop）。</summary>
         public string Versions => string.Join(" | ", AboutForm.VersionLines());
 
-        /// <summary>Puppet 用：主菜单的条目文本（确认「关于」在菜单里）。</summary>
+        /// <summary>Puppet 用：主菜单的条目文本（含二级菜单，确认「关于」在菜单里）。</summary>
         public string MenuTexts
         {
             get
             {
                 var names = new List<string>();
-                foreach (var item in _btnMenu.Items)
-                    if (item is AntdUI.SelectItem select) names.Add(select.Text ?? "");
+                foreach (var item in BuildMainMenu())
+                {
+                    if (item is not AntdUI.ContextMenuStripItem entry) continue;
+                    names.Add(entry.Text ?? "");
+                    if (entry.Sub == null) continue;
+                    foreach (var sub in entry.Sub)
+                        if (sub is AntdUI.ContextMenuStripItem child) names.Add(child.Text ?? "");
+                }
                 return string.Join(",", names);
             }
         }

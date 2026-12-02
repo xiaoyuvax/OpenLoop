@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk" InitialTargets="VerifyOpenUiAssetsGate">
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="VerifyOpenUiAssetsGate;VerifyTcfAssetsGate">
 
   <Import Project="..\..\ShellVersion.props" />
 
@@ -76,11 +76,13 @@
   <!-- openui 资产与壳内容的硬绑定：src/OpenUI/skills/openui 不是版本节点，改它不会让任何部件升版，
        迭代窗口会判「没有部件需要更新」。所以把它的内容指纹放进壳源码（OpenUiAssets.cs），
        改 openui 必须同步改那个常数 → 壳的内容指纹变化 → 壳 patch 升版 → 迭代才会同步新资产。
+       TCF 预览资产（src/TCF/runtime）同理，指纹在 TcfAssets.cs。
        这里用同一套算法核对，漏改直接编译失败（错误里给出新值）。
        注意：本内联任务编译在 .NET Framework 的引用集上，只能用 SHA256.Create / BitConverter 这类老 API，
        且必须与 OpenUiAssets.Compute 逐行等价（改一处要同步改另一处，两边算不一致会报错）。 -->
   <PropertyGroup>
     <_OpenUiSkillRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\OpenUI\skills\openui'))</_OpenUiSkillRoot>
+    <_TcfRuntimeRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\TCF\runtime'))</_TcfRuntimeRoot>
   </PropertyGroup>
 
   <UsingTask TaskName="VerifyOpenUiAssetsTask" TaskFactory="RoslynCodeTaskFactory"
@@ -88,6 +90,7 @@
     <ParameterGroup>
       <Root ParameterType="System.String" Required="true" />
       <SourceFile ParameterType="System.String" Required="true" />
+      <Label ParameterType="System.String" Required="false" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -101,7 +104,7 @@
         var declared = Regex.Match(File.ReadAllText(SourceFile), @"Hash\s*=\s*""([0-9a-fA-F]{64})""");
         if (!declared.Success)
         {
-            Log.LogError("OpenUiAssets.cs 里找不到 64 位十六进制的 Hash 常数：" + SourceFile);
+            Log.LogError(SourceFile + " 里找不到 64 位十六进制的 Hash 常数。");
         }
         else
         {
@@ -119,9 +122,9 @@
             string actual = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text.ToString())))
                 .Replace("-", "").ToLowerInvariant();
             if (!string.Equals(declared.Groups[1].Value, actual, StringComparison.OrdinalIgnoreCase))
-                Log.LogError("openui 技能资产已改动（" + root + "）。把 " + SourceFile + " 里的 Hash 更新为：" + actual);
+                Log.LogError((Label ?? "资产") + "已改动（" + root + "）。把 " + SourceFile + " 里的 Hash 更新为：" + actual);
             else
-                Log.LogMessage(MessageImportance.Low, "openui 资产指纹一致：" + actual);
+                Log.LogMessage(MessageImportance.Low, (Label ?? "资产") + "指纹一致：" + actual);
         }
       ]]></Code>
     </Task>
@@ -130,6 +133,11 @@
   <Target Name="VerifyOpenUiAssetsGate" Condition="Exists('$(_OpenUiSkillRoot)\SKILL.md')">
     <Message Importance="high" Text="核对 openui 资产指纹：$(_OpenUiSkillRoot)" />
     <VerifyOpenUiAssetsTask Root="$(_OpenUiSkillRoot)" SourceFile="$(MSBuildProjectDirectory)\OpenUiAssets.cs" />
+  </Target>
+
+  <Target Name="VerifyTcfAssetsGate" Condition="Exists('$(_TcfRuntimeRoot)\viewer.html')">
+    <Message Importance="high" Text="核对 TCF 预览资产指纹：$(_TcfRuntimeRoot)" />
+    <VerifyOpenUiAssetsTask Root="$(_TcfRuntimeRoot)" SourceFile="$(MSBuildProjectDirectory)\TcfAssets.cs" Label="TCF 预览资产" />
   </Target>
 
 </Project>

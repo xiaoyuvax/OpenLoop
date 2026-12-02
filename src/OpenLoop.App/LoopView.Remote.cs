@@ -58,9 +58,9 @@ namespace OpenLoop.App
             model ??= "";
             effort ??= "";
             int limit = model.Length > 0 ? contextLimit : 0;
-            if (string.Equals(_activeModel, model, StringComparison.Ordinal)
-                && string.Equals(_activeEffort, effort, StringComparison.Ordinal)
-                && _activeContextLimit == limit)
+            bool paramsChanged = !string.Equals(_activeModel, model, StringComparison.Ordinal)
+                                 || !string.Equals(_activeEffort, effort, StringComparison.Ordinal);
+            if (!paramsChanged && _activeContextLimit == limit)
             {
                 // 轮内不刷下拉：用户中途选的模型/强度留给下一轮（与 SessionView.ApplySnapshot 同一口径）
                 return;
@@ -71,7 +71,10 @@ namespace OpenLoop.App
             // 开轮/收尾快照刷新：用户手动改的覆盖已交给 I 侧（session.ContextLimit 已重算），
             // 显示交还给「当前轮实际窗口 / 设置算出的值」，不再粘住手改的旧值。
             _ctxOverride = 0;
-            SyncPickerModel();
+            // 只有「跑着的那一轮换了模型/强度」才把下拉拉回运行轮：同一轮上下文窗口重算
+            // （改上限、目录刷新）也会走进这里，那时拉回等于把用户刚选的模型悄悄改回旧值
+            // ——停止/中断后切不了模型即此（实测：选过之后被一次 limit 刷新打回原样）。
+            if (paramsChanged) SyncPickerModel();
             ApplyDetail();
         }
 
@@ -194,22 +197,49 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 取「已落定」的终态快照：停止/中断刚发生时，I 那边可能还报 running（/stop 与这次 GET 赛跑）。
+        /// 短暂轮询等它落定；始终不落定返回 false（I 上确实还有一轮在跑），调用方据此不采信这一帧。
+        /// 返回值里 <paramref name="settled"/> 为 true 才是本轮真正的终态帧。
+        /// </summary>
+        private async Task<(LoopSessionSnapshot Snapshot, bool Settled)> SettledAsync(LoopSessionSnapshot snapshot)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                LoopSessionSnapshot next = null;
+                try
+                {
+                    next = await SessionClient.SessionGetAsync(_sessionId);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("读取 Loop 会话状态失败：" + ex.Message);
+                }
+                if (next != null) snapshot = next;
+                if (snapshot == null) return (null, false);
+                if (!string.Equals(snapshot.State, LoopSessionHost.Running, StringComparison.OrdinalIgnoreCase))
+                    return (snapshot, true);
+                if (IsDisposed || !IsHandleCreated) return (snapshot, false);
+                await Task.Delay(250);
+            }
+            return (snapshot, false);
+        }
+
         /// <summary>收尾（≙ FinishRunAsync）：取最终快照、写状态、续发队列。角色差异只剩 LoopIndex 与浏览器收尾。</summary>
         private async Task FinishRemoteRunAsync(LoopSessionSnapshot snapshot, string failure)
         {
-            try
+            // 停止时 StopRemote 先掐了本地轮询循环、再发 /stop：紧接着这一次 GET 与 /stop 赛跑，
+            // 常拿到「仍在 running」的旧帧。旧帧里 Outcome / ActiveModel 都是上一轮的，采信它会让
+            // 已结束的轮次继续显示「运行中」、详情页钉住旧模型（停止后切不了模型即由此而来）。
+            // 所以先等 I 落定；落定不了（确实还有一轮在跑）就不把这一帧当本轮终态。
+            var (final, settled) = await SettledAsync(snapshot);
+            if (settled)
             {
-                var final = await SessionClient.SessionGetAsync(_sessionId);
-                if (final != null)
-                {
-                    snapshot = final;
-                    Remote.ApplySnapshot(new LoopRemoteSnapshot(final));
-                }
+                snapshot = final;
+                Remote.ApplySnapshot(new LoopRemoteSnapshot(final));
             }
-            catch (Exception ex)
-            {
-                AppLog.Warn("读取 Loop 会话状态失败：" + ex.Message);
-            }
+            // 未落定：不 ApplySnapshot（旧帧会把详情页与状态钉回上一轮），但保留快照供下面的
+            // 正文/成本读取；这一轮的结果由 failure 与本地轮次决定。
 
             // I 首轮收尾后自动起标题并写进 loops.json：页头与标签页跟上，别停在种子标题
             AdoptTitle();

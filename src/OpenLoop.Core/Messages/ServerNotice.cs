@@ -44,5 +44,37 @@ namespace OpenLoop.Core.Messages
         public static bool LooksQuota(string text)
             => !string.IsNullOrEmpty(text)
                && QuotaSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>免费额度耗尽：重试只会一直撞同一堵墙，交给宿主走 ConnMan 换节点自愈。</summary>
+        private static readonly string[] FreeLimitSignals =
+        [
+            "provider.free-limit", "free-limit", "free_limit", "free limit",
+            "free usage limit", "免费额度"
+        ];
+
+        /// <summary>瞬时限流信号：模型并发打满/上游排队，等一会儿再来就行（429、at capacity、overloaded）。</summary>
+        private static readonly string[] RateLimitSignals =
+        [
+            "rate limit", "rate_limit", "too many requests", "at capacity", "overloaded"
+        ];
+
+        /// <summary>HTTP 429 作为独立数字出现才算限流（避免把「上下文 42900 tokens」之类当成限流）。</summary>
+        private static readonly System.Text.RegularExpressions.Regex RateLimitCode =
+            new(@"(?<!\d)429(?!\d)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>免费额度耗尽（不是瞬时限流）：这一类重试没用。</summary>
+        public static bool IsFreeLimit(string text)
+            => !string.IsNullOrEmpty(text)
+               && FreeLimitSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// 瞬时限流（429 / 并发打满 / 上游排队）：按指数退避重试到好，不该判这一轮失败。
+        /// 免费额度耗尽不算在内——它要交给 ConnMan 换节点。
+        /// </summary>
+        public static bool LooksRateLimited(string text)
+            => !string.IsNullOrEmpty(text)
+               && !IsFreeLimit(text)
+               && (RateLimitCode.IsMatch(text)
+                   || RateLimitSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase)));
     }
 }

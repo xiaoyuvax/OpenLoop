@@ -59,5 +59,25 @@ namespace OpenLoop.Core.Tests
             Assert.False(OpenCodeReasoner.IsConnectFailure(new InvalidOperationException("OpenCode 没有返回会话 ID")));
             Assert.False(OpenCodeReasoner.IsConnectFailure(new TaskCanceledException()));
         }
+
+        [Fact]
+        public void Rate_limited_429_is_retried_until_the_upstream_has_capacity()
+        {
+            // 模型并发打满（429 at capacity）是瞬时限流：与连接层同样退避重试到好
+            Assert.True(OpenCodeReasoner.IsRateLimited(new OpenCodeHttpException(429,
+                "OpenCode 返回 429：{\"code\":\"model_concurrency_rate_limit_exceeded\"}")));
+            Assert.True(OpenCodeReasoner.IsRateLimited(new InvalidOperationException(
+                "模型接口返回 429 Too Many Requests：{\"detail\":{\"error\":{\"message\":\"Model 'DeepSeek-V4-Flash' is at capacity\"}}}")));
+            Assert.True(OpenCodeReasoner.IsRateLimited(
+                new InvalidOperationException("rate_limit_error：model_concurrency_rate_limit_exceeded")));
+            // 免费额度耗尽重试没用：交给宿主走 ConnMan 换节点
+            Assert.False(OpenCodeReasoner.IsRateLimited(new InvalidOperationException(
+                "OpenCode 返回 429：{\"code\":\"provider.free-limit\"}")));
+            Assert.False(OpenCodeReasoner.IsRateLimited(
+                new OpenCodeHttpException(429, "OpenCode 返回 429：{\"code\":\"provider.free-limit\"}")));
+            // 别的错误不按限流重试
+            Assert.False(OpenCodeReasoner.IsRateLimited(new OpenCodeHttpException(400, "OpenCode 返回 400：bad request")));
+            Assert.False(OpenCodeReasoner.IsRateLimited(new InvalidOperationException("OpenCode 没有返回会话 ID")));
+        }
     }
 }

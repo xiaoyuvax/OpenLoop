@@ -348,6 +348,7 @@ namespace OpenLoop.App
                 Cursor = Cursors.Hand,
                 IconSvg = UiIcons.Of(UiIcons.Close, UiStyle.Muted)
             };
+            tile.Close = close;
             // 与标签页同格式：图标 + 标题
             var title = new AntdUI.Label
             {
@@ -474,44 +475,54 @@ namespace OpenLoop.App
             };
             title.MouseLeave += (_, _) => HideInfoTip();
             // 边框用画的不占布局：header/正文/输入框都是 Dock，塞不进额外的线。
-            // 状态规格统一：默认 1px 普通边框；异常深红 / 正常停止 / 固定 / 拖放目标各自按 2px 高亮画在置顶层。
+            // 圆角只在外框：方块本体 Region 裁圆角，于是标题条的上两角、正文的下两角是圆的，
+            // 标题条与正文之间那条横线保持直角——方块内部不出现弧形缺口。
             int radius = Dip(8);   // 轻度圆角：与整体风格配合（AntdUI 控件普遍 6-12 DIP 圆角）
+            // 子控件靠父控件 Region 裁剪，WinForms 没有别的路子
+            Action syncTileRegion = () =>
+            {
+                int r = Math.Max(1, Math.Min(radius, Math.Min(tile.Width, tile.Height) / 2));
+                if (tile.Width <= r * 2 || tile.Height <= r * 2) { tile.Region?.Dispose(); tile.Region = null; return; }
+                using var path = RoundedPath(0, 0, tile.Width - 1, tile.Height - 1, radius);
+                tile.Region?.Dispose();
+                tile.Region = new Region(path);
+            };
+            // 高亮 = 一圈实色圆角边框（置顶、不吃命中）。不能用透明面板：WinForms 的
+            // Color.Transparent 会让父控件背景重画进来，反而在标题条上盖出一条白边。
+            // 普通态 = 空 Region，什么都不画；颜色变了由 ApplyState 重建。
+            Action syncFrameRegion = () =>
+            {
+                int w = tile.Overlay.Width, h = tile.Overlay.Height;
+                tile.Overlay.Region?.Dispose();
+                if (w <= 0 || h <= 0 || tile.State.A == 0)
+                {
+                    tile.Overlay.Region = new Region(Rectangle.Empty);
+                    return;
+                }
+                int thick = Math.Max(Dip(2), 2);
+                using var outer = RoundedPath(0, 0, w - 1, h - 1, radius);
+                using var inner = RoundedPath(thick, thick, Math.Max(1, w - 1 - thick * 2), Math.Max(1, h - 1 - thick * 2),
+                    Math.Max(1, radius - thick));
+                var region = new Region(outer);
+                region.Exclude(inner);
+                tile.Overlay.Region = region;
+            };
+            tile.FrameSync = syncFrameRegion;
+            // 普通态 1px 灰边；高亮态外框本身是状态色，灰边让位，免得框外套一圈灰线
             tile.Paint += (_, e) =>
             {
+                if (tile.State.A != 0) return;
                 using var pen = new Pen(UiStyle.Border, 1);
-                DrawRounded(e.Graphics, pen, 0, 0, tile.Width - 1, tile.Height - 1, radius);
+                DrawRounded(e.Graphics, pen, 1, 1, tile.Width - 2, tile.Height - 2, radius);
             };
-            // 拖动落点指示画在置顶透明层上：正文 FCTB 是子控件，画在 tile 本体上会被盖住
-            tile.Overlay.Paint += (_, e) =>
+            tile.Overlay.Resize += (_, _) => syncFrameRegion();
+            tile.Resize += (_, _) =>
             {
-                // 优先级：异常中止 > 正常停止 > 固定 > 拖放目标（同一时刻只画一种状态框，避免叠加成花框）
-                Color state;
-                if (Abnormal(item)) state = UiStyle.Error;                       // 接口报错/额度耗尽：深红
-                else if (Stopped(item)) state = NormalStopColor;                 // 用户停止：dark green
-                else if (item.Pinned) state = PinnedColor;                       // 固定到首位：dark cyan
-                else if (ReferenceEquals(_dragTarget, tile)) state = UiStyle.Accent;  // 拖放落点
-                else state = Color.Transparent;
-                if (state.A == 0) return;
-                int inset = Dip(1);
-                using var pen = new Pen(state, Dip(2));
-                DrawRounded(e.Graphics, pen, inset, inset,
-                    tile.Width - inset * 2 - 1, tile.Height - inset * 2 - 1, radius);
+                syncFrameRegion();
+                syncTileRegion();
             };
-            // Overlay 只保留四条边框条（Region 镂空中间）：WinForms 的 Color.Transparent
-            // 只透父控件背景、不透兄弟控件，整面盖住会把正文/标题全遮成白板。
-            Action syncOverlayRegion = () =>
-            {
-                int w = tile.Overlay.Width, h = tile.Overlay.Height, d = Dip(3) + 2;
-                using var path = new System.Drawing.Drawing2D.GraphicsPath();
-                path.AddRectangle(new Rectangle(0, 0, w, d));
-                path.AddRectangle(new Rectangle(0, h - d, w, d));
-                path.AddRectangle(new Rectangle(0, 0, d, h));
-                path.AddRectangle(new Rectangle(w - d, 0, d, h));
-                tile.Overlay.Region = new Region(path);
-            };
-            tile.Overlay.Resize += (_, _) => syncOverlayRegion();
-            tile.Resize += (_, _) => syncOverlayRegion();
-            syncOverlayRegion();
+            syncFrameRegion();
+            syncTileRegion();
 
             // AntdUI 的 Enter 在 WM_KEYDOWN 里先被消化成换行（早于 KeyDown）：只能在这里拦。
             // 单行输入框：Enter（运行中=插队）与 Ctrl+Enter（等本轮）都发送，Shift+Enter 让它换行去。
@@ -910,14 +921,14 @@ namespace OpenLoop.App
             _items.Remove(item);
             _items.Insert(0, item);
             ReorderTiles();
-            foreach (var tile in _tiles) tile.Overlay.Invalidate();
+            foreach (var tile in _tiles) ApplyState(tile);
         }
 
         private void Unpin(TiledItem item)
         {
             if (!item.Pinned) return;
             item.Pinned = false;
-            foreach (var tile in _tiles) tile.Overlay.Invalidate();
+            foreach (var tile in _tiles) ApplyState(tile);
         }
 
         /// <summary>拖放换位后把固定项挪回首位：固定就是固定，不许被拖走。</summary>
@@ -1059,8 +1070,8 @@ namespace OpenLoop.App
             }
             var old = _dragTarget;
             _dragTarget = box;
-            old?.Invalidate();
-            box?.Invalidate();
+            if (old != null) ApplyState(old);
+            if (box != null) ApplyState(box);
             // 拖到视图外：目标方块不再高亮，标签栏落点交给宿主；拖回平铺内则取消指示
             ReportDetachHover(hover, header);
         }
@@ -1082,7 +1093,7 @@ namespace OpenLoop.App
             {
                 var old = _dragTarget;
                 _dragTarget = null;
-                old.Invalidate();
+                ApplyState(old);
             }
             _detachHover = null;
             DetachHoverChanged?.Invoke(null, false);
@@ -1138,34 +1149,38 @@ namespace OpenLoop.App
                 if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
                 if (tile.Queue == null) BindQueue(tile, tile.Popup);
                 if (!_holding) SyncMirror(tile);   // 布局还没停手：正文等 ReleaseHold 一次渲染
-                // 非正常中止的方块画警示色外框（失败/恢复运行都在这里跟上，状态变化才重画）
-                bool abnormal = Abnormal(item);
-                if (tile.Abnormal != abnormal)
-                {
-                    tile.Abnormal = abnormal;
-                    tile.Overlay.Invalidate();
-                }
-                // 状态高亮统一走签名：a=异常中止（深红）/ s=正常停止（深绿）/ p=固定（深青）/ n=普通。
-                // 异常与固定同时存在时异常优先（失败框要看得见），固定与停止并存时固定优先。
-                string sig = abnormal ? "a"
-                    : item.Pinned ? "p"
-                    : Stopped(item) ? "s"
-                    : "n";
-                if (tile.StateSig != sig)
-                {
-                    tile.StateSig = sig;
-                    tile.Overlay.Invalidate();
-                    if (tile.Bar != null && !tile.Bar.IsDisposed)
-                        tile.Bar.BackColor = sig switch
-                        {
-                            "a" => UiStyle.Error,
-                            "s" => NormalStopColor,
-                            "p" => PinnedColor,
-                            _ => UiStyle.SecondaryBack
-                        };
-                }
+                ApplyState(tile);                  // 状态高亮（异常/停止/固定/拖放）按需重画
                 if (tile.Input != null && !tile.Input.IsDisposed) item.Draft = tile.Input.Text;
             }
+        }
+
+        /// <summary>
+        /// 状态高亮：标题栏底色 + 方块外框用同一个颜色连成整体，标题与关闭图标转浅色。
+        /// 优先级 异常中止 &gt; 固定 &gt; 正常停止；拖放落点是瞬时指示，只画框不染标题栏。
+        /// </summary>
+        private void ApplyState(TileBox tile)
+        {
+            var item = tile.Item;
+            Color status =
+                Abnormal(item) ? AbnormalColor
+                : item.Pinned ? PinnedColor
+                : Stopped(item) ? NormalStopColor
+                : Color.Empty;
+            Color state = status.A != 0 ? status
+                : ReferenceEquals(_dragTarget, tile) ? UiStyle.Accent
+                : Color.Transparent;
+            if (tile.State == state) return;
+            tile.State = state;
+            bool lit = status.A != 0;
+            tile.Overlay.BackColor = state;
+            if (tile.Bar != null && !tile.Bar.IsDisposed)
+                tile.Bar.BackColor = lit ? state : UiStyle.SecondaryBack;
+            if (tile.Title != null && !tile.Title.IsDisposed)
+                tile.Title.ForeColor = lit ? Color.White : UiStyle.Text;
+            if (tile.Close != null && !tile.Close.IsDisposed)
+                tile.Close.IconSvg = UiIcons.Of(UiIcons.Close, lit ? Color.White : UiStyle.Muted);
+            tile.FrameSync?.Invoke();
+            tile.Invalidate();
         }
 
         /// <summary>只刷标题与图标（建方块时用：正文由 ChatFlow 的 Bind 自己出帧）。</summary>
@@ -1192,10 +1207,11 @@ namespace OpenLoop.App
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
-        /// <summary>统一的状态色：固定 = dark cyan（深青），正常停止 = dark green（深绿）。
-        /// 固定优先于停止：协作主控固定后始终显示深青，不被「正常停止」盖掉。</summary>
-        private static readonly Color PinnedColor = Color.FromArgb(0, 128, 128);        // dark cyan
-        private static readonly Color NormalStopColor = Color.FromArgb(0, 100, 0);      // dark green
+        /// <summary>状态高亮色：固定 = Tailwind Cyan 500 / 异常中止 = Crimson / 正常停止 = Tailwind Emerald 500。
+        /// 高亮 = 标题栏背景 + 方块外框同一颜色连成整体，标题文字转浅色。固定优先于停止。</summary>
+        private static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
+        private static readonly Color AbnormalColor = Color.FromArgb(0xDC, 0x14, 0x3C);
+        private static readonly Color NormalStopColor = Color.FromArgb(0x10, 0xB9, 0x81);
 
         /// <summary>用户主动停止（非异常中止）：状态为 Interrupted 且不是失败轮。点击后由宿主恢复状态，标记随之消失。</summary>
         private static bool Stopped(TiledItem item) => item.Owner switch
@@ -1211,16 +1227,22 @@ namespace OpenLoop.App
         private static void DrawRounded(Graphics g, Pen pen, int x, int y, int w, int h, int radius)
         {
             if (w <= 0 || h <= 0) return;
-            int r = Math.Max(1, Math.Min(radius, Math.Min(w, h) / 2));
+            using var path = RoundedPath(x, y, w, h, radius);
+            g.DrawPath(pen, path);
+        }
+
+        /// <summary>圆角矩形路径（方块 Region / 边框 / 高亮圈共用一份，圆角按可用尺寸钳制）。</summary>
+        private static System.Drawing.Drawing2D.GraphicsPath RoundedPath(int x, int y, int w, int h, int radius)
+        {
             var path = new System.Drawing.Drawing2D.GraphicsPath();
+            int r = Math.Max(1, Math.Min(radius, Math.Min(w, h) / 2));
             int d = r * 2;
             path.AddArc(x, y, d, d, 180, 90);
             path.AddArc(x + w - d, y, d, d, 270, 90);
             path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
             path.AddArc(x, y + h - d, d, d, 90, 90);
             path.CloseFigure();
-            g.DrawPath(pen, path);
-            path.Dispose();
+            return path;
         }
 
         private sealed class TileBox : Panel
@@ -1240,11 +1262,15 @@ namespace OpenLoop.App
                 };
             }
             public AntdUI.Label Title { get; set; }
+            /// <summary>标题行关闭按钮：高亮态图标转浅色。</summary>
+            public AntdUI.Button Close { get; set; }
             public AntdUI.Input Input { get; set; }
             /// <summary>标题条（Panel）：状态高亮时背景跟着状态色一起变。</summary>
             public Panel Bar { get; set; }
-            /// <summary>上一拍的状态签名（a=异常/s=停止/p=固定/n=普通）：变了才重画状态高亮。</summary>
-            public string StateSig { get; set; } = "n";
+            /// <summary>当前状态色（Transparent = 普通）：标题栏底色与外框高亮共用这一个值。</summary>
+            public Color State { get; set; } = Color.Transparent;
+            /// <summary>按当前宽度/状态重算高亮圈 Region（方块建好后由宿主注入）。</summary>
+            public Action FrameSync { get; set; }
             /// <summary>输入框上方的命令联想浮层（「上拉提示」）。</summary>
             public CommandPopup Commands { get; set; }
             public ChatFlowControl Chat { get; set; }
@@ -1254,8 +1280,6 @@ namespace OpenLoop.App
             public ChatTurn Mirrored { get; set; }
             /// <summary>上一拍看到的流式状态：用于在收尾那一刻整表重排一次。</summary>
             public bool Streaming { get; set; }
-            /// <summary>上一拍看到的「非正常中止」：变化时才重画外框。</summary>
-            public bool Abnormal { get; set; }
             /// <summary>用户消息的本地回显占位（真实簿回帧前）：真实帧跟上后由 SyncMirror 撤掉。</summary>
             public ChatFlow.ChatTurn Echo { get; set; }
             /// <summary>本会话的排队队列（由真实视图注入）；null = 还没建视图或取不到。</summary>

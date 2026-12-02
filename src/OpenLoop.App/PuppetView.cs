@@ -117,7 +117,8 @@ namespace OpenLoop.App
                 return new ChatTurn { User = new ChatMessage("user", message.Text ?? "") };
 
             string head = "**" + (message.AgentId ?? "") + "**"
-                + (string.IsNullOrEmpty(message.To) ? Localization.T("PuppetBroadcast") : " → " + message.To);
+                + (message.Status ? Localization.T("PuppetStatusTag")
+                    : string.IsNullOrEmpty(message.To) ? Localization.T("PuppetBroadcast") : " → " + message.To);
             return new ChatTurn
             {
                 Assistant = new ChatMessage("assistant", head + "\n\n" + (message.Text ?? ""))

@@ -72,7 +72,8 @@ namespace OpenLoop.Core.Tools.Builtin
                 return AgentToolResult.Failure($"用户拒绝执行：{line}");
 
             int timeout = Math.Clamp(args.Int("timeoutSeconds", 60), 1, 600);
-            return await ProcessRunner.RunAsync(argv, _workspaceRoot, timeout, ct, _inheritEnvironment);
+            return await ProcessRunner.RunAsync(argv, _workspaceRoot, timeout, ct, _inheritEnvironment,
+                tempRoot: Path.Combine(_workspaceRoot, ".openloop", "tmp", "temp"));
         }
 
         private static List<string> BuildArgv(string full)

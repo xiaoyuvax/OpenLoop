@@ -22,10 +22,30 @@ namespace OpenLoop.App
         /// <summary>工作区里的普通文本文件（如 docs 下的设计文档）：只在本工作区内打开，不登记账本。</summary>
         internal const string FileKind = "file";
 
+        /// <summary>正文编辑器：text=只读文本；svg=文本 + 实时预览；html=文本 + 已保存版本预览；gltf=覆盖层 JSON + 3D 预览。</summary>
+        internal const string EditorText = "text";
+        internal const string EditorSvg = "svg";
+        internal const string EditorHtml = "html";
+        internal const string EditorGltf = "gltf";
+
         /// <summary>prompt | agents | …（以后：svg / gltf / web）。</summary>
         internal string Kind { get; init; }
         internal string Title { get; init; }
         internal string Path { get; init; }
+
+        /// <summary>正文编辑器；带预览面的目标在 FCTB 与 WebView2 之间二选一。</summary>
+        internal string Editor { get; init; } = EditorText;
+
+        /// <summary>只读资产（gltf 模型）；null = 目标本身没有独立资产。</summary>
+        internal string Asset { get; init; }
+
+        /// <summary>可写缓冲路径（只有 gltf 与 Path 相同、与 Asset 分离）；null = 缓冲就是 Path。</summary>
+        internal string Sidecar { get; init; }
+
+        /// <summary>会话工作区：闲置回收按它取账本 limit.browser_idle。</summary>
+        internal string Workspace { get; init; }
+
+        internal bool Web => !string.Equals(Editor, EditorText, StringComparison.Ordinal);
 
         /// <summary>「实际」形态（只读），没有就隐藏那一页。</summary>
         internal Func<string> Actual { get; init; }
@@ -43,6 +63,7 @@ namespace OpenLoop.App
                 Kind = PromptCatalog.SystemKind,
                 Title = eval ? Localization.T("TargetSystemTitleCandidate") : Localization.T("TargetSystemTitle"),
                 Path = PromptCatalog.EditingPath(workspace, PromptCatalog.SystemKind, seedSource),
+                Workspace = workspace,
                 Actual = () => NewestTracePrompt(actualWorkspace ?? workspace),
                 Candidate = eval
             };
@@ -57,6 +78,7 @@ namespace OpenLoop.App
                 Kind = PromptCatalog.AgentsKind,
                 Title = eval ? Localization.T("TargetAgentsTitleCandidate") : "AGENTS.md",
                 Path = PromptCatalog.EditingPath(workspace, PromptCatalog.AgentsKind, seedSource),
+                Workspace = workspace,
                 Candidate = eval
             };
         }
@@ -76,7 +98,10 @@ namespace OpenLoop.App
         /// </summary>
         internal static TargetSpec File(string workspace, string path)
         {
-            string full = System.IO.Path.GetFullPath(path ?? "");
+            // 相对路径按工作区解析（命令与 agent 都按工作区里的写法给路径，不是进程 CWD）
+            string full = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path ?? "")
+                ? path
+                : System.IO.Path.Combine(workspace ?? "", path ?? ""));
             string root = System.IO.Path.GetFullPath(workspace ?? "").TrimEnd(System.IO.Path.DirectorySeparatorChar);
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(root))
                 throw new ArgumentException(Localization.T("TargetFileOutside"), path);
@@ -88,8 +113,32 @@ namespace OpenLoop.App
             {
                 Kind = FileKind,
                 Title = System.IO.Path.GetFileName(full),
-                Path = full
+                // gltf/glb：缓冲是可写覆盖层（工作区 .openloop/tcf 下），模型只读；
+                // 扩展名决定编辑器：带预览面的目标在正文区换控件，寻址与保存状态机不变
+                Editor = System.IO.Path.GetExtension(full).ToLowerInvariant() switch
+                {
+                    ".svg" => EditorSvg,
+                    ".html" or ".htm" => EditorHtml,
+                    ".gltf" or ".glb" => EditorGltf,
+                    _ => EditorText
+                },
+                Asset = IsGltf(full) ? full : null,
+                Sidecar = IsGltf(full) ? SidecarPath(root, full) : null,
+                Path = IsGltf(full) ? SidecarPath(root, full) : full,
+                Workspace = workspace
             };
+        }
+
+        private static bool IsGltf(string path)
+            => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".gltf" or ".glb";
+
+        /// <summary>覆盖层落点固定在工作区 .openloop/tcf/（不污染模型所在目录），文件名带相对路径防重名。</summary>
+        internal static string SidecarPath(string workspace, string asset)
+        {
+            string root = System.IO.Path.GetFullPath(workspace ?? "");
+            string relative = System.IO.Path.GetRelativePath(root, asset);
+            return System.IO.Path.Combine(root, ".openloop", "tcf",
+                relative.Replace('\\', '_').Replace('/', '_') + ".json");
         }
 
         /// <summary>最近一次运行实际注入的系统提示词（trace 里落的 system.md）。</summary>
@@ -134,6 +183,12 @@ namespace OpenLoop.App
         private string _session = "";
         private bool _expanded;
 
+        private TargetPreviewView _preview;
+        private bool _showSource;              // web 目标：正文区显示源码页而不是预览页
+        private System.Windows.Forms.Timer _idle;
+        private DateTime _lastTouchUtc;
+        private bool _idleBlocked;             // 闲置到期但有未保存改动：只标状态，不销毁（脏内容不因无人值守被丢）
+
         private string _status = Clean;
         private string _lastError = "";
         private bool _diskChanged;
@@ -150,8 +205,17 @@ namespace OpenLoop.App
             _text.LeftPadding = Dip(16);   // 与聊天区同宽的 gutter（ChatFlowControl.FoldGutterWidth）
             _text.IndentBackColor = UiStyle.Page;
             _text.ServiceLinesColor = UiStyle.Border;
-            // 面板被拆掉（切会话、关窗）时把 watcher 与防抖 Timer 一起收掉，否则后台还在跑
-            Disposed += (_, _) => Shutdown();
+            _idle = new System.Windows.Forms.Timer { Interval = 15000 };
+            _idle.Tick += (_, _) => OnIdleTick();
+            _idle.Start();
+            // 面板被拆掉（切会话、关窗）时把 watcher、防抖 Timer 与预览页一起收掉，否则后台还在跑
+            Disposed += (_, _) =>
+            {
+                Shutdown();
+                _idle?.Dispose();
+                _idle = null;
+                DestroyPreview();
+            };
             SizeChanged += (_, _) => FitBanner();
         }
 
@@ -189,16 +253,25 @@ namespace OpenLoop.App
             _session = session ?? "";
             _changed = changed;
             _lblTitle.Text = spec?.Title ?? "";
-            _segMode.Visible = spec?.Actual != null;
+            // web 类目标：正文区在「预览 / 源码」两页之间切（prompt 类仍是「模板 / 实际」）
+            bool web = spec?.Web == true;
+            _segMode.Items[0].Text = Localization.T(web ? "TargetTabPreview" : "TargetTabTemplate");
+            _segMode.Items[1].Text = Localization.T(web ? "TargetTabSource" : "TargetTabActual");
+            _segMode.Visible = spec != null && (web || spec.Actual != null);
             _actual = false;
+            _showSource = false;
             _segMode.SelectIndex = 0;
+            Touch();
+            if (web) EnsurePreview();
             _banner.Visible = spec != null;
             // 不能读 _banner.Visible 判断：Bind 时面板还在折叠的 SplitContainer 里，Visible 读到的是有效可见性 false
             ShowBanner();
-            _tips.SetToolTip(_lblTitle, Path);
+            _tips.SetToolTip(_lblTitle, _spec?.Asset == null ? Path : _spec.Asset + " → " + Path);
             _expanded = true;
             Watch();
             LoadFromDisk(register: true);
+            EnsureGltfSidecar();
+            ApplyView();
             return true;
         }
 
@@ -214,8 +287,11 @@ namespace OpenLoop.App
         internal void Expand()
         {
             _expanded = true;
+            Touch();
+            if (_spec?.Web == true) EnsurePreview();
             Watch();
             Reload();
+            ApplyView();
             UpdateSaveButton();
         }
 
@@ -231,7 +307,11 @@ namespace OpenLoop.App
             if (_spec.Kind == TargetSpec.FileKind)
             {
                 // 普通文件没有对应的聊天命令：改动只经模型的目标动作，用户确认后保存
-                _banner.Text = Localization.T("TargetBannerFile");
+                string text = Localization.T("TargetBannerFile");
+                // html 预览取磁盘：有未保存改动时明说看到的是已保存版本，别让人误以为改了没反应
+                if (_spec.Editor == TargetSpec.EditorHtml && IsDirty)
+                    text += Localization.T("TargetBannerStale");
+                _banner.Text = text;
                 FitBanner();
                 return;
             }
@@ -262,6 +342,7 @@ namespace OpenLoop.App
         internal void Reload()
         {
             if (_spec == null || IsDisposed) return;
+            Touch();
             if (_actual)
             {
                 ShowBuffer(_spec.Actual?.Invoke() ?? "");
@@ -273,6 +354,7 @@ namespace OpenLoop.App
             if (IsDirty)
             {
                 _diskChanged = !SameHash(raw.Value.Hash, _baseline);
+                ShowBanner();
                 UpdateSaveButton();
                 return;
             }
@@ -321,6 +403,7 @@ namespace OpenLoop.App
             _text.SelectionStart = caret;
             _text.SelectionLength = 0;
             _text.DoSelectionVisible();
+            if (!_actual) RefreshPreview();
         }
 
         /// <summary>空面板要能一眼看出「读的是哪个文件」：指错路径或文件还没建时不该只有一片空白。</summary>
@@ -374,6 +457,15 @@ namespace OpenLoop.App
 
         private void OnModeChanged(object sender, AntdUI.IntEventArgs e)
         {
+            if (_spec?.Web == true)
+            {
+                // web 目标：第二页是只读源码（脏缓冲不切换也保留，预览取磁盘）
+                _showSource = (e?.Value ?? 0) == 1;
+                Touch();
+                ApplyView();
+                UpdateSaveButton();
+                return;
+            }
             bool actual = (e?.Value ?? 0) == 1;
             // 两页共用一个正文控件：有未保存改动时切到「实际」会把缓冲冲掉，先让用户处置
             if (actual && IsDirty && !ResolveDirty(Localization.T("TargetActionActual")))
@@ -382,8 +474,121 @@ namespace OpenLoop.App
                 return;
             }
             _actual = actual;
+            Touch();
             Reload();
             UpdateSaveButton();
+        }
+
+        // ---------------- 预览面（svg / html）与闲置回收 ----------------
+
+        private void EnsurePreview()
+        {
+            if (_preview != null || _spec?.Web != true) return;
+            _preview = new TargetPreviewView { Dock = DockStyle.Fill, Visible = false };
+            Controls.Add(_preview);
+            _lastTouchUtc = DateTime.UtcNow;
+        }
+
+        /// <summary>正文区二选一：预览页或只读源码。栏里的「实际」页只有 prompt 类有。</summary>
+        private void ApplyView()
+        {
+            bool preview = _spec?.Web == true && !_showSource;
+            _text.Visible = !preview;
+            if (_preview != null) _preview.Visible = preview;
+            if (preview) RefreshPreview();
+            else ShowBanner();
+        }
+
+        /// <summary>svg 取缓冲（改动即见）；html 取磁盘（外部资源靠同目录解析，预览的是已保存版本）；gltf 资产 + 缓冲覆盖层实时叠加。</summary>
+        private void RefreshPreview()
+        {
+            if (_preview == null || _spec == null || _spec.Web != true) return;
+            string error;
+            bool ok;
+            if (_spec.Editor == TargetSpec.EditorGltf)
+            {
+                ok = _preview.ShowGltf(System.IO.Path.GetDirectoryName(_spec.Asset),
+                    System.IO.Path.GetFileName(_spec.Asset), out error);
+                if (ok) ok = _preview.ApplyGltfOverlay(Buffer, out error);
+            }
+            else
+            {
+                ok = _spec.Editor == TargetSpec.EditorSvg
+                    ? _preview.ShowSvg(Buffer, out error)
+                    : _preview.ShowHtml(System.IO.Path.GetDirectoryName(_spec.Path),
+                        System.IO.Path.GetFileName(_spec.Path), out error);
+            }
+            if (!ok) AppLog.Warn("目标预览刷新失败：" + _spec.Path + "（" + error + "）");
+        }
+
+        /// <summary>gltf 首开：没有覆盖层就由渲染器 dump 一份节点骨架落盘，作为可写缓冲的基线。</summary>
+        private void EnsureGltfSidecar()
+        {
+            if (_spec?.Editor != TargetSpec.EditorGltf || System.IO.File.Exists(_spec.Path)) return;
+            if (_preview == null) EnsurePreview();
+            if (_preview == null) return;
+            if (!_preview.ShowGltf(System.IO.Path.GetDirectoryName(_spec.Asset),
+                    System.IO.Path.GetFileName(_spec.Asset), out string error))
+            {
+                AppLog.Warn("gltf 预览加载失败：" + _spec.Asset + "（" + error + "）");
+                return;
+            }
+            if (!_preview.DumpScene(out string json, out error))
+            {
+                AppLog.Warn("gltf 骨架 dump 失败：" + _spec.Asset + "（" + error + "）");
+                return;
+            }
+            try
+            {
+                WriteRaw(_spec.Path, json, false, false);
+                LoadFromDisk(register: true);
+                Watch();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("gltf 覆盖层写入失败：" + _spec.Path + "（" + ex.Message + "）");
+            }
+        }
+
+        private void DestroyPreview()
+        {
+            var view = _preview;
+            _preview = null;
+            if (view == null) return;
+            Controls.Remove(view);
+            view.Dispose();
+        }
+
+        private void Touch() => _lastTouchUtc = DateTime.UtcNow;
+
+        /// <summary>
+        /// 闲置回收：干净面板到期就关闭并销毁 WebView2；有未保存改动时只标 idleBlocked 并重新计时
+        /// （脏内容不因无人值守被静默丢弃）。阈值复用账本 limit.browser_idle。
+        /// </summary>
+        private void OnIdleTick()
+        {
+            // undock 的独立窗口由用户自己关（关窗即销毁），不参与闲置计时
+            if (_undocked != null && !_undocked.IsDisposed)
+            {
+                _lastTouchUtc = DateTime.UtcNow;
+                return;
+            }
+            if (_spec == null || IsDisposed || !_expanded || _preview == null)
+            {
+                _lastTouchUtc = DateTime.UtcNow;
+                return;
+            }
+            int minutes = OpenLoop.Service.OpenUI.LoopAppLayout.IdleMinutes(_spec.Workspace);
+            if ((DateTime.UtcNow - _lastTouchUtc).TotalMinutes < minutes) return;
+            if (IsDirty)
+            {
+                _idleBlocked = true;
+                _lastTouchUtc = DateTime.UtcNow;
+                return;
+            }
+            _idleBlocked = false;
+            CloseRequested?.Invoke();
+            DestroyPreview();
         }
 
         // ---------------- Puppet 动作（由 MainForm.Target.cs 转发） ----------------
@@ -391,6 +596,7 @@ namespace OpenLoop.App
         internal OperationResult Read(int fromLine, int toLine)
         {
             if (_spec == null || IsDisposed) return Missing();
+            Touch();
             var buffer = Buffer;
             var page = TargetText.Page(buffer, fromLine, toLine);
             return OperationResult.Success(null, new Dictionary<string, object>
@@ -438,6 +644,8 @@ namespace OpenLoop.App
             if (_spec == null || IsDisposed) return Missing();
             if (_actual) return Fail("当前是「实际」页（只读 trace），没有可重读的文件");
             LoadFromDisk(register: true);
+            Touch();
+            ApplyView();
             return OperationResult.Success(null, new Dictionary<string, object> { ["state"] = StateObject() });
         }
 
@@ -448,6 +656,7 @@ namespace OpenLoop.App
             if (!IsDirty)
                 return OperationResult.Success("没有未保存的改动", new Dictionary<string, object> { ["state"] = StateObject() });
             _status = Pending;
+            Touch();
             UpdateSaveButton();
             return OperationResult.Success("已标记待保存：写盘要用户点保存按钮确认，现在还没写",
                 new Dictionary<string, object> { ["state"] = StateObject() });
@@ -458,7 +667,27 @@ namespace OpenLoop.App
             if (_spec == null || IsDisposed) return Missing();
             if (_actual) return Fail("当前是「实际」页（只读 trace），没有可丢弃的改动");
             LoadFromDisk(register: false);
+            Touch();
+            ApplyView();
             return OperationResult.Success(null, new Dictionary<string, object> { ["state"] = StateObject() });
+        }
+
+        /// <summary>截预览页（svg / html / gltf）；面板在源码页时先切回预览页。PNG 走 Puppet asset 通道。</summary>
+        internal OperationResult Shot()
+        {
+            if (_spec == null || IsDisposed) return Missing();
+            if (_spec.Web != true) return Fail("该目标没有预览页（只有 svg / html / gltf 有）");
+            if (!_expanded) return Fail("目标面板已收起：先展开再截图");
+            _showSource = false;
+            _segMode.SelectIndex = 0;
+            ApplyView();
+            if (_preview == null) EnsurePreview();
+            if (_preview == null) return Fail("预览页尚未创建");
+            if (!_preview.Shot(out string png, out string error)) return Fail(error);
+            Touch();
+            string name = System.IO.Path.GetFileNameWithoutExtension(_spec.Asset ?? _spec.Path);
+            return OperationResult.Success("已截图",
+                new PuppetArtifact("target-" + name + ".png", "image/png", Convert.FromBase64String(png)));
         }
 
         private bool Editable(out OperationResult error)
@@ -526,8 +755,11 @@ namespace OpenLoop.App
             _text.SelectionStart = Math.Min(caret, _text.Text.Length);
             _status = Dirty;
             _lastError = "";
+            Touch();
             var raw = TryReadRaw(_spec.Path);
             if (raw != null) _diskChanged = !SameHash(raw.Value.Hash, _baseline);
+            ShowBanner();
+            RefreshPreview();
             UpdateSaveButton();
         }
 
@@ -560,6 +792,9 @@ namespace OpenLoop.App
                 _diskChanged = false;
                 UpdateEmptyHint();
                 UpdateSaveButton();
+                Touch();
+                ShowBanner();
+                RefreshPreview();
                 _changed?.Invoke(Buffer);
                 return true;
             }
@@ -588,8 +823,14 @@ namespace OpenLoop.App
             ["candidate"] = _spec?.Candidate == true,
             ["actual"] = _actual,
             ["visible"] = _expanded && !IsDisposed,
+            ["editor"] = _spec?.Editor ?? TargetSpec.EditorText,
+            ["asset"] = _spec?.Asset ?? "",
+            ["sidecar"] = _spec?.Sidecar ?? "",
+            ["webgl"] = _spec?.Editor == TargetSpec.EditorGltf && _preview != null && _preview.WebGl2,
             ["dirty"] = IsDirty,
             ["pendingSave"] = _status == Pending,
+            ["previewStale"] = _spec?.Web == true && _spec.Editor == TargetSpec.EditorHtml && IsDirty,
+            ["idleBlocked"] = _idleBlocked ? "dirty" : "",
             ["lines"] = buffer.Split('\n').Length,
             ["chars"] = buffer.Length,
             ["lastError"] = _lastError,
@@ -614,6 +855,14 @@ namespace OpenLoop.App
             if (Candidate) sb.AppendLine("这是 A/B 评测候选包：未过考核不生效。");
             if (_actual) sb.AppendLine("面板现在在「实际」页（只读 trace）：编辑动作会被拒绝，等用户切回编辑页。");
             if (_diskChanged) sb.AppendLine("磁盘已被外部改动：现在保存会被拒绝，先 TargetReload 再改。");
+            if (_spec.Web == true)
+                sb.AppendLine(_spec.Editor switch
+                {
+                    TargetSpec.EditorSvg => "这是 svg 目标：左栏可切「预览 / 源码」，预览随缓冲实时重绘；想看画面用 TargetShot。",
+                    TargetSpec.EditorGltf => "这是 gltf 目标：面板缓冲是覆盖层 JSON（节点 TRS/可见性、材质、相机、背景），预览随缓冲实时叠加；"
+                        + "资产 " + _spec.Asset + " 只读，改覆盖层、不要动资产文件；看画面用 TargetShot。",
+                    _ => "这是 html 目标：预览取磁盘已保存版本（同目录 css/js/图只读），保存后才更新；看画面用 TargetShot。"
+                });
             sb.Append("动作（Puppet 工具 target=").Append(target)
               .AppendLine("、instance=MainForm、action=invoke；第一个参数都传 sessionId）：");
             var actions = PuppetActions.Cached?.Actions
@@ -696,6 +945,7 @@ namespace OpenLoop.App
         private void OnUndock(object sender, EventArgs e)
         {
             if (_undocked != null && !_undocked.IsDisposed) { _undocked.Activate(); return; }
+            Touch();
 
             var form = new Form
             {
@@ -704,11 +954,13 @@ namespace OpenLoop.App
                 Height = (int)Math.Round(900 * DeviceDpi / 96.0),
                 StartPosition = FormStartPosition.CenterScreen
             };
-            // 工具栏与提示条一起搬：保存按钮/状态不能留在被折叠的面板里
+            // 工具栏与提示条一起搬：保存按钮/状态不能留在被折叠的面板里；预览面同受这块布局管理
             Controls.Remove(_text);
             Controls.Remove(_banner);
             Controls.Remove(_bar);
+            if (_preview != null) Controls.Remove(_preview);
             form.Controls.Add(_text);
+            if (_preview != null) form.Controls.Add(_preview);
             form.Controls.Add(_banner);
             form.Controls.Add(_bar);
             _text.Dock = DockStyle.Fill;
@@ -717,6 +969,7 @@ namespace OpenLoop.App
                 _undocked = null;
                 if (IsDisposed) return;
                 Controls.Add(_text);
+                if (_preview != null) Controls.Add(_preview);
                 Controls.Add(_banner);
                 Controls.Add(_bar);
                 Controls.SetChildIndex(_text, 0);

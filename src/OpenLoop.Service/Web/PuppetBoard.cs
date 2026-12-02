@@ -25,6 +25,8 @@ namespace OpenLoop.Service.Web
         public string Text { get; set; }
         public string To { get; set; }
         public DateTime At { get; set; }
+        /// <summary>宿主维护的会话状态消息（每个会话一条，内容随状态改写）。</summary>
+        public bool Status { get; set; }
     }
 
     /// <summary>
@@ -175,7 +177,8 @@ namespace OpenLoop.Service.Web
             foreach (var m in AgentBook.GetChat())
                 messages.Add(new PuppetMessage
                 {
-                    Host = selfHost, Seq = m.Seq, AgentId = m.AgentId, Text = m.Text, To = m.To, At = m.At
+                    Host = selfHost, Seq = m.Seq, AgentId = m.AgentId, Text = m.Text, To = m.To, At = m.At,
+                    Status = m.Status
                 });
 
             // 同一会话理论上只在一块板上；重复登记时保留先读到的那条
@@ -199,7 +202,8 @@ namespace OpenLoop.Service.Web
                 foreach (var m in AgentBook.GetChat())
                     state.Messages.Add(new PuppetMessage
                     {
-                        Host = host.Name, Seq = m.Seq, AgentId = m.AgentId, Text = m.Text, To = m.To, At = m.At
+                        Host = host.Name, Seq = m.Seq, AgentId = m.AgentId, Text = m.Text, To = m.To, At = m.At,
+                        Status = m.Status
                     });
                 return state;
             }
@@ -238,7 +242,8 @@ namespace OpenLoop.Service.Web
                         AgentId = Text(item, "agentId"),
                         Text = Text(item, "text"),
                         To = Text(item, "to"),
-                        At = Time(item, "at")
+                        At = Time(item, "at"),
+                        Status = TryGet(item, "status", out var st) && st.ValueKind == JsonValueKind.True
                     });
             }
             return state;

@@ -230,6 +230,138 @@ public sealed class ReasonerTests
         Assert.Equal(1, server.Connections);
     }
 
+    [Fact]
+    public async Task Http_429_is_retried_until_the_upstream_has_capacity()
+    {
+        // 实测（2026-12-02，Loop 会话「TCF扩展SVG与glTF编辑」第 62 轮）：DeepSeek-V4-Flash 并发打满回
+        // 429 model_concurrency_rate_limit_exceeded，整轮被判失败。瞬时限流应退避重试，不是直接失败。
+        using var server = new StatusThenOkServer(429,
+            """{"detail":{"error":{"message":"Model 'DeepSeek-V4-Flash' is at capacity; Please retry in 5 seconds.","type":"rate_limit_error","code":"model_concurrency_rate_limit_exceeded"}}}""");
+        var reasoner = new OpenAiCompatibleReasoner(server.BaseUrl, "m", "")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            StreamTimeout = TimeSpan.FromSeconds(5)
+        };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var result = await reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token);
+
+        Assert.Equal("done", result.Content);
+        Assert.True(server.Connections >= 2, $"应重试一次，实际连接 {server.Connections} 次");
+    }
+
+    [Fact]
+    public async Task Free_limit_429_is_not_retried()
+    {
+        // provider.free-limit 重试没用：原样抛给宿主，由 ConnMan 换节点自愈
+        using var server = new StatusThenOkServer(429,
+            """{"error":{"message":"provider.free-limit：Free usage limit reached","type":"free_limit"}}""");
+        var reasoner = new OpenAiCompatibleReasoner(server.BaseUrl, "m", "")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            StreamTimeout = TimeSpan.FromSeconds(5)
+        };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token));
+
+        Assert.Contains("free-limit", ex.Message);
+        Assert.Equal(1, server.Connections);
+    }
+
+    /// <summary>第一次连接回指定状态码 + 错误体，之后回正常 SSE。</summary>
+    private sealed class StatusThenOkServer : IDisposable
+    {
+        private readonly int _status;
+        private readonly string _body;
+        private readonly System.Net.Sockets.TcpListener _listener =
+            new(System.Net.IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _cts = new();
+        private int _connections;
+
+        public StatusThenOkServer(int status, string body)
+        {
+            _status = status;
+            _body = body;
+            _listener.Start();
+            BaseUrl = $"http://127.0.0.1:{((System.Net.IPEndPoint)_listener.LocalEndpoint).Port}/v1";
+            _ = Task.Run(AcceptAsync);
+        }
+
+        public string BaseUrl { get; }
+
+        public int Connections => Volatile.Read(ref _connections);
+
+        private async Task AcceptAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                System.Net.Sockets.TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_cts.Token); }
+                catch { return; }
+                int n = Interlocked.Increment(ref _connections);
+                _ = Task.Run(() => ServeAsync(client, n));
+            }
+        }
+
+        private async Task ServeAsync(System.Net.Sockets.TcpClient client, int n)
+        {
+            using (client)
+            {
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, false, 4096, leaveOpen: true);
+                int length = 0;
+                string line;
+                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
+                {
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line[(line.IndexOf(':') + 1)..].Trim(), out length);
+                }
+                if (length > 0)
+                {
+                    var body = new char[length];
+                    int read = 0;
+                    while (read < length)
+                    {
+                        int chunk = await reader.ReadAsync(body.AsMemory(read, length - read));
+                        if (chunk == 0) break;
+                        read += chunk;
+                    }
+                }
+
+                string payload;
+                if (n == 1)
+                {
+                    byte[] bytes = System.Text.Encoding.UTF8.GetBytes(_body);
+                    payload = $"HTTP/1.1 {_status} Too Many Requests\r\n" +
+                              "Content-Type: application/json\r\n" +
+                              $"Content-Length: {bytes.Length}\r\n" +
+                              "Connection: close\r\n\r\n" + _body;
+                }
+                else
+                {
+                    payload = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                              + "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n"
+                              + "data: [DONE]\n\n";
+                }
+                try
+                {
+                    await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(payload));
+                    await stream.FlushAsync();
+                }
+                catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            _cts.Dispose();
+        }
+    }
+
     /// <summary>第一次连接回 200 + 一帧 error（choices 为空），之后回正常 SSE。</summary>
     private sealed class ErrorFrameThenOkServer : IDisposable
     {
@@ -407,9 +539,14 @@ public sealed class ReasonerTests
     [Fact]
     public void Status_Classification_Matches_Retry_Policy()
     {
-        // 429 限流与 401/402/403 鉴权额度：不重试
-        Assert.Equal(OpenAiCompatibleReasoner.StatusClass.NoRetry,
+        // 429 是瞬时限流：同 5xx 退避重试到好，不判这一轮失败（F- 见 findings：DeepSeek-V4-Flash at capacity）
+        Assert.Equal(OpenAiCompatibleReasoner.StatusClass.Transient,
             OpenAiCompatibleReasoner.ClassifyStatus(429));
+        // 免费额度耗尽（provider.free-limit）重试没用：交给宿主走 ConnMan 换节点
+        Assert.Equal(OpenAiCompatibleReasoner.StatusClass.NoRetry,
+            OpenAiCompatibleReasoner.ClassifyStatus(429,
+                """{"detail":{"error":{"message":"provider.free-limit","type":"free_limit"}}}"""));
+        // 401/402/403 鉴权额度：不重试
         Assert.Equal(OpenAiCompatibleReasoner.StatusClass.NoRetry,
             OpenAiCompatibleReasoner.ClassifyStatus(402));
         // 参数/请求构造类 4xx：同请求重试 1 次
@@ -432,6 +569,11 @@ public sealed class ReasonerTests
         Assert.Equal("gateway exploded", OpenAiCompatibleReasoner.ErrorBrief("gateway exploded"));
         Assert.Empty(OpenAiCompatibleReasoner.ErrorBrief(""));
         Assert.Equal(501, OpenAiCompatibleReasoner.ErrorBrief(new string('x', 900)).Length);
+
+        // 实测（AMD 中转）把错误多包一层 detail：{"detail":{"error":{"message":…}}}
+        Assert.Equal("Model 'DeepSeek-V4-Flash' is at capacity; Please retry in 5 seconds.",
+            OpenAiCompatibleReasoner.ErrorBrief(
+                """{"detail":{"error":{"message":"Model 'DeepSeek-V4-Flash' is at capacity; Please retry in 5 seconds.","type":"rate_limit_error"}}}"""));
     }
 
     [Fact]

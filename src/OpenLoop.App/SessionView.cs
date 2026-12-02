@@ -32,7 +32,6 @@ namespace OpenLoop.App
     {
         private Func<AppSettings> _settings;
         private CancellationTokenSource _cts;
-        private bool _running;
         private bool _fillingImages;
         private ModelPicker _picker;
         private string _mode = "task";
@@ -68,9 +67,6 @@ namespace OpenLoop.App
         private WorkerApiClient _client;
         private readonly HashSet<string> _answeredPrompts = [];
 
-        /// <summary>待发送的附件（本地路径，发送时读成 base64 交给 A 落盘）。</summary>
-        private readonly List<string> _attachments = [];
-
         /// <summary>工具栏选中的生图模型（仅选区画工具用，不改变聊天模型）。</summary>
         private string _imageModel;
 
@@ -85,7 +81,6 @@ namespace OpenLoop.App
 
         /// <summary>运行中提交的文本排队：默认等这一轮返回，可切「立即」插到下一步。</summary>
         private readonly PendingQueue _queue = new();
-        private PendingItem _editing;
 
         /// <summary>下一轮 SendTask 是否算「宿主消息」（整批都是宿主拼的）：界面折成一行、淡黄底。</summary>
         private bool _noticeBatch;
@@ -333,6 +328,52 @@ namespace OpenLoop.App
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string Workspace => Session?.Workspace ?? "";
+
+        // ── ChatViewBase 抽象接点（命令联想/发送按钮共用逻辑的差异面）──
+
+        internal override string ComposerWorkspace => Workspace;
+        internal override (string Command, string Description)[] CommandItems => Commands;
+        internal override LoopApiClient LoopClient => Loop;
+        internal override AntdUI.Input ComposerInput => _txtInput;
+        internal override CommandPopup CommandPopupControl => _cmdPopup;
+        internal override TableLayoutPanel InputArea => _inputArea;
+        internal override AntdUI.Button SendButton => _btnSend;
+        internal override bool QuotaOnLastTurn
+        {
+            get
+            {
+                var last = Session?.Book?.Turns.LastOrDefault(t => t.User != null);
+                return last != null && ServerNotice.IsQuotaFailure(last.AssistantText);
+            }
+        }
+        internal override List<MentionTarget> MentionTargets()
+        {
+            var targets = new List<MentionTarget>();
+            foreach (var session in Sessions?.Invoke() ?? [])
+            {
+                if (session == null || ReferenceEquals(session, Session)
+                    || !Paths.Same(session.Workspace, Session.Workspace)) continue;
+                targets.Add(new MentionTarget
+                {
+                    Title = session.Title,
+                    Id = session.Id,
+                    Turns = session.Book.Turns.Count,
+                    State = session.State
+                });
+            }
+            foreach (var peer in MentionPeers?.Invoke() ?? [])
+            {
+                if (peer == null || !Paths.Same(peer.Workspace, Session.Workspace)) continue;
+                targets.Add(new MentionTarget
+                {
+                    Title = peer.Title,
+                    Id = peer.SessionId,
+                    Turns = peer.Turns.Count,
+                    State = peer.State
+                });
+            }
+            return targets;
+        }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string Mode => _mode;
@@ -787,9 +828,35 @@ namespace OpenLoop.App
             return true;
         }
 
+        /// <summary>
+        /// /target &lt;路径&gt; [要求]：打开工作区内文件的目标面板，扩展名决定编辑器（svg / html 带预览）。
+        /// 路径相对本会话工作区解析。
+        /// </summary>
+        internal static bool TargetFileCommand(string text, out string path, out string request)
+        {
+            path = "";
+            request = "";
+            if (!IsCommand(text, "/target")) return false;
+            string rest = text["/target".Length..].Trim();
+            if (rest.Length == 0) return true;
+            if (rest[0] is '"' or '\'')
+            {
+                int close = rest.IndexOf(rest[0], 1);
+                if (close > 0)
+                {
+                    path = rest[1..close];
+                    request = rest[(close + 1)..].Trim();
+                    return true;
+                }
+            }
+            int split = rest.IndexOfAny([' ', '\t', '\n']);
+            path = (split < 0 ? rest : rest[..split]).Trim().Trim('"', '\'');
+            request = split < 0 ? "" : rest[(split + 1)..].Trim();
+            return true;
+        }
+
         /// <summary>带要求的这条消息附一次启用提示（面板路径、动作、保存语义）；平时不注入。</summary>
         private string TargetDirective() => _targetPane.Prompt("shell");
-
         private void ApplyLayout()
         {
             if (IsDisposed || Width < Dip(800) || Height < Dip(300)) return;
@@ -1059,19 +1126,6 @@ namespace OpenLoop.App
             catch (Exception ex) { AppLog.Warn("保存工作区审批设置失败：" + ex.Message); }
         }
 
-        private void OnInputKeyDown(object sender, KeyEventArgs e)
-        {
-            if (!_cmdPopup.IsOpen) return;
-            if (e.KeyCode == Keys.Down) { _cmdPopup.MoveSelection(1); e.SuppressKeyPress = true; return; }
-            if (e.KeyCode == Keys.Up) { _cmdPopup.MoveSelection(-1); e.SuppressKeyPress = true; return; }
-            if (e.KeyCode == Keys.Escape) { _cmdPopup.Close(); e.SuppressKeyPress = true; return; }
-        }
-
-        /// <summary>
-        /// Enter 在 AntdUI 的 WM_KEYDOWN 里先被消化成换行（早于 KeyDown 事件），
-        /// 所以只能在这里拦：Enter 发送（运行中=打断本轮，收尾后立刻发），
-        /// Ctrl+Enter 发送（运行中=等本轮返回），Shift+Enter 换行。
-        /// </summary>
         private void OnComposerKeyboard(object sender, AntdUI.InputVerifyKeyboardEventArgs e)
         {
             if (e.KeyData == (Keys.Control | Keys.V))
@@ -1124,6 +1178,7 @@ namespace OpenLoop.App
             ("/complain", Localization.T("把对 Worker 表现的不满发给 Loop（不附上下文，Loop 按需读源会话）")),
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
+            ("/target", Localization.T("TargetCommandFileDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）")),
             ("/globalagents", Localization.T("/globalagents <要求>：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
@@ -1136,7 +1191,7 @@ namespace OpenLoop.App
         /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
         private static readonly HashSet<string> FullViewCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/sysprompt", "/agents", "/agentsmd", "/globalagents", "/fork"
+            "/btw", "/sysprompt", "/agents", "/agentsmd", "/globalagents", "/target", "/fork"
         };
 
         /// <summary>
@@ -1153,112 +1208,6 @@ namespace OpenLoop.App
             string key = "/" + name;
             if (key is "/puppet" or "/loopapp") return end < 0 || text[(end + 1)..].Trim().Length == 0;
             return FullViewCommands.Contains(key);
-        }
-
-        private readonly List<(string Command, string Description)> _cmdMatches = [];
-        private IReadOnlyList<(string Command, string Description)> _skillCommands = [];
-        private DateTime _skillsAt;
-        /// <summary>浮层当前列的是 @ 会话（否则是 / 命令）：选中后替换 @token 而不是整段输入。</summary>
-        private bool _mentionMode;
-
-        /// <summary>启用中的技能也进「/」列表；30 秒内复用上次结果，避免每敲一个字都去问 I。</summary>
-        private void EnsureSkillCommands()
-        {
-            if (DateTime.UtcNow - _skillsAt < TimeSpan.FromSeconds(30)) return;
-            _skillsAt = DateTime.UtcNow;
-            string workspace = Workspace;
-            var loop = Loop;
-            _ = Task.Run(async () =>
-            {
-                var commands = await SlashCommands.SkillsAsync(loop, workspace);
-                if (IsDisposed || workspace != Workspace) return;
-                try
-                {
-                    BeginInvoke(new Action(() =>
-                    {
-                        if (IsDisposed) return;
-                        _skillCommands = commands;
-                        UpdateCommandPopup();
-                    }));
-                }
-                catch (ObjectDisposedException) { }
-            });
-        }
-
-        /// <summary>输入以 / 开头且还没写参数时列命令；末尾是 @token 时列同工作区其他会话。</summary>
-        private void UpdateCommandPopup()
-        {
-            string text = _txtInput.Text ?? "";
-            bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
-            _cmdMatches.Clear();
-            _mentionMode = false;
-            if (want)
-            {
-                EnsureSkillCommands();
-                foreach (var command in Commands)
-                    if (command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
-                        _cmdMatches.Add(command);
-                foreach (var command in _skillCommands)
-                    if (!Commands.Any(c => string.Equals(c.Command, command.Command, StringComparison.OrdinalIgnoreCase))
-                        && command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
-                        _cmdMatches.Add(command);
-            }
-            else if (MentionPicker.Detect(text) is { } mention)
-            {
-                _mentionMode = true;
-                _cmdMatches.AddRange(MentionPicker.Items(MentionTargets(), mention.Query));
-            }
-
-            if (_cmdMatches.Count == 0)
-            {
-                _mentionMode = false;
-                _cmdPopup.Close();
-                return;
-            }
-
-            _cmdPopup.Open(_cmdMatches);
-            _cmdPopup.PlaceAbove(_inputArea);
-        }
-
-        /// <summary>@ 可引用的会话：同工作区、除自己以外的会话。</summary>
-        private List<MentionTarget> MentionTargets()
-        {
-            var targets = new List<MentionTarget>();
-            foreach (var session in Sessions?.Invoke() ?? [])
-            {
-                if (session == null || ReferenceEquals(session, Session)
-                    || !Paths.Same(session.Workspace, Session.Workspace)) continue;
-                targets.Add(new MentionTarget
-                {
-                    Title = session.Title,
-                    Id = session.Id,
-                    Turns = session.Book.Turns.Count,
-                    State = session.State
-                });
-            }
-            foreach (var peer in MentionPeers?.Invoke() ?? [])
-            {
-                if (peer == null || !Paths.Same(peer.Workspace, Session.Workspace)) continue;
-                targets.Add(new MentionTarget
-                {
-                    Title = peer.Title,
-                    Id = peer.SessionId,
-                    Turns = peer.Turns.Count,
-                    State = peer.State
-                });
-            }
-            return targets;
-        }
-
-        /// <summary>选中命令/会话：命令整段替换，@ 只替换末尾那个 token。</summary>
-        private void OnCommandAccepted(string command)
-        {
-            string text = _mentionMode ? _txtInput.Text ?? "" : "";
-            if (_mentionMode && MentionPicker.Detect(text) is { } mention) text = text[..mention.Start];
-            _mentionMode = false;
-            _txtInput.Text = text + command + " ";
-            _txtInput.SelectionStart = _txtInput.Text.Length;
-            _txtInput.Focus();
         }
 
         private void RunSideWork(string request, bool hostNotice = false)
@@ -1282,6 +1231,10 @@ namespace OpenLoop.App
 
         /// <summary>「改进此页」：请求宿主针对本聊天页/面板起一个改进 Loop 会话（第二参数 = 界面区域描述）。</summary>
         private void OnImprovePage(object sender, EventArgs e) => ImprovePageRequested?.Invoke(Session, "");
+
+        /// <summary>侧栏页签右键「改进此页」：对象是当前选中的侧栏页。</summary>
+        protected override void RequestImproveSidePage(string region)
+            => ImprovePageRequested?.Invoke(Session, string.IsNullOrEmpty(region) ? "" : "侧栏「" + region + "」页");
 
         /// <summary>平铺视图方块标题右键「总结标题」：强制重算一次。</summary>
         internal void Retitle() => _ = SummarizeTitleAsync(force: true);
@@ -1349,31 +1302,6 @@ namespace OpenLoop.App
         private static List<(string User, string Assistant)> Turns(IReadOnlyList<ChatTurn> turns)
             => turns.Where(t => t.User != null).Select(t => (t.UserText, t.AssistantText)).ToList();
 
-        /// <summary>运行中：输入框有内容 = 立即发送（打断本轮），清空 = 停止；编辑排队项时按钮是「保存」。</summary>
-        private void UpdateSendButton()
-        {
-            bool editing = _editing != null;
-            bool hasAttachments = _attachments.Count > 0;
-            bool stop = !editing && _running && !hasAttachments && _txtInput.Text.Trim().Length == 0;
-            bool retry = !editing && !stop && !hasAttachments && _txtInput.Text.Trim().Length == 0 && QuotaOnLastTurn;
-            _btnSend.Text = editing
-                ? Localization.T("SettingsSave")
-                : Localization.T(retry ? "Continue" : stop ? "Stop" : "Send");
-            _btnSend.IconSvg = UiIcons.Of(stop ? UiIcons.Stop : UiIcons.Send,
-                stop ? UiStyle.Error : Color.White);
-            _btnSend.Type = stop ? AntdUI.TTypeMini.Error : AntdUI.TTypeMini.Primary;
-            _btnSend.Ghost = stop;
-        }
-
-        private bool QuotaOnLastTurn
-        {
-            get
-            {
-                var last = Session?.Book?.Turns.LastOrDefault(t => t.User != null);
-                return last != null && ServerNotice.IsQuotaFailure(last.AssistantText);
-            }
-        }
-
         /// <summary>提交输入框。immediate=true 时运行中会打断本轮，收尾后立刻发这一条（Enter 的语义）。</summary>
         private (bool Ok, string Message) Submit(bool immediate = false)
         {
@@ -1400,6 +1328,23 @@ namespace OpenLoop.App
                 // 本轮可能早在编辑时就收尾了（队列因搁置取不到东西）：保存后补发
                 if (!removed && !_running) DrainQueue();
                 return (true, Localization.T(removed ? "SessionQueueRemoved" : "SessionQueueUpdated"));
+            }
+
+            // /target <路径> [要求]：打开工作区文件的目标面板（svg / html 带预览）
+            if (TargetFileCommand(text, out string targetPath, out string targetRequest))
+            {
+                if (targetPath.Length == 0)
+                {
+                    _txtInput.Clear();
+                    return (true, Localization.T("SessionTargetPathNeeded"));
+                }
+                OpenTarget(TargetSpec.FileKind, path: targetPath);
+                if (targetRequest.Length == 0)
+                {
+                    _txtInput.Clear();
+                    return (true, Localization.T("SessionTargetOpened"));
+                }
+                text = TargetDirective() + "\n\n" + targetRequest;
             }
 
             // /sysprompt、/agentsmd：打开左栏目标面板；带要求时把要求当普通消息发给本会话，
@@ -1953,6 +1898,9 @@ namespace OpenLoop.App
             _model = id;
             UpdateContext(_ctxTokens);   // 换了模型上下文上限也变了，标签要跟着刷新
             UpdateAttachments();         // 附件上限按模型类别算，换模型要跟着变
+            // 详情页的「模型 / Context」跟着立刻刷新：不刷的话停止后改模型，详情页还停在旧值
+            // （用户据此以为换模型没生效；Loop 侧 OnModelChanged 一直是刷的，两侧对齐）
+            ApplyDetail();
             Persist(s =>
             {
                 s.Model = id;
@@ -2024,8 +1972,7 @@ namespace OpenLoop.App
             // 运行中改了也照收：下一轮用它（轮内不拉回，与模型下拉同一口径）
             _effort = _picker.Effort;
             ApplyDetail();
-            Persist(s => s.ReasoningEffort = _effort);
-        }
+            Persist(s => s.ReasoningEffort = _effort);        }
 
         private void Persist(Action<AppSettings> apply)
         {
@@ -2367,11 +2314,21 @@ namespace OpenLoop.App
             //停止/失败也取一次最终快照：状态与正文以 Worker 为准
             try
             {
-                var final = await client.GetAsync(Session.Id);
-                if (final != null)
+                // 与 Stop 赛跑时这一帧可能还是 running（A 刚收到停止、还没收尾）：把它并进来会把
+                // 「运行轮实际用的模型」写回界面、SyncPickerModel 顺手把用户新选的模型拉回旧值，
+                // 而此后没有新帧来清（用户反馈：停止后改模型不生效）。所以等它停稳再取，
+                // 最多等约 1.2 秒；仍未停稳就不采用这一帧（终态由 A 落盘，下次同步会补上）。
+                for (int attempt = 0; attempt < 8; attempt++)
                 {
-                    snapshot = final;
-                    ApplySnapshot(final);
+                    var final = await client.GetAsync(Session.Id);
+                    if (final == null) break;
+                    if (!string.Equals(final.State, WorkerSessionHost.Running, StringComparison.OrdinalIgnoreCase))
+                    {
+                        snapshot = final;
+                        ApplySnapshot(final);
+                        break;
+                    }
+                    await Task.Delay(150);
                 }
             }
             catch (Exception ex)
@@ -2593,9 +2550,14 @@ namespace OpenLoop.App
             if (structure) RefreshChat();
             var last = Session.Book.Turns.LastOrDefault();
             if (last != null) _chat.UpdateStreamingMessage(last, last.AssistantText, force: structure);
-            // 详情页的模型/强度/上下文以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮
-            string activeModel = snapshot.ActiveModel ?? "";
-            string activeEffort = snapshot.ActiveEffort ?? "";
+            // 详情页的模型/强度/上下文以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮。
+            // 非运行帧一律当「没有在跑的那一轮」：停止/失败收尾那一帧常与 Stop 赛跑、仍带着 running
+            // 的 ActiveModel，留着它会压住用户新选的模型（详情页显示旧模型，SyncPickerModel 还会把
+            // _model 拉回旧值），而此后没人再来清（用户反馈：停止后改模型不生效）。
+            bool stillRunning = string.Equals(snapshot.State, WorkerSessionHost.Running,
+                StringComparison.OrdinalIgnoreCase);
+            string activeModel = stillRunning ? snapshot.ActiveModel ?? "" : "";
+            string activeEffort = stillRunning ? snapshot.ActiveEffort ?? "" : "";
             int activeLimit = activeModel.Length > 0 ? snapshot.ActiveContextLimit : 0;
             // 轮次切换（开轮/收尾）才刷下拉；上下文数字每拍都在动，不能拿它当刷新条件
             bool switched = !string.Equals(activeModel, _activeModel, StringComparison.Ordinal)
@@ -2611,8 +2573,11 @@ namespace OpenLoop.App
                 _ctxOverride = 0;
                 UpdateContext(snapshot.ContextTokens);
             }
-            // 轮内不刷：用户中途选的模型留给下一轮，别被每拍的「拉回运行轮」吃掉
-            if (switched) SyncPickerModel();
+            // 轮内不刷：用户中途选的模型留给下一轮，别被每拍的「拉回运行轮」吃掉。
+            // 只有「真有一轮在跑」时才把下拉对齐到运行轮的模型：停止/中断之后还会来几帧仍报
+            // running 的旧快照（与 /stop 赛跑），那时再对齐等于把用户刚选的模型改回旧值——
+            // 停止后切不了模型即此（2026-12-02 用户反馈）。
+            if (switched && activeModel.Length > 0) SyncPickerModel();
             if (!string.IsNullOrEmpty(snapshot.TraceDirectory)) SetTrace(snapshot.Workspace, snapshot.TraceDirectory);
             if (snapshot.ActivationVersion > 0)
                 _lblDef.Text = $"def: v{snapshot.ActivationVersion} · {snapshot.FeatureCount} {Localization.T("Features")} · {snapshot.RuleCount} {Localization.T("Rules")}";
@@ -3053,6 +3018,7 @@ namespace OpenLoop.App
         {
             if (sender == _btnTriage) OpenLedger(LedgerForm.TabUnknown);
             else if (sender == _btnSourceFindings) OpenLedger(LedgerForm.TabSource);
+            else if (sender == _btnVerify) OpenLedger(LedgerForm.TabVerifyManual);
             else OpenLedger(LedgerForm.TabHarness);
         }
 
@@ -3208,7 +3174,22 @@ namespace OpenLoop.App
         private void SetRunning(bool running)
         {
             _running = running;
-            if (!running) _interruptOn = false;   // A 侧开下一轮会自己清标记
+            if (!running)
+            {
+                _interruptOn = false;   // A 侧开下一轮会自己清标记
+                // 轮次收尾：把「运行轮实际用的参数」交还给下拉。收尾那一帧可能仍带着 running 的
+                // ActiveModel（与 Stop 赛跑先返回），留着它会压住用户之后新选的模型——详情页显示旧
+                // 模型、SyncPickerModel 还会把 _model 拉回旧值，而此后没有新帧来清它。
+                if (_activeModel.Length > 0 || _activeEffort.Length > 0)
+                {
+                    _activeModel = "";
+                    _activeEffort = "";
+                    _activeContextLimit = 0;
+                    // 下拉与详情页一起交还给用户所选：之前残留的 active 参数可能把下拉拉回过旧模型
+                    SyncPickerModel();
+                    ApplyDetail();
+                }
+            }
             else SyncInterrupt();
             UpdateSendButton();
             UpdateEvolveButtonEnabled();
