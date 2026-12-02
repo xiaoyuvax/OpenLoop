@@ -894,6 +894,8 @@ namespace OpenLoop.App
         internal string Prompt(string target)
         {
             if (_spec == null) return "";
+            // 面板收起时不给提示：设计 §2.1「面板一关就自然消失」，别让每条消息都白付这份成本
+            if (!_expanded) return "";
             string buffer = Buffer;
             var sb = new StringBuilder();
             sb.Append(OpenLoop.Core.Agent.HostPrompt.TargetLead).Append("用户正看着左栏「").Append(Title)

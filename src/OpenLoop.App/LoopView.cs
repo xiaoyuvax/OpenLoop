@@ -812,6 +812,11 @@ namespace OpenLoop.App
                 pendingFiles.Clear();
                 fromComposer = false;
             }
+            else
+            {
+                // TCF：面板开着时用户消息一律带启用提示（设计 §2.1）；宿主提示不拼
+                text = WithTargetDirective(text);
+            }
 
             // Loop 的轮次循环只跑在 I（LoopSessionHost），壳只是轮询视图（LoopView.Remote.cs）。
             // 壳内本地运行时已退役：I 不可达时明确报错，不再在壳里跑一份（docs/AUDIT-PARITY.md）。
@@ -1454,6 +1459,19 @@ namespace OpenLoop.App
         /// <summary>带要求的这条消息附一次启用提示（面板路径、动作、保存语义）；平时不注入。</summary>
         private string TargetDirective() => _targetPane.Prompt("self");
 
+        /// <summary>
+        /// 面板开着就给用户消息拼上启用提示（设计 §2.1：面板打开期间拼在每条用户消息前面）。
+        /// 面板收起时 Prompt 返回空串，这里原样返回。已有提示不重复拼。
+        /// </summary>
+        private string WithTargetDirective(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            if (text.StartsWith(OpenLoop.Core.Agent.HostPrompt.TargetLead, StringComparison.Ordinal))
+                return text;
+            string directive = TargetDirective();
+            return directive.Length == 0 ? text : directive + "\n\n" + text;
+        }
+
         /// <summary>提交输入框。immediate=true 时运行中会打断本轮，收尾后立刻发这一条（Enter 的语义）。</summary>
         private void Submit(bool immediate = false)
         {
@@ -1497,7 +1515,8 @@ namespace OpenLoop.App
                     _txtInput.Clear();
                     return;
                 }
-                text = TargetDirective() + "\n\n" + targetRequest;
+                // 不在这里拼启用提示：发送入口（SendAsync）对用户消息统一拼，避免重复
+                text = targetRequest;
             }
 
             // /sysprompt、/agentsmd、/globalagents：打开左栏目标面板；带要求时把要求当普通消息发给本会话，
@@ -1510,7 +1529,8 @@ namespace OpenLoop.App
                     _txtInput.Clear();
                     return;
                 }
-                text = TargetDirective() + "\n\n" + request;
+                // 不在这里拼启用提示：发送入口统一拼，避免重复
+                text = request;
             }
 
             //「/命令」先在这里分流：命令不走普通对话

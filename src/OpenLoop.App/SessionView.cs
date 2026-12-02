@@ -887,6 +887,19 @@ namespace OpenLoop.App
 
         /// <summary>带要求的这条消息附一次启用提示（面板路径、动作、保存语义）；平时不注入。</summary>
         private string TargetDirective() => _targetPane.Prompt("shell");
+
+        /// <summary>
+        /// 面板开着就给用户消息拼上启用提示（设计 §2.1：面板打开期间拼在每条用户消息前面）。
+        /// 面板收起时 Prompt 返回空串，这里原样返回。已有提示（同一条消息里刚拼过）不重复拼。
+        /// </summary>
+        private string WithTargetDirective(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            if (text.StartsWith(OpenLoop.Core.Agent.HostPrompt.TargetLead, StringComparison.Ordinal))
+                return text;
+            string directive = TargetDirective();
+            return directive.Length == 0 ? text : directive + "\n\n" + text;
+        }
         private void ApplyLayout()
         {
             if (IsDisposed || Width < Dip(800) || Height < Dip(300)) return;
@@ -1374,7 +1387,8 @@ namespace OpenLoop.App
                     _txtInput.Clear();
                     return (true, Localization.T("SessionTargetOpened"));
                 }
-                text = TargetDirective() + "\n\n" + targetRequest;
+                // 不在这里拼启用提示：发送入口（SendTask）对用户消息统一拼，避免重复
+                text = targetRequest;
             }
 
             // /sysprompt、/agentsmd：打开左栏目标面板；带要求时把要求当普通消息发给本会话，
@@ -1387,7 +1401,8 @@ namespace OpenLoop.App
                     _txtInput.Clear();
                     return (true, Localization.T("SessionTargetOpened"));
                 }
-                text = TargetDirective() + "\n\n" + request;
+                // 不在这里拼启用提示：发送入口统一拼，避免重复
+                text = request;
             }
 
             //「/命令」先在这里分流：命令不走普通对话
@@ -2221,6 +2236,12 @@ namespace OpenLoop.App
                 attachments = null;
                 fromComposer = false;
                 if (string.IsNullOrWhiteSpace(text)) return;
+            }
+            else
+            {
+                // TCF：面板开着时，用户消息一律带上启用提示（设计 §2.1「拼在每条用户消息前面」）。
+                // 只拼用户消息——宿主提示（notice）不拼，否则派单/继续这类系统消息也会被改写。
+                text = WithTargetDirective(text);
             }
             var settings = _settings();
             if (string.IsNullOrWhiteSpace(text) && (attachments == null || attachments.Count == 0)) return;
