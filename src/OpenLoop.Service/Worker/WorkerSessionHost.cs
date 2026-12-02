@@ -202,7 +202,7 @@ namespace OpenLoop.Service.Worker
         {
             var session = new Session
             {
-                Id = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N")[..8] : id,
+                Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]) : id,
                 Workspace = workspace ?? "",
                 Model = model ?? "",
                 Effort = effort ?? "",

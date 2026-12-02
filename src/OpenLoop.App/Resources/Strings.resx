@@ -3003,7 +3003,7 @@
     <value>（预览为已保存版本，保存后更新）</value>
   </data>
   <data name="TargetCommandFileDesc" xml:space="preserve">
-    <value>/target &lt;路径&gt; [要求]：打开工作区内文件的目标面板，.svg/.html/gltf 带预览；带要求=让本会话按它改</value>
+    <value>/tcf &lt;路径&gt;：打开工作区内的 svg/html/gltf 文件做可视化编辑（带预览）；打开后直接说要求即可</value>
   </data>
   <data name="SessionTargetPathNeeded" xml:space="preserve">
     <value>/target 后面要写文件路径（本工作区内，例如 assets/logo.svg）</value>

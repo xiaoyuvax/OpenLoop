@@ -52,7 +52,7 @@ namespace OpenLoop.Service.Worker
               .AppendLine(" 个协作会话（同工作区，平级；各自独立跑，不是你的子 agent）：");
             foreach (var task in tasks)
             {
-                string id = Guid.NewGuid().ToString("N")[..8];
+                string id = AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]);
                 // 协作会话一律沿用发起方的模型与强度（两侧同口径）：换模型走发起方自己的 SetModel
                 CreateCollab(id, workspace, initiator.Model, initiator.Effort, settings, reuse ? initiatorId : null);
                 lock (_lock) _collabParent[id] = initiatorId;
@@ -210,7 +210,10 @@ namespace OpenLoop.Service.Worker
             if (string.IsNullOrWhiteSpace(text)) return false;
             lock (_lock)
             {
-                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                // 板身份（A-xxx）、裸短 id 都能对上：A 的会话 id 现在自带 A- 前缀，私信/监测投递剥前缀来查
+                if (!_sessions.TryGetValue(id ?? "", out var session)
+                    && !(id?.Length > 2 && _sessions.TryGetValue(id[2..], out session)))
+                    return false;
                 session.Revision++;
                 if (session.State == Running || session.Paused)
                 {

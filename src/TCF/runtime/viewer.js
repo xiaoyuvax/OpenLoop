@@ -81,6 +81,12 @@
       html.src = url;
     },
 
+    // 单文件 html 的内存态预览：内容直接进 srcdoc，不读磁盘、不需要 URL 拦截
+    showHtmlInline(text) {
+      show(html);
+      html.srcdoc = text == null ? '' : String(text);
+    },
+
     // 加载资产（只读）并把覆盖层叠加留到 applyOverlay；异步结果看 sceneState。
     showGltf(url) {
       show(canvas);

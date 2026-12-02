@@ -42,6 +42,14 @@ namespace OpenLoop.App
         /// <summary>可写缓冲路径（只有 gltf 与 Path 相同、与 Asset 分离）；null = 缓冲就是 Path。</summary>
         internal string Sidecar { get; init; }
 
+        /// <summary>
+        /// 持久态编辑：改动立刻落盘，不需要用户点保存（glTF 覆盖层）。
+        /// 内存态（false）：改动只进缓冲，等用户确认才写盘（prompt / agents / svg / html）。
+        /// 为什么 glTF 走持久态：模型带的外部贴图/二进制塞不进内存，只能按 URL 从磁盘取；
+        /// 覆盖层是附属产物，立刻生效更自然，也不必让用户为一份渲染参数点保存。
+        /// </summary>
+        internal bool Persistent { get; init; }
+
         /// <summary>会话工作区：闲置回收按它取账本 limit.browser_idle。</summary>
         internal string Workspace { get; init; }
 
@@ -125,12 +133,69 @@ namespace OpenLoop.App
                 Asset = IsGltf(full) ? full : null,
                 Sidecar = IsGltf(full) ? SidecarPath(root, full) : null,
                 Path = IsGltf(full) ? SidecarPath(root, full) : full,
+                // 判别原则：多文件包走持久态（改动直接落盘、隐藏保存按钮），单文件走内存态（等用户保存）。
+                // glTF 恒为包；html 只有引用同目录资源时才算包；svg / 其它单文件恒为单文件。
+                Persistent = IsPackage(full, ReadTextForProbe(full)),
                 Workspace = workspace
             };
         }
 
         private static bool IsGltf(string path)
             => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".gltf" or ".glb";
+
+        /// <summary>
+        /// 判定包类型时只读一次文件内容（html 要看有没有相对引用）。
+        /// 读不到就当空串：单文件判定更保守（走内存态，用户点保存才写），不会误把包当单文件。
+        /// </summary>
+        private static string ReadTextForProbe(string path)
+        {
+            try
+            {
+                if (!System.IO.File.Exists(path)) return "";
+                // 只看头部就够（引用都在 head / 开头），避免把大文件整个读进来
+                using var reader = new System.IO.StreamReader(path, System.Text.Encoding.UTF8, true);
+                var buffer = new char[64 * 1024];
+                int read = reader.Read(buffer, 0, buffer.Length);
+                return read <= 0 ? "" : new string(buffer, 0, read);
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        /// <summary>
+        /// 文件包判定：内容是否引用同目录/相对路径的外部资源（css / js / 图 / 字体…）。
+        /// 判别原则（用户拍板）：**多文件包走持久态，单文件走内存态**。
+        /// glTF 天然是包（.bin + 贴图），html 只有引用了外部本地资源才算包；
+        /// svg 单文件即可自包含，所以恒为单文件。
+        /// </summary>
+        internal static bool IsPackage(string path, string text)
+        {
+            string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+            if (ext is ".gltf" or ".glb") return true;   // 模型 + .bin + 贴图
+            if (ext is not (".html" or ".htm")) return false;
+
+            // 只看相对引用的外部资源：绝对 URL、data:、片段、内联都不是包
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         text ?? "", @"(?:src|href)\s*=\s*[""'](?<u>[^""']+)[""']",
+                         System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                string url = m.Groups["u"].Value.Trim();
+                if (url.Length == 0) continue;
+                if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("//", StringComparison.Ordinal)
+                    || url.StartsWith("#", StringComparison.Ordinal)
+                    || url.StartsWith("/", StringComparison.Ordinal))   // 站点绝对路径：本地面板无法解析，不算本包资源
+                    continue;
+                return true;   // 有相对引用 = 依赖同目录其它文件 = 包
+            }
+            return false;
+        }
 
         /// <summary>覆盖层落点固定在工作区 .openloop/tcf/（不污染模型所在目录），文件名带相对路径防重名。</summary>
         internal static string SidecarPath(string workspace, string asset)
@@ -316,8 +381,8 @@ namespace OpenLoop.App
             {
                 // 普通文件没有对应的聊天命令：改动只经模型的目标动作，用户确认后保存
                 string text = Localization.T("TargetBannerFile");
-                // html 预览取磁盘：有未保存改动时明说看到的是已保存版本，别让人误以为改了没反应
-                if (_spec.Editor == TargetSpec.EditorHtml && IsDirty)
+                // html 文件包的预览取磁盘：有未保存改动时明说看到的是已保存版本，别让人误以为改了没反应
+                if (_spec.Editor == TargetSpec.EditorHtml && _spec.Persistent && IsDirty)
                     text += Localization.T("TargetBannerStale");
                 _banner.Text = text;
                 FitBanner();
@@ -540,10 +605,15 @@ namespace OpenLoop.App
             }
             else
             {
-                ok = _spec.Editor == TargetSpec.EditorSvg
-                    ? _preview.ShowSvg(Buffer, out error)
-                    : _preview.ShowHtml(System.IO.Path.GetDirectoryName(_spec.Path),
+                if (_spec.Editor == TargetSpec.EditorSvg)
+                    ok = _preview.ShowSvg(Buffer, out error);
+                else if (_spec.Persistent)
+                    // 文件包：从磁盘按相对路径解析（css/js/图都在同目录）
+                    ok = _preview.ShowHtml(System.IO.Path.GetDirectoryName(_spec.Path),
                         System.IO.Path.GetFileName(_spec.Path), out error);
+                else
+                    // 单文件：缓冲直接进 srcdoc，改完即见
+                    ok = _preview.ShowHtmlInline(Buffer, out error);
             }
             if (!ok) AppLog.Warn("目标预览刷新失败：" + _spec.Path + "（" + error + "）");
             else AppLog.Info($"目标预览已刷新：editor={_spec.Editor} pane={_preview.ClientSize.Width}x{_preview.ClientSize.Height}");
@@ -681,6 +751,9 @@ namespace OpenLoop.App
         {
             if (_spec == null || IsDisposed) return Missing();
             if (_actual) return Fail("当前是「实际」页（只读 trace），不能保存");
+            if (_spec.Persistent)
+                return OperationResult.Success("持久态目标：每次改动已直接写盘，不需要保存",
+                    new Dictionary<string, object> { ["state"] = StateObject() });
             if (!IsDirty)
                 return OperationResult.Success("没有未保存的改动", new Dictionary<string, object> { ["state"] = StateObject() });
             _status = Pending;
@@ -694,10 +767,13 @@ namespace OpenLoop.App
         {
             if (_spec == null || IsDisposed) return Missing();
             if (_actual) return Fail("当前是「实际」页（只读 trace），没有可丢弃的改动");
+            // 持久态每次改动都已落盘：没有「未保存的改动」可丢弃，重读只是回到磁盘现状
             LoadFromDisk(register: false);
             Touch();
             ApplyView();
-            return OperationResult.Success(null, new Dictionary<string, object> { ["state"] = StateObject() });
+            return OperationResult.Success(
+                _spec.Persistent ? "持久态目标：改动每次都直接写盘，这里只是重读磁盘现状" : null,
+                new Dictionary<string, object> { ["state"] = StateObject() });
         }
 
         /// <summary>预览页内部状态（排查空白画面用）：面板与预览两层都报。</summary>
@@ -801,14 +877,51 @@ namespace OpenLoop.App
             try { _text.Text = text; }
             finally { _text.EndUpdate(); }
             _text.SelectionStart = Math.Min(caret, _text.Text.Length);
-            _status = Dirty;
-            _lastError = "";
             Touch();
-            var raw = TryReadRaw(_spec.Path);
-            if (raw != null) _diskChanged = !SameHash(raw.Value.Hash, _baseline);
+            if (_spec?.Persistent == true)
+            {
+                // 持久态（glTF 覆盖层）：改完立刻写盘，不进 dirty、不弹保存。
+                // 写失败要留下原因，别让用户以为已经生效。
+                if (!TrySavePersistent()) return;
+            }
+            else
+            {
+                _status = Dirty;
+                _lastError = "";
+                var raw = TryReadRaw(_spec.Path);
+                if (raw != null) _diskChanged = !SameHash(raw.Value.Hash, _baseline);
+            }
             ShowBanner();
             RefreshPreview();
             UpdateSaveButton();
+        }
+
+        /// <summary>
+        /// 持久态写盘：直接用当前缓冲覆盖文件并刷新基线。失败时记 lastError 并保持 dirty，
+        /// 让保存按钮重新出现（用户还能手动重试），不静默吞掉。
+        /// </summary>
+        private bool TrySavePersistent()
+        {
+            try
+            {
+                WriteRaw(_spec.Path, Buffer, _bom, _crlf);
+                var after = TryReadRaw(_spec.Path);
+                _bom = after?.Bom ?? _bom;
+                _crlf = after?.Crlf ?? _crlf;
+                _baseline = after?.Hash;
+                _diskText = after?.Text ?? Buffer;
+                _status = Clean;
+                _lastError = "";
+                _diskChanged = false;
+                _changed?.Invoke(Buffer);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _status = Dirty;
+                _lastError = string.Format(Localization.T("TargetSaveFailed"), ex.Message);
+                return false;
+            }
         }
 
         /// <summary>用户点保存（唯一写盘入口）。返回 false 时 _lastError 说明原因。</summary>
@@ -877,7 +990,9 @@ namespace OpenLoop.App
             ["webgl"] = _spec?.Editor == TargetSpec.EditorGltf && _preview != null && _preview.WebGl2,
             ["dirty"] = IsDirty,
             ["pendingSave"] = _status == Pending,
-            ["previewStale"] = _spec?.Web == true && _spec.Editor == TargetSpec.EditorHtml && IsDirty,
+            // 只有「html 文件包」的预览取自磁盘、才可能滞后；单文件 html 走 srcdoc，改完即见
+            ["previewStale"] = _spec?.Editor == TargetSpec.EditorHtml && _spec.Persistent && IsDirty,
+            ["persistent"] = _spec?.Persistent == true,
             ["idleBlocked"] = _idleBlocked ? "dirty" : "",
             ["banner"] = _spec != null && !_bannerHidden,
             ["lines"] = buffer.Split('\n').Length,
@@ -926,13 +1041,26 @@ namespace OpenLoop.App
                 sb.AppendLine("- 清单暂未取到：Puppet target=... action=describe instance=MainForm（一般不必，稍后再看）。");
             sb.AppendLine("读全文按返回的 nextLine 翻页到 0；按行号改时只读目标区段。不需要先探测 manifest、不需要读文档。");
             sb.AppendLine("规则：只改这个文件，不要动其它文件；不要用 WriteFile 改它（会与面板冲突）。");
-            sb.Append("改动只进内存并实时显示；写盘只由用户点保存按钮触发——TargetRequestSave 只标记待确认，不要谎报已保存。改完一句话说明改了什么。");
+            if (_spec.Persistent)
+                sb.Append("这是持久态目标：每次改动直接写盘、立即生效，没有「保存」这一步，也不要调 TargetRequestSave。改完一句话说明改了什么。");
+            else
+                sb.Append("改动只进内存并实时显示；写盘只由用户点保存按钮触发——TargetRequestSave 只标记待确认，不要谎报已保存。改完一句话说明改了什么。");
             return sb.ToString();
         }
 
         private void UpdateSaveButton()
         {
             if (_spec == null || IsDisposed) return;
+            // 持久态（glTF 覆盖层）改动立刻落盘：没有「保存」这件事，按钮隐藏——
+            // 让用户一眼看出这种类型不需要点保存。只有写盘失败时才重新露出，好让他手动重试。
+            bool persistent = _spec.Persistent;
+            if (persistent && _status != Failed)
+            {
+                _btnSave.Visible = false;
+                _tips.SetToolTip(_btnSave, "");
+                return;
+            }
+            _btnSave.Visible = true;
             _btnSave.Enabled = !_actual;
             string tip;
             switch (_status)

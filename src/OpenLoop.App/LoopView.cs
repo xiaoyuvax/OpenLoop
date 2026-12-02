@@ -1500,7 +1500,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            // /target <路径> [要求]：打开工作区文件的目标面板（svg / html 带预览）
+            // /tcf <路径>：打开工作区文件的目标面板（svg / html / gltf 带预览）
             if (SessionView.TargetFileCommand(text, out string targetPath, out string targetRequest))
             {
                 if (targetPath.Length == 0)
@@ -1928,7 +1928,7 @@ namespace OpenLoop.App
             ("/complain", Localization.T("把对 Loop 表现的不满发给 Loop（不附上下文，Loop 按需读源会话）")),
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
-            ("/target", Localization.T("TargetCommandFileDesc")),
+            ("/tcf", Localization.T("TargetCommandFileDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）")),
             ("/globalagents", Localization.T("/globalagents <要求>：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),

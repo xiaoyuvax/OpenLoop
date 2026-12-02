@@ -339,7 +339,9 @@ namespace OpenLoop.Service.Web
         private static bool PostAny(string path, object body, string agentId, out string hostName)
         {
             hostName = null;
-            string preferred = (agentId ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase) ? "@I" : "@A";
+            bool isLoop = (agentId ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                || (agentId ?? "").StartsWith("loop-", StringComparison.OrdinalIgnoreCase);
+            string preferred = isLoop ? "@I" : "@A";
             // 首选就是自己那块板：返回 false 让调用方落到本进程 AgentBook（绝不 HTTP 打自己）
             if (string.Equals(preferred, OwnBoard, StringComparison.Ordinal)) return false;
             foreach (var host in Hosts()

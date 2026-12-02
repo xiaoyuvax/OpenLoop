@@ -28,6 +28,7 @@ namespace OpenLoop.App
         private string _pendingAssetDir;   // 容器还没尺寸时记下要映射的资产目录，尺寸就绪后补做
         private string _lastSvg;           // 最后一次要展示的 svg（尺寸就绪后重放）
         private (string Dir, string File) _lastHtml;
+        private string _lastHtmlInline;    // 单文件 html 的 srcdoc 内容（尺寸就绪后重放用）
 
         internal TargetPreviewView()
         {
@@ -135,6 +136,7 @@ namespace OpenLoop.App
         {
             error = null;
             _lastHtml = (assetDir, fileName);
+            _lastHtmlInline = null;   // 换回磁盘模式：重放不再走 srcdoc
             if (!EnsureCore(assetDir, out error)) return error == null;
             string url = "https://" + AssetHost + "/" + Uri.EscapeDataString(fileName ?? "index.html");
             // 同 ShowSvg：不能靠 `window.tcf && ...` 短路，桥没就绪要明确报错而不是静默成功
@@ -142,6 +144,29 @@ namespace OpenLoop.App
                 "(function(){ if(!window.tcf) return 'no-bridge';"
                 + " window.tcf.showHtml(" + JsonSerializer.Serialize(url) + ");"
                 + " var e=document.getElementById('tcf-html'); return (e && e.src) ? 'ok' : 'not-applied'; })()";
+            if (!Eval(script, out string value, out error)) return false;
+            string status = Unquote(value);
+            if (status == "ok") return true;
+            error = status == "no-bridge" ? "预览页的桥还没就绪（window.tcf 未定义）" : "html 预览返回：" + status;
+            return false;
+        }
+
+        /// <summary>
+        /// 单文件 html 的内存态预览：把缓冲文本直接写进 iframe（srcdoc），不读磁盘、不需要 URL 拦截。
+        /// 只有「不引用同目录资源」的单文件 html 能这么走；带外部引用的包必须走 <see cref="ShowHtml"/>
+        /// 从磁盘按相对路径解析，否则样式与脚本全断。
+        /// </summary>
+        internal bool ShowHtmlInline(string htmlText, out string error)
+        {
+            error = null;
+            if (!EnsureCore(null, out error)) return error == null;
+            _lastHtml = (null, null);   // 换回单文件模式：重放不再走磁盘
+            _lastHtmlInline = htmlText ?? "";
+            // srcdoc 里的内容按 HTML 解析，直接塞字符串即可（JSON 序列化负责转义）
+            string script =
+                "(function(){ if(!window.tcf) return 'no-bridge';"
+                + " window.tcf.showHtmlInline(" + JsonSerializer.Serialize(_lastHtmlInline) + ");"
+                + " var e=document.getElementById('tcf-html'); return e ? 'ok' : 'not-applied'; })()";
             if (!Eval(script, out string value, out error)) return false;
             string status = Unquote(value);
             if (status == "ok") return true;
@@ -258,6 +283,11 @@ namespace OpenLoop.App
             {
                 if (!ShowHtml(_lastHtml.Dir, _lastHtml.File, out string error))
                     AppLog.Warn("TCF 预览：重放 html 失败（" + error + "）");
+            }
+            else if (_lastHtmlInline != null)
+            {
+                if (!ShowHtmlInline(_lastHtmlInline, out string error))
+                    AppLog.Warn("TCF 预览：重放单文件 html 失败（" + error + "）");
             }
         }
 

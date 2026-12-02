@@ -22,7 +22,7 @@ namespace OpenLoop.App
         /// <c>src/TCF/runtime</c> 整个目录的指纹，见 <see cref="Compute"/>。
         /// 改了该目录里任何文件（含新增/删除）都要重算并替换这个值。
         /// </summary>
-        public const string Hash = "d457c46a2b72d1aa9de0632143ab8f3ac5a5895ae9c484da9d32523f9360082e";
+        public const string Hash = "029d5de24716b4022d918db0adccc2dd915e831e33a4391ade3f5e88cfe0ad21";
 
         /// <summary>
         /// 目录指纹：文件按相对路径（'/' 分隔）Ordinal 排序，拼「相对路径\n文件 SHA256 小写 hex\n」，

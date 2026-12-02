@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Core.Agent;
 using Wima.Web;
 using OpenLoop.Service.Bus;
 using OpenLoop.Core.Store;
@@ -496,7 +497,7 @@ namespace OpenLoop.Service.Web
                     string target = body.Workspace ?? current.Workspace;
                     if (string.IsNullOrWhiteSpace(target))
                         return Json(req, new { ok = false, error = "workspace missing" }, 400);
-                    string newId = Guid.NewGuid().ToString("N")[..8];
+                    string newId = AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]);
                     string title = "转交 " + DateTime.Now.ToString("HH:mm");
                     try
                     {

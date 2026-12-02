@@ -55,7 +55,7 @@ namespace OpenLoop.Service.Loop
               .AppendLine(" 个协作会话（同工作区，平级；各自独立跑，不是你的子 agent）：");
             foreach (var task in tasks)
             {
-                string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+                string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
                 // 协作会话一律沿用发起方的模型与强度（与 Worker 侧 StartCollab 同口径）
                 var created = Create(workspace, initiator.Model, initiator.Effort, settings, id);
                 lock (_lock) _collabParent[id] = initiatorId;
@@ -140,8 +140,7 @@ namespace OpenLoop.Service.Loop
 
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(peers) + WorkerListing(initiatorId);
 
-            // 留言板身份（I-xxxx / A-xxxx）常被原样拿回来查：剥掉前缀再补 "loop-" 归一成会话 id。
-            // agent 唯一知道的自己/同伴 id 就是板上那个，不归一就永远对不上会话表（F-be9737af）。
+            // 板身份（I-xxxx / A-xxxx）、旧 loop- 前缀、裸短 id 都归一成会话 id 再查（F-be9737af）。
             if (sessionId.Length > 2
                 && (sessionId.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
                     || sessionId.StartsWith("A-", StringComparison.OrdinalIgnoreCase)))

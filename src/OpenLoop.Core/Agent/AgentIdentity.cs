@@ -24,17 +24,27 @@ namespace OpenLoop.Core.Agent
         /// <summary>本会话的工作区：定向留言只投给同工作区的会话。</summary>
         public static string Workspace => Current.Value?.Workspace;
 
-        public static string IdFor(string role, string sessionId) => role + "-" + sessionId;
+        /// <summary>
+        /// 板身份 = 会话 id（一套命名）：新会话 id 自带角色前缀（A- / I-），原样返回；
+        /// 旧会话（Worker 裸短 id、Loop 的 loop- 前缀 / 老单例 loop）在这里归一成 A- / I- 形态。
+        /// </summary>
+        public static string IdFor(string role, string sessionId)
+        {
+            string id = sessionId ?? "";
+            string prefix = role + "-";
+            if (id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return prefix + id[prefix.Length..];
+            return prefix + id;
+        }
 
         /// <summary>
-        /// Loop 会话的留言板 id（I-会话id）：剥掉会话 id 的 "loop-" 前缀——角色前缀 I- 已经念过一遍，
-        /// 不再重复（I-loop-… 是服务侧化时漏掉的老缺陷）；会话 id 与留言板 id 的映射见
-        /// <see cref="OpenLoop.Service.Loop.LoopSessionHost"/> 的 EnqueueAuto（短 id 也要能解析回去）。
+        /// Loop 会话的留言板 id（I-会话id）：新会话 id 已是 I- 形态（原样返回）；
+        /// 旧 loop- 前缀剥掉——角色前缀 I- 已经念过一遍，不再重复（I-loop-… 是服务侧化时漏掉的老缺陷）；
         /// 老的单例会话 id 固定为 "loop"，用工作区散列区分。
         /// </summary>
         public static string IdForLoop(string sessionId, string workspace = null)
         {
             string id = sessionId ?? "";
+            if (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)) return IdFor("I", id);
             if (id.StartsWith("loop-", StringComparison.OrdinalIgnoreCase))
                 id = id["loop-".Length..];
             if (string.Equals(id, "loop", StringComparison.Ordinal))

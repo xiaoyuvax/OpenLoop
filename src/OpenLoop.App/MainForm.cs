@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using ChatFlow;
 using ChatMessage = ChatFlow.ChatMessage;
+using OpenLoop.Core.Agent;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Shell;
 using OpenLoop.Service.Source;
@@ -611,12 +612,18 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(agentId)) return OperationResult.Failure("agentId 为空");
             if (string.IsNullOrWhiteSpace(text)) return OperationResult.Failure("text 为空");
             string id = agentId.Trim();
-            if (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)) id = id[2..];
+            // 板身份（A-/I-）、旧 loop- 前缀、裸短 id 都要能对上：完整板 id 与剥前缀后的都试一次
+            string bare = id.Length > 2
+                && (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                    || id.StartsWith("A-", StringComparison.OrdinalIgnoreCase)) ? id[2..] : id;
             return OnUi(() =>
             {
-                // BoardIdValue 是完整板 id（I-短id）：剥前缀的短 id 与完整 id 都要能对上
                 var view = _loops.Values.Select(e => e.View)
-                    .FirstOrDefault(v => v != null && (string.Equals(v.BoardIdValue, id, StringComparison.OrdinalIgnoreCase) || string.Equals(v.BoardIdValue, agentId.Trim(), StringComparison.OrdinalIgnoreCase)));
+                    .FirstOrDefault(v => v != null && (string.Equals(v.BoardIdValue, bare, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(v.BoardIdValue, id, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(v.SessionId, bare, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(v.SessionId, id, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals("loop-" + bare, v.SessionId, StringComparison.OrdinalIgnoreCase)));
                 if (view == null || view.IsDisposed) return OperationResult.Failure($"没有打开的 Loop 会话：{agentId}（壳里没有这个会话的页面，私信只留在留言板上）");
                 view.EnqueueAuto(text, tag);
                 return OperationResult.Success($"已投递到 {agentId} 的队列");
@@ -800,7 +807,7 @@ namespace OpenLoop.App
                     .FirstOrDefault(l => Paths.Same(l.Workspace, target))?.SessionId
                     ?? LoopRef.LegacyId;
             else if (id.Length == 0)
-                id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+                id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
 
             // 恢复标签页时从衍生关系找回 /complain 的来源会话工作区（只读）
             if (string.IsNullOrWhiteSpace(sourceWorkspace))
@@ -1814,7 +1821,7 @@ namespace OpenLoop.App
             var session = new Session
             {
                 Workspace = workspace,
-                Id = string.IsNullOrWhiteSpace(sessionId) ? Guid.NewGuid().ToString("N")[..8] : sessionId,
+                Id = string.IsNullOrWhiteSpace(sessionId) ? AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]) : sessionId,
                 StartedAt = startedAt ?? DateTime.Now,
                 LastActiveAt = lastActiveAt ?? startedAt ?? DateTime.Now,
                 Steps = steps,
@@ -2329,7 +2336,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+            string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             // 分叉沿用源 Loop 会话的模型与强度
             ChatStore.Save(workspace, ForkTurns(source.Turns, upTo).Select(CloneTurn).ToList(), id, source.Model, source.Effort);
             ChatStore.Touch(workspace, id, Localization.T("分叉 ") + DateTime.Now.ToString("HH:mm"));
@@ -2484,7 +2491,7 @@ namespace OpenLoop.App
             string source = Paths.Normalize(workspace);
             string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(target)) return false;
-            string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+            string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             string title = Localization.T("转交 ") + DateTime.Now.ToString("HH:mm");
             // 沿用来源 Worker 会话的模型与强度：Loop 打开时按这份记录恢复
             ChatStore.Save(target, turns.Select(CloneTurn).ToList(), id, model, effort);
@@ -3462,7 +3469,7 @@ namespace OpenLoop.App
         {
             string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(target)) return;
-            string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+            string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             ChatStore.Save(target, turns.Select(CloneTurn).ToList(), id, model, effort);
             LoopIndex.Rename(target, id, Localization.T("旁路"), seed: true);
             string role = _loops.Values.Any(l => string.Equals(l.View?.SessionId, sourceId, StringComparison.Ordinal))

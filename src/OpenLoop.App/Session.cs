@@ -19,7 +19,8 @@ namespace OpenLoop.App
     /// </summary>
     internal sealed class Session
     {
-        public string Id { get; init; } = Guid.NewGuid().ToString("N")[..8];
+        /// <summary>新会话 id 自带板身份前缀（A-）：与留言板身份同一套命名（见 AgentIdentity.IdFor）。</summary>
+        public string Id { get; init; } = "A-" + Guid.NewGuid().ToString("N")[..8];
         public ChatTurnBook Book { get; } = new();
         public SessionState State { get; set; } = SessionState.Idle;
 

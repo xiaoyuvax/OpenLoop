@@ -68,8 +68,7 @@ namespace OpenLoop.Service.Web
                 if (string.Equals(message.AgentId, to, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!SameWorkspace(agents, message.AgentId, to)) continue;
                 deliver(to[2..], PeerNoticeText.ForMessage(message.AgentId, message.Text), "mention");
-            }
-            lock (Gate) _lastSeq = Math.Max(_lastSeq, last);
+            }            lock (Gate) _lastSeq = Math.Max(_lastSeq, last);
         }
 
         /// <summary>同工作区才投：两块板上的 Purpose 都以「· 工作区」结尾，拿不到工作区时不拒绝。</summary>

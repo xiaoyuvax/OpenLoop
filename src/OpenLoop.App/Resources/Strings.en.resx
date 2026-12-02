@@ -3003,10 +3003,10 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value> (preview shows the saved version; it updates after saving)</value>
   </data>
   <data name="TargetCommandFileDesc" xml:space="preserve">
-    <value>/target &lt;path&gt; [request]: open a workspace file in the target pane; .svg/.html/gltf get a preview; with a request the session edits it</value>
+    <value>/tcf &lt;path&gt;: open a workspace svg/html/gltf file for visual editing (with preview); after it opens just state what you want</value>
   </data>
   <data name="SessionTargetPathNeeded" xml:space="preserve">
-    <value>/target needs a file path inside this workspace (for example assets/logo.svg)</value>
+    <value>/tcf needs a file path inside this workspace (for example assets/logo.svg)</value>
   </data>
   <data name="TargetTipClean" xml:space="preserve">
     <value>No changes</value>

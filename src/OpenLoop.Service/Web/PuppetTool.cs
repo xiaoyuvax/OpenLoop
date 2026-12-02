@@ -300,16 +300,21 @@ namespace OpenLoop.Service.Web
             return AgentToolResult.Success((result.Data ?? "") + "\n" + note);
         }
 
-        /// <summary>会话 id 前缀决定它登记在哪块板：I- 在 @I，其余在 @A。</summary>
+        /// <summary>会话 id 前缀决定它登记在哪块板：I- 在 @I，其余在 @A（旧 loop- 前缀也算 Loop）。</summary>
         private static string BoardOf(string agentId)
-            => (agentId ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase) ? "i" : "a";
+        {
+            string id = agentId ?? "";
+            if (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)) return "i";
+            if (id.StartsWith("loop-", StringComparison.OrdinalIgnoreCase)) return "i";
+            return "a";
+        }
 
         /// <summary>写在对端的板上时带上自己的用途（含工作区），同工作区的会话才看得见。</summary>
         private static string BoardPurpose(string self)
         {
             string workspace = AgentIdentity.Workspace;
             if (string.IsNullOrWhiteSpace(workspace)) return null;
-            string role = (self ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase) ? "Loop" : "Worker";
+            string role = BoardOf(self) == "i" ? "Loop" : "Worker";
             return role + " 会话 · " + workspace;
         }
 

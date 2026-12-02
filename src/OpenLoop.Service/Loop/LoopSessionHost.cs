@@ -140,7 +140,7 @@ namespace OpenLoop.Service.Loop
         {
             var session = new Session
             {
-                Id = string.IsNullOrWhiteSpace(id) ? "loop-" + Guid.NewGuid().ToString("N")[..8] : id,
+                Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]) : id,
                 Workspace = workspace ?? "",
                 Model = model ?? "",
                 Effort = effort ?? "",
@@ -239,7 +239,7 @@ namespace OpenLoop.Service.Loop
             if (turns == null || turns.Count == 0) return null;
             string target = Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(target)) return null;
-            string id = "loop-" + Guid.NewGuid().ToString("N")[..8];
+            string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             try
             {
                 ChatHistory.Write(target, id, turns);
@@ -528,14 +528,24 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>
-        /// 留言板短 id 解析回会话 id：板身份剥掉了 "loop-" 前缀（I-65fc2c0b → 65fc2c0b），
-        /// 这里让短 id 与带前缀的全 id 都能对上会话；先精确、再补 "loop-" 前缀。
+        /// 各种写法归一成会话 id：新 id 本来就是 I- 形态；板短 id（I-xxx / A-xxx 剥前缀）、
+        /// 旧 loop- 前缀、裸短 id 都能对上会话。先精确、再补 loop- 前缀（旧数据兼容）。
         /// </summary>
         private string ResolveId(string id)
         {
             lock (_lock)
             {
                 if (_sessions.ContainsKey(id)) return id;
+                if (id.Length > 2
+                    && (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("A-", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string bare = id[2..];
+                    if (_sessions.ContainsKey(bare)) return bare;
+                    string loopPrefixed = "loop-" + bare;
+                    if (_sessions.ContainsKey(loopPrefixed)) return loopPrefixed;
+                    return bare;
+                }
                 string prefixed = "loop-" + id;
                 return _sessions.ContainsKey(prefixed) ? prefixed : id;
             }

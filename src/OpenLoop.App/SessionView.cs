@@ -859,15 +859,15 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// /target &lt;路径&gt; [要求]：打开工作区内文件的目标面板，扩展名决定编辑器（svg / html 带预览）。
+        /// /tcf &lt;路径&gt;：打开工作区内文件的目标面板，扩展名决定编辑器（svg / html / gltf 带预览）。
         /// 路径相对本会话工作区解析。
         /// </summary>
         internal static bool TargetFileCommand(string text, out string path, out string request)
         {
             path = "";
             request = "";
-            if (!IsCommand(text, "/target")) return false;
-            string rest = text["/target".Length..].Trim();
+            if (!IsCommand(text, "/tcf")) return false;
+            string rest = text["/tcf".Length..].Trim();
             if (rest.Length == 0) return true;
             if (rest[0] is '"' or '\'')
             {
@@ -1221,7 +1221,7 @@ namespace OpenLoop.App
             ("/complain", Localization.T("把对 Worker 表现的不满发给 Loop（不附上下文，Loop 按需读源会话）")),
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
-            ("/target", Localization.T("TargetCommandFileDesc")),
+            ("/tcf", Localization.T("TargetCommandFileDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）")),
             ("/globalagents", Localization.T("/globalagents <要求>：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
@@ -1234,7 +1234,7 @@ namespace OpenLoop.App
         /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
         private static readonly HashSet<string> FullViewCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/sysprompt", "/agents", "/agentsmd", "/globalagents", "/target", "/fork"
+            "/btw", "/sysprompt", "/agents", "/agentsmd", "/globalagents", "/tcf", "/fork"
         };
 
         /// <summary>
@@ -1373,7 +1373,7 @@ namespace OpenLoop.App
                 return (true, Localization.T(removed ? "SessionQueueRemoved" : "SessionQueueUpdated"));
             }
 
-            // /target <路径> [要求]：打开工作区文件的目标面板（svg / html 带预览）
+            // /tcf <路径>：打开工作区文件的目标面板（svg / html / gltf 带预览）
             if (TargetFileCommand(text, out string targetPath, out string targetRequest))
             {
                 if (targetPath.Length == 0)

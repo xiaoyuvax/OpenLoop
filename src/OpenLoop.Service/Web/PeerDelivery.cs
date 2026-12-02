@@ -25,10 +25,13 @@ namespace OpenLoop.Service.Web
             var peers = SameWorkspacePeers(workspace, AgentIdentity.Id);
             if (peers.Count == 0) return (target, null);   // 留言板读不到：不拿它当拒绝理由
 
-            var exact = peers.FirstOrDefault(p => Matches(p.Id, target));
+            var exact = peers.FirstOrDefault(p => Matches(p.Id, target)
+                || Matches("loop-" + p.Id, target));
             if (exact != null) return (exact.Id, null);
 
-            var prefixed = peers.Where(p => (p.Id ?? "").StartsWith(target, StringComparison.OrdinalIgnoreCase)).ToList();
+            var prefixed = peers.Where(p => Matches(p.Id, target)
+                || Matches("I-" + p.Id, target)
+                || Matches("loop-" + p.Id, target)).ToList();
             if (prefixed.Count == 1) return (prefixed[0].Id, null);
             if (prefixed.Count > 1)
                 return (target, $"（to=\"{to}\" 命中了多个同工作区会话：{string.Join("、", prefixed.Select(p => p.Id))}；请写全 id）");
@@ -63,7 +66,8 @@ namespace OpenLoop.Service.Web
             {
                 string id = token.TrimStart('@');
                 if (id.Length <= 2 || !(id.StartsWith("A-", StringComparison.OrdinalIgnoreCase)
-                        || id.StartsWith("I-", StringComparison.OrdinalIgnoreCase))) continue;
+                        || id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                        || id.StartsWith("loop-", StringComparison.OrdinalIgnoreCase))) continue;
                 var hit = peers.FirstOrDefault(p => Matches(p.Id, id));
                 if (hit != null) return hit.Id;   // 补成完整 id（@ 只写了前缀也认）
             }
