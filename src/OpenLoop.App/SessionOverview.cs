@@ -76,6 +76,12 @@ namespace OpenLoop.App
         internal event Action<string> RemoveProjectRequested;
         /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口。</summary>
         internal event Action<string> LedgerRequested;
+        /// <summary>[Loop] 入口右键「迭代」：对 OpenLoop 自身工作区出迭代计划并换版（与 Loop 页「迭代」按钮同一入口）。</summary>
+        internal event Action LoopIterateRequested;
+        /// <summary>[Loop] 入口右键「问题账本」：打开 OpenLoop 自身工作区的问题账本窗口。</summary>
+        internal event Action LoopLedgerRequested;
+        /// <summary>项目行 / [Loop] 入口右键「打开活动会话」：把该工作区全部正在跑的会话摆回标签栏。</summary>
+        internal event Action<string> OpenActiveSessionsRequested;
         internal event Action SettingsRequested;
 
         internal void Initialize()
@@ -375,15 +381,39 @@ namespace OpenLoop.App
 
         private void OnLoopOverview(object sender, EventArgs e) => SelectLoop();
 
+        /// <summary>[Loop] 入口右键：打开活动会话 / 迭代 / 问题账本（都是 OpenLoop 自身工作区的动作）。</summary>
+        private void OnLoopButtonMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            var items = new AntdUI.IContextMenuStripItem[]
+            {
+                new AntdUI.ContextMenuStripItem(Localization.T("打开活动会话")) { ID = "openactive" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("迭代")) { ID = "iterate" },
+                new AntdUI.ContextMenuStripItem(Localization.T("问题账本")) { ID = "ledger" }
+            };
+            AntdUI.ContextMenuStrip.open(_btnLoop, item =>
+            {
+                switch (item?.ID)
+                {
+                    case "openactive": OpenActiveSessionsRequested?.Invoke(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace); break;
+                    case "iterate": LoopIterateRequested?.Invoke(); break;
+                    case "ledger": LoopLedgerRequested?.Invoke(); break;
+                }
+            }, items);
+        }
+
         private void OnPuppetOverview(object sender, EventArgs e) => SelectPuppet();
 
-        /// <summary>项目行右键：打开工作区路径 / 复制路径 / 新建会话 / 问题账本 / 删除项目。</summary>
+        /// <summary>项目行右键：打开活动会话 / 打开工作区路径 / 复制路径 / 新建会话 / 问题账本 / 删除项目。</summary>
         private void OnProjectItemClick(object sender, AntdUI.MenuItemEventArgs e)
         {
             if (e?.Button != MouseButtons.Right || e.Item?.Tag is not string path) return;
 
             var items = new AntdUI.IContextMenuStripItem[]
             {
+                new AntdUI.ContextMenuStripItem(Localization.T("打开活动会话")) { ID = "openactive" },
+                new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("打开工作区路径")) { ID = "open" },
                 new AntdUI.ContextMenuStripItem(Localization.T("复制路径")) { ID = "copy" },
                 new AntdUI.ContextMenuStripItem(Localization.T("新建会话")) { ID = "new" },
@@ -416,6 +446,7 @@ namespace OpenLoop.App
                     break;
                 case "new": NewSessionRequested?.Invoke(path); break;
                 case "ledger": LedgerRequested?.Invoke(path); break;
+                case "openactive": OpenActiveSessionsRequested?.Invoke(path); break;
                 case "delete": RemoveProjectRequested?.Invoke(path); break;
             }
         }

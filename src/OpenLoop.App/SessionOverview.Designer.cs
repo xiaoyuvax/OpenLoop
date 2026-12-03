@@ -162,6 +162,7 @@ namespace OpenLoop.App
             _btnLoop.ForeColor = UiStyle.Muted;
             _btnLoop.Margin = new Padding(0, 0, 0, 2);
             _btnLoop.Click += OnLoopOverview;
+        _btnLoop.MouseUp += OnLoopButtonMouseUp;
 
             _btnPuppet.Name = "btnPuppet";
             _btnPuppet.Text = "[Puppet]";
@@ -263,7 +264,8 @@ namespace OpenLoop.App
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
-            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
+            // 「改进此页」是纯图标按钮：列宽只给图标所需（与主窗口标题栏同宽 38），不再撑一整列
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38F));
 
             _table.Name = "tableSessions";
             _table.Dock = DockStyle.Fill;

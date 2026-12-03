@@ -237,8 +237,9 @@ namespace OpenLoop.App
             _header.RowCount = 3;
             _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             // 第二列必须给绝对宽度：AutoSize 列 + Dock=Fill 的子控件没有 preferred size，列宽会被算成 0，
-            // 「改进此页」按钮因此被挤没（用户报告被右侧遮挡、几乎看不到）
-            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
+            // 「改进此页」按钮因此被挤没（用户报告被右侧遮挡、几乎看不到）。
+            // 按钮是纯图标：列宽只给图标所需（与主窗口标题栏同宽 38）
+            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));

@@ -424,7 +424,6 @@ namespace OpenLoop.App
             _chat.Bind(_book);
             UpdateSelectionMenu();
             _tips.SetToolTip(_btnSummary, Localization.T("用当前模型重新总结会话标题"));
-            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
             // SplitContainer 面板的「改进此面板」：宿主取 Panel 内 Dock=Fill 的内容控件，右键在聊天流/侧栏/目标面板上呼出
             AttachSplitMenus(region => region switch
             {
@@ -499,9 +498,6 @@ namespace OpenLoop.App
         internal Action<string> HarnessAssistRequested;
 
         private void OnSummarize(object sender, EventArgs e) => _ = SummarizeTitleAsync();
-
-        /// <summary>「改进此页」：请求宿主针对本 Loop 聊天页/面板起一个改进会话（第二参数 = 界面区域描述）。</summary>
-        private void OnImprovePage(object sender, EventArgs e) => ImprovePageRequested?.Invoke(this, "");
 
         /// <summary>侧栏页签右键「改进此页」：对象是当前选中的侧栏页。</summary>
         protected override void RequestImproveSidePage(string region)

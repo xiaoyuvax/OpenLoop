@@ -1065,6 +1065,9 @@ namespace OpenLoop.App
             _overview.DeleteRequested += OnDeleteRequested;
             _overview.RemoveProjectRequested += OnRemoveProjectRequested;
             _overview.LedgerRequested += OpenLedgerForWorkspace;
+            _overview.LoopIterateRequested += () => _ = ShowIterationAsync(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace);
+            _overview.LoopLedgerRequested += () => OpenLedgerForWorkspace(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace);
+            _overview.OpenActiveSessionsRequested += OpenActiveSessions;
             _overview.SettingsRequested += OpenSettings;
 
             _settings = AppSettings.Load();
@@ -3663,14 +3666,21 @@ namespace OpenLoop.App
         private static bool IsSessionTab(AntdUI.TabPage page) => page.Tag is Session or LoopView;
 
         /// <summary>把正在跑的会话（含已经关掉标签、仍在后台跑的）全部摆回标签栏，不抢当前选中页。</summary>
-        private void OpenActiveTabs()
+        private void OpenActiveTabs() => OpenActiveSessions(null);
+
+        /// <summary>把指定工作区正在跑的会话（Worker + Loop）摆回标签栏；workspace 为空 = 全部。不抢当前选中页。</summary>
+        private void OpenActiveSessions(string workspace)
         {
             var selected = _tabs.SelectedTab;
             // 平铺里已经摆着的会话不再开标签页：那会把它从平铺里摘出来
-            foreach (var session in _sessions.Where(s => IsActiveTab(s.Page)).ToList())
+            foreach (var session in _sessions
+                         .Where(s => (workspace == null || Paths.Same(s.Workspace, workspace)) && IsActiveOwner(s))
+                         .ToList())
                 if (session.Page.Parent == null && !InTiled(session)) ShowSession(session);
             foreach (var (view, page) in _loops.Values.ToList())
-                if (page.Parent == null && IsActiveTab(page) && !InTiled(view))
+                if (IsActiveOwner(view)
+                    && (workspace == null || Paths.Same(view.Workspace, workspace))
+                    && page.Parent == null && !InTiled(view))
                     EnsureLoop(view.Workspace, select: false, sessionId: view.SessionId);
             if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
         }

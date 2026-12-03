@@ -10,7 +10,6 @@
         private FlowLayoutPanel _headerRight;
         private AntdUI.Button _btnPanel;
         private AntdUI.Button _btnSummary;
-        private AntdUI.Button _btnImprove;
         private Panel _line;
         private SplitContainer _upperSplit;
         private SplitContainer _targetSplit;
@@ -89,7 +88,6 @@
             _headerRight = new FlowLayoutPanel();
             _btnPanel = new AntdUI.Button();
             _btnSummary = new AntdUI.Button();
-            _btnImprove = new AntdUI.Button();
             _line = new Panel();
             _upperSplit = new SplitContainer();
             _targetSplit = new SplitContainer();
@@ -210,21 +208,10 @@
             _btnSummary.Margin = new Padding(0, 5, 6, 5);
             _btnSummary.Click += OnSummarize;
 
-            // 「改进此页」：对当前 Loop 页起改进会话（Loop 自身也是 OpenLoop 的界面，照常可提）
-            _btnImprove.Name = "btnImprove";
-            _btnImprove.Width = 30;
-            _btnImprove.Height = 30;
-            _btnImprove.Ghost = true;
-            _btnImprove.Radius = 8;
-            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(0, 5, 6, 5);
-            _btnImprove.Click += OnImprovePage;
-
             _header.Controls.Add(_btnSummary, 0, 0);
             _header.Controls.Add(_lblTitle, 1, 0);
             _header.Controls.Add(_headerRight, 2, 0);
             _headerRight.Controls.Add(_btnPanel);
-            _headerRight.Controls.Add(_btnImprove);
 
             _line.Dock = DockStyle.Fill;
             _line.BackColor = UiStyle.Border;

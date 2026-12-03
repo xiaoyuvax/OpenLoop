@@ -117,7 +117,6 @@ namespace OpenLoop.App
 
             _lblTitle.Text = session.Title;
             _tips.SetToolTip(_btnSummary, Localization.T("用当前模型重新总结会话标题"));
-            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
             _tips.SetToolTip(_btnAttach, Localization.T("添加附件（也可拖放或粘贴文件/图片）"));
             _lblPath.Text = UiStyle.ShortPath(session.Workspace);
             _tips.SetToolTip(_lblPath, session.Workspace + Localization.T("（点击在资源管理器中打开）"));
@@ -1271,9 +1270,6 @@ namespace OpenLoop.App
         }
 
         private void OnSummarize(object sender, EventArgs e) => _ = SummarizeTitleAsync(force: true);
-
-        /// <summary>「改进此页」：请求宿主针对本聊天页/面板起一个改进 Loop 会话（第二参数 = 界面区域描述）。</summary>
-        private void OnImprovePage(object sender, EventArgs e) => ImprovePageRequested?.Invoke(Session, "");
 
         /// <summary>侧栏页签右键「改进此页」：对象是被右击的那一页（拿不到时退回当前页）。</summary>
         protected override void RequestImproveSidePage(string region)
