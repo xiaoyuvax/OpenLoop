@@ -21,7 +21,9 @@ namespace OpenLoop.App
         private AntdUI.Switch _switchToolOutputCompress;
         private AntdUI.Label _lblToolOutputCompressHint;
         private AntdUI.Label _lblToolsNote;
-        private AntdUI.Label _lblTokenStats;
+        private TableLayoutPanel _statsBox;
+        private AntdUI.Label _lblStatsTitle;
+        private AntdUI.Input _txtTokenStats;
         private AntdUI.Button _btnRefreshStats;
         private AntdUI.TabPage _pageTools;
         private TableLayoutPanel _skills;
@@ -187,7 +189,9 @@ namespace OpenLoop.App
             _cboWebFetch = new AntdUI.Select();
             _lblWebFetchHint = new AntdUI.Label();
             _lblToolsNote = new AntdUI.Label();
-            _lblTokenStats = new AntdUI.Label();
+            _statsBox = new TableLayoutPanel();
+            _lblStatsTitle = new AntdUI.Label();
+            _txtTokenStats = new AntdUI.Input();
             _btnRefreshStats = new AntdUI.Button();
             _lblReadFileBoost = new AntdUI.Label();
             _readFileBoostFlow = new FlowLayoutPanel();
@@ -297,6 +301,8 @@ namespace OpenLoop.App
             _pageTools.Text = Localization.T("TabTools");
             _pageTools.ReadOnly = true;
             _pageTools.Dock = DockStyle.Fill;
+            // 8 行固定高度合计约 514：窗口不够高时页签自己滚动，不把统计区压成一条缝
+            _pageTools.AutoScroll = true;
 
             _pageSkills.Text = Localization.T("TabSkills");
             _pageSkills.ReadOnly = true;
@@ -547,7 +553,8 @@ namespace OpenLoop.App
             _pageGeneral.Controls.Add(_general);
 
             // 工具：一行一个控件，说明文字折行排在控件下方（与 Web 设置页同一顺序与分组）
-            _tools.Dock = DockStyle.Fill;
+            _tools.Dock = DockStyle.Top;
+            _tools.Height = 654;
             _tools.ColumnCount = 3;
             _tools.RowCount = 8;
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
@@ -563,7 +570,8 @@ namespace OpenLoop.App
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            // 第 7 行放统计区：固定高（与 _statsBox 两行高度一致），窗口不够高时由页签滚动，不把统计区压没
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 226F));
             _tools.Padding = new Padding(8, 12, 8, 8);
 
             ConfigureLabel(_lblWebFetch, "WebFetch");
@@ -604,14 +612,43 @@ namespace OpenLoop.App
             _toolOutputCompressFlow.Controls.Add(_switchToolOutputCompress);
             ConfigureHint(_lblToolOutputCompressHint, Localization.T("ToolOutputCompressHint"));
 
-            // token 节省统计（常设探针展示）：说明在左，刷新按钮贴右
-            ConfigureHint(_lblTokenStats, Localization.T("TokenStatsEmpty"));
+            // token 节省统计（常设探针展示）：标题 + 刷新按钮独占一行、左对齐（与上方开关同一缩进，不贴右）；
+            // 统计文本占满下一行，只读框可滚动
+            _statsBox.Dock = DockStyle.Fill;
+            _statsBox.ColumnCount = 2;
+            _statsBox.RowCount = 2;
+            _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _statsBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _statsBox.Margin = new Padding(0);
+
+            _lblStatsTitle.Text = Localization.T("TokenStatsTitle");
+            _lblStatsTitle.AutoSize = true;
+            _lblStatsTitle.Margin = new Padding(0, 0, 12, 0);
+            _lblStatsTitle.Anchor = AnchorStyles.Left;
+
             _btnRefreshStats.Text = Localization.T("RefreshStats");
             _btnRefreshStats.Radius = 8;
-            _btnRefreshStats.Size = new Size(72, 30);
-            _btnRefreshStats.Margin = new Padding(8, 6, 0, 0);
+            _btnRefreshStats.Size = new Size(88, 30);
+            _btnRefreshStats.Margin = new Padding(0, 4, 0, 0);
             _btnRefreshStats.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _btnRefreshStats.Click += OnRefreshStats;
+
+            _txtTokenStats.Dock = DockStyle.Fill;
+            _txtTokenStats.Multiline = true;
+            _txtTokenStats.ReadOnly = true;
+            _txtTokenStats.BorderWidth = 1;
+            _txtTokenStats.Radius = 8;
+            _txtTokenStats.Font = new Font("Consolas", 9F);
+            _txtTokenStats.BackColor = UiStyle.Surface;
+            _txtTokenStats.Text = "";
+            _txtTokenStats.Margin = new Padding(0);
+
+            _statsBox.Controls.Add(_lblStatsTitle, 0, 0);
+            _statsBox.Controls.Add(_btnRefreshStats, 1, 0);
+            _statsBox.Controls.Add(_txtTokenStats, 0, 1);
+            _statsBox.SetColumnSpan(_txtTokenStats, 2);
 
             _tools.Controls.Add(_lblWebFetch, 0, 0);
             _tools.Controls.Add(_cboWebFetch, 1, 0);
@@ -623,8 +660,7 @@ namespace OpenLoop.App
             _tools.Controls.Add(_lblToolOutputCompress, 0, 5);
             _tools.Controls.Add(_toolOutputCompressFlow, 1, 5);
             _tools.Controls.Add(_lblToolOutputCompressHint, 1, 6);
-            _tools.Controls.Add(_lblTokenStats, 1, 7);
-            _tools.Controls.Add(_btnRefreshStats, 2, 7);
+            _tools.Controls.Add(_statsBox, 1, 7);
             _pageTools.Controls.Add(_tools);
 
             // 模型
@@ -1007,6 +1043,7 @@ namespace OpenLoop.App
             _tabs.Pages.Add(_pageHooks);
             _tabs.Pages.Add(_pageMcp);
             _tabs.Pages.Add(_pageCollab);
+            _tabs.SelectedIndexChanged += OnSelectedTabChanged;
             InitPluginsPage(_pagePlugins);
             InitExtensionPage(_pageHooks, OpenLoop.Core.Store.HarnessObjects.Hook);
             InitExtensionPage(_pageMcp, OpenLoop.Core.Store.HarnessObjects.Mcp);

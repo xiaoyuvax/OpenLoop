@@ -751,13 +751,10 @@ namespace OpenLoop.App
         /// </summary>
         private void SaveLoopChat()
         {
-            // 一句都没聊过：关窗不该把空会话留在列表里
-            if (_book.Turns.Count == 0)
-            {
-                ChatStore.Delete(_workspace, _sessionId);
-                LoopIndex.Remove(_workspace, _sessionId);
-                return;
-            }
+            // 壳只是轮询视图：本地 book 为空不代表会话真的没内容（I 可能还没回快照、历史还没加载）。
+            // 以前在这里删账本与对话文件，会把 I 刚建好的会话连标题一起抹掉（I-8c9493af：对话文件在、
+            // loops.json 没有、标题永远停在占位名）。空会话本来就没有账本条目，删除交给用户的删除动作。
+            if (_book.Turns.Count == 0) return;
             _lastCheckpointUtc = DateTime.UtcNow;
             // 步数取「上一轮」与「正在跑的这轮」的较大者，与 Worker 的 Persist 同口径
             int steps = Math.Max(_book.Turns.LastOrDefault()?.ToolStepCount ?? 0,
@@ -940,6 +937,8 @@ namespace OpenLoop.App
         private void OnModelChanged(object sender, EventArgs e)
         {
             if (_picker.Filling) return;
+            // 手选模型后反查并选中它所属的提供商、按新提供商重填模型列表（F-ae6f2e93）
+            _picker.OnUserModelSelected(_picker.SelectedModel);
             // 运行中改了也照收：下一轮用它（轮内不拉回，与 Worker 同一口径）
             _model = _picker.SelectedModel;
             Persist(s =>
@@ -1862,6 +1861,13 @@ namespace OpenLoop.App
             RefreshChat();
             _chat.ScrollToEnd();
             SaveLoopChat();
+            // 壳不再写对话正文（只有 I 写）：这条提示必须经远端写进 I 的会话历史，否则下一次 Persist 会整表覆盖掉（F-c6368ade）
+            string sessionId = _sessionId;
+            _ = Task.Run(async () =>
+            {
+                try { await SessionClient.SessionDeferNoticeAsync(sessionId, text, "host"); }
+                catch (Exception ex) { AppLog.Warn("滞后宿主提示未写入 I：" + ex.Message); }
+            });
         }
 
         private async Task CompactContextCoreAsync()

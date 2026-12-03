@@ -33,11 +33,6 @@ namespace OpenLoop.App
         private bool _menuBusy;
         private AntdUI.TabPage _newPage;
         private AntdUI.TabPage _loopPage;
-        /// <summary>「平铺视图」页与它里面的方块（关闭/拖出/删会话时同步收起）。</summary>
-        private TiledView _tiled;
-        private AntdUI.TabPage _tiledPage;
-        /// <summary>当前平铺页是协作视图：通用的「平铺视图」命令不复用它，要另建一个。</summary>
-        private bool _tiledCollab;
         /// <summary>已经摆进协作平铺页的协作会话 id：A 侧每 3 秒同步一次，同一批只摆一次；新一批协作再摆。</summary>
         private readonly HashSet<string> _collabSeen = new(StringComparer.OrdinalIgnoreCase);
         private LoopView _loopView;
@@ -1037,6 +1032,7 @@ namespace OpenLoop.App
             _overview.NewSessionRequested += OpenNewSessionTab;
             _overview.DeleteRequested += OnDeleteRequested;
             _overview.RemoveProjectRequested += OnRemoveProjectRequested;
+            _overview.LedgerRequested += OpenLedgerForWorkspace;
             _overview.SettingsRequested += OpenSettings;
 
             _settings = AppSettings.Load();
@@ -2623,6 +2619,22 @@ namespace OpenLoop.App
             RemoveProject(workspace);
         }
 
+        /// <summary>项目行右键「问题账本」：直接打开该工作区的问题账本窗口。</summary>
+        private void OpenLedgerForWorkspace(string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
+            {
+                AppNotify.error(this, Localization.T("问题账本"),
+                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.TR, null, 6);
+                return;
+            }
+
+            var form = new LedgerForm();
+            form.Initialize(workspace, () => _settings, () => _settings.Model, () => _settings.ReasoningEffort,
+                (title, text, error) => AppNotify.Show(this, title, text, error));
+            form.Show(this);
+        }
+
         /// <summary>移除项目：连同该项目下的会话、Loop 会话与对话记录一起删掉（否则重启时会被带回来）。</summary>
         [PuppetAction(Risk = "High", Desc = "移除项目：该项目下的会话、Loop 会话与对话记录一并删除，不可恢复")]
         public int RemoveProject(string workspace)
@@ -2701,8 +2713,9 @@ namespace OpenLoop.App
         };
 
         /// <summary>
-        /// 右键「协作视图」：从发起方出发按 lineage 收集全部衍生会话（旁路 / complain 等，多层都收），
-        /// 重新铺成一个协作视图；有旧协作视图先收掉（OpenCollabView 内处理）。
+        /// 右键「协作视图」：从发起方出发按 lineage 收集衍生会话（旁路 / complain 等，多层都收），
+        /// 重新铺成一个协作视图；只纳入正在跑的会话，已停手的衍生会话不铺（避免拉进一堆历史页面）。
+        /// 有旧协作视图先收掉（OpenCollabView 内处理）。
         /// </summary>
         private void OpenCollabFromLineage(string rootId)
         {
@@ -2719,7 +2732,7 @@ namespace OpenLoop.App
             }
             if (root == null) return;
             // 成员由 OpenCollabView 按 lineage 递归展开（含旁路 / complain 等衍生会话）
-            OpenCollabView(root, []);
+            OpenCollabView(root, [], activeOnly: true);
         }
 
         private static string IdOf(object owner) => owner switch
@@ -2729,8 +2742,9 @@ namespace OpenLoop.App
             _ => null
         };
 
-        /// <summary>按 lineage 把给定会话的全部衍生会话（多层）展开成同一个列表；未知的保留原样。</summary>
-        private List<object> ExpandLineage(IEnumerable<object> owners)
+        /// <summary>按 lineage 把给定会话的全部衍生会话（多层）展开成同一个列表；未知的保留原样。
+        /// activeOnly 时只收正在跑的会话（仍遍历子孙，免得漏掉活动会话）。</summary>
+        private List<object> ExpandLineage(IEnumerable<object> owners, bool activeOnly = false)
         {
             var result = new List<object>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2740,9 +2754,13 @@ namespace OpenLoop.App
             {
                 var owner = queue.Dequeue();
                 string id = IdOf(owner);
-                if (id == null) { result.Add(owner); continue; }
+                if (id == null)
+                {
+                    if (!activeOnly || IsActiveOwner(owner)) result.Add(owner);
+                    continue;
+                }
                 if (!seen.Add(id)) continue;
-                result.Add(owner);
+                if (!activeOnly || IsActiveOwner(owner)) result.Add(owner);
                 foreach (var link in SessionLineage.Derived(id))
                 {
                     if (string.IsNullOrWhiteSpace(link.Id) || seen.Contains(link.Id)) continue;
@@ -2762,25 +2780,19 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「平铺视图」：把所有打开的会话收进一个页面按 n×m 铺开，其它标签页关掉（会话不停）。
-        /// 已经在平铺视图里就只切过去。
+        /// 「平铺视图」：把还没进任何平铺视图的会话收进一个页面按 n×m 铺开，其它标签页关掉（会话不停）。
+        /// 已在别的平铺视图（协作视图等）里的会话不再收，多个平铺页可以并存；已有通用平铺页就只把新会话补进去。
         /// </summary>
         private void OpenTiledView()
         {
-            if (_tiledPage != null && !_tiledCollab)
-            {
-                _tabs.SelectTab(_tiledPage);
-                return;
-            }
-            // 协作视图不是通用平铺视图：先把它的成员还原成标签页，再按「所有打开的会话」重建一个
-            if (_tiledPage != null) CloseTab(_tiledPage);
-
+            var alreadyTiled = TiledOwners();
             var items = new List<TiledItem>();
             foreach (var tabPage in _tabs.Pages)
             {
                 switch (tabPage.Tag)
                 {
                     case Session session:
+                        if (alreadyTiled.Contains(session)) continue;   // 已在别的平铺视图里：不收
                         items.Add(new TiledItem
                         {
                             Owner = session, Page = tabPage, Book = session.Book,
@@ -2788,6 +2800,7 @@ namespace OpenLoop.App
                         });
                         break;
                     case LoopView loop:
+                        if (alreadyTiled.Contains(loop)) continue;
                         items.Add(new TiledItem
                         {
                             Owner = loop, Page = tabPage, Book = loop.Book,
@@ -2796,54 +2809,108 @@ namespace OpenLoop.App
                         break;
                 }
             }
-            if (items.Count <= 1) return;   // 只有一个会话就没有可铺的：留在普通标签页
 
-            // 先收走原来的会话页（CloseTab 只摘页面，会话与视图继续活着），再挂平铺页
+            var tiledPages = TiledPages();
+            var generic = tiledPages.FirstOrDefault(p => !((TiledView)p.Tag).IsCollab);
+            if (items.Count == 0)
+            {
+                // 没有新会话可吸收：切到已有的平铺页（通用页优先）
+                var target = generic ?? tiledPages.LastOrDefault();
+                if (target != null) _tabs.SelectTab(target);
+                return;
+            }
+            if (generic != null)
+            {
+                // 已有通用平铺页：把新会话补成方块，不再另建一页
+                foreach (var item in items) MoveInto((TiledView)generic.Tag, item.Page);
+                _tabs.SelectTab(generic);
+                SaveOpenTabs();
+                return;
+            }
+            // 没有通用页、又不够铺一页（只剩一个）：不建新页
+            if (items.Count <= 1)
+            {
+                var target = tiledPages.LastOrDefault();
+                if (target != null) _tabs.SelectTab(target);
+                return;
+            }
+
+            // 先收走其它会话页（CloseTab 只摘页面，会话与视图继续活着），再挂平铺页
             foreach (var other in _tabs.Pages.ToList())
                 if (other.Tag is Session or LoopView or PuppetView or NewSessionView) CloseTab(other);
 
             OpenTiledPage(Localization.T("平铺视图"), items);
         }
 
+        /// <summary>已纳入任意平铺视图（含协作平铺页）的会话 owner 集合，供「是否已平铺」判断。</summary>
+        private HashSet<object> TiledOwners()
+        {
+            var set = new HashSet<object>();
+            foreach (var page in TiledPages())
+                foreach (var item in ((TiledView)page.Tag).Items)
+                    set.Add(item.Owner);
+            return set;
+        }
+
+        /// <summary>标签栏里的平铺页（通用页与协作页都在 _tabs.Pages 里）。</summary>
+        private List<AntdUI.TabPage> TiledPages() =>
+            _tabs.Pages.Where(p => p.Tag is TiledView).ToList();
+
+        /// <summary>持有某个会话的平铺视图（同一会话只应出现在一个平铺页里）。</summary>
+        private TiledView TiledViewOf(object owner) =>
+            TiledPages().Select(p => (TiledView)p.Tag)
+                .FirstOrDefault(v => v.Items.Any(i => ReferenceEquals(i.Owner, owner)));
+
+        /// <summary>把一个标签页从标签栏挪进平铺视图（会话页释放 WebView2，切回来时重建）。</summary>
+        private void MoveInto(TiledView view, AntdUI.TabPage page)
+        {
+            if (view == null || page == null) return;
+            if (_tabs.Pages.Contains(page)) _tabs.Pages.Remove(page);
+            if (page.Tag is Session session) session.View?.CloseBrowserPage();
+            view.Add(page.Tag, page);
+            UpdateTabIcon(page);
+        }
+
         /// <summary>
         /// 「加入平铺视图」：只把这一页收进去，其它标签页一个都不动。
-        /// 还没有平铺页就新建一个（里面只有它）；已有平铺页就追加成方块并切过去。
+        /// 只往通用平铺页里加；没有通用页时菜单不出现。
         /// </summary>
         private void AddToTiled(AntdUI.TabPage page)
         {
             if (page?.Tag is not (Session or LoopView)) return;
-            // 没有平铺页时菜单根本不出现（只剩一个会话就解散平铺页），这里只兜住竞态
-            if (_tiledPage == null) return;
+            var target = TiledPages().FirstOrDefault(p => !((TiledView)p.Tag).IsCollab);
+            if (target == null) return;
             if (InTiled(page.Tag))
             {
-                _tabs.SelectTab(_tiledPage);
+                _tabs.SelectTab(target);
                 return;
             }
-            if (page.Parent != null) _tabs.Pages.Remove(page);
-            // 与 OpenTiledView 收页同口径：会话页被收走就释放 WebView2，页面重开时由 ShowBrowser 重建
-            if (page.Tag is Session dropSession) dropSession.View?.CloseBrowserPage();
-            _tiled.Add(page.Tag, page);
-            UpdateTabIcon(page);
-            _tabs.SelectTab(_tiledPage);
+            MoveInto((TiledView)target.Tag, page);
+            _tabs.SelectTab(target);
             SaveOpenTabs();
         }
 
         /// <summary>
         /// 协作启动：主控排第一，协作会话依次摆进同一个平铺页，页标题「协作：&lt;主控标题&gt;」。
         /// 只收这一组成员，其它标签页不动；同时只留一个平铺页，旧的先收掉（方块还原成标签页）。
+        /// activeOnly：右键按 lineage 重建时用，已停手的会话不铺。
         /// </summary>
-        internal void OpenCollabView(object initiator, IEnumerable<object> members)
+        internal void OpenCollabView(object initiator, IEnumerable<object> members, bool activeOnly = false)
         {
             if (initiator == null) return;
-            if (_tiledPage != null) CloseTab(_tiledPage);
+            // 旧的协作页先解散（方块还原成标签页）；通用平铺页不动，成员从所在页单独摘出
+            foreach (var page in TiledPages())
+                if (((TiledView)page.Tag).IsCollab) CloseTab(page);
 
             var owners = new List<object> { initiator };
             owners.AddRange((members ?? []).Where(m => m != null && !ReferenceEquals(m, initiator)));
             // 多层子级全部纳入：协作会话自己衍生的旁路 / complain 等也摆进来（按 lineage 递归展开）
-            owners = ExpandLineage(owners);
+            owners = ExpandLineage(owners, activeOnly);
             var items = new List<TiledItem>();
             foreach (var owner in owners)
             {
+                // 成员可能已在通用平铺页里：先摘出来，别让两个平铺页共用同一个标签页
+                DetachFromTiled(owner);
                 var page = TiledPageOf(owner);
                 if (page == null) continue;
                 items.Add(new TiledItem
@@ -2931,10 +2998,9 @@ namespace OpenLoop.App
                 Dock = DockStyle.Fill
             };
             page.Controls.Add(view);
+            view.Page = page;
 
-            _tiled = view;
-            _tiledPage = page;
-            _tiledCollab = collab;
+            view.IsCollab = collab;
             _tabs.Pages.Add(page);
             view.SetItems(items);
             // 页面刚被收走：按当前状态刷一次图标，跑着的会话要靠它把呼吸节拍器叫起来
@@ -2948,8 +3014,9 @@ namespace OpenLoop.App
         private void OnTiledDissolved(TiledView view)
         {
             // 延后到这里才解散：余下的会话由 CloseTab 还原成普通标签页（一个不剩时只收页）
-            if (_tiledPage == null || !ReferenceEquals(_tiledPage.Tag, view)) return;
-            var page = _tiledPage;
+            // 多平铺页并存：只解散触发事件的那一个，其它平铺页不动
+            var page = _tabs.Pages.FirstOrDefault(p => ReferenceEquals(p.Tag, view));
+            if (page == null) return;
             var last = view.Items.FirstOrDefault();
             bool wasSelected = _tabs.SelectedTab == page;
             CloseTab(page);
@@ -2986,8 +3053,8 @@ namespace OpenLoop.App
         /// <summary>方块拖出视图：落在标签页头才脱离（开回普通标签页），否则方块不动。</summary>
         private void OnTiledDetach(TiledItem item, Point screen)
         {
-            if (_tiled == null || !IsTabHeaderPoint(screen)) return;
-            _tiled.Remove(item);
+            if (item == null || !IsTabHeaderPoint(screen)) return;
+            TiledViewOf(item.Owner)?.Remove(item);
             switch (item.Owner)
             {
                 case Session session: ShowSession(session); break;
@@ -3106,14 +3173,14 @@ namespace OpenLoop.App
         private void PromoteFromTiledLater(object owner)
         {
             // 不在平铺视图里（普通标签页切侧栏页）什么都不用做，别白排一次回到消息循环
-            if (_tiled == null || _tiled.Items.All(i => !ReferenceEquals(i.Owner, owner))) return;
+            if (TiledViewOf(owner) == null) return;
             BeginInvoke(new Action(() => PromoteFromTiled(owner)));
         }
 
         /// <summary>同上，返回是否已经挂回普通标签页（方块输入的命令要接着在那边执行）。</summary>
         private bool PromoteOwner(object owner)
         {
-            if (_tiled == null || _tiled.Items.All(i => !ReferenceEquals(i.Owner, owner))) return false;
+            if (TiledViewOf(owner) == null) return false;
             switch (owner)
             {
                 case Session session:
@@ -3125,23 +3192,28 @@ namespace OpenLoop.App
             return false;
         }
 
-        /// <summary>某个会话又被当成普通标签打开：先从平铺视图里摘掉，免得同一个会话出现两次。</summary>
+        /// <summary>某个会话又被当成普通标签打开：先从所有平铺视图里摘掉，免得同一个会话出现两次。</summary>
         private void DetachFromTiled(object owner)
         {
-            if (_tiled == null) return;
-            var item = _tiled.Items.FirstOrDefault(i => ReferenceEquals(i.Owner, owner));
-            if (item != null) _tiled.Remove(item);
+            foreach (var page in _tabs.Pages.ToList())
+                if (page.Tag is TiledView tiled)
+                {
+                    var item = tiled.Items.FirstOrDefault(i => ReferenceEquals(i.Owner, owner));
+                    if (item != null) tiled.Remove(item);
+                }
         }
 
         /// <summary>Tab 页拖出成独立窗口：把视图搬进顶层 Form，标签页从栏里摘掉（会话继续跑）。</summary>
         private void FloatTabWindow(AntdUI.TabPage page)
         {
-            if (page == null || page == _overviewPage || page == _tiledPage) return;
+            if (page == null || page == _overviewPage) return;
             object owner = page.Tag;
             Control view = owner switch
             {
                 Session session => EnsureView(session),
                 LoopView loop => loop,
+                TiledView tiled => tiled,
+                PuppetView puppet => puppet,
                 _ => null
             };
             if (view == null || _floatingWindows.ContainsKey(owner)) return;
@@ -3174,6 +3246,8 @@ namespace OpenLoop.App
             {
                 case Session s: s.View?.SetActive(true); break;
                 case LoopView l: l.SetActive(true); break;
+                case TiledView t: t.SetActive(true); break;
+                case PuppetView p: break;   // Puppet 视图按 Visible 自行刷新，浮出后窗口可见即继续刷新
             }
             form.Show();
             if (wasSelected) _tabs.SelectTab(_overviewPage);
@@ -3189,11 +3263,20 @@ namespace OpenLoop.App
             {
                 Session s => s.Page,
                 LoopView l => _loops.TryGetValue(LoopKey(l.Workspace, l.SessionId), out var e) ? e.Page : null,
+                TiledView t => t.Page,
+                PuppetView p => _puppets.FirstOrDefault(x => x.Value.View == p).Value.Page,
                 _ => null
             };
             if (page != null && !page.IsDisposed)
             {
-                Control view = owner switch { Session s => s.View, LoopView l => l, _ => null };
+                Control view = owner switch
+                {
+                    Session s => s.View,
+                    LoopView l => l,
+                    TiledView t => t,
+                    PuppetView p => p,
+                    _ => null
+                };
                 if (view != null)
                 {
                     if (form.Controls.Contains(view)) form.Controls.Remove(view);
@@ -3208,6 +3291,8 @@ namespace OpenLoop.App
                 {
                     case Session s: s.View?.SetActive(active); break;
                     case LoopView l: l.SetActive(active); break;
+                    case TiledView t: t.SetActive(active); break;
+                    case PuppetView p: break;
                 }
             }
             form.Dispose();
@@ -3238,9 +3323,6 @@ namespace OpenLoop.App
             if (page.Tag is TiledView tiled)
             {
                 var items = tiled.Items.ToList();
-                if (_tiledPage == page) _tiledPage = null;
-                if (_tiled == tiled) _tiled = null;
-                _tiledCollab = false;
                 bool wasSelected = _tabs.SelectedTab == page;
                 _tabs.Pages.Remove(page);
                 tiled.Dispose();
@@ -3306,16 +3388,17 @@ namespace OpenLoop.App
         {
             if (_tabDragDown == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
-            if (_tabDragDown == _overviewPage || _tabDragDown == _tiledPage
-                || _tabDragDown.Tag is not (Session or LoopView)) return;
+            if (_tabDragDown == _overviewPage
+                || _tabDragDown.Tag is not (Session or LoopView or TiledView or PuppetView)) return;
             if (!_tabDragActive)
             {
                 _tabDragActive = true;
                 _tabs.Invalidate();
             }
             bool header = IsTabHeaderPoint(_tabs.PointToScreen(e.Location));
-            bool overTiled = header && _tabs.ContainsTabPage(e.X, e.Y) == _tiledPage;
+            bool overTiled = header && _tabs.ContainsTabPage(e.X, e.Y)?.Tag is TiledView;
             // 松手点落在内容区（页签头以下）= 拖出成独立窗口；落在页签头（含平铺页签）= 收编或换位
+            // 平铺页签本身拖到别的平铺页签头只是 AntdUI 换位（TiledItem.Book 不能为 null，平铺页不进任何平铺视图）
             bool floating = !header;
             if (overTiled != _tabDragToTiled || floating != _tabDragFloat)
             {
@@ -3375,20 +3458,27 @@ namespace OpenLoop.App
                 return;
             }
 
-            AntdUI.TabPage hint = null;
-            bool strong = false;
-            if (_tabHover != null) { hint = _tabHover; strong = true; }        // 指针现算（拖动中最可靠）
-            else if (_tabDragToTiled) { hint = _tiledPage; strong = true; }
-            else if (_tabDragActive && !_tabDragFloat) { hint = _tiledPage; }   // 拖入全程：弱高亮提示落区
-            else if (_tabDropTarget != null) { hint = _tabDropTarget; strong = true; }
-            if (hint == null) return;
-            int index = _tabs.Pages.IndexOf(hint);
-            if (index < 0) return;
-            var rect = _tabs.Style?.GetTabRect(index).Rect ?? Rectangle.Empty;
-            if (rect.Width <= 0) return;
-            // 整块页签头铺半透明强调色：压在文字上也不挡字
-            using var brush = new SolidBrush(Color.FromArgb(strong ? 90 : 30, UiStyle.Accent));
-            e.Canvas.Fill(brush, rect);
+            void DrawHint(AntdUI.TabPage page, bool strong)
+            {
+                int index = _tabs.Pages.IndexOf(page);
+                if (index < 0) return;
+                var rect = _tabs.Style?.GetTabRect(index).Rect ?? Rectangle.Empty;
+                if (rect.Width <= 0) return;
+                // 整块页签头铺半透明强调色：压在文字上也不挡字
+                using var brush = new SolidBrush(Color.FromArgb(strong ? 90 : 30, UiStyle.Accent));
+                e.Canvas.Fill(brush, rect);
+            }
+
+            if (_tabHover != null) { DrawHint(_tabHover, true); return; }        // 指针现算（拖动中最可靠）
+            if (_tabDragToTiled)
+            {
+                var tiled = TiledPages().FirstOrDefault();
+                if (tiled != null) DrawHint(tiled, true);
+                return;
+            }
+            if (_tabDropTarget != null) { DrawHint(_tabDropTarget, true); return; }
+            if (_tabDragActive && !_tabDragFloat)   // 拖入全程：所有平铺页签弱高亮提示落区
+                foreach (var page in TiledPages()) DrawHint(page, false);
         }
 
         private void OnTabTiledDragUp(object sender, MouseEventArgs e)
@@ -3397,11 +3487,12 @@ namespace OpenLoop.App
             // 用松手那一刻的坐标现算落点：不依赖最后一次 MouseMove 是否上报（快速拖动会丢事件）
             bool header = IsTabHeaderPoint(_tabs.PointToScreen(e.Location));
             bool floatOut = !header;
-            bool overTiled = header && _tabs.ContainsTabPage(e.X, e.Y) == _tiledPage;
+            var hit = header ? _tabs.ContainsTabPage(e.X, e.Y) : null;
+            bool overTiled = hit?.Tag is TiledView;
             OnTabTiledDragEnd();
             if (page == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
-            if (page == _overviewPage || page == _tiledPage || page.Tag is not (Session or LoopView)) return;
+            if (page == _overviewPage || page.Tag is not (Session or LoopView or TiledView or PuppetView)) return;
 
             // AntdUI 还要在这次 MouseUp 里做 DragOrder 内部重排：别在它处理集合时同步改
             // Pages（IndexOf 会拿到 -1），把摘页/脱离都留到消息循环下一轮。
@@ -3412,17 +3503,16 @@ namespace OpenLoop.App
                 BeginInvoke(new Action(() => FloatTabWindow(page)));
                 return;
             }
-            if (!overTiled || _tiledPage == null || _tiled == null) return;
+            // 平铺页 / Puppet 页不能再收进平铺视图（TiledItem 的 Book 数据源来自会话/Loop）：
+            // 只落在它们自己或其它平铺页签头上都是 AntdUI 换位，与普通会话页的收编逻辑分开。
+            if (page.Tag is TiledView or PuppetView) return;
+            if (!overTiled || hit?.Tag is not TiledView target) return;
             BeginInvoke(new Action(() =>
             {
-                if (_tiled == null || _tiledPage == null) return;
+                if (!_tabs.Pages.Contains(hit)) return;
                 if (page.Tag is not (Session or LoopView)) return;
-                if (page.Parent != null) _tabs.Pages.Remove(page);
-                // 与 OpenTiledView 收页同口径：会话页被收走就释放 WebView2，页面重开时由 ShowBrowser 重建
-                if (page.Tag is Session dropSession) dropSession.View?.CloseBrowserPage();
-                _tiled.Add(page.Tag, page);
-                UpdateTabIcon(page);
-                _tabs.SelectTab(_tiledPage);
+                MoveInto(target, page);
+                _tabs.SelectTab(hit);
                 SaveOpenTabs();
             }));
         }
@@ -3436,7 +3526,8 @@ namespace OpenLoop.App
             //「会话」页标签没有「自己」可关/可重命名，只给全局动作。
             // 一级只留「打开」「关闭」两组（子项去掉开/关字样），另加当前标签自己的「重命名」。
             bool global = page == _overviewPage;
-            bool tiledItem = !global && IsSessionTab(page) && _tiledPage != null && !InTiled(page.Tag);
+            bool tiledItem = !global && IsSessionTab(page) && !InTiled(page.Tag)
+                && TiledPages().Any(p => !((TiledView)p.Tag).IsCollab);
 
             var open = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>
             {
@@ -3461,7 +3552,11 @@ namespace OpenLoop.App
             close.Add(new AntdUI.ContextMenuStripItem(Localization.T("全部页面")) { ID = "all" });
 
             var items = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>();
-            // 平铺相关项放菜单首位（一级，不进「打开」子菜单）。
+            // 协作视图放菜单顶部：这一页属于某个协作（发起方或在衍生链上）时，可按 lineage 重建协作视图。
+            // 不要插进「打开」/「Close」之间：那是一对偶命令，必须相邻（见下方备注）。
+            if (!global && IsSessionTab(page) && CollabRootId(page.Tag) != null)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("协作视图")) { ID = "collabview" });
+            // 平铺相关项（一级，不进「打开」子菜单）。
             // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
             // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
             if (global)
@@ -3473,12 +3568,14 @@ namespace OpenLoop.App
             if (!global)
             {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("重命名")) { ID = "rename" });
+                // 「与主窗口分离」与「重命名」同属针对当前页的动作，放在一起（会话/Loop/平铺页才分离）。
+                // 它是新加的命令：按上面的约定，不要插进「打开」/「Close」之间。
+                if (IsSessionTab(page) || page.Tag is TiledView)
+                    items.Add(new AntdUI.ContextMenuStripItem(Localization.T("与主窗口分离")) { ID = "detach" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
+            // 「打开」与「Close」是一对偶命令，务必相邻：后续新增命令请加在别处，不要插进二者之间。
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开")) { Sub = open.ToArray() });
-            // 协作期间：这一页属于某个协作（发起方或在衍生链上）时，可按 lineage 重建协作视图
-            if (!global && IsSessionTab(page) && CollabRootId(page.Tag) != null)
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("协作视图")) { ID = "collabview" });
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("Close")) { Sub = close.ToArray() });
             items.Add(new AntdUI.ContextMenuStripItemDivider());
             // 最后一项：改进此 Tab 页（统一图标，起改进 Loop 会话，输入框预填界面层次信息）
@@ -3500,6 +3597,7 @@ namespace OpenLoop.App
             {
                 case "close": CloseTab(target); break;
                 case "rename": RenameTab(target); break;
+                case "detach": FloatTabWindow(target); break;
                 case "openactive": OpenActiveTabs(); break;
                 case "recent5": OpenRecentSessions(5); break;
                 case "closenactive": CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page)); break;
@@ -3520,7 +3618,10 @@ namespace OpenLoop.App
         }
 
         /// <summary>标签页上的会话是否正在跑：Worker 看会话状态/视图，Loop 看轮状态/旁路。</summary>
-        private static bool IsActiveTab(AntdUI.TabPage page) => page?.Tag switch
+        private static bool IsActiveTab(AntdUI.TabPage page) => IsActiveOwner(page?.Tag);
+
+        /// <summary>会话是否正在跑（与 IsActiveTab 同一套判据，owner 可能还没有标签页）。</summary>
+        private static bool IsActiveOwner(object owner) => owner switch
         {
             Session session => session.State == SessionState.Running || session.View?.Busy == true,
             LoopView loop => loop.State == SessionState.Running || loop.Busy,
@@ -3570,8 +3671,7 @@ namespace OpenLoop.App
             if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
         }
 
-        private bool InTiled(object owner) =>
-            _tiled != null && _tiled.Items.Any(i => ReferenceEquals(i.Owner, owner));
+        private bool InTiled(object owner) => TiledOwners().Contains(owner);
 
         private void CloseTabsWhere(Func<AntdUI.TabPage, bool> match)
         {
@@ -3581,16 +3681,19 @@ namespace OpenLoop.App
             CloseTilesWhere(item => match(item.Page));
         }
 
-        /// <summary>批量关掉平铺里的方块，等同关掉它们的标签页（会话继续在后台跑）。</summary>
+        /// <summary>批量关掉平铺里的方块，等同关掉它们的标签页（会话继续在后台跑）。作用于全部平铺页。</summary>
         private void CloseTilesWhere(Func<TiledItem, bool> match)
         {
-            if (_tiled == null) return;
-            var items = _tiled.Items.Where(match).ToList();
-            if (items.Count == 0) return;
-            foreach (var item in items)
+            foreach (var page in _tabs.Pages.ToList())
             {
-                if (item.Owner is Session session) session.View?.CloseBrowserPage();
-                _tiled.Remove(item);
+                if (page.Tag is not TiledView tiled) continue;
+                var items = tiled.Items.Where(match).ToList();
+                if (items.Count == 0) continue;
+                foreach (var item in items)
+                {
+                    if (item.Owner is Session session) session.View?.CloseBrowserPage();
+                    tiled.Remove(item);
+                }
             }
             SaveOpenTabs();
         }
@@ -3713,7 +3816,7 @@ namespace OpenLoop.App
         private void CloseOthers(AntdUI.TabPage target)
         {
             // 目标就是平铺页时，方块是它的内容，不算「其他页面」
-            if (target != _tiledPage) CloseTilesWhere(_ => true);
+            if (target?.Tag is not TiledView) CloseTilesWhere(_ => true);
             foreach (var page in _tabs.Pages.ToList())
                 if (page != target && page != _overviewPage) CloseTab(page);
         }
@@ -3734,13 +3837,14 @@ namespace OpenLoop.App
             foreach (var loop in _loops.Values)
                 loop.View.SetActive(loop.Page == selected);
             // 平铺页：不在前台时方块控件全撤（后台不渲染），切回来再按当前内容建一次
-            if (_tiledPage != null)
+            foreach (var page in _tabs.Pages.ToList())
             {
-                bool active = selected == _tiledPage;
-                _tiled?.SetActive(active);
+                if (page.Tag is not TiledView tiled) continue;
+                bool active = selected == page;
+                tiled.SetActive(active);
                 // 切回来：方块头的呼吸图标要接着走（_tick 刚才停着，图标停在切走那一刻）
-                if (active && _tiled != null)
-                    foreach (var item in _tiled.Items) UpdateTabIcon(item.Page);
+                if (active)
+                    foreach (var item in tiled.Items) UpdateTabIcon(item.Page);
             }
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
             RefreshOverview();
@@ -3965,15 +4069,16 @@ namespace OpenLoop.App
             }
             // 平铺方块没有标签页：页面被收走后没人再刷它的图标，方块头会停在开始那一刻
             // 平铺页不在前台时方块控件都不存在（SetActive 撤掉了），不必刷
-            if (_tiled is { IsActive: true })
+            foreach (var page in _tabs.Pages.ToList())
             {
-                foreach (var item in _tiled.Items)
+                if (page.Tag is not TiledView tiled || !tiled.IsActive) continue;
+                foreach (var item in tiled.Items)
                 {
                     if (!IsRunningTab(item.Page)) continue;
                     any = true;
                     UpdateTabIcon(item.Page);
                 }
-                _tiled.RefreshIcons();
+                tiled.RefreshIcons();
             }
             if (!any) _tabPulse.Stop();
         }

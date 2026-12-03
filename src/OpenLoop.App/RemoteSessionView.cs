@@ -25,8 +25,8 @@ namespace OpenLoop.App.Remote
         List<LlmMessage> Transcript { get; }
         List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs { get; }
 
-        /// <summary>这一轮中途插进来的宿主消息（后台回调等）：界面单独折行显示。</summary>
-        IReadOnlyList<(string Text, string Kind)> Notes { get; }
+        /// <summary>这一轮中途插进来的宿主消息（后台回调等）：界面单独折行显示；Step = 到达时已完成的步数（0 = 无锚点）。</summary>
+        IReadOnlyList<(string Text, string Kind, int? Step)> Notes { get; }
     }
 
     /// <summary>远端会话快照的最小接口：轮次清单 + 审批 prompts + 排队投影。</summary>
@@ -201,7 +201,7 @@ namespace OpenLoop.App.Remote
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
                     Notice = remote.Notice,
                     NoticeKind = remote.NoticeKind ?? "",
-                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList()
+                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList()
                 };
                 added.ThinkingExpanded = Settings()?.ThinkingExpandedByDefault ?? false;
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
@@ -232,7 +232,7 @@ namespace OpenLoop.App.Remote
                 var notes = remote.Notes ?? [];
                 if (turn.Notes.Count != notes.Count)
                 {
-                    turn.Notes = notes.Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList();
+                    turn.Notes = notes.Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList();
                     structure = true;
                 }
                 // 等审批之类的即时状态：远端没有就清空，别让旧提示粘住

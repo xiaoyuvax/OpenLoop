@@ -242,6 +242,9 @@ namespace OpenLoop.App
             // 正文喂进时间线的进度：正文出现即分段，正文之后的思维另起一段折叠区
             int answerLen = 0;
             long lastDeltaUi = 0;
+            // 当前挂在正文区的模型进度行（「等待模型响应…」/重试）：思维链一动就撤掉它，
+            // 否则状态行一直占着正文，ChatFlow 的思维链尾部闪现永远轮不到（与 Worker/Loop 同一口径）
+            string progressText = null;
             // 把缓冲区里还没进时间线的正文补进去。250ms 节流会跳过大部分 delta，只在采样点补的话，
             // 每步正文只剩开头一两个字符（实测「现在现在现在现在现在补 `CoreCore」），工具开始前必须补一次。
             string FlushAnswer()
@@ -267,6 +270,7 @@ namespace OpenLoop.App
                 if (visible.Length == 0) return;
                 RunOnUi(() =>
                 {
+                    progressText = null;
                     turn.ToolStatusText = null;
                     lock (timeline) SyncPhases(turn, timeline);
                     _chat.UpdateStreamingMessage(turn, LlmTextSanitizer.StripSafetyLines(visible));
@@ -287,6 +291,9 @@ namespace OpenLoop.App
                 RunOnUi(() =>
                 {
                     turn.ReasoningText = snapshot;
+                    // 思维链已经在流：撤掉「等待模型响应…」这类进度行，否则正文区一直挂着它，
+                    // ChatFlow 的思维链尾部闪现永远轮不到（与 Worker/Loop 同一口径）
+                    if (turn.AssistantText.Length == 0 && turn.ToolStatusText == progressText) turn.ToolStatusText = null;
                     lock (timeline) turn.TimelineText = timeline.Render();
                     lock (timeline) SyncPhases(turn, timeline);
                     // 与 Worker 一致：正文只由 onDelta 写（已过滤协议原文），推理增量只刷新思考区
@@ -313,6 +320,7 @@ namespace OpenLoop.App
             // 长命令交代：与 Loop 同一做法，Shell 超 5 秒时报状态
             void ShowSlow(string s) => RunOnUi(() =>
             {
+                progressText = null;
                 turn.ToolStatusText = string.IsNullOrEmpty(s) ? null : s;
                 RefreshChat();
             });
@@ -323,6 +331,7 @@ namespace OpenLoop.App
             {
                 Notice = s => RunOnUi(() =>
                 {
+                    progressText = null;
                     turn.ToolStatusText = string.IsNullOrEmpty(s) ? null : s;
                     RefreshChat();
                 }),
@@ -346,10 +355,18 @@ namespace OpenLoop.App
                     });
                 },
                 ShouldStop = () => _cts?.IsCancellationRequested == true,
-                // 模型进度（等待响应/上下文压缩）：首 token 前的长等待要有交代（与 Worker/Loop 同一口径）
+                // 模型进度（等待响应/上下文压缩）：首 token 前的长等待要有交代（与 Worker/Loop 同一口径）。
+                // 本轮已有正文/思维链/工具行时不再挂：它会顶掉正文区的工具行与思维链尾部闪现。
                 ModelProgress = progress => RunOnUi(() =>
                 {
-                    turn.ToolStatusText = ReasonerWiring.ProgressLabel(progress);
+                    // 只在这一轮还什么都没有时挂进度行：已有正文/思维链/工具行时它会顶掉正文区的
+                    // 工具行与思维链尾部闪现（与 Worker/Loop 同一口径）
+                    if (turn.AssistantText.Length > 0 || turn.ReasoningText.Length > 0
+                        || !string.IsNullOrEmpty(turn.ToolCallLines)
+                        || (!string.IsNullOrEmpty(turn.ToolStatusText) && turn.ToolStatusText != progressText)) return;
+                    string label = ReasonerWiring.ProgressLabel(progress);
+                    progressText = string.IsNullOrEmpty(label) ? null : label;
+                    turn.ToolStatusText = progressText;
                     RefreshChat();
                 })
             });

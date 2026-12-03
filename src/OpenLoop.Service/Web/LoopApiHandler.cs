@@ -450,6 +450,15 @@ namespace OpenLoop.Service.Web
                         ? Json(req, _sessions.Get(id))
                         : NotFound(req);
                 }
+                // 滞后宿主提示（「改进此页」这类先告知、等用户选模型）：只落进会话历史，不触发模型轮
+                case "defer":
+                {
+                    var body = ReadBody<NoticeRequest>(req);
+                    if (body == null || string.IsNullOrWhiteSpace(body.Text))
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var snapshot = _sessions.AppendNotice(id, body.Text, body.Tag ?? "host");
+                    return snapshot != null ? Json(req, snapshot) : NotFound(req);
+                }
                 // /report：只落 findings，不碰会话、不调模型、不触发演进
                 case "report":
                 {

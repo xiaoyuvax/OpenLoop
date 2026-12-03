@@ -1459,6 +1459,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="TokenStatsEmpty" xml:space="preserve">
     <value>(No token-saving stats yet: press Refresh Stats. The probe always records — on means actual savings, off means theoretical savings.)</value>
   </data>
+  <data name="TokenStatsTitle" xml:space="preserve">
+    <value>Token-saving stats</value>
+  </data>
   <data name="RefreshStats" xml:space="preserve">
     <value>Refresh stats</value>
   </data>
@@ -3134,6 +3137,9 @@ Cancel = do not {1}</value>
   </data>
   <data name="启动分诊" xml:space="preserve">
     <value>Start triage</value>
+  </data>
+  <data name="中止分诊" xml:space="preserve">
+    <value>Stop triage</value>
   </data>
   <data name="启动处理会话" xml:space="preserve">
     <value>Start fix session</value>

@@ -321,7 +321,7 @@ namespace OpenLoop.Core.OpenCode
             };
         }
 
-        private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
         /// <summary>
         /// 连接层的失败（本地 opencode/代理没起来、DNS 没通、上游连接被重置、对方未就绪的 408/502/503）
@@ -356,18 +356,23 @@ namespace OpenLoop.Core.OpenCode
                     onRestart?.Invoke();
                     TimeSpan delay = RetryBackoff.Next(
                         attempt, policy.ConnectRetryBaseSeconds, policy.ConnectRetryMaxSeconds);
+                    string reason = limited ? "网关/服务端错误"
+                        : IsRateLimited(ex) ? "模型接口限流" : "连接失败";
                     OnNotice?.Invoke(limited
-                        ? $"网关/服务端错误，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次，最多 {LimitedRetryLimit} 次）"
-                        : IsRateLimited(ex)
-                            ? $"模型接口限流，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）"
-                            : $"连接失败，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）");
+                        ? $"{reason}，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次，最多 {LimitedRetryLimit} 次）"
+                        : $"{reason}，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）");
                     var deadline = DateTime.UtcNow + delay;
                     while (DateTime.UtcNow < deadline)
                     {
                         TimeSpan left = deadline - DateTime.UtcNow;
+                        // 每秒刷新剩余秒数（只走界面进度，不刷日志）
+                        OnProgress?.Invoke(new OpenAiCompatibleReasoner.ReasonerProgress(
+                            $"{reason}，{(int)Math.Ceiling(left.TotalSeconds)} 秒后重试", attempt + 1, TimeSpan.Zero));
                         await Task.Delay(left < PollInterval ? left : PollInterval, ct);
                         if (ShouldStop?.Invoke() == true) throw new OperationCanceledException(ct);
                     }
+                    // 倒计时归零后请求就要发了：别让「1 秒后重试」粘在界面上
+                    OnProgress?.Invoke(new OpenAiCompatibleReasoner.ReasonerProgress("等待模型响应…", 0, TimeSpan.Zero));
                 }
             }
         }

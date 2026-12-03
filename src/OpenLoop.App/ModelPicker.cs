@@ -187,6 +187,20 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 用户手动在下拉里选了一个模型：反查并选中它所属的提供商（无匹配就留在「全部提供商」），
+        /// 再按新提供商重填模型列表、保留所选模型。各页面的 OnModelChanged 改调这里，
+        /// 此前手选模型后提供商下拉停在旧值，模型列表也是按旧提供商过滤的（F-ae6f2e93）。
+        /// </summary>
+        public void OnUserModelSelected(string id)
+        {
+            if (_filling) return;
+            if (string.IsNullOrWhiteSpace(id)) return;
+            string model = id.Trim();
+            SelectProviderFor(model);
+            FillModels(model, keep: true);
+        }
+
+        /// <summary>
         /// 程序性设模型的通用入口：有值就按它反查提供商并原样保留（<see cref="Select"/>），
         /// 没有值就按当前提供商普通重填一次（下拉不会是空的）。
         /// 各页面「恢复/默认模型」一律走这里，别再自己决定该 FillModels 还是 Select。

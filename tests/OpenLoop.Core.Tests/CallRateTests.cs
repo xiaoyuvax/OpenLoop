@@ -5,8 +5,26 @@ using Xunit;
 namespace OpenLoop.Core.Tests
 {
     /// <summary>调用频率记录：限流等待与计数（频率只由用户手动配置，不做建议）。</summary>
-    public sealed class CallRateTests
+    /// <remarks>
+    /// CallRate 的共享计数目录是进程级静态（SharedDir）：每个用例构造时换到独立临时目录，互不污染；
+    /// 类内用例由 xUnit 串行执行，不会互相换掉目录。共享文件分支（TryAdmit/TrySharedRecord）在
+    /// Windows 上默认启用，各用例天然覆盖（见 ThrottleStopsAdmittingOnceTheWindowIsFull）。
+    /// </remarks>
+    public sealed class CallRateTests : IDisposable
     {
+        private readonly string _dir;
+
+        public CallRateTests()
+        {
+            _dir = Path.Combine(Path.GetTempPath(), "callrate-tests", Guid.NewGuid().ToString("N"));
+            CallRate.SharedDir = _dir;
+        }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_dir, true); } catch { }
+        }
+
         [Fact]
         public void ResetClearsRecord()
         {
@@ -72,6 +90,9 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-full", 2));
             Assert.Equal(TimeSpan.Zero, await CallRate.ThrottleAsync("rate-full", 2));
 
+            // Windows 上计数走共享文件（进程间同配额）：放行两次后 SharedDir 下应有该模型的计数文件
+            Assert.True(File.Exists(SharedFile("rate-full")), "共享计数文件应写在 CallRate.SharedDir 下");
+
             var task = CallRate.ThrottleAsync("rate-full", 2);
             var spin = Stopwatch.StartNew();
             while (!CallRate.IsWaiting("rate-full") && spin.ElapsedMilliseconds < 3000) await Task.Delay(10);
@@ -125,5 +146,11 @@ namespace OpenLoop.Core.Tests
             Assert.False(CallRate.IsWaiting("rate-w"));
             CallRate.Reset("rate-w");
         }
+
+        /// <summary>与 CallRate.Hex 同口径的共享计数文件名（断言共享分支确实走了 SharedDir）。</summary>
+        private static string SharedFile(string key)
+            => Path.Combine(CallRate.SharedDir,
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(key.ToLowerInvariant())), 0, 8) + ".json");
     }
 }

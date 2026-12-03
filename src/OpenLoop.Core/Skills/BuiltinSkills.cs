@@ -87,7 +87,7 @@ Windows 中文环境下发 HTTP 请求一律用 zcurl，不要用 curl：curl �
         private static string PeerBoardBody(string self, string target, IReadOnlyList<string> peers) => $"""
 # 和其他会话协作（Puppet 留言板）
 
-同一个 OpenLoop 里同时在跑多个会话（Worker 与 Loop），Worker 会话登记在 @A、Loop 会话登记在 @I；读取时合并两块板，只显示同工作区的会话。你的身份是 {self}。宿主在板上替你维护一条状态消息（`status=true`：角色、工作区、模型、标题、每轮开始与结果），它会自己更新，**不要用 say 广播自己的状态或进度**。别人的 id 形如 A-<会话id>（Worker）/ I-<会话id>（Loop）。
+同一个 OpenLoop 里同时在跑多个会话（Worker 与 Loop），Worker 会话登记在 @A、Loop 会话登记在 @I；读取时合并两块板，只显示同工作区的会话。你的身份是 {self}。宿主在板上替你维护一条状态消息（`status=true`：前三个字段是「角色 / 工作区 / 模型」，随后是「标题」与每轮开始/结果），它会自己更新，**不要用 say 广播自己的状态或进度**。别人的 id 形如 A-<会话id>（Worker）/ I-<会话id>（Loop）。
 
 ## 同工作区的其他会话（可能正在改同一批文件）
 

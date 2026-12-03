@@ -825,6 +825,29 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
   // 段带 step 锚点，流式时每步快照只在对应段内更新，不整块重建；无 phases（旧会话）回退整轮两块。
   const phases = (turn.phases || []).filter(p => p && (p.thinking || p.answer));
   const phased = phases.length > 0;
+  // 轮内宿主消息（后台回调）按到达时的步号插在对应分段之后：全堆到整轮末尾会与发生顺序错位
+  const noteAnchor = (n) => {
+    // null = 没有锚点（上下文压缩摘要 / 旧记录）：仍跟在整轮答复之后
+    if (n.step === null || n.step === undefined) return -1;
+    if (!phased) return -1;
+    if (n.kind === 'compact') return -1;
+    const step = n.step;
+    let index = -2;   // 开轮就插进来的：排在第一段之前
+    for (let i = 0; i < phases.length; i++) {
+      const s = phases[i].step || 0;
+      if (!s) return -1;
+      if (s > step) break;
+      index = i;
+    }
+    return index;
+  };
+  const noteNode = (n, i) => h('details', { key: 'note' + i, className: 'ol-details ol-notice' },
+    h('summary', null, noteSummary(n)),
+    h('pre', null, n.text || ''));
+  const notesAt = (index) => notes.map((n, i) => noteAnchor(n) === index ? noteNode(n, i) : null);
+  // 没有步锚点的（上下文压缩摘要 / 旧记录）：仍跟在整轮答复之后，摘要落在被压缩的内容下方
+  const looseNotes = notes.map((n, i) => noteAnchor(n) === -1 ? noteNode(n, i) : null);
+  const leadingNotes = notes.map((n, i) => noteAnchor(n) === -2 ? noteNode(n, i) : null);
   // 折叠头摘要：首行（≤60 字符），与 WinForms ChatFlowItem.ThinkingHeaderText 同一口径
   const headLine = s => {
     const first = (s || '').split('\n')[0].trim();
@@ -832,12 +855,18 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     return first.length <= 60 ? first : first.slice(0, 60) + '…';
   };
   const answerBlock = phased
-    ? phases.map((p, i) => h('div', { key: 'ph' + (p.step || i), className: 'ol-phase' },
+    ? [
+        // 开轮就插进来的宿主消息排在第一段之前
+        leadingNotes,
+        ...phases.map((p, i) => h('div', { key: 'ph' + (p.step || i), className: 'ol-phase' },
         p.thinking ? h('details', { className: 'ol-details' },
           h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : '')),
           h('pre', null, p.thinking)) : null,
         p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
-          renderBodyText(p.answer)) : null))
+          renderBodyText(p.answer)) : null,
+        // 这一步期间到达的宿主消息（后台回调）紧跟在这一段之后，不堆到整轮末尾
+        notesAt(i)))
+      ]
     : turn.assistant
       ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
           bodyChildren)
@@ -875,10 +904,9 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
       phased ? null
         : (turn.timeline || turn.toolLines) ? h('pre', { className: 'ol-tools' }, turn.timeline || turn.toolLines) : null)
       : null,
-    // 轮内宿主消息（后台回调 / 上下文压缩）：放在答复之后单独成行（摘要落在被压缩的正文下方）
-    notes.map((n, i) => h('details', { key: 'note' + i, className: 'ol-details ol-notice' },
-      h('summary', null, noteSummary(n)),
-      h('pre', null, n.text || ''))));
+    // 没有步锚点的轮内宿主消息（上下文压缩摘要 / 旧记录）：跟在整轮答复之后，
+    // 摘要落在被压缩的正文下方
+    looseNotes);
 }
 
 function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot, onModel, onDelete, reloadModels,
@@ -2082,6 +2110,14 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     } catch (e) { message.error(t('读取技能失败：') + e.message); }
   };
   useEffect(() => { if (tab === 'skills') loadSkills(skillScope); }, [tab, skillScope]);
+  // 工具页打开即加载统计（探针常设在记，不必等点刷新）
+  const loadStats = async () => {
+    try {
+      const r = await api(`/api/settings/token-stats?workspace=${encodeURIComponent(workspace)}`);
+      setStatsView(r?.text || t('（暂无统计）'));
+    } catch (e) { setStatsView(t('统计读取失败：') + e.message); }
+  };
+  useEffect(() => { if (tab === 'tools') loadStats(); }, [tab]);
 
   const loadPlugins = async () => {
     try {
@@ -2416,15 +2452,10 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       onChange: v => patch({ toolOutputCompress: v }),
       hint: t('开启后，Shell/Grep/WebFetch 等的大输出（超过 4096 字节）不再原样或简单截断进上下文：全文收编到本地缓存，回填保留首尾/错误行/统计的压缩视图与缓存路径，需要原文用 ReadFile 读缓存文件；历史消息中的高冗余内容（JSON/日志/diff/搜索结构）按类型压缩后进上下文，需要时可还原。')
     }),
+    // 刷新按钮独占一行、左对齐（与 WinForms 工具页同构）：统计文本另起一行占满，不与按钮抢宽度
     h(SettingRow, { key: 'stats', label: t('token 节省统计') },
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-        h(Button, { size: 'small', onClick: async () => {
-          try {
-            const r = await api(`/api/settings/token-stats?workspace=${encodeURIComponent(workspace)}`);
-            statsDraft = r?.text || t('（暂无统计）');
-            setStatsView(statsDraft);
-          } catch (err) { setStatsView(t('统计读取失败：') + err.message); }
-        } }, t('刷新统计')),
+      h('div', { style: { minWidth: 0 } },
+        h(Button, { size: 'small', style: { marginBottom: 8, alignSelf: 'flex-start' }, onClick: loadStats }, t('刷新统计')),
         h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
   ];
 

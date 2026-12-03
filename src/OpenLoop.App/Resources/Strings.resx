@@ -1459,6 +1459,9 @@
   <data name="TokenStatsEmpty" xml:space="preserve">
     <value>（暂无 token 节省统计：点「刷新统计」读取；统计常设探针记录，开关开记实际节省、关记理论节省）</value>
   </data>
+  <data name="TokenStatsTitle" xml:space="preserve">
+    <value>token 节省统计</value>
+  </data>
   <data name="RefreshStats" xml:space="preserve">
     <value>刷新统计</value>
   </data>
@@ -3134,6 +3137,9 @@
   </data>
   <data name="启动分诊" xml:space="preserve">
     <value>启动分诊</value>
+  </data>
+  <data name="中止分诊" xml:space="preserve">
+    <value>中止分诊</value>
   </data>
   <data name="启动处理会话" xml:space="preserve">
     <value>启动处理会话</value>

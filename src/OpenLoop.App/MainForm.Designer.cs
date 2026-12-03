@@ -68,10 +68,9 @@ namespace OpenLoop.App
 
             // top bar
             _topBar.Dock = DockStyle.Fill;
-            _topBar.ColumnCount = 4;
+            _topBar.ColumnCount = 3;
             _topBar.RowCount = 1;
-            // 列0 菜单 · 列1 改进此页（左侧）· 列2 标题 · 列3 右侧功能/窗口按钮
-            _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 46F));
+            // 列0 菜单 · 列1 标题 · 列2 右侧功能/窗口按钮（「改进此页」在右侧，位于分隔线与设置之间）
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 46F));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -135,11 +134,10 @@ namespace OpenLoop.App
             _btnImprove.Name = "btnImprove";
             _btnImprove.Width = 38;
             _btnImprove.Height = 34;
-            _btnImprove.Dock = DockStyle.Fill;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(0, 10, 6, 10);
+            _btnImprove.Margin = new Padding(0, 10, 4, 10);
             _btnImprove.Click += OnImprove;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
@@ -180,18 +178,18 @@ namespace OpenLoop.App
             _btnClose.Margin = new Padding(2, 10, 0, 10);
             _btnClose.Click += OnCloseWindow;
 
-            // 右到左：关闭在最右，其次最大化/最小化/设置/通知（「改进此页」已移到左侧）
+            // 右到左：关闭在最右，其次最大化/最小化/隔线/「改进此页」/设置/通知
             _rightFlow.Controls.Add(_btnClose);
             _rightFlow.Controls.Add(_btnMax);
             _rightFlow.Controls.Add(_btnMin);
             _rightFlow.Controls.Add(_sepWindowControls);
+            _rightFlow.Controls.Add(_btnImprove);
             _rightFlow.Controls.Add(_btnSettings);
             _rightFlow.Controls.Add(_btnNotifications);
 
             _topBar.Controls.Add(_btnMenu, 0, 0);
-            _topBar.Controls.Add(_btnImprove, 1, 0);
-            _topBar.Controls.Add(_titleFlow, 2, 0);
-            _topBar.Controls.Add(_rightFlow, 3, 0);
+            _topBar.Controls.Add(_titleFlow, 1, 0);
+            _topBar.Controls.Add(_rightFlow, 2, 0);
             _titleFlow.Controls.Add(_lblTitle);
             _titleFlow.Controls.Add(_lblSub);
 

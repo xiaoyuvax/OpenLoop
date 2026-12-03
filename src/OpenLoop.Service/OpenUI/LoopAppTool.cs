@@ -170,7 +170,7 @@ namespace OpenLoop.Service.OpenUI
                 return [new LoopAppUnavailableTool()];
             string imagesDir = string.IsNullOrWhiteSpace(workspace)
                 ? null
-                : Path.Combine(workspace, ".openloop", "tmp", "images");
+                : Path.Combine(workspace, ".openloop", "tmp", "loopapp-shots");
             return [new LoopAppTool(workspace, owner, new ShellLoopAppHost(owner, imagesDir))];
         }
     }

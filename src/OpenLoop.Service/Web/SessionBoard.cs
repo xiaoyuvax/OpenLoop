@@ -104,8 +104,9 @@ namespace OpenLoop.Service.Web
             EnsureKeepAlive();
 
             string purpose = $"{role} 会话 · {workspace}";
-            var text = new StringBuilder(role).Append(" · ").Append(workspace);
-            if (!string.IsNullOrWhiteSpace(model)) text.Append(" · ").Append(Clip(model, 80));
+            // 前三个字段带标签：别的会话只看形态无法判断哪个是角色/工作区/模型（F-aa12b309）
+            var text = new StringBuilder("角色：").Append(role).Append(" · 工作区：").Append(workspace);
+            if (!string.IsNullOrWhiteSpace(model)) text.Append(" · 模型：").Append(Clip(model, 80));
             if (!string.IsNullOrWhiteSpace(title)) text.Append("\n标题：").Append(Clip(title.Trim(), 120));
             _ = Task.Run(() => Send(agentId, purpose, "", text.ToString(), reset: true, remote: false, waitEst: 0));
         }

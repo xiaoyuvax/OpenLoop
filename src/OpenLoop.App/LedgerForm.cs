@@ -24,6 +24,7 @@ namespace OpenLoop.App
         private Action<string, string, bool> _notify;
         private bool _populated;
         private bool _busy;
+        private CancellationTokenSource _triageCts;
         private string _signature;
         private readonly List<FindingEntry> _sourceEntries = new();
         private readonly List<FindingEntry> _harnessEntries = new();
@@ -116,7 +117,12 @@ namespace OpenLoop.App
         private void OnModelChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
             if (_picker.Filling) return;
-            if (_selModel.SelectedValue is string id && !string.IsNullOrWhiteSpace(id)) _model = id;
+            if (_selModel.SelectedValue is string id && !string.IsNullOrWhiteSpace(id))
+            {
+                // 手选模型后反查并选中它所属的提供商、按新提供商重填模型列表（F-ae6f2e93）
+                _picker.OnUserModelSelected(id);
+                _model = id;
+            }
         }
 
         private void OnFreeToggle(object sender, AntdUI.BoolEventArgs e)
@@ -247,11 +253,17 @@ namespace OpenLoop.App
             SyncTriageButton();
         }
 
-        /// <summary>没有未分诊条目、或正在分诊时禁用「启动分诊」，避免空点与重复点击。</summary>
+        /// <summary>
+        /// 没有未分诊条目、或正在分诊时禁用「启动分诊」，避免空点与重复点击。
+        /// 分诊进行中（决策模型可能长时间无响应）按钮换成「中止分诊」，点它取消本次分诊。
+        /// </summary>
         private void SyncTriageButton()
         {
             if (IsDisposed) return;
-            _btnTriageStart.Enabled = !_busy && _unknownEntries.Count > 0;
+            bool running = _triageCts != null;
+            _btnTriageStart.Enabled = running || (!_busy && _unknownEntries.Count > 0);
+            _btnTriageStart.Text = Localization.T(running ? "中止分诊" : "启动分诊");
+            _btnTriageStart.Type = running ? AntdUI.TTypeMini.Error : AntdUI.TTypeMini.Primary;
         }
 
         private static string CandidateText(string workspace)
@@ -457,8 +469,13 @@ namespace OpenLoop.App
             }
             else
             {
+                // 未分诊：可以起 AI 分诊，也可以直接手动判方向（F-c22b0572）
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("启动分诊")) { ID = "triagestart" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("转为源码类")) { ID = "manualsource" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("转为Harness方案类")) { ID = "manualharness" });
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+                items.Add(new AntdUI.ContextMenuStripItem(
+                    Localization.T(_triageCts != null ? "中止分诊" : "启动分诊")) { ID = "triagestart" });
             }
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("刷新状态")) { ID = "refresh" });
             items.Add(new AntdUI.ContextMenuStripItemDivider());
@@ -489,6 +506,12 @@ namespace OpenLoop.App
                     break;
                 case "retarget":
                     Retarget(list);
+                    break;
+                case "manualsource":
+                    ManualTriage(list, FindingTriage.Source);
+                    break;
+                case "manualharness":
+                    ManualTriage(list, FindingTriage.Harness);
                     break;
                 case "verifypass":
                     VerifyPass(list);
@@ -556,6 +579,28 @@ namespace OpenLoop.App
                 FindingTriage.Append(_workspace, id, status: null, target: target,
                     note: "用户手动调整分类", by: "user");
             Log($"已转 {ids.Count} 条为{label}：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        /// <summary>未分诊栏：右键直接判方向（源码 / Harness），与 AI 分诊写同一条 triage 记录。</summary>
+        private void ManualTriage(CheckedListBox list, string target)
+        {
+            string label = Localization.T(target == FindingTriage.Source ? "转为源码类" : "转为Harness方案类");
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要分诊的 findings");
+                return;
+            }
+            if (MessageBox.Show(this,
+                    string.Format(Localization.T("LedgerRetargetConfirm"), ids.Count, label),
+                    Localization.T("LedgerRetargetTitle"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, status: null, target: target,
+                    note: "用户手动分诊", by: "user");
+            Log($"已手动分诊 {ids.Count} 条为{label}：{string.Join("、", ids)}");
             Reload();
         }
 
@@ -828,6 +873,8 @@ namespace OpenLoop.App
 
             string first = entries[0].Finding.Summary ?? entries[0].Finding.Id;
             string title = "核验：" + (entries.Count == 1 ? first : $"{first} 等 {entries.Count} 条");
+            // 先给即时反馈：建会话 + 同步打开 WebView2 表格要几秒，静默等待会被误判成没生成（F-a453a31c）
+            Log($"正在生成核验表格…（{entries.Count} 条，打开右侧栏可能需要几秒）");
             string sessionId = StartSession(host, title, _model, BuildManualAssistPrompt(entries, IsHostWorkspace));
             if (string.IsNullOrWhiteSpace(sessionId))
             {
@@ -1005,7 +1052,7 @@ async function assist(r) {
         {
             var sb = new StringBuilder();
             sb.AppendLine("用户在「问题账本」的「人工核验」页点了「让AI辅助我核验」。这些是回归核验项（改动已落盘、结果还没验证）。");
-            sb.AppendLine("宿主已在右侧栏打开一张可勾选的核验表格：每条有「核销」勾选框和「AI辅助」按钮。用户在页面上提交的内容会作为消息发到本会话。");
+            sb.AppendLine("宿主正在右侧栏打开一张可勾选的核验表格（每条有「核销」勾选框和「AI辅助」按钮）；打开可能需要几秒，先 `LoopApp(action=\"state\", name=\"人工核验辅助\")` 轮询到就绪再判断，不要因为一次没看到就以为没生成。用户在页面上提交的内容会作为消息发到本会话。");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -1250,9 +1297,15 @@ async function assist(r) {
         /// <summary>
         /// 未分诊：优先走决策引擎（System One 契约直调，不跑 chat 会话），判定结果回写 triage 并留在账本日志；
         /// 决策模型未选/不可用/调用失败时回落该工作区的 Worker 会话逐条分诊。
+        /// 分诊进行中再点同一个按钮 = 中止本次分诊（决策模型可能长时间无响应，用户要能收手）。
         /// </summary>
         private async void OnTriageStart(object sender, EventArgs e)
         {
+            if (_triageCts != null)
+            {
+                CancelTriage();
+                return;
+            }
             if (_busy) return;
             var ids = Checked(_lstUnknown);
             // 已处理的条目也能分诊：它们在未分诊栏一直堆着，终态应该落进源码/Harness 栏
@@ -1283,16 +1336,25 @@ async function assist(r) {
                 return;
             }
 
-            // 模型启动有延迟：先把「已启动 + 用哪个模型」写进状态栏，再等结果；同时禁用按钮防重复点击
+            // 模型启动有延迟：先把「已启动 + 用哪个模型」写进状态栏，再等结果；
+            // 同时把按钮换成「中止分诊」（决策模型长时间无响应时用户可以收手）
             Log($"已启动分诊：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；"
-                + $"模型 {model}{(decisionModel.Length > 0 ? "（决策引擎）" : "（回落文本模型）")}，模型响应需要时间，请稍候…");
+                + $"模型 {model}{(decisionModel.Length > 0 ? "（决策引擎）" : "（回落文本模型）")}，模型响应需要时间，请稍候…"
+                + (decisionModel.Length > 0 ? "（点「中止分诊」可随时取消）" : ""));
             _busy = true;
+            CancellationTokenSource cts = null;
+            if (decisionModel.Length > 0)
+            {
+                // 只有决策引擎这条路会长时间占着界面等模型：给它一个可取消的令牌，按钮同时变「中止分诊」
+                cts = new CancellationTokenSource();
+                _triageCts = cts;
+            }
             SyncTriageButton();
             try
             {
-                if (decisionModel.Length > 0)
+                if (cts != null)
                 {
-                    await TriageViaDecisionEngine(host, entries, decisionModel);
+                    await TriageViaDecisionEngine(host, entries, decisionModel, cts.Token);
                     return;
                 }
 
@@ -1303,21 +1365,46 @@ async function assist(r) {
             }
             finally
             {
+                if (cts != null && ReferenceEquals(_triageCts, cts)) _triageCts = null;
+                cts?.Dispose();
                 _busy = false;
                 SyncTriageButton();
             }
         }
 
+        /// <summary>中止正在跑的决策引擎分诊：取消当前请求，已判定的条目照旧回写。</summary>
+        private void CancelTriage()
+        {
+            var cts = _triageCts;
+            if (cts == null) return;
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            Log("已请求中止分诊…");
+            SyncTriageButton();
+        }
+
+        /// <summary>关窗时取消还在跑的分诊，别让后台请求继续挂着。</summary>
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            try { _triageCts?.Cancel(); } catch (ObjectDisposedException) { }
+            base.OnFormClosed(e);
+        }
+
         /// <summary>
         /// 决策引擎分诊：逐条打 /v1/systemone（choice: harness / source / unknown），全部判完后
         /// 直接回写 triage（note 带判定与置信度），判定过程留在账本日志；决策模型本身不会调工具。
+        /// 每条自带超时（DecisionEngine.AskTimeout）：某条无响应只算这条失败，继续下一条；
+        /// ct 是用户点「中止分诊」的取消令牌，已判定的照旧回写。
         /// </summary>
-        private async Task TriageViaDecisionEngine(MainForm host, List<FindingEntry> entries, string model)
+        private async Task TriageViaDecisionEngine(MainForm host, List<FindingEntry> entries, string model,
+            CancellationToken ct)
         {
             var settings = _settings?.Invoke();
             var results = new List<(FindingEntry Entry, string Choice, double? Confidence, string Error)>();
-            foreach (var entry in entries)
+            for (int i = 0; i < entries.Count; i++)
             {
+                var entry = entries[i];
+                if (ct.IsCancellationRequested) break;
+                Log($"[{i + 1}/{entries.Count}] 分诊 {entry.Finding.Id}…");
                 string state = string.Join("\n", new[]
                 {
                     $"id: {entry.Finding.Id}",
@@ -1331,8 +1418,12 @@ async function assist(r) {
                 try
                 {
                     var answer = await DecisionEngine.AskAsync(settings, model, state,
-                        "这条 finding 该分到哪一类？", CancellationToken.None);
+                        "这条 finding 该分到哪一类？", ct);
                     results.Add((entry, answer.Choice, answer.Confidence, null));
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
                 }
                 catch (Exception ex)
                 {
@@ -1340,10 +1431,16 @@ async function assist(r) {
                 }
             }
 
+            bool aborted = ct.IsCancellationRequested;
             var ok = results.Where(r => r.Error == null).ToList();
             var failed = results.Where(r => r.Error != null).ToList();
             if (ok.Count == 0)
             {
+                if (aborted)
+                {
+                    Log("分诊已中止：还没有判定出任何一条");
+                    return;
+                }
                 // 决策引擎整体不可用：回落文本模型，并说明失败原因
                 Log("决策引擎调用全部失败（" + string.Join("；", failed.Select(f => f.Error).Distinct().Take(2)) + "），回落文本模型分诊");
                 if (_model.Length > 0)
@@ -1368,8 +1465,9 @@ async function assist(r) {
             foreach (var r in failed)
                 Log($"  {r.Entry.Finding.Id} → 调用失败：{r.Error}");
             Reload();
-            Log($"决策引擎分诊完成（{model}）：{ok.Count} 条已判方向"
-                + (failed.Count > 0 ? $"，{failed.Count} 条调用失败（未判）" : ""));
+            Log($"决策引擎分诊{(aborted ? "已中止" : "完成")}（{model}）：{ok.Count} 条已判方向"
+                + (failed.Count > 0 ? $"，{failed.Count} 条调用失败（未判）" : "")
+                + (aborted ? $"，{entries.Count - results.Count} 条未处理" : ""));
         }
 
         /// <summary>决策侧当前选中的模型 id；空 = 未选，分诊回落文本模型。</summary>

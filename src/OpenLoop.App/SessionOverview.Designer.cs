@@ -306,6 +306,8 @@ namespace OpenLoop.App
             _lblProjectPath.AutoEllipsis = true;
             _lblProjectPath.IconGap = 6;
             _lblProjectPath.Margin = new Padding(0, 0, 0, 8);
+            _lblProjectPath.Cursor = Cursors.Hand;
+            _lblProjectPath.Click += OnProjectPathClick;
 
             _rightLayout.Controls.Add(_rightBar, 0, 0);
             _rightLayout.Controls.Add(_lblProjectPath, 0, 1);

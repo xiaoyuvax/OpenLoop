@@ -233,6 +233,8 @@ namespace OpenLoop.Service.Worker
                     Notes = entry.Notes ?? [],
                     Phases = entry.Phases?.Select(p => new WorkerPhase
                     {
+                        Step = p?.Step ?? 0,
+                        StepSpan = p?.StepSpan ?? 0,
                         Thinking = p?.Thinking ?? "",
                         Answer = p?.Answer ?? ""
                     }).ToList() ?? [],
@@ -840,6 +842,9 @@ namespace OpenLoop.Service.Worker
             int answerLen = 0;
             // 上下文占比：本轮 prompt 估算 + 已生成内容（按增量累加，避免每次 delta 重扫整段）
             int promptTokens = 0, liveTokens = 0;
+            // 正文区当前挂的是不是「等待模型响应…」这类首 token 前的进度行：是的话，思维链一动就得撤，
+            // 否则状态行一直占着正文（ToolStatusText 非空），ChatFlow 的思维链尾部闪现永远不出现（用户反馈）。
+            bool progressStatus = false;
             var request = new WorkerRunRequest
             {
                 Settings = session.Settings(),
@@ -908,7 +913,11 @@ namespace OpenLoop.Service.Worker
                         // 正文只放截掉协议片段后的部分：模型边写正文边吐调用原文时，别让协议原文先闪现
                         turn.Assistant = AgentToolCallParser.CutToolCallText(stream);
                         // 正文出来了：等待模型/工具行让位，状态行不再挂「等待模型响应」
-                        if (turn.Assistant.Length > 0) turn.Status = "";
+                        if (turn.Assistant.Length > 0)
+                        {
+                            turn.Status = "";
+                            progressStatus = false;
+                        }
                         if (turn.Assistant.Length > answerLen)
                         {
                             (turn.TimelineRun ??= new RunTimeline()).Answer(turn.Assistant[answerLen..]);
@@ -926,6 +935,8 @@ namespace OpenLoop.Service.Worker
                         liveTokens += AgentContext.EstimateTokens(piece);
                         session.ContextTokens = promptTokens + liveTokens;
                         (turn.TimelineRun ??= new RunTimeline()).Thinking(piece);
+                        // 思维链已经在流：撤掉「等待模型响应…」这类进度行，正文区让给思维链尾部闪现
+                        if (progressStatus) { turn.Status = ""; progressStatus = false; }
                         session.Revision++;
                     }
                 },
@@ -949,18 +960,27 @@ namespace OpenLoop.Service.Worker
                         stream = "";
                         turn.Assistant = "";
                         answerLen = 0;
+                        // 工具行是真内容：等待模型响应那行不该跟它叠在一起
+                        if (progressStatus) { turn.Status = ""; progressStatus = false; }
                         turn.Status = AppendToolLine(turn.Status, line);
                         session.Revision++;
                     }
                 },
                 // 模型进度（等待响应/上下文压缩）写进执行中提示：首 token 前的长等待不能是空白，
                 // 否则用户会把「在压缩/在等模型」当成静默停止（2026-12-01 实测：压缩 2 分钟无提示）。
+                // 但只在这一轮还什么都没有时挂：已经有正文/思维链/工具行时，这条进度行会顶掉正文区的
+                // 工具行与思维链尾部闪现，用户只看得到「等待模型响应…」（用户反馈）。
                 ModelProgress = progress =>
                 {
                     lock (_lock)
                     {
-                        if (string.IsNullOrEmpty(turn.Assistant))
-                            turn.Status = ReasonerWiring.ProgressLabel(progress);
+                        // 只在这一轮还什么都没有时挂进度行：已有正文/思维链/工具行时它会顶掉正文区的
+                        // 工具行与思维链尾部闪现，用户就只看得到「等待模型响应…」（用户反馈）。
+                        if (turn.Assistant.Length > 0 || turn.Reasoning.Length > 0 || turn.ToolLines.Length > 0
+                            || (turn.Status.Length > 0 && !progressStatus))
+                            return;
+                        turn.Status = ReasonerWiring.ProgressLabel(progress);
+                        progressStatus = turn.Status.Length > 0;
                         session.Revision++;
                     }
                 },
@@ -970,6 +990,8 @@ namespace OpenLoop.Service.Worker
                     if (!string.IsNullOrWhiteSpace(text)) AppLog.Info("会话状态：" + text);
                     lock (_lock)
                     {
+                        // 通报（等待审批/压缩上下文）不是模型进度行：撤掉进度标记，免得被思维链增量误清
+                        progressStatus = false;
                         turn.Status = text ?? "";
                         session.Revision++;
                     }
@@ -999,6 +1021,7 @@ namespace OpenLoop.Service.Worker
                         (turn.TimelineRun ??= new RunTimeline()).Tool(line);
                         // 一批工具收尾：正文区的执行中提示整批清除（并行批次也是一起清）
                         turn.Status = "";
+                        progressStatus = false;
                         session.Revision++;
                     }
                     // 中途快照：整轮可能跑十几二十分钟，只在收尾落盘的话进程一崩就整段丢失。
@@ -1142,7 +1165,10 @@ namespace OpenLoop.Service.Worker
                     }
                 }
 
-                MaybeAutoTitle(session);
+                // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
+                // 这一轮只落兜底标题，下一次成功轮再正常生成
+                MaybeAutoTitle(session,
+                    useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
 
                 // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
                 OpenLoop.Service.Web.SessionBoard.RoundEnded(
@@ -1270,9 +1296,12 @@ namespace OpenLoop.Service.Worker
                 var turn = session.Turns.LastOrDefault();
                 if (turn != null)
                 {
-                    // 宿主消息只落宿主提示行（界面折成一行、淡黄底），不冒充工具调用行
+                    // 宿主消息只落宿主提示行（界面折成一行、淡黄底），不冒充工具调用行；
+                    // 同时记下到达时这一轮已经开始的模型请求数：界面据此把它插在对应那一步之后，
+                    // 而不是全堆到整轮答复末尾（用户反馈：新步在上面产生、回调全积在底部）。
+                    int step = turn.TimelineRun?.StepCount ?? 0;
                     foreach (var (text, _, kind) in texts)
-                        turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = kind ?? "background" });
+                        turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = kind ?? "background", Step = step });
                 }
                 return texts.Select(t => new LlmMessage("user", t.Text) { BackgroundLabel = t.Label }).ToList();
             }
@@ -1448,7 +1477,7 @@ namespace OpenLoop.Service.Worker
         /// （壳的手动「总结标题」仍可覆盖）。已有真标题与用户手动改过的不动；占位标题（「转交 09:05」）
         /// 与空标题都可以覆盖。失败按预算重试，用尽后用首条需求兜底——不能让会话永远停在占位名上。
         /// </summary>
-        private void MaybeAutoTitle(Session session)
+        private void MaybeAutoTitle(Session session, bool useModel = true)
         {
             string workspace;
             string id;
@@ -1465,32 +1494,41 @@ namespace OpenLoop.Service.Worker
                 turns = SessionTitles.Dialog(session.Turns
                     .Select(t => (t.User, t.Assistant ?? "", t.Notice)));
                 attempts = session.TitleAttempts;
-                if (turns.Count == 0 || attempts >= SessionTitles.MaxAttempts) return;
+                if (turns.Count == 0 || (useModel && attempts >= SessionTitles.MaxAttempts)) return;
                 workspace = session.Workspace;
                 id = session.Id;
                 model = session.Model;
                 settings = session.Settings();
-                // 先把预算记满再发：失败路径也要算一次，否则每轮收尾都会重打一次模型
-                session.TitleAttempts = SessionTitles.MaxAttempts;
+                // 一次收尾只记一次：记满会让一波 429 窗口烧掉整个会话的预算，之后每轮都直接放弃
+                if (useModel) session.TitleAttempts = attempts + 1;
             }
-            bool started = SessionTitles.TryAuto(settings, workspace, model, turns,
-                () =>
+            Func<bool> hasTitle = () =>
+            {
+                // 占位标题（「转交 09:05」「分叉 11:20」「HarnessConfigPrompt 10:00」）不算已有标题：
+                // 与 Loop 的 Seed 同一口径，否则这类会话永远停在占位名上。
+                var entry = ChatHistory.Index().FirstOrDefault(e => e.Id == id);
+                return entry != null && (entry.TitleManual || !SessionTitles.NeedsTitle(entry.Title));
+            };
+            Action<string> apply = title =>
+            {
+                lock (_lock)
                 {
-                    // 占位标题（「转交 09:05」「分叉 11:20」「HarnessConfigPrompt 10:00」）不算已有标题：
-                    // 与 Loop 的 Seed 同一口径，否则这类会话永远停在占位名上。
-                    var entry = ChatHistory.Index().FirstOrDefault(e => e.Id == id);
-                    return entry != null && (entry.TitleManual || !SessionTitles.NeedsTitle(entry.Title));
-                },
-                title =>
-                {
-                    lock (_lock)
-                    {
-                        session.Title = title;
-                        session.Revision++;
-                    }
-                    ChatHistory.Touch(workspace, id, title);
-                    OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdFor("A", id), title);
-                }, SessionTitles.MaxAttempts - attempts);
+                    session.Title = title;
+                    session.Revision++;
+                }
+                ChatHistory.Touch(workspace, id, title);
+                OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdFor("A", id), title);
+            };
+            if (!useModel)
+            {
+                // 免费额度耗尽时不打模型，但标题不能一直空着：只落兜底标题，成功轮再正常生成
+                string fallback = SessionTitles.Fallback(turns);
+                if (fallback.Length == 0 || hasTitle()) return;
+                apply(fallback);
+                return;
+            }
+            bool started = SessionTitles.TryAuto(settings, workspace, model, turns, hasTitle, apply,
+                SessionTitles.MaxAttempts - attempts);
             // 已有标题时不算一次尝试：把预算还回去
             if (!started) lock (_lock) session.TitleAttempts = attempts;
         }

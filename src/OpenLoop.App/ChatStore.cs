@@ -188,7 +188,7 @@ namespace OpenLoop.App
                     // 协作提示：读回来仍是折叠的一行（旧文件没有这个字段，按普通消息显示）
                     Notice = entry.Notice,
                     NoticeKind = entry.NoticeKind ?? "",
-                    Notes = (entry.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList()
+                    Notes = (entry.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList()
                 };
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
                 if (turn.User != null) turn.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(turn.UserText).Host;
@@ -250,7 +250,7 @@ namespace OpenLoop.App
                 Ms = x.Turn.ToolTotalMs,
                 Notice = x.Turn.Notice,
                 NoticeKind = x.Turn.NoticeKind,
-                Notes = x.Turn.Notes?.Select(n => new ChatNoteEntry { Text = n.Text, Kind = n.Kind }).ToList(),
+                Notes = x.Turn.Notes?.Select(n => new ChatNoteEntry { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
                 Model = model,
                 Effort = effort,
                 // 中途快照：这一轮还在跑，读回来要能认出来（Loop 的流式轮次靠它区分「跑到一半」与「空轮」）

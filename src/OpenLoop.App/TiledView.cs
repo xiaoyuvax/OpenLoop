@@ -107,6 +107,12 @@ namespace OpenLoop.App
 
         internal IReadOnlyList<TiledItem> Items => _items;
 
+        /// <summary>协作平铺页：成员来自同一条协作 lineage，不接收「加入平铺视图」的任意会话。</summary>
+        internal bool IsCollab { get; set; }
+
+        /// <summary>承载本视图的标签页：整体浮出成独立窗口时记下，关窗搬回时按它找回标签栏位置。</summary>
+        internal AntdUI.TabPage Page { get; set; }
+
         /// <summary>平铺页是否在前台（方块控件是否真的存在）。</summary>
         internal bool IsActive => _active;
 

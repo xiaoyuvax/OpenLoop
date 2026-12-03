@@ -238,17 +238,22 @@ namespace OpenLoop.Core.OpenCode
                 string latestSummary = "";
                 string progress = "";
                 bool stopped = false;
-                // 静默期交代：免费模型排队/上游无输出时用户不能只看到一片空白。
+                // 静默期交代：免费模型排队/上游限流时用户不能只看到一片空白，也不能只看到一句不动的
+                // 「等待模型响应…」——那样分不清是在等、卡死，还是已经在重试。静默满 15 秒后每 5 秒
+                // 刷新一次已等秒数（计数不是倒计时：上游没给重置时间，给不出剩余时长）。
                 // 只按「真的没有任何输出」计时（思维链还在流就不算静默），出现任何输出由 Touch() 撤掉。
-                // 文案只说在等模型：不报秒数、不提停止——状态行不是倒计时，也不是操作入口。
                 var silenceTick = TimeSpan.FromSeconds(15);
+                var noticeStep = TimeSpan.FromSeconds(5);
+                long lastNoticeTicks = 0;
                 void NoticeIfSilent()
                 {
-                    if (onNotice == null || noticeShown != 0) return;
-                    var idle = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref lastOutput));
-                    if (idle < silenceTick) return;
+                    if (onNotice == null) return;
+                    long now = DateTime.UtcNow.Ticks;
+                    var idle = TimeSpan.FromTicks(now - Interlocked.Read(ref lastOutput));
+                    if (idle < silenceTick || now - lastNoticeTicks < noticeStep.Ticks) return;
+                    lastNoticeTicks = now;
                     Interlocked.Exchange(ref noticeShown, 1);
-                    onNotice("等待模型响应…");
+                    onNotice($"等待模型响应…（已等 {(int)idle.TotalSeconds} 秒）");
                 }
                 while (!completed.Task.IsCompleted)
                 {

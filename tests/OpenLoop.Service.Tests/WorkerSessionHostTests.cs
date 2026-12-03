@@ -419,6 +419,10 @@ namespace OpenLoop.Service.Tests
             host.Send(session.Id, "task", "first");
             await WaitAsync(() => seen != null);
 
+            // 已经跑了两步（每次模型请求前都会报 ContextTokens）：回调该锚在这两步之后
+            seen.ContextTokens(100);
+            seen.ContextTokens(120);
+
             Assert.True(host.Deliver(session.Id, "【后台回调】dotnet test\n已结束：exit=0"));
             var snapshot = host.Get(session.Id);
             Assert.Empty(snapshot.Pending);
@@ -428,9 +432,11 @@ namespace OpenLoop.Service.Tests
             var inbox = seen.Inbox();
             Assert.Single(inbox, m => m.Content.Contains("【后台回调】"));
 
-            // 回调落在本轮轮次的宿主提示行里（界面折成一行、淡黄底），不冒充工具调用行
+            // 回调落在本轮轮次的宿主提示行里（界面折成一行、淡黄底），不冒充工具调用行；
+            // Step = 到达时已开始的模型请求数：界面据此把它插在那一步之后，而不是全堆到整轮末尾
             var note = Assert.Single(host.Get(session.Id).Turns[^1].Notes);
             Assert.Equal("background", note.Kind);
+            Assert.Equal(2, note.Step);
             Assert.DoesNotContain("【后台回调】", host.Get(session.Id).Turns[^1].ToolLines ?? "");
 
             gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
@@ -847,6 +853,41 @@ namespace OpenLoop.Service.Tests
             await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
             Assert.Equal(1001, host.Get(session.Id).ContextTokens);
         }
+
+        [Fact]
+        public async Task Waiting_progress_line_clears_once_the_turn_has_content()
+        {
+            // 用户反馈：思维链与工具闪现不见了，只剩「等待模型响应…」。
+            // 进度行挂在 Status 上时正文区一直有东西，ChatFlow 的尾部闪现与工具行都轮不到。
+            // 规则：本轮还什么都没有才挂；一有思维链/工具行就撤，之后模型进度不再盖回来。
+            var reasoning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = NewHost(async (request, ct) =>
+            {
+                request.ModelProgress?.Invoke(
+                    new OpenAiCompatibleReasoner.ReasonerProgress("等待模型响应…", 0, TimeSpan.Zero));
+                await reasoning.Task.WaitAsync(ct);
+                request.Reasoning?.Invoke("先看仓库结构");
+                // 下一条进度（下一步的等待）：本轮已有思维链，不该再盖回状态行
+                request.ModelProgress?.Invoke(
+                    new OpenAiCompatibleReasoner.ReasonerProgress("等待模型响应…", 0, TimeSpan.Zero));
+                await gate.Task.WaitAsync(ct);
+                return new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" };
+            });
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "hi");
+            await WaitAsync(() => host.Get(session.Id).Turns.Count == 1
+                                 && host.Get(session.Id).Turns[0].Status == "等待模型响应…");
+
+            reasoning.SetResult();
+            await WaitAsync(() => host.Get(session.Id).Turns[0].Reasoning == "先看仓库结构");
+            Assert.Equal("", host.Get(session.Id).Turns[0].Status);
+
+            gate.SetResult();
+            await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
+        }
+
         [Fact]
         public async Task The_turn_is_persisted_before_it_finishes()
         {

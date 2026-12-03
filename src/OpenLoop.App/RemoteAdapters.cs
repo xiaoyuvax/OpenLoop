@@ -25,8 +25,8 @@ namespace OpenLoop.App.Remote
         public List<LlmMessage> Transcript => _t.Transcript;
         public List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs =>
             _t.Phases?.Select(p => (p.Step, p.StepSpan, p.Thinking, p.Answer)).ToList();
-        public IReadOnlyList<(string Text, string Kind)> Notes =>
-            _t.Notes?.Select(n => (n.Text, n.Kind)).ToList() ?? [];
+        public IReadOnlyList<(string Text, string Kind, int? Step)> Notes =>
+            _t.Notes?.Select(n => (n.Text, n.Kind, n.Step)).ToList() ?? [];
     }
 
     public sealed class WorkerRemoteSnapshot : IRemoteSnapshot
@@ -93,8 +93,8 @@ namespace OpenLoop.App.Remote
         public List<LlmMessage> Transcript => _t.Transcript;
         public List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs =>
             _t.Phases?.Select(p => (p.Step, p.StepSpan, p.Thinking, p.Answer)).ToList();
-        public IReadOnlyList<(string Text, string Kind)> Notes =>
-            _t.Notes?.Select(n => (n.Text, n.Kind)).ToList() ?? [];
+        public IReadOnlyList<(string Text, string Kind, int? Step)> Notes =>
+            _t.Notes?.Select(n => (n.Text, n.Kind, n.Step)).ToList() ?? [];
     }
 
     public sealed class LoopRemoteSnapshot : IRemoteSnapshot

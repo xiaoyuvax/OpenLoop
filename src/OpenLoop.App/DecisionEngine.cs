@@ -19,10 +19,17 @@ namespace OpenLoop.App
     internal static class DecisionEngine
     {
         // 外部提供商走系统代理（VPN 开着时 mihomo 就是唯一出口）；环回地址不在这里请求。
+        // 共享 HttpClient 不设全局超时：清单/探测只要 12 秒，决策调用可以等更久（推理模型），
+        // 用全局上限会让慢的决策调用被探测用的短超时先砍掉。每次调用自己带 CTS。
         private static readonly HttpClient Http = new()
         {
-            Timeout = TimeSpan.FromSeconds(20)
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan
         };
+
+        /// <summary>单次决策调用（/systemone）的默认超时：超过就当这条无响应，记失败继续下一条。</summary>
+        public static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(30);
+
+        private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(12);
 
         private static readonly JsonSerializerOptions Json = new()
         {
@@ -174,9 +181,10 @@ namespace OpenLoop.App
                 using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/models");
                 if (!string.IsNullOrWhiteSpace(key))
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                using var response = await Http.SendAsync(request);
+                using var cts = new CancellationTokenSource(ProbeTimeout);
+                using var response = await Http.SendAsync(request, cts.Token);
                 if (!response.IsSuccessStatusCode) return null;
-                string body = await response.Content.ReadAsStringAsync();
+                string body = await response.Content.ReadAsStringAsync(cts.Token);
                 using var doc = JsonDocument.Parse(body);
                 if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
                     return null;
@@ -235,7 +243,7 @@ namespace OpenLoop.App
                 string key = AppSettings.ResolveKey(provider);
                 if (!string.IsNullOrWhiteSpace(key))
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                using var cts = new CancellationTokenSource(ProbeTimeout);
                 using var response = await Http.SendAsync(request, cts.Token);
                 string body = await response.Content.ReadAsStringAsync(cts.Token);
 
@@ -273,8 +281,10 @@ namespace OpenLoop.App
         /// </summary>
         public static async Task<DecisionAnswer> AskAsync(AppSettings settings, string model, string state,
             string instructions, CancellationToken ct = default,
-            IReadOnlyDictionary<string, string> criteria = null)
+            IReadOnlyDictionary<string, string> criteria = null,
+            TimeSpan? timeout = null)
         {
+            TimeSpan limit = timeout ?? AskTimeout;
             var (baseUrl, key) = settings.EndpointFor(model);
             string endpoint = baseUrl?.Trim()?.TrimEnd('/') + "/systemone";
             // 同一模型登记在多个提供商时模型 id 带 @提供商（如 d3@AMD），上游端点只认裸 id，发出前剥掉
@@ -307,8 +317,12 @@ namespace OpenLoop.App
                 };
                 if (!string.IsNullOrWhiteSpace(key))
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                using var response = await Http.SendAsync(request, ct);
-                string body = await response.Content.ReadAsStringAsync(ct);
+                // 决策调用自带超时（推理模型可能慢，但不该无限等）：与调用方的取消令牌合并，
+                // 超时/取消都抛 OperationCanceledException，由调用方按「这条无响应」记账。
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(limit);
+                using var response = await Http.SendAsync(request, cts.Token);
+                string body = await response.Content.ReadAsStringAsync(cts.Token);
                 if (!response.IsSuccessStatusCode)
                     throw new InvalidOperationException($"决策接口返回 {(int)response.StatusCode}：{Trim(body)}");
 
@@ -329,6 +343,10 @@ namespace OpenLoop.App
                 if (string.IsNullOrWhiteSpace(choice))
                     throw new InvalidOperationException("决策接口没有返回 choice：" + Trim(body));
                 return new DecisionAnswer(choice.Trim(), confidence, probabilities);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"决策模型 {limit.TotalSeconds:0} 秒无响应");
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception)

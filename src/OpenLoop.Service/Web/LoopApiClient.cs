@@ -342,6 +342,11 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/notice", new { text, tag }, ct);
 
+        /// <summary>滞后宿主提示：只落进 I 的会话历史，不触发模型轮（用户首条消息时一并提交）。</summary>
+        public async Task<LoopSessionSnapshot> SessionDeferNoticeAsync(string id, string text, string tag = "host",
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/defer", new { text, tag }, ct);
+
         /// <summary>操作排队项：action=send（立即发这一条）/ now（插到队首）/ 其它（移除）。</summary>
         public async Task<LoopSessionSnapshot> SessionPendingAsync(string id, int index, string action = "remove",
             CancellationToken ct = default)

@@ -804,7 +804,7 @@ namespace OpenLoop.App
             _ctx.Shape = AntdUI.TShapeProgress.Circle;
             _ctx.TextUnit = "%";
             _ctx.Value = 0F;
-            _ctx.Font = new Font("Segoe UI", 5F);
+            _ctx.Font = new Font("Segoe UI", 6F);
             _ctx.Radius = 3;
             _ctx.Margin = new Padding(0, 5, 8, 5);
             _ctx.Cursor = Cursors.Hand;

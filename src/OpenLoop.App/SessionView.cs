@@ -1959,6 +1959,8 @@ namespace OpenLoop.App
         {
             if (_picker.Filling || _initializing) return;
             if (_selModel.SelectedValue is not string id || string.IsNullOrWhiteSpace(id)) return;
+            // 手选模型后反查并选中它所属的提供商、按新提供商重填模型列表（F-ae6f2e93）
+            _picker.OnUserModelSelected(id);
             // 运行中改了也照收：下一轮用它（轮内不拉回，见 ApplySnapshot）
             _model = id;
             UpdateContext(_ctxTokens);   // 换了模型上下文上限也变了，标签要跟着刷新
@@ -2569,7 +2571,7 @@ namespace OpenLoop.App
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
                     Notice = remote.Notice,
                     NoticeKind = remote.NoticeKind ?? "",
-                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList(),
+                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
                     ThinkingExpanded = _settings().ThinkingExpandedByDefault
                 };
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
@@ -2599,7 +2601,7 @@ namespace OpenLoop.App
                 // 轮内宿主消息（后台回调）：多了一条就要重建聊天区，否则回调只留在工具行里
                 if (turn.Notes.Count != (remote.Notes?.Count ?? 0))
                 {
-                    turn.Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind }).ToList();
+                    turn.Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList();
                     structure = true;
                 }
                 // 等审批之类的即时状态：Worker 没有就清空，别让旧提示粘住

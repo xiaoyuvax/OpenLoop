@@ -185,9 +185,8 @@ namespace OpenLoop.Core.Reasoning
                 // 正文已经开始输出也可能被网关掐断（ResponseEnded/连接被关）：整轮丢掉重发。
                 // 重发前通知宿主清掉半截输出，所以不会出现正文重复。
                 attempt++;
-                Report($"第 {attempt} 次重试：{failure}", attempt, TimeSpan.Zero);
                 onRestart?.Invoke();
-                await Task.Delay(BackoffDelayMs(attempt), ct);
+                await RetryLaterAsync(attempt, failure, ct);
             }
         }
 
@@ -352,11 +351,19 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>网关接了连接却一直不给响应头；不算瞬时错误，交给 StreamAsync 计停滞次数。</summary>
         private sealed class FirstResponseTimeoutException(string message) : Exception(message);
 
-        /// <summary>重试前先报进度，再按指数退避等待；只有取消令牌能中断。</summary>
+        /// <summary>重试前先报进度，再按指数退避等待；等待期间每秒刷新剩余秒数。只有取消令牌能中断。</summary>
         private async Task RetryLaterAsync(int attempt, string reason, CancellationToken ct)
         {
-            Report($"第 {attempt} 次重试：{reason}", attempt, TimeSpan.Zero);
-            await Task.Delay(BackoffDelayMs(attempt), ct);
+            var deadline = DateTime.UtcNow.AddMilliseconds(BackoffDelayMs(attempt));
+            while (true)
+            {
+                TimeSpan left = deadline - DateTime.UtcNow;
+                if (left <= TimeSpan.Zero) break;
+                Report($"{reason}，{(int)Math.Ceiling(left.TotalSeconds)} 秒后重试", attempt, TimeSpan.Zero);
+                await Task.Delay(left < TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1), ct);
+            }
+            // 倒计时归零后请求就要发了：别让「1 秒后重试」粘在界面上
+            Report("等待模型响应…", 0, TimeSpan.Zero);
         }
 
         /// <summary>瞬时错误的判定：网络异常、连接中断（含流被网关掐断的 ResponseEnded）、Socket 断开、超时（非用户取消）。</summary>

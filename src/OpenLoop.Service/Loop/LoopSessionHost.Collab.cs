@@ -149,8 +149,13 @@ namespace OpenLoop.Service.Loop
 
             // 先按 id / id 前缀查本进程的 Loop 会话（协作会话），再查 Worker 会话——
             // /complain 的来源会话跑在 A，本进程的会话表里根本没有它（F-73bb7db9）。
-            var byId = peers.FirstOrDefault(v => string.Equals(v.Id, sessionId, StringComparison.OrdinalIgnoreCase))
-                       ?? peers.FirstOrDefault(v => v.Id.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
+            // 快照 id 可能仍带板前缀（I-xxxx）：剥前缀后与 sessionId 同一形态再比（F-e3d90ab0）。
+            static string Bare(string sid) => sid != null && sid.Length > 2
+                && (sid.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                    || sid.StartsWith("A-", StringComparison.OrdinalIgnoreCase))
+                ? sid[2..] : sid;
+            var byId = peers.FirstOrDefault(v => string.Equals(Bare(v.Id), sessionId, StringComparison.OrdinalIgnoreCase))
+                       ?? peers.FirstOrDefault(v => (Bare(v.Id) ?? "").StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
             if (byId != null)
                 return RenderLoop(byId, offset, step, count, steps, query);
 

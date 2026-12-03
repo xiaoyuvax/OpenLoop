@@ -74,6 +74,8 @@ namespace OpenLoop.App
         internal event Action<string> NewSessionRequested;
         internal event Action<IReadOnlyList<Session>> DeleteRequested;
         internal event Action<string> RemoveProjectRequested;
+        /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口。</summary>
+        internal event Action<string> LedgerRequested;
         internal event Action SettingsRequested;
 
         internal void Initialize()
@@ -225,6 +227,9 @@ namespace OpenLoop.App
                 : puppets
                     ? Localization.T("Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动")
                     : _project;
+            _tips.SetToolTip(_lblProjectPath, loops || puppets
+                ? _lblProjectPath.Text
+                : _project + Localization.T("（点击在资源管理器中打开）"));
             // 行没变就别重置数据源：整表重绘还会把滚动位置拉回顶部
             bool same = _shownRows.Count == _rows.Count;
             if (same)
@@ -372,7 +377,7 @@ namespace OpenLoop.App
 
         private void OnPuppetOverview(object sender, EventArgs e) => SelectPuppet();
 
-        /// <summary>项目行右键：打开工作区路径 / 复制路径 / 新建会话 / 删除项目。</summary>
+        /// <summary>项目行右键：打开工作区路径 / 复制路径 / 新建会话 / 问题账本 / 删除项目。</summary>
         private void OnProjectItemClick(object sender, AntdUI.MenuItemEventArgs e)
         {
             if (e?.Button != MouseButtons.Right || e.Item?.Tag is not string path) return;
@@ -383,9 +388,18 @@ namespace OpenLoop.App
                 new AntdUI.ContextMenuStripItem(Localization.T("复制路径")) { ID = "copy" },
                 new AntdUI.ContextMenuStripItem(Localization.T("新建会话")) { ID = "new" },
                 new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("问题账本")) { ID = "ledger" },
+                new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("删除项目")) { ID = "delete" }
             };
             AntdUI.ContextMenuStrip.open(_menu, selected => OnProjectMenu(path, selected?.ID), items);
+        }
+
+        /// <summary>会话列表上方的路径：点击在资源管理器中打开当前项目目录（[Loop]/[Puppet] 不是路径，不打开）。</summary>
+        private void OnProjectPathClick(object sender, EventArgs e)
+        {
+            if (_project == LoopTag || _project == PuppetTag) return;
+            OnProjectMenu(_project, "open");
         }
 
         private void OnProjectMenu(string path, string id)
@@ -401,6 +415,7 @@ namespace OpenLoop.App
                     try { Clipboard.SetText(path); } catch (Exception ex) { AppLog.Warn("复制路径失败：" + ex.Message); }
                     break;
                 case "new": NewSessionRequested?.Invoke(path); break;
+                case "ledger": LedgerRequested?.Invoke(path); break;
                 case "delete": RemoveProjectRequested?.Invoke(path); break;
             }
         }

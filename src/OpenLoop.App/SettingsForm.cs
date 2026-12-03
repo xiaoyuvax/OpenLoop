@@ -94,6 +94,8 @@ namespace OpenLoop.App
             _ = LoadPluginProvidersAsync();
             // 打开设置页也顺手辨认一次决策模型（30 秒节流，已明确类型的模型会跳过）
             _ = DecisionEngine.DetectAsync(_source);
+            // 统计常设在记，打开就能看到；若停在「工具」页，切页事件不会再触发，这里先加载一次
+            OnSelectedTabChanged(this, EventArgs.Empty);
         }
 
         private bool _savedFull, _savedAuto, _savedOutside;
@@ -899,15 +901,22 @@ namespace OpenLoop.App
         {
             try
             {
-                string workspace = string.IsNullOrWhiteSpace(_workspace)
-                    ? OpenLoop.Service.Source.LoopScope.SourceRoot
-                    : _workspace;
-                _lblTokenStats.Text = OpenLoop.Core.Tools.TokenSavingStats.Aggregate(workspace);
+                _txtTokenStats.Text = OpenLoop.Core.Tools.TokenSavingStats.Aggregate(StatsWorkspace);
             }
             catch (Exception ex)
             {
-                _lblTokenStats.Text = "统计读取失败：" + ex.Message;
+                _txtTokenStats.Text = "统计读取失败：" + ex.Message;
             }
+        }
+
+        private string StatsWorkspace => string.IsNullOrWhiteSpace(_workspace)
+            ? OpenLoop.Service.Source.LoopScope.SourceRoot
+            : _workspace;
+
+        /// <summary>切到「工具」页就自动加载统计：探针常设在记，不必等用户点刷新才知道有没有数据。</summary>
+        private void OnSelectedTabChanged(object? sender, EventArgs e)
+        {
+            if (_tabs.SelectedTab == _pageTools) OnRefreshStats(sender, e);
         }
 
         private void OnAiConfig(object sender, EventArgs e)

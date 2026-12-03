@@ -162,11 +162,15 @@ namespace OpenLoop.Service.Loop
                     Superseded = entry.Superseded,
                     Notice = entry.Notice,
                     NoticeKind = entry.NoticeKind ?? "",
+                    // 轮内宿主消息（后台回调 / 压缩摘要）随对话落盘：不读回来，重开 Loop 会话后这段回调就整段消失
+                    Notes = entry.Notes ?? [],
                     Reasoning = entry.Reasoning ?? "",
                     ToolLines = entry.ToolLines ?? "",
                     Timeline = entry.Timeline ?? "",
                     Phases = entry.Phases?.Select(p => new LoopPhase
                     {
+                        Step = p?.Step ?? 0,
+                        StepSpan = p?.StepSpan ?? 0,
                         Thinking = p?.Thinking ?? "",
                         Answer = p?.Answer ?? ""
                     }).ToList() ?? [],
@@ -497,6 +501,31 @@ namespace OpenLoop.Service.Loop
             return true;
         }
 
+        /// <summary>
+        /// 滞后宿主提示（「改进此页」这类先告知、等用户选模型的入口）：只追加进 I 的会话历史并落盘，
+        /// 不触发模型轮；壳不写对话正文，只写壳侧内存会被 I 的 Persist 整表覆盖掉（F-c6368ade）。
+        /// </summary>
+        public LoopSessionSnapshot AppendNotice(string id, string text, string tag = "host")
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            string resolved = ResolveId(id ?? "");
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(resolved, out var session)) return null;
+                session.Turns.Add(new LoopTurn
+                {
+                    User = text,
+                    Assistant = "",
+                    Notice = true,
+                    NoticeKind = string.IsNullOrWhiteSpace(tag) ? "host" : tag
+                });
+                session.Revision++;
+                Persist(session);
+            }
+            RaiseChanged(resolved);
+            return Get(resolved);
+        }
+
         /// <summary>把 agent 自动插的提示（协作监测汇报、私信、自愈「继续」）按「立即」入队。</summary>
         public bool EnqueueAuto(string id, string text, string tag = "collab")
         {
@@ -649,7 +678,9 @@ namespace OpenLoop.Service.Loop
             if (perMinute <= 0) perMinute = session.ThrottlePerMinute;
             // 限流等待开始/结束要让客户端换帧：正文可能一字未变（Revision 不动），
             // 客户端会因为 304 / 版本未变直接丢掉这一帧，「工作中…↔限流中…」就永远不翻。
-            bool waiting = OpenLoop.Core.Reasoning.CallRate.IsWaiting(session.Model);
+            // 命中过一次的轮次里一直算「限流中」：等待窗口只有几秒，只按等待态显示等于看不到（F-4923475c）
+            bool waiting = OpenLoop.Core.Reasoning.CallRate.IsWaiting(session.Model)
+                || (session.State == Running && session.ThrottleHitThisTurn);
             if (waiting != session.ThrottleWaiting)
             {
                 session.ThrottleWaiting = waiting;
@@ -704,7 +735,9 @@ namespace OpenLoop.Service.Loop
                 Checkpoint = t.Checkpoint,
                 FinishReason = t.FinishReason,
                 Notice = t.Notice,
-                NoticeKind = t.NoticeKind
+                NoticeKind = t.NoticeKind,
+                // 轮内宿主消息（后台回调 / 压缩摘要）：与 Worker 快照同口径投影，否则 Loop 会话里这些提示不显示
+                Notes = t.Notes?.ToList()
             }).ToList(),
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),

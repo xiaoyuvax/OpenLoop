@@ -9,8 +9,12 @@ namespace OpenLoop.Core.Acp
     /// dsh 自己的 agent 负责调用模型、使用它的工具，结果按 <c>session/update</c> 回来。
     /// 所以流式粒度是「整段」（见 PLAN-DUAL-PROCESS §15）；工具是 dsh 的，不是 OpenLoop 的。
     /// </summary>
-    public sealed class DshAcpReasoner(DshAcpHost host, string model, string workspace) : IReasoner, IStreamingReasoner
+    public sealed class DshAcpReasoner(DshAcpHost host, string model, string workspace)
+        : IReasoner, IStreamingReasoner, INoticeObserver
     {
+        /// <summary>退避等待时的状态通报（ReasonerWiring 自动接上）：没有它，429 等待对用户是完全静默的。</summary>
+        public Action<string> OnNotice { get; set; }
+
         public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
             => RunAsync(messages, null, null, ct);
 
@@ -33,7 +37,11 @@ namespace OpenLoop.Core.Acp
             {
                 try
                 {
-                    return await host.RunAsync(workspace, model, messages, onDelta, onReasoning, ct).ConfigureAwait(false);
+                    var result = await host.RunAsync(workspace, model, messages, onDelta, onReasoning, ct)
+                        .ConfigureAwait(false);
+                    // 重试过后终于拿到结果：别让「N 秒后重试」的倒计时粘在界面上
+                    if (attempt > 0) OnNotice?.Invoke(null);
+                    return result;
                 }
                 catch (InvalidOperationException ex) when (policy.ConnectRetry
                     && ServerNotice.LooksRateLimited(ex.Message)
@@ -42,9 +50,25 @@ namespace OpenLoop.Core.Acp
                     TimeSpan delay = RetryBackoff.Next(
                         attempt, policy.ConnectRetryBaseSeconds, policy.ConnectRetryMaxSeconds);
                     onRestart?.Invoke();
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    await CountDownAsync(delay, attempt + 1, ct).ConfigureAwait(false);
                 }
             }
+        }
+
+        /// <summary>退避等待时每秒报一次剩余秒数（与 OpenCode / OpenAI 兼容两条通道同一套文案）。</summary>
+        private async Task CountDownAsync(TimeSpan delay, int attempt, CancellationToken ct)
+        {
+            var deadline = DateTime.UtcNow + delay;
+            while (true)
+            {
+                TimeSpan left = deadline - DateTime.UtcNow;
+                if (left <= TimeSpan.Zero) break;
+                OnNotice?.Invoke($"模型接口限流，{(int)Math.Ceiling(left.TotalSeconds)} 秒后重试（第 {attempt} 次）");
+                await Task.Delay(left < TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1), ct)
+                    .ConfigureAwait(false);
+            }
+            // 倒计时归零后请求就要发了：别让「1 秒后重试」粘在界面上
+            OnNotice?.Invoke("等待模型响应…");
         }
     }
 }
