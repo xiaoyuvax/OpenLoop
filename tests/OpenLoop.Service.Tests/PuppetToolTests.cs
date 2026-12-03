@@ -55,5 +55,13 @@ namespace OpenLoop.Service.Tests
         {
             Assert.Null(PuppetTool.ExtractImage("{\"ok\":true,\"result\":{\"ok\":true}}"));
         }
+
+        [Fact]
+        public void Browser_call_args_get_the_calling_session_id_first()
+        {
+            Assert.Equal("[\"A-1\",\"u\"]", PuppetTool.PrependSession("[\"u\"]", "A-1"));
+            Assert.Equal("[\"A-1\"]", PuppetTool.PrependSession("[]", "A-1"));
+            Assert.Equal("[\"A-1\"]", PuppetTool.PrependSession(null, "A-1"));
+        }
     }
 }

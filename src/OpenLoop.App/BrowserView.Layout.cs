@@ -89,6 +89,8 @@ namespace OpenLoop.App
             {
                 ApplyLayout(retry: true);
                 ApplyCloseKey();
+                // 锁定层由 AddScriptToExecuteOnDocumentCreated 常驻注入（每个新文档解析前就跑），
+                // 这里不再补注入：补注入之前用户仍能点，且会重复换脚本。
             });
         }
 

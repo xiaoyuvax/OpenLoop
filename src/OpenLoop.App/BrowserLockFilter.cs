@@ -3,11 +3,10 @@ using System.Runtime.InteropServices;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 浏览器锁定时吞掉发往 WebView2 原生窗口的鼠标/键盘消息。
-    /// WinForms 的 Enabled=false 管不到 Chromium 的原生子窗口（实测锁定后用户仍能点、能敲）；
-    /// 透明覆盖层也不行——WinForms 透明控件只透过父控件、不透过兄弟控件，会把 WebView2 的显示盖掉，
-    /// 而用户需要看着 Agent 操作网页。消息过滤不改视觉：页面照常显示；Agent 的 ExecuteScriptAsync
-    /// 走 CoreWebView2 API、不经过消息队列，照常注入。
+    /// 浏览器锁定的补充一层：吞掉发到 WebView2 宿主窗口（本进程内）的鼠标/键盘消息。
+    /// 真正拦住用户的是页面里的输入吞噬器（<see cref="BrowserInputLock"/>）：Chromium 的鼠标/键盘
+    /// 由 msedgewebview2.exe 自己的窗口接收，不经过本进程的消息泵，这个过滤器根本看不到（实测锁定后
+    /// 用户照常能点、能敲）。WinForms 的 Enabled=false 同样管不到原生子窗口，透明覆盖层又会盖住页面显示。
     /// </summary>
     internal sealed class BrowserLockFilter : IMessageFilter
     {

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Puppet.Core;
 using Puppet.Core.AppAgent;
+using OpenLoop.Core.Agent;
 using OpenLoop.Service.OpenUI;
 
 namespace OpenLoop.App
@@ -103,8 +104,9 @@ namespace OpenLoop.App
                 return current.Browser;
             }
 
-            var session = _sessions.FirstOrDefault(s =>
-                string.Equals(s.Id, sessionId, StringComparison.OrdinalIgnoreCase));
+            // 板身份带角色前缀（A- / I-），老会话是裸 id、老 Loop 是 loop- 前缀：按去掉前缀的键比
+            string key = SessionKey(sessionId);
+            var session = _sessions.FirstOrDefault(s => SessionKey(s.Id) == key);
             if (session != null)
             {
                 var view = EnsureView(session);
@@ -113,12 +115,37 @@ namespace OpenLoop.App
                 return view.Browser;
             }
 
-            // Loop 会话：键是 workspace|sessionId，值里有视图与页面
-            var loop = _loops.Values.FirstOrDefault(e =>
-                string.Equals(e.View.SessionId, sessionId, StringComparison.OrdinalIgnoreCase));
-            if (loop.View == null) return null;
+            // Loop 会话：键是 workspace|sessionId，值里有视图与页面（老单例 id "loop" 靠 IdForLoop 的工作区散列认）
+            var loop = _loops.Values.FirstOrDefault(e => e.View != null && IsSameSession(e.View.SessionId, e.View.Workspace, sessionId));
+            if (loop.View == null)
+            {
+                // Loop 会话跑在 I，壳里可能还没为它开过页：按索引起一个不选中的页（不换掉用户正看的东西）
+                var entry = LoopIndex.List().FirstOrDefault(l => IsSameSession(l.SessionId, l.Workspace, sessionId));
+                if (entry == null) return null;
+                var created = EnsureLoop(entry.Workspace, select: false, sessionId: entry.SessionId);
+                if (created == null) return null;
+                if (create && !created.BrowserVisible) created.ShowBrowser();
+                return created.Browser;
+            }
             if (create && !loop.View.BrowserVisible) loop.View.ShowBrowser();
             return loop.View.Browser;
+        }
+
+        /// <summary>Loop 会话 id 的比较：新 id 按去前缀的键，老单例 "loop" 按 IdForLoop 的工作区散列。</summary>
+        private static bool IsSameSession(string candidate, string workspace, string sessionId)
+            => SessionKey(candidate) == SessionKey(sessionId)
+               || string.Equals(AgentIdentity.IdForLoop(candidate, workspace), sessionId, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>会话 id 去掉角色/旧 Loop 前缀后的比较键（A-xxxx / I-xxxx / loop-xxxx / 裸 id 都归一）。</summary>
+        private static string SessionKey(string sessionId)
+        {
+            string text = (sessionId ?? "").Trim();
+            if (text.StartsWith("A-", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("I-", StringComparison.OrdinalIgnoreCase))
+                text = text[2..];
+            else if (text.StartsWith("loop-", StringComparison.OrdinalIgnoreCase))
+                text = text["loop-".Length..];
+            return text;
         }
     }
 }

@@ -481,48 +481,54 @@ namespace OpenLoop.App
         }
 
         // ---- 内嵌浏览器（右侧栏「网页」页）：默认只读，Agent 驱动 ----
+        // 每个会话有自己的 BrowserView（ChatViewBase.ShowBrowser 按会话建）；带 For 的入口收会话 id，
+        // 由宿主工具把本会话 id 注入成第一个参数——模型构造不出别的会话，浏览器不会再开在当前标签页那个会话里。
 
         private BrowserView Browser => VisibleLoop?.Browser ?? Current?.View?.Browser;
 
-        /// <summary>取内嵌浏览器；「网页」页不存在时由 Agent 顺手打开（用户点不出空 WebView）。</summary>
-        private BrowserView EnsureBrowser()
+        /// <summary>取内嵌浏览器：sessionId 为空=当前标签页；否则取那个会话自己的（没有「网页」页就顺手建）。</summary>
+        private BrowserView EnsureBrowserFor(string sessionId)
         {
-            if (Browser != null) return Browser;
+            if (!string.IsNullOrWhiteSpace(sessionId)) return FindBrowserById(sessionId, create: true);
             if (VisibleLoop != null)
             {
-                VisibleLoop.ShowBrowser();
-                return Browser;
+                if (VisibleLoop.Browser == null) VisibleLoop.ShowBrowser();
+                return VisibleLoop.Browser;
             }
 
             var view = Current?.View;
             if (view == null) return null;
-            // 目标会话不在前台时先切过去，否则用户看不到这个浏览器
-            if (Active == null) ShowSession(Current);
-            view.ShowBrowser();
-            return Browser;
+            if (view.Browser == null) view.ShowBrowser();
+            return view.Browser;
         }
 
         /// <summary>选中标签页如果是 Loop 页，就返回它（Loop 页有自己的右侧栏与「网页」页）。</summary>
         private LoopView VisibleLoop => (_tabs.SelectedTab as AntdUI.TabPage)?.Tag as LoopView;
 
-        [PuppetAction(Desc = "打开右侧栏「网页」页的内嵌浏览器；url 省略 = 只切页")]
-        public OperationResult OpenBrowser(string url = null)
+        /// <summary>切到 owner 会话的标签页（浏览器是给人看的/点的；后台会话调 Navigate/Eval 不该换掉用户的页面）。</summary>
+        private void ActivateOwner(string sessionId)
         {
-            if (VisibleLoop != null)
+            if (string.IsNullOrWhiteSpace(sessionId)) return;
+            string key = SessionKey(sessionId);
+            var session = _sessions.FirstOrDefault(s => SessionKey(s.Id) == key);
+            if (session != null)
             {
-                VisibleLoop.ShowBrowser();
+                ShowSession(session);
+                return;
             }
-            else
-            {
-                var view = Current?.View;
-                if (view == null) return OperationResult.Failure("还没有会话");
-                // 目标会话不在前台时先切过去，否则用户看不到这个浏览器
-                if (Active == null) ShowSession(Current);
-                view.ShowBrowser();
-            }
+            var loop = _loops.Values.FirstOrDefault(e => e.View != null && IsSameSession(e.View.SessionId, e.View.Workspace, sessionId));
+            loop.View?.ActivatePage?.Invoke();
+        }
 
-            var browser = Browser;
+        [PuppetAction(Desc = "打开右侧栏「网页」页的内嵌浏览器；url 省略 = 只切页")]
+        public OperationResult OpenBrowser(string url = null) => OpenBrowserFor(null, url);
+
+        [PuppetAction(Desc = "打开某个会话自己的内嵌浏览器并切到它的标签页；sessionId 为空=当前会话")]
+        public OperationResult OpenBrowserFor(string sessionId, string url = null)
+        {
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
+            ActivateOwner(sessionId);
             if (string.IsNullOrWhiteSpace(url)) return OperationResult.Success("已打开网页页");
             return browser.Navigate(url, out string error)
                 ? OperationResult.Success("已打开 " + url, browser.Url)
@@ -530,9 +536,12 @@ namespace OpenLoop.App
         }
 
         [PuppetAction(Desc = "在内嵌浏览器里导航到 url")]
-        public OperationResult NavigateBrowser(string url)
+        public OperationResult NavigateBrowser(string url) => NavigateBrowserFor(null, url);
+
+        [PuppetAction(Desc = "在某个会话自己的内嵌浏览器里导航到 url")]
+        public OperationResult NavigateBrowserFor(string sessionId, string url)
         {
-            var browser = EnsureBrowser();
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
             return browser.Navigate(url, out string error)
                 ? OperationResult.Success("已导航到 " + url, browser.Url)
@@ -540,9 +549,12 @@ namespace OpenLoop.App
         }
 
         [PuppetAction(Desc = "在内嵌浏览器里执行 JS；data 是 WebView2 的 JSON 结果串（字符串结果带引号）")]
-        public OperationResult EvalBrowserScript(string script)
+        public OperationResult EvalBrowserScript(string script) => EvalBrowserScriptFor(null, script);
+
+        [PuppetAction(Desc = "在某个会话自己的内嵌浏览器里执行 JS；data 是 WebView2 的 JSON 结果串（字符串结果带引号）")]
+        public OperationResult EvalBrowserScriptFor(string sessionId, string script)
         {
-            var browser = EnsureBrowser();
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
             return browser.Eval(script, out string value, out string error)
                 ? OperationResult.Success("已执行", value)
@@ -550,9 +562,12 @@ namespace OpenLoop.App
         }
 
         [PuppetAction(Desc = "截取内嵌浏览器当前页面（PNG，作为可下载产物返回）")]
-        public OperationResult BrowserScreenshot()
+        public OperationResult BrowserScreenshot() => BrowserScreenshotFor(null);
+
+        [PuppetAction(Desc = "截取某个会话自己的内嵌浏览器（PNG，作为可下载产物返回）")]
+        public OperationResult BrowserScreenshotFor(string sessionId)
         {
-            var browser = EnsureBrowser();
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
             if (!browser.Screenshot(out string png, out string error)) return OperationResult.Failure(error);
             return OperationResult.Success("已截图",
@@ -560,27 +575,36 @@ namespace OpenLoop.App
         }
 
         [PuppetAction(Desc = "解锁/锁定内嵌浏览器：解锁后用户可以直接点按网页")]
-        public OperationResult SetBrowserInteract(bool enabled)
+        public OperationResult SetBrowserInteract(bool enabled) => SetBrowserInteractFor(null, enabled);
+
+        [PuppetAction(Desc = "解锁/锁定某个会话自己的内嵌浏览器")]
+        public OperationResult SetBrowserInteractFor(string sessionId, bool enabled)
         {
-            var browser = EnsureBrowser();
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
             browser.SetInteract(enabled);
             return OperationResult.Success(enabled ? "已解锁：用户可以操作网页" : "已锁定：网页由 Agent 控制");
         }
 
         [PuppetAction(Desc = "把内嵌浏览器搬进独立窗口")]
-        public OperationResult UndockBrowser()
+        public OperationResult UndockBrowser() => UndockBrowserFor(null);
+
+        [PuppetAction(Desc = "把某个会话自己的内嵌浏览器搬进独立窗口")]
+        public OperationResult UndockBrowserFor(string sessionId)
         {
-            var browser = Browser;
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
             browser.Undock();
             return OperationResult.Success("已搬进独立窗口");
         }
 
         [PuppetAction(Desc = "把独立窗口里的浏览器搬回右侧栏")]
-        public OperationResult DockBrowser()
+        public OperationResult DockBrowser() => DockBrowserFor(null);
+
+        [PuppetAction(Desc = "把某个会话自己的独立浏览器窗口搬回右侧栏")]
+        public OperationResult DockBrowserFor(string sessionId)
         {
-            var browser = Browser;
+            var browser = EnsureBrowserFor(sessionId);
             if (browser == null) return OperationResult.Failure("还没有会话");
             browser.BringBack();
             return OperationResult.Success("已搬回右侧栏");
@@ -588,7 +612,15 @@ namespace OpenLoop.App
 
         public string BrowserUrl => Browser?.Url ?? "";
 
-        public string BrowserState => Browser is { } b
+        public string BrowserState => BrowserStateOf(Browser);
+
+        /// <summary>某个会话自己的浏览器地址（A 面核对用）。</summary>
+        public string BrowserUrlFor(string sessionId) => FindBrowserById(sessionId, create: false)?.Url ?? "";
+
+        /// <summary>某个会话自己的浏览器状态：锁定/浮动/地址（A 面核对用）。</summary>
+        public string BrowserStateFor(string sessionId) => BrowserStateOf(FindBrowserById(sessionId, create: false));
+
+        private static string BrowserStateOf(BrowserView browser) => browser is { } b
             ? $"{(b.InteractEnabled ? "unlocked" : "locked")} | {(b.IsUndocked ? "undocked" : "docked")} | {b.Url}"
             : Localization.T("无会话");
 

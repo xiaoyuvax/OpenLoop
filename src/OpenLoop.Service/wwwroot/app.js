@@ -2119,6 +2119,16 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   };
   useEffect(() => { if (tab === 'tools') loadStats(); }, [tab]);
 
+  // 清除统计：删内存与落盘 jsonl，成功后立刻回显「暂无统计」
+  const clearStats = async () => {
+    try {
+      const r = await post('/api/settings/token-stats/clear', { workspace });
+      if (!r?.ok) { message.error(t('清除统计失败')); return; }
+      message.success(t('已清除统计'));
+      await loadStats();
+    } catch (e) { message.error(t('清除统计失败：') + e.message); }
+  };
+
   const loadPlugins = async () => {
     try {
       setPlugins(await api(`/api/settings/plugins?workspace=${encodeURIComponent(workspace)}`) || { rows: [] });
@@ -2383,6 +2393,10 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       onChange: v => patch({ thinkingExpandedByDefault: v }),
       hint: t('新回话默认展开「思考与工具过程」')
     }),
+    h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；完全许可、自动审批、自动演进与自动迭代立即生效。'))
+  ];
+
+  const iterate = [
     h(SwitchRow, {
       key: 'evolve', label: t('自动演进'), checked: draft.autoEvolve,
       onChange: v => patch({ autoEvolve: v }),
@@ -2398,8 +2412,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     }),
     h(SettingHint, { key: 'iterate-hint' },
       t('迭代的对象是 OpenLoop 程序本身：把工作树里的源码改动构建、升版并替换 A/I（不连壳，壳仍由 Loop 页「迭代」换）。')
-      + t('演进采纳后自动跑一次，会重启 A、中断正在跑的会话；工作树有未提交改动时跳过。')),
-    h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；完全许可、自动审批、自动演进与自动迭代立即生效。'))
+      + t('演进采纳后自动跑一次，会重启 A、中断正在跑的会话；工作树有未提交改动时跳过。'))
   ];
 
   const collab = [
@@ -2455,7 +2468,9 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     // 刷新按钮独占一行、左对齐（与 WinForms 工具页同构）：统计文本另起一行占满，不与按钮抢宽度
     h(SettingRow, { key: 'stats', label: t('token 节省统计') },
       h('div', { style: { minWidth: 0 } },
-        h(Button, { size: 'small', style: { marginBottom: 8, alignSelf: 'flex-start' }, onClick: loadStats }, t('刷新统计')),
+        h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+          h(Button, { size: 'small', onClick: loadStats }, t('刷新统计')),
+          h(Button, { size: 'small', onClick: clearStats }, t('清除统计'))),
         h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
   ];
 
@@ -2687,6 +2702,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       size: 'small', type: 'card', activeKey: tab, onChange: setTab,
       items: [
         { key: 'general', label: t('普通'), children: h('div', { style: { paddingTop: 12 } }, general) },
+        { key: 'iterate', label: t('迭代'), children: h('div', { style: { paddingTop: 12 } }, iterate) },
         { key: 'tools', label: t('工具'), children: h('div', { style: { paddingTop: 12 } }, tools) },
         { key: 'models', label: t('模型'), children: h('div', { style: { paddingTop: 12 } }, models) },
         { key: 'skills', label: t('技能'), children: h('div', { style: { paddingTop: 12 } }, skillsPage) },

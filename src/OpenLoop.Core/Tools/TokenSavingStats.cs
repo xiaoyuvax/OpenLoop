@@ -36,6 +36,22 @@ namespace OpenLoop.Core.Tools
         public static void Simulated(string workspaceRoot, string tool, string kind, long rawBytes, long outBytes)
             => Record(workspaceRoot, tool, kind, applied: false, rawBytes, outBytes);
 
+        /// <summary>清除统计：清空内存并删掉落盘的 jsonl，之后读取即「暂无统计」。删不掉时返回 false。</summary>
+        public static bool Clear(string workspaceRoot)
+        {
+            lock (_gate) _recent.Clear();
+            try
+            {
+                string path = LogPath(workspaceRoot);
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static void Record(string workspaceRoot, string tool, string kind, bool applied,
             long rawBytes, long outBytes)
         {

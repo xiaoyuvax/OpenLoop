@@ -73,7 +73,7 @@ namespace OpenLoop.App
             _root.ColumnCount = 3;
             _root.RowCount = 3;
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 760F));
+            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 960F));
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             _root.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
             _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));

@@ -227,9 +227,9 @@ namespace OpenLoop.App
                 : puppets
                     ? Localization.T("Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动")
                     : _project;
-            _tips.SetToolTip(_lblProjectPath, loops || puppets
-                ? _lblProjectPath.Text
-                : _project + Localization.T("（点击在资源管理器中打开）"));
+            _tips.SetToolTip(_lblProjectPath, _lblProjectPath.Text);
+            // 只有左侧文件夹按钮打开路径；[Loop]/[Puppet] 不是路径
+            _btnOpenPath.Enabled = !loops && !puppets;
             // 行没变就别重置数据源：整表重绘还会把滚动位置拉回顶部
             bool same = _shownRows.Count == _rows.Count;
             if (same)
@@ -395,7 +395,7 @@ namespace OpenLoop.App
             AntdUI.ContextMenuStrip.open(_menu, selected => OnProjectMenu(path, selected?.ID), items);
         }
 
-        /// <summary>会话列表上方的路径：点击在资源管理器中打开当前项目目录（[Loop]/[Puppet] 不是路径，不打开）。</summary>
+        /// <summary>会话列表上方路径条左侧的文件夹按钮：在资源管理器中打开当前项目目录（[Loop]/[Puppet] 不是路径，不打开）。</summary>
         private void OnProjectPathClick(object sender, EventArgs e)
         {
             if (_project == LoopTag || _project == PuppetTag) return;

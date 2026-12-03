@@ -126,6 +126,40 @@ namespace OpenLoop.Service.Web
                 force
             }, ct).ConfigureAwait(false);
 
+        /// <summary>
+        /// 一个仓库一个请求，逐个提交（可选推送），每个回来就回调一次：组件多时界面能逐条显示结果，
+        /// 不必等全部推完才看到第一行。单个仓库失败不挡后面的仓库。
+        /// 这里不 ConfigureAwait(false)：从界面线程调用时回调也在界面线程，调用方可直接刷控件。
+        /// </summary>
+        public async Task<GitCommitResult> GitCommitEachAsync(
+            IEnumerable<string> repos, string message, bool push,
+            IReadOnlyDictionary<string, string> tokens,
+            Action<string> onStart = null, Action<GitRepoResult> onDone = null,
+            bool force = false, CancellationToken ct = default)
+        {
+            var all = new GitCommitResult();
+            foreach (string id in repos ?? [])
+            {
+                onStart?.Invoke(id);
+                GitRepoResult one;
+                try
+                {
+                    var oneTokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    if (tokens != null && tokens.TryGetValue(id, out var token)) oneTokens[id] = token;
+                    var result = await GitCommitAsync([id], message, push, oneTokens, force, ct);
+                    one = result?.Repos?.FirstOrDefault()
+                        ?? new GitRepoResult { Id = id, Ok = false, Error = "没有返回结果" };
+                }
+                catch (Exception ex)
+                {
+                    one = new GitRepoResult { Id = id, Ok = false, Error = ex.Message };
+                }
+                all.Repos.Add(one);
+                onDone?.Invoke(one);
+            }
+            return all;
+        }
+
         /// <summary>迭代由 I 主控：先要计划（会写版本号），确认后再启动。</summary>
         public async Task<IterationPlanResult> IterationPlanAsync(string workspace, CancellationToken ct = default)
             => await SendAsync<IterationPlanResult>(HttpMethod.Get,

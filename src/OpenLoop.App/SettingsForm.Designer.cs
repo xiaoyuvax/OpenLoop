@@ -7,6 +7,8 @@ namespace OpenLoop.App
         private TableLayoutPanel _root;
         private AntdUI.Tabs _tabs;
         private AntdUI.TabPage _pageGeneral;
+        private AntdUI.TabPage _pageIterate;
+        private TableLayoutPanel _iterate;
         private AntdUI.TabPage _pageModels;
         private TableLayoutPanel _tools;
         private AntdUI.Label _lblWebFetch;
@@ -24,7 +26,9 @@ namespace OpenLoop.App
         private TableLayoutPanel _statsBox;
         private AntdUI.Label _lblStatsTitle;
         private AntdUI.Input _txtTokenStats;
+        private FlowLayoutPanel _statsButtons;
         private AntdUI.Button _btnRefreshStats;
+        private AntdUI.Button _btnClearStats;
         private AntdUI.TabPage _pageTools;
         private TableLayoutPanel _skills;
         private TableLayoutPanel _skillHeader;
@@ -127,6 +131,7 @@ namespace OpenLoop.App
         private AntdUI.Label _lblCollabNote;
 
         private FlowLayoutPanel _buttons;
+        private TableLayoutPanel _footer;
         private AntdUI.Button _btnCancel;
         private AntdUI.Button _btnSave;
         private AntdUI.Button _btnAiConfig;
@@ -148,6 +153,8 @@ namespace OpenLoop.App
             _root = new TableLayoutPanel();
             _tabs = new AntdUI.Tabs();
             _pageGeneral = new AntdUI.TabPage();
+            _pageIterate = new AntdUI.TabPage();
+            _iterate = new TableLayoutPanel();
             _pageModels = new AntdUI.TabPage();
             _pageTools = new AntdUI.TabPage();
             _pageSkills = new AntdUI.TabPage();
@@ -192,7 +199,9 @@ namespace OpenLoop.App
             _statsBox = new TableLayoutPanel();
             _lblStatsTitle = new AntdUI.Label();
             _txtTokenStats = new AntdUI.Input();
+            _statsButtons = new FlowLayoutPanel();
             _btnRefreshStats = new AntdUI.Button();
+            _btnClearStats = new AntdUI.Button();
             _lblReadFileBoost = new AntdUI.Label();
             _readFileBoostFlow = new FlowLayoutPanel();
             _switchReadFileBoost = new AntdUI.Switch();
@@ -269,6 +278,7 @@ namespace OpenLoop.App
             _lstModels = new CheckedListBox();
 
             _buttons = new FlowLayoutPanel();
+            _footer = new TableLayoutPanel();
             _btnCancel = new AntdUI.Button();
             _btnSave = new AntdUI.Button();
             _btnAiConfig = new AntdUI.Button();
@@ -281,9 +291,18 @@ namespace OpenLoop.App
             _root.RowCount = 2;
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             _root.BackColor = UiStyle.Surface;
-            _root.Padding = new Padding(12, 8, 12, 8);
+            _root.Padding = new Padding(12, 6, 12, 4);
+
+            // 底栏两格：左「改进此页」（缩进对齐内容区最左 label 列：12 + 8）· 右侧操作簇（Dock=Fill + 右到左排）
+            _footer.Dock = DockStyle.Fill;
+            _footer.ColumnCount = 2;
+            _footer.RowCount = 1;
+            _footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _footer.Margin = new Padding(0);
 
             _tabs.Dock = DockStyle.Fill;
             _tabs.Type = AntdUI.TabType.Card;   // 卡片型页签：页头有边框与底色区分，可切换性可见（与设置页、Harness 页同一套外观）
@@ -297,6 +316,10 @@ namespace OpenLoop.App
             _pageModels.Text = Localization.T("TabModels");
             _pageModels.ReadOnly = true;
             _pageModels.Dock = DockStyle.Fill;
+
+            _pageIterate.Text = Localization.T("TabIterate");
+            _pageIterate.ReadOnly = true;
+            _pageIterate.Dock = DockStyle.Fill;
 
             _pageTools.Text = Localization.T("TabTools");
             _pageTools.ReadOnly = true;
@@ -327,20 +350,17 @@ namespace OpenLoop.App
             // 普通
             _general.Dock = DockStyle.Fill;
             _general.ColumnCount = 2;
-            _general.RowCount = 11;
+            _general.RowCount = 9;
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _general.Padding = new Padding(8, 16, 8, 8);
 
@@ -472,14 +492,7 @@ namespace OpenLoop.App
             _switchAutoEvolve.Height = 22;
             _switchAutoEvolve.Margin = new Padding(0, 9, 8, 0);
 
-            _lblAutoEvolveHint.AutoSize = true;
-            _lblAutoEvolveHint.Text = Localization.T("AutoEvolveHint");
-            _lblAutoEvolveHint.Font = new Font("Segoe UI", 8.5F);
-            _lblAutoEvolveHint.ForeColor = UiStyle.Muted;
-            _lblAutoEvolveHint.Margin = new Padding(0, 11, 0, 0);
-
             _autoEvolveFlow.Controls.Add(_switchAutoEvolve);
-            _autoEvolveFlow.Controls.Add(_lblAutoEvolveHint);
 
             _autoIterateFlow.Dock = DockStyle.Fill;
             _autoIterateFlow.FlowDirection = FlowDirection.LeftToRight;
@@ -490,14 +503,7 @@ namespace OpenLoop.App
             _switchAutoIterate.Height = 22;
             _switchAutoIterate.Margin = new Padding(0, 9, 8, 0);
 
-            _lblAutoIterateHint.AutoSize = true;
-            _lblAutoIterateHint.Text = Localization.T("AutoIterateHint");
-            _lblAutoIterateHint.Font = new Font("Segoe UI", 8.5F);
-            _lblAutoIterateHint.ForeColor = UiStyle.Muted;
-            _lblAutoIterateHint.Margin = new Padding(0, 11, 0, 0);
-
             _autoIterateFlow.Controls.Add(_switchAutoIterate);
-            _autoIterateFlow.Controls.Add(_lblAutoIterateHint);
 
             _lblGeneralNote.AutoSize = false;
             _lblGeneralNote.Dock = DockStyle.Fill;
@@ -543,18 +549,40 @@ namespace OpenLoop.App
             _general.Controls.Add(_thinkingFlow, 1, 6);
             _general.Controls.Add(_lblStreamStyle, 0, 7);
             _general.Controls.Add(_streamStyleFlow, 1, 7);
-            // 自动化
-            _general.Controls.Add(_lblAutoEvolve, 0, 8);
-            _general.Controls.Add(_autoEvolveFlow, 1, 8);
-            _general.Controls.Add(_lblAutoIterate, 0, 9);
-            _general.Controls.Add(_autoIterateFlow, 1, 9);
-            _general.Controls.Add(_lblGeneralNote, 0, 10);
+            // 自动化（自动演进 / 自动迭代）在「迭代」页
+            _general.Controls.Add(_lblGeneralNote, 0, 8);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 
+            // 迭代：自动演进（改行为版本）与自动迭代（改程序版本）
+            _iterate.Dock = DockStyle.Fill;
+            _iterate.ColumnCount = 2;
+            _iterate.RowCount = 5;
+            _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+            _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _iterate.Padding = new Padding(8, 16, 8, 8);
+
+            ConfigureHint(_lblAutoEvolveHint, Localization.T("AutoEvolveHint"));
+            ConfigureHint(_lblAutoIterateHint, Localization.T("AutoIterateHint"));
+
+            _iterate.Controls.Add(_lblAutoEvolve, 0, 0);
+            _iterate.Controls.Add(_autoEvolveFlow, 1, 0);
+            _iterate.Controls.Add(_lblAutoEvolveHint, 0, 1);
+            _iterate.SetColumnSpan(_lblAutoEvolveHint, 2);
+            _iterate.Controls.Add(_lblAutoIterate, 0, 2);
+            _iterate.Controls.Add(_autoIterateFlow, 1, 2);
+            _iterate.Controls.Add(_lblAutoIterateHint, 0, 3);
+            _iterate.SetColumnSpan(_lblAutoIterateHint, 2);
+            _pageIterate.Controls.Add(_iterate);
+
             // 工具：一行一个控件，说明文字折行排在控件下方（与 Web 设置页同一顺序与分组）
             _tools.Dock = DockStyle.Top;
-            _tools.Height = 654;
+            _tools.Height = 622;
             _tools.ColumnCount = 3;
             _tools.RowCount = 8;
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
@@ -571,7 +599,7 @@ namespace OpenLoop.App
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
             // 第 7 行放统计区：固定高（与 _statsBox 两行高度一致），窗口不够高时由页签滚动，不把统计区压没
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 226F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 190F));
             _tools.Padding = new Padding(8, 12, 8, 8);
 
             ConfigureLabel(_lblWebFetch, "WebFetch");
@@ -619,7 +647,7 @@ namespace OpenLoop.App
             _statsBox.RowCount = 2;
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             _statsBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _statsBox.Margin = new Padding(0);
 
@@ -628,12 +656,26 @@ namespace OpenLoop.App
             _lblStatsTitle.Margin = new Padding(0, 0, 12, 0);
             _lblStatsTitle.Anchor = AnchorStyles.Left;
 
+            _statsButtons.Dock = DockStyle.Fill;
+            _statsButtons.FlowDirection = FlowDirection.LeftToRight;
+            _statsButtons.WrapContents = false;
+            _statsButtons.Margin = new Padding(0);
+
             _btnRefreshStats.Text = Localization.T("RefreshStats");
             _btnRefreshStats.Radius = 8;
             _btnRefreshStats.Size = new Size(88, 30);
-            _btnRefreshStats.Margin = new Padding(0, 4, 0, 0);
+            _btnRefreshStats.Margin = new Padding(0, 2, 8, 0);
             _btnRefreshStats.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _btnRefreshStats.Click += OnRefreshStats;
+
+            _btnClearStats.Text = Localization.T("ClearStats");
+            _btnClearStats.Radius = 8;
+            _btnClearStats.Size = new Size(88, 30);
+            _btnClearStats.Margin = new Padding(0, 2, 0, 0);
+            _btnClearStats.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            _btnClearStats.Click += OnClearStats;
+            _statsButtons.Controls.Add(_btnRefreshStats);
+            _statsButtons.Controls.Add(_btnClearStats);
 
             _txtTokenStats.Dock = DockStyle.Fill;
             _txtTokenStats.Multiline = true;
@@ -646,7 +688,7 @@ namespace OpenLoop.App
             _txtTokenStats.Margin = new Padding(0);
 
             _statsBox.Controls.Add(_lblStatsTitle, 0, 0);
-            _statsBox.Controls.Add(_btnRefreshStats, 1, 0);
+            _statsBox.Controls.Add(_statsButtons, 1, 0);
             _statsBox.Controls.Add(_txtTokenStats, 0, 1);
             _statsBox.SetColumnSpan(_txtTokenStats, 2);
 
@@ -858,7 +900,7 @@ namespace OpenLoop.App
             _skills.ColumnCount = 1;
             _skills.RowCount = 4;
             _skills.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _skills.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _skills.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _skills.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _skills.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _skills.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
@@ -961,9 +1003,9 @@ namespace OpenLoop.App
             _collab.RowCount = 4;
             _collab.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _collab.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _collab.Padding = new Padding(8, 16, 8, 8);
 
@@ -1036,6 +1078,7 @@ namespace OpenLoop.App
             _pageCollab.Controls.Add(_collab);
 
             _tabs.Pages.Add(_pageGeneral);
+            _tabs.Pages.Add(_pageIterate);
             _tabs.Pages.Add(_pageTools);
             _tabs.Pages.Add(_pageModels);
             _tabs.Pages.Add(_pageSkills);
@@ -1073,11 +1116,12 @@ namespace OpenLoop.App
             _btnAiConfig.Margin = new Padding(0, 6, 8, 6);
             _btnAiConfig.Click += OnAiConfig;
 
-            //「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）
+            //「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）；放在底栏最左，缩进对齐内容区 label 列
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.Size = new Size(34, 34);
-            _btnImprove.Margin = new Padding(0, 6, 8, 6);
+            _btnImprove.Margin = new Padding(8, 4, 0, 4);
+            _btnImprove.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
@@ -1085,10 +1129,11 @@ namespace OpenLoop.App
             _buttons.Controls.Add(_btnSave);
             _buttons.Controls.Add(_btnCancel);
             _buttons.Controls.Add(_btnAiConfig);
-            _buttons.Controls.Add(_btnImprove);
 
+            _footer.Controls.Add(_btnImprove, 0, 0);
+            _footer.Controls.Add(_buttons, 1, 0);
             _root.Controls.Add(_tabs, 0, 0);
-            _root.Controls.Add(_buttons, 0, 1);
+            _root.Controls.Add(_footer, 0, 1);
 
             AutoScaleDimensions = new SizeF(7F, 17F);
             AutoScaleMode = AutoScaleMode.Font;

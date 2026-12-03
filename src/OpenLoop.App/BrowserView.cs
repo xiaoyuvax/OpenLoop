@@ -16,6 +16,7 @@ namespace OpenLoop.App
         private bool _ready;
         private bool _failed;
         private bool _interact;
+        private string _lockScriptId;
         private Form _undocked;
 
         private readonly record struct CallResult(bool Ok, string Value, string Error);
@@ -127,29 +128,79 @@ namespace OpenLoop.App
             OnUi(() =>
             {
                 _interact = enabled;
-                _btnInteract.IconSvg = UiIcons.Of(enabled ? UiIcons.Lock : UiIcons.Unlock, UiStyle.Text);
-                _tips.SetToolTip(_btnInteract, enabled ? Localization.T("锁定：网页由 Agent 控制") : Localization.T("解锁：允许你自己点按网页"));
-                // WinForms 的 Enabled 拦不住 WebView2 的 Chromium 原生子窗口：锁定时盖一层透明拦截层，
-                // 鼠标键盘先落到它上面，不会直达网页；Agent 的 ExecuteScriptAsync 注入照常工作。
+                // 图标与提示都按「当前真实状态」取：enabled = 已解锁。
+                // 反着映射会让用户把「未锁」看成「已锁」（实测反馈：按钮显示已锁，网页照样能点）。
+                _btnInteract.IconSvg = UiIcons.Of(enabled ? UiIcons.Unlock : UiIcons.Lock, UiStyle.Text);
+                _tips.SetToolTip(_btnInteract, enabled
+                    ? Localization.T("解锁：允许你自己点按网页")
+                    : Localization.T("锁定：网页由 Agent 控制"));
                 ApplyInteractUi();
                 InteractChanged?.Invoke(enabled);
             });
         }
 
         /// <summary>
-        /// 把锁定/解锁状态同步给消息过滤器，并刷新加载提示。锁定不改视觉：页面照常显示，
-        /// 只是发往 WebView2 原生窗口的输入被 <see cref="BrowserLockFilter"/> 吞掉。
+        /// 把锁定/解锁状态同步给页面与 WebView2，并刷新加载提示。锁定不改视觉：页面照常显示。
         /// </summary>
         private void ApplyInteractUi()
         {
             bool locked = !_interact;
-            // 锁定时把发往 WebView2 原生窗口的鼠标/键盘消息吞掉：不用覆盖层也不用 Enabled=false
-            // （前者会盖住页面显示、后者可能让原生控件变灰），页面照常显示、Agent 脚本注入照常走 API。
+            // 主要靠页面里的输入吞噬器（Chromium 的鼠标/键盘走 msedgewebview2.exe 自己的窗口，
+            // 不经过壳的消息泵，BrowserLockFilter 只兜住发给我们这个宿主的消息）。
             BrowserLockFilter.SetLocked(this, locked);
+            ApplyInputLock(locked);
             // 遮罩只管「加载中/加载失败」，就绪后收起，别挡住用户看 Agent 操作页面；
             // 锁定状态由工具栏锁图标 + tooltip 表达。
             _overlay.Visible = !_ready || _failed;
             _overlay.BringToFront();
+        }
+
+        /// <summary>
+        /// 真正拦住用户操作网页：页面里的输入吞噬器（见 <see cref="BrowserInputLock"/>）+ 关掉右键菜单、
+        /// 浏览器加速键与外部拖放；锁定时不让键盘焦点落进网页。
+        /// </summary>
+        private void ApplyInputLock(bool locked)
+        {
+            _web.TabStop = !locked;
+            if (locked && _web.ContainsFocus) _btnInteract.Focus();
+            if (!_ready || _web.CoreWebView2 == null) return;
+            try
+            {
+                var core = _web.CoreWebView2;
+                core.Settings.AreDefaultContextMenusEnabled = !locked;
+                core.Settings.AreBrowserAcceleratorKeysEnabled = !locked;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("设置浏览器锁定失败：" + ex.Message);
+            }
+            RunPageLock(locked);
+        }
+
+        /// <summary>
+        /// 把锁定层装成「每个新文档在解析前就执行」的常驻脚本，并立即作用于当前文档。
+        /// 只在导航完成后补注入是不够的：补注入之前用户能点，页面也可能自己再导航一次（微信编辑器实测
+        /// 打开后会重载，锁定层随之消失，而工具栏仍显示已锁）。
+        /// </summary>
+        private void RunPageLock(bool locked)
+        {
+            try
+            {
+                var core = _web.CoreWebView2;
+                if (core == null) return;
+                if (_lockScriptId != null)
+                {
+                    core.RemoveScriptToExecuteOnDocumentCreated(_lockScriptId);
+                    _lockScriptId = null;
+                }
+                var add = core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserInputLock.Script(locked));
+                if (Pump(add)) _lockScriptId = add.Result;
+                _ = core.ExecuteScriptAsync(BrowserInputLock.Script(locked));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("注入浏览器锁定失败：" + ex.Message);
+            }
         }
 
         public void Undock()
@@ -157,7 +208,8 @@ namespace OpenLoop.App
             OnUi(() =>
             {
                 if (IsUndocked) { _undocked.Activate(); return; }
-                SetInteract(true);
+                // 搬进独立窗口不改变锁定状态：用户只是想放大看，不等于把控制权交给用户。
+                // LoopApp 打开时已自行解锁（LoopAppOpen / LoopAppTable）。
 
                 var form = new Form
                 {

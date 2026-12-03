@@ -121,11 +121,11 @@ namespace OpenLoop.App
             _btnInteract.Name = "btnInteract";
             _btnInteract.Ghost = true;
             _btnInteract.Radius = 6;
-            _btnInteract.IconSvg = UiIcons.Of(UiIcons.Unlock, UiStyle.Text);
+            _btnInteract.IconSvg = UiIcons.Of(UiIcons.Lock, UiStyle.Text);
             _btnInteract.Dock = DockStyle.Fill;
             _btnInteract.Margin = new Padding(0, 1, 1, 3);
             _btnInteract.Click += OnToggleInteract;
-            _tips.SetToolTip(_btnInteract, Localization.T("解锁：允许你自己点按网页"));
+            _tips.SetToolTip(_btnInteract, Localization.T("锁定：网页由 Agent 控制"));
 
             _btnUndock.Name = "btnUndock";
             _btnUndock.Ghost = true;

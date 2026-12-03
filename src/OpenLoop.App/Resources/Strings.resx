@@ -1327,6 +1327,9 @@
   <data name="TabGeneral" xml:space="preserve">
     <value>普通</value>
   </data>
+  <data name="TabIterate" xml:space="preserve">
+    <value>迭代</value>
+  </data>
   <data name="TabModels" xml:space="preserve">
     <value>模型</value>
   </data>
@@ -1464,6 +1467,9 @@
   </data>
   <data name="RefreshStats" xml:space="preserve">
     <value>刷新统计</value>
+  </data>
+  <data name="ClearStats" xml:space="preserve">
+    <value>清除统计</value>
   </data>
   <data name="Uninstall" xml:space="preserve">
     <value>卸载</value>

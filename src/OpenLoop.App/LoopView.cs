@@ -1848,25 +1848,52 @@ namespace OpenLoop.App
                 catch (InvalidOperationException) { }
                 return;
             }
-            // 与 PostHostNotice 同款：User=提示文本、Notice=true、NoticeKind=host。
-            // 历史会随用户首条消息一起提交给模型（I 的 BuildHistory 从 transcript/正文读出）；
-            // 用户始终没发消息就只留在界面上，不产生任何模型调用。
-            _book.AddTurn(new ChatTurn
-            {
-                User = new ChatMessage("user", text),
-                Assistant = new ChatMessage("assistant", ""),
-                Notice = true,
-                NoticeKind = "host"
-            });
-            RefreshChat();
-            _chat.ScrollToEnd();
-            SaveLoopChat();
-            // 壳不再写对话正文（只有 I 写）：这条提示必须经远端写进 I 的会话历史，否则下一次 Persist 会整表覆盖掉（F-c6368ade）
+            // 不由壳补本地轮次：I 上没有这一条时，下一次快照会按序号把它和用户首条消息当成同一轮合并
+            // （User 取本地的宿主提示），用户的正文就整条不显示（实测「改进此页」会话直接开始推理）。
+            // 提示一律经 I 落盘，再按快照渲染；历史会随用户首条消息一起提交给模型。
             string sessionId = _sessionId;
+            string workspace = _workspace;
+            string model = _model;
+            string effort = _effort;
             _ = Task.Run(async () =>
             {
-                try { await SessionClient.SessionDeferNoticeAsync(sessionId, text, "host"); }
-                catch (Exception ex) { AppLog.Warn("滞后宿主提示未写入 I：" + ex.Message); }
+                string failure = null;
+                OpenLoop.Service.Loop.LoopSessionSnapshot snapshot = null;
+                try
+                {
+                    // 新建的 Loop 页在 I 上还没有会话：先登记再写提示（直接 defer 会 404，提示静默丢掉）
+                    var remote = await SessionClient.SessionGetAsync(sessionId, CancellationToken.None)
+                                 ?? await SessionClient.SessionCreateAsync(sessionId, workspace, model, effort,
+                                     CancellationToken.None);
+                    if (remote == null) failure = "滞后宿主提示：I 上没有会话且登记失败，已跳过：" + sessionId;
+                    else snapshot = await SessionClient.SessionDeferNoticeAsync(sessionId, text, "host");
+                    if (snapshot == null && failure == null) failure = "滞后宿主提示未写入 I：" + sessionId;
+                }
+                catch (Exception ex)
+                {
+                    failure = "滞后宿主提示未写入 I：" + ex.Message;
+                }
+                if (failure != null) AppLog.Warn(failure);
+
+                void Apply()
+                {
+                    if (IsDisposed) return;
+                    if (snapshot == null)
+                    {
+                        // 写不进 I 就不留本地「用户轮次」（会与首条消息错位合并，用户正文整条不显示），
+                        // 只留一条宿主说明，别让窗口空着
+                        ShowHostLine(Localization.T("改进提示未写入会话（I 未就绪）。稍后直接在输入框里说明要改什么即可。"));
+                        return;
+                    }
+                    // 用户手快、提示落地前已经发过首条消息：轮询会把这条提示带回来，
+                    // 这里别用较旧的快照回退正在流式的正文
+                    if (_running || snapshot.Revision <= _remoteRevision) return;
+                    Remote.ApplySnapshot(new Remote.LoopRemoteSnapshot(snapshot));
+                    _chat.ScrollToEnd();
+                    SaveLoopChat();
+                }
+                if (IsDisposed) return;
+                if (InvokeRequired) BeginInvoke(new Action(Apply)); else Apply();
             });
         }
 
@@ -2250,8 +2277,23 @@ namespace OpenLoop.App
                 // 只有本地副本的仓库推不出去：只提交不推送，把原因说清楚，别让用户以为已经同步了
                 var blocked = repos.Where(r => r.PushBlocked).ToList();
                 bool effectivePush = push && blocked.Count == 0;
-                var result = await client.GitCommitAsync(
-                    repos.Select(r => r.Id), null, effectivePush, tokens, force: true);
+                // 组件多、推送慢时逐个显示：每完成一个仓库就把它的结果写进状态栏，不等全部推完
+                var result = await client.GitCommitEachAsync(
+                    repos.Select(r => r.Id), null, effectivePush, tokens,
+                    onStart: id => _lblStatus.Text = Localization.T("状态: 正在提交并推送…") + " " + id,
+                    onDone: repo =>
+                    {
+                        string line = repo.Ok
+                            ? repo.Pushes.Count > 0
+                                ? string.Join(" · ", repo.Pushes.Select(p => (p.Ok ? "✓" : "✗")
+                                    + (p.Mirror ? Localization.T("IterPushMirror") : Localization.T("IterPushOrigin"))
+                                    + " " + GitService.TargetLabel(p.Target)
+                                    + (p.Ok ? "" : "：" + p.Error)))
+                                : Localization.T("已提交")
+                            : Localization.T("提交失败") + "：" + repo.Error;
+                        _lblStatus.Text = Localization.T("状态: ") + repo.Id + " " + line;
+                    },
+                    force: true);
                 var failed = (result?.Repos ?? []).Where(r => !r.Ok).ToList();
                 // 镜像推失败时不能只说「已提交并推送」：状态跟逐远端结果一致，失败的远端列在下面
                 bool pushFailed = effectivePush && (result?.Repos ?? []).Any(r => r.Pushes.Any(p => !p.Ok));

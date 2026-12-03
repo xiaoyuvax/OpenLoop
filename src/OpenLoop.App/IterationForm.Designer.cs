@@ -190,7 +190,7 @@
             _btnRollback.Radius = 8;
             _btnRollback.Width = 132;
             _btnRollback.Height = 32;
-            _btnRollback.Margin = new Padding(8, 0, 0, 0);
+            _btnRollback.Margin = new Padding(0);
             _btnRollback.Visible = false;
             _btnRollback.Click += OnRollback;
 
@@ -215,7 +215,7 @@
             _btnClose.Radius = 8;
             _btnClose.Width = 96;
             _btnClose.Height = 32;
-            _btnClose.Margin = new Padding(0);
+            _btnClose.Margin = new Padding(8, 0, 0, 0);
             _btnClose.Click += OnClose;
 
             _btnImprove.Ghost = true;

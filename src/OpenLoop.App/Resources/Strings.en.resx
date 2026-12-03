@@ -1327,6 +1327,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="TabGeneral" xml:space="preserve">
     <value>General</value>
   </data>
+  <data name="TabIterate" xml:space="preserve">
+    <value>Iterate</value>
+  </data>
   <data name="TabModels" xml:space="preserve">
     <value>Models</value>
   </data>
@@ -1464,6 +1467,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="RefreshStats" xml:space="preserve">
     <value>Refresh stats</value>
+  </data>
+  <data name="ClearStats" xml:space="preserve">
+    <value>Clear stats</value>
   </data>
   <data name="Uninstall" xml:space="preserve">
     <value>Uninstall</value>

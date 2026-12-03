@@ -35,7 +35,7 @@ namespace OpenLoop.Service.Web
 
         public string Description =>
             "探测 Puppet 实例与状态。target=self 走本进程内 Hub（不经端口、无网络）；target=a / i / shell 走 Puppet 接口。" +
-            "WinForms 壳（target=shell，instance=MainForm）也是完整 Puppet：除窗口/会话状态外，可用 invoke 操作右侧内嵌浏览器（OpenBrowser / NavigateBrowser / EvalBrowserScript / BrowserScreenshot / SetBrowserInteract / UndockBrowser / DockBrowser）；EvalBrowserScript 走 WebView2 ExecuteScriptAsync 注入、不走 UI 自动化，可读 DOM、点击、填值，密码与扫码等凭据动作交由用户本人完成；Web 页面是不完整 Puppet（实例 WebUi，只有页面状态与截图挂钩，截图需页面勾选开关）。" +
+            "WinForms 壳（target=shell，instance=MainForm）也是完整 Puppet：除窗口/会话状态外，可用 invoke 操作右侧内嵌浏览器（OpenBrowser / NavigateBrowser / EvalBrowserScript / BrowserScreenshot / SetBrowserInteract / UndockBrowser / DockBrowser）；EvalBrowserScript 走 WebView2 ExecuteScriptAsync 注入、不走 UI 自动化，可读 DOM、点击、填值，密码与扫码等凭据动作交由用户本人完成。浏览器按会话隔离：这些动作开/用的是本会话自己的「网页」页（会话 id 由宿主注入；OpenBrowser 会切到本会话的标签页），BrowserState / BrowserUrl 读的也是本会话那一份。Web 页面是不完整 Puppet（实例 WebUi）：只有页面状态与截图挂钩，截图需页面勾选「允许 Puppet 截图」。" +
             "chat=读会话留言板（合并 @A 的 Worker 板与 @I 的 Loop 板，只显示同工作区的会话；status=true 的那条是宿主维护的会话状态：前三个字段是「角色 / 工作区 / 模型」，随后是「标题」与每轮开始/结果，不用自己写）；book=看在场会话、各自在做的事与最近几次工具步骤；say=以本会话身份发言（text、to），只用于会话间协作，不要用它广播自己的状态。" +
             "带 to（或在正文里 @ 一个同工作区会话）的 say 是私信：只有你与目标可见，写在目标会话所在的留言板上，目标进程会取到并推进它的输入队列（协作提示样式）；省略才是广播。";
 
@@ -53,6 +53,7 @@ namespace OpenLoop.Service.Web
             string action = (args.Str("action") ?? "registry").Trim().ToLowerInvariant();
             string instance = args.Str("instance")?.Trim();
             string path = args.Str("path")?.Trim();
+            string method = args.Str("method")?.Trim();
 
             var query = new Dictionary<string, string>();
             void Add(string name, string value)
@@ -93,11 +94,11 @@ namespace OpenLoop.Service.Web
                     Add("path", path);
                     break;
                 case "invoke":
-                    if (string.IsNullOrWhiteSpace(instance) || string.IsNullOrWhiteSpace(args.Str("method")?.Trim()))
+                    if (string.IsNullOrWhiteSpace(instance) || string.IsNullOrWhiteSpace(method))
                         return AgentToolResult.Failure("invoke 需要 instance 和 method");
                     route = "/agent/invoke";
                     Add("name", instance);
-                    Add("method", args.Str("method")?.Trim());
+                    Add("method", method);
                     body = RawJson(args.Raw.TryGetValue("args", out var v) ? v : null);
                     break;
                 case "chat":
@@ -137,6 +138,29 @@ namespace OpenLoop.Service.Web
                     }
                 default:
                     return AgentToolResult.Failure($"未知 action：{action}（可用 registry/state/get/describe/invoke/chat/book/say）");
+            }
+
+            // 壳的内嵌浏览器按会话：带 For 的动作把本会话 id 注入成第一个位置参数（模型给不了别的会话），
+            // BrowserState / BrowserUrl 这两个读口也换成同一份——否则会读到当前标签页那个会话的浏览器。
+            if (target == "shell" && !string.IsNullOrWhiteSpace(self)
+                && string.Equals(instance, "MainForm", StringComparison.OrdinalIgnoreCase))
+            {
+                if (action == "invoke" && BrowserMethods.Contains(method)
+                    && !method.EndsWith("For", StringComparison.Ordinal))
+                {
+                    method += "For";
+                    query["method"] = method;
+                    body = PrependSession(body, self);
+                }
+                else if (action == "get" && BrowserStates.Contains(path))
+                {
+                    action = "invoke";
+                    route = "/agent/invoke";
+                    query.Clear();
+                    Add("name", instance);
+                    Add("method", path + "For");
+                    body = PrependSession(null, self);
+                }
             }
 
             // 留言板按角色分两块（Worker @A、Loop @I）：本进程的会话走 self，别的进程走对端；
@@ -388,6 +412,34 @@ namespace OpenLoop.Service.Web
                 string text => string.IsNullOrWhiteSpace(text) ? "[]" : text,
                 _ => JsonSerializer.Serialize(value)
             };
+        }
+
+        /// <summary>壳 MainForm 上与内嵌浏览器绑定的动作：注入本会话 id 后转调同名 For 动作。</summary>
+        private static readonly HashSet<string> BrowserMethods = new(StringComparer.Ordinal)
+        {
+            "OpenBrowser", "NavigateBrowser", "EvalBrowserScript", "BrowserScreenshot",
+            "SetBrowserInteract", "UndockBrowser", "DockBrowser"
+        };
+
+        /// <summary>壳 MainForm 上按会话读的浏览器状态属性（转成 Browser*For 动作）。</summary>
+        private static readonly HashSet<string> BrowserStates = new(StringComparer.Ordinal)
+        {
+            "BrowserState", "BrowserUrl"
+        };
+
+        /// <summary>把会话 id 插到位置参数最前面（args 是 JSON 数组；格式坏了就当空数组）。</summary>
+        internal static string PrependSession(string body, string sessionId)
+        {
+            var list = new List<object> { sessionId };
+            if (string.IsNullOrWhiteSpace(body)) return JsonSerializer.Serialize(list);
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    foreach (var item in doc.RootElement.EnumerateArray()) list.Add(item.Clone());
+            }
+            catch (JsonException) { }
+            return JsonSerializer.Serialize(list);
         }
 
         /// <summary>进程内 Hub 的 POST body：用工具已序列化的 body（say），invoke 走 args 原文。</summary>

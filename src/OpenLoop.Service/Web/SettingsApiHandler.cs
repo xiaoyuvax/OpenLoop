@@ -61,6 +61,8 @@ namespace OpenLoop.Service.Web
                     return method == "POST" ? RemoveExtension(req) : NotFound(req);
                 case "token-stats":
                     return method == "GET" ? TokenStats(req) : NotFound(req);
+                case "token-stats/clear":
+                    return method == "POST" ? ClearTokenStats(req) : NotFound(req);
                 default:
                     return NotFound(req);
             }
@@ -654,6 +656,22 @@ namespace OpenLoop.Service.Web
             {
                 return Json(req, new { text = "统计读取失败：" + ex.Message });
             }
+        }
+
+        /// <summary>工具页「清除 token 节省统计」：清空内存与落盘 jsonl，之后读取即「暂无统计」。</summary>
+        private static bool ClearTokenStats(WebRequest req)
+        {
+            var body = ReadBody<TokenStatsClearRequest>(req);
+            string workspace = body?.Workspace;
+            if (string.IsNullOrWhiteSpace(workspace))
+                workspace = OpenLoop.Service.Source.LoopScope.SourceRoot;
+            bool ok = OpenLoop.Core.Tools.TokenSavingStats.Clear(workspace);
+            return Json(req, new { ok });
+        }
+
+        private sealed class TokenStatsClearRequest
+        {
+            public string Workspace { get; set; }
         }
 
         private sealed class ExtensionRequest

@@ -909,12 +909,23 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>工具页「清除 token 节省统计」：清内存与落盘 jsonl，清完立刻回显「暂无统计」。</summary>
+        private void OnClearStats(object sender, EventArgs e)
+        {
+            if (!OpenLoop.Core.Tools.TokenSavingStats.Clear(StatsWorkspace))
+            {
+                _txtTokenStats.Text = "清除统计失败：统计文件被占用或无权删除";
+                return;
+            }
+            OnRefreshStats(sender, e);
+        }
+
         private string StatsWorkspace => string.IsNullOrWhiteSpace(_workspace)
             ? OpenLoop.Service.Source.LoopScope.SourceRoot
             : _workspace;
 
         /// <summary>切到「工具」页就自动加载统计：探针常设在记，不必等用户点刷新才知道有没有数据。</summary>
-        private void OnSelectedTabChanged(object? sender, EventArgs e)
+        private void OnSelectedTabChanged(object sender, EventArgs e)
         {
             if (_tabs.SelectedTab == _pageTools) OnRefreshStats(sender, e);
         }

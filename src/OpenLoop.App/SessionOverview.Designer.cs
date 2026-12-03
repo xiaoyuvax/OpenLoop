@@ -24,6 +24,8 @@ namespace OpenLoop.App
         private AntdUI.Button _btnNewSession;
         private AntdUI.Button _btnImprove;
         private ToolTip _tips;
+        private TableLayoutPanel _pathBar;
+        private AntdUI.Button _btnOpenPath;
         private AntdUI.Label _lblProjectPath;
         private AntdUI.Table _table;
         private AntdUI.ColumnCheck _colCheck;
@@ -62,6 +64,8 @@ namespace OpenLoop.App
             _btnDelete = new AntdUI.Button();
             _btnNewSession = new AntdUI.Button();
             _btnImprove = new AntdUI.Button();
+            _pathBar = new TableLayoutPanel();
+            _btnOpenPath = new AntdUI.Button();
             _lblProjectPath = new AntdUI.Label();
             _table = new AntdUI.Table();
             _colCheck = new AntdUI.ColumnCheck("Selected");
@@ -136,9 +140,9 @@ namespace OpenLoop.App
             _menu.Mode = AntdUI.TMenuMode.Vertical;
             _menu.Indent = false;
             _menu.Gap = 2;
-            _menu.itemMargin = 8;
+            _menu.itemMargin = 4;
             _menu.BackColor = UiStyle.Surface;
-            _menu.Margin = new Padding(0, 6, 0, 0);
+            _menu.Margin = new Padding(0, 2, 0, 0);
             _menu.SelectChanged += OnProjectSelect;
             _menu.MouseRightCtrl = true;
             _menu.ItemClick += OnProjectItemClick;
@@ -296,21 +300,37 @@ namespace OpenLoop.App
             _table.Columns.Add(_colStarted);
             _table.Columns.Add(_colSteps);
 
+            _pathBar.Dock = DockStyle.Fill;
+            _pathBar.ColumnCount = 2;
+            _pathBar.RowCount = 1;
+            _pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 26F));
+            _pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _pathBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _pathBar.Margin = new Padding(0, 0, 0, 8);
+
+            _btnOpenPath.Name = "btnOpenPath";
+            _btnOpenPath.Dock = DockStyle.Fill;
+            _btnOpenPath.Ghost = true;
+            _btnOpenPath.Radius = 4;
+            _btnOpenPath.IconSvg = UiIcons.Of(UiIcons.Folder, UiStyle.Muted);
+            _btnOpenPath.Margin = new Padding(0, 0, 6, 0);
+            _btnOpenPath.Click += OnProjectPathClick;
+            _tips.SetToolTip(_btnOpenPath, Localization.T("打开工作区路径"));
+
             _lblProjectPath.Name = "lblProjectPath";
             _lblProjectPath.Dock = DockStyle.Fill;
             _lblProjectPath.Text = "";
             _lblProjectPath.Font = new Font("Segoe UI", 8.5F);
             _lblProjectPath.ForeColor = UiStyle.Muted;
-            _lblProjectPath.PrefixSvg = UiIcons.Of(UiIcons.Folder, UiStyle.Muted);
             _lblProjectPath.TextAlign = ContentAlignment.MiddleLeft;
             _lblProjectPath.AutoEllipsis = true;
-            _lblProjectPath.IconGap = 6;
-            _lblProjectPath.Margin = new Padding(0, 0, 0, 8);
-            _lblProjectPath.Cursor = Cursors.Hand;
-            _lblProjectPath.Click += OnProjectPathClick;
+            _lblProjectPath.Margin = new Padding(0);
+
+            _pathBar.Controls.Add(_btnOpenPath, 0, 0);
+            _pathBar.Controls.Add(_lblProjectPath, 1, 0);
 
             _rightLayout.Controls.Add(_rightBar, 0, 0);
-            _rightLayout.Controls.Add(_lblProjectPath, 0, 1);
+            _rightLayout.Controls.Add(_pathBar, 0, 1);
             _rightLayout.Controls.Add(_table, 0, 2);
             _right.Controls.Add(_rightLayout);
 

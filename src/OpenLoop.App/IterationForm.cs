@@ -374,27 +374,29 @@ namespace OpenLoop.App
                 bool effectivePush = push && blocked.Count == 0;
                 foreach (var repo in blocked)
                     Log(string.Format(Localization.T("IterPushBlockedRepo"), repo.Id, repo.PushNote));
-                var result = await client.GitCommitAsync(
-                    repos.Select(r => r.Id), null, effectivePush, tokens, force: true);
-
-                foreach (var repo in result?.Repos ?? [])
-                {
-                    if (!repo.Ok)
+                // 一个仓库一个请求：组件多、推送慢时每完成一个就写一行结果，不必等全部推完才看到东西
+                var result = await client.GitCommitEachAsync(
+                    repos.Select(r => r.Id), null, effectivePush, tokens,
+                    onStart: id => Log(id + " " + Localization.T("IterCommitting")),
+                    onDone: repo =>
                     {
-                        Log(string.Format(Localization.T("IterRepoFail"), repo.Id, repo.Error));
-                        continue;
-                    }
-                    string extra = !effectivePush && push && blocked.Any(b => b.Id == repo.Id)
-                        ? Localization.T("IterPushedSkipped")
-                        : push ? (repo.Pushed ? Localization.T("IterPushed") : string.Format(Localization.T("IterPushFailed"), repo.Error)) : "";
-                    Log($"OK {repo.Id} {repo.Commit}{extra}");
-                    // 每个仓库可能推 origin + 镜像（GitHub → Gitee）：逐个列出来，失败的那个要一眼能认出
-                    foreach (var item in repo.Pushes)
-                        Log("    " + (item.Ok ? "✓ " : "✗ ")
-                            + (item.Mirror ? Localization.T("IterPushMirror") : Localization.T("IterPushOrigin"))
-                            + " " + GitService.TargetLabel(item.Target)
-                            + (item.Ok ? "" : " · " + item.Error));
-                }
+                        if (!repo.Ok)
+                        {
+                            Log(string.Format(Localization.T("IterRepoFail"), repo.Id, repo.Error));
+                            return;
+                        }
+                        string extra = !effectivePush && push && blocked.Any(b => b.Id == repo.Id)
+                            ? Localization.T("IterPushedSkipped")
+                            : push ? (repo.Pushed ? Localization.T("IterPushed") : string.Format(Localization.T("IterPushFailed"), repo.Error)) : "";
+                        Log($"OK {repo.Id} {repo.Commit}{extra}");
+                        // 每个仓库可能推 origin + 镜像（GitHub → Gitee）：逐个列出来，失败的那个要一眼能认出
+                        foreach (var item in repo.Pushes)
+                            Log("    " + (item.Ok ? "✓ " : "✗ ")
+                                + (item.Mirror ? Localization.T("IterPushMirror") : Localization.T("IterPushOrigin"))
+                                + " " + GitService.TargetLabel(item.Target)
+                                + (item.Ok ? "" : " · " + item.Error));
+                    },
+                    force: true);
 
                 bool allOk = result?.Repos is { Count: > 0 } list && list.All(r => r.Ok);
                 // 镜像推失败时不能报「已推送」：状态要跟逐远端的实际结果一致
