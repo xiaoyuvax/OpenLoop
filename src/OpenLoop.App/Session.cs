@@ -60,7 +60,8 @@ namespace OpenLoop.App
         public AntdUI.TabPage Page { get; set; }
         public SessionView View { get; set; }
 
-        public string Started => StartedAt.ToString("HH:mm:ss");
+        /// <summary>会话列表的「活动时间」列：会话按最后活动倒序，列里也显示它，并带日期（只给时:分会被当成时钟）。</summary>
+        public string Started => LastActiveAt.ToString("MM-dd HH:mm");
 
         public string StepsText => Steps == 0 ? "—" : Steps.ToString();
 

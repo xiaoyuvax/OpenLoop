@@ -111,6 +111,10 @@ namespace OpenLoop.App
         public const string Loop =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 3a7 7 0 100 14 7 7 0 000-14zm0 4a3 3 0 110 6 3 3 0 010-6z'/></svg>";
 
+        /// <summary>协作视图：发起方与协作会话共用的图标（协作期间替换会话状态图标）。</summary>
+        public const string Collab =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M8 11a3 3 0 110-6 3 3 0 010 6zm8 0a3 3 0 110-6 3 3 0 010 6zM2 20c0-3 2.7-5 6-5s6 2 6 5v1H2zm12.5-5c3 0 5.5 1.8 5.5 4.6V21h-5v-1c0-1.9-.7-3.6-1.9-4.8.5-.1.9-.2 1.4-.2z'/></svg>";
+
         /// <summary>agent 自动插入的消息（协作汇报）。</summary>
         public const string Auto =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M11 2h2v4h3a3 3 0 013 3v8a3 3 0 01-3 3H8a3 3 0 01-3-3V9a3 3 0 013-3h3zM9 10v2h2v-2zm4 0v2h2v-2zM9 14.5V16h6v-1.5z'/></svg>";

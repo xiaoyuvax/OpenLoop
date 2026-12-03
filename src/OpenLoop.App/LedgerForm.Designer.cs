@@ -101,6 +101,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnPassVerifyManual;
         private AntdUI.Button _btnPassVerifyPuppet;
         private AntdUI.Button _btnClassifyVerify;
+        private AntdUI.Button _btnManualAssist;
         private AntdUI.Button _btnVerifyStart;
         private AntdUI.Button _btnVerifyManualRefresh;
         private AntdUI.Button _btnVerifyPuppetRefresh;
@@ -161,6 +162,7 @@ namespace OpenLoop.App
             _btnPassVerifyManual = new AntdUI.Button();
             _btnPassVerifyPuppet = new AntdUI.Button();
             _btnClassifyVerify = new AntdUI.Button();
+            _btnManualAssist = new AntdUI.Button();
             _btnVerifyStart = new AntdUI.Button();
             _btnVerifyManualRefresh = new AntdUI.Button();
             _btnVerifyPuppetRefresh = new AntdUI.Button();
@@ -910,13 +912,22 @@ namespace OpenLoop.App
         {
             _btnClassifyVerify.Text = Localization.T("自动分类");
             _btnClassifyVerify.Click += OnVerifyClassify;
+            _btnManualAssist.Text = Localization.T("让AI辅助我核验");
+            _btnManualAssist.Click += OnManualAssist;
             _btnVerifyStart.Text = Localization.T("启动核验会话");
             _btnVerifyStart.Click += OnVerifyStart;
 
+            // 人工核验页主操作 = 「让AI辅助我核验」；自动分类退为次级按钮
             BuildVerifyPage(_tabVerifyManual, _pageVerifyManual, _lblVerifyManualHint, _lstVerifyManual,
                 _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
                 _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
-                _btnVerifyManualRefresh, _btnClassifyVerify);
+                _btnVerifyManualRefresh, _btnManualAssist);
+            _btnClassifyVerify.Type = AntdUI.TTypeMini.Default;
+            _btnClassifyVerify.Radius = 8;
+            _btnClassifyVerify.Size = new Size(100, 32);
+            _btnClassifyVerify.Margin = new Padding(8, 6, 0, 0);
+            _groupVerifyManualRight.Controls.Add(_btnClassifyVerify);
+            _groupVerifyManualRight.Controls.SetChildIndex(_btnClassifyVerify, 1);
             BuildVerifyPage(_tabVerifyPuppet, _pageVerifyPuppet, _lblVerifyPuppetHint, _lstVerifyPuppet,
                 _barVerifyPuppet, _groupVerifyPuppetLeft, _groupVerifyPuppetRight,
                 _btnSelectAllVerifyPuppet, _btnDeleteVerifyPuppet, _btnPassVerifyPuppet,

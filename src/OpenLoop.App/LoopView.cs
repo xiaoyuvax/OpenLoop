@@ -1642,7 +1642,7 @@ namespace OpenLoop.App
                 }
                 ComplaintRequested?.Invoke(SessionView.ComposeComplaint(
                     "Loop", title, complaint, ChatHistory.PathFor(_workspace, _sessionId),
-                    _workspace));
+                    _workspace, _sessionId));
                 return true;
             }
 

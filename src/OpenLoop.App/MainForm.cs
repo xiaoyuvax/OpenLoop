@@ -36,6 +36,8 @@ namespace OpenLoop.App
         /// <summary>「平铺视图」页与它里面的方块（关闭/拖出/删会话时同步收起）。</summary>
         private TiledView _tiled;
         private AntdUI.TabPage _tiledPage;
+        /// <summary>当前平铺页是协作视图：通用的「平铺视图」命令不复用它，要另建一个。</summary>
+        private bool _tiledCollab;
         /// <summary>已经摆进协作平铺页的协作会话 id：A 侧每 3 秒同步一次，同一批只摆一次；新一批协作再摆。</summary>
         private readonly HashSet<string> _collabSeen = new(StringComparer.OrdinalIgnoreCase);
         private LoopView _loopView;
@@ -652,7 +654,19 @@ namespace OpenLoop.App
         [PuppetAction(Desc = "按会话 id 打开某个 Loop 会话（LoopSessions 状态里的一行）；sessionId 为空 = 新建")]
         public OperationResult OpenLoopSession(string workspace, string sessionId)
         {
-            var view = EnsureLoop(workspace, select: true, sessionId);
+            // 给了 id 就必须真有这个 Loop 会话：Puppet 常把 chats 文件名哈希误当会话 id（实测
+            // 一个空 Loop 页被建出来、还抢走当前标签页）。空 id 才是「新建」。
+            if (!string.IsNullOrWhiteSpace(sessionId))
+            {
+                string target = string.IsNullOrWhiteSpace(workspace)
+                    ? global::OpenLoop.Service.Source.LoopScope.SessionWorkspace
+                    : workspace;
+                bool known = LoopIndex.List().Any(l => Paths.Same(l.Workspace, target) && l.SessionId == sessionId)
+                    || (!string.IsNullOrWhiteSpace(target) && File.Exists(ChatHistory.PathFor(target, sessionId)));
+                if (!known) return OperationResult.Failure($"没有这个 Loop 会话：{sessionId}");
+            }
+            // 探针只让它出现在标签栏，绝不把用户当前页拽走（与 /complain 同口径）
+            var view = EnsureLoop(workspace, select: false, sessionId);
             return view == null
                 ? OperationResult.Failure("打不开 Loop：先打开一个会话，或给出存在的工作区")
                 : OperationResult.Success($"已打开 Loop（{view.Workspace} / {view.SessionId}）");
@@ -2012,7 +2026,8 @@ namespace OpenLoop.App
                 switch (page.Tag)
                 {
                     case Session session: tabs.Add(SavedKey(session)); break;
-                    case LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace):
+                    // 空会话页（0 轮）不落盘：Puppet 探针误建的空页不该在重启后再冒出来
+                    case LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace) && loop.Book.Turns.Count > 0:
                         tabs.Add("l|" + loop.Workspace + "|" + loop.SessionId); break;
                     // 平铺视图页不落盘：里面的会话按普通标签页记，重启后各自摆回来
                     case TiledView tiled:
@@ -2025,6 +2040,7 @@ namespace OpenLoop.App
             {
                 var page when page?.Tag is Session session => SavedKey(session),
                 var page when page?.Tag is LoopView loop && !string.IsNullOrWhiteSpace(loop.Workspace)
+                    && loop.Book.Turns.Count > 0
                     => "l|" + loop.Workspace + "|" + loop.SessionId,
                 _ => ""
             };
@@ -2040,7 +2056,8 @@ namespace OpenLoop.App
         private static string SavedKey(object owner) => owner switch
         {
             Session session => "w|" + session.Id,
-            LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace) => "l|" + loop.Workspace + "|" + loop.SessionId,
+            LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace) && loop.Book.Turns.Count > 0
+                => "l|" + loop.Workspace + "|" + loop.SessionId,
             _ => ""
         };
 
@@ -2413,32 +2430,37 @@ namespace OpenLoop.App
             else view.Send(request);
         }
 
-        /// <summary>问题账本：起一个同工作区的 Loop 会话（评测用；OpenLoop 自身工作区的源码 findings 处理也走这里）。</summary>
-        internal void OpenLedgerSession(string workspace, string title, string model, string effort, string prompt)
+        /// <summary>问题账本：起一个同工作区的 Loop 会话（评测用；OpenLoop 自身工作区的源码 findings 处理也走这里）。返回会话 id。</summary>
+        internal string OpenLedgerSession(string workspace, string title, string model, string effort, string prompt)
         {
-            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return;
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return "";
             var view = EnsureLoop(workspace, select: true, sessionId: "", title: title,
                 model: model, effort: effort, seedTitle: true);
+            if (view == null) return "";
             view?.Post(prompt, "host");
+            return view.SessionId;
         }
 
         /// <summary>
         /// 在本工作区起一个 Worker 会话干工作区内部的事（问题账本的分诊/源码处理、Harness 配置辅助）：
         /// 这些操作都属于该工作区项目，与 OpenLoop 自身无关；OpenLoop 自身工作区走 OpenLedgerSession（Loop）。
+        /// 返回会话 id。
         /// </summary>
-        internal void OpenWorkerSession(string workspace, string title, string model, string effort, string prompt)
+        internal string OpenWorkerSession(string workspace, string title, string model, string effort, string prompt)
         {
-            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return;
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return "";
             // 标题只是「处理源码 findings 09:46」这类占位（带时:分）：不标手动，
             // 否则自动总结永远不会把它换成真正的主题
             var session = CreateSession(workspace, title: title);
+            if (session == null) return "";
             ShowSession(session);
             var view = session.View;
-            if (view == null) return;
+            if (view == null) return "";
             if (!string.IsNullOrWhiteSpace(model)) view.SetModel(model);
             if (!string.IsNullOrWhiteSpace(effort)) view.SetEffort(effort);
             // 提示词是宿主拼的（用户只是触发）：按宿主消息落进会话，不冒充用户输入
             view.PostNotice(prompt);
+            return session.Id;
         }
 
         /// <summary>问题账本：候选包生成后开两个可见会话，各跑一侧评测。</summary>
@@ -2622,17 +2644,113 @@ namespace OpenLoop.App
             return targets.Count;
         }
 
+        /// <summary>这条会话属于某个协作（发起方，或在协作会话的衍生链上）时返回发起方 id，否则 null。</summary>
+        private static string CollabRootId(object owner)
+        {
+            string id = owner switch
+            {
+                Session session => session.Id,
+                LoopView loop => loop.SessionId,
+                _ => null
+            };
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            string root = null;
+            string cur = id;
+            // 沿 lineage 向上走：最上面那条 collab 边的源会话就是发起方
+            for (int i = 0; i < 64 && !string.IsNullOrWhiteSpace(cur); i++)
+            {
+                var link = SessionLineage.Get(cur);
+                if (link == null) break;
+                if (string.Equals(link.Purpose, SessionLineage.Collab, StringComparison.OrdinalIgnoreCase))
+                    root = link.SourceId;
+                cur = link.SourceId;
+            }
+            // 发起方自己没有 collab 入边：协作还在跑（CollabWaiting>0）时也算
+            if (root == null && CollabWaitingOf(owner) > 0) root = id;
+            return root;
+        }
+
+        private static int CollabWaitingOf(object owner) => owner switch
+        {
+            Session session => session.CollabWaiting,
+            LoopView loop => loop.CollabWaiting,
+            _ => 0
+        };
+
+        /// <summary>
+        /// 右键「协作视图」：从发起方出发按 lineage 收集全部衍生会话（旁路 / complain 等，多层都收），
+        /// 重新铺成一个协作视图；有旧协作视图先收掉（OpenCollabView 内处理）。
+        /// </summary>
+        private void OpenCollabFromLineage(string rootId)
+        {
+            if (string.IsNullOrWhiteSpace(rootId)) return;
+            object root = (object)_sessions.FirstOrDefault(
+                              s => string.Equals(s.Id, rootId, StringComparison.OrdinalIgnoreCase))
+                          ?? LoopOf(rootId);
+            if (root == null)
+            {
+                var edge = SessionLineage.All()
+                    .LastOrDefault(l => string.Equals(l.SourceId, rootId, StringComparison.OrdinalIgnoreCase));
+                if (string.Equals(edge?.SourceRole, "loop", StringComparison.OrdinalIgnoreCase))
+                    root = EnsureLoop(edge.SourceWorkspace, select: false, sessionId: rootId);
+            }
+            if (root == null) return;
+            // 成员由 OpenCollabView 按 lineage 递归展开（含旁路 / complain 等衍生会话）
+            OpenCollabView(root, []);
+        }
+
+        private static string IdOf(object owner) => owner switch
+        {
+            Session session => session.Id,
+            LoopView loop => loop.SessionId,
+            _ => null
+        };
+
+        /// <summary>按 lineage 把给定会话的全部衍生会话（多层）展开成同一个列表；未知的保留原样。</summary>
+        private List<object> ExpandLineage(IEnumerable<object> owners)
+        {
+            var result = new List<object>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var queue = new Queue<object>();
+            foreach (var owner in owners) queue.Enqueue(owner);
+            while (queue.Count > 0)
+            {
+                var owner = queue.Dequeue();
+                string id = IdOf(owner);
+                if (id == null) { result.Add(owner); continue; }
+                if (!seen.Add(id)) continue;
+                result.Add(owner);
+                foreach (var link in SessionLineage.Derived(id))
+                {
+                    if (string.IsNullOrWhiteSpace(link.Id) || seen.Contains(link.Id)) continue;
+                    var child = ResolveSession(link);
+                    if (child != null) queue.Enqueue(child);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>按 lineage 记录把一条衍生会话解析成壳里的会话视图（Worker 取已载入的，Loop 必要时建页）。</summary>
+        private object ResolveSession(SessionLink link)
+        {
+            if (string.Equals(link.Role, "loop", StringComparison.OrdinalIgnoreCase))
+                return LoopOf(link.Id) ?? EnsureLoop(link.Workspace, select: false, sessionId: link.Id);
+            return _sessions.FirstOrDefault(s => string.Equals(s.Id, link.Id, StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>
         /// 「平铺视图」：把所有打开的会话收进一个页面按 n×m 铺开，其它标签页关掉（会话不停）。
         /// 已经在平铺视图里就只切过去。
         /// </summary>
         private void OpenTiledView()
         {
-            if (_tiledPage != null)
+            if (_tiledPage != null && !_tiledCollab)
             {
                 _tabs.SelectTab(_tiledPage);
                 return;
             }
+            // 协作视图不是通用平铺视图：先把它的成员还原成标签页，再按「所有打开的会话」重建一个
+            if (_tiledPage != null) CloseTab(_tiledPage);
 
             var items = new List<TiledItem>();
             foreach (var tabPage in _tabs.Pages)
@@ -2698,6 +2816,8 @@ namespace OpenLoop.App
 
             var owners = new List<object> { initiator };
             owners.AddRange((members ?? []).Where(m => m != null && !ReferenceEquals(m, initiator)));
+            // 多层子级全部纳入：协作会话自己衍生的旁路 / complain 等也摆进来（按 lineage 递归展开）
+            owners = ExpandLineage(owners);
             var items = new List<TiledItem>();
             foreach (var owner in owners)
             {
@@ -2725,7 +2845,7 @@ namespace OpenLoop.App
             // 收进平铺的会话不再占标签页（CloseTab 只摘页面，会话与视图继续活着）
             foreach (var item in items)
                 if (item.Page.Parent != null) CloseTab(item.Page);
-            OpenTiledPage(Localization.T("协作：") + items[0].Page.Text, items);
+            OpenTiledPage(Localization.T("协作：") + items[0].Page.Text, items, collab: true);
         }
 
         /// <summary>取（必要时建）一个会话的标签页：平铺页与标签页共用同一个容器。</summary>
@@ -2743,7 +2863,7 @@ namespace OpenLoop.App
             return null;
         }
 
-        private void OpenTiledPage(string title, IReadOnlyList<TiledItem> items)
+        private void OpenTiledPage(string title, IReadOnlyList<TiledItem> items, bool collab = false)
         {
             var view = new TiledView { Dock = DockStyle.Fill };
             view.DetachRequested += OnTiledDetach;
@@ -2780,7 +2900,9 @@ namespace OpenLoop.App
             var page = new AntdUI.TabPage
             {
                 Text = title,
-                IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Muted),
+                IconSvg = collab
+                    ? UiIcons.Of(UiIcons.Collab, UiStyle.Accent)
+                    : UiIcons.Of(UiIcons.List, UiStyle.Muted),
                 ReadOnly = false,
                 Tag = view,
                 Dock = DockStyle.Fill
@@ -2789,6 +2911,7 @@ namespace OpenLoop.App
 
             _tiled = view;
             _tiledPage = page;
+            _tiledCollab = collab;
             _tabs.Pages.Add(page);
             view.SetItems(items);
             // 页面刚被收走：按当前状态刷一次图标，跑着的会话要靠它把呼吸节拍器叫起来
@@ -3011,6 +3134,7 @@ namespace OpenLoop.App
                 var items = tiled.Items.ToList();
                 if (_tiledPage == page) _tiledPage = null;
                 if (_tiled == tiled) _tiled = null;
+                _tiledCollab = false;
                 bool wasSelected = _tabs.SelectedTab == page;
                 _tabs.Pages.Remove(page);
                 tiled.Dispose();
@@ -3217,6 +3341,9 @@ namespace OpenLoop.App
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
+            // 协作期间：这一页属于某个协作（发起方或在衍生链上）时，可按 lineage 重建协作视图
+            if (!global && IsSessionTab(page) && CollabRootId(page.Tag) != null)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("协作视图")) { ID = "collabview" });
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("Close")) { Sub = close.ToArray() });
             items.Add(new AntdUI.ContextMenuStripItemDivider());
             // 最后一项：改进此 Tab 页（统一图标，起改进 Loop 会话，输入框预填界面层次信息）
@@ -3243,6 +3370,7 @@ namespace OpenLoop.App
                 case "closenactive": CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page)); break;
                 case "tile": OpenTiledView(); break;
                 case "addtile": AddToTiled(target); break;
+                case "collabview": OpenCollabFromLineage(CollabRootId(target.Tag)); break;
                 case "right": CloseRange(target, 1); break;
                 case "left": CloseRange(target, -1); break;
                 case "closeworker": CloseTabsWhere(page => page.Tag is Session); break;
@@ -3562,6 +3690,13 @@ namespace OpenLoop.App
             string svg = null;
             switch (page.Tag)
             {
+                // 协作期间（发起方还在等协作回调）：用协作视图图标代替会话状态图标
+                case Session collab when collab.CollabWaiting > 0:
+                    svg = FeatureIcon(UiIcons.Collab, UiStyle.Accent, collab.State);
+                    break;
+                case LoopView collabLoop when collabLoop.CollabWaiting > 0:
+                    svg = FeatureIcon(UiIcons.Collab, UiStyle.Loop, collabLoop.State);
+                    break;
                 case Session session:
                     svg = session.IsSideWork
                         ? FeatureIcon(UiIcons.List, UiStyle.Puppet, session.State)

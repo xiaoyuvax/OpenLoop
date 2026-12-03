@@ -81,6 +81,8 @@ namespace OpenLoop.App
                     + "hasTcf:typeof window.tcf!=='undefined',"
                     + "svg:(e=>e?{d:getComputedStyle(e).display,w:e.clientWidth,h:e.clientHeight,src:(e.src||'').slice(0,24)}:null)(document.getElementById('tcf-svg')),"
                     + "msg:(e=>e?{d:getComputedStyle(e).display,t:e.textContent}:null)(document.getElementById('tcf-msg')),"
+                    // 页面内被 ExecuteScriptAsync 吞掉的异常（含结构缺失）：由 viewer.js 记在窗口上
+                    + "lastError:window.__tcfLastError||null,"
                     + "body:document.body.clientWidth+'x'+document.body.clientHeight"
                     + "})";
                 Eval(probe, out string value, out string error);

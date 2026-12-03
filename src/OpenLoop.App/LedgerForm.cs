@@ -1,6 +1,9 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
+using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Web;
 
 namespace OpenLoop.App
@@ -32,6 +35,7 @@ namespace OpenLoop.App
         // 「隐藏已处理」只影响显示，不改状态；对源码/Harness 两个终态栏生效
         private bool _hideDoneSource;
         private bool _hideDoneHarness;
+        private int _initialTab = -1;
 
         /// <summary>页签索引（_tabs 里的加入顺序）：Harness 页的快捷入口按它定位初始页。</summary>
         internal const int TabUnknown = 0;
@@ -55,8 +59,12 @@ namespace OpenLoop.App
             _model = model?.Invoke()?.Trim() ?? "";
             _effort = effort?.Invoke() ?? "";
             _notify = notify;
-            // 调用方指定了初始页签（Harness 页的「问题分诊 / 源码问题」入口）就先切过去
-            if (initialTab >= 0 && initialTab < _tabs.Pages.Count) _tabs.SelectedIndex = initialTab;
+            // 调用方指定了初始页签（Harness 页的「问题分诊 / 源码问题 / 回归核验」入口）。
+            // 不能在 Show 之前设 SelectedIndex：AntdUI.Tabs 的 rects 数组在布局时才填充，
+            // 提前设非 0 页签会触发 style.SelectedIndexChanged 访问 rects[old] 越界、窗口打不开。
+            // 推迟到 Shown（rects 已就绪）再切。
+            _initialTab = initialTab;
+            if (_initialTab > 0) Shown += OnLedgerShown;
             Icon = UiIcons.App;
             _lblTitle.Text = Localization.T("问题账本") + " · " + _workspace;
             _picker.OnlyFree = _settings?.Invoke()?.OnlyFreeModels ?? true;
@@ -79,6 +87,15 @@ namespace OpenLoop.App
                 _settings?.Invoke()?.DecisionModel);
             Reload();
             _timer.Start();
+        }
+
+        private void OnLedgerShown(object sender, EventArgs e)
+        {
+            Shown -= OnLedgerShown;
+            if (IsDisposed) return;
+            int tab = _initialTab;
+            _initialTab = -1;
+            if (tab > 0 && tab < _tabs.Pages.Count) _tabs.SelectedIndex = tab;
         }
 
         /// <summary>处理 findings 用的模型：只作用于本窗口启动的会话，不写回设置。</summary>
@@ -753,6 +770,235 @@ namespace OpenLoop.App
             return sb.ToString();
         }
 
+        // ---- 人工核验页「让AI辅助我核验」：起会话 + 右侧栏 OpenUI 勾选表格 ----
+
+        /// <summary>
+        /// 人工核验页主操作：按勾选（空则全部）起一个「核验：…」会话，宿主在右侧栏挂一张带 checkbox 的表格，
+        /// 用户勾选核销或点某条「AI辅助」，页面把数据提交进这个会话，由 agent 回写 / 补充细节。
+        /// </summary>
+        private void OnManualAssist(object sender, EventArgs e)
+        {
+            var ids = Checked(_lstVerifyManual);
+            var entries = ids.Count == 0
+                ? _verifyManualEntries.ToList()
+                : _verifyManualEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
+            if (entries.Count == 0)
+            {
+                Log("人工核验栏没有条目");
+                return;
+            }
+            var host = Host;
+            if (host == null)
+            {
+                Log("无法启动会话：宿主窗体不可用");
+                return;
+            }
+            if (_model.Length == 0)
+            {
+                Log("没有配置模型，无法启动核验会话");
+                return;
+            }
+
+            string first = entries[0].Finding.Summary ?? entries[0].Finding.Id;
+            string title = "核验：" + (entries.Count == 1 ? first : $"{first} 等 {entries.Count} 条");
+            string sessionId = StartSession(host, title, _model, BuildManualAssistPrompt(entries, IsHostWorkspace));
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                Log("会话已启动，但没能拿到会话 id，右侧栏核验表格无法挂载");
+                return;
+            }
+
+            string error = ShowManualAssistTable(sessionId, entries);
+            Log(error == null
+                ? $"已启动「{title}」：{entries.Count} 条（{string.Join("、", entries.Select(x => x.Finding.Id))}）；右侧栏核验表格已打开"
+                : $"已启动「{title}」，但右侧栏核验表格打开失败：{error}");
+            Reload();
+        }
+
+        /// <summary>把核验条目落成一个 OpenUI 应用，并挂到该会话的右侧栏（浏览器）。返回 null=成功，否则错误说明。</summary>
+        private string ShowManualAssistTable(string sessionId, IReadOnlyList<FindingEntry> entries)
+        {
+            string skill = LoopAppPaths.FindSkill(_workspace, AppSettings.GlobalSkillsPath);
+            if (string.IsNullOrWhiteSpace(skill))
+                return "找不到 openui 技能（核验表格无法显示）";
+
+            const string name = "人工核验辅助";
+            string dir = LoopAppPaths.For(_workspace, sessionId, name);
+            try
+            {
+                Directory.CreateDirectory(dir);
+                if (!LoopAppPaths.SyncRuntime(dir, skill, out string syncError))
+                    return syncError;
+                WriteIfMissing(Path.Combine(dir, "index.html"), VerifyTableHtml);
+                File.WriteAllText(Path.Combine(dir, "app.js"),
+                    BuildVerifyTableJs(entries), new UTF8Encoding(false));
+                WriteIfMissing(Path.Combine(dir, "app.json"),
+                    JsonSerializer.Serialize(new { name, title = "人工核验辅助", window = "auto", size = new[] { 0, 0 } },
+                        new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception ex)
+            {
+                return "创建核验表格失败：" + ex.Message;
+            }
+
+            var host = Host;
+            var result = host?.LoopAppOpenFor(sessionId, name, window: "auto");
+            return result == null || !result.Ok
+                ? "打开核验表格失败：" + (result?.Message ?? "宿主不可用") : null;
+        }
+
+        private static void WriteIfMissing(string path, string content)
+        {
+            if (File.Exists(path)) return;
+            File.WriteAllText(path, content, new UTF8Encoding(false));
+        }
+
+        private const string VerifyTableHtml = """"
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>人工核验辅助</title>
+<link rel="stylesheet" href="./runtime/openui.css">
+</head>
+<body class="ui">
+<div class="page" id="app"></div>
+<script src="./runtime/openui.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
+"""";
+
+        /// <summary>
+        /// 生成表格：每条一行，含「核销」勾选框 + id / 摘要 / 引起改动 / 核验建议 + 每条「AI辅助」按钮。
+        /// 防误触：勾选只是选中，必须再点底部「提交核销 N 条」才提交；「AI辅助」先弹确认框。
+        /// 页面提交后会随 ui.submit 收起，提交前把所有选中项一次带过去。
+        /// </summary>
+        private static string BuildVerifyTableJs(IReadOnlyList<FindingEntry> entries)
+        {
+            var rows = entries.Select(e => new
+            {
+                id = e.Finding.Id,
+                summary = e.Finding.Summary ?? "",
+                evidence = e.Finding.Evidence ?? "",
+                suggestion = e.Finding.Suggestion ?? ""
+            }).ToList();
+            var json = JsonSerializer.Serialize(rows, new JsonSerializerOptions
+            {
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+            return $$"""
+// 人工核验辅助表：勾选核销 / 逐条 AI 辅助。数据由宿主生成，页面只渲染与提交。
+var ROWS = {{json}};
+var checkedIds = {};
+
+ui.ready(function () {
+  render();
+});
+
+function render() {
+  var head = ui.h('div.row.between', [
+    ui.h('h2', { text: '人工核验辅助' }),
+    ui.h('span.badge.accent', { text: ROWS.length + ' 条' })
+  ]);
+  var tip = ui.h('p.muted', { text: '勾选「核销」后点底部「提交核销」；「AI辅助」让会话给出细节与核验流程建议。提交后本页会收起，可重新打开继续。' });
+  var table = ui.h('table', null, [
+    ui.h('thead', null, ui.h('tr', null, [
+      ui.h('th', { text: '核销' }), ui.h('th', { text: 'ID' }),
+      ui.h('th', { text: '摘要' }), ui.h('th', { text: '引起改动 / 核验建议' }),
+      ui.h('th', { text: '操作' })
+    ])),
+    ui.h('tbody', null, ROWS.map(function (r) {
+      var cb = ui.h('input', { type: 'checkbox' });
+      cb.checked = !!checkedIds[r.id];
+      cb.onchange = function () { checkedIds[r.id] = cb.checked; syncFooter(); };
+      return ui.h('tr', null, [
+        ui.h('td', null, cb),
+        ui.h('td', null, ui.h('code', { text: r.id })),
+        ui.h('td', { text: r.summary }),
+        ui.h('td', null, [
+          ui.h('div.muted', { text: '改动：' + (r.evidence || '—') }),
+          ui.h('div.muted', { text: '核验：' + (r.suggestion || '—') })
+        ]),
+        ui.h('td', null, ui.h('button.btn.sm', { text: 'AI辅助', onclick: function () { assist(r); } }))
+      ]);
+    }))
+  ]);
+  var footer = ui.h('div.row.end', [
+    ui.h('button.btn', { text: '刷新列表', onclick: function () { render(); } }),
+    ui.h('button.btn.primary', { id: 'submitBtn', text: '提交核销 0 条', onclick: submitChecked })
+  ]);
+  ui.mount('#app', [head, tip, table, footer]);
+  syncFooter();
+}
+
+function checkedRows() {
+  return ROWS.filter(function (r) { return checkedIds[r.id]; });
+}
+
+function syncFooter() {
+  var b = ui.$('#submitBtn');
+  if (b) {
+    var n = checkedRows().length;
+    b.textContent = '提交核销 ' + n + ' 条';
+    b.disabled = n === 0;
+  }
+}
+
+async function submitChecked() {
+  var rows = checkedRows();
+  if (!rows.length) { ui.toast('先勾选要核销的条目', 'err'); return; }
+  var ok = await ui.confirm('确认把 ' + rows.length + ' 条标记为人工核验通过？\n' + rows.map(function (r) { return r.id; }).join('、'), { title: '提交核销' });
+  if (!ok) return;
+  var payload = { action: 'verified', ids: rows.map(function (r) { return r.id; }), rows: rows };
+  try {
+    await ui.submit(payload, '【人工核验核销】' + JSON.stringify(payload));
+    ui.toast('已提交核销', 'ok');
+  } catch (err) {
+    ui.toast('提交失败：' + err.message, 'err');
+  }
+}
+
+async function assist(r) {
+  var ok = await ui.confirm('让会话为 ' + r.id + ' 提供更多细节信息与核验流程建议？', { title: 'AI辅助核验' });
+  if (!ok) return;
+  var payload = { action: 'assist', id: r.id, row: r };
+  try {
+    await ui.submit(payload, '【AI辅助核验】' + r.id + ' ' + r.summary + '\n改动：' + (r.evidence || '—') + '\n核验建议：' + (r.suggestion || '—'));
+    ui.toast('已发给会话', 'ok');
+  } catch (err) {
+    ui.toast('提交失败：' + err.message, 'err');
+  }
+}
+""";
+        }
+
+        private static string BuildManualAssistPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("用户在「问题账本」的「人工核验」页点了「让AI辅助我核验」。这些是回归核验项（改动已落盘、结果还没验证）。");
+            sb.AppendLine("宿主已在右侧栏打开一张可勾选的核验表格：每条有「核销」勾选框和「AI辅助」按钮。用户在页面上提交的内容会作为消息发到本会话。");
+            sb.AppendLine();
+            foreach (var entry in entries)
+            {
+                sb.Append("- ").Append(entry.Finding.Id).Append(" · ").AppendLine(entry.Finding.Summary);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
+                    sb.Append("  哪次改动引起：").AppendLine(entry.Finding.Evidence);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Suggestion))
+                    sb.Append("  怎么验：").AppendLine(entry.Finding.Suggestion);
+            }
+            sb.AppendLine();
+            sb.AppendLine("你要做两件事：");
+            sb.AppendLine("1. 用户点某条「AI辅助」时：结合源码与「怎么验」，给出这条核验项更多细节信息、具体核验步骤与预期结果，让用户能据此人工判断；不要替用户下通过/未通过的结论。");
+            sb.AppendLine("2. 用户在表格里勾选核销并提交时：对用户提交的每个 id 调 MarkFinding(id, status=\"verified\", verify=\"passed\", note=\"用户人工核验通过\") 回写。");
+            sb.AppendLine("没法自动确认的（需视觉/交互手感等真人判断）就描述清楚怎么判断，把结论留给用户，不要擅自标 verified。");
+            sb.AppendLine("不要提交、不要发布、不要替换二进制。");
+            if (loop)
+                sb.AppendLine("你是本工作区的 Loop：二进制替换与换版一律走迭代流程。");
+            return sb.ToString();
+        }
+
         private static string BuildVerifyClassifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
@@ -922,12 +1168,11 @@ namespace OpenLoop.App
         /// 起一个干活会话：本账本工作区是 OpenLoop 自身（源码工作树）时起 Loop 会话，
         /// 否则起该项目的 Worker 会话。模型与强度用本窗口工具栏选定的那份。
         /// </summary>
-        private void StartSession(MainForm host, string title, string model, string prompt)
+        private string StartSession(MainForm host, string title, string model, string prompt)
         {
-            if (IsHostWorkspace)
-                host.OpenLedgerSession(_workspace, title, model, _effort, prompt);
-            else
-                host.OpenWorkerSession(_workspace, title, model, _effort, prompt);
+            return IsHostWorkspace
+                ? host.OpenLedgerSession(_workspace, title, model, _effort, prompt)
+                : host.OpenWorkerSession(_workspace, title, model, _effort, prompt);
         }
 
         private static string BuildProcessPrompt(IReadOnlyList<FindingEntry> entries, bool loop)

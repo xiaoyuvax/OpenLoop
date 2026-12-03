@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Service.Logging;
 
@@ -12,7 +11,9 @@ namespace OpenLoop.Service.Worker
     /// 调它的 Puppet A 面动作 StartRecoveryAction（ConnMan 依次切换节点并真发一次免费模型请求验证），
     /// 期间轮询 RecoveryState，ready 后由这里给原会话发「继续」；exhausted 表示 ConnMan 本轮节点已试完，收工。
     /// ConnMan 没在运行或连不上都继续重试（它可能在更新/重启）：前 3 次间隔 5 秒，之后指数退避。
-    /// 只有用户又动了这个会话（发消息、停、换模型…）才停。
+    /// 只有用户又动了这个会话（发消息、停、换模型…）才停；连续换不回可用节点（<see cref="MaxAutoAttempts"/> 次）也停。
+    /// 额度耗尽（provider.free-limit，即便上游建议很久后重置）正是换节点的触发条件，不是停手条件：
+    /// 免费额度按节点计，这个节点耗尽就换下一个再验证，不要因为「建议 N 小时后重试」提前 return 不通知 ConnMan。
     /// </summary>
     public static class FreeLimitRecovery
     {
@@ -27,7 +28,7 @@ namespace OpenLoop.Service.Worker
         private static readonly Dictionary<string, CancellationTokenSource> Loops = new(StringComparer.OrdinalIgnoreCase);
         private static readonly object Gate = new();
 
-        /// <summary>同一会话连续自动恢复的次数（用户动过会话就清零）：换节点不解决额度耗尽，得有个头。</summary>
+        /// <summary>同一会话连续自动恢复的次数（用户动过会话就清零）：连续换不回可用节点，得有个头。</summary>
         /// <remarks>
         /// Epoch 记的是「我们自己那次继续所产生的计数」，不是失败那一刻的计数：
         /// 自愈发「继续」本身会走 Send、把 UserEpoch 加一，拿失败时的计数当基准，
@@ -35,11 +36,8 @@ namespace OpenLoop.Service.Worker
         /// </remarks>
         private static readonly Dictionary<string, (int Count, int? Epoch)> Attempts = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>连续自动恢复上限：两次都换不回可用节点，说明不是节点的问题。</summary>
+        /// <summary>连续自动恢复上限：两次都换不回可用节点，先收手，等用户再发消息重新计数。</summary>
         internal const int MaxAutoAttempts = 2;
-
-        /// <summary>上游建议等待超过这个长度就不值得等（免费额度按天重置，等来的是同一堵墙）。</summary>
-        internal static readonly TimeSpan MaxWaitHint = TimeSpan.FromMinutes(10);
 
         private enum WaitResult { Ready, Retry, Cancelled, Exhausted }
 
@@ -50,15 +48,14 @@ namespace OpenLoop.Service.Worker
         /// </summary>
         public static void TryStart(string sessionId, string model, Func<int?> userEpoch, Func<string, bool> sendContinue,
             string key = null)
-            => TryStart(sessionId, model, null, userEpoch, sendContinue, null, key);
+            => TryStart(sessionId, model, userEpoch, sendContinue, null, key);
 
         /// <summary>
-        /// 同上，另外拿到这一轮的失败文案与一条「只写进对话、不新开一轮」的宿主提示通道：
-        /// 额度确实耗尽时换节点没用，直接停并告诉用户什么时候恢复。
+        /// 同上，另外拿到一条「只写进对话、不新开一轮」的宿主提示通道：
+        /// 连续自动恢复到了上限时告诉用户，别再空转。
         /// </summary>
-        /// <param name="failureText">本轮失败文案（含 DescribeFailure 追加的等待提示）。</param>
         /// <param name="notice">宿主提示落点：写成对话里的一行提示，不能新开一轮（新开的轮次照样撞同一堵墙）。</param>
-        public static void TryStart(string sessionId, string model, string failureText, Func<int?> userEpoch,
+        public static void TryStart(string sessionId, string model, Func<int?> userEpoch,
             Func<string, bool> sendContinue, Action<string> notice, string key = null)
         {
             if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(model)) return;
@@ -66,7 +63,14 @@ namespace OpenLoop.Service.Worker
             if (!model.StartsWith("opencode/", StringComparison.OrdinalIgnoreCase)) return;
             key = string.IsNullOrWhiteSpace(key) ? sessionId : key.Trim();
 
-            if (GiveUpOnQuota(key, sessionId, failureText, userEpoch, notice)) return;
+            if (CountAttempt(key, userEpoch))
+            {
+                int count = Attempts.TryGetValue(key, out var record) ? record.Count : MaxAutoAttempts;
+                AppLog.Info($"免费额度恢复：本会话已连续自动恢复 {count} 次仍不可用，不再重试（会话 {sessionId}）");
+                notice?.Invoke($"自动恢复已连续尝试 {count} 次仍不可用，不再自动重试。"
+                               + "请确认额度或手动发一条消息重新开始。");
+                return;
+            }
 
             var cts = new CancellationTokenSource();
             lock (Gate)
@@ -77,22 +81,6 @@ namespace OpenLoop.Service.Worker
             }
 
             _ = Task.Run(() => RunAsync(sessionId, key, model, userEpoch, sendContinue, cts));
-        }
-
-        /// <summary>
-        /// 额度是不是「真的耗尽、等不起」：配额类错误且上游建议等待 ≥ <see cref="MaxWaitHint"/>。
-        /// 纯判定：宿主据此决定「停并告知重置时间」，不换节点、不发「继续」。
-        /// </summary>
-        internal static bool QuotaExhausted(string failureText)
-            => QuotaVerdict(failureText) != null;
-
-        /// <summary>额度耗尽的宿主提示文案（不耗尽返回 null）。</summary>
-        internal static string QuotaVerdict(string failureText)
-        {
-            if (!ServerNotice.IsFreeLimit(failureText)) return null;
-            if (!ServerNotice.TryParseRetryHint(failureText, out TimeSpan wait) || wait < MaxWaitHint) return null;
-            return "额度已耗尽，约 " + Humanize(wait) + "后重置（上游建议），不再自动重试。"
-                   + "换节点解决不了额度问题；重置后再发消息即可继续。";
         }
 
         /// <summary>
@@ -115,41 +103,6 @@ namespace OpenLoop.Service.Worker
                 Attempts[key] = (record.Count + 1, epoch + 1);
                 return false;
             }
-        }
-
-        /// <summary>
-        /// 额度已耗尽且上游给了「很久以后」的重置时间：不换节点、不发「继续」，只留日志与一条宿主提示。
-        /// 也管「同一会话连续自动恢复已经到上限」：两次换节点都救不回来，再换就是空转。
-        /// 返回 true = 别再自愈了。
-        /// </summary>
-        private static bool GiveUpOnQuota(string key, string sessionId, string failureText, Func<int?> userEpoch,
-            Action<string> notice)
-        {
-            if (QuotaVerdict(failureText) is { } verdict)
-            {
-                AppLog.Info($"免费额度恢复：额度已耗尽，不再自动重试（会话 {sessionId}）");
-                lock (Gate) Attempts.Remove(key);
-                notice?.Invoke(verdict);
-                return true;
-            }
-
-            if (!CountAttempt(key, userEpoch)) return false;
-
-            int count = Attempts.TryGetValue(key, out var record) ? record.Count : MaxAutoAttempts;
-            AppLog.Info($"免费额度恢复：本会话已连续自动恢复 {count} 次仍不可用，不再重试（会话 {sessionId}）");
-            notice?.Invoke($"自动恢复已连续尝试 {count} 次仍不可用，不再自动重试。"
-                           + "请确认额度或手动发一条消息重新开始。");
-            return true;
-        }
-
-        /// <summary>等待时长的口语说法（与 <see cref="ServerNotice.RetryHint"/> 同一套单位）。</summary>
-        internal static string Humanize(TimeSpan wait)
-        {
-            string hint = ServerNotice.RetryHint(wait);
-            int start = hint.IndexOf("建议 ", StringComparison.Ordinal);
-            if (start < 0) return "";
-            string body = hint[(start + 3)..].TrimEnd('）');
-            return body.Replace("后重试", "", StringComparison.Ordinal);
         }
 
         private static async Task RunAsync(string sessionId, string key, string model, Func<int?> userEpoch,

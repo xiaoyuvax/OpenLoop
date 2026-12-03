@@ -177,7 +177,7 @@ Allow?</value>
     <value>Session</value>
   </data>
   <data name="ColStarted" xml:space="preserve">
-    <value>Started</value>
+    <value>Last active</value>
   </data>
   <data name="ColState" xml:space="preserve">
     <value>State</value>
@@ -2032,6 +2032,9 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="加入平铺视图" xml:space="preserve">
     <value>Add to tiled view</value>
+  </data>
+  <data name="协作视图" xml:space="preserve">
+    <value>Collaboration view</value>
   </data>
   <data name="关闭右侧所有页面" xml:space="preserve">
     <value>Close all right-side pages</value>

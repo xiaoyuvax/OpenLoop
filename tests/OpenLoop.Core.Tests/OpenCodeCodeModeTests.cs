@@ -124,4 +124,38 @@ public class OpenCodeCodeModeTests
         Assert.False(OpenCodeReasoner.IsProbeCall(Call("read", "{\"path\":\"a.cs\"}")));
         Assert.False(OpenCodeReasoner.IsProbeCall(null));
     }
+
+    [Fact]
+    public void Host_rejected_native_call_is_recognized()
+    {
+        // 实测（I-537f8efe）：原生 shell/读文件被宿主拒绝后模型原地重试，一轮烧掉几十步。
+        var rejected = new OpenCodeNativeTool("call_1", "shell", "{\"command\":\"git status\"}",
+            Ok: false, Output: "permission.rejected：" + OpenCodeClient.NativeToolHint, Status: "error", DurationMs: 5);
+        Assert.True(OpenCodeReasoner.IsRejectedCall(rejected));
+        // 工具自己执行失败（不是宿主拒绝）不算，别把真实的失败当循环
+        Assert.False(OpenCodeReasoner.IsRejectedCall(new OpenCodeNativeTool(
+            "call_1", "shell", "{}", Ok: false, Output: "exit code 1", Status: "error", DurationMs: 5)));
+        Assert.False(OpenCodeReasoner.IsRejectedCall(Call("shell", "{\"command\":\"git status\"}")));
+    }
+
+    [Fact]
+    public void Rejected_hint_mentions_text_protocol()
+    {
+        Assert.Contains("tool-call", OpenCodeReasoner.RejectedHint, StringComparison.Ordinal);
+        Assert.Contains("tool-result", OpenCodeReasoner.RejectedHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Single_rejected_call_per_step_counts_as_streak_step()
+    {
+        // 实测（I-2d41c1d6）：每步只有一次被拒原生调用，单步阈值不触发，一轮烧掉近百步。
+        var rejected = new OpenCodeNativeTool("call_1", "shell", "{\"command\":\"git status\"}",
+            Ok: false, Output: "permission.rejected：" + OpenCodeClient.NativeToolHint, Status: "error", DurationMs: 5);
+        Assert.True(OpenCodeReasoner.IsRejectedStep([rejected], ""));
+        // 已经按文本协议发出调用的步骤不算退化
+        Assert.False(OpenCodeReasoner.IsRejectedStep([rejected], "tool-call: {\"tool\":\"Shell\",\"args\":{}}"));
+        // 工具自己执行失败不算
+        Assert.False(OpenCodeReasoner.IsRejectedStep([new OpenCodeNativeTool(
+            "call_1", "shell", "{}", Ok: false, Output: "exit code 1", Status: "error", DurationMs: 5)], ""));
+    }
 }

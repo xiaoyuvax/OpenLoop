@@ -1695,6 +1695,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
   const [evolve, setEvolve] = useState(null);
   const [iteration, setIteration] = useState(null);
   const [plan, setPlan] = useState('');
+  const [planData, setPlanData] = useState([]);
   const [model, setModel] = useState('');
   const [ruleName, setRuleName] = useState('');
   const [ruleText, setRuleText] = useState('');
@@ -1871,6 +1872,19 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
             }
           }, t('开始迭代')),
           h(Button, {
+            // 计划里壳节点有变化才可点（与 WinForms 迭代窗口同一判据与文案）
+            disabled: iteration?.state === 'running'
+              || !(planData || []).some(p => p.role === 'shell' && p.update !== false),
+            onClick: async () => {
+              const ws = workspace.trim();
+              if (!ws) return message.warning(t('先填工作目录'));
+              try {
+                setIteration(await post('/api/loop/iteration', { workspace: ws, shell: true, publishMode, shellOnly: true }));
+                setTimeout(pollIteration, 2000);
+              } catch (e) { message.error(t('迭代启动失败：') + e.message); }
+            }
+          }, t('仅更新壳')),
+          h(Button, {
             disabled: iteration?.state === 'running',
             onClick: async () => {
               const ws = workspace.trim();
@@ -1886,6 +1900,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
                 if (r.pushBlocked) lines.push(t('推送无效（仓库只有本地副本）：') + r.pushBlocked);
                 for (const p of r.plan || []) lines.push(`${p.role} → ${p.target}${p.update === false ? t('（跳过）') : ''}`);
                 setPlan(lines.join('\n'));
+                setPlanData(r.plan || []);
               } catch (e) { message.error(t('生成计划失败：') + e.message); }
             }
           }, t('生成计划')),

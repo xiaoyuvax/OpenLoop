@@ -177,7 +177,7 @@
     <value>会话</value>
   </data>
   <data name="ColStarted" xml:space="preserve">
-    <value>开始</value>
+    <value>活动时间</value>
   </data>
   <data name="ColState" xml:space="preserve">
     <value>状态</value>
@@ -2032,6 +2032,9 @@
   </data>
   <data name="加入平铺视图" xml:space="preserve">
     <value>加入平铺视图</value>
+  </data>
+  <data name="协作视图" xml:space="preserve">
+    <value>协作视图</value>
   </data>
   <data name="关闭右侧所有页面" xml:space="preserve">
     <value>关闭右侧所有页面</value>

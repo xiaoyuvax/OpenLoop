@@ -8,9 +8,33 @@
   let view = null;          // three 视图（首次 gltf 时创建，之后复用）
   let state = 'idle';       // idle | loading | ready | error: …
 
+  // 页面结构与每次 show* 的异常都记在窗口上：宿主经 TargetPreviewDiagnostics / TargetPreviewEval
+  // 一次取回，不再只靠 ExecuteScriptAsync 的成功与否（缺 #tcf-msg 曾让 svg 预览空白了 4 个版本）。
+  window.__tcfLastError = null;
+  const missing = [['tcf-svg', svg], ['tcf-html', html], ['tcf-canvas', canvas], ['tcf-msg', msg]]
+    .filter(([, el]) => !el).map(([id]) => '#' + id);
+  if (missing.length) {
+    window.__tcfLastError = '预览页结构不完整，缺少 ' + missing.join(' / ');
+    console.error(window.__tcfLastError);
+    return;
+  }
+
   function show(el) {
     for (const n of [svg, html, canvas]) n.style.display = n === el ? 'block' : 'none';
     if (el !== canvas) msg.style.display = 'none';
+  }
+
+  // 包一层：异常不再被 ExecuteScriptAsync 吞掉——记进 __tcfLastError、显示在覆盖层并继续抛给宿主。
+  function guard(name, fn) {
+    window.__tcfLastError = null;
+    try {
+      fn();
+    } catch (e) {
+      window.__tcfLastError = name + ': ' + ((e && e.stack) || (e && e.message) || e);
+      if (msg) say(window.__tcfLastError);
+      console.error(window.__tcfLastError);
+      throw e;
+    }
   }
 
   function say(text) {
@@ -72,27 +96,34 @@
 
   window.tcf = {
     showSvg(base64) {
-      show(svg);
-      svg.src = 'data:image/svg+xml;base64,' + base64;
+      guard('showSvg', () => {
+        show(svg);
+        svg.src = 'data:image/svg+xml;base64,' + base64;
+      });
     },
 
     showHtml(url) {
-      show(html);
-      html.src = url;
+      guard('showHtml', () => {
+        show(html);
+        html.src = url;
+      });
     },
 
     // 单文件 html 的内存态预览：内容直接进 srcdoc，不读磁盘、不需要 URL 拦截
     showHtmlInline(text) {
-      show(html);
-      html.srcdoc = text == null ? '' : String(text);
+      guard('showHtmlInline', () => {
+        show(html);
+        html.srcdoc = text == null ? '' : String(text);
+      });
     },
 
     // 加载资产（只读）并把覆盖层叠加留到 applyOverlay；异步结果看 sceneState。
     showGltf(url) {
-      show(canvas);
-      say('');
-      state = 'loading';
-      ensureView().then(async (v) => {
+      guard('showGltf', () => {
+        show(canvas);
+        say('');
+        state = 'loading';
+        ensureView().then(async (v) => {
         if (v.url === url) { state = 'ready'; return; }
         if (v.model) v.scene.remove(v.model);
         v.model = null;
@@ -107,7 +138,9 @@
         state = 'ready';
       }).catch((e) => {
         state = 'error: ' + ((e && e.message) || e);
+        window.__tcfLastError = 'showGltf: ' + ((e && e.stack) || (e && e.message) || e);
         say(state.slice(7));
+      });
       });
     },
 

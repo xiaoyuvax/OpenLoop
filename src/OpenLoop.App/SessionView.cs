@@ -1732,7 +1732,7 @@ namespace OpenLoop.App
         /// <summary>转给 Loop 的用户反馈：只带一句，上下文由 Loop 用 ReadSession 按需读源会话。</summary>
         private string ComplaintText(string complaint)
             => ComposeComplaint("Worker", Session.Title, complaint,
-                ChatHistory.PathFor(Session.Workspace, Session.Id), Session.Workspace);
+                ChatHistory.PathFor(Session.Workspace, Session.Id), Session.Workspace, Session.Id);
 
         /// <summary>@ 引用另一个会话时附带的轮数：账本 limit.mention_turns，同样可配置与演化。</summary>
         internal static int MentionTurns(string workspace)
@@ -1763,13 +1763,17 @@ namespace OpenLoop.App
 
         /// <summary>Worker 与 Loop 的 /complain 共用同一段反馈格式，只有申诉对象不同。</summary>
         internal static string ComposeComplaint(string role, string title,
-            string complaint, string historyPath = null, string workspace = null)
+            string complaint, string historyPath = null, string workspace = null, string sessionId = null)
         {
             var sb = new StringBuilder();
             sb.Append("[用户反馈] 对 ").Append(role).Append(" 表现不满（会话「")
                 .Append(title).Append("」）：").AppendLine(complaint);
             sb.Append("需要轮次与工具细节时用 ReadSession 工具读源会话（session=\"").Append(title)
                 .AppendLine("\"，offset/count 可选）。");
+            // 会话 id 与落盘文件名是两个命名空间：不写清楚，agent 会把 <哈希>.json 当成 id 去开会话
+            if (!string.IsNullOrWhiteSpace(sessionId))
+                sb.Append("源会话 id：").Append(sessionId)
+                    .AppendLine("（ReadSession 认这个 id；下面的 .json 文件名只是落盘文件名，不是会话 id）");
             if (!string.IsNullOrWhiteSpace(historyPath))
                 sb.Append("会话已关闭时再读文件：").AppendLine(historyPath);
             if (!string.IsNullOrWhiteSpace(workspace))

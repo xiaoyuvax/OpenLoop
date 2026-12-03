@@ -1171,6 +1171,7 @@ namespace OpenLoop.App
                 Abnormal(item) ? AbnormalColor
                 : item.Pinned ? PinnedColor
                 : Stopped(item) ? NormalStopColor
+                : Done(item) ? NormalDoneColor
                 : Color.Empty;
             Color state = status.A != 0 ? status
                 : ReferenceEquals(_dragTarget, tile) ? UiStyle.Accent
@@ -1178,13 +1179,14 @@ namespace OpenLoop.App
             if (tile.State == state) return;
             tile.State = state;
             bool lit = status.A != 0;
+            Color fore = lit ? ContrastOn(state) : Color.Empty;
             tile.Overlay.BackColor = state;
             if (tile.Bar != null && !tile.Bar.IsDisposed)
                 tile.Bar.BackColor = lit ? state : UiStyle.SecondaryBack;
             if (tile.Title != null && !tile.Title.IsDisposed)
-                tile.Title.ForeColor = lit ? Color.White : UiStyle.Text;
+                tile.Title.ForeColor = lit ? fore : UiStyle.Text;
             if (tile.Close != null && !tile.Close.IsDisposed)
-                tile.Close.IconSvg = UiIcons.Of(UiIcons.Close, lit ? Color.White : UiStyle.Muted);
+                tile.Close.IconSvg = UiIcons.Of(UiIcons.Close, lit ? fore : UiStyle.Muted);
             tile.FrameSync?.Invoke();
             tile.Invalidate();
         }
@@ -1213,11 +1215,18 @@ namespace OpenLoop.App
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
-        /// <summary>状态高亮色：固定 = Tailwind Cyan 500 / 异常中止 = Crimson / 正常停止 = Tailwind Emerald 500。
-        /// 高亮 = 标题栏背景 + 方块外框同一颜色连成整体，标题文字转浅色。固定优先于停止。</summary>
+        /// <summary>状态高亮色：固定 = Tailwind Cyan 500 / 异常中止 = LightCoral / 用户停止 = MistyRose / 正常结束 = MintCream。
+        /// 高亮 = 标题栏背景 + 方块外框同一颜色连成整体，标题文字按底色明暗自动取对比色。固定优先于停止。</summary>
         private static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
-        private static readonly Color AbnormalColor = Color.FromArgb(0xDC, 0x14, 0x3C);
-        private static readonly Color NormalStopColor = Color.FromArgb(0x10, 0xB9, 0x81);
+        private static readonly Color AbnormalColor = Color.FromArgb(0xF0, 0x80, 0x80);
+        private static readonly Color NormalStopColor = Color.FromArgb(0xFF, 0xE4, 0xE1);
+        private static readonly Color NormalDoneColor = Color.FromArgb(0xF5, 0xFF, 0xFA);
+
+        /// <summary>浅底（如 MistyRose / MintCream）上白字看不清，按感知亮度切到固定深色文字（底色不随主题，文字也不能随主题）。</summary>
+        private static Color ContrastOn(Color back) =>
+            back.R * 0.299 + back.G * 0.587 + back.B * 0.114 > 180
+                ? Color.FromArgb(0x1F, 0x1F, 0x1F)
+                : Color.White;
 
         /// <summary>用户主动停止（非异常中止）：状态为 Interrupted 且不是失败轮。点击后由宿主恢复状态，标记随之消失。</summary>
         private static bool Stopped(TiledItem item) => item.Owner switch
@@ -1225,6 +1234,16 @@ namespace OpenLoop.App
             Session session => session.State == SessionState.Interrupted && !session.Failed
                                && !FailedTurn(session.Book),
             LoopView loop => loop.State == SessionState.Interrupted && !loop.Failed
+                             && !FailedTurn(loop.Book),
+            _ => false
+        };
+
+        /// <summary>模型输出完毕的正常结束（非用户停止、非异常）：状态为 Done 且不是失败轮。</summary>
+        private static bool Done(TiledItem item) => item.Owner switch
+        {
+            Session session => session.State == SessionState.Done && !session.Failed
+                               && !FailedTurn(session.Book),
+            LoopView loop => loop.State == SessionState.Done && !loop.Failed
                              && !FailedTurn(loop.Book),
             _ => false
         };

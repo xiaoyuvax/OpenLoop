@@ -1,4 +1,3 @@
-using OpenLoop.Core.Messages;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
@@ -10,7 +9,7 @@ namespace OpenLoop.Service.Tests
     /// <summary>
     /// 每一轮的模型/强度要按「这一轮实际用的」落盘，不是写会话当前值：
     /// 写当前值会让换模型前后的轮次全被记成同一个，重开时 ModelChanged 也永远判不出来。
-    /// 另含「额度已耗尽就别再自愈」的判定（换节点解决不了额度问题）。
+    /// 另含免费额度自愈的连续尝试计数（自愈发「继续」本身不算用户动过会话）。
     /// </summary>
     public class TurnModelPersistTests : IDisposable
     {
@@ -138,45 +137,6 @@ namespace OpenLoop.Service.Tests
             Assert.Contains("模型已从", model);
             Assert.DoesNotContain("推理强度", model);
             Assert.Null(WorkerSessionHost.ModelSwitchNotice("opencode/a", "opencode/a", "low", "low"));
-        }
-
-        /// <summary>配额类错误 + 上游说「很久以后」重置 = 额度真的耗尽：不换节点、不发「继续」。</summary>
-        [Theory]
-        [InlineData("provider.free-limit：Free usage limit reached.（上游建议 21.7 小时后重试）", true)]
-        [InlineData("provider.free-limit：Free usage limit reached.（上游建议 5 分钟后重试）", false)]
-        [InlineData("provider.free-limit：Free usage limit reached.", false)]
-        [InlineData("HTTP 429 Too Many Requests（上游建议 2 小时后重试）", false)]
-        [InlineData("connection refused", false)]
-        public void Quota_is_exhausted_only_when_upstream_suggests_a_long_wait(string text, bool expected)
-            => Assert.Equal(expected, FreeLimitRecovery.QuotaExhausted(text));
-
-        [Fact]
-        public void Exhausted_quota_notice_tells_the_user_when_it_resets()
-        {
-            string verdict = FreeLimitRecovery.QuotaVerdict(
-                "provider.free-limit：Free usage limit reached.（上游建议 21.7 小时后重试）");
-
-            Assert.Contains("21.7", verdict);
-            Assert.Contains("重置", verdict);
-            Assert.Contains("不再自动重试", verdict);
-            Assert.Null(FreeLimitRecovery.QuotaVerdict("provider.free-limit：Free usage limit reached."));
-        }
-
-        /// <summary>额度耗尽时连 ConnMan 都不该请：只留一条宿主提示，不发「继续」。</summary>
-        [Fact]
-        public void Exhausted_quota_does_not_start_any_recovery()
-        {
-            string notice = null;
-            string continued = null;
-
-            FreeLimitRecovery.TryStart("sess-1", "opencode/model-a",
-                ServerNotice.FailedPrefix + "provider.free-limit：Free usage limit reached.（上游建议 21.7 小时后重试）",
-                () => 1, text => { continued = text; return true; }, text => notice = text,
-                "turn-model-persist-quota");
-
-            Assert.Null(continued);
-            Assert.NotNull(notice);
-            Assert.Contains("重置", notice);
         }
 
         /// <summary>

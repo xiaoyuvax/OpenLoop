@@ -107,7 +107,7 @@ namespace OpenLoop.Core.OpenCode
         private readonly string _password;
         private readonly bool _owns;
 
-        private const string NativeToolHint =
+        internal const string NativeToolHint =
             "工具由调用方执行，不要提及这次拒绝。" +
             "改用文本协议：输出一行 tool-call: {\"tool\":\"<name>\",\"args\":{...}}。";
 

@@ -356,6 +356,11 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 - 不能用 `file://`：glTF 的外部 `.bin`/贴图在 `file://` 下被 CORS 挡。
 - 宿主 → 页面只走 `ExecuteScriptAsync`（`window.tcf.setSource(text)` / `setScene(json)`）；
   **页面 → 宿主无通道**：不装 shim、不上报消息、不注册 Puppet 实例。
+- 可观测面（只读排查，不是回传通道）：页面把每次 `show*` 的结构缺失与异常记进
+  `window.__tcfLastError`（`viewer.js` 初始化时断言各 `getElementById` 非空，缺元素直接报
+  「预览页结构不完整」）。宿主用 `TargetPreviewDiagnostics` 读页面状态（含 `lastError`）、
+  `TargetPreviewEval(js)` 在预览页里跑一段 JS 并取回结果/异常——两者都在壳侧按需调用，
+  不走 WebMessage。预览空白时先看 `lastError`，别只看 C# 侧的 `ExecuteScriptAsync` 成功与否。
 - 安全：`IsWebMessageEnabled=false`、`IsDevToolsEnabled=false`、右键菜单关；
   `NewWindowRequested` 全取消；只允许两个虚拟域与 `about:blank`；`PermissionRequested` 全拒；
   HTML 再套 `iframe sandbox="allow-scripts"`（不给 `allow-same-origin`）。

@@ -415,6 +415,18 @@ namespace OpenLoop.Service.Loop
                     OpenLoop.Service.Web.SessionBoard.Finished(
                         AgentIdentity.IdForLoop(session.Id, session.Workspace));
 
+                // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
+                // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
+                // 必须排在 Persist 之前：提示是这一轮唯一的结论，只留在内存里重启后就没了。
+                if (result.Outcome == "error"
+                    && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
+                    && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
+                {
+                    FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
+                        t => Send(id, "task", t, noticeKind: "host"),
+                        notice: t => NoteHost(session, t));
+                }
+
                 RaiseChanged(id);
                 Persist(session);
 
@@ -425,18 +437,6 @@ namespace OpenLoop.Service.Loop
                     session.BackgroundWarned = true;
                     EnqueueAuto(session, OpenLoop.Core.OpenCode.NativeBackground.Warning(result.NativeBackground),
                         "host");
-                }
-
-                // 免费额度耗尽：先判额度是不是真的耗尽（上游给了「很久以后重置」就停，换节点没用），
-                // 否则让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
-                // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
-                if (result.Outcome == "error"
-                    && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
-                    && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
-                {
-                    FreeLimitRecovery.TryStart(id, failedModel, result.ErrorMessage, () => UserEpochOf(id),
-                        t => Send(id, "task", t, noticeKind: "host"),
-                        t => NoteHost(session, t));
                 }
             });
         }

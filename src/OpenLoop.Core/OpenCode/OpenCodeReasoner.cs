@@ -175,6 +175,31 @@ namespace OpenLoop.Core.OpenCode
         internal static bool LooksLikeProbeLoop(IReadOnlyList<OpenCodeNativeTool> native, string text)
             => IsProbeStep(native, text) && native.Count(IsProbeCall) >= ProbeLoopLimit;
 
+        /// <summary>宿主拒绝原生调用（<see cref="OpenCodeClient.NativeToolHint"/>）连撞几次就打断本步。</summary>
+        internal const int RejectedLoopLimit = 3;
+
+        /// <summary>原生调用被宿主拒绝后的纠正提示：这类调用在本会话永远不会生效，重试只是烧步。</summary>
+        public const string RejectedHint =
+            "\n[system]\nYour native tool calls were rejected by the host: native shell/read/write calls are not " +
+            "executed in this session, retrying them can never succeed. Do not call native tools again. Print " +
+            "exactly one line `tool-call: {\"tool\":\"<name>\",\"args\":{...}}` and wait for tool-result, or answer " +
+            "in plain text.\n";
+
+        /// <summary>这一步的这次原生调用被宿主当场拒绝（不是工具自己执行失败）。</summary>
+        internal static bool IsRejectedCall(OpenCodeNativeTool tool)
+            => tool is { Ok: false } && (tool.Output ?? "").Contains("工具由调用方执行", StringComparison.Ordinal);
+
+        /// <summary>
+        /// 这一步撞了宿主拒绝、又没有发出文本协议调用：单步只有一次也要计入跨步累计。
+        /// 实测（I-2d41c1d6）每步一次被拒原生调用，单步阈值永远不触发，一轮烧掉近百步。
+        /// </summary>
+        internal static bool IsRejectedStep(IReadOnlyList<OpenCodeNativeTool> native, string text)
+        {
+            if (native is not { Count: > 0 } || !native.Any(IsRejectedCall)) return false;
+            return string.IsNullOrEmpty(text) ||
+                   !text.Contains("tool-call:", StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>
         /// 每步只发一个 echo 探针时单步阈值永远不触发（分诊会话实测 38 步每步一个 echo）：
         /// 跨步累计到第三步纠正一次，之后每三步再提醒，避免每步都多打一次模型。
@@ -215,33 +240,49 @@ namespace OpenLoop.Core.OpenCode
             // 空转探针攒到 3 次就在本轮内收尾：等整轮回来再补提示，38 步已经烧完、额度也可能耗尽。
             int probes = 0;
             bool probeStop = false;
+            // 被宿主拒绝的原生调用同样在单次调用内就打断：每次投递都要一次模型往返，几十步全是白烧。
+            int rejected = 0;
+            bool rejectedStop = false;
             Action<OpenCodeNativeTool> nativeSink = tool =>
             {
                 native.Add(tool);
                 if (IsProbeCall(tool) && ++probes >= ProbeLoopLimit) probeStop = true;
+                if (IsRejectedCall(tool) && ++rejected >= RejectedLoopLimit)
+                {
+                    probeStop = true;
+                    rejectedStop = true;
+                }
                 OnNativeTool?.Invoke(new NativeToolCall(tool.Name, tool.Input, tool.Ok, tool.Output, tool.Status, tool.DurationMs));
             };
             bool HostStopped() => ShouldStop?.Invoke() == true || probeStop;
             var turn = await Call(prompt);
+            // 刚才那一次是被拒调用打断的：这一轮没拿到任何有效动作，补纠正提示再问一次。
+            bool rejectedTurn = rejectedStop;
             // 跨步累计：这一步只发了探针就记一笔，出现文本协议调用或真实动作即清零。
-            _probeSteps = _keepTools && IsProbeStep(native, turn.Text) ? _probeSteps + 1 : 0;
+            _probeSteps = _keepTools && (IsProbeStep(native, turn.Text) || rejectedTurn || IsRejectedStep(native, turn.Text))
+                ? _probeSteps + 1
+                : 0;
             // 只调了原生工具、没有正文是免费模型的常态：有原生结果就不要再整轮重发一次。
-            if (string.IsNullOrWhiteSpace(turn.Text) && string.IsNullOrWhiteSpace(turn.Reasoning)
+            if (rejectedTurn && ShouldStop?.Invoke() != true)
+                turn = await Call(prompt + RejectedHint);
+            else if (string.IsNullOrWhiteSpace(turn.Text) && string.IsNullOrWhiteSpace(turn.Reasoning)
                 && native.Count == 0 && ShouldStop?.Invoke() != true)
                 turn = await Call(prompt + RetryHint);
             // F-48a2b91a：只调了 Code Mode 的 execute、没有文本协议调用——补纠正提示重发一次。
             else if (_keepTools && ShouldStop?.Invoke() != true
                 && LooksLikeCodeModeLoop(native, turn.Text))
                 turn = await Call(prompt + CodeModeHint);
-            // 同类退化的另一种形态：用 echo/return 空转试探工具面，真正要发的调用一直没发出。
+            // 同类退化的另一种形态：用 echo/return 空转试探工具面、或每步撞一次宿主拒绝，真正要发的调用一直没发出。
             else if (_keepTools && ShouldStop?.Invoke() != true
                 && (LooksLikeProbeLoop(native, turn.Text) || ShouldNudgeProbeSteps(_probeSteps)))
-                turn = await Call(prompt + ProbeHint);
+                turn = await Call(prompt + (IsRejectedStep(native, turn.Text) ? RejectedHint : ProbeHint));
 
             async Task<OpenCodeTurn> Call(string text)
             {
                 probes = 0;
                 probeStop = false;
+                rejected = 0;
+                rejectedStop = false;
                 // 频率限制：窗口里打满了就先等，别把上游打到 429（0 = 不限制，直接放行）
                 // 真等过就通报宿主：限流正在起作用，用户据此决定要不要关掉它
                 TimeSpan throttled = await CallRate.ThrottleAsync(_modelId, CallsPerMinute, ct).ConfigureAwait(false);
