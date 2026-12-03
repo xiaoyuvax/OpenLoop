@@ -167,13 +167,13 @@ namespace OpenLoop.App
 
             //「改进此页」：对 Harness 侧栏页起改进 Loop 会话（宿主是 MainForm 时才可用）
             _btnImprove.Name = "btnImprove";
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.Radius = 8;
             _btnImprove.Height = 34;
-            _btnImprove.Width = 236;
+            _btnImprove.Width = 34;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text);
             _btnImprove.Margin = new Padding(0, 0, 0, 8);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _btnRollback.Name = "btnRollback";
             _btnRollback.Text = Localization.T("Rollback");

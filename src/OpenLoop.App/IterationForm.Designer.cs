@@ -24,6 +24,7 @@
         private AntdUI.Button _btnPush;
         private AntdUI.Button _btnClose;
         private AntdUI.Button _btnImprove;
+        private ToolTip _tips;
 
         protected override void Dispose(bool disposing)
         {
@@ -34,6 +35,7 @@
         private void InitializeComponent()
         {
             components = new System.ComponentModel.Container();
+            _tips = new ToolTip();
 
             _root = new TableLayoutPanel();
             _planScroll = new Panel();
@@ -216,17 +218,15 @@
             _btnClose.Margin = new Padding(0);
             _btnClose.Click += OnClose;
 
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
-            // 宽度按文字自适应（高度仍固定 32）：AntdUI.Button 的内容恒在矩形内居中，
-            // 固定 96 宽时文字会离左边一截，看起来不像贴着文本框左边界
-            _btnImprove.AutoSize = true;
-            _btnImprove.AutoSizeMode = AntdUI.TAutoSize.Width;
+            // 纯图标按钮：固定正方形，不再按文字自适应
+            _btnImprove.Width = 34;
             _btnImprove.Height = 32;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Margin = new Padding(0, 0, 8, 0);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _buttonsRight.Controls.Add(_btnStart);
             _buttonsRight.Controls.Add(_btnShellOnly);

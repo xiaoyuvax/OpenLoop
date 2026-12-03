@@ -35,7 +35,7 @@ namespace OpenLoop.Service.Web
 
         public string Description =>
             "探测 Puppet 实例与状态。target=self 走本进程内 Hub（不经端口、无网络）；target=a / i / shell 走 Puppet 接口。" +
-            "壳只被动提供窗口/会话状态；Web 页面是不完整 Puppet（实例 WebUi，只有页面状态与截图挂钩，截图需页面勾选开关）。" +
+            "WinForms 壳（target=shell，instance=MainForm）也是完整 Puppet：除窗口/会话状态外，可用 invoke 操作右侧内嵌浏览器（OpenBrowser / NavigateBrowser / EvalBrowserScript / BrowserScreenshot / SetBrowserInteract / UndockBrowser / DockBrowser）；EvalBrowserScript 走 WebView2 ExecuteScriptAsync 注入、不走 UI 自动化，可读 DOM、点击、填值，密码与扫码等凭据动作交由用户本人完成；Web 页面是不完整 Puppet（实例 WebUi，只有页面状态与截图挂钩，截图需页面勾选开关）。" +
             "chat=读会话留言板（合并 @A 的 Worker 板与 @I 的 Loop 板，只显示同工作区的会话；status=true 的那条是宿主维护的会话状态，不用自己写）；book=看在场会话、各自在做的事与最近几次工具步骤；say=以本会话身份发言（text、to），只用于会话间协作，不要用它广播自己的状态。" +
             "带 to（或在正文里 @ 一个同工作区会话）的 say 是私信：只有你与目标可见，写在目标会话所在的留言板上，目标进程会取到并推进它的输入队列（协作提示样式）；省略才是广播。";
 

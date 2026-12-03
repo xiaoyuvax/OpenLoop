@@ -24,6 +24,9 @@ namespace OpenLoop.App
         private string _project = "";
         private bool _ready;
         private bool _building;
+        /// <summary>表头排序：AntdUI 只切箭头不排数据，RefreshRows 按这两项对 _rows 排序。</summary>
+        private AntdUI.Column _sortColumn;
+        private bool _sortDesc;
         /// <summary>本次启动后活跃过的留言板：停下后显示「正常停止」，启动前的历史仍是灰色。</summary>
         private readonly HashSet<string> _puppetLive = new(StringComparer.Ordinal);
 
@@ -86,6 +89,7 @@ namespace OpenLoop.App
                 _ => value
             };
             _table.RowHeight = 44;
+            _table.SortModeChanged += OnSortModeChanged;
             _table.DataSource = _rows;
             RebuildProjects();
         }
@@ -211,6 +215,8 @@ namespace OpenLoop.App
                     .Where(s => q.Length == 0 || s.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(s => s.LastActiveAt));
             }
+
+            ApplySort();
 
             bool loops = _project == LoopTag;
             bool puppets = _project == PuppetTag;
@@ -421,6 +427,41 @@ namespace OpenLoop.App
             if (FindForm() is not MainForm main) return;
             main.OpenImproveSession("会话总览", _project == LoopTag ? "[Loop]" : _project == PuppetTag ? "[Puppet]" : _project,
                 "会话总览页", $"{nameof(SessionOverview)} → 项目栏 / 会话区（{_project}）", "");
+        }
+
+        /// <summary>表头点击：取列与方向，重排行。SortMode=NONE 时恢复「按最后活动倒序」。</summary>
+        private bool OnSortModeChanged(object sender, AntdUI.TableSortModeEventArgs e)
+        {
+            _sortColumn = e.SortMode == AntdUI.SortMode.NONE ? null : e.Column;
+            _sortDesc = e.SortMode == AntdUI.SortMode.DESC;
+            RefreshRows();
+            return true;
+        }
+
+        /// <summary>
+        /// AntdUI 点表头只切箭头不排数据，这里按列把 _rows 排好。
+        /// Started/Steps 按真实值（时间/数值）排，其余按显示文本；稳定排序保住同值时的原顺序。
+        /// </summary>
+        private void ApplySort()
+        {
+            if (_sortColumn == null || _rows.Count < 2) return;
+            string key = _sortColumn.Key;
+            Comparison<Session> cmp = key switch
+            {
+                "Started" => (a, b) => a.LastActiveAt.CompareTo(b.LastActiveAt),
+                "StepsText" => (a, b) => a.Steps.CompareTo(b.Steps),
+                "State" => (a, b) => ((int)a.DisplayState).CompareTo((int)b.DisplayState),
+                "Title" => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
+                _ => null
+            };
+            if (cmp == null) return;
+            var sorted = _rows.OrderBy(r => r, Comparer<Session>.Create((a, b) =>
+            {
+                int c = cmp(a, b);
+                return _sortDesc ? -c : c;
+            })).ToList();
+            _rows.Clear();
+            _rows.AddRange(sorted);
         }
 
         private void OnCellClick(object sender, AntdUI.TableClickEventArgs e)

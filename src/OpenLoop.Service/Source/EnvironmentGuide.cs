@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 namespace OpenLoop.Service.Source
@@ -10,6 +11,11 @@ namespace OpenLoop.Service.Source
     {
         public bool GitAvailable { get; init; } = true;
         public string GitDetail { get; init; } = "";
+        /// <summary>dotnet SDK 是否可用：编译与换版依赖它（有运行时但没有 SDK 也算不可用）。</summary>
+        public bool DotnetAvailable { get; init; } = true;
+        public string DotnetDetail { get; init; } = "";
+        /// <summary>本机是否有可用的源码树（存在 OpenLoop.slnx）：没有源码就没法改进/迭代。</summary>
+        public bool SourcePresent { get; init; } = true;
         public string SourceRoot { get; init; } = "";
         public SourceState SourceState { get; init; } = SourceState.Unknown;
         public string SourceVersion { get; init; } = "";
@@ -22,6 +28,12 @@ namespace OpenLoop.Service.Source
 
         /// <summary>有需要用户拍板的缺口：会话开场要按宿主消息提示一次。</summary>
         public bool HasGap => !GitAvailable || SourceState == SourceState.Older || SourceUnavailable || PushBlocked;
+
+        /// <summary>
+        /// 能不能在本机改进/迭代源码（编译、提交、换版）：只认阻断性的硬条件——
+        /// 缺 git、缺 dotnet SDK、本机没有源码树。源码过旧/拉不下来/推送无效都能继续迭代，不算这里的不满足。
+        /// </summary>
+        public bool CanIterate => GitAvailable && DotnetAvailable && SourcePresent;
     }
 
     /// <summary>
@@ -30,6 +42,19 @@ namespace OpenLoop.Service.Source
     /// </summary>
     public static class EnvironmentGuide
     {
+        /// <summary>
+        /// 复用的迭代前提判定：能迭代返回空串；否则返回给用户看的阻断原因（一句话）。
+        /// 壳的「改进此页」与迭代入口都用它，避免各处各写一套检查。
+        /// </summary>
+        public static string BlockReason(EnvironmentFacts facts)
+        {
+            if (facts == null) return "";
+            if (!facts.GitAvailable) return "没有找到 git：编译、提交与换版都依赖它。安装 git 并加进 PATH 后重启 OpenLoop。";
+            if (!facts.DotnetAvailable) return "没有找到 dotnet SDK：编译与换版依赖它。安装 .NET SDK 后重启 OpenLoop。";
+            if (!facts.SourcePresent) return "本机找不到 OpenLoop 源码树（缺 OpenLoop.slnx）：改进与迭代都需要源码。检出源码后重启 OpenLoop。";
+            return "";
+        }
+
         /// <summary>探测本机环境；失败一律当作「没发现问题」，不阻断会话。</summary>
         public static async Task<EnvironmentFacts> ProbeAsync(CancellationToken ct = default)
         {
@@ -80,7 +105,15 @@ namespace OpenLoop.Service.Source
         private static async Task<EnvironmentFacts> ProbeCoreAsync(CancellationToken ct)
         {
             string root = SourceSync.SourceRoot;
-            var facts = new EnvironmentFacts { SourceRoot = root, RunningVersion = SourceSync.RunningVersion() };
+            var facts = new EnvironmentFacts
+            {
+                SourceRoot = root,
+                RunningVersion = SourceSync.RunningVersion(),
+                SourcePresent = Directory.Exists(root) && File.Exists(Path.Combine(root, "OpenLoop.slnx"))
+            };
+            string dotnet = await DotnetSdkVersionAsync(ct);
+            if (dotnet.Length == 0)
+                return facts with { DotnetAvailable = false, DotnetDetail = "找不到 dotnet SDK" };
             try
             {
                 string git = await SourceSync.GitVersionAsync(ct);
@@ -110,6 +143,36 @@ namespace OpenLoop.Service.Source
             catch
             {
                 return facts;
+            }
+        }
+
+        /// <summary>
+        /// dotnet SDK 是否可用：跑 <c>dotnet --version</c>，有输出即认为有 SDK（只有运行时会失败）。
+        /// </summary>
+        private static async Task<string> DotnetSdkVersionAsync(CancellationToken ct)
+        {
+            var info = new ProcessStartInfo("dotnet")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            info.ArgumentList.Add("--version");
+            using var process = new Process { StartInfo = info };
+            try
+            {
+                if (!process.Start()) return "";
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(20));
+                string text = await process.StandardOutput.ReadToEndAsync(cts.Token);
+                await process.WaitForExitAsync(cts.Token);
+                return process.ExitCode == 0 && text.Trim().Length > 0 ? text.Trim() : "";
+            }
+            catch
+            {
+                try { process.Kill(true); } catch { }
+                return "";
             }
         }
 

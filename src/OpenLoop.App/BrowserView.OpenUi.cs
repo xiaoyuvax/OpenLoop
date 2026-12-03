@@ -88,14 +88,14 @@ namespace OpenLoop.App
         }
 
         /// <summary>把页面提交的数据作为一条用户消息放进本会话队列（唯一会唤醒 agent 的动作）。</summary>
-        [PuppetAction(Desc = "把页面提交的数据作为一条用户消息放进本会话队列")]
-        public OperationResult SessionSubmit(string text, string tag = "task")
+        [PuppetAction(Desc = "把页面提交的数据作为一条用户消息放进本会话队列；collapse=false 用于需要页面常开的场景（如核验表）")]
+        public OperationResult SessionSubmit(string text, string tag = "task", bool collapse = true)
         {
             if (string.IsNullOrWhiteSpace(text)) return OperationResult.Failure("text 为空");
             var handler = SubmitHandler;
             if (handler == null) return OperationResult.Failure("这个浏览器没有绑定会话");
             string message = handler(text.Trim());
-            CollapseAfterSubmit();
+            if (collapse) CollapseAfterSubmit();
             return OperationResult.Success(message ?? "已提交", new { accepted = true });
         }
 

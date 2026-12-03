@@ -774,6 +774,12 @@
   <data name="MenuImprovePage" xml:space="preserve">
     <value>改进此页</value>
   </data>
+  <data name="无法改进此页" xml:space="preserve">
+    <value>无法改进此页</value>
+  </data>
+  <data name="当前部署布局不满足改进前提：" xml:space="preserve">
+    <value>当前部署布局不满足改进前提：</value>
+  </data>
   <data name="改进此页（{0}）" xml:space="preserve">
     <value>改进此页（{0}）</value>
   </data>
@@ -3359,5 +3365,14 @@
   </data>
   <data name="LedgerRetargetTitle" xml:space="preserve">
     <value>调整分类</value>
+  </data>
+  <data name="让AI总结" xml:space="preserve">
+    <value>让AI总结</value>
+  </data>
+  <data name="总结中…" xml:space="preserve">
+    <value>总结中…</value>
+  </data>
+  <data name="模型没有返回可用标题。" xml:space="preserve">
+    <value>模型没有返回可用标题。</value>
   </data>
 </root>

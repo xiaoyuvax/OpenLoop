@@ -31,6 +31,7 @@ namespace OpenLoop.App
             _bar.SizeChanged += (_, _) => FitBar();
             CenterOverlay();
             FitBar();
+            ApplyInteractUi();   // 初始即锁定：向网页的输入由消息过滤拦下、加载提示可见
         }
 
         /// <summary>工具栏放不下就按「系统浏览器 → 刷新 → 前进 → 独立窗口」的顺序收起，给地址栏留位置。</summary>
@@ -75,6 +76,13 @@ namespace OpenLoop.App
         public event Action<bool> InteractChanged;
 
         public bool InteractEnabled => _interact;
+
+        /// <summary>WebView2 的原生窗口句柄，供锁定时的消息过滤判断消息来源。</summary>
+        internal IntPtr WebHandle => _web.IsHandleCreated ? _web.Handle : IntPtr.Zero;
+
+        /// <summary>网页在屏幕上的矩形：Chromium 可能把渲染放进独立 hwnd，用指针位置兜底判断。</summary>
+        internal Rectangle WebScreenRect
+            => _web.IsHandleCreated ? _web.RectangleToScreen(_web.ClientRectangle) : Rectangle.Empty;
 
         public string Url => _ready ? _web.CoreWebView2?.Source ?? "" : "";
 
@@ -121,11 +129,27 @@ namespace OpenLoop.App
                 _interact = enabled;
                 _btnInteract.IconSvg = UiIcons.Of(enabled ? UiIcons.Lock : UiIcons.Unlock, UiStyle.Text);
                 _tips.SetToolTip(_btnInteract, enabled ? Localization.T("锁定：网页由 Agent 控制") : Localization.T("解锁：允许你自己点按网页"));
-                // 锁定时禁用控件本身：Windows 不再把鼠标/键盘送给网页
-                _web.Enabled = enabled;
-                _overlay.Visible = !_ready;
+                // WinForms 的 Enabled 拦不住 WebView2 的 Chromium 原生子窗口：锁定时盖一层透明拦截层，
+                // 鼠标键盘先落到它上面，不会直达网页；Agent 的 ExecuteScriptAsync 注入照常工作。
+                ApplyInteractUi();
                 InteractChanged?.Invoke(enabled);
             });
+        }
+
+        /// <summary>
+        /// 把锁定/解锁状态同步给消息过滤器，并刷新加载提示。锁定不改视觉：页面照常显示，
+        /// 只是发往 WebView2 原生窗口的输入被 <see cref="BrowserLockFilter"/> 吞掉。
+        /// </summary>
+        private void ApplyInteractUi()
+        {
+            bool locked = !_interact;
+            // 锁定时把发往 WebView2 原生窗口的鼠标/键盘消息吞掉：不用覆盖层也不用 Enabled=false
+            // （前者会盖住页面显示、后者可能让原生控件变灰），页面照常显示、Agent 脚本注入照常走 API。
+            BrowserLockFilter.SetLocked(this, locked);
+            // 遮罩只管「加载中/加载失败」，就绪后收起，别挡住用户看 Agent 操作页面；
+            // 锁定状态由工具栏锁图标 + tooltip 表达。
+            _overlay.Visible = !_ready || _failed;
+            _overlay.BringToFront();
         }
 
         public void Undock()
@@ -310,7 +334,7 @@ namespace OpenLoop.App
                 InstallShim(core);
 
                 _ready = true;
-                _overlay.Visible = false;
+                ApplyInteractUi();
                 // 浏览器建好时应用可能已经在盘上了（agent 先 create 后 open）
                 ApplyVirtualHost();
                 return true;

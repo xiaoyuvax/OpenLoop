@@ -476,11 +476,13 @@
             _selEffort.SelectedValueChanged += OnEffortChanged;
 
             _ctx.Name = "ctx";
-            _ctx.Width = 32;
-            _ctx.Height = 32;
+            _ctx.Width = 26;
+            _ctx.Height = 26;
             _ctx.Shape = AntdUI.TShapeProgress.Circle;
             _ctx.TextUnit = "%";
             _ctx.Value = 0F;
+            _ctx.Font = new Font("Segoe UI", 5F);
+            _ctx.Radius = 3;
             _ctx.Margin = new Padding(0, 5, 8, 5);
             _ctx.Cursor = Cursors.Hand;
             _ctx.Click += OnContextClick;
@@ -493,7 +495,7 @@
             _chkSelect.Width = 56;
             _chkSelect.Height = 30;
             _chkSelect.ForeColor = UiStyle.Muted;
-            _chkSelect.Margin = new Padding(0, 5, 10, 5);
+            _chkSelect.Margin = new Padding(0, 5, 3, 5);
             _chkSelect.CheckedChanged += OnSelectModeChanged;
 
             _selMenu.Name = "selMenu";

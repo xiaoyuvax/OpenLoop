@@ -14,9 +14,11 @@ namespace OpenLoop.App
         private AntdUI.Button _btnSettings;
         private AntdUI.Button _btnNotifications;
         private AntdUI.Button _btnImprove;
+        private SunkenSeparator _sepWindowControls;
         private AntdUI.Button _btnMin;
         private AntdUI.Button _btnMax;
         private AntdUI.Button _btnClose;
+        private ToolTip _tips;
         private Panel _line;
         private AntdUI.Tabs _tabs;
         private AntdUI.TabPage _overviewPage;
@@ -31,6 +33,7 @@ namespace OpenLoop.App
         private void InitializeComponent()
         {
             components = new System.ComponentModel.Container();
+            _tips = new ToolTip();
 
             _root = new TableLayoutPanel();
             _topBar = new TableLayoutPanel();
@@ -42,6 +45,7 @@ namespace OpenLoop.App
             _btnSettings = new AntdUI.Button();
         _btnNotifications = new AntdUI.Button();
             _btnImprove = new AntdUI.Button();
+            _sepWindowControls = new SunkenSeparator();
             _btnMin = new AntdUI.Button();
             _btnMax = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
@@ -64,8 +68,10 @@ namespace OpenLoop.App
 
             // top bar
             _topBar.Dock = DockStyle.Fill;
-            _topBar.ColumnCount = 3;
+            _topBar.ColumnCount = 4;
             _topBar.RowCount = 1;
+            // 列0 菜单 · 列1 改进此页（左侧）· 列2 标题 · 列3 右侧功能/窗口按钮
+            _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 46F));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 46F));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -129,11 +135,23 @@ namespace OpenLoop.App
             _btnImprove.Name = "btnImprove";
             _btnImprove.Width = 38;
             _btnImprove.Height = 34;
+            _btnImprove.Dock = DockStyle.Fill;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(0, 10, 4, 10);
+            _btnImprove.Margin = new Padding(0, 10, 6, 10);
             _btnImprove.Click += OnImprove;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
+
+            // 功能按钮（通知/设置）与窗口控制区（最小化/最大化/关闭）之间的 3D 下沉短隔线（竖线）：
+            // 左沿背光压暗、右沿比左沿浅，端头渐隐；DipWidth 是线长（DIP），高度按 DPI 换算
+            _sepWindowControls.Vertical = true;
+            _sepWindowControls.DipWidth = 20;
+            _sepWindowControls.Thickness = 2;
+            _sepWindowControls.Fade = 6;
+            _sepWindowControls.Contrast = 0.4f;
+            _sepWindowControls.BackColor = UiStyle.Surface;
+            _sepWindowControls.Margin = new Padding(6, 17, 6, 17);
 
             _btnMin.Name = "btnMin";
             _btnMin.Width = 38;
@@ -162,17 +180,18 @@ namespace OpenLoop.App
             _btnClose.Margin = new Padding(2, 10, 0, 10);
             _btnClose.Click += OnCloseWindow;
 
-            // 右到左：关闭在最右，其次最大化/最小化/设置/通知
+            // 右到左：关闭在最右，其次最大化/最小化/设置/通知（「改进此页」已移到左侧）
             _rightFlow.Controls.Add(_btnClose);
             _rightFlow.Controls.Add(_btnMax);
             _rightFlow.Controls.Add(_btnMin);
-            _rightFlow.Controls.Add(_btnImprove);
+            _rightFlow.Controls.Add(_sepWindowControls);
             _rightFlow.Controls.Add(_btnSettings);
             _rightFlow.Controls.Add(_btnNotifications);
 
             _topBar.Controls.Add(_btnMenu, 0, 0);
-            _topBar.Controls.Add(_titleFlow, 1, 0);
-            _topBar.Controls.Add(_rightFlow, 2, 0);
+            _topBar.Controls.Add(_btnImprove, 1, 0);
+            _topBar.Controls.Add(_titleFlow, 2, 0);
+            _topBar.Controls.Add(_rightFlow, 3, 0);
             _titleFlow.Controls.Add(_lblTitle);
             _titleFlow.Controls.Add(_lblSub);
 

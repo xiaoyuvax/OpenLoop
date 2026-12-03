@@ -30,6 +30,7 @@ namespace OpenLoop.App
         private AntdUI.TabPage _tabVerifyManual;
         private AntdUI.TabPage _tabVerifyPuppet;
         private AntdUI.Button _btnImprove;
+        private ToolTip _tips;
         private TableLayoutPanel _pageSource;
         private TableLayoutPanel _pageHarness;
         private TableLayoutPanel _pageUnknown;
@@ -119,6 +120,7 @@ namespace OpenLoop.App
         private void InitializeComponent()
         {
             components = new System.ComponentModel.Container();
+            _tips = new ToolTip();
 
             _root = new TableLayoutPanel();
             _header = new TableLayoutPanel();
@@ -236,7 +238,7 @@ namespace OpenLoop.App
             _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             // 第二列必须给绝对宽度：AutoSize 列 + Dock=Fill 的子控件没有 preferred size，列宽会被算成 0，
             // 「改进此页」按钮因此被挤没（用户报告被右侧遮挡、几乎看不到）
-            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96F));
+            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
@@ -255,10 +257,10 @@ namespace OpenLoop.App
             _btnImprove.Dock = DockStyle.Fill;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Margin = new Padding(6, 4, 0, 0);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _header.Controls.Add(_lblTitle, 0, 0);
             _header.Controls.Add(_btnImprove, 1, 0);

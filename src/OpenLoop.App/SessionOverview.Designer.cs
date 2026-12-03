@@ -23,6 +23,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnDelete;
         private AntdUI.Button _btnNewSession;
         private AntdUI.Button _btnImprove;
+        private ToolTip _tips;
         private AntdUI.Label _lblProjectPath;
         private AntdUI.Table _table;
         private AntdUI.ColumnCheck _colCheck;
@@ -40,6 +41,7 @@ namespace OpenLoop.App
         private void InitializeComponent()
         {
             components = new System.ComponentModel.Container();
+            _tips = new ToolTip();
 
             _root = new TableLayoutPanel();
             _left = new Panel();
@@ -239,13 +241,13 @@ namespace OpenLoop.App
 
             //「改进此页」：对会话总览页起改进 Loop 会话（宿主是 MainForm 时才可用）
             _btnImprove.Name = "btnImprove";
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.Dock = DockStyle.Fill;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Margin = new Padding(8, 9, 0, 9);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _rightBar.Controls.Add(_txtSearch, 0, 0);
             _rightBar.Controls.Add(_btnDelete, 1, 0);
@@ -283,6 +285,11 @@ namespace OpenLoop.App
             _colStarted.MinWidth = "150";
             _colSteps.MinWidth = "70";
             _colTitle.MaxWidth = "1200";
+            // 表头点击排序：AntdUI 只切 SortMode/画箭头，行顺序由 RefreshRows 按 _sortColumn/_sortDesc 排
+            _colState.SetSortOrder(true);
+            _colTitle.SetSortOrder(true);
+            _colStarted.SetSortOrder(true);
+            _colSteps.SetSortOrder(true);
             _table.Columns.Add(_colCheck);
             _table.Columns.Add(_colState);
             _table.Columns.Add(_colTitle);

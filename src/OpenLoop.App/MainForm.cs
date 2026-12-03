@@ -70,6 +70,12 @@ namespace OpenLoop.App
         private Point _tabHoverFrom;
         private TabHoverFilter _tabHoverFilter;
 
+        /// <summary>拖出成独立窗口的会话：owner → 承载它的窗口（关窗时把视图搬回标签页）。</summary>
+        private readonly Dictionary<object, Form> _floatingWindows = new();
+
+        /// <summary>标签拖出中：指针离开页签头落在内容区，松开就脱离成独立窗口。</summary>
+        private bool _tabDragFloat;
+
         /// <summary>
         /// AntdUI 2.4.15/2.4.16 的 Tabs 只在 MouseMove 里更新拖动锚点 oldXY，MouseDown 不重置，
         /// 于是按下的第一次移动就必然越过 TouchThreshold（20 DIP），点页签或关闭按钮都会变成重排。
@@ -830,6 +836,13 @@ namespace OpenLoop.App
             string key = LoopKey(target, id);
             if (_loops.TryGetValue(key, out var existing))
             {
+                if (_floatingWindows.TryGetValue(existing.View, out var floatForm))
+                {
+                    floatForm.Activate();
+                    _loopView = existing.View;
+                    _loopPage = existing.Page;
+                    return existing.View;
+                }
                 DetachFromTiled(existing.View);
                 // 关掉的标签页只是从标签栏移除：会话与视图继续存活，这里把页面挂回去
                 if (existing.Page.Parent == null) _tabs.Pages.Add(existing.Page);
@@ -1141,6 +1154,8 @@ namespace OpenLoop.App
         {
             try
             {
+                // 预探测环境缺口（缺 git / dotnet SDK / 源码树）：缓存 5 分钟，供「改进此页」与会话开场提示同步取用
+                _ = global::OpenLoop.Service.Source.EnvironmentGuide.ProbeAsync();
                 var check = await global::OpenLoop.Service.Source.SourceSync.CheckAsync();
                 AppLog.Info("源码同步：" + check);
 
@@ -1775,6 +1790,8 @@ namespace OpenLoop.App
         {
             ExitTrace.Write("退出：窗体关闭（" + e.CloseReason + "）");
             _closing = true;
+            // 独立窗口里的视图先搬回标签页（别随 Form 一起 Dispose），再由下面的 Shutdown 统一收场
+            foreach (var owner in _floatingWindows.Keys.ToList()) DockFloatingBack(owner);
             _workerSync.Stop();
             _workerSync.Dispose();
             _tabPulse.Stop();
@@ -2312,6 +2329,12 @@ namespace OpenLoop.App
         private void ShowSession(Session session)
         {
             if (session == null) return;
+            if (_floatingWindows.TryGetValue(session, out var floatForm))
+            {
+                floatForm.Activate();
+                _lastSession = session;
+                return;
+            }
             if (session.Page != null) DetachFromTiled(session);
             _lastSession = session;
             EnsureView(session);
@@ -3110,6 +3133,89 @@ namespace OpenLoop.App
             if (item != null) _tiled.Remove(item);
         }
 
+        /// <summary>Tab 页拖出成独立窗口：把视图搬进顶层 Form，标签页从栏里摘掉（会话继续跑）。</summary>
+        private void FloatTabWindow(AntdUI.TabPage page)
+        {
+            if (page == null || page == _overviewPage || page == _tiledPage) return;
+            object owner = page.Tag;
+            Control view = owner switch
+            {
+                Session session => EnsureView(session),
+                LoopView loop => loop,
+                _ => null
+            };
+            if (view == null || _floatingWindows.ContainsKey(owner)) return;
+
+            DetachFromTiled(owner);
+            var form = new Form
+            {
+                Text = page.Text,
+                Icon = UiIcons.App,
+                Width = Dip(1100),
+                Height = Dip(800),
+                StartPosition = FormStartPosition.CenterScreen,
+                ShowInTaskbar = true
+            };
+            // 关窗 = 把视图搬回标签页（会话与任务不停）；主窗体退出时一并把独立窗口收掉
+            form.FormClosing += (_, e) =>
+            {
+                if (_closing) return;   // 主窗体退出已在 OnFormClosing 里统一 Shutdown
+                e.Cancel = true;        // 自己关：走 DockFloatingBack，别让 Form 连同视图一起 Dispose
+                BeginInvoke(new Action(() => DockFloatingBack(owner)));
+            };
+            bool wasSelected = _tabs.SelectedTab == page;
+            if (page.Parent != null) _tabs.Pages.Remove(page);
+            if (page.Controls.Contains(view)) page.Controls.Remove(view);
+            form.Controls.Add(view);
+            view.Dock = DockStyle.Fill;
+            _floatingWindows[owner] = form;
+            // 独立窗口始终可见 = 始终渲染：关掉主窗体里的「暂停」状态
+            switch (owner)
+            {
+                case Session s: s.View?.SetActive(true); break;
+                case LoopView l: l.SetActive(true); break;
+            }
+            form.Show();
+            if (wasSelected) _tabs.SelectTab(_overviewPage);
+            RefreshOverview();
+            SaveOpenTabs();
+        }
+
+        /// <summary>独立窗口关掉（用户点 X / 主窗体退出）：把视图搬回原页面并挂回标签栏。</summary>
+        private void DockFloatingBack(object owner)
+        {
+            if (!_floatingWindows.Remove(owner, out var form)) return;
+            AntdUI.TabPage page = owner switch
+            {
+                Session s => s.Page,
+                LoopView l => _loops.TryGetValue(LoopKey(l.Workspace, l.SessionId), out var e) ? e.Page : null,
+                _ => null
+            };
+            if (page != null && !page.IsDisposed)
+            {
+                Control view = owner switch { Session s => s.View, LoopView l => l, _ => null };
+                if (view != null)
+                {
+                    if (form.Controls.Contains(view)) form.Controls.Remove(view);
+                    if (!page.Controls.Contains(view)) page.Controls.Add(view);
+                    view.Dock = DockStyle.Fill;
+                }
+                if (page.Parent == null) _tabs.Pages.Add(page);
+                UpdateTabIcon(page);
+                // 搬回的视图按主窗体当前选中页恢复渲染：选中就渲染，没选中就暂停
+                bool active = _tabs.SelectedTab == page;
+                switch (owner)
+                {
+                    case Session s: s.View?.SetActive(active); break;
+                    case LoopView l: l.SetActive(active); break;
+                }
+            }
+            form.Dispose();
+            if (!_closing) { RefreshOverview(); SaveOpenTabs(); }
+        }
+
+        private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
+
         /// <summary>关平铺视图时把方块还原成普通标签页；会话本身早就在跑，只补页面。</summary>
         private void ReopenTiledItem(TiledItem item)
         {
@@ -3185,6 +3291,7 @@ namespace OpenLoop.App
             _tabDragDown = e.Button == MouseButtons.Left ? _tabs.ContainsTabPage(e.X, e.Y) : null;
             _tabDragFrom = e.Location;
             _tabDragToTiled = false;
+            _tabDragFloat = false;
             _tabDragActive = false;
             _tabDropTarget = null;
             _tabBlankHover = false;
@@ -3199,18 +3306,24 @@ namespace OpenLoop.App
         {
             if (_tabDragDown == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
-            if (_tiledPage == null || _tabDragDown == _tiledPage) return;
+            if (_tabDragDown == _overviewPage || _tabDragDown == _tiledPage
+                || _tabDragDown.Tag is not (Session or LoopView)) return;
             if (!_tabDragActive)
             {
                 _tabDragActive = true;
                 _tabs.Invalidate();
             }
-            bool overTiled = _tabs.ContainsTabPage(e.X, e.Y) == _tiledPage;
-            if (overTiled != _tabDragToTiled)
+            bool header = IsTabHeaderPoint(_tabs.PointToScreen(e.Location));
+            bool overTiled = header && _tabs.ContainsTabPage(e.X, e.Y) == _tiledPage;
+            // 松手点落在内容区（页签头以下）= 拖出成独立窗口；落在页签头（含平铺页签）= 收编或换位
+            bool floating = !header;
+            if (overTiled != _tabDragToTiled || floating != _tabDragFloat)
             {
                 _tabDragToTiled = overTiled;
+                _tabDragFloat = floating;
                 _tabs.Invalidate();
             }
+            // 落点明确：平铺页签头 = Hand；其余拖动过程（页签头区 / 内容区）都保持可拖动指针
             Cursor = overTiled ? Cursors.Hand : Cursors.SizeAll;
         }
 
@@ -3219,6 +3332,7 @@ namespace OpenLoop.App
         {
             _tabDragDown = null;
             _tabDragToTiled = false;
+            _tabDragFloat = false;
             _tabDragActive = false;
             _tabDropTarget = null;
             _tabBlankHover = false;
@@ -3248,11 +3362,24 @@ namespace OpenLoop.App
                 return;
             }
 
+            // 拖出成独立窗口：内容区整块淡色提示「松手就脱离」
+            if (_tabDragFloat)
+            {
+                int top = _tabs.SelectedTab?.Top ?? 0;
+                var area = new Rectangle(0, top, _tabs.ClientSize.Width, Math.Max(0, _tabs.ClientSize.Height - top));
+                if (area.Width > 0 && area.Height > 0)
+                {
+                    using var strip = new SolidBrush(Color.FromArgb(40, UiStyle.Accent));
+                    e.Canvas.Fill(strip, area);
+                }
+                return;
+            }
+
             AntdUI.TabPage hint = null;
             bool strong = false;
             if (_tabHover != null) { hint = _tabHover; strong = true; }        // 指针现算（拖动中最可靠）
             else if (_tabDragToTiled) { hint = _tiledPage; strong = true; }
-            else if (_tabDragActive) { hint = _tiledPage; }   // 拖入全程：弱高亮提示落区
+            else if (_tabDragActive && !_tabDragFloat) { hint = _tiledPage; }   // 拖入全程：弱高亮提示落区
             else if (_tabDropTarget != null) { hint = _tabDropTarget; strong = true; }
             if (hint == null) return;
             int index = _tabs.Pages.IndexOf(hint);
@@ -3267,18 +3394,25 @@ namespace OpenLoop.App
         private void OnTabTiledDragUp(object sender, MouseEventArgs e)
         {
             var page = _tabDragDown;
+            // 用松手那一刻的坐标现算落点：不依赖最后一次 MouseMove 是否上报（快速拖动会丢事件）
+            bool header = IsTabHeaderPoint(_tabs.PointToScreen(e.Location));
+            bool floatOut = !header;
+            bool overTiled = header && _tabs.ContainsTabPage(e.X, e.Y) == _tiledPage;
             OnTabTiledDragEnd();
             if (page == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
-            if (page == _tiledPage || page.Tag is not (Session or LoopView)) return;
-            // 落点在标签栏内的任意位置都算拖入：拖动的页正处于选中态，
-            // 平铺内容区看不见，页签头那一小条对准太苛刻；
-            // 要「拖出」到具体页签的路径走 OnTiledDetach（平铺方块 → 标签头），方向不同
-            if (_tiledPage == null) return;
-            if (!_tabs.RectangleToScreen(_tabs.ClientRectangle)
-                .Contains(_tabs.PointToScreen(e.Location))) return;
+            if (page == _overviewPage || page == _tiledPage || page.Tag is not (Session or LoopView)) return;
+
             // AntdUI 还要在这次 MouseUp 里做 DragOrder 内部重排：别在它处理集合时同步改
-            // Pages（IndexOf 会拿到 -1），把收编与选中留到消息循环下一轮
+            // Pages（IndexOf 会拿到 -1），把摘页/脱离都留到消息循环下一轮。
+            // 落点在内容区（页签头以下）= 拖出成独立窗口；只落在「平铺视图」页签头 = 收编；
+            // 落在别的页签头就交给 AntdUI 自己换位（轻拉松开不再误收编）。
+            if (floatOut)
+            {
+                BeginInvoke(new Action(() => FloatTabWindow(page)));
+                return;
+            }
+            if (!overTiled || _tiledPage == null || _tiled == null) return;
             BeginInvoke(new Action(() =>
             {
                 if (_tiled == null || _tiledPage == null) return;
@@ -3309,9 +3443,6 @@ namespace OpenLoop.App
                 new AntdUI.ContextMenuStripItem(Localization.T("所有活动会话")) { ID = "openactive" },
                 new AntdUI.ContextMenuStripItem(Localization.T("最近5个会话")) { ID = "recent5" }
             };
-            // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
-            // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
-            // 平铺相关项放菜单一级，不进「打开」子菜单。
 
             var close = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>();
             if (!global)
@@ -3330,17 +3461,21 @@ namespace OpenLoop.App
             close.Add(new AntdUI.ContextMenuStripItem(Localization.T("全部页面")) { ID = "all" });
 
             var items = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>();
+            // 平铺相关项放菜单首位（一级，不进「打开」子菜单）。
+            // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
+            // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
+            if (global)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
+            else if (tiledItem)
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
+            if (items.Count > 0)
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
             if (!global)
             {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("重命名")) { ID = "rename" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
             items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开")) { Sub = open.ToArray() });
-            // 一级：平铺视图（会话页收编所有会话）/ 加入平铺视图（聊天页把自己收进去）
-            if (global)
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
-            else if (tiledItem)
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
             // 协作期间：这一页属于某个协作（发起方或在衍生链上）时，可按 lineage 重建协作视图
             if (!global && IsSessionTab(page) && CollabRootId(page.Tag) != null)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("协作视图")) { ID = "collabview" });
@@ -3408,23 +3543,29 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「最近 N 个会话」：把最近活动的 N 个会话（Worker + Loop，不限状态与类型）摆回标签栏。
+        /// 「最近 N 个会话」：把最近活动的 N 个会话（Worker + Loop 合在一起按最后活动时间排，不限状态与类型）摆回标签栏。
         /// 会话页与聊天页都能点；已开标签、在平铺里的不动，不抢当前选中页。
         /// </summary>
         private void OpenRecentSessions(int count)
         {
             var selected = _tabs.SelectedTab;
-            foreach (var session in _sessions
-                         .OrderByDescending(s => s.LastActiveAt)
-                         .Take(count).ToList())
-                if (session.Page.Parent == null && !InTiled(session)) ShowSession(session);
-            foreach (var loop in LoopIndex.List()
-                         .OrderByDescending(l => l.UpdatedAt)
-                         .Take(count).ToList())
+            var recent = _sessions
+                .Select(s => (At: new DateTimeOffset(s.LastActiveAt), Session: s, Loop: (LoopRef)null))
+                .Concat(LoopIndex.List().Select(l => (At: l.UpdatedAt, Session: (Session)null, Loop: l)))
+                .OrderByDescending(x => x.At)
+                .Take(count)
+                .ToList();
+            foreach (var x in recent)
             {
-                if (!_loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var entry)) continue;
-                if (entry.Page.Parent == null && !InTiled(entry.View))
-                    EnsureLoop(entry.View.Workspace, select: false, sessionId: entry.View.SessionId);
+                if (x.Session != null)
+                {
+                    if (x.Session.Page.Parent == null && !InTiled(x.Session)) ShowSession(x.Session);
+                }
+                else if (x.Loop != null && _loops.TryGetValue(LoopKey(x.Loop.Workspace, x.Loop.SessionId), out var entry))
+                {
+                    if (entry.Page.Parent == null && !InTiled(entry.View))
+                        EnsureLoop(entry.View.Workspace, select: false, sessionId: entry.View.SessionId);
+                }
             }
             if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
         }
@@ -3457,6 +3598,14 @@ namespace OpenLoop.App
         private void RenameTab(AntdUI.TabPage page)
         {
             var session = page.Tag as Session;
+            var loop = page.Tag as LoopView;
+            // 「让AI总结」只对有对话内容的 Worker / Loop 会话有意义；总览页等保持原来的纯输入框。
+            Func<Task<string>> suggest = null;
+            if (session?.View != null && session.Book.Turns.Count > 0)
+                suggest = () => session.View.SuggestTitleForRename();
+            else if (loop != null && loop.Turns.Count > 0)
+                suggest = () => loop.SuggestTitleForRename();
+
             var input = new AntdUI.Input
             {
                 Text = session != null ? session.CustomTitle ?? page.Text : page.Text,
@@ -3465,7 +3614,63 @@ namespace OpenLoop.App
                 Radius = 8,
                 BorderWidth = 1
             };
-            if (AntdUI.Modal.open(this, Localization.T("重命名"), input) != DialogResult.OK) return;
+
+            object content = input;
+            AntdUI.Button suggestBtn = null;
+            if (suggest != null)
+            {
+                // AntdUI Modal 会按 DPI 再缩放内容，尺寸给 DIP（见 LoopAppView.Edit 同一约定）。
+                // FlowLayoutPanel 里的 AntdUI.Button 必须显式给 Height，否则算成 0 看不见。
+                var panel = new FlowLayoutPanel
+                {
+                    FlowDirection = FlowDirection.TopDown,
+                    WrapContents = false,
+                    AutoSize = false,
+                    Size = new Size(320, 82),
+                    Padding = Padding.Empty,
+                    Margin = Padding.Empty
+                };
+                input.Margin = Padding.Empty;
+                suggestBtn = new AntdUI.Button
+                {
+                    Text = Localization.T("让AI总结"),
+                    Width = 110,
+                    Height = 34,
+                    Margin = new Padding(0, 8, 0, 0)
+                };
+                panel.Controls.Add(input);
+                panel.Controls.Add(suggestBtn);
+                content = panel;
+
+                suggestBtn.Click += async (_, _) =>
+                {
+                    if (!suggestBtn.Enabled) return;
+                    string prior = suggestBtn.Text;
+                    suggestBtn.Enabled = false;
+                    suggestBtn.Text = Localization.T("总结中…");
+                    try
+                    {
+                        string title = (await suggest() ?? "").Trim();
+                        // 只填回输入框，不在这儿落盘：弹框还开着，用户可以接着改，点确定才生效。
+                        if (title.Length > 0) input.Text = title;
+                        else AppNotify.warn(this, Localization.T("让AI总结"),
+                            Localization.T("模型没有返回可用标题。"), AntdUI.TAlignFrom.TR, null, 3);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("重命名 AI 总结失败：" + ex.Message);
+                        AppNotify.error(this, Localization.T("让AI总结"), ex.Message,
+                            AntdUI.TAlignFrom.TR, null, 4);
+                    }
+                    finally
+                    {
+                        suggestBtn.Enabled = true;
+                        suggestBtn.Text = prior;
+                    }
+                };
+            }
+
+            if (AntdUI.Modal.open(AntdUI.Modal.config(this, Localization.T("重命名"), content)) != DialogResult.OK) return;
 
             string name = input.Text?.Trim() ?? "";
             if (name.Length == 0) return;
@@ -3478,6 +3683,15 @@ namespace OpenLoop.App
                 global::OpenLoop.Service.Web.SessionBoard.TitleChanged(
                     global::OpenLoop.Core.Agent.AgentIdentity.IdFor("A", session.Id), name, remote: true);
                 page.Text = session.Title;
+                if (_floatingWindows.TryGetValue(session, out var form) && !form.IsDisposed) form.Text = page.Text;
+            }
+            else if (loop != null)
+            {
+                LoopIndex.Rename(loop.Workspace, loop.SessionId, name);
+                global::OpenLoop.Service.Web.SessionBoard.TitleChanged(
+                    global::OpenLoop.Core.Agent.AgentIdentity.IdForLoop(loop.SessionId, loop.Workspace), name, remote: true);
+                if (_loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var entry))
+                    UpdateLoopTabText(entry);
             }
             else
             {
@@ -3631,6 +3845,7 @@ namespace OpenLoop.App
             if (session?.Page == null) return;
             string text = TabText(session);
             if (!string.Equals(session.Page.Text, text, StringComparison.Ordinal)) session.Page.Text = text;
+            if (_floatingWindows.TryGetValue(session, out var form) && !form.IsDisposed) form.Text = text;
         }
 
         private static string BackgroundSig(IReadOnlyList<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> tasks)
@@ -3678,6 +3893,7 @@ namespace OpenLoop.App
                 + (entry.View.Waiting > 0 ? string.Format(Localization.T("  · 后台 {0}"), entry.View.Waiting) : "")
                 + (entry.View.CollabWaiting > 0 ? string.Format(Localization.T("  · 协作 {0}"), entry.View.CollabWaiting) : "");
             if (!string.Equals(entry.Page.Text, text, StringComparison.Ordinal)) entry.Page.Text = text;
+            if (_floatingWindows.TryGetValue(entry.View, out var form) && !form.IsDisposed) form.Text = text;
         }
 
         /// <summary>
@@ -3918,6 +4134,18 @@ namespace OpenLoop.App
         /// </summary>
         internal void OpenImproveSession(string kind, string name, string owner, string path, string note)
         {
+            // 前提：本机要有源码与编译/换版工具链。不满足时提示用户补齐，别起了会话却改不了、也换不了版。
+            var env = global::OpenLoop.Service.Source.EnvironmentGuide.Cached;
+            string block = global::OpenLoop.Service.Source.EnvironmentGuide.BlockReason(env);
+            if (block.Length > 0)
+            {
+                AntdUI.Modal.open(AntdUI.Modal.config(this,
+                    Localization.T("无法改进此页"),
+                    Localization.T("当前部署布局不满足改进前提：") + block,
+                    AntdUI.TType.Warn));
+                return;
+            }
+
             var ask = AntdUI.Modal.config(this, Localization.T("MenuImprovePage"),
                 string.Format(Localization.T(
                     "确认要对「{0}」的功能和外观进行改进吗？确认后将开启一个 OpenLoop 工作区会话窗口，可以选择模型后提交改进需求。"), name),

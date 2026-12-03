@@ -11,11 +11,13 @@ namespace OpenLoop.App
     /// 两条边都落在表面之下，读起来才是陷进去的一道缝。
     /// 厚度按 DIP 给（<see cref="Thickness"/>，上下沿各占一半，按 DeviceDpi 换算成物理像素），宽度按 DIP（<see cref="DipWidth"/>）。
     /// 端头 smoothstep 渐隐：线头不是硬切的方头，而是融进背景的圆钝过渡。
+    /// <see cref="Vertical"/> = true 时旋转 90°：长度走高度、左沿压暗（背光）、右沿比左沿浅（受光）。
     /// </summary>
     internal sealed class SunkenSeparator : Control
     {
         private int _thickness = 6;
         private int _dipWidth = 118;
+        private bool _vertical;
 
         /// <summary>整条线的厚度（DIP）：上沿与下沿各占一半，按 DeviceDpi 换算成物理像素。</summary>
         public int Thickness
@@ -40,6 +42,19 @@ namespace OpenLoop.App
                 if (_dipWidth == next) return;
                 _dipWidth = next;
                 ApplySize();
+            }
+        }
+
+        /// <summary>竖线模式：把线旋转 90°——长度走高度、厚度走宽度；左沿压暗（背光）、右沿比左沿浅（受光）。</summary>
+        public bool Vertical
+        {
+            get => _vertical;
+            set
+            {
+                if (_vertical == value) return;
+                _vertical = value;
+                ApplySize();
+                Invalidate();
             }
         }
 
@@ -78,8 +93,10 @@ namespace OpenLoop.App
         /// </summary>
         private void ApplySize()
         {
-            int width = Math.Max(1, (int)Math.Round(DipWidth * DeviceDpi / 96.0));
-            int height = Math.Max(2, (int)Math.Round(Thickness * DpiScale));
+            int major = Math.Max(1, (int)Math.Round(DipWidth * DeviceDpi / 96.0));
+            int minor = Math.Max(2, (int)Math.Round(Thickness * DpiScale));
+            int width = _vertical ? minor : major;
+            int height = _vertical ? major : minor;
             if (Width != width) Width = width;
             if (Height != height) Height = height;
         }
@@ -90,9 +107,9 @@ namespace OpenLoop.App
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            int w = Math.Max(1, Width);
-            // 高度按物理像素取（Thickness 是 DIP，这里已由 ApplySize 换算进 Height；不能再拿 DIP 当上限，否则下沿被截掉）
-            int h = Math.Max(2, Math.Min(Height, (int)Math.Round(Thickness * DpiScale)));
+            int major = Math.Max(1, _vertical ? Height : Width);
+            // 次要维度按物理像素取（Thickness 是 DIP，这里已由 ApplySize 换算进来；不能再拿 DIP 当上限，否则一条壁被截掉）
+            int minor = Math.Max(2, Math.Min(_vertical ? Width : Height, (int)Math.Round(Thickness * DpiScale)));
             var surface = UiStyle.Surface;
             bool dark = surface.GetBrightness() < 0.5f;
 
@@ -106,25 +123,33 @@ namespace OpenLoop.App
 
             // 两壁各占 1 DIP：按 DeviceDpi/96 换算成物理像素，否则 250% 屏上只有 1px = 0.4 DIP，看着是一条模糊灰线
             int wall = Math.Max(1, (int)Math.Round(DpiScale));
-            int topRows = Math.Min(wall, h);
-            int bottomRows = h - topRows;
+            int topRows = Math.Min(wall, minor);
+            int bottomRows = minor - topRows;
             // 端头渐隐同样按 DIP 给（Fade 是 DIP）：高 DPI 下不缩放会让渐隐段显得只有一半长
-            int fade = Math.Min((int)Math.Round(Fade * DpiScale), w / 2);
+            int fade = Math.Min((int)Math.Round(Fade * DpiScale), major / 2);
 
-            for (int x = 0; x < w; x++)
+            for (int i = 0; i < major; i++)
             {
                 // 端头 smoothstep 渐变：0（完全融入背景）→ 1（实色），代替硬方头
                 float t = 1f;
                 if (fade > 0)
                 {
-                    float edge = Math.Min(x, w - 1 - x) / (float)fade;
+                    float edge = Math.Min(i, major - 1 - i) / (float)fade;
                     if (edge < 1f) t = edge * edge * (3f - 2f * edge);
                 }
                 using var a = new SolidBrush(Mix(surface, top, t));
                 using var b = new SolidBrush(Mix(surface, bottom, t));
-                // 上=背光面，下=受光面：只有这两条边，中间不铺槽底
-                g.FillRectangle(a, x, 0, 1, topRows);
-                if (bottomRows > 0) g.FillRectangle(b, x, topRows, 1, bottomRows);
+                // 横：上=背光面、下=受光面；竖：左=背光面、右=受光面。只有这两条边
+                if (_vertical)
+                {
+                    g.FillRectangle(a, 0, i, topRows, 1);
+                    if (bottomRows > 0) g.FillRectangle(b, topRows, i, bottomRows, 1);
+                }
+                else
+                {
+                    g.FillRectangle(a, i, 0, 1, topRows);
+                    if (bottomRows > 0) g.FillRectangle(b, i, topRows, 1, bottomRows);
+                }
             }
         }
 

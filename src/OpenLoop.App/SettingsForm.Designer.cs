@@ -1037,13 +1037,13 @@ namespace OpenLoop.App
             _btnAiConfig.Click += OnAiConfig;
 
             //「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
-            _btnImprove.Size = new Size(120, 34);
+            _btnImprove.Size = new Size(34, 34);
             _btnImprove.Margin = new Padding(0, 6, 8, 6);
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _buttons.Controls.Add(_btnSave);
             _buttons.Controls.Add(_btnCancel);

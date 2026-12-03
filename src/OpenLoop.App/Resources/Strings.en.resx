@@ -774,6 +774,12 @@ Iterate with the local code anyway?</value>
   <data name="MenuImprovePage" xml:space="preserve">
     <value>Improve this page</value>
   </data>
+  <data name="无法改进此页" xml:space="preserve">
+    <value>Cannot improve this page</value>
+  </data>
+  <data name="当前部署布局不满足改进前提：" xml:space="preserve">
+    <value>This deployment does not meet the prerequisites for improvement: </value>
+  </data>
   <data name="改进此页（{0}）" xml:space="preserve">
     <value>Improve this page ({0})</value>
   </data>
@@ -3359,5 +3365,14 @@ Cancel = do not {1}</value>
   </data>
   <data name="LedgerRetargetTitle" xml:space="preserve">
     <value>Adjust category</value>
+  </data>
+  <data name="让AI总结" xml:space="preserve">
+    <value>AI summarize</value>
+  </data>
+  <data name="总结中…" xml:space="preserve">
+    <value>Summarizing…</value>
+  </data>
+  <data name="模型没有返回可用标题。" xml:space="preserve">
+    <value>The model returned no usable title.</value>
   </data>
 </root>

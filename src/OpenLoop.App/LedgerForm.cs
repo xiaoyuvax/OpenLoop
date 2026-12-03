@@ -374,6 +374,33 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// Ctrl+A 等价于当前页签的「全选」按钮（未分诊 / 源码 / Harness / 人工核验 / Puppet 核验）。
+        /// 焦点在搜索框或日志框时保留 Ctrl+A 原生的「全选文本」语义，不劫持。
+        /// </summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.A) && ActiveControl is not (TextBox or AntdUI.Input))
+            {
+                var list = ActiveList();
+                if (list != null)
+                {
+                    SelectAll(list);
+                    return true;
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private CheckedListBox ActiveList() => _tabs.SelectedIndex switch
+        {
+            TabSource => _lstSource,
+            TabHarness => _lstHarness,
+            TabVerifyManual => _lstVerifyManual,
+            TabVerifyPuppet => _lstVerifyPuppet,
+            _ => _lstUnknown
+        };
+
         /// <summary>删除：记为 dropped 并从列表隐去；账本原文保留（findings.jsonl 只追加）。</summary>
         private void OnDelete(object sender, EventArgs e)
             => Delete((sender as Control)?.Tag as CheckedListBox);
@@ -873,7 +900,7 @@ namespace OpenLoop.App
         /// <summary>
         /// 生成表格：每条一行，含「核销」勾选框 + id / 摘要 / 引起改动 / 核验建议 + 每条「AI辅助」按钮。
         /// 防误触：勾选只是选中，必须再点底部「提交核销 N 条」才提交；「AI辅助」先弹确认框。
-        /// 页面提交后会随 ui.submit 收起，提交前把所有选中项一次带过去。
+        /// 页面用 ui.submit 提交后会随 ui.submit 收起，提交前把所有选中项一次带过去；本表要常开，提交走带 collapse:false 的 ui.call。
         /// </summary>
         private static string BuildVerifyTableJs(IReadOnlyList<FindingEntry> entries)
         {
@@ -953,8 +980,8 @@ async function submitChecked() {
   if (!ok) return;
   var payload = { action: 'verified', ids: rows.map(function (r) { return r.id; }), rows: rows };
   try {
-    await ui.submit(payload, '【人工核验核销】' + JSON.stringify(payload));
-    ui.toast('已提交核销', 'ok');
+    await ui.call('SessionSubmit', { text: '【人工核验核销】' + JSON.stringify(payload), tag: 'task', collapse: false });
+    ui.toast('已提交核销，表格保持打开', 'ok');
   } catch (err) {
     ui.toast('提交失败：' + err.message, 'err');
   }
@@ -965,8 +992,8 @@ async function assist(r) {
   if (!ok) return;
   var payload = { action: 'assist', id: r.id, row: r };
   try {
-    await ui.submit(payload, '【AI辅助核验】' + r.id + ' ' + r.summary + '\n改动：' + (r.evidence || '—') + '\n核验建议：' + (r.suggestion || '—'));
-    ui.toast('已发给会话', 'ok');
+    await ui.call('SessionSubmit', { text: '【AI辅助核验】' + r.id + ' ' + r.summary + '\n改动：' + (r.evidence || '—') + '\n核验建议：' + (r.suggestion || '—'), tag: 'task', collapse: false });
+    ui.toast('已发给会话，表格保持打开', 'ok');
   } catch (err) {
     ui.toast('提交失败：' + err.message, 'err');
   }

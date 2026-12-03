@@ -574,6 +574,13 @@ const notify = (kind, args, origin, duration) => {
 function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, onLoop, caps }) {
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState([]);
+  // 表头排序：与 WinForms 一致的三态循环（不排 → 升序 → 降序 → 不排）
+  const [sort, setSort] = useState({ key: '', desc: false });
+  const toggleSort = key => setSort(prev =>
+    prev.key !== key ? { key, desc: false }
+      : !prev.desc ? { key, desc: true }
+        : { key: '', desc: false });
+  const sortArrow = key => sort.key !== key ? '' : (sort.desc ? ' ↓' : ' ↑');
 
   const projects = useMemo(() => {
     const map = new Map();
@@ -588,10 +595,20 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
 
   const rows = useMemo(() => {
     const key = q.trim().toLowerCase();
-    return sessions.filter(s =>
+    const found = sessions.filter(s =>
       (project == null || (s.workspace || '') === project) &&
       (!key || (s.title || '').toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key)));
-  }, [sessions, project, q]);
+    if (!sort.key) return found;
+    const text = {
+      title: s => s.title || baseName(s.workspace) || s.id,
+      state: s => (s.state || 'idle') + (s.waiting > 0 ? ' w' + s.waiting : '') + (s.collabWaiting > 0 ? ' c' + s.collabWaiting : ''),
+      workspace: s => s.workspace || '',
+    }[sort.key];
+    return [...found].sort((a, b) => {
+      const c = String(text(a)).localeCompare(String(text(b)), undefined, { numeric: true, sensitivity: 'base' });
+      return sort.desc ? -c : c;
+    });
+  }, [sessions, project, q, sort]);
 
   const allPicked = rows.length > 0 && rows.every(r => picked.includes(r.id));
   const toggle = id => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
@@ -650,9 +667,9 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 type: 'checkbox', checked: allPicked,
                 onChange: () => setPicked(allPicked ? [] : rows.map(r => r.id))
               }),
-              h('span', { style: { flex: 1 } }, t('会话')),
-              h('span', { style: { width: 90 } }, t('状态')),
-              h('span', { style: { width: 220 } }, t('工作区'))),
+              h('span', { className: 'ol-sortable', onClick: () => toggleSort('title') }, t('会话') + sortArrow('title')),
+              h('span', { className: 'ol-sortable', style: { width: 90 }, onClick: () => toggleSort('state') }, t('状态') + sortArrow('state')),
+              h('span', { className: 'ol-sortable', style: { width: 220 }, onClick: () => toggleSort('workspace') }, t('工作区') + sortArrow('workspace'))),
             rows.map(s => h('div', {
               key: s.id, className: 'ol-trow', onClick: () => onOpen(s.id)
             },

@@ -1292,6 +1292,22 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 重命名框「让AI总结」用：只取标题文本填回输入框，不落盘、不回显，留给用户改完再确定。
+        /// </summary>
+        internal static Task<string> SuggestTitleAsync(Func<AppSettings> settings, string workspace, string model,
+            IReadOnlyList<ChatTurn> turns)
+        {
+            var pairs = Turns(turns);
+            if (settings == null || pairs.Count == 0) return Task.FromResult("");
+            return OpenLoop.Service.Worker.SessionTitles.AskAsync(settings(), workspace, model, pairs,
+                CancellationToken.None);
+        }
+
+        /// <summary>重命名框「让AI总结」：用本会话当前模型/轮次取标题，只返回文本。</summary>
+        internal Task<string> SuggestTitleForRename()
+            => SuggestTitleAsync(_settings, Session.Workspace, _model, Session.Book.Turns);
+
+        /// <summary>
         /// 起一次标题并提示：Worker（Session）与 Loop（loops.json）只有「上一次标题」和「写回后怎么回显」
         /// 两处不同，提示词、清洗、日志与失败提示都在这一份。apply 收到的标题已清洗，返回展示用标题。
         /// </summary>

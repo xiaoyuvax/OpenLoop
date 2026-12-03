@@ -510,6 +510,10 @@ namespace OpenLoop.App
         /// <summary>平铺视图方块标题右键「总结标题」：强制重算一次。</summary>
         internal void Retitle() => _ = SummarizeTitleAsync();
 
+        /// <summary>重命名框「让AI总结」：用本会话当前模型/轮次取标题，只返回文本。</summary>
+        internal Task<string> SuggestTitleForRename()
+            => SessionView.SuggestTitleAsync(_settings, _workspace, _model, _book.Turns);
+
         /// <summary>标题以 loops.json 为准（I 自动生成的、手动总结的都写在那里）：轮次收尾后回显一次。</summary>
         private void AdoptTitle()
         {

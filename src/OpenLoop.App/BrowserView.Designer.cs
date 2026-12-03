@@ -28,6 +28,7 @@ namespace OpenLoop.App
                 _undocked = null;
                 if (undocked != null && !undocked.IsDisposed) undocked.Dispose();
                 StopIdleTimer();
+                BrowserLockFilter.SetLocked(this, false);
                 if (components != null) components.Dispose();
             }
             base.Dispose(disposing);
@@ -162,10 +163,8 @@ namespace OpenLoop.App
             _web.Name = "web";
             _web.Dock = DockStyle.Fill;
             _web.Margin = new Padding(0);
-            // 默认锁定：用户点不动网页，只有 Agent 能导航/取内容
-            _web.Enabled = false;
 
-            // 锁定时盖在网页上：既不响应鼠标键盘，也明确告诉用户「当前由 Agent 控制」
+            // 提示在控件上方显示：明确告诉用户「当前由 Agent 控制」（可见性由 ApplyInteractUi 管）
             // 尺寸由 CenterOverlay 按面板宽度算（AutoSize=false，Label 自己按宽度换行）：侧栏很窄时换行，不裁字
             _overlay.Name = "browserOverlay";
             _overlay.AutoSize = false;

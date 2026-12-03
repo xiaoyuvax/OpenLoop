@@ -26,6 +26,33 @@ namespace OpenLoop.Service.Tests
             Assert.False(facts.HasGap);
             Assert.Equal("", EnvironmentGuide.Text(facts, OwnWorkspace));
             Assert.Equal("", EnvironmentGuide.Notice(facts, OwnWorkspace));
+            Assert.True(facts.CanIterate);
+            Assert.Equal("", EnvironmentGuide.BlockReason(facts));
+        }
+
+        [Fact]
+        public void Hard_prerequisites_block_iteration()
+        {
+            // 缺 git / dotnet SDK / 源码树是硬前提，三条各给一句可复用原因
+            Assert.Contains("git", EnvironmentGuide.BlockReason(new EnvironmentFacts { GitAvailable = false }));
+            Assert.Contains("dotnet", EnvironmentGuide.BlockReason(new EnvironmentFacts { DotnetAvailable = false }));
+            Assert.Contains("源码", EnvironmentGuide.BlockReason(new EnvironmentFacts { SourcePresent = false }));
+            Assert.False(new EnvironmentFacts { DotnetAvailable = false }.CanIterate);
+            Assert.False(new EnvironmentFacts { SourcePresent = false }.CanIterate);
+        }
+
+        [Fact]
+        public void Soft_gaps_do_not_block_iteration()
+        {
+            // 源码过旧 / 拉不下来 / 只有本地副本都能继续迭代，不触发硬阻断
+            var facts = new EnvironmentFacts
+            {
+                SourceState = SourceState.Older,
+                SourceUnavailable = true,
+                PushBlocked = true
+            };
+            Assert.True(facts.CanIterate);
+            Assert.Equal("", EnvironmentGuide.BlockReason(facts));
         }
 
         [Fact]

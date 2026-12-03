@@ -18,6 +18,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnAiConfig;
         private AntdUI.Button _btnClose;
         private AntdUI.Button _btnImprove;
+        private ToolTip _tips;
 
         protected override void Dispose(bool disposing)
         {
@@ -33,6 +34,7 @@ namespace OpenLoop.App
         private void InitializeComponent()
         {
             components = new System.ComponentModel.Container();
+            _tips = new ToolTip();
 
             _root = new TableLayoutPanel();
             _tabs = new AntdUI.Tabs();
@@ -118,12 +120,12 @@ namespace OpenLoop.App
             _btnAiConfig.Click += OnAiConfig;
 
             //「改进此页」：对 Harness 配置窗体当前页起改进 Loop 会话（Owner 是 MainForm 时才可用）
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.Radius = 8;
-            _btnImprove.Font = new Font("Microsoft YaHei UI", 8F);
-            _btnImprove.Size = new Size(96, 34);
+            _btnImprove.Size = new Size(34, 34);
             _btnImprove.Margin = new Padding(0, 6, 8, 6);
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _buttons.Controls.Add(_btnClose);
             _buttons.Controls.Add(_btnAiConfig);

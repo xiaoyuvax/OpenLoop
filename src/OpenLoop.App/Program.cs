@@ -28,6 +28,7 @@ namespace OpenLoop.App
 
             ApplicationConfiguration.Initialize();
             SelectHitArea.Install();
+            BrowserLockFilter.Install();
             Startup.Parse(args);
 
             var startup = AppSettings.Load();

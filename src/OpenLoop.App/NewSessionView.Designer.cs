@@ -235,14 +235,14 @@ namespace OpenLoop.App
 
             //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）
             _btnImprove.Name = "btnImprove";
-            _btnImprove.Width = 80;
+            _btnImprove.Width = 30;
             _btnImprove.Height = 34;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
-            _btnImprove.Text = Localization.T("MenuImprovePage");
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Margin = new Padding(8, 2, 0, 0);
             _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _btnSend.Name = "btnSend";
             _btnSend.Type = AntdUI.TTypeMini.Primary;
