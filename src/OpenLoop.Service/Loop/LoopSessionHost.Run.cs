@@ -674,7 +674,13 @@ namespace OpenLoop.Service.Loop
                     // 问题账本起的评测会话要调 RunEval：没有候选包时它自己会失败，普通会话用不上
                     .Concat(EvalTools.For(workspace))
                     // 源码过旧时的盘点入口：只出「二进制有、源码没有」的报告，改不改由 Loop 决定
-                    .Concat(SelfHealTools.For(workspace)),
+                    .Concat(SelfHealTools.For(workspace))
+                    // 技能目录是 harness 运行态，通用文件工具不写 .openloop；装/卸技能走专用工具（与设置页同一份实现）。
+                    // Loop 是 OpenLoop 自身会话：可装/卸全局技能（%APPDATA%\OpenLoop\skills），Worker 侧只给项目技能库
+                    .Concat([new OpenLoop.Core.Tools.Builtin.ManageSkillTool(
+                        workspace, request.Approve,
+                        globalRoot: AppSettings.GlobalSkillsPath,
+                        globalStatePath: AppSettings.GlobalSkillsStatePath)]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
                 background: null, readFileBoost: settings.ReadFileBoost,
                 collectOutput: settings.ToolOutputCompress);

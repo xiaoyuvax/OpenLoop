@@ -228,7 +228,10 @@ namespace OpenLoop.Service.Worker
                         // 问题账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）
                         new OpenLoop.Core.Tools.Builtin.MarkFindingTool(workspace),
                         // 涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区（与用户渠道 /complain、/report host 平行）
-                        new OpenLoop.Core.Tools.Builtin.ReportHostTool(OpenLoop.Service.Source.LoopScope.SourceRoot)
+                        new OpenLoop.Core.Tools.Builtin.ReportHostTool(OpenLoop.Service.Source.LoopScope.SourceRoot),
+                        // 技能目录是 harness 运行态，通用文件工具不写 .openloop；装/卸技能走专用工具（与设置页同一份实现）。
+                        // Worker 只操作本工作区技能库，全局技能库由 OpenLoop 自身会话（Loop）管理
+                        new OpenLoop.Core.Tools.Builtin.ManageSkillTool(workspace, approve)
                     ]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,
                 settings.ReadFileBoost, settings.ToolOutputCompress);
