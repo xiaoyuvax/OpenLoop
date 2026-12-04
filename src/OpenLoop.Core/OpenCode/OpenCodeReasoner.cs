@@ -233,7 +233,14 @@ namespace OpenLoop.Core.OpenCode
             string prompt = Flatten(messages);
             // 附件随当轮 prompt 的 files 发给上游：只认最后一条消息（刚产生的 tool-result），
             // 不从更早的历史里捞——否则同一张图会在后面每一轮重复上传。
-            var attachments = messages?.LastOrDefault()?.Attachments;
+            IReadOnlyList<ToolAttachment> attachments = messages?.LastOrDefault()?.Attachments;
+            // 模型不支持图片时由 RetryConnectAsync 回调剥掉本轮附件；返回 false = 已经剥过，别再重试。
+            bool ClearAttachments()
+            {
+                if (attachments is not { Count: > 0 }) return false;
+                attachments = null;
+                return true;
+            }
             // 免费模型保留工具表只为过上游门禁；原生工具按宿主审批执行，调用与结果实时上报。
             var decide = _decide;
             var native = new List<OpenCodeNativeTool>();
@@ -294,7 +301,7 @@ namespace OpenLoop.Core.OpenCode
                         () => _client.RunTurnAsync(text, _model, _workspace, onDelta, onReasoning,
                             timeoutSeconds: _idleSeconds, decide: decide, keepTools: _keepTools, attachments: attachments,
                             onNativeTool: nativeSink, ct: ct, onNotice: OnNotice, shouldStop: HostStopped),
-                        ct, onRestart);
+                        ct, onRestart, ClearAttachments);
                 }
                 catch (OpenCodeStalledException)
                 {
@@ -329,7 +336,8 @@ namespace OpenLoop.Core.OpenCode
         /// 免费额度耗尽（provider.free-limit）、其余 HTTP 状态错误与模型报错照旧直接抛；
         /// 用户停止（ct）或软打断就按「已停止」收尾。
         /// </summary>
-        private async Task<OpenCodeTurn> RetryConnectAsync(Func<Task<OpenCodeTurn>> call, CancellationToken ct, Action onRestart)
+        private async Task<OpenCodeTurn> RetryConnectAsync(Func<Task<OpenCodeTurn>> call, CancellationToken ct, Action onRestart,
+            Func<bool> clearAttachments = null)
         {
             var policy = FeatureCatalog.PolicyOf(_workspace);
             bool retried = false;
@@ -341,6 +349,15 @@ namespace OpenLoop.Core.OpenCode
                     var turn = await call();
                     if (retried) OnNotice?.Invoke(null);
                     return turn;
+                }
+                catch (Exception ex) when (ServerNotice.LooksImageUnsupported(ex.Message))
+                {
+                    // 模型不支持图片输入：是本轮请求带了图片附件，不是这一轮本身不行。
+                    // 剥掉本轮附件重发一次（正文/工具结果都在 prompt 文本里，不丢进度）。
+                    if (!policy.ConnectRetry || ct.IsCancellationRequested || ShouldStop?.Invoke() == true) throw;
+                    if (clearAttachments == null || !clearAttachments()) throw;
+                    onRestart?.Invoke();
+                    OnNotice?.Invoke("模型不支持图片输入，已去掉本轮附件继续");
                 }
                 catch (Exception ex) when (IsConnectFailure(ex) || IsLimitedRetry(ex) || IsRateLimited(ex))
                 {

@@ -70,6 +70,11 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>该通道已明确拒绝工具表：此后不再带 tools，退回文本协议。</summary>
         private bool _toolsUnsupported;
 
+        /// <summary>该通道已明确拒绝图片输入：此后剥掉消息里的附件重发，不判整轮失败。</summary>
+        private bool _imagesUnsupported;
+
+        private sealed class ImagesUnsupportedException : Exception;
+
         /// <summary>Request-level output token cap (max_tokens); <=0 means unlimited. Set by host from the task budget.</summary>
         public int MaxOutputTokens { get; set; }
 
@@ -199,7 +204,7 @@ namespace OpenLoop.Core.Reasoning
             {
                 Model = _model,
                 Stream = stream,
-                Messages = NativeToolWire.Messages(messages),
+                Messages = NativeToolWire.Messages(_imagesUnsupported ? WithoutAttachments(messages) : messages),
                 Tools = withTools ? NativeToolWire.Declare(Tools) : null,
                 Usage = _includeUsage ? new UsageOption() : null,
                 StreamOptions = stream && _includeUsage ? new StreamOption { IncludeUsage = true } : null,
@@ -207,6 +212,26 @@ namespace OpenLoop.Core.Reasoning
                 IncludeReasoning = true,
                 MaxTokens = MaxOutputTokens > 0 ? MaxOutputTokens : null
             };
+
+        /// <summary>
+        /// 模型不接受图片时重发用的浅拷贝：只清掉每条消息的附件，正文/工具调用原样保留。
+        /// 附件走 content part 而不进正文，剥掉后 tool-result 的文本说明仍在。
+        /// </summary>
+        private static IReadOnlyList<LlmMessage> WithoutAttachments(IReadOnlyList<LlmMessage> messages)
+        {
+            if (messages == null) return messages;
+            var copy = new List<LlmMessage>(messages.Count);
+            foreach (var message in messages)
+            {
+                if (message == null || message.Attachments is not { Count: > 0 })
+                {
+                    copy.Add(message);
+                    continue;
+                }
+                copy.Add(new LlmMessage(message.Role, message.Content) { BackgroundLabel = message.BackgroundLabel });
+            }
+            return copy;
+        }
 
         private bool WantsTools(IReadOnlyList<LlmMessage> messages)
             => Tools is { Count: > 0 }
@@ -232,6 +257,10 @@ namespace OpenLoop.Core.Reasoning
                 catch (ToolsUnsupportedException)
                 {
                     // 标记已在 SendWithRetryAsync 里置上；下一圈自动不带工具表
+                }
+                catch (ImagesUnsupportedException)
+                {
+                    // 标记已在 SendWithRetryAsync 里置上；下一圈用剥掉附件的 payload
                 }
             }
         }
@@ -312,6 +341,14 @@ namespace OpenLoop.Core.Reasoning
                 {
                     _toolsUnsupported = true;
                     throw new ToolsUnsupportedException();
+                }
+
+                // 模型不支持图片输入：剥掉附件重发（文本正文与工具结果仍在）。
+                // 只在还没剥过时处理；剥过仍 400 说明是别的问题，走下面的普通错误分类。
+                if (!_imagesUnsupported && code is 400 or 422 && ServerNotice.LooksImageUnsupported(body))
+                {
+                    _imagesUnsupported = true;
+                    throw new ImagesUnsupportedException();
                 }
 
                 switch (ClassifyStatus(code, body))

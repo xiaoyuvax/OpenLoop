@@ -77,6 +77,20 @@ namespace OpenLoop.Core.Messages
                && (RateLimitCode.IsMatch(text)
                    || RateLimitSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase)));
 
+        /// <summary>
+        /// 模型拒绝图片输入（400 does not support image input / vision-capable 等）：剥掉附件重发即可，
+        /// 不是鉴权/额度问题。各家网关文案不一，只能按信号判断。
+        /// </summary>
+        private static readonly string[] ImageUnsupportedSignals =
+        [
+            "does not support image", "image input", "image content", "vision-capable",
+            "vision capable", "不支持图片", "不支持图像", "图片输入", "图像输入"
+        ];
+
+        public static bool LooksImageUnsupported(string text)
+            => !string.IsNullOrEmpty(text)
+               && ImageUnsupportedSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase));
+
         /// <summary>失败文案末尾的等待提示：「（上游建议 21.7 小时后重试）」。格式只在这一处定义。</summary>
         private static readonly System.Text.RegularExpressions.Regex RetryHintPattern = new(
             @"（上游建议\s*(\d+(?:\.\d+)?)\s*(秒|分钟|小时|天)后重试）",

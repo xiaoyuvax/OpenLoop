@@ -169,6 +169,33 @@ namespace OpenLoop.Service.Tests
                 AgentBook.Release("A-elsewhere");
             }
         }
+
+        [Fact]
+        public void Resolve_LoopPrefixed_To_I_Shaped_Peer_Hits_Same_Session()
+        {
+            // 会话 id 迁 I- 形态后，旧 loop- 前缀私信（to="loop-<短id>"）曾因拼成 loop-I-… 永不命中（F-4609a2f3）
+            string ws = Path.Combine(Path.GetTempPath(), "ol-peerloop-" + Guid.NewGuid().ToString("N"));
+            string self = "I-self" + Guid.NewGuid().ToString("N")[..8];
+            string peer = "I-abc456" + Guid.NewGuid().ToString("N")[..4];
+            string bare = peer[2..];
+            try
+            {
+                AgentBook.Heartbeat(peer, "Loop 会话 · " + ws, "改界面", 0, "openloop");
+                using var identity = AgentIdentity.Begin(self, "self", ws);
+
+                // to 写旧 loop- 前缀：归一成裸短 id 命中 I- 形态的板身份，补成完整 id
+                var resolved = PeerDelivery.Resolve("loop-" + bare);
+                Assert.Equal(peer, resolved.Id);
+                Assert.Null(resolved.Refusal);
+                // 裸短 id 与 I- 前缀也一样
+                Assert.Equal(peer, PeerDelivery.Resolve(bare).Id);
+                Assert.Equal(peer, PeerDelivery.Resolve("I-" + bare).Id);
+            }
+            finally
+            {
+                AgentBook.Release(peer);
+            }
+        }
     }
 }
 

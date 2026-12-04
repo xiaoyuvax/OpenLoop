@@ -25,13 +25,10 @@ namespace OpenLoop.Service.Web
             var peers = SameWorkspacePeers(workspace, AgentIdentity.Id);
             if (peers.Count == 0) return (target, null);   // 留言板读不到：不拿它当拒绝理由
 
-            var exact = peers.FirstOrDefault(p => Matches(p.Id, target)
-                || Matches("loop-" + p.Id, target));
+            var exact = peers.FirstOrDefault(p => Matches(p.Id, target));
             if (exact != null) return (exact.Id, null);
 
-            var prefixed = peers.Where(p => Matches(p.Id, target)
-                || Matches("I-" + p.Id, target)
-                || Matches("loop-" + p.Id, target)).ToList();
+            var prefixed = peers.Where(p => Matches(p.Id, target)).ToList();
             if (prefixed.Count == 1) return (prefixed[0].Id, null);
             if (prefixed.Count > 1)
                 return (target, $"（to=\"{to}\" 命中了多个同工作区会话：{string.Join("、", prefixed.Select(p => p.Id))}；请写全 id）");
@@ -56,9 +53,9 @@ namespace OpenLoop.Service.Web
             // 显式 to 也补成完整 id：留言板上按完整 id 记账，目标才能在自己的 chat 里看到这条私信
             if (explicitTo.Length > 0)
             {
-                var exact = peers.FirstOrDefault(p => string.Equals(p.Id, explicitTo, StringComparison.OrdinalIgnoreCase));
+                var exact = peers.FirstOrDefault(p => Matches(p.Id, explicitTo));
                 if (exact != null) return exact.Id;
-                var prefixed = peers.Where(p => (p.Id ?? "").StartsWith(explicitTo, StringComparison.OrdinalIgnoreCase)).ToList();
+                var prefixed = peers.Where(p => Matches(p.Id, explicitTo)).ToList();
                 return prefixed.Count == 1 ? prefixed[0].Id : explicitTo;
             }
 
@@ -86,7 +83,10 @@ namespace OpenLoop.Service.Web
 
         private static bool Matches(string peerId, string wanted)
             => string.Equals(peerId, wanted, StringComparison.OrdinalIgnoreCase)
-               || (peerId ?? "").StartsWith(wanted, StringComparison.OrdinalIgnoreCase);
+               || (peerId ?? "").StartsWith(wanted, StringComparison.OrdinalIgnoreCase)
+               // 各种前缀写法归一成裸短 id 再比：to="loop-xxx" / "I-xxx" / "A-xxx" 都能命中同会话（F-4609a2f3）
+               || string.Equals(AgentIdentity.Bare(peerId), AgentIdentity.Bare(wanted), StringComparison.OrdinalIgnoreCase)
+               || (AgentIdentity.Bare(peerId) ?? "").StartsWith(AgentIdentity.Bare(wanted), StringComparison.OrdinalIgnoreCase);
 
         private static List<PeerInfo> SameWorkspacePeers(string workspace, string selfId)
         {

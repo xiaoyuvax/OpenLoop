@@ -559,25 +559,18 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>
         /// 各种写法归一成会话 id：新 id 本来就是 I- 形态；板短 id（I-xxx / A-xxx 剥前缀）、
-        /// 旧 loop- 前缀、裸短 id 都能对上会话。先精确、再补 loop- 前缀（旧数据兼容）。
+        /// 旧 loop- 前缀、裸短 id 都能对上会话。先精确、再按剥前缀后的裸 id 回查
+        /// loop- / I- 两种表键形态（F-4609a2f3）。
         /// </summary>
         private string ResolveId(string id)
         {
             lock (_lock)
             {
                 if (_sessions.ContainsKey(id)) return id;
-                if (id.Length > 2
-                    && (id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
-                        || id.StartsWith("A-", StringComparison.OrdinalIgnoreCase)))
-                {
-                    string bare = id[2..];
-                    if (_sessions.ContainsKey(bare)) return bare;
-                    string loopPrefixed = "loop-" + bare;
-                    if (_sessions.ContainsKey(loopPrefixed)) return loopPrefixed;
-                    return bare;
-                }
-                string prefixed = "loop-" + id;
-                return _sessions.ContainsKey(prefixed) ? prefixed : id;
+                string bare = AgentIdentity.Bare(id);
+                foreach (string candidate in new[] { bare, "loop-" + bare, "I-" + bare, "A-" + bare })
+                    if (_sessions.ContainsKey(candidate)) return candidate;
+                return bare;
             }
         }
 

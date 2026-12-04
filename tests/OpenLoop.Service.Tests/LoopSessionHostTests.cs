@@ -135,6 +135,29 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void ReadSession_LoopPrefixed_And_BoardPrefixes_Resolve_To_Same_Session()
+        {
+            // 会话 id 已迁 I- 形态后，旧 loop- 前缀 / 板身份 / 裸短 id 三种写法都要命中同一会话：
+            // loop-<短id> 曾解析不到（只剥 I-/A-、不剥 loop-），I- 形态会话用旧 loop- 写法直接 404（F-4609a2f3）。
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-rdinit");
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-rd01");   // 旧形态会话
+            _host.Create(_workspace, "m1", "", Settings, id: "I-rd02");     // 新形态会话
+
+            // 无参列出：两个会话都登记在表里
+            string listing = _host.ReadSession("loop-rdinit", "", 0, 1, 0, 10, null);
+            Assert.Contains("loop-rd01", listing);
+            Assert.Contains("I-rd02", listing);
+
+            // 旧形态会话：板身份（I- 前缀）与裸短 id 都能查到
+            Assert.DoesNotContain("没有找到会话", _host.ReadSession("loop-rdinit", "I-rd01", 0, 1, 0, 10, null));
+            Assert.DoesNotContain("没有找到会话", _host.ReadSession("loop-rdinit", "rd01", 0, 1, 0, 10, null));
+
+            // 新形态会话：旧 loop- 前缀（曾变 loop-I-… 永不命中）与裸短 id 都能查到
+            Assert.DoesNotContain("没有找到会话", _host.ReadSession("loop-rdinit", "loop-rd02", 0, 1, 0, 10, null));
+            Assert.DoesNotContain("没有找到会话", _host.ReadSession("loop-rdinit", "rd02", 0, 1, 0, 10, null));
+        }
+
+        [Fact]
         public void Remove_DropsSession()
         {
             _host.Create(_workspace, "m1", "", Settings, id: "loop-test07");

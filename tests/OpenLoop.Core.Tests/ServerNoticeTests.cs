@@ -43,6 +43,17 @@ namespace OpenLoop.Core.Tests
             => Assert.Equal(expected, ServerNotice.IsFreeLimit(text));
 
         [Theory]
+        [InlineData("模型接口返回 400 Bad Request：Model DeepSeek-V4-Flash does not support image input. Remove the image content or use a vision-capable model.", true)]
+        [InlineData("does not support image input", true)]
+        [InlineData("不支持图片输入", true)]
+        [InlineData("模型接口返回 400 Bad Request：invalid parameter", false)]
+        [InlineData("HTTP 429 Too Many Requests", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void Image_unsupported_is_detected_from_text(string text, bool expected)
+            => Assert.Equal(expected, ServerNotice.LooksImageUnsupported(text));
+
+        [Theory]
         [InlineData(21.7 * 3600, "（上游建议 21.7 小时后重试）")]
         [InlineData(2 * 86400, "（上游建议 2 天后重试）")]
         [InlineData(300, "（上游建议 5 分钟后重试）")]

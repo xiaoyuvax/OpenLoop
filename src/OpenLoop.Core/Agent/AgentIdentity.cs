@@ -37,6 +37,23 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>
+        /// 剥掉会话 id 的角色前缀（I- / A- / 旧 loop-，循环剥，兼容 loop-I-… 历史形态），留裸短 id。
+        /// ReadSession 与留言板私信（to / @）的归一共用：各种写法都落到同一会话（F-4609a2f3）。
+        /// </summary>
+        public static string Bare(string id)
+        {
+            string s = id ?? "";
+            while (true)
+            {
+                if (s.StartsWith("loop-", StringComparison.OrdinalIgnoreCase)) { s = s[5..]; continue; }
+                if (s.StartsWith("I-", StringComparison.OrdinalIgnoreCase)) { s = s[2..]; continue; }
+                if (s.StartsWith("A-", StringComparison.OrdinalIgnoreCase)) { s = s[2..]; continue; }
+                break;
+            }
+            return s;
+        }
+
+        /// <summary>
         /// Loop 会话的留言板 id（I-会话id）：新会话 id 已是 I- 形态（原样返回）；
         /// 旧 loop- 前缀剥掉——角色前缀 I- 已经念过一遍，不再重复（I-loop-… 是服务侧化时漏掉的老缺陷）；
         /// 老的单例会话 id 固定为 "loop"，用工作区散列区分。
