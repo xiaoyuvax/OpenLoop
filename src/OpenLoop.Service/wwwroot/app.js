@@ -375,6 +375,7 @@ const EN = {
   "密钥文件路径，可用 {root} 指本目录": "Key file path; {root} means this folder",
   "超时（毫秒）": "Timeout (ms)",
   "普通": "Plain",
+  "安全": "Security",
   "工具": "Tool",
   "插件": "Plugin",
   "协作": "Collab",
@@ -798,6 +799,8 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
   const host = turn.hostPrefix || '';
   const user = turn.user || '';
   const userBody = host && user.startsWith(host) ? user.slice(host.length).replace(/^[\r\n]+/, '') : user;
+  // 回调轮（suppressUi）：回调全文已回挂发起轮 Notes，用户行不单独显示（模型回应照常）
+  const hideUser = turn.suppressUi;
   const noticeLabel = turn.noticeKind === 'mention' ? t('会话私信')
     : turn.noticeKind === 'puppet' ? t('Puppet 动作')
     : turn.noticeKind === 'host' ? t('宿主提示') : t('协作提示');
@@ -882,10 +885,11 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },
         h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
         h('pre', null, host)) : null,
-    (!turn.notice && userBody) ? h('div', { className: 'ol-msg ol-msg-user' },
+    // 回调轮（suppressUi）：用户行不显示——回调全文已回挂到发起轮的 Notes 里
+    (!turn.notice && userBody && !hideUser) ? h('div', { className: 'ol-msg ol-msg-user' },
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
-    (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice ? ' ol-msg-next' : '') },
+    (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice && !hideUser ? ' ol-msg-next' : '') },
       answerBlock,
       turn.streaming ? (throttle
         ? h(Dropdown, {
@@ -1207,7 +1211,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         user: t.user || '', assistant: t.assistant || '',
         reasoning: t.reasoning || '', toolLines: t.toolLines || '', timeline: t.timeline || '',
         phases: t.phases || [], steps: t.steps || 0, ms: t.ms || 0,
-        notice: t.notice || false, noticeKind: t.noticeKind || '', notes: t.notes || []
+        notice: t.notice || false, noticeKind: t.noticeKind || '', notes: t.notes || [],
+        suppressUi: t.suppressUi || false
       };
     });
     try {
@@ -1286,6 +1291,10 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     try {
       await post(`${base}/${activeId}/messages`,
         { text: value, tag: 'task', immediate, imageModel, attachments });
+      // 用户主动发送：恢复自动跟随（上一轮正常收尾把最后一条正文对齐到开头、滚动停在半途，
+      // 不恢复的话新消息来了页面不动）。host 自动消息走同一条 send，但那种场景本来就在底部附近。
+      const el = chatRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
       if (running) message.success(immediate ? t('已插队，本轮收尾后立刻发送') : t('已入队，本轮结束后发送'));
     } catch (e) { setText(value); setFiles(attachments); message.error(t('发送失败：') + e.message); }
   };
@@ -2367,6 +2376,20 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         options: [{ value: 'light', label: t('浅色') }, { value: 'dark', label: t('深色') }, { value: 'grayblue', label: t('灰蓝') }]
       })),
     h(SwitchRow, {
+      key: 'agents', label: 'AGENTS.md', checked: draft.useAgentsMd,
+      onChange: v => patch({ useAgentsMd: v }),
+      hint: t('把全局与项目 AGENTS.md 注入系统提示词')
+    }),
+    h(SwitchRow, {
+      key: 'think', label: t('思考过程'), checked: draft.thinkingExpandedByDefault,
+      onChange: v => patch({ thinkingExpandedByDefault: v }),
+      hint: t('新回话默认展开「思考与工具过程」')
+    }),
+    h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。'))
+  ];
+
+  const security = [
+    h(SwitchRow, {
       key: 'full', label: t('完全许可'), checked: draft.fullAccess,
       onChange: v => patch({ fullAccess: v }),
       hint: t('关闭路径边界、命令审批与环境隔离，可直连网络'), warn: true
@@ -2383,17 +2406,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       hint: t('工作区外的读/写/执行都不再弹审批；被「完全许可」「自动审批」包含时自动勾选并禁用'),
       warn: false
     }),
-    h(SwitchRow, {
-      key: 'agents', label: 'AGENTS.md', checked: draft.useAgentsMd,
-      onChange: v => patch({ useAgentsMd: v }),
-      hint: t('把全局与项目 AGENTS.md 注入系统提示词')
-    }),
-    h(SwitchRow, {
-      key: 'think', label: t('思考过程'), checked: draft.thinkingExpandedByDefault,
-      onChange: v => patch({ thinkingExpandedByDefault: v }),
-      hint: t('新回话默认展开「思考与工具过程」')
-    }),
-    h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；完全许可、自动审批、自动演进与自动迭代立即生效。'))
+    h(SettingHint, { key: 'note' }, t('完全许可、自动审批立即生效。'))
   ];
 
   const iterate = [
@@ -2702,6 +2715,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       size: 'small', type: 'card', activeKey: tab, onChange: setTab,
       items: [
         { key: 'general', label: t('普通'), children: h('div', { style: { paddingTop: 12 } }, general) },
+        { key: 'security', label: t('安全'), children: h('div', { style: { paddingTop: 12 } }, security) },
         { key: 'iterate', label: t('迭代'), children: h('div', { style: { paddingTop: 12 } }, iterate) },
         { key: 'tools', label: t('工具'), children: h('div', { style: { paddingTop: 12 } }, tools) },
         { key: 'models', label: t('模型'), children: h('div', { style: { paddingTop: 12 } }, models) },

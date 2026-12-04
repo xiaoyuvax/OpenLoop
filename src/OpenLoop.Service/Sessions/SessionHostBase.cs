@@ -27,7 +27,8 @@ namespace OpenLoop.Service.Sessions
 
         /// <summary>空闲时开一轮（调用方持有 <see cref="_lock"/>）。</summary>
         private protected abstract void Start(HostSession<TTurn> session, string tag, string text,
-            string imageModel, IReadOnlyList<string> attachments, string context, string noticeKind);
+            string imageModel, IReadOnlyList<string> attachments, string context, string noticeKind,
+            bool suppressUi = false);
 
         /// <summary>把会话落盘（chats/ 或 loops.json）。</summary>
         private protected abstract void Persist(HostSession<TTurn> session);

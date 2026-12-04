@@ -22,6 +22,11 @@ namespace OpenLoop.Core.Store
         public const string MaxSteps = "limit.steps";
         public const string ToolResultLimit = "limit.tool_result";
 
+        /// <summary>一轮最多并行工具调用数（超了整批拒绝；提示词与执行端共用同一个实例取值）。</summary>
+        public const string MaxParallel = "limit.max_parallel";
+
+        public const int DefaultMaxParallel = 4;
+
         /// <summary>Puppet 单次响应上限（字节）；会话板/日志/截图 base64 都可能很长，与普通工具结果分开调。</summary>
         public const string PuppetResultLimit = "limit.puppet_result";
         public const string CompressAt = "compress.at";
@@ -164,6 +169,12 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = MaxParallel, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "模型一轮并行工具调用过多时结果回填体积爆炸、挤爆上下文；写死在源码里没法按工作区配置与演化。",
+                Payload = J(new { value = DefaultMaxParallel })
+            },
+            new FeatureRecord
+            {
                 Id = MentionTurns, Kind = "limit", Source = "user", CreatedAt = Now(),
                 Problem = "@ 引用会话后，查阅工具（ReadSession）默认返回的轮数：少了看不懂，多了挤占本轮上下文。",
                 Payload = J(new { value = DefaultMentionTurns })
@@ -238,6 +249,7 @@ namespace OpenLoop.Core.Store
                 Ref(CompressKeep, ("messages", AgentContext.KeepRecentMessages), ("tokens", AgentContext.KeepRecentTokens)),
                 Ref(CompressRetry, ("max", 2)),
                 Ref(Poll, ("max", 10), ("total", 20)),
+                Ref(MaxParallel, ("value", DefaultMaxParallel)),
                 Ref(MentionTurns, ("value", DefaultMentionTurns)),
                 Ref(BrowserIdle, ("value", DefaultBrowserIdleMinutes)),
                 Ref(FlashInterval, ("value", DefaultFlashInterval)),
@@ -328,6 +340,9 @@ namespace OpenLoop.Core.Store
                     case Poll:
                         policy.MaxPollRepeats = Number(reference, feature, "max", policy.MaxPollRepeats);
                         policy.MaxPollTotal = Number(reference, feature, "total", policy.MaxPollTotal);
+                        break;
+                    case MaxParallel:
+                        policy.MaxParallelCalls = Math.Clamp(Number(reference, feature, "value", policy.MaxParallelCalls), 1, 16);
                         break;
                     case BudgetExtend:
                         policy.BudgetExtendSteps = Number(reference, feature, "steps", policy.BudgetExtendSteps);

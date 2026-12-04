@@ -162,6 +162,7 @@ namespace OpenLoop.Service.Loop
                     Superseded = entry.Superseded,
                     Notice = entry.Notice,
                     NoticeKind = entry.NoticeKind ?? "",
+                    SuppressUi = entry.SuppressUi,
                     // 轮内宿主消息（后台回调 / 压缩摘要）随对话落盘：不读回来，重开 Loop 会话后这段回调就整段消失
                     Notes = entry.Notes ?? [],
                     Reasoning = entry.Reasoning ?? "",
@@ -401,7 +402,7 @@ namespace OpenLoop.Service.Loop
                 {
                     var batch = TakeBatch(session.Pending);
                     if (batch.Count > 0) Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel,
-                        MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]));
+                        MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]), batch[0].SuppressUi);
                 }
             }
 
@@ -434,14 +435,14 @@ namespace OpenLoop.Service.Loop
                     {
                         Text = item.Text, Tag = item.Tag, ImageModel = item.ImageModel,
                         Attachments = item.Attachments, Context = item.Context, NoticeKind = item.NoticeKind,
-                        Auto = item.Auto
+                        Auto = item.Auto, SuppressUi = item.SuppressUi
                     };
                     session.Cancel?.Cancel();
                     RaiseChanged(id);
                     return true;
                 }
 
-                Start(session, item.Tag ?? "task", item.Text, item.ImageModel, item.Attachments, item.Context, NoticeKindOf(item));
+                Start(session, item.Tag ?? "task", item.Text, item.ImageModel, item.Attachments, item.Context, NoticeKindOf(item), item.SuppressUi);
             }
 
             RaiseChanged(id);
@@ -462,7 +463,7 @@ namespace OpenLoop.Service.Loop
                 {
                     Text = item.Text, Tag = item.Tag, Immediate = true, Context = item.Context,
                     ImageModel = item.ImageModel, Attachments = item.Attachments,
-                    NoticeKind = item.NoticeKind, Auto = item.Auto
+                    NoticeKind = item.NoticeKind, Auto = item.Auto, SuppressUi = item.SuppressUi
                 });
                 session.Paused = false;
                 session.UserEpoch++;
@@ -477,7 +478,7 @@ namespace OpenLoop.Service.Loop
 
                 var batch = TakeBatch(session.Pending);
                 if (batch.Count > 0) Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel,
-                    MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]));
+                    MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]), batch[0].SuppressUi);
             }
 
             RaiseChanged(id);
@@ -547,7 +548,7 @@ namespace OpenLoop.Service.Loop
                 {
                     var batch = TakeBatch(session.Pending);
                     if (batch.Count > 0) Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel,
-                        MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]));
+                        MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]), batch[0].SuppressUi);
                 }
                 session.Revision++;
             }
@@ -736,6 +737,7 @@ namespace OpenLoop.Service.Loop
                 FinishReason = t.FinishReason,
                 Notice = t.Notice,
                 NoticeKind = t.NoticeKind,
+                SuppressUi = t.SuppressUi,
                 // 轮内宿主消息（后台回调 / 压缩摘要）：与 Worker 快照同口径投影，否则 Loop 会话里这些提示不显示
                 Notes = t.Notes?.ToList()
             }).ToList(),

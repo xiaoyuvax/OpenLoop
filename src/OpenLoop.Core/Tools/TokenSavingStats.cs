@@ -121,11 +121,17 @@ namespace OpenLoop.Core.Tools
 
             var sb = new StringBuilder();
             sb.AppendLine("实际节省（开关开）：");
-            foreach (var (key, v) in applied.OrderByDescending(p => p.Value.Raw - p.Value.Out))
-                sb.AppendLine($"  {key}: {v.N} 次，{v.Raw} → {v.Out} 字节，省 {v.Raw - v.Out} ({Pct(v.Raw, v.Out)})");
+            if (applied.Count == 0)
+                sb.AppendLine("  （暂无：开关关着时不做实际压缩，也没有已应用的记录）");
+            else
+                foreach (var (key, v) in applied.OrderByDescending(p => p.Value.Raw - p.Value.Out))
+                    sb.AppendLine($"  {key}: {v.N} 次，{v.Raw} → {v.Out} 字节，省 {v.Raw - v.Out} ({Pct(v.Raw, v.Out)})");
             sb.AppendLine("理论节省（开关关，若开启）：");
-            foreach (var (key, v) in simulated.OrderByDescending(p => p.Value.Raw - p.Value.Out))
-                sb.AppendLine($"  {key}: {v.N} 次，{v.Raw} → {v.Out} 字节，省 {v.Raw - v.Out} ({Pct(v.Raw, v.Out)})");
+            if (simulated.Count == 0)
+                sb.AppendLine("  （暂无：开关开着时不记理论节省；关着但没有超过阈值的工具输出时也没有数据）");
+            else
+                foreach (var (key, v) in simulated.OrderByDescending(p => p.Value.Raw - p.Value.Out))
+                    sb.AppendLine($"  {key}: {v.N} 次，{v.Raw} → {v.Out} 字节，省 {v.Raw - v.Out} ({Pct(v.Raw, v.Out)})");
             return sb.ToString();
         }
 

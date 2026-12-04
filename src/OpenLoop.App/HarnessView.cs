@@ -292,10 +292,8 @@ namespace OpenLoop.App
                 return;
             }
 
-            var form = new LedgerForm();
-            form.Initialize(workspace, _settings, () => Model, () => Effort, Notify, initialTab);
-            form.FormClosed += (_, _) => Reload();
-            form.Show(FindForm());
+            LedgerForm.Open(FindForm(), workspace, _settings, () => Model, () => Effort, Notify,
+                initialTab, onClosed: () => Reload());
         }
 
         private async void OnRollback(object sender, EventArgs e)
@@ -393,8 +391,7 @@ namespace OpenLoop.App
             }
 
             WorkspaceHarnessForm.Open(FindForm(), workspace, HarnessObjects.Skill,
-                page => AssistRequested?.Invoke(page));
-            Reload();
+                page => AssistRequested?.Invoke(page), onClosed: () => Reload());
         }
 
         private void OnShowDefinitions(object sender, EventArgs e)

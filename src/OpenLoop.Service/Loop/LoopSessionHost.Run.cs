@@ -112,7 +112,7 @@ namespace OpenLoop.Service.Loop
 
         private protected override void Start(Session session, string tag, string text,
             string imageModel = null, IReadOnlyList<string> attachments = null, string context = null,
-            string noticeKind = null)
+            string noticeKind = null, bool suppressUi = false)
         {
             // 调用方持有 _lock
             if (!session.HistoryPruned)
@@ -129,7 +129,9 @@ namespace OpenLoop.Service.Loop
                 Effort = session.Effort,
                 ContextLimit = session.ContextLimit,
                 Notice = !string.IsNullOrWhiteSpace(noticeKind),
-                NoticeKind = noticeKind ?? ""
+                NoticeKind = noticeKind ?? "",
+                // 回调轮：回调全文已回挂到发起轮 Notes，这条用户行只在界面隐藏（模型照常收到回调）
+                SuppressUi = suppressUi
             };
             session.Turns.Add(turn);
             session.State = Running;
@@ -475,6 +477,9 @@ namespace OpenLoop.Service.Loop
         {
             lock (_lock)
             {
+                // 发起轮下标记在命令上：回调到达时会话可能已经空闲（发起轮早收尾），
+                // Deliver 据此把回调回挂到那一轮的 Notes 显示，而不是另起一条堆在会话底部。
+                command.AttachOrigin(session.Turns.Count - 1);
                 session.Background.Add(command);
                 session.Revision++;
             }
@@ -515,17 +520,20 @@ namespace OpenLoop.Service.Loop
                     }
                 }
 
-                if (!Deliver(session.Id, text, command.Label)) return;
+                if (!Deliver(session.Id, text, command.Label, command.OriginTurnIndex)) return;
                 RaiseChanged(session.Id);
             });
         }
 
         /// <summary>
-        /// 宿主消息的落点：正在跑就插进当前轮（见 <see cref="Session.Inbox"/>），
-        /// 否则按宿主提示另起一轮/排队。返回 false = 会话已不存在。
+        /// 宿主消息的落点：正在跑就插进当前轮（见 <see cref="Session.Inbox"/>）；
+        /// 空闲则把回调回挂到「发起它的那一轮」的 Notes——界面仍显示在发起轮答复之后，
+        /// 不再另起一条独立轮堆在会话底部（与 Worker 同一口径）。
+        /// 返回 false = 会话已不存在。
         /// </summary>
         /// <param name="label">非空 = 某个后台命令的结果：模型侧据此销掉「已受理未完成」的挂起项。</param>
-        internal bool Deliver(string id, string text, string label = null)
+        /// <param name="originTurnIndex">发起轮在 <see cref="Session.Turns"/> 里的下标（-1 = 未知，退回另起一轮）。</param>
+        internal bool Deliver(string id, string text, string label = null, int originTurnIndex = -1)
         {
             Session session;
             lock (_lock)
@@ -537,8 +545,19 @@ namespace OpenLoop.Service.Loop
                     session.Revision++;
                     return true;
                 }
+                // 空闲：回调显示回挂到「发起它的那一轮」的 Notes——界面不再另起一条独立轮堆在底部；
+                // 模型照常要收到回调（另起一条 SuppressUi 轮喂给模型，其用户行在界面隐藏）。
+                if (label != null && originTurnIndex >= 0
+                    && originTurnIndex < session.Turns.Count)
+                {
+                    var origin = session.Turns[originTurnIndex];
+                    int step = origin.TimelineRun?.StepCount ?? origin.Steps;
+                    origin.Notes.Add(new ChatNoteEntry { Text = text, Kind = "background", Step = step });
+                    session.Revision++;
+                    RaiseChanged(id);
+                }
             }
-            return EnqueueAuto(session, text, "background");
+            return EnqueueAuto(session, text, "background", suppressUi: true);
         }
 
         /// <summary>
@@ -586,7 +605,10 @@ namespace OpenLoop.Service.Loop
             foreach (var (text, _, _) in texts)
                 session.Pending.Add(new PendingSend
                 {
-                    Text = text, Tag = "background", Auto = true, NoticeKind = "background"
+                    Text = text, Tag = "background", Auto = true, NoticeKind = "background",
+                    // 这些本来就是「运行中插进当前轮」的回调：界面显示留在发起轮的 Notes 里，
+                    // 重新排队时用户行隐藏，避免同一条回调显示两遍
+                    SuppressUi = true
                 });
         }
 
@@ -594,16 +616,19 @@ namespace OpenLoop.Service.Loop
         /// 宿主自动插入一条消息（后台回调）：空闲直接开跑，运行中/已暂停排在队尾。
         /// 不走 <see cref="Send"/>：后台回调不是「用户又说话了」，不该解除暂停、也不该重置自愈重试。
         /// </summary>
-        private bool EnqueueAuto(Session session, string text, string tag)
+        private bool EnqueueAuto(Session session, string text, string tag, bool suppressUi = false)
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
             lock (_lock)
             {
                 session.Revision++;
                 if (session.State == Running || session.Paused)
-                    session.Pending.Add(new PendingSend { Text = text, Tag = tag, Auto = true, NoticeKind = tag });
+                    session.Pending.Add(new PendingSend
+                    {
+                        Text = text, Tag = tag, Auto = true, NoticeKind = tag, SuppressUi = suppressUi
+                    });
                 else
-                    Start(session, tag, text, noticeKind: tag);
+                    Start(session, tag, text, noticeKind: tag, suppressUi: suppressUi);
             }
 
             RaiseChanged(session.Id);
@@ -903,6 +928,7 @@ namespace OpenLoop.Service.Loop
                     Superseded = t.Superseded,
                     Notice = t.Notice,
                     NoticeKind = t.NoticeKind,
+                    SuppressUi = t.SuppressUi,
                     Notes = t.Notes?.ToList(),
                     // 每一轮实际用的模型/强度（开轮时抄下来的）：写会话当前值会让换模型前后的轮次
                     // 全被记成同一个，ModelChanged 与「这一轮用的什么」都失真。

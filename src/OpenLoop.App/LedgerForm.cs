@@ -45,6 +45,48 @@ namespace OpenLoop.App
         internal const int TabVerifyManual = 3;
         internal const int TabVerifyPuppet = 4;
 
+        /// <summary>每个工作区只开一个问题账本（key = 归一化工作区路径），开过就激活已有实例，不重复开。</summary>
+        private static readonly Dictionary<string, LedgerForm> Instances = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>最近一次打开时的关闭回调（覆盖式：重复打开只认最后一次），FormClosed 触发一次后清空。</summary>
+        private Action _onClosed;
+
+        /// <summary>打开（或激活）某工作区的问题账本：非模态、每工作区单例。</summary>
+        internal static void Open(Form owner, string workspace, Func<AppSettings> settings,
+            Func<string> model, Func<string> effort, Action<string, string, bool> notify,
+            int initialTab = -1, Action onClosed = null)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)) return;
+
+            if (Instances.TryGetValue(Paths.Normalize(workspace), out var existing) && !existing.IsDisposed)
+            {
+                existing._onClosed = onClosed;
+                if (initialTab > 0) existing.SelectTab(initialTab);
+                existing.Activate();
+                return;
+            }
+
+            var form = new LedgerForm();
+            Instances[Paths.Normalize(workspace)] = form;
+            form._onClosed = onClosed;
+            form.FormClosed += (_, _) =>
+            {
+                Instances.Remove(Paths.Normalize(workspace));
+                var callback = form._onClosed;
+                form._onClosed = null;
+                try { callback?.Invoke(); } catch { /* 调用方自己的刷新逻辑异常不影响关窗 */ }
+                form.Dispose();
+            };
+            form.Initialize(workspace, settings, model, effort, notify, initialTab);
+            form.Show(owner);
+        }
+
+        /// <summary>切到指定页签（rects 已就绪的实例才可安全调用；新建实例走 Shown 延迟切换）。</summary>
+        private void SelectTab(int tab)
+        {
+            if (tab > 0 && tab < _tabs.Pages.Count) _tabs.SelectedIndex = tab;
+        }
+
         public LedgerForm()
         {
             InitializeComponent();

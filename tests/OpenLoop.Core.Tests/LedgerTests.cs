@@ -62,6 +62,10 @@ public sealed class LedgerTests : IDisposable
         Assert.Equal(300, policy.ConnectRetryMaxSeconds);
         Assert.True(policy.FreeLimitRecovery);
         Assert.Equal(2, policy.MaxDegenerateRetries);
+        // 并行上限也进激活集：默认 4，可调
+        Assert.Equal(FeatureCatalog.DefaultMaxParallel, policy.MaxParallelCalls);
+        Assert.Equal(FeatureCatalog.DefaultMaxParallel,
+            FeatureCatalog.ValueOf(current, Map(ledger), FeatureCatalog.MaxParallel, 0));
         Assert.Equal(FeatureCatalog.DefaultMentionTurns,
             FeatureCatalog.ValueOf(current, Map(ledger), FeatureCatalog.MentionTurns, 0));
         Assert.Equal(FeatureCatalog.DefaultBrowserIdleMinutes,

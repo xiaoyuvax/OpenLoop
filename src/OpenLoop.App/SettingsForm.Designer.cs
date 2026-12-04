@@ -7,6 +7,7 @@ namespace OpenLoop.App
         private TableLayoutPanel _root;
         private AntdUI.Tabs _tabs;
         private AntdUI.TabPage _pageGeneral;
+        private AntdUI.TabPage _pageSecurity;
         private AntdUI.TabPage _pageIterate;
         private TableLayoutPanel _iterate;
         private AntdUI.TabPage _pageModels;
@@ -50,6 +51,7 @@ namespace OpenLoop.App
         private AntdUI.TabPage _pageMcp;
 
         private TableLayoutPanel _general;
+        private TableLayoutPanel _security;
         private AntdUI.Label _lblLanguage;
         private AntdUI.Select _cboLanguage;
         private AntdUI.Label _lblTheme;
@@ -83,6 +85,7 @@ namespace OpenLoop.App
         private AntdUI.Switch _switchAutoIterate;
         private AntdUI.Label _lblAutoIterateHint;
         private AntdUI.Label _lblGeneralNote;
+        private AntdUI.Label _lblSecurityNote;
     private AntdUI.Label _lblOutsideWrite;
     private FlowLayoutPanel _outsideWriteFlow;
     private AntdUI.Switch _switchOutsideWrite;
@@ -153,6 +156,7 @@ namespace OpenLoop.App
             _root = new TableLayoutPanel();
             _tabs = new AntdUI.Tabs();
             _pageGeneral = new AntdUI.TabPage();
+            _pageSecurity = new AntdUI.TabPage();
             _pageIterate = new AntdUI.TabPage();
             _iterate = new TableLayoutPanel();
             _pageModels = new AntdUI.TabPage();
@@ -179,6 +183,7 @@ namespace OpenLoop.App
             _btnSkillUninstall = new AntdUI.Button();
 
             _general = new TableLayoutPanel();
+            _security = new TableLayoutPanel();
             _lblLanguage = new AntdUI.Label();
             _cboLanguage = new AntdUI.Select();
             _lblTheme = new AntdUI.Label();
@@ -231,6 +236,7 @@ namespace OpenLoop.App
             _switchAutoIterate = new AntdUI.Switch();
             _lblAutoIterateHint = new AntdUI.Label();
             _lblGeneralNote = new AntdUI.Label();
+            _lblSecurityNote = new AntdUI.Label();
             _lblOutsideWrite = new AntdUI.Label();
             _outsideWriteFlow = new FlowLayoutPanel();
             _switchOutsideWrite = new AntdUI.Switch();
@@ -313,6 +319,10 @@ namespace OpenLoop.App
             _pageGeneral.ReadOnly = true;
             _pageGeneral.Dock = DockStyle.Fill;
 
+            _pageSecurity.Text = Localization.T("TabSecurity");
+            _pageSecurity.ReadOnly = true;
+            _pageSecurity.Dock = DockStyle.Fill;
+
             _pageModels.Text = Localization.T("TabModels");
             _pageModels.ReadOnly = true;
             _pageModels.Dock = DockStyle.Fill;
@@ -350,12 +360,9 @@ namespace OpenLoop.App
             // 普通
             _general.Dock = DockStyle.Fill;
             _general.ColumnCount = 2;
-            _general.RowCount = 9;
+            _general.RowCount = 6;
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -513,6 +520,14 @@ namespace OpenLoop.App
             _lblGeneralNote.TextAlign = ContentAlignment.TopLeft;
             _lblGeneralNote.Margin = new Padding(0, 10, 0, 0);
 
+            _lblSecurityNote.AutoSize = false;
+            _lblSecurityNote.Dock = DockStyle.Fill;
+            _lblSecurityNote.Text = Localization.T("SecurityNote");
+            _lblSecurityNote.Font = new Font("Segoe UI", 8.5F);
+            _lblSecurityNote.ForeColor = UiStyle.Muted;
+            _lblSecurityNote.TextAlign = ContentAlignment.TopLeft;
+            _lblSecurityNote.Margin = new Padding(0, 10, 0, 0);
+
             _outsideWriteFlow.Dock = DockStyle.Fill;
             _outsideWriteFlow.FlowDirection = FlowDirection.LeftToRight;
             _outsideWriteFlow.WrapContents = false;
@@ -535,24 +550,37 @@ namespace OpenLoop.App
             _general.Controls.Add(_cboLanguage, 1, 0);
             _general.Controls.Add(_lblTheme, 0, 1);
             _general.Controls.Add(_cboTheme, 1, 1);
-            // 安全与审批（三个开关一组，按包含关系排列）
-            _general.Controls.Add(_lblFullAccess, 0, 2);
-            _general.Controls.Add(_fullFlow, 1, 2);
-            _general.Controls.Add(_lblAutoApprove, 0, 3);
-            _general.Controls.Add(_autoApproveFlow, 1, 3);
-            _general.Controls.Add(_lblOutsideWrite, 0, 4);
-            _general.Controls.Add(_outsideWriteFlow, 1, 4);
             // 会话行为
-            _general.Controls.Add(_lblAgents, 0, 5);
-            _general.Controls.Add(_agentsFlow, 1, 5);
-            _general.Controls.Add(_lblThinking, 0, 6);
-            _general.Controls.Add(_thinkingFlow, 1, 6);
-            _general.Controls.Add(_lblStreamStyle, 0, 7);
-            _general.Controls.Add(_streamStyleFlow, 1, 7);
-            // 自动化（自动演进 / 自动迭代）在「迭代」页
-            _general.Controls.Add(_lblGeneralNote, 0, 8);
+            _general.Controls.Add(_lblAgents, 0, 2);
+            _general.Controls.Add(_agentsFlow, 1, 2);
+            _general.Controls.Add(_lblThinking, 0, 3);
+            _general.Controls.Add(_thinkingFlow, 1, 3);
+            _general.Controls.Add(_lblStreamStyle, 0, 4);
+            _general.Controls.Add(_streamStyleFlow, 1, 4);
+            _general.Controls.Add(_lblGeneralNote, 0, 5);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
+
+            // 安全（许可 / 审批 / 访问，三个开关一组，按包含关系排列）
+            _security.Dock = DockStyle.Fill;
+            _security.ColumnCount = 2;
+            _security.RowCount = 4;
+            _security.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+            _security.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _security.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _security.Padding = new Padding(8, 16, 8, 8);
+            _security.Controls.Add(_lblFullAccess, 0, 0);
+            _security.Controls.Add(_fullFlow, 1, 0);
+            _security.Controls.Add(_lblAutoApprove, 0, 1);
+            _security.Controls.Add(_autoApproveFlow, 1, 1);
+            _security.Controls.Add(_lblOutsideWrite, 0, 2);
+            _security.Controls.Add(_outsideWriteFlow, 1, 2);
+            _security.Controls.Add(_lblSecurityNote, 0, 3);
+            _security.SetColumnSpan(_lblSecurityNote, 2);
+            _pageSecurity.Controls.Add(_security);
 
             // 迭代：自动演进（改行为版本）与自动迭代（改程序版本）
             _iterate.Dock = DockStyle.Fill;
@@ -1078,6 +1106,7 @@ namespace OpenLoop.App
             _pageCollab.Controls.Add(_collab);
 
             _tabs.Pages.Add(_pageGeneral);
+            _tabs.Pages.Add(_pageSecurity);
             _tabs.Pages.Add(_pageIterate);
             _tabs.Pages.Add(_pageTools);
             _tabs.Pages.Add(_pageModels);

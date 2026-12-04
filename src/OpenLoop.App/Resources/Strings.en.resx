@@ -333,7 +333,7 @@ Allow?</value>
     <value>Turns off path boundaries, command approval and env isolation; network is directly reachable</value>
   </data>
   <data name="GeneralNote" xml:space="preserve">
-    <value>Theme and language apply after restarting OpenLoop; full access, auto approve, auto evolve and auto iterate apply immediately.</value>
+    <value>Theme and language apply after restarting OpenLoop; auto evolve and auto iterate apply immediately.</value>
   </data>
   <data name="HarnessContentLabel" xml:space="preserve">
     <value>Content: </value>
@@ -1315,6 +1315,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="Steps" xml:space="preserve">
     <value>steps</value>
   </data>
+  <data name="SecurityNote" xml:space="preserve">
+    <value>Full access and auto-approve apply immediately.</value>
+  </data>
   <data name="Stop" xml:space="preserve">
     <value>Stop</value>
   </data>
@@ -1326,6 +1329,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="TabGeneral" xml:space="preserve">
     <value>General</value>
+  </data>
+  <data name="TabSecurity" xml:space="preserve">
+    <value>Security</value>
   </data>
   <data name="TabIterate" xml:space="preserve">
     <value>Iterate</value>

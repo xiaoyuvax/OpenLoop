@@ -79,6 +79,9 @@ namespace OpenLoop.App
         private static readonly System.Reflection.FieldInfo TabDragAnchor =
             typeof(AntdUI.Tabs).GetField("oldXY", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
+        /// <summary>标签/方块拖放中的「抓起」卡片：首次拖动时建，之后隐藏复用（不销毁）。</summary>
+        private TabDragGhost _dragGhost;
+
         /// <summary>3 秒一次的同步和打开会话都复用它：每次 new 一个客户端等于每次新建 HttpClient。</summary>
         private WorkerApiClient _workerClient;
 
@@ -107,6 +110,7 @@ namespace OpenLoop.App
             {
                 Application.RemoveMessageFilter(_tabHoverFilter);
                 _maxBoundsTimer.Dispose();
+                HideDragGhost();
             };
             HoveredTabRequested = screen =>
             {
@@ -2654,7 +2658,7 @@ namespace OpenLoop.App
             RemoveProject(workspace);
         }
 
-        /// <summary>项目行右键「问题账本」：直接打开该工作区的问题账本窗口。</summary>
+        /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口（每工作区单例、非模态）。</summary>
         private void OpenLedgerForWorkspace(string workspace)
         {
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
@@ -2664,10 +2668,8 @@ namespace OpenLoop.App
                 return;
             }
 
-            var form = new LedgerForm();
-            form.Initialize(workspace, () => _settings, () => _settings.Model, () => _settings.ReasoningEffort,
+            LedgerForm.Open(this, workspace, () => _settings, () => _settings.Model, () => _settings.ReasoningEffort,
                 (title, text, error) => AppNotify.Show(this, title, text, error));
-            form.Show(this);
         }
 
         /// <summary>移除项目：连同该项目下的会话、Loop 会话与对话记录一起删掉（否则重启时会被带回来）。</summary>
@@ -2993,6 +2995,9 @@ namespace OpenLoop.App
             var view = new TiledView { Dock = DockStyle.Fill };
             view.DetachRequested += OnTiledDetach;
             view.DetachHoverChanged += OnTiledDetachHover;
+            // 方块拖动中的「抓起」卡片与普通页签同一颗（复用实例）
+            view.GhostShow += ShowDragGhost;
+            view.GhostHide += HideDragGhost;
             view.Dissolved += () => OnTiledDissolved(view);
             // 方块标题右键：按角色让会话重新起标题 / 把这一块摘回普通标签页
             view.RetitleRequested += item =>
@@ -3176,6 +3181,7 @@ namespace OpenLoop.App
             _tabHoverDown = false;
             _tabHoverMoved = false;
             SetTabHover(null);
+            HideDragGhost();   // 松手兜底：任何左键松开（含捕获丢失）都收起抓起卡片
         }
 
         private void SetTabHover(AntdUI.TabPage page)
@@ -3412,6 +3418,7 @@ namespace OpenLoop.App
             _tabDragActive = false;
             _tabDropTarget = null;
             _tabBlankHover = false;
+            HideDragGhost();
         }
 
         /// <summary>
@@ -3443,6 +3450,7 @@ namespace OpenLoop.App
             }
             // 落点明确：平铺页签头 = Hand；其余拖动过程（页签头区 / 内容区）都保持可拖动指针
             Cursor = overTiled ? Cursors.Hand : Cursors.SizeAll;
+            ShowDragGhost(_tabs.PointToScreen(e.Location));
         }
 
         /// <summary>拖动结束（MouseUp/捕获丢失）清掉高亮与指针。</summary>
@@ -3456,6 +3464,21 @@ namespace OpenLoop.App
             _tabBlankHover = false;
             _tabs.Invalidate();
             Cursor = Cursors.Default;
+            HideDragGhost();
+        }
+
+        /// <summary>拖动中把「抓起」卡片移到指针旁；首拖时建实例，之后只移动（不销毁）。</summary>
+        private void ShowDragGhost(Point screen)
+        {
+            if (_dragGhost == null) _dragGhost = new TabDragGhost();
+            if (_dragGhost.IsDisposed) _dragGhost = new TabDragGhost();
+            _dragGhost.ShowAt(screen);
+        }
+
+        /// <summary>拖动结束/主窗退出时隐藏卡片；实例留着复用。</summary>
+        private void HideDragGhost()
+        {
+            if (_dragGhost != null && !_dragGhost.IsDisposed) _dragGhost.Hide();
         }
 
         /// <summary>

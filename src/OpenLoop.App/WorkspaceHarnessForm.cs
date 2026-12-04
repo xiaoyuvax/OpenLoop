@@ -60,11 +60,17 @@ namespace OpenLoop.App
         /// <summary>用户点了「让Agent辅助我配置」：关窗体，把当前页交给 Loop 会话。</summary>
         public string AiConfigPage { get; private set; }
 
+        /// <summary>宿主入口传入的「让Agent辅助我配置」回调（非模态下由 FormClosed 统一触发）。</summary>
+        private Action<string> AiConfigCallback;
+
         /// <summary>有一个对象被改过：外层据此刷新账本摘要。</summary>
         public bool Changed { get; private set; }
 
-        /// <summary>宿主入口：打开配置窗体并停在指定类别（别人的调用点用 kind 常量）。</summary>
-        internal static void Open(Form owner, string workspace, string kind, Action<string> aiConfig)
+        /// <summary>每个工作区只开一个配置窗体（key = 归一化工作区路径），开过就激活已有实例，不重复开。</summary>
+        private static readonly Dictionary<string, WorkspaceHarnessForm> Instances = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>宿主入口：打开配置窗体并停在指定类别（别人的调用点用 kind 常量）。非模态、每工作区单例。</summary>
+        internal static void Open(Form owner, string workspace, string kind, Action<string> aiConfig, Action onClosed = null)
         {
             if (!Directory.Exists(workspace))
             {
@@ -73,10 +79,25 @@ namespace OpenLoop.App
                 return;
             }
 
-            using var form = new WorkspaceHarnessForm(workspace);
+            if (Instances.TryGetValue(Paths.Normalize(workspace), out var existing) && !existing.IsDisposed)
+            {
+                existing.SelectKind(kind);
+                existing.Activate();
+                return;
+            }
+
+            var form = new WorkspaceHarnessForm(workspace);
+            Instances[Paths.Normalize(workspace)] = form;
+            form.AiConfigCallback = aiConfig;
+            form.FormClosed += (_, _) =>
+            {
+                Instances.Remove(Paths.Normalize(workspace));
+                if (!string.IsNullOrWhiteSpace(form.AiConfigPage)) aiConfig?.Invoke(form.AiConfigPage);
+                try { onClosed?.Invoke(); } catch { /* 调用方自己的刷新逻辑异常不影响关窗 */ }
+                form.Dispose();
+            };
             form.SelectKind(kind);
-            form.ShowDialog(owner);
-            if (!string.IsNullOrWhiteSpace(form.AiConfigPage)) aiConfig?.Invoke(form.AiConfigPage);
+            form.Show(owner);
         }
 
         private LoopApiClient Loop => _client ??= new LoopApiClient();
@@ -504,9 +525,8 @@ namespace OpenLoop.App
 
         private void OnAiConfig(object sender, EventArgs e)
         {
-            // 关窗体把上下文交出去：先记下当前页，外层关完窗体再起 Loop 会话
+            // 关窗体把上下文交出去：先记下当前页，FormClosed 里回调外层再起 Loop 会话
             AiConfigPage = CurrentPage;
-            DialogResult = DialogResult.Cancel;
             Close();
         }
 
@@ -518,10 +538,6 @@ namespace OpenLoop.App
                 $"{nameof(WorkspaceHarnessForm)} → AntdUI.Tabs[{_tabs.SelectedIndex}] 页签（{_workspace}）", "");
         }
 
-        private void OnClose(object sender, EventArgs e)
-        {
-            DialogResult = DialogResult.Cancel;
-            Close();
-        }
+        private void OnClose(object sender, EventArgs e) => Close();
     }
 }

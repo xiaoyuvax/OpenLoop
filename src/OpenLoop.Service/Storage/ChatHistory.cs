@@ -52,6 +52,9 @@ namespace OpenLoop.Service.Storage
         /// <summary>这一轮中途插进来的宿主消息（后台回调、同伴播报）：界面按宿主观感折成一行，旧文件没有该字段。</summary>
         public List<ChatNoteEntry> Notes { get; set; }
 
+        /// <summary>回调轮（用户行界面隐藏，回调全文已回挂发起轮 Notes）：旧文件没有该字段（false）。</summary>
+        public bool SuppressUi { get; set; }
+
         /// <summary>
         /// 写这份文件时这一轮还在跑（中途快照）。读回来据此认出「进程崩了、这一轮没跑完」：
         /// 正文为空时按 <see cref="ChatHistory.AssistantFor"/> 补一句可操作的说明。旧文件没有该字段。

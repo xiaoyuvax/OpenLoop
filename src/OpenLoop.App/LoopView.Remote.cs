@@ -194,6 +194,11 @@ namespace OpenLoop.App
             {
                 AppLog.Error("Loop 轮次收尾失败", ex);
                 SetRunning(false);
+                // 收尾失败也不能留「运行中」残留：I 侧已收尾或已断，按失败/停止归类，
+                // 否则会话列表、标签页与 ReadSession 会一直显示「工作中」（2026-12-04 实测）
+                SetState(failure == "stopped" ? SessionState.Interrupted
+                    : string.IsNullOrWhiteSpace(failure) ? SessionState.Done
+                    : SessionState.Interrupted);
             }
         }
 
@@ -340,6 +345,9 @@ namespace OpenLoop.App
                 {
                     AppLog.Error("Loop 轮次收尾失败", ex);
                     SetRunning(false);
+                    // 收尾失败也不能留「运行中」残留：I 侧已收尾或已断，先按「已停止/异常」归类，
+                    // 若 I 还在跑，下一拍 SyncFromI 会重新 SetState(Running)（F-12954175）
+                    SetState(SessionState.Interrupted);
                     RefreshChat();
                 }
                 return;

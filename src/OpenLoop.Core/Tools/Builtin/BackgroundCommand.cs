@@ -24,13 +24,22 @@ namespace OpenLoop.Core.Tools.Builtin
         /// <summary>开始时刻（Unix 毫秒）：界面算「已经跑了多久」用，跨进程也有效。</summary>
         public long StartedAtMs { get; private init; }
 
+        /// <summary>发起这一条后台命令的轮次下标（<see cref="Session.Turns"/> 的下标，发起时记下）。
+        /// 回调到达时会话可能已经空闲（那轮早就收尾）：回挂到这一轮显示，而不是另起一条堆在会话底部。
+        /// 由宿主的 TrackBackground 在登记时写入（Start 不知道当前轮次）。</summary>
+        public int OriginTurnIndex { get; set; } = -1;
+
+        /// <summary>记录发起轮下标（供宿主的 TrackBackground 登记时调用）。</summary>
+        public void AttachOrigin(int turnIndex) => OriginTurnIndex = Math.Max(0, turnIndex);
+
         public int Pid { get; private init; }
 
         /// <summary>等超时了但进程仍在跑：界面标记出来，清单里留到它真正退出。</summary>
         public bool TimedOut { get; private set; }
 
         public static BackgroundCommand Start(IReadOnlyList<string> argv, string workingDirectory,
-            string logDirectory, int timeoutSeconds, bool inheritEnvironment = false, string tempRoot = null)
+            string logDirectory, int timeoutSeconds, bool inheritEnvironment = false, string tempRoot = null,
+            int originTurnIndex = -1)
         {
             var psi = ProcessRunner.CreateStartInfo(argv, workingDirectory, inheritEnvironment, out string error, tempRoot);
             if (psi == null) throw new InvalidOperationException(error);
@@ -52,6 +61,7 @@ namespace OpenLoop.Core.Tools.Builtin
                 TimeoutSeconds = Math.Clamp(timeoutSeconds, 5, MaxTimeoutSeconds),
                 StartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 Pid = pid,
+                OriginTurnIndex = originTurnIndex,
                 _process = process
             };
             command._pump = command.PumpAsync();

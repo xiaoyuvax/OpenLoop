@@ -52,7 +52,7 @@ namespace OpenLoop.Core.Agent
             string prompt = SystemPromptBuilder.Build(
                 _tools.Tools, _policy.MaxSteps, role, rules, instructions, _skills, workspace, access,
                 template ?? Store.PromptCatalog.ActiveTemplate(workspace),
-                nativeTools: UsesNativeTools);
+                nativeTools: UsesNativeTools, policy: _policy);
             return string.IsNullOrWhiteSpace(appendix)
                 ? prompt
                 : prompt.TrimEnd() + "\n\n" + appendix.Trim() + "\n";

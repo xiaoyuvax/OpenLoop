@@ -50,6 +50,12 @@ namespace OpenLoop.App
         /// <summary>方块被拖到视图外：server 判断是否落在标签头区，是则脱离。</summary>
         internal event Action<TiledItem, Point> DetachRequested;
 
+        /// <summary>方块拖动确认后每步上报指针位置（宿主移动「抓起」卡片）；null 不触发。</summary>
+        internal event Action<Point> GhostShow;
+
+        /// <summary>方块拖动结束：宿主隐藏「抓起」卡片。</summary>
+        internal event Action GhostHide;
+
         /// <summary>
         /// 拖出进行中：指针悬停的页签（null = 不在任何页签上）与是否在页签栏内（含页签之间的空白）。
         /// 宿主据此区分两种落点：压在页签上 = 只高亮那个页签；压在栏内空白处 = 整条栏高亮。
@@ -582,8 +588,10 @@ namespace OpenLoop.App
                     if (Math.Abs(now.X - _dragFrom.X) < 4 && Math.Abs(now.Y - _dragFrom.Y) < 4) return;
                     _moved = true;
                     Cursor = Cursors.SizeAll;
+                    GhostShow?.Invoke(Cursor.Position);
                 }
                 UpdateDragTarget(Cursor.Position);
+                if (_moved) GhostShow?.Invoke(Cursor.Position);
             }
 
             void Up(object sender, MouseEventArgs e)
@@ -595,6 +603,7 @@ namespace OpenLoop.App
                 _dragItem = null;
                 _moved = false;
                 ClearDragTarget();
+                GhostHide?.Invoke();
                 if (!moved) return;
                 var screen = Cursor.Position;
                 // 事件里别拆掉正在派发的方块：把重排/脱离留到消息循环下一轮

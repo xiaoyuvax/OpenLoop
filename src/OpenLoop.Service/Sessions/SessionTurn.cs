@@ -51,6 +51,11 @@ namespace OpenLoop.Service.Sessions
         /// <summary>被排队里的「立即」消息顶替（不是用户停止）：正文为空时不补占位说明，下一轮就是那条新消息。</summary>
         public bool Superseded { get; set; }
 
+        /// <summary>回调轮（后台命令结果喂给模型的那一轮）：用户行不显示在界面上——回调全文已回挂到
+        /// 发起轮的 Notes（见 Deliver 的空闲回挂），界面不再另画一条独立的「【后台回调】…」用户行；
+        /// 模型对回调的回应（正文/工具步骤）照常显示。</summary>
+        public bool SuppressUi { get; set; }
+
         /// <summary>这一轮运行期间插进来的宿主消息（后台回调 / 同伴播报）：界面按宿主提示折成一行，
         /// 不占轮次、也不进模型上下文（模型侧已经按 transcript 的 user 消息收到）。</summary>
         public List<ChatNoteEntry> Notes { get; set; } = [];

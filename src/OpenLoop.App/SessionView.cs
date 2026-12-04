@@ -1452,6 +1452,8 @@ namespace OpenLoop.App
                 }
                 SetMode("task");
                 if (item != null && item.Immediate) OnImmediateRequested(item);
+                // 用户主动发消息（排队/插队）：恢复自动跟随，新消息出现时滚到尾部
+                _chat.ScrollToEnd();
                 return (true, Localization.T(immediate ? "SessionQueuedNextStep" : "SessionQueuedAfterTurn"));
             }
 
@@ -2260,6 +2262,10 @@ namespace OpenLoop.App
                 // TCF：面板开着时，用户消息一律带上启用提示（设计 §2.1「拼在每条用户消息前面」）。
                 // 只拼用户消息——宿主提示（notice）不拼，否则派单/继续这类系统消息也会被改写。
                 text = WithTargetDirective(text);
+                // 用户主动发送（含队列续发/继续）：恢复自动跟随，收尾的 ScrollToAnswerStart 曾把它置 false，
+                // 否则上一轮长回答停在开头、新消息来了页面不动（用户反馈）。
+                // 宿主自动消息（notice）不抢：系统消息不该把用户手动翻阅的位置拽回底部。
+                _chat.ScrollToEnd();
             }
             var settings = _settings();
             if (string.IsNullOrWhiteSpace(text) && (attachments == null || attachments.Count == 0)) return;
@@ -2554,14 +2560,18 @@ namespace OpenLoop.App
             bool structure = false;
             // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，
             // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
-            var turns = snapshot.Turns.Where(t => !string.IsNullOrEmpty(t.User)).ToList();
+            var turns = snapshot.Turns
+                .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
             var local = Session.Book.Turns.Where(t => t.User != null).ToList();
             while (local.Count < turns.Count)
             {
                 var remote = turns[local.Count];
                 var added = new ChatTurn
                 {
-                    User = string.IsNullOrEmpty(remote.User) ? null : new ChatMessage("user", remote.User),
+                    // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），
+                    // 模型对回调的回应（正文/工具步骤）照常显示
+                    User = string.IsNullOrEmpty(remote.User) || remote.SuppressUi
+                        ? null : new ChatMessage("user", remote.User),
                     Assistant = new ChatMessage("assistant", remote.Assistant ?? ""),
                     Streaming = remote.Streaming,
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
@@ -3034,8 +3044,8 @@ namespace OpenLoop.App
         private void OnWorkspaceConfig(object sender, EventArgs e)
         {
             string workspace = Session?.Workspace?.Trim() ?? "";
-            WorkspaceHarnessForm.Open(FindForm(), workspace, HarnessObjects.Skill, AskHarnessAssist);
-            RefreshLedgerInfo();
+            WorkspaceHarnessForm.Open(FindForm(), workspace, HarnessObjects.Skill, AskHarnessAssist,
+                onClosed: () => RefreshLedgerInfo());
         }
 
         /// <summary>配置窗体里点了「让Agent辅助我配置」：交给宿主起一个 Loop 会话，按那一页逐项改。</summary>
@@ -3103,10 +3113,8 @@ namespace OpenLoop.App
                 return;
             }
 
-            var form = new LedgerForm();
-            form.Initialize(workspace, _settings, () => _model?.Trim() ?? "", () => _effort ?? "", Notify, initialTab);
-            form.FormClosed += (_, _) => RefreshLedgerInfo();
-            form.Show(FindForm());
+            LedgerForm.Open(FindForm(), workspace, _settings, () => _model?.Trim() ?? "", () => _effort ?? "", Notify,
+                initialTab, onClosed: RefreshLedgerInfo);
         }
 
         private async void OnRollback(object sender, EventArgs e)

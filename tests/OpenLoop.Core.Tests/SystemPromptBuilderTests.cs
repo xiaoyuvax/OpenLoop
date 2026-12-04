@@ -136,6 +136,17 @@ namespace OpenLoop.Core.Tests
             Assert.Equal("一轮最多 4 个。\n", rendered);
         }
 
+        [Fact]
+        public void Parallel_limit_comes_from_policy_not_a_constant()
+        {
+            string prompt = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10,
+                policy: new AgentPolicy { MaxParallelCalls = 6 });
+            Assert.Contains("一轮最多 6 个", prompt);
+
+            string defaults = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10);
+            Assert.Contains("一轮最多 4 个", defaults);
+        }
+
         private static int CountOccurrences(string text, string needle)
         {
             int count = 0, index = 0;

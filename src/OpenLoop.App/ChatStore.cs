@@ -168,8 +168,10 @@ namespace OpenLoop.App
                     continue;
                 var turn = new ChatTurn
                 {
-                    // 空 user = 宿主消息（如压缩进度）：只给用户看，不当用户发过的话
-                    User = string.IsNullOrEmpty(entry.User) ? null : new ChatMessage("user", entry.User),
+                    // 空 user = 宿主消息（如压缩进度）或回调轮（SuppressUi，回调全文已回挂发起轮 Notes）：
+                    // 不显示那条「【后台回调】…」用户行；模型对回调的回应照常显示
+                    User = string.IsNullOrEmpty(entry.User) || entry.SuppressUi
+                        ? null : new ChatMessage("user", entry.User),
                     // 空白正文（中途崩掉的轮次）读回来补一句可操作的说明，与 Worker 侧同一口径；
                     // 一律按「已结束」显示，不能把崩溃的轮次恢复成「还在跑」。
                     // 被「立即」消息顶替的轮次本来就没有待办，补说明反而误导；

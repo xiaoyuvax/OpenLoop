@@ -333,7 +333,7 @@
     <value>关闭路径边界、命令审批与环境隔离，可直连网络</value>
   </data>
   <data name="GeneralNote" xml:space="preserve">
-    <value>主题与语言在重启 OpenLoop 后生效；完全许可、自动审批、自动演进与自动迭代立即生效。</value>
+    <value>主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。</value>
   </data>
   <data name="HarnessContentLabel" xml:space="preserve">
     <value>内容：</value>
@@ -1315,6 +1315,9 @@
   <data name="Steps" xml:space="preserve">
     <value>步</value>
   </data>
+  <data name="SecurityNote" xml:space="preserve">
+    <value>完全许可、自动审批立即生效。</value>
+  </data>
   <data name="Stop" xml:space="preserve">
     <value>停止</value>
   </data>
@@ -1326,6 +1329,9 @@
   </data>
   <data name="TabGeneral" xml:space="preserve">
     <value>普通</value>
+  </data>
+  <data name="TabSecurity" xml:space="preserve">
+    <value>安全</value>
   </data>
   <data name="TabIterate" xml:space="preserve">
     <value>迭代</value>

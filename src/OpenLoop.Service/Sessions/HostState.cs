@@ -130,6 +130,9 @@ namespace OpenLoop.Service.Sessions
         public string NoticeKind { get; init; }
         public string ImageModel { get; init; }
         public IReadOnlyList<string> Attachments { get; init; }
+
+        /// <summary>回调轮标记：这条用户行界面隐藏（回调全文已回挂发起轮 Notes），模型照常收到。</summary>
+        public bool SuppressUi { get; init; }
     }
 
     /// <summary>等待界面应答的审批/确认。</summary>

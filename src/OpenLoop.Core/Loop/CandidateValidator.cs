@@ -115,6 +115,9 @@ namespace OpenLoop.Core.Loop
                     case FeatureCatalog.WebFetches:
                         CheckNumber(problems, reference, feature, "value", 1, 100);
                         break;
+                    case FeatureCatalog.MaxParallel:
+                        CheckNumber(problems, reference, feature, "value", 1, 32);
+                        break;
                     case FeatureCatalog.Poll:
                         CheckNumber(problems, reference, feature, "max", 1, 100);
                         CheckNumber(problems, reference, feature, "total", 1, 500);
@@ -149,7 +152,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.PuppetResultLimit
                 or FeatureCatalog.OutputTokenRatio or FeatureCatalog.MentionTurns
                 or FeatureCatalog.FlashInterval or FeatureCatalog.BrowserIdle or FeatureCatalog.CheckpointInterval
-                or FeatureCatalog.WebFetches
+                or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel
                 => ["value"],
             _ => ["enabled"]
         };

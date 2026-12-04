@@ -813,6 +813,9 @@ namespace OpenLoop.App
             {
                 // TCF：面板开着时用户消息一律带启用提示（设计 §2.1）；宿主提示不拼
                 text = WithTargetDirective(text);
+                // 用户主动发送：恢复自动跟随（收尾的 ScrollToAnswerStart 曾把它置 false）；
+                // 宿主自动消息（notice）不抢滚动位置
+                _chat.ScrollToEnd();
             }
 
             // Loop 的轮次循环只跑在 I（LoopSessionHost），壳只是轮询视图（LoopView.Remote.cs）。
@@ -1568,6 +1571,8 @@ namespace OpenLoop.App
                 }
                 _pending.Sync();
                 if (item != null && item.Immediate) OnImmediateRequested(item);
+                // 用户主动发消息（排队/插队）：恢复自动跟随，新消息出现时滚到尾部
+                _chat.ScrollToEnd();
                 return;
             }
 

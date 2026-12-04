@@ -13,13 +13,14 @@ namespace OpenLoop.Core.Agent
     public static class SystemPromptBuilder
     {
         /// <param name="nativeTools">直连通道走原生工具调用（JSON）：收尾靠上游 finish_reason，不要 [final] 标记。</param>
+        /// <param name="policy">运行时策略（账本激活集加载的实例）；null 用默认（一轮最多 4 个并行工具调用）。</param>
         public static string Build(
             IReadOnlyList<ITool> tools, int maxSteps, string role = null,
             IEnumerable<string> rules = null, string instructions = null,
             IReadOnlyList<SkillInfo> skills = null, string workspace = null, string access = null,
-            string template = null, bool nativeTools = false)
+            string template = null, bool nativeTools = false, AgentPolicy policy = null)
         {
-            var sections = Sections(tools, maxSteps, role, rules, instructions, skills, workspace, access, nativeTools);
+            var sections = Sections(tools, maxSteps, role, rules, instructions, skills, workspace, access, nativeTools, policy);
             return PromptTemplate.Render(PromptTemplate.Complete(template), sections);
         }
 
@@ -28,9 +29,10 @@ namespace OpenLoop.Core.Agent
             IReadOnlyList<ITool> tools, int maxSteps, string role = null,
             IEnumerable<string> rules = null, string instructions = null,
             IReadOnlyList<SkillInfo> skills = null, string workspace = null, string access = null,
-            bool nativeTools = false)
+            bool nativeTools = false, AgentPolicy policy = null)
         {
             tools ??= [];
+            int maxParallel = (policy ?? new AgentPolicy()).MaxParallelCalls;
             bool hasWebFetch = tools.Any(t => string.Equals(t.Name, "WebFetch", StringComparison.OrdinalIgnoreCase));
 
             var sections = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -45,10 +47,10 @@ namespace OpenLoop.Core.Agent
                 ["rules"] = Rules(rules),
                 ["tools"] = Tools(tools),
                 ["skills"] = Skills(skills),
-                ["protocol"] = Protocol(nativeTools),
+                ["protocol"] = Protocol(nativeTools, maxParallel),
                 ["safety"] = Safety(maxSteps, hasWebFetch),
                 ["instructions"] = Instructions(instructions),
-                ["max_parallel"] = AgentPolicy.MaxParallelCalls.ToString()
+                ["max_parallel"] = maxParallel.ToString()
             };
             return sections;
         }
@@ -171,7 +173,7 @@ namespace OpenLoop.Core.Agent
             return sb.ToString();
         }
 
-        private static string Protocol(bool nativeTools)
+        private static string Protocol(bool nativeTools, int maxParallel)
         {
             var sb = new StringBuilder();
             sb.AppendLine("# 工具调用协议");
@@ -181,7 +183,7 @@ namespace OpenLoop.Core.Agent
             sb.AppendLine("反例（都会被判为格式错误并回退纠正）：写在代码围栏里、前后带解释、JSON 用单引号、tool-call 不在行首。");
             sb.AppendLine("禁止输出模型原生的工具标记格式（XML 风格的特殊标签、特殊 token 包裹的调用块）；工具只能用单行 tool-call: {json} 协议。");
             // 调度格式只在这里定义一次：模板正文只说「见协议一节」，不再重复写并行上限。
-            sb.AppendLine($"多个相互独立的只读调用可各占一行连续输出，一轮最多 {AgentPolicy.MaxParallelCalls} 个；含写操作的调用一轮只发一个——"
+            sb.AppendLine($"多个相互独立的只读调用可各占一行连续输出，一轮最多 {maxParallel} 个；含写操作的调用一轮只发一个——"
                 + "同一批里的写操作会串行执行，你在这一轮看不到前一次的结果，先做一步、看过结果再决定下一步。");
             sb.AppendLine("需要等待或轮询时（例如反复查看构建进度），在首次调用里加同级的 poll 声明：" +
                           "tool-call: {\"tool\":\"RunCommand\",\"args\":{...},\"poll\":{\"id\":\"build-1\",\"max\":8}}。" +

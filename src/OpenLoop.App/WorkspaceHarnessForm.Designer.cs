@@ -14,6 +14,7 @@ namespace OpenLoop.App
         private AntdUI.TabPage _pageMcp;
         private AntdUI.Label _lblPath;
         private AntdUI.Label _lblStatus;
+        private TableLayoutPanel _footer;
         private FlowLayoutPanel _buttons;
         private AntdUI.Button _btnAiConfig;
         private AntdUI.Button _btnClose;
@@ -46,6 +47,7 @@ namespace OpenLoop.App
             _pageMcp = new AntdUI.TabPage();
             _lblPath = new AntdUI.Label();
             _lblStatus = new AntdUI.Label();
+            _footer = new TableLayoutPanel();
             _buttons = new FlowLayoutPanel();
             _btnAiConfig = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
@@ -99,6 +101,14 @@ namespace OpenLoop.App
             _lblStatus.AutoEllipsis = true;
             _lblStatus.Margin = new Padding(0);
 
+            _footer.Dock = DockStyle.Fill;
+            _footer.ColumnCount = 2;
+            _footer.RowCount = 1;
+            _footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _footer.Margin = new Padding(0);
+
             _buttons.Dock = DockStyle.Fill;
             _buttons.FlowDirection = FlowDirection.RightToLeft;
             _buttons.WrapContents = false;
@@ -119,17 +129,22 @@ namespace OpenLoop.App
             _btnAiConfig.Margin = new Padding(0, 6, 8, 6);
             _btnAiConfig.Click += OnAiConfig;
 
-            //「改进此页」：对 Harness 配置窗体当前页起改进 Loop 会话（Owner 是 MainForm 时才可用）
+            //「改进此页」：对 Harness 配置窗体当前页起改进 Loop 会话（Owner 是 MainForm 时才可用）；
+            // 独立放底行最左（与内容区最左 label 同一条左边界），右侧操作簇在第二格右到左排
+            _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.Size = new Size(34, 34);
-            _btnImprove.Margin = new Padding(0, 6, 8, 6);
+            _btnImprove.Margin = new Padding(2, 4, 0, 4);
+            _btnImprove.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _buttons.Controls.Add(_btnClose);
             _buttons.Controls.Add(_btnAiConfig);
-            _buttons.Controls.Add(_btnImprove);
+
+            _footer.Controls.Add(_btnImprove, 0, 0);
+            _footer.Controls.Add(_buttons, 1, 0);
 
             // 页面必须显式登记到 Tabs.Pages：只 new 出来不 Add，窗体上就一个页签都没有
             _tabs.Pages.Add(_pageSkills);
@@ -141,7 +156,7 @@ namespace OpenLoop.App
 
             _root.Controls.Add(_tabs, 0, 0);
             _root.Controls.Add(_lblStatus, 0, 1);
-            _root.Controls.Add(_buttons, 0, 2);
+            _root.Controls.Add(_footer, 0, 2);
 
             AutoScaleDimensions = new SizeF(7F, 17F);
             AutoScaleMode = AutoScaleMode.Font;

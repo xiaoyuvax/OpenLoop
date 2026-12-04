@@ -204,8 +204,10 @@ namespace OpenLoop.Service.Worker
         /// agent 自动插入一条消息（协作监测汇报）：空闲直接开跑，运行中插到队首并标记 Auto，
         /// 当前轮在下一个 step 前收尾后先发它（汇报不该等整轮跑完）。界面据此用特殊底色区分
         /// 用户敲的与 agent 塞的。已停止（暂停）的会话只排队，不因监测汇报自己动起来。
+        /// <paramref name="suppressUi"/> = 回调轮：用户行界面隐藏（回调全文已回挂发起轮 Notes）。
         /// </summary>
-        public bool EnqueueAuto(string id, string text, string tag = "collab", bool immediate = true)
+        public bool EnqueueAuto(string id, string text, string tag = "collab", bool immediate = true,
+            bool suppressUi = false)
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
             lock (_lock)
@@ -221,13 +223,14 @@ namespace OpenLoop.Service.Worker
                     // 别顶掉用户已经排好的消息。
                     var item = new PendingSend
                     {
-                        Text = text, Tag = tag ?? "collab", Auto = true, Immediate = immediate
+                        Text = text, Tag = tag ?? "collab", Auto = true, Immediate = immediate,
+                        SuppressUi = suppressUi
                     };
                     if (immediate) session.Pending.Insert(0, item);
                     else session.Pending.Add(item);
                 }
                 else
-                    Start(session, tag ?? "collab", text, noticeKind: tag ?? "collab");
+                    Start(session, tag ?? "collab", text, noticeKind: tag ?? "collab", suppressUi: suppressUi);
             }
 
             RaiseChanged(id);

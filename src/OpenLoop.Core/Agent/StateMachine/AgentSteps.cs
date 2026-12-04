@@ -402,12 +402,13 @@ namespace OpenLoop.Core.Agent
             state.PendingReasoning = null;
             state.PendingFinishReason = null;
 
-            if (calls.Count > AgentPolicy.MaxParallelCalls)
+            int maxParallel = context.Policy.MaxParallelCalls;
+            if (calls.Count > maxParallel)
             {
                 state.LastActionWasTools = false;
                 state.ProgressChecked = false;
                 return AgentStepResult.Continue(new AppendMessageEffect("user",
-                    $"tool-result: {{\"ok\":false,\"error\":\"一次最多并行 {AgentPolicy.MaxParallelCalls} 个工具调用（本轮 {calls.Count} 个）。请拆成 ≤{AgentPolicy.MaxParallelCalls} 个/轮，或改为多轮。\"}}"));
+                    $"tool-result: {{\"ok\":false,\"error\":\"一次最多并行 {maxParallel} 个工具调用（本轮 {calls.Count} 个）。请拆成 ≤{maxParallel} 个/轮，或改为多轮。\"}}"));
             }
 
             string batchSignature = string.Join("\u0003",

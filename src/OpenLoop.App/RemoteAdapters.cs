@@ -20,6 +20,7 @@ namespace OpenLoop.App.Remote
         public bool Notice => _t.Notice;
         public string NoticeKind => _t.NoticeKind;
         public bool Superseded => _t.Superseded;
+        public bool SuppressUi => _t.SuppressUi;
         public string Status => _t.Status;
         public string Checkpoint => _t.Checkpoint;
         public List<LlmMessage> Transcript => _t.Transcript;
@@ -88,6 +89,7 @@ namespace OpenLoop.App.Remote
         public bool Notice => _t.Notice;
         public string NoticeKind => _t.NoticeKind;
         public bool Superseded => _t.Superseded;
+        public bool SuppressUi => _t.SuppressUi;
         public string Status => _t.Status;
         public string Checkpoint => _t.Checkpoint;
         public List<LlmMessage> Transcript => _t.Transcript;

@@ -20,6 +20,7 @@ namespace OpenLoop.App.Remote
         bool Notice { get; }
         string NoticeKind { get; }
         bool Superseded { get; }
+        bool SuppressUi { get; }
         string Status { get; }
         string Checkpoint { get; }
         List<LlmMessage> Transcript { get; }
@@ -186,16 +187,18 @@ namespace OpenLoop.App.Remote
                 snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds);
 
             bool structure = false;
-            // 宿主消息（压缩进度等）没有用户消息：I 从对话文件重开会话时会把它们读成空 user 的轮次，
-            // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
-            var turns = (snapshot.Turns ?? []).Where(t => !string.IsNullOrEmpty(t.User)).ToList();
+            var turns = (snapshot.Turns ?? [])
+                .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
             var local = Host.Book.Turns.Where(t => t.User != null).ToList();
             while (local.Count < turns.Count)
             {
                 var remote = turns[local.Count];
                 var added = new ChatTurn
                 {
-                    User = string.IsNullOrEmpty(remote.User) ? null : new ChatMessage("user", remote.User),
+                    // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），
+                    // 模型对回调的回应（正文/工具步骤）照常显示
+                    User = string.IsNullOrEmpty(remote.User) || remote.SuppressUi
+                        ? null : new ChatMessage("user", remote.User),
                     Assistant = new ChatMessage("assistant", remote.Assistant ?? ""),
                     Streaming = remote.Streaming,
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
