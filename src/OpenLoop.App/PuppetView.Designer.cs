@@ -90,7 +90,7 @@ namespace OpenLoop.App
 
             _chat.Dock = DockStyle.Fill;
             _chat.BackColor = UiStyle.Surface;
-            _chat.ChatFont = new Font("Microsoft YaHei UI", 9F);
+            _chat.ChatFont = AppFont.Chat();
 
             _inputArea.Dock = DockStyle.Bottom;
             _inputArea.Height = 128;

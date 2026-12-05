@@ -64,13 +64,13 @@ namespace OpenLoop.Service.Tests
             try
             {
                 SessionBoard.Created(id, "Worker", @"D:\w", "model-x", "初版标题");
-                Assert.Contains("标题：初版标题", WaitStatus(id, "Worker · D:\\w · model-x"));
+                Assert.Contains("标题：初版标题", WaitStatus(id, "角色：Worker · 工作区：D:\\w · 模型：model-x"));
 
                 SessionBoard.TitleChanged(id, "新标题");
                 SessionBoard.RoundEnded(id, "error", "boom");
 
                 string text = WaitStatus(id, "标题：新标题", "轮次失败：boom");
-                Assert.Contains("Worker · D:\\w · model-x", text);
+                Assert.Contains("角色：Worker · 工作区：D:\\w · 模型：model-x", text);
                 Assert.Contains("标题：初版标题", text);
                 Assert.Single(AgentBook.GetChat(from: id));
             }

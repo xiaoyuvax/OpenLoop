@@ -290,6 +290,9 @@ const EN = {
   "演进的对象是 Agent 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），": "Evolution targets the agent's behavior version: only this workspace's guardrails, thresholds, rules and skill order (the .openloop activation set);",
   "不编译、不换二进制；攒够新证据就自动跑一轮 A/B 考核，候选更好才采纳。": "no compile, no binary swap; with enough new evidence an A/B eval runs and the candidate is adopted only if better.",
   "自动迭代": "Auto-iterate",
+  "自动核验": "Auto-verify",
+  "可 Puppet 核验的回归项攒够 16 条自动起核验会话": "Auto-starts a verification session once 16 Puppet-verifiable regression items accumulate",
+  "可 Puppet 核验的回归项攒够 16 条时自动起一个核验会话：用户可见、可中止；与自动迭代互斥排队，默认关。": "Once 16 Puppet-verifiable regression items accumulate, a verification session auto-starts: visible and stoppable; queued exclusively from auto-iterate; off by default.",
   "改程序版本：工作树源码构建升版，换掉 A/I": "Changes the program version: build the worktree sources, bump and swap A/I",
   "迭代的对象是 OpenLoop 程序本身：把工作树里的源码改动构建、升版并替换 A/I（不连壳，壳仍由 Loop 页「迭代」换）。": "Iteration targets OpenLoop itself: build the source changes in the worktree, bump and replace A/I (the shell is not included; the shell is still swapped by \"Iterate\" on the Loop page).",
   "演进采纳后自动跑一次，会重启 A、中断正在跑的会话；工作树有未提交改动时跳过。": "Runs once right after an evolution is adopted; it restarts A and interrupts running sessions, and is skipped while the worktree has uncommitted changes.",
@@ -2058,21 +2061,21 @@ async function capturePage(region) {
 
 // ---------------- 设置（对齐 WinForms 设置页） ----------------
 
-const SettingRow = ({ label, children }) => h('div', {
-  style: { display: 'grid', gridTemplateColumns: '88px 1fr', alignItems: 'center', gap: 10, marginBottom: 10 }
+const SettingRow = ({ label, children, compact }) => h('div', {
+  style: { display: 'grid', gridTemplateColumns: '88px 1fr', alignItems: 'center', gap: 10, marginBottom: compact ? 4 : 10 }
 },
   h('div', { style: { fontSize: 13, color: '#595959' } }, label),
   h('div', { style: { minWidth: 0 } }, children));
 
-const SettingHint = ({ children, warn }) => h('div', {
-  style: { fontSize: 12, color: warn ? '#ff4d4f' : '#8c8c8c', margin: '-4px 0 12px 98px' }
+const SettingHint = ({ children, warn, compact }) => h('div', {
+  style: { fontSize: compact ? 11 : 12, color: warn ? '#ff4d4f' : '#8c8c8c', margin: compact ? '-2px 0 8px 98px' : '-4px 0 12px 98px' }
 }, children);
 
-const SwitchRow = ({ label, checked, onChange, hint, warn, disabled }) => h('div', null,
-  h(SettingRow, { label },
+const SwitchRow = ({ label, checked, onChange, hint, warn, disabled, compact }) => h('div', null,
+  h(SettingRow, { label, compact },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
       h(Switch, { checked: !!checked, disabled: !!disabled, onChange }),
-      hint ? h('span', { style: { fontSize: 12, color: warn ? '#ff4d4f' : '#8c8c8c' } }, hint) : null)));
+      hint ? h('span', { style: { fontSize: compact ? 11 : 12, color: warn ? '#ff4d4f' : '#8c8c8c' } }, hint) : null)));
 
 const blankProvider = () => ({
   name: 'OpenRouter', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1',
@@ -2425,7 +2428,14 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     }),
     h(SettingHint, { key: 'iterate-hint' },
       t('迭代的对象是 OpenLoop 程序本身：把工作树里的源码改动构建、升版并替换 A/I（不连壳，壳仍由 Loop 页「迭代」换）。')
-      + t('演进采纳后自动跑一次，会重启 A、中断正在跑的会话；工作树有未提交改动时跳过。'))
+      + t('演进采纳后自动跑一次，会重启 A、中断正在跑的会话；工作树有未提交改动时跳过。')),
+    h(SwitchRow, {
+      key: 'verify', label: t('自动核验'), checked: draft.autoVerify,
+      onChange: v => patch({ autoVerify: v }),
+      hint: t('可 Puppet 核验的回归项攒够 16 条自动起核验会话')
+    }),
+    h(SettingHint, { key: 'verify-hint' },
+      t('可 Puppet 核验的回归项攒够 16 条时自动起一个核验会话：用户可见、可中止；与自动迭代互斥排队，默认关。'))
   ];
 
   const collab = [
@@ -2456,7 +2466,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   ];
 
   const tools = [
-    h(SettingRow, { key: 'webfetch', label: 'WebFetch' },
+    h(SettingRow, { key: 'webfetch', label: 'WebFetch', compact: true },
       h(Select, {
         value: draft.webFetchMode || 'allow', style: { maxWidth: 240 },
         onChange: v => patch({ webFetchMode: v }),
@@ -2466,20 +2476,20 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
           { value: 'off', label: t('关闭') }
         ]
       })),
-    h(SettingHint, { key: 'hint' }, t('只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。')),
-    h(SettingHint, { key: 'note' }, t('内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。')),
+    h(SettingHint, { key: 'hint', compact: true }, t('只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。')),
+    h(SettingHint, { key: 'note', compact: true }, t('内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。')),
     h(SwitchRow, {
-      key: 'readfile-boost', label: t('ReadFile 优化'), checked: draft.readFileBoost,
+      key: 'readfile-boost', label: t('ReadFile 优化'), checked: draft.readFileBoost, compact: true,
       onChange: v => patch({ readFileBoost: v }),
       hint: t('开启后，ReadFile 读取大文件（超过 800 行）时不把全文一次塞进上下文：先返回骨架（结构行 + 头尾 + 关键词命中片段），支持 pattern 参数按正则返回相关行段，模型要细节时用同一工具带 offset 续读；已读文件缓存在内存，重复读取不重复解码。')
     }),
     h(SwitchRow, {
-      key: 'tool-compress', label: t('工具输出压缩'), checked: draft.toolOutputCompress,
+      key: 'tool-compress', label: t('工具输出压缩'), checked: draft.toolOutputCompress, compact: true,
       onChange: v => patch({ toolOutputCompress: v }),
       hint: t('开启后，Shell/Grep/WebFetch 等的大输出（超过 4096 字节）不再原样或简单截断进上下文：全文收编到本地缓存，回填保留首尾/错误行/统计的压缩视图与缓存路径，需要原文用 ReadFile 读缓存文件；历史消息中的高冗余内容（JSON/日志/diff/搜索结构）按类型压缩后进上下文，需要时可还原。')
     }),
     // 刷新按钮独占一行、左对齐（与 WinForms 工具页同构）：统计文本另起一行占满，不与按钮抢宽度
-    h(SettingRow, { key: 'stats', label: t('token 节省统计') },
+    h(SettingRow, { key: 'stats', label: t('token 节省统计'), compact: true },
       h('div', { style: { minWidth: 0 } },
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
           h(Button, { size: 'small', onClick: loadStats }, t('刷新统计')),

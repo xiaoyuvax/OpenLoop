@@ -384,7 +384,7 @@ namespace OpenLoop.App
                 Margin = new Padding(0),
                 BackColor = UiStyle.Surface
             };
-            chat.ChatFont = new Font("Microsoft YaHei UI", 9F);
+            chat.ChatFont = AppFont.Chat();
             chat.FlashInterval = SessionView.FlashIntervalMs(WorkspaceOf(item));
             // 先把渲染压住再 Bind：Bind 会整表重建一次，此刻方块的尺寸还没定下来（没排过版），
             // 那一趟渲染纯属白做。布局停手时由 ReleaseHold 按最终尺寸一次性渲染。

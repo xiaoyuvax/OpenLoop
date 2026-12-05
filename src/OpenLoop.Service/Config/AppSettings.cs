@@ -111,6 +111,15 @@ namespace OpenLoop.Service.Config
         /// </summary>
         public bool AutoIterate { get; set; }
 
+        /// <summary>
+        /// 自动核验：账本里可 Puppet 核验的回归项攒够 <see cref="AutoVerifyRuns"/> 条时，I 自动起一个核验 Loop 会话
+        /// （用户可见、可中止），与自动迭代互斥排队。
+        /// </summary>
+        public bool AutoVerify { get; set; }
+
+        /// <summary>自动核验要攒多少条可 Puppet 核验的回归项。</summary>
+        public int AutoVerifyRuns { get; set; } = 16;
+
         /// <summary>多提供商配置；旧的单 BaseUrl/KeyProtected 仍作为回退。</summary>
         public List<ProviderConfig> Providers { get; set; } = [];
 
@@ -252,6 +261,9 @@ namespace OpenLoop.Service.Config
 
         /// <summary>配色：light / dark / grayblue。</summary>
         public string Theme { get; set; } = "light";
+
+        /// <summary>界面字体档位：default = 当前默认（9pt）/ large = 大号（12pt）。空 = default。</summary>
+        public string UiFontScale { get; set; } = "";
 
         /// <summary>界面语言：zh / en（卫星程序集）。</summary>
         public string Language { get; set; } = "";

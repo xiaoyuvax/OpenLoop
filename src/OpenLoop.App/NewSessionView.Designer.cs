@@ -185,7 +185,12 @@ namespace OpenLoop.App
             _freeSwitch.CheckedChanged += OnFreeToggle;
 
             _lblFree.Name = "lblFree";
-            _lblFree.AutoSize = true;
+            // AutoSize 关掉：FlowLayoutPanel 给 AutoSize 标签的槽位与 AntdUI 实测宽度会错位
+            // （实测「只看免费」与强度下拉之间留出 ~88 DIP 空档），固定宽度 + 省略号更稳
+            _lblFree.AutoSize = false;
+            _lblFree.Width = 64;
+            _lblFree.Height = 18;
+            _lblFree.AutoEllipsis = true;
             _lblFree.Text = Localization.T("FreeOnly");
             _lblFree.Font = new Font("Segoe UI", 9F);
             _lblFree.ForeColor = UiStyle.Muted;
@@ -208,7 +213,6 @@ namespace OpenLoop.App
             _toolbarLeft.Controls.Add(_freeSwitch);
             _toolbarLeft.Controls.Add(_lblFree);
             _toolbarLeft.Controls.Add(_selEffort);
-            _toolbarLeft.Controls.Add(_btnImprove);
 
             //附件：与对话页同一套（下拉第一项加附件，其余每项是待移除的附件），与发送按钮同一组、贴在它左侧
             _btnAttach.Name = "btnAttach";
@@ -231,16 +235,17 @@ namespace OpenLoop.App
             _lblAttach.TextAlign = ContentAlignment.MiddleLeft;
             _lblAttach.AutoEllipsis = true;
             _lblAttach.Visible = false;
-            _lblAttach.Margin = new Padding(0, 4, 0, 0);
+            _lblAttach.Margin = new Padding(0, 4, 4, 0);
 
-            //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）
+            //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）。
+            // 与「开始」同排、贴在它左侧（右组），不再放在左组末尾
             _btnImprove.Name = "btnImprove";
             _btnImprove.Width = 30;
-            _btnImprove.Height = 34;
+            _btnImprove.Height = 36;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(8, 2, 0, 0);
+            _btnImprove.Margin = new Padding(8, 4, 4, 4);
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
@@ -254,7 +259,7 @@ namespace OpenLoop.App
             _btnSend.Margin = new Padding(8, 4, 0, 4);
             _btnSend.Click += OnSend;
 
-            // 右组：附件（计数 + 按钮）贴着「开始」，与对话页的右到左排布一致（先加的靠右）
+            // 右组：从右到左 = 开始、改进此页、附件计数、附件按钮（与对话页一致：计数 label 在按钮右侧）
             _toolbarRight.FlowDirection = FlowDirection.RightToLeft;
             _toolbarRight.WrapContents = false;
             _toolbarRight.AutoSize = true;
@@ -262,8 +267,9 @@ namespace OpenLoop.App
             _toolbarRight.Anchor = AnchorStyles.Right;
             _toolbarRight.Margin = new Padding(0);
             _toolbarRight.Controls.Add(_btnSend);
-            _toolbarRight.Controls.Add(_btnAttach);
+            _toolbarRight.Controls.Add(_btnImprove);
             _toolbarRight.Controls.Add(_lblAttach);
+            _toolbarRight.Controls.Add(_btnAttach);
 
             _toolbar.Controls.Add(_toolbarLeft, 0, 0);
             _toolbar.Controls.Add(_toolbarRight, 1, 0);

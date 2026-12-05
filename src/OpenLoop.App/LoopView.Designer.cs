@@ -239,7 +239,7 @@
 
             _chat.Dock = DockStyle.Fill;
             _chat.BackColor = UiStyle.Surface;
-            _chat.ChatFont = new Font("Microsoft YaHei UI", 9F);
+            _chat.ChatFont = AppFont.Chat();
             _upperSplit.Panel1.Controls.Add(_chat);
             _pending.Dock = DockStyle.Bottom;
             _upperSplit.Panel1.Controls.Add(_pending);

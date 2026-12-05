@@ -125,6 +125,12 @@ Allow?</value>
   <data name="AutoIterateHint" xml:space="preserve">
     <value>Bumps and swaps A/I after enough source commits (asks when sessions run; off by default)</value>
   </data>
+  <data name="AutoVerify" xml:space="preserve">
+    <value>Auto verify</value>
+  </data>
+  <data name="AutoVerifyHint" xml:space="preserve">
+    <value>Auto-starts a verification session once 16 Puppet-verifiable regression items accumulate (visible, stoppable; mutually exclusive with auto-iterate; off by default)</value>
+  </data>
   <data name="BaselineFailed" xml:space="preserve">
     <value>Baseline failed: kept as a regression task.</value>
   </data>
@@ -3392,5 +3398,22 @@ Cancel = do not {1}</value>
   </data>
   <data name="模型没有返回可用标题。" xml:space="preserve">
     <value>The model returned no usable title.</value>
+  </data>
+  <data name="UiFontScale" xml:space="preserve">
+    <value>UI Font Size</value>
+  </data>
+  <data name="FontDefault" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="FontLarge" xml:space="preserve">
+    <value>Large</value>
+  </data>
+  <data name="ConfirmExitTitle" xml:space="preserve">
+    <value>Quit OpenLoop</value>
+  </data>
+  <data name="ConfirmExit" xml:space="preserve">
+    <value>Close OpenLoop?
+
+Running sessions and Loop rounds will be stopped.</value>
   </data>
 </root>

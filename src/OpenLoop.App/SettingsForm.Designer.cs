@@ -56,6 +56,8 @@ namespace OpenLoop.App
         private AntdUI.Select _cboLanguage;
         private AntdUI.Label _lblTheme;
         private AntdUI.Select _cboTheme;
+        private AntdUI.Label _lblFontScale;
+        private AntdUI.Select _cboFontScale;
         private AntdUI.Label _lblFullAccess;
         private FlowLayoutPanel _fullFlow;
         private AntdUI.Switch _switchFullAccess;
@@ -84,6 +86,10 @@ namespace OpenLoop.App
         private FlowLayoutPanel _autoIterateFlow;
         private AntdUI.Switch _switchAutoIterate;
         private AntdUI.Label _lblAutoIterateHint;
+        private AntdUI.Label _lblAutoVerify;
+        private FlowLayoutPanel _autoVerifyFlow;
+        private AntdUI.Switch _switchAutoVerify;
+        private AntdUI.Label _lblAutoVerifyHint;
         private AntdUI.Label _lblGeneralNote;
         private AntdUI.Label _lblSecurityNote;
     private AntdUI.Label _lblOutsideWrite;
@@ -188,6 +194,8 @@ namespace OpenLoop.App
             _cboLanguage = new AntdUI.Select();
             _lblTheme = new AntdUI.Label();
             _cboTheme = new AntdUI.Select();
+            _lblFontScale = new AntdUI.Label();
+            _cboFontScale = new AntdUI.Select();
             _lblFullAccess = new AntdUI.Label();
             _fullFlow = new FlowLayoutPanel();
             _switchFullAccess = new AntdUI.Switch();
@@ -235,6 +243,10 @@ namespace OpenLoop.App
             _autoIterateFlow = new FlowLayoutPanel();
             _switchAutoIterate = new AntdUI.Switch();
             _lblAutoIterateHint = new AntdUI.Label();
+            _lblAutoVerify = new AntdUI.Label();
+            _autoVerifyFlow = new FlowLayoutPanel();
+            _switchAutoVerify = new AntdUI.Switch();
+            _lblAutoVerifyHint = new AntdUI.Label();
             _lblGeneralNote = new AntdUI.Label();
             _lblSecurityNote = new AntdUI.Label();
             _lblOutsideWrite = new AntdUI.Label();
@@ -360,9 +372,10 @@ namespace OpenLoop.App
             // 普通
             _general.Dock = DockStyle.Fill;
             _general.ColumnCount = 2;
-            _general.RowCount = 6;
+            _general.RowCount = 7;
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -373,12 +386,14 @@ namespace OpenLoop.App
 
             ConfigureLabel(_lblLanguage, Localization.T("Language"));
             ConfigureLabel(_lblTheme, Localization.T("ThemeAccent"));
+            ConfigureLabel(_lblFontScale, Localization.T("UiFontScale"));
             ConfigureLabel(_lblFullAccess, Localization.T("FullAccess"));
             ConfigureLabel(_lblAutoApprove, Localization.T("AutoApprove"));
             ConfigureLabel(_lblAgents, "AGENTS.md");
             ConfigureLabel(_lblThinking, Localization.T("Thinking"));
             ConfigureLabel(_lblAutoEvolve, Localization.T("AutoEvolve"));
             ConfigureLabel(_lblAutoIterate, Localization.T("AutoIterate"));
+            ConfigureLabel(_lblAutoVerify, Localization.T("AutoVerify"));
             ConfigureLabel(_lblOutsideWrite, Localization.T("OutsideWrite"));
 
             _cboLanguage.Dock = DockStyle.Fill;
@@ -394,6 +409,12 @@ namespace OpenLoop.App
             _cboTheme.Items.Add(new AntdUI.SelectItem(Localization.T("ThemeLight")) { Tag = "light" });
             _cboTheme.Items.Add(new AntdUI.SelectItem(Localization.T("ThemeDark")) { Tag = "dark" });
             _cboTheme.Items.Add(new AntdUI.SelectItem(Localization.T("ThemeGrayBlue")) { Tag = "grayblue" });
+
+            _cboFontScale.Dock = DockStyle.Fill;
+            _cboFontScale.Radius = 8;
+            _cboFontScale.Margin = new Padding(0, 6, 240, 6);
+            _cboFontScale.Items.Add(new AntdUI.SelectItem(Localization.T("FontDefault")) { Tag = "default" });
+            _cboFontScale.Items.Add(new AntdUI.SelectItem(Localization.T("FontLarge")) { Tag = "large" });
 
             _fullFlow.Dock = DockStyle.Fill;
             _fullFlow.FlowDirection = FlowDirection.LeftToRight;
@@ -512,6 +533,17 @@ namespace OpenLoop.App
 
             _autoIterateFlow.Controls.Add(_switchAutoIterate);
 
+            _autoVerifyFlow.Dock = DockStyle.Fill;
+            _autoVerifyFlow.FlowDirection = FlowDirection.LeftToRight;
+            _autoVerifyFlow.WrapContents = false;
+            _autoVerifyFlow.Margin = new Padding(0);
+
+            _switchAutoVerify.Width = 44;
+            _switchAutoVerify.Height = 22;
+            _switchAutoVerify.Margin = new Padding(0, 9, 8, 0);
+
+            _autoVerifyFlow.Controls.Add(_switchAutoVerify);
+
             _lblGeneralNote.AutoSize = false;
             _lblGeneralNote.Dock = DockStyle.Fill;
             _lblGeneralNote.Text = Localization.T("GeneralNote");
@@ -550,14 +582,16 @@ namespace OpenLoop.App
             _general.Controls.Add(_cboLanguage, 1, 0);
             _general.Controls.Add(_lblTheme, 0, 1);
             _general.Controls.Add(_cboTheme, 1, 1);
+            _general.Controls.Add(_lblFontScale, 0, 2);
+            _general.Controls.Add(_cboFontScale, 1, 2);
             // 会话行为
-            _general.Controls.Add(_lblAgents, 0, 2);
-            _general.Controls.Add(_agentsFlow, 1, 2);
-            _general.Controls.Add(_lblThinking, 0, 3);
-            _general.Controls.Add(_thinkingFlow, 1, 3);
-            _general.Controls.Add(_lblStreamStyle, 0, 4);
-            _general.Controls.Add(_streamStyleFlow, 1, 4);
-            _general.Controls.Add(_lblGeneralNote, 0, 5);
+            _general.Controls.Add(_lblAgents, 0, 3);
+            _general.Controls.Add(_agentsFlow, 1, 3);
+            _general.Controls.Add(_lblThinking, 0, 4);
+            _general.Controls.Add(_thinkingFlow, 1, 4);
+            _general.Controls.Add(_lblStreamStyle, 0, 5);
+            _general.Controls.Add(_streamStyleFlow, 1, 5);
+            _general.Controls.Add(_lblGeneralNote, 0, 6);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 
@@ -585,9 +619,11 @@ namespace OpenLoop.App
             // 迭代：自动演进（改行为版本）与自动迭代（改程序版本）
             _iterate.Dock = DockStyle.Fill;
             _iterate.ColumnCount = 2;
-            _iterate.RowCount = 5;
+            _iterate.RowCount = 7;
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -597,6 +633,7 @@ namespace OpenLoop.App
 
             ConfigureHint(_lblAutoEvolveHint, Localization.T("AutoEvolveHint"));
             ConfigureHint(_lblAutoIterateHint, Localization.T("AutoIterateHint"));
+            ConfigureHint(_lblAutoVerifyHint, Localization.T("AutoVerifyHint"));
 
             _iterate.Controls.Add(_lblAutoEvolve, 0, 0);
             _iterate.Controls.Add(_autoEvolveFlow, 1, 0);
@@ -606,29 +643,33 @@ namespace OpenLoop.App
             _iterate.Controls.Add(_autoIterateFlow, 1, 2);
             _iterate.Controls.Add(_lblAutoIterateHint, 0, 3);
             _iterate.SetColumnSpan(_lblAutoIterateHint, 2);
+            _iterate.Controls.Add(_lblAutoVerify, 0, 4);
+            _iterate.Controls.Add(_autoVerifyFlow, 1, 4);
+            _iterate.Controls.Add(_lblAutoVerifyHint, 0, 5);
+            _iterate.SetColumnSpan(_lblAutoVerifyHint, 2);
             _pageIterate.Controls.Add(_iterate);
 
             // 工具：一行一个控件，说明文字折行排在控件下方（与 Web 设置页同一顺序与分组）
             _tools.Dock = DockStyle.Top;
-            _tools.Height = 622;
+            _tools.Height = 554;
             _tools.ColumnCount = 3;
             _tools.RowCount = 8;
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             // 8 行必须给满 8 条 RowStyle：漏一条会让 Percent 行错位、AutoSize 行按单行测高把多行描述裁没
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            // 两条长描述行给足 3 行高（250% DPI 下 8.5pt 每行约 28px）：AutoSize 行配 AntdUI.Label
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            // 两条长描述行给足 3 行高（250% DPI 下 8pt 每行约 27px）：AutoSize 行配 AntdUI.Label
             // 只会按单行测高，多行文案会被裁没（0.1.107 即因此丢描述），固定高度不受此影响
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));
             // 第 7 行放统计区：固定高（与 _statsBox 两行高度一致），窗口不够高时由页签滚动，不把统计区压没
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 190F));
-            _tools.Padding = new Padding(8, 12, 8, 8);
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 170F));
+            _tools.Padding = new Padding(8, 8, 8, 8);
 
             ConfigureLabel(_lblWebFetch, "WebFetch");
 
@@ -639,8 +680,8 @@ namespace OpenLoop.App
             _cboWebFetch.Items.Add(new AntdUI.SelectItem(Localization.T("WebFetchAsk")) { Tag = "ask" });
             _cboWebFetch.Items.Add(new AntdUI.SelectItem(Localization.T("WebFetchOff")) { Tag = "off" });
 
-            ConfigureHint(_lblWebFetchHint, Localization.T("WebFetchHint"));
-            ConfigureHint(_lblToolsNote, Localization.T("ToolsNote"));
+            ConfigureHint(_lblWebFetchHint, Localization.T("WebFetchHint"), 8F);
+            ConfigureHint(_lblToolsNote, Localization.T("ToolsNote"), 8F);
 
             // ReadFile 工具强化开关：开关要给死尺寸（与「普通」页一致）；Dock=Fill 放进 FlowLayoutPanel 会缩成 0 尺寸、看不见
             ConfigureLabel(_lblReadFileBoost, Localization.T("ReadFileBoost"));
@@ -654,7 +695,7 @@ namespace OpenLoop.App
             _switchReadFileBoost.Height = 22;
             _switchReadFileBoost.Margin = new Padding(0, 9, 8, 0);
             _readFileBoostFlow.Controls.Add(_switchReadFileBoost);
-            ConfigureHint(_lblReadFileBoostHint, Localization.T("ReadFileBoostHint"));
+            ConfigureHint(_lblReadFileBoostHint, Localization.T("ReadFileBoostHint"), 8F);
 
             // 工具输出压缩开关
             ConfigureLabel(_lblToolOutputCompress, Localization.T("ToolOutputCompress"));
@@ -666,7 +707,7 @@ namespace OpenLoop.App
             _switchToolOutputCompress.Height = 22;
             _switchToolOutputCompress.Margin = new Padding(0, 9, 8, 0);
             _toolOutputCompressFlow.Controls.Add(_switchToolOutputCompress);
-            ConfigureHint(_lblToolOutputCompressHint, Localization.T("ToolOutputCompressHint"));
+            ConfigureHint(_lblToolOutputCompressHint, Localization.T("ToolOutputCompressHint"), 8F);
 
             // token 节省统计（常设探针展示）：标题 + 刷新按钮独占一行、左对齐（与上方开关同一缩进，不贴右）；
             // 统计文本占满下一行，只读框可滚动
@@ -675,7 +716,7 @@ namespace OpenLoop.App
             _statsBox.RowCount = 2;
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             _statsBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _statsBox.Margin = new Padding(0);
 
@@ -1190,14 +1231,14 @@ namespace OpenLoop.App
         }
 
         /// <summary>说明文字：折行（AutoSize 的单行标签会把长文案撑出行宽、被裁掉半边）。</summary>
-        private static void ConfigureHint(AntdUI.Label label, string text)
+        private static void ConfigureHint(AntdUI.Label label, string text, float size = 8.5F)
         {
             label.AutoSize = false;
             label.TextMultiLine = true;
             label.Dock = DockStyle.Fill;
             label.Text = text;
             label.TextAlign = ContentAlignment.TopLeft;
-            label.Font = new Font("Segoe UI", 8.5F);
+            label.Font = new Font("Segoe UI", size);
             label.ForeColor = UiStyle.Muted;
             label.Margin = new Padding(0, 2, 0, 0);
         }

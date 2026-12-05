@@ -1,3 +1,4 @@
+using System.Text;
 using OpenLoop.Core.Loop;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Skills;
@@ -71,6 +72,12 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>换版服务（由 I 在启动时挂上）：每轮证据入账后顺带刷新「源码攒了多少提交」。</summary>
         public IterationService Iteration { get; set; }
+
+        /// <summary>Loop 会话宿主（由 I 在启动时挂上）：自动核验要起可见的核验 Loop 会话。</summary>
+        public LoopSessionHost Sessions { get; set; }
+
+        /// <summary>自动核验的互斥：同一个工作区同一时刻只起一个核验会话。</summary>
+        private readonly HashSet<string> _autoVerifying = new(StringComparer.OrdinalIgnoreCase);
 
         public LoopEvolveState GetState(string workspace)
         {
@@ -220,9 +227,99 @@ namespace OpenLoop.Service.Loop
                 RunSpool.Remove(path);
             }
             if (drained > 0) TryAutoEvolve(ledger.Workspace);
+            // 自动核验：每次证据入账都看一眼「可 Puppet 核验的回归项攒够没有」
+            //（回归项经 RecordRegression 直接落账，不投 spool，不能只挂在 drained>0 上）
+            TryAutoVerify(ledger.Workspace);
             // 源码可能在这期间攒了新提交：顺手更新自动迭代的判据（壳轮询它）
             if (drained > 0 && Iteration != null) _ = Task.Run(() => Iteration.RefreshAutoIterateAsync());
             return drained;
+        }
+
+        /// <summary>
+        /// 事件驱动入口：可 Puppet 核验的回归项攒够阈值就自动起一个核验 Loop 会话（用户可见、可中止）。
+        /// 开关/门槛/冷却在 settings 里，默认关；与自动迭代互斥（迭代在跑时不触发）。
+        /// </summary>
+        private void TryAutoVerify(string workspace)
+        {
+            var settings = AppSettings.Load();
+            if (!settings.AutoVerify) return;
+            if (Sessions == null) return;   // 测试或无 I 环境没有会话宿主
+            if (Iteration?.Busy == true) return;   // 自动迭代在跑：不叠核验会话
+
+            string key = Normalize(workspace);
+            lock (_lock)
+            {
+                if (!_autoVerifying.Add(key)) return;
+            }
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(settings.Model))
+                {
+                    AppLog.Info("自动核验跳过：没有默认模型");
+                    return;
+                }
+
+                // 与 LedgerForm 同一判据：回归核验项、未 verified/done、verify=puppet
+                var entries = FindingTriage.Entries(workspace)
+                    .Where(e => e.Finding?.Regression == true)
+                    .Where(e => e.Status is not (FindingTriage.Verified or FindingTriage.Done))
+                    .Where(e => string.Equals(e.Verify, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                var state = AutoVerify.Load();
+                if (!AutoVerify.ShouldStart(settings.AutoVerify, settings.AutoVerifyRuns,
+                        AutoVerify.CooldownMinutes, state, entries.Count, DateTimeOffset.Now, out string reason))
+                {
+                    AppLog.Info($"自动核验暂缓：{reason}");
+                    return;
+                }
+
+                AutoVerify.Save(new AutoVerifyState
+                {
+                    At = DateTimeOffset.Now.ToString("O"),
+                    Count = entries.Count
+                });
+                AppLog.Info($"自动核验：{workspace} 攒够 {entries.Count} 条可 Puppet 核验回归项，起核验会话");
+
+                // 起一个可见的核验 Loop 会话（与账本「Puppet 核验」栏同款提示词）
+                string title = "自动核验 " + DateTime.Now.ToString("HH:mm");
+                Sessions.StartAutoVerify(workspace, settings.Model, settings.ReasoningEffort,
+                    title, BuildAutoVerifyPrompt(entries));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("自动核验触发失败", ex);
+            }
+            finally
+            {
+                lock (_lock) _autoVerifying.Remove(key);
+            }
+        }
+
+        private static string BuildAutoVerifyPrompt(IReadOnlyList<FindingEntry> entries)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("自动核验：可 Puppet 核验的回归项攒够了，逐条自动核验。");
+            sb.AppendLine("它们都是「改动已落盘、结果还没验证」的观察点：要构建、换版、真实操作或多轮会话之后才能看到结果。");
+            sb.AppendLine();
+            foreach (var entry in entries)
+            {
+                sb.Append("- ").Append(entry.Finding.Id).Append(" · ").AppendLine(entry.Finding.Summary);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
+                    sb.Append("  哪次改动引起：").AppendLine(entry.Finding.Evidence);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Suggestion))
+                    sb.Append("  怎么验：").AppendLine(entry.Finding.Suggestion);
+            }
+            sb.AppendLine();
+            sb.AppendLine("做法：");
+            sb.AppendLine("1. 先按「怎么验」跑真实路径：构建 / 测试 / 命令 / 工具表里的 Puppet 动作 / 截图 / 状态读取；没有 Puppet 工具就用 Shell 与构建。");
+            sb.AppendLine("2. 一条只判一条；一次操作能同时观察到的合并判断。");
+            sb.AppendLine("3. 通过：MarkFinding(id=\"F-xxx\", status=\"verified\", note=\"怎么验的 + 实际结果\")。");
+            sb.AppendLine("4. 未通过：MarkFinding(id=\"F-xxx\", status=\"done\", verify=\"failed\", note=\"现象 + 原因\")，");
+            sb.AppendLine("   并另用 RecordFinding 记一条源码问题（target=\"source\", object=\"code\", evidence=原核验项 id + 现象）。");
+            sb.AppendLine("5. 没法核验（缺环境 / 缺权限 / 需用户操作）：保留原状态，在回复里说明卡点，不要标 verified。");
+            sb.AppendLine("6. 不要提交、不要发布、不要替换二进制；你是本工作区的 Loop，二进制替换与换版一律走迭代流程。");
+            return sb.ToString();
         }
 
         /// <summary>

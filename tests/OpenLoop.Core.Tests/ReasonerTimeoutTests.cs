@@ -37,7 +37,7 @@ public sealed class ReasonerTimeoutTests
         lock (progress)
         {
             Assert.Equal("等待模型响应…", progress[0].Phase);
-            Assert.True(progress.Count(p => p.Phase.StartsWith("第 ") && p.Phase.Contains("次重试")) >= 2,
+            Assert.True(progress.Any(p => p.Attempt >= 2),
                 "应至少重试两次而不是首轮失败即放弃");
             Assert.DoesNotContain(progress, p => p.Phase == "放弃重试");
         }

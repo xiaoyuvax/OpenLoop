@@ -401,8 +401,9 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
   `SkeletonUtils.js` + `OrbitControls.js`）+ `LICENSE`（MIT）。
 - 运行位置 `%APPDATA%\OpenLoop\tcf\runtime`，由迭代末尾的同步步骤（与 `LoopAppPaths.SyncSkill`
   同处）拷过去。
-- **指纹门**：照 `VerifyOpenUiAssetsGate`（`src/OpenLoop.App/OpenLoop.App.csproj`）加
-  `TcfAssets.Hash`。该目录不是版本节点，不同步指纹壳就不升版、迭代不会发这批资产——硬约束。
+- **指纹门**：照 `VerifyTcfAssetsGate`（`src/OpenLoop.I/OpenLoop.I.csproj`）加
+  `src/OpenLoop.I/TcfAssets.cs` 的 `Hash`。该目录不是版本节点，不同步指纹 I 就不升版、迭代不会发这批资产——硬约束。
+  指纹放 I 是因为 Web 壳跨平台没有 WinForms 壳；I 每平台都在，跟着 I 迭代发资产。
 - three.js 是 ESM 包：viewer 页用 `<script type="module">` + import map。Draco / KTX2 / meshopt
   解码器默认不带，遇到 `extensionsRequired` 给明确错误（「该资产用了 Draco，当前预览不支持」），
   不静默渲染空白。
@@ -445,7 +446,7 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
   `%APPDATA%\OpenLoop\tcf\runtime`）。
 - gltf 细节：首开由渲染器 dump 节点骨架到覆盖层 sidecar（`<workspace>/.openloop/tcf/`），
   覆盖层改动在内存里即时叠加到资产预览；保存只写覆盖层、资产文件 hash 不变。
-- 指纹门已落地：`TcfAssets.Hash` + `VerifyTcfAssetsGate`（`OpenLoop.App.csproj`），
+- 指纹门已落地：`src/OpenLoop.I/TcfAssets.cs` 的 `Hash` + `VerifyTcfAssetsGate`（`OpenLoop.I.csproj`），
   改 `src/TCF/runtime` 不更新指纹会直接编译失败，迭代因此会同步新资产。
 - 直接跑工作树（不迭代）时预览资产不会自动发布：手工把 `src/TCF/runtime` 拷到
   `%APPDATA%\OpenLoop\tcf\runtime`，否则面板提示「缺少 TCF 预览资产」。

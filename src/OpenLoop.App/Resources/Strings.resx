@@ -125,6 +125,12 @@
   <data name="AutoIterateHint" xml:space="preserve">
     <value>源码攒够提交后自动升版换 A/I（有会话在跑会先问，默认关）</value>
   </data>
+  <data name="AutoVerify" xml:space="preserve">
+    <value>自动核验</value>
+  </data>
+  <data name="AutoVerifyHint" xml:space="preserve">
+    <value>可 Puppet 核验的回归项攒够 16 条自动起核验会话（可见、可中止；与自动迭代互斥，默认关）</value>
+  </data>
   <data name="BaselineFailed" xml:space="preserve">
     <value>基线未通过：已留作回归题。</value>
   </data>
@@ -3392,5 +3398,22 @@
   </data>
   <data name="模型没有返回可用标题。" xml:space="preserve">
     <value>模型没有返回可用标题。</value>
+  </data>
+  <data name="UiFontScale" xml:space="preserve">
+    <value>界面字体</value>
+  </data>
+  <data name="FontDefault" xml:space="preserve">
+    <value>默认</value>
+  </data>
+  <data name="FontLarge" xml:space="preserve">
+    <value>大号</value>
+  </data>
+  <data name="ConfirmExitTitle" xml:space="preserve">
+    <value>退出 OpenLoop</value>
+  </data>
+  <data name="ConfirmExit" xml:space="preserve">
+    <value>确定要关闭 OpenLoop 吗？
+
+正在运行的会话与 Loop 轮次会一起结束。</value>
   </data>
 </root>

@@ -91,6 +91,8 @@ namespace OpenLoop.Service.Web
                 autoEvolveCooldownMinutes = settings.AutoEvolveCooldownMinutes,
                 autoEvolvePerDay = settings.AutoEvolvePerDay,
                 autoIterate = settings.AutoIterate,
+                autoVerify = settings.AutoVerify,
+                autoVerifyRuns = settings.AutoVerifyRuns,
                 enableCollab = settings.EnableCollab,
                 collabPollSeconds = settings.CollabPollSeconds,
                 collabReuseContext = settings.CollabReuseContext,
@@ -172,6 +174,8 @@ namespace OpenLoop.Service.Web
                 settings.AutoEvolveCooldownMinutes = body.AutoEvolveCooldownMinutes.Value;
             if (body.AutoEvolvePerDay is > 0) settings.AutoEvolvePerDay = body.AutoEvolvePerDay.Value;
             if (body.AutoIterate.HasValue) settings.AutoIterate = body.AutoIterate.Value;
+            if (body.AutoVerify.HasValue) settings.AutoVerify = body.AutoVerify.Value;
+            if (body.AutoVerifyRuns is > 0) settings.AutoVerifyRuns = body.AutoVerifyRuns.Value;
             if (body.EnableCollab.HasValue) settings.EnableCollab = body.EnableCollab.Value;
             if (body.CollabPollSeconds is > 0)
                 settings.CollabPollSeconds = Math.Clamp(body.CollabPollSeconds.Value, 5, 3600);
@@ -741,6 +745,8 @@ namespace OpenLoop.Service.Web
             public int? AutoEvolveCooldownMinutes { get; set; }
             public int? AutoEvolvePerDay { get; set; }
             public bool? AutoIterate { get; set; }
+            public bool? AutoVerify { get; set; }
+            public int? AutoVerifyRuns { get; set; }
             public bool? EnableCollab { get; set; }
             public int? CollabPollSeconds { get; set; }
             public bool? CollabReuseContext { get; set; }

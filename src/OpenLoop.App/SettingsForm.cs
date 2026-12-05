@@ -62,6 +62,7 @@ namespace OpenLoop.App
             _filling = true;
             _cboLanguage.SelectedValue = _source.Language ?? "";
             _cboTheme.SelectedValue = string.IsNullOrWhiteSpace(_source.Theme) ? "light" : _source.Theme;
+            _cboFontScale.SelectedValue = string.Equals(_source.UiFontScale, "large", StringComparison.OrdinalIgnoreCase) ? "large" : "default";
             _switchFullAccess.Checked = _source.FullAccess;
             _switchAutoApprove.Checked = _source.AutoApprove;
             _cboWebFetch.SelectedValue = string.IsNullOrWhiteSpace(_source.WebFetchMode) ? "allow" : _source.WebFetchMode;
@@ -72,6 +73,7 @@ namespace OpenLoop.App
             _cboStreamStyle.SelectedValue = string.IsNullOrWhiteSpace(_source.StreamStyle) ? "round" : _source.StreamStyle;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
+            _switchAutoVerify.Checked = _source.AutoVerify;
             _switchEnableCollab.Checked = _source.EnableCollab;
             _cboCollabPoll.SelectedValue = PollChoice(_source.CollabPollSeconds);
             _switchCollabReuse.Checked = _source.CollabReuseContext;
@@ -837,6 +839,7 @@ namespace OpenLoop.App
                 Workspace = _source.Workspace,
                 Projects = _source.Projects,
                 Theme = _cboTheme.SelectedValue as string ?? _source.Theme,
+                UiFontScale = _cboFontScale.SelectedValue as string ?? "",
                 Language = _cboLanguage.SelectedValue as string ?? _source.Language,
                 OnlyFreeModels = _source.OnlyFreeModels,
                 FullAccess = _switchFullAccess.Checked,
@@ -854,6 +857,8 @@ namespace OpenLoop.App
                 MarkdownMaxChars = _source.MarkdownMaxChars,
                 AutoEvolve = _switchAutoEvolve.Checked,
                 AutoIterate = _switchAutoIterate.Checked,
+                AutoVerify = _switchAutoVerify.Checked,
+                AutoVerifyRuns = _source.AutoVerifyRuns,
                 EnableCollab = _switchEnableCollab.Checked,
                 CollabPollSeconds = _cboCollabPoll.SelectedValue is int poll ? poll : _source.CollabPollSeconds,
                 CollabReuseContext = _switchCollabReuse.Checked,

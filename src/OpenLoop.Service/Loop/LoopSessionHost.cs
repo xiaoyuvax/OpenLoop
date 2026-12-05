@@ -315,6 +315,26 @@ namespace OpenLoop.Service.Loop
                 return _sessions.TryGetValue(id ?? "", out var session) ? snapshot(session) : null;
         }
 
+        /// <summary>
+        /// 起一个自动核验会话（自动核验开关触发）：可见、可中止，立刻登进壳的 [Loop] 列表。
+        /// </summary>
+        public LoopSessionSnapshot StartAutoVerify(string workspace, string model, string effort, string title, string prompt)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return null;
+            var created = Create(workspace, model, effort, () => AppSettings.Load());
+            if (created == null || string.IsNullOrWhiteSpace(created.Id)) return created;
+            try
+            {
+                LoopLedgerTouch(workspace, created.Id, 0, string.IsNullOrWhiteSpace(title) ? null : title);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("自动核验会话登记 loops.json 失败：" + ex.Message);
+            }
+            EnqueueAuto(created.Id, prompt, "host");
+            return created;
+        }
+
         public bool SetModel(string id, string model, string effort = null)
         {
             Func<AppSettings> settings;

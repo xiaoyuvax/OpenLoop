@@ -1112,12 +1112,13 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 自动迭代：I 在启动/入账时算好「源码攒够提交没有」，这里只负责人——没会话在跑就倒计时后换版，
-        /// 有会话在跑先问一句（换版会中断它们）。开关在设置里，默认关。
+        /// 自动迭代：I 在启动/入账时算好「源码攒够提交没有」，这里只负责人——没会话在跑才触发，
+        /// 15/10/5 秒三次预告通知后自动拉起迭代窗口并自动开始；有会话在跑就等它跑完（下个 tick 再判）。
+        /// 开关在设置里，默认关。
         /// </summary>
         private void CheckAutoIterate()
         {
-            if (!_settings.AutoIterate || _autoIterateBusy || _closing) return;
+            if (!_settings.AutoIterate || _closing) return;
             if (_iterationStatus is "running" or "restarting") return;
             if (_iterationForm is { IsDisposed: false }) return;
             if (DateTime.Now < _autoIterateGrace) return;
@@ -1125,7 +1126,7 @@ namespace OpenLoop.App
             var state = AutoIterate.Load();
             if (!state.Available)
             {
-                _autoIterateCountdown = null;
+                _autoIterateNotices.Clear();
                 return;
             }
 
@@ -1133,52 +1134,42 @@ namespace OpenLoop.App
             if (string.IsNullOrEmpty(head)) return;
             if (string.Equals(head, _autoIterateHead, StringComparison.OrdinalIgnoreCase)) return;
 
-            if (_autoIterateCountdown == null)
+            // 有会话在跑就不进倒计时：等它们跑完（换版会中断），也顺便给自动核验会话让路
+            if (BusySessions().Length > 0)
+            {
+                _autoIterateNotices.Clear();
+                return;
+            }
+
+            if (_autoIterateNotices.Count == 0)
             {
                 _autoIterateHead = head;
-                _autoIterateCountdown = DateTime.Now.AddSeconds(AutoIterateCountdownSeconds);
+                _autoIterateStartAt = DateTime.Now.AddSeconds(AutoIterateNoticeSeconds[0]);
+                _autoIterateNotices.AddRange(AutoIterateNoticeSeconds);
+            }
+
+            var now = DateTime.Now;
+            int remaining = Math.Max(0, (int)Math.Ceiling((_autoIterateStartAt - now).TotalSeconds));
+
+            // 到预告点就弹一次并移除：15 → 10 → 5
+            while (_autoIterateNotices.Count > 0 && remaining <= _autoIterateNotices[0])
+            {
+                int seconds = _autoIterateNotices[0];
+                _autoIterateNotices.RemoveAt(0);
                 AppNotify.info(this, Localization.T("准备自动更新"),
-                    string.Format(Localization.T("源码已累积 {0} 次提交，{1} 秒后自动更新 A/I"), state.Commits, AutoIterateCountdownSeconds) +
-                    (BusySessions().Length > 0 ? Localization.T("（有会话在跑，到时会先问你）") : "。"),
-                    AntdUI.TAlignFrom.TR, null, 8);
-                return;
+                    string.Format(Localization.T("源码已累积 {0} 次提交，{1} 秒后自动更新 A/I"), state.Commits, seconds),
+                    AntdUI.TAlignFrom.TR, null, 4);
             }
 
-            if (DateTime.Now < _autoIterateCountdown.Value) return;
-            _autoIterateCountdown = null;
+            if (_autoIterateNotices.Count > 0) return;   // 还没到开始时刻
 
-            string busy = BusySessions();
-            if (busy.Length > 0 && MessageBox.Show(this,
-                    Localization.T("SessionsStillRunning") + busy + Localization.T("ConfirmAutoUpdateBusy"),
-                    Localization.T("自动更新 A/I"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            {
-                AutoIterate.Skip(head);
-                AppLog.Info("用户跳过这次自动迭代：" + head);
-                return;
-            }
+            // 5 秒预告已弹、又过了 AutoIterateAfterLastSeconds：自动开始
+            if (now < _autoIterateStartAt.AddSeconds(AutoIterateAfterLastSeconds)) return;
 
-            _ = RunAutoIterationAsync();
-        }
+            _autoIterateHead = head;
 
-        private async Task RunAutoIterationAsync()
-        {
-            _autoIterateBusy = true;
-            try
-            {
-                AppNotify.info(this, Localization.T("自动更新"), Localization.T("开始构建并换版 A/I，期间别关界面。"),
-                    AntdUI.TAlignFrom.TR, null, 6);
-                string detail = await RunIterationAsync();
-                AppLog.Info("自动迭代：" + detail);
-                if (detail.StartsWith(Localization.T("迭代完成："), StringComparison.Ordinal))
-                    AppNotify.success(this, Localization.T("自动更新完成"), detail, AntdUI.TAlignFrom.TR, null, 6);
-                else
-                    AppNotify.warn(this, Localization.T("自动更新未完成"), detail, AntdUI.TAlignFrom.TR, null, 8);
-            }
-            finally
-            {
-                _autoIterateBusy = false;
-            }
+            // 自动开始：拉出迭代窗口（用户看得见进度）并直接点「开始」，不再问「有会话在跑」——这里已经保证空闲
+            _ = ShowIterationAsync(null, autoStart: true);
         }
 
         /// <summary>
@@ -1234,13 +1225,17 @@ namespace OpenLoop.App
 
         /// <summary>自动迭代：壳启动后先安定一会儿再读 I 的判据。</summary>
         private DateTime _autoIterateGrace;
-        /// <summary>已经提示、倒计时中；null = 没在等。</summary>
-        private DateTime? _autoIterateCountdown;
+        /// <summary>倒计时开始时刻（从 15 秒预告起算，5 秒预告后 5 秒自动开始）。</summary>
+        private DateTime _autoIterateStartAt;
+        /// <summary>还没弹过的预告秒数（15 → 10 → 5 逐个弹完）；空 = 没在倒计时。</summary>
+        private readonly List<int> _autoIterateNotices = [];
         /// <summary>已经提示/处理过的那次 HEAD，避免同一个状态反复弹。</summary>
         private string _autoIterateHead;
-        private bool _autoIterateBusy;
         private const int AutoIterateGraceSeconds = 30;
-        private const int AutoIterateCountdownSeconds = 20;
+        /// <summary>倒计时预告点（秒）：到每个点各弹一次通知，最后一次 5 秒后自动开始。</summary>
+        private static readonly int[] AutoIterateNoticeSeconds = [15, 10, 5];
+        /// <summary>最后一个预告点（5 秒）之后再等多久自动开始。</summary>
+        private const int AutoIterateAfterLastSeconds = 5;
 
         /// <summary>Puppet 用：上一轮迭代状态（idle / running / ok / staged / failed）与逐步结果。</summary>
         public string IterationStatus => _iterationStatus;
@@ -1475,7 +1470,7 @@ namespace OpenLoop.App
         /// Loop 页「迭代」：先弹确认框（谁、从哪个版本到哪个版本、改了什么），用户点头才编译与换版。
         /// 无窗口版本留给 Puppet：跳过壳，只换 A/I。
         /// </summary>
-        private async Task<string> ShowIterationAsync(string workspace)
+        private async Task<string> ShowIterationAsync(string workspace, bool autoStart = false)
         {
             if (_iterationForm is { IsDisposed: false })
             {
@@ -1520,6 +1515,10 @@ namespace OpenLoop.App
             ShowOnOwnScreen(form);
             form.Show(this);
             form.Activate();
+
+            // 自动迭代：窗口摊开后直接点「开始」（用户看得见进度，仍可随时 Stop / 关窗中止）
+            if (autoStart && form is { IsDisposed: false })
+                form.StartFromPuppet();
 
             // 窗口里已经摊开了计划，调用方不用再弹通知
             return "";
@@ -1823,6 +1822,16 @@ namespace OpenLoop.App
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            // 用户主动关窗（顶栏 X / 菜单退出 / Alt+F4 / 任务栏）必须二次确认；
+            // 迭代与主题切换走 Application.Exit()，CloseReason 为 ApplicationExitCall，不在此拦，免得自动重启被卡住。
+            if (e.CloseReason == CloseReason.UserClosing && MessageBox.Show(this,
+                    Localization.T("ConfirmExit"), Localization.T("ConfirmExitTitle"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
             ExitTrace.Write("退出：窗体关闭（" + e.CloseReason + "）");
             _closing = true;
             // 独立窗口里的视图先搬回标签页（别随 Form 一起 Dispose），再由下面的 Shutdown 统一收场
@@ -4480,12 +4489,15 @@ namespace OpenLoop.App
         private void ApplySettings(SettingsForm dialog)
         {
             string themeBefore = _settings.Theme;
+            string fontBefore = string.IsNullOrWhiteSpace(_settings.UiFontScale) ? "default" : _settings.UiFontScale;
             _settings = dialog.Result;
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
             bool themeChanged = !string.Equals(
                 string.IsNullOrWhiteSpace(themeBefore) ? "light" : themeBefore,
                 string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme,
                 StringComparison.OrdinalIgnoreCase);
+            string fontAfter = string.IsNullOrWhiteSpace(_settings.UiFontScale) ? "default" : _settings.UiFontScale;
+            bool fontChanged = !string.Equals(fontBefore, fontAfter, StringComparison.OrdinalIgnoreCase);
             try
             {
                 _settings.Save();
@@ -4494,7 +4506,7 @@ namespace OpenLoop.App
                 _ = DecisionEngine.DetectAsync(_settings, force: true);
                 AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
                     AntdUI.TAlignFrom.TR, null, 2);
-                if (themeChanged) RestartForTheme();
+                if (themeChanged || fontChanged) RestartForTheme();
             }
             catch (Exception ex)
             {

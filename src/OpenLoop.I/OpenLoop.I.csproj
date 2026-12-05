@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="VerifyOpenUiAssetsGate;VerifyWebShellAssetsGate;VerifyTcfAssetsGate">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,11 +8,83 @@
     <LangVersion>13</LangVersion>
     <AssemblyName>OpenLoop.I</AssemblyName>
     <RootNamespace>OpenLoop.I</RootNamespace>
-    <Version>0.1.109</Version>
+    <Version>0.1.110</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Service\OpenLoop.Service.csproj" />
   </ItemGroup>
+
+  <!-- 可迭代资产（openui 技能 / Web 壳 wwwroot / TCF 预览）都不是版本节点：改它们不会让任何二进制升版。
+       把内容指纹放进 I 源码，改资产必须同步改对应 Hash → I 的内容指纹变化 → I patch 升版 →
+       迭代末尾随 I 发布这些资产（openui → 全局技能库，TCF → %APPDATA%\OpenLoop\tcf\runtime，Web 壳 wwwroot 随 A/I 发布）。
+       放 I 而不是壳：Web 壳跨平台部署没有 WinForms 壳，I 每个平台都在。
+       内联任务用同一套算法核对（镜像 AssetFingerprints.Compute），漏改直接编译失败，错误里给出新值。 -->
+  <PropertyGroup>
+    <_IProjectDir>$(MSBuildProjectDirectory)</_IProjectDir>
+    <_OpenUiSkillRoot>$([System.IO.Path]::GetFullPath('$(_IProjectDir)\..\OpenUI\skills\openui'))</_OpenUiSkillRoot>
+    <_WebShellRoot>$([System.IO.Path]::GetFullPath('$(_IProjectDir)\..\OpenLoop.Service\wwwroot'))</_WebShellRoot>
+    <_TcfRuntimeRoot>$([System.IO.Path]::GetFullPath('$(_IProjectDir)\..\TCF\runtime'))</_TcfRuntimeRoot>
+  </PropertyGroup>
+
+  <UsingTask TaskName="VerifyAssetTask" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Root ParameterType="System.String" Required="true" />
+      <SourceFile ParameterType="System.String" Required="true" />
+      <Label ParameterType="System.String" Required="false" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Using Namespace="Microsoft.Build.Framework" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var declared = Regex.Match(File.ReadAllText(SourceFile), @"Hash\s*=\s*""([0-9a-fA-F]{64})""");
+        if (!declared.Success)
+        {
+            Log.LogError(SourceFile + " 里找不到 64 位十六进制的 Hash 常数。");
+        }
+        else
+        {
+            var sha = SHA256.Create();
+            string root = Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var text = new StringBuilder();
+            foreach (var file in Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+                         .Select(full => new { Full = full, Rel = full.Substring(root.Length + 1).Replace('\\', '/') })
+                         .OrderBy(f => f.Rel, StringComparer.Ordinal))
+            {
+                text.Append(file.Rel).Append('\n')
+                    .Append(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(file.Full))).Replace("-", "").ToLowerInvariant())
+                    .Append('\n');
+            }
+            string actual = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text.ToString())))
+                .Replace("-", "").ToLowerInvariant();
+            if (!string.Equals(declared.Groups[1].Value, actual, StringComparison.OrdinalIgnoreCase))
+                Log.LogError((Label ?? "资产") + "已改动（" + root + "）。把 " + SourceFile + " 里的 Hash 更新为：" + actual);
+            else
+                Log.LogMessage(MessageImportance.Low, (Label ?? "资产") + "指纹一致：" + actual);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="VerifyOpenUiAssetsGate" Condition="Exists('$(_OpenUiSkillRoot)\SKILL.md')">
+    <Message Importance="high" Text="核对 openui 资产指纹（I）：$(_OpenUiSkillRoot)" />
+    <VerifyAssetTask Root="$(_OpenUiSkillRoot)" SourceFile="$(_IProjectDir)\OpenUiAssets.cs" Label="openui 资产" />
+  </Target>
+
+  <Target Name="VerifyWebShellAssetsGate" Condition="Exists('$(_WebShellRoot)\app.js')">
+    <Message Importance="high" Text="核对 Web 壳资产指纹（I）：$(_WebShellRoot)" />
+    <VerifyAssetTask Root="$(_WebShellRoot)" SourceFile="$(_IProjectDir)\WebShellAssets.cs" Label="Web 壳资产" />
+  </Target>
+
+  <Target Name="VerifyTcfAssetsGate" Condition="Exists('$(_TcfRuntimeRoot)\viewer.html')">
+    <Message Importance="high" Text="核对 TCF 预览资产指纹（I）：$(_TcfRuntimeRoot)" />
+    <VerifyAssetTask Root="$(_TcfRuntimeRoot)" SourceFile="$(_IProjectDir)\TcfAssets.cs" Label="TCF 预览资产" />
+  </Target>
 
 </Project>

@@ -25,6 +25,8 @@ namespace OpenLoop.I
                 Loop = loop,
                 WorkerSessions = new WorkerApiSessionSource()
             };
+            // 自动核验要起可见的核验 Loop 会话：把会话宿主挂给 LoopService
+            loop.Sessions = sessions;
             // 本进程的 Loop 会话在自己的留言板上取私信（私信写到 @I，收取全程进程内）
             PeerInbox.Start("i", (id, text, tag) => sessions.EnqueueAuto(id, text, tag));
 

@@ -298,15 +298,16 @@ namespace OpenLoop.Service.Source
                 "src\\OpenLoop.Service\\OpenLoop.Service.csproj",
                 "src\\OpenLoop.A\\OpenLoop.A.csproj",
                 "src\\OpenLoop.I\\OpenLoop.I.csproj",
-                // openui 资产不是版本节点：改它必须同步改壳里的指纹常数（OpenUiAssets.cs），
-                // 两处一起构成本轮计划内的改动（壳升版 → 迭代末尾同步技能）。
-                "src\\OpenLoop.App\\OpenUiAssets.cs",
-                // TCF 预览资产同理，指纹在 TcfAssets.cs，迭代末尾同步到 %APPDATA%\OpenLoop\tcf\runtime。
-                "src\\OpenLoop.App\\TcfAssets.cs"
+                // openui / Web 壳 / TCF 资产都不是版本节点：改它们必须同步改 I 侧的指纹常数，
+                // 两处一起构成本轮计划内的改动（I 升版 → 迭代末尾随 I 发布资产）。
+                "src\\OpenLoop.I\\OpenUiAssets.cs",
+                "src\\OpenLoop.I\\WebShellAssets.cs",
+                "src\\OpenLoop.I\\TcfAssets.cs"
             };
-            // 技能资产整目录都算本轮计划内
+            // 资产目录整目录都算本轮计划内（改目录 + 改指纹 = 计划内；只改目录会被指纹门拦下编不过）
             string openUiSkill = "src\\OpenUI\\skills\\openui\\";
             string tcfRuntime = "src\\TCF\\runtime\\";
+            string webShell = "src\\OpenLoop.Service\\wwwroot\\";
 
             var offending = new List<string>();
             foreach (string line in statusLines ?? [])
@@ -319,6 +320,7 @@ namespace OpenLoop.Service.Source
                 if (allowed.Contains(path)) continue;
                 if (path.StartsWith(openUiSkill, StringComparison.OrdinalIgnoreCase)) continue;
                 if (path.StartsWith(tcfRuntime, StringComparison.OrdinalIgnoreCase)) continue;
+                if (path.StartsWith(webShell, StringComparison.OrdinalIgnoreCase)) continue;
                 offending.Add(path);
             }
             return offending;
