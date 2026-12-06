@@ -75,6 +75,8 @@ namespace OpenLoop.App
         /// <summary>
         /// 「继续」护栏（F-dd9737c1）：末尾连续 N 条都是带长重置窗口的额度失败时，拦下这一条并提示等待/换模型。
         /// turns 是聊天区按时间从旧到新的顺序，这里倒序扫最近的失败轮；返回 true 表示已被拦下，调用方不要再发送。
+        /// 免费额度耗尽（provider.free-limit）不在护栏范围内：它的自愈就是换节点后再发「继续」，
+        /// 宿主自动发的与用户手点的都是恢复动作，拦下等于掐断自愈（判据在 ServerNotice.FailureGate）。
         /// </summary>
         protected bool BlockContinueOnLongQuotaWindow(IEnumerable<ChatTurn> turns)
         {

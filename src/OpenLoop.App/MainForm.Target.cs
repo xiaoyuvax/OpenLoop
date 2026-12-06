@@ -43,6 +43,26 @@ namespace OpenLoop.App
         public OperationResult TargetDiscard(string sessionId)
             => OnTarget(sessionId, pane => pane.DiscardEdits());
 
+        /// <summary>文件夹目标：列一层目录（文件夹在前、文件在后）。</summary>
+        [PuppetAction(Desc = "文件夹目标列目录：path 相对目标文件夹（默认根），返回 name/type/path/size/modified 与 state")]
+        public OperationResult TargetFolderList(string sessionId, string path = null)
+            => OnTarget(sessionId, pane => pane.FolderList(path));
+
+        /// <summary>文件夹目标：新建空文件或文件夹（直接落盘）。</summary>
+        [PuppetAction(Desc = "文件夹目标新建条目：path 相对目标文件夹；folder=true 建文件夹、false 建空文件；直接落盘、立即生效")]
+        public OperationResult TargetFolderCreate(string sessionId, string path, bool folder = false)
+            => OnTarget(sessionId, pane => pane.FolderCreate(path, folder));
+
+        /// <summary>文件夹目标：改名；newName 带 / 时按目标文件夹根解析（等于移动）。</summary>
+        [PuppetAction(Desc = "文件夹目标重命名/移动：path 是现有条目，newName 是新名字（带 / 时相对目标文件夹根）；直接落盘")]
+        public OperationResult TargetFolderRename(string sessionId, string path, string newName)
+            => OnTarget(sessionId, pane => pane.FolderRename(path, newName));
+
+        /// <summary>文件夹目标：删除条目（目录整棵删）。</summary>
+        [PuppetAction(Risk = "High", Desc = "文件夹目标删除条目（目录整棵删除）；目标文件夹根不可删，删前先问用户")]
+        public OperationResult TargetFolderDelete(string sessionId, string path)
+            => OnTarget(sessionId, pane => pane.FolderDelete(path));
+
         /// <summary>预览页内部的真实状态（Puppet 排查用）；空 sessionId = 当前标签页。</summary>
         [PuppetAction(Desc = "读目标面板预览页的内部状态：就绪标志、容器尺寸、页面 readyState、元素显示与尺寸（排查空白画面用）")]
         public OperationResult TargetPreviewDiagnostics(string sessionId)
@@ -64,15 +84,27 @@ namespace OpenLoop.App
             => JsonSerializer.Serialize(TargetPaneFor(null)?.StateObject() ?? EmptyTargetState());
 
         /// <summary>在会话左栏打开目标面板；空 sessionId = 当前标签页。</summary>
-        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|globalagents|file；file 需给 path（本工作区内的文件），扩展名决定编辑器（.svg/.html 带预览）；空 sessionId=当前标签页")]
-        public OperationResult TargetOpen(string sessionId, string kind = TargetSpec.GlobalAgentsKind, string path = null)
+        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|file|folder；agents 后面第一个词是 global 就改全局 AGENTS.md（kind=agents+path=global，原 globalagents 并入）；file/folder 的 path 可模糊（plan.md / docs/plan.md 都行），空 path=工作区文件夹，命中文件夹开文件夹管理器；空 sessionId=当前标签页")]
+        public OperationResult TargetOpen(string sessionId, string kind = TargetSpec.AgentsKind, string path = null)
         {
-            kind = string.IsNullOrWhiteSpace(kind) ? TargetSpec.GlobalAgentsKind : kind.Trim().ToLowerInvariant();
+            kind = string.IsNullOrWhiteSpace(kind) ? TargetSpec.AgentsKind : kind.Trim().ToLowerInvariant();
+            // /agentsmd global 的 Puppet 形态：kind=agents + path 首个词 global → 全局 AGENTS.md
+            // （kind=globalagents 是旧调用/旧脚本的兼容入口，内部继续用同一 kind）
+            if (kind == TargetSpec.AgentsKind && !string.IsNullOrWhiteSpace(path))
+            {
+                string p = path.Trim();
+                int sp = p.IndexOfAny([' ', '\t', '\n']);
+                string first = sp < 0 ? p : p[..sp];
+                if (string.Equals(first, "global", StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = TargetSpec.GlobalAgentsKind;
+                    path = sp < 0 ? null : p[(sp + 1)..].Trim();
+                }
+            }
             if (kind != TargetSpec.PromptKind && kind != TargetSpec.AgentsKind
-                && kind != TargetSpec.GlobalAgentsKind && kind != TargetSpec.FileKind)
-                return OperationResult.Failure("kind 只支持 prompt / agents / globalagents / file");
-            if (kind == TargetSpec.FileKind && string.IsNullOrWhiteSpace(path))
-                return OperationResult.Failure("file 目标需要 path（本工作区内的文件）");
+                && kind != TargetSpec.GlobalAgentsKind && kind != TargetSpec.FileKind
+                && kind != TargetSpec.FolderKind)
+                return OperationResult.Failure("kind 只支持 prompt / agents / file / folder（agents 后跟 global 改全局 AGENTS.md）");
 
             var pane = OpenTargetFor(sessionId, kind, path);
             if (pane == null)
@@ -146,6 +178,7 @@ namespace OpenLoop.App
             ["actual"] = false,
             ["visible"] = false,
             ["editor"] = TargetSpec.EditorText,
+            ["folder"] = false,
             ["asset"] = "",
             ["sidecar"] = "",
             ["webgl"] = false,

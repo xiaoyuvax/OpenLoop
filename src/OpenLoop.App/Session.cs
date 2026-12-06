@@ -33,6 +33,10 @@ namespace OpenLoop.App
         /// <summary>发起方还在等几个协作会话的回调（监测中仍在跑的协作会话数）：标签页显示「· 协作 N」。</summary>
         public int CollabWaiting { get; set; }
 
+        /// <summary>运行中已经多久没有思维链/工具输出（秒）与是否超过账本阈值：标签页换 zzZ、平铺视图淡橙高亮。</summary>
+        public int SilentSeconds { get; set; }
+        public bool Sleeping { get; set; }
+
         /// <summary>展示状态：运行中照旧；空闲但有回调在等时是「等待回调」，与正常停止区分（列表可按它筛选）。</summary>
         public SessionState DisplayState => State == SessionState.Running || (Waiting == 0 && CollabWaiting == 0)
             ? State

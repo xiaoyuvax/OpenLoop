@@ -49,8 +49,9 @@ namespace OpenLoop.App
             _bar.Padding = new System.Windows.Forms.Padding(0);
             _bar.ColumnCount = 6;
             _bar.RowCount = 1;
-            _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            // 列 0 = 视图切换按钮（最左、自成一组），列 1 = 标题（占满），列 2 起是右侧按钮簇
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+            _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
@@ -92,7 +93,8 @@ namespace OpenLoop.App
             _btnView.IconSvg = UiIcons.Of(UiIcons.Eye, UiStyle.Text);
             _btnView.Height = 28;
             _btnView.Width = 28;
-            _btnView.Margin = new System.Windows.Forms.Padding(4, 0, 0, 0);
+            // 最左侧自成一组：右边留一个间距与标题分开，不并入右侧按钮簇
+            _btnView.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
             _btnView.Visible = false;
             _btnView.Click += OnToggleView;
             _tips.SetToolTip(_btnView, Localization.T("TargetTipViewMarkdown"));
@@ -170,10 +172,10 @@ namespace OpenLoop.App
             _text.Language = FastColoredTextBoxNS.Text.Language.Markdown;
             _text.HighlightingRangeType = FastColoredTextBoxNS.HighlightingRangeType.AllTextRange;
 
-            _bar.Controls.Add(_lblTitle, 0, 0);
-            _bar.Controls.Add(_segMode, 1, 0);
-            _bar.Controls.Add(_btnSave, 2, 0);
-            _bar.Controls.Add(_btnView, 3, 0);
+            _bar.Controls.Add(_btnView, 0, 0);
+            _bar.Controls.Add(_lblTitle, 1, 0);
+            _bar.Controls.Add(_segMode, 2, 0);
+            _bar.Controls.Add(_btnSave, 3, 0);
             _bar.Controls.Add(_btnUndock, 4, 0);
             _bar.Controls.Add(_btnClose, 5, 0);
 

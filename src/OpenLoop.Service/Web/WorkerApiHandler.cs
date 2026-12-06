@@ -258,6 +258,16 @@ namespace OpenLoop.Service.Web
                 }
                 case "stop":
                     return _host.Stop(id) ? Json(req, _host.Get(id)) : NotFound(req);
+                // 侧栏「后台」页右键「强制结束」：杀进程树 + 宿主消息告知会话
+                case "background-kill":
+                {
+                    var body = ReadBody<BackgroundKillRequest>(req);
+                    if (body == null || body.StartedAtMs <= 0)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    return _host.KillBackground(id, body.StartedAtMs)
+                        ? Json(req, _host.Get(id))
+                        : NotFound(req);
+                }
                 // 限流中标签的下拉：跳过本地限流 N 分钟（用户明确要求立即发出，代价是可能触发上游 429）
                 case "throttle":
                 {
@@ -511,6 +521,11 @@ namespace OpenLoop.Service.Web
         {
             /// <summary>跳过本地限流的分钟数（5 / 10 / 30）。</summary>
             public int Minutes { get; set; }
+        }
+
+        private sealed class BackgroundKillRequest
+        {
+            public long StartedAtMs { get; set; }
         }
 
         private sealed class ApprovalAnswer

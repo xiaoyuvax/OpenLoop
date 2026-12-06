@@ -13,6 +13,7 @@ namespace OpenLoop.App
         private readonly AppSettings _source;
         private readonly List<ProviderConfig> _providers = [];
         private readonly List<ProviderConfig> _pluginProviders = [];
+        private readonly List<ProviderConfig> _builtinProviders = [];
         private readonly HashSet<string> _disabled = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<SkillRow> _skillRows = [];
         private int _skillLoad;
@@ -33,6 +34,7 @@ namespace OpenLoop.App
             _workspace = workspace ?? "";
             InitializeComponent();
             Disposed += (_, _) => _loopClient?.Dispose();
+            Disposed += (_, _) => OpenCodeHub.Changed -= OnBuiltinChanged;
             SelectTips.Bind(_tips, _cboLanguage, _cboTheme, _cboProvider);
             Icon = UiIcons.App;
             _colSkillOn.Render = (value, row, index) => SkillBadge(row as SkillRow);
@@ -48,6 +50,9 @@ namespace OpenLoop.App
 
             foreach (var provider in _source.Providers ?? [])
                 _providers.Add(Clone(provider));
+            // 内置提供商（OpenCode / dsh）也列进来，只读展示；值直接取现成的 Hub，不落 settings.json
+            RefreshBuiltinProviders();
+            OpenCodeHub.Changed += OnBuiltinChanged;
             foreach (string id in _source.DisabledModels ?? [])
                 if (!string.IsNullOrWhiteSpace(id)) _disabled.Add(id.Trim());
             foreach (var pair in _source.ModelProps ?? [])
@@ -156,8 +161,8 @@ namespace OpenLoop.App
             RuntimeKey = p.RuntimeKey
         };
 
-        /// <summary>插件提供商只读地址与密钥，模型改动写回插件清单；会话下拉里的插件贡献不在这里。</summary>
-        private IEnumerable<ProviderConfig> AllProviders => _providers.Concat(_pluginProviders);
+        /// <summary>插件与内置提供商都只读：插件的模型改动写回插件清单，内置的由宿主直接管理。</summary>
+        private IEnumerable<ProviderConfig> AllProviders => _providers.Concat(_pluginProviders).Concat(_builtinProviders);
 
         private void RefreshProviderCombo(ProviderConfig select)
         {
@@ -178,6 +183,9 @@ namespace OpenLoop.App
         private static string DisplayName(ProviderConfig p)
         {
             if (p == null) return Localization.T("Unnamed");
+            if (p.Builtin)
+                return (string.IsNullOrWhiteSpace(p.Name) ? Localization.T("Unnamed") : p.Name.Trim())
+                       + Localization.T("BuiltinTag");
             if (!p.IsPlugin) return string.IsNullOrWhiteSpace(p.Name) ? Localization.T("Unnamed") : p.Name.Trim();
             string plugin = string.IsNullOrWhiteSpace(p.PluginName) ? p.PluginId : p.PluginName.Trim();
             string own = p.Name?.Trim() ?? "";
@@ -203,35 +211,42 @@ namespace OpenLoop.App
             {
                 bool has = provider != null;
                 bool plugin = has && provider.IsPlugin;
+                bool builtin = has && provider.Builtin;
                 _txtName.Text = has ? provider.Name : "";
-                _txtUrl.Text = plugin ? provider.PluginRawBaseUrl ?? provider.BaseUrl : has ? provider.BaseUrl : "";
-                _txtKey.Text = plugin || !has ? "" : AppSettings.Unprotect(provider.KeyProtected);
+                _txtUrl.Text = builtin ? provider.BuiltinSource ?? ""
+                    : plugin ? provider.PluginRawBaseUrl ?? provider.BaseUrl : has ? provider.BaseUrl : "";
+                _txtKey.Text = plugin || builtin || !has ? "" : AppSettings.Unprotect(provider.KeyProtected);
                 _txtKey.UseSystemPasswordChar = true;
                 _btnShowKey.Text = Localization.T("ShowKey");
                 _txtModelId.Text = "";
                 ReloadModelList(provider);
 
-                _txtName.Enabled = has && !plugin;
-                _txtUrl.Enabled = has && !plugin;
-                _txtKey.Enabled = has && !plugin;
-                _btnFetch.Visible = has && !plugin;
-                _btnShowKey.Enabled = has && !plugin;
-                _btnShowKey.Visible = has && !plugin;
+                _txtName.Enabled = has && !plugin && !builtin;
+                _txtUrl.Enabled = has && !plugin && !builtin;
+                _txtKey.Enabled = has && !plugin && !builtin;
+                // 内置通道的「拉取模型」改当「重新探测」：服务可能在壳起来之后才启动
+                _btnFetch.Visible = has && !plugin && (!builtin || provider.CanProbe);
+                _btnFetch.Text = builtin ? Localization.T("Reprobe") : Localization.T("FetchModels");
+                _btnShowKey.Enabled = has && !plugin && !builtin;
+                _btnShowKey.Visible = has && !plugin && !builtin;
                 _lblHint.Text = !has
                     ? Localization.T("ProviderNone")
-                    : plugin
-                        ? (provider.PluginReady
-                            ? string.Format(Localization.T("ProviderPluginHint"), provider.PluginName)
-                            : string.Format(Localization.T("ProviderPluginOfflineHint"), provider.PluginName))
-                        : provider.AutoModels
-                            ? Localization.T("ProviderBuiltInHint")
-                            : Localization.T("ProviderCustomHint");
+                    : builtin
+                        ? string.Format(Localization.T("ProviderBuiltinRow"), provider.BuiltinStatus, provider.BuiltinSource)
+                        : plugin
+                            ? (provider.PluginReady
+                                ? string.Format(Localization.T("ProviderPluginHint"), provider.PluginName)
+                                : string.Format(Localization.T("ProviderPluginOfflineHint"), provider.PluginName))
+                            : provider.AutoModels
+                                ? Localization.T("ProviderBuiltInHint")
+                                : Localization.T("ProviderCustomHint");
                 _lblStatus.Text = "";
-                _btnRemoveProvider.Enabled = has && !plugin;
-                _btnAddModel.Enabled = has;
-                _btnRemoveModel.Enabled = has;
-                _btnModelProps.Enabled = has;
-                _btnTest.Enabled = has && (!plugin || provider.PluginReady);
+                _btnRemoveProvider.Enabled = has && !plugin && !builtin;
+                _btnAddModel.Enabled = has && !builtin;
+                _btnRemoveModel.Enabled = has && !builtin;
+                _btnModelProps.Enabled = has && !builtin;
+                _btnClearModels.Enabled = has && !builtin;
+                _btnTest.Enabled = has && !builtin && (!plugin || provider.PluginReady);
             }
             finally
             {
@@ -241,7 +256,7 @@ namespace OpenLoop.App
 
         private void CommitProvider(ProviderConfig provider)
         {
-            if (provider == null || _filling || provider.IsPlugin) return;
+            if (provider == null || _filling || provider.IsPlugin || provider.Builtin) return;
             string name = _txtName.Text.Trim();
             if (name.Length > 0) provider.Name = name;
             provider.BaseUrl = _txtUrl.Text.Trim();
@@ -293,6 +308,7 @@ namespace OpenLoop.App
                     Localization.T("PluginProviderBody"), AntdUI.TAlignFrom.TR, null, 4);
                 return;
             }
+            if (provider.Builtin) return;
             if (MessageBox.Show(this, string.Format(Localization.T("DeleteProvider"), DisplayName(provider)),
                     Localization.T("SettingsTitle"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -309,6 +325,27 @@ namespace OpenLoop.App
         {
             var provider = Current;
             if (provider == null) return;
+            if (provider.Builtin)
+            {
+                _btnFetch.Enabled = false;
+                _lblStatus.Text = Localization.T("Probing");
+                try
+                {
+                    await OpenCodeHub.RefreshAsync();
+                    ReloadBuiltinProviders();
+                    _lblStatus.Text = Current?.BuiltinStatus ?? "";
+                }
+                catch (Exception ex)
+                {
+                    _lblStatus.Text = Localization.T("FetchFailed");
+                    AppLog.Warn("探测内置提供商失败：" + ex.Message);
+                }
+                finally
+                {
+                    _btnFetch.Enabled = true;
+                }
+                return;
+            }
             CommitProvider(provider);
 
             _btnFetch.Enabled = false;
@@ -361,6 +398,66 @@ namespace OpenLoop.App
             finally
             {
                 _btnFetch.Enabled = true;
+            }
+        }
+
+        /// <summary>内置提供商（OpenCode / dsh）只读行：值直接取现成的 Hub，不进 settings.json。</summary>
+        private void RefreshBuiltinProviders()
+        {
+            _builtinProviders.Clear();
+            try
+            {
+                foreach (var info in BuiltinProviders.Rows(_source))
+                    _builtinProviders.Add(new ProviderConfig
+                    {
+                        Name = info.Name,
+                        Kind = info.Kind,
+                        BaseUrl = info.Source ?? "",
+                        Models = [.. info.Models],
+                        Builtin = true,
+                        BuiltinStatus = info.Status,
+                        BuiltinSource = info.Source,
+                        CanProbe = info.CanProbe
+                    });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取内置提供商失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>刷新后重建下拉并保持当前选中的内置行：OpenCode 从「未运行」变「就绪」时界面自己跟上。</summary>
+        private void ReloadBuiltinProviders()
+        {
+            var loaded = _loaded;
+            // 后台探测回来会重填下拉：先把用户正在编辑的文本收回，否则未保存的改动被 LoadProvider 覆盖
+            CommitProvider(loaded);
+            RefreshBuiltinProviders();
+            ProviderConfig next = loaded?.Builtin == true
+                ? _builtinProviders.FirstOrDefault(p => string.Equals(p.Kind, loaded.Kind, StringComparison.OrdinalIgnoreCase))
+                : loaded;
+            next ??= _providers.FirstOrDefault() ?? _pluginProviders.FirstOrDefault() ?? _builtinProviders.FirstOrDefault();
+            RefreshProviderCombo(next);
+            _loaded = Current;
+            LoadProvider(_loaded);
+        }
+
+        /// <summary>OpenCode 状态变化在后台线程上触发：回 UI 线程重填内置行与插件页。</summary>
+        private void OnBuiltinChanged()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (IsDisposed) return;
+                    ReloadBuiltinProviders();
+                    _ = LoadPluginsAsync();
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // 窗口正在销毁，状态下次进来再取
             }
         }
 
@@ -933,6 +1030,12 @@ namespace OpenLoop.App
         private void OnSelectedTabChanged(object sender, EventArgs e)
         {
             if (_tabs.SelectedTab == _pageTools) OnRefreshStats(sender, e);
+            // 模型/插件页都列内置通道：打开就重新探一次（opencode 可能在壳起来之后才启动）
+            if (_tabs.SelectedTab == _pageModels || _tabs.SelectedTab == _pagePlugins)
+            {
+                _ = OpenCodeHub.RefreshAsync();
+                if (_tabs.SelectedTab == _pagePlugins) _ = LoadPluginsAsync();
+            }
         }
 
         private void OnAiConfig(object sender, EventArgs e)

@@ -143,6 +143,13 @@ namespace OpenLoop.App
                     ForeColor = UiStyle.Text,
                     Font = new Font("Consolas", 10F),
                 };
+                // 与 TCF 面板同一套留白（Paddings 是像素，按 DPI 缩放）
+                int dpi = box.DeviceDpi;
+                box.Paddings = new Padding(
+                    (int)Math.Round(8 * dpi / 96.0),
+                    (int)Math.Round(6 * dpi / 96.0),
+                    (int)Math.Round(8 * dpi / 96.0),
+                    (int)Math.Round(6 * dpi / 96.0));
                 // 先设语言再赋文本：setter 会按语言重建整段样式
                 box.Language = LanguageDetector.StringToLanguage(LanguageKey(ext));
                 box.Text = text;
@@ -162,7 +169,8 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// MarkdownTextBox 只按自身高度渲染、不负责滚动：包一层可滚动面板，按可用宽度重算内容高度。
+        /// MarkdownTextBox 自带垂直滚动（RichTextBox ScrollBars.Vertical + Dock=Fill），滚轮直接可用；
+        /// 四周留白经 EM_SETRECT 格式化矩形（滚动条不受影响），Resize 后重设。
         /// </summary>
         private static Control CreateMarkdown(string text)
         {
@@ -170,25 +178,27 @@ namespace OpenLoop.App
             {
                 Name = "fileMarkdownHost",
                 Dock = DockStyle.Fill,
-                AutoScroll = true,
                 BackColor = UiStyle.Surface,
             };
             var markdown = new MarkdownTextBox
             {
                 Name = "fileMarkdown",
                 TabStop = false,
+                Dock = DockStyle.Fill,
+                ScrollBars = RichTextBoxScrollBars.Vertical,
                 BackColor = UiStyle.Surface,
             };
             host.Controls.Add(markdown);
             void Fit()
             {
-                markdown.Width = Math.Max(100, host.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
-                markdown.Height = Math.Max(host.ClientSize.Height, markdown.GetPreferredContentHeight());
+                Padding m = UiRichText.MarkdownMargin(markdown.DeviceDpi);
+                UiRichText.ApplyMargins(markdown, m.Left, m.Top, m.Right, m.Bottom);
             }
-            // 拖分隔条会连续触发 Resize：整篇 markdown 重排太贵，合并成一次
+            // 拖分隔条会连续触发 Resize：重设格式化矩形不重排文本，但合并成一次更稳
             var delay = new System.Windows.Forms.Timer { Interval = 120 };
             delay.Tick += (_, _) => { delay.Stop(); Fit(); };
             host.Resize += (_, _) => { delay.Stop(); delay.Start(); };
+            markdown.Resize += (_, _) => { delay.Stop(); delay.Start(); };
             host.Disposed += (_, _) => delay.Dispose();
             markdown.SetMarkdown(text);
             // 深色主题：把库硬编码的浅灰代码底换成主题色（与聊天区同一处修法）

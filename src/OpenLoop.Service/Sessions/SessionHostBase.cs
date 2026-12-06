@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenLoop.Core.Agent;
+using OpenLoop.Core.Store;
+using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 
 namespace OpenLoop.Service.Sessions
@@ -24,6 +27,109 @@ namespace OpenLoop.Service.Sessions
         public event Action<string> Changed;
 
         private protected void RaiseChanged(string id) => Changed?.Invoke(id);
+
+        /// <summary>静默看门狗的节拍：只做内存判断，到点才碰会话（15 秒的粒度对分钟级阈值足够）。</summary>
+        private readonly System.Threading.Timer _silenceTimer;
+
+        protected SessionHostBase()
+        {
+            _silenceTimer = new System.Threading.Timer(_ => SweepSilence(), null,
+                TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+        }
+
+        /// <summary>开轮时把账本里的静默阈值读进会话（与 CheckpointEvery 同一口径：每轮读一次文件）。</summary>
+        private protected static void BeginRound(HostSession<TTurn> session)
+        {
+            AgentPolicy policy = FeatureCatalog.PolicyOf(session.Workspace);
+            session.SleepAfterSeconds = Math.Max(0, policy.SilenceSleepSeconds);
+            session.SilenceRecoverSeconds = Math.Max(0, policy.SilenceRecoverSeconds);
+            session.MaxSilenceRecoveries = Math.Max(0, policy.MaxSilenceRecoveries);
+            session.SilenceRecoveryEnabled = policy.SilenceRecovery;
+            session.LastSignalAt = DateTime.UtcNow;
+            session.LastNoticeAt = DateTime.UtcNow;
+            session.LastNoticeText = "";
+            session.ToolsInFlight = 0;
+        }
+
+        /// <summary>记录一次真实输出（思维链/正文/工具开始或收尾）：睡眠标志与静默自愈从此刻重新计时。</summary>
+        private protected static void Signal(HostSession<TTurn> session)
+            => session.LastSignalAt = DateTime.UtcNow;
+
+        /// <summary>记录一次状态通报（等待模型/重试/审批）：这些受控流程不该被静默自愈打断。</summary>
+        private protected static void MarkNotice(HostSession<TTurn> session, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            session.LastNoticeAt = DateTime.UtcNow;
+            session.LastNoticeText = text;
+        }
+
+        /// <summary>
+        /// 「从错误文案学到的真实上限」（只降不升）：轮次收尾把它落到会话上，界面占用占比与下一次压缩都跟着变。
+        /// 会读一次落盘文件，所以只在锁外调用，结果再在锁内写进会话。
+        /// </summary>
+        private protected static int LearnedLimitFor(HostSession<TTurn> session)
+        {
+            try
+            {
+                return OpenLoop.Core.Agent.LearnedContextLimit.Limit(session.Model);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取学到的上下文上限失败：" + ex.Message);
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// 计时型自愈：运行中的会话长时间既没有真实输出、也没有状态通报时，断开当前请求并把「继续」排进队列，
+        /// 由收尾路径开下一轮（与免费额度自愈同一个落点）。没有错误号参与，只看时间。
+        /// </summary>
+        private void SweepSilence()
+        {
+            List<string> changed = null;
+            try
+            {
+                lock (_lock)
+                {
+                    DateTime now = DateTime.UtcNow;
+                    foreach (var session in _sessions.Values)
+                    {
+                        if (session.State != Running || session.Paused || session.Interrupt
+                            || session.Compacting || session.Prompts.Count > 0) continue;
+                        if (!session.SilenceRecoveryEnabled
+                            || session.SilenceRecoveries >= session.MaxSilenceRecoveries
+                            || session.SilenceRecoverSeconds <= 0) continue;
+                        // 工具还在跑（长构建/长命令）不算静默：它的输出本来就要等结束才回来
+                        if (session.ToolsInFlight > 0) continue;
+                        // 本地限流等待与 reasoner 自己的退避重试都是受控等待，别把它们打断
+                        if (OpenLoop.Core.Reasoning.CallRate.IsWaiting(session.Model)) continue;
+                        if ((now - session.LastSignalAt).TotalSeconds < session.SilenceRecoverSeconds) continue;
+                        if ((now - session.LastNoticeAt).TotalSeconds < session.SilenceRecoverSeconds) continue;
+
+                        session.SilenceRecoveries++;
+                        session.Pending.Add(new PendingSend
+                        {
+                            Text = $"（宿主）已经 {Math.Max(1, (int)Math.Round((now - session.LastSignalAt).TotalMinutes))} 分钟没有收到任何输出，已断开这次连接并继续。",
+                            Tag = "task",
+                            NoticeKind = "host"
+                        });
+                        // 用软停止语义收尾：本轮正文不被补「已停止」，队列里的「继续」紧接着开下一轮
+                        session.Interrupt = true;
+                        session.LastSignalAt = now;
+                        session.Cancel?.Cancel();
+                        session.Revision++;
+                        (changed ??= []).Add(session.Id);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("静默自愈检查失败：" + ex.Message);
+            }
+
+            if (changed == null) return;
+            foreach (string id in changed) RaiseChanged(id);
+        }
 
         /// <summary>空闲时开一轮（调用方持有 <see cref="_lock"/>）。</summary>
         private protected abstract void Start(HostSession<TTurn> session, string tag, string text,
@@ -56,8 +162,10 @@ namespace OpenLoop.Service.Sessions
             {
                 if (!_sessions.TryGetValue(id ?? "", out session)) return false;
                 session.UserEpoch++;
-                // 用户又说话了：上一轮「停止」留下的暂停到此为止，轮后队列照常续发
+                // 用户又说话了：上一轮「停止」留下的暂停到此为止，轮后队列照常续发；
+                // 静默自愈的连续次数也从这里重新计数（自动续跑带 noticeKind，不清零）
                 session.Paused = false;
+                if (string.IsNullOrWhiteSpace(noticeKind)) session.SilenceRecoveries = 0;
                 if (!string.IsNullOrWhiteSpace(imageModel)) session.ImageModel = imageModel;
                 if (session.State == Running)
                 {

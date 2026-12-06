@@ -37,6 +37,9 @@ namespace OpenLoop.Core.Tools.Builtin
         /// <summary>等超时了但进程仍在跑：界面标记出来，清单里留到它真正退出。</summary>
         public bool TimedOut { get; private set; }
 
+        /// <summary>被界面「强制结束」杀掉的：宿主据此跳过 TrackBackground 的重复回调。</summary>
+        public bool Killed { get; private set; }
+
         public static BackgroundCommand Start(IReadOnlyList<string> argv, string workingDirectory,
             string logDirectory, int timeoutSeconds, bool inheritEnvironment = false, string tempRoot = null,
             int originTurnIndex = -1)
@@ -110,6 +113,21 @@ namespace OpenLoop.Core.Tools.Builtin
         public async Task WaitForExitAsync()
         {
             try { await _process.WaitForExitAsync(); } catch { }
+        }
+
+        /// <summary>强制结束（界面「强制结束」菜单）：杀掉整个进程树并标记 Killed，
+        /// 宿主据此跳过 TrackBackground 的自动回调（由 KillBackground 自己回报宿主消息）。</summary>
+        public void Kill()
+        {
+            try
+            {
+                if (!_process.HasExited) _process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // 进程已经退出或句柄失效：按已结束处理
+            }
+            Killed = true;
         }
 
         /// <summary>界面投影：标签、开始时刻、PID、超时标记、日志路径（跨进程只传这一份）。</summary>

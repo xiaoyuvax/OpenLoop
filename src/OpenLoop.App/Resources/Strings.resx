@@ -98,6 +98,21 @@
   <data name="ApproveTitle" xml:space="preserve">
     <value>需要确认</value>
   </data>
+  <data name="AboutReadme" xml:space="preserve">
+    <value>Readme.md</value>
+  </data>
+  <data name="AboutReadmeFailed" xml:space="preserve">
+    <value>读取 Readme 失败：</value>
+  </data>
+  <data name="AboutRepo" xml:space="preserve">
+    <value>GitHub 仓库</value>
+  </data>
+  <data name="AboutRepoHint" xml:space="preserve">
+    <value>在浏览器打开项目仓库</value>
+  </data>
+  <data name="AboutNoReadme" xml:space="preserve">
+    <value>没有 Readme 文件</value>
+  </data>
   <data name="AboutVersions" xml:space="preserve">
     <value>组件版本</value>
   </data>
@@ -1078,11 +1093,29 @@
   <data name="Properties" xml:space="preserve">
     <value>属性</value>
   </data>
+  <data name="Builtin" xml:space="preserve">
+    <value>内置</value>
+  </data>
+  <data name="BuiltinModelCount" xml:space="preserve">
+    <value>{0} 个模型</value>
+  </data>
+  <data name="BuiltinTag" xml:space="preserve">
+    <value>（内置）</value>
+  </data>
   <data name="Provider" xml:space="preserve">
     <value>提供商</value>
   </data>
   <data name="ProviderBuiltInHint" xml:space="preserve">
     <value>内置提供商：点「拉取模型」同步该提供商的模型列表。勾选=启用，取消勾选=停用（不进出模型下拉）。</value>
+  </data>
+  <data name="ProviderBuiltinRow" xml:space="preserve">
+    <value>内置提供商：{0}。来源：{1}。地址、密钥与模型由 OpenLoop 直接管理，这里只读。</value>
+  </data>
+  <data name="Probing" xml:space="preserve">
+    <value>正在探测…</value>
+  </data>
+  <data name="Reprobe" xml:space="preserve">
+    <value>重新探测</value>
   </data>
   <data name="ProviderCustomHint" xml:space="preserve">
     <value>自定义提供商：逐条添加模型 id（例如 gpt-4o-mini）。勾选=启用，取消勾选=停用（不进出模型下拉）。</value>
@@ -1311,6 +1344,9 @@
   </data>
   <data name="Start" xml:space="preserve">
     <value>开始</value>
+  </data>
+  <data name="SessionId" xml:space="preserve">
+    <value>会话 id</value>
   </data>
   <data name="Status" xml:space="preserve">
     <value>状态</value>
@@ -2650,8 +2686,8 @@
   <data name="Puppet 核验" xml:space="preserve">
     <value>Puppet 核验</value>
   </data>
-  <data name="自动分类" xml:space="preserve">
-    <value>自动分类</value>
+  <data name="筛选可Puppet核验项" xml:space="preserve">
+    <value>筛选可Puppet核验项</value>
   </data>
   <data name="启动核验会话" xml:space="preserve">
     <value>启动核验会话</value>
@@ -2666,7 +2702,7 @@
     <value>现象或原因（会写进新建的源码问题）</value>
   </data>
   <data name="LedgerVerifyManualHint" xml:space="preserve">
-    <value>改动后待核验的点（需人工观察）。其中 {0} 条未分类，可点「自动分类」或右键分类。</value>
+    <value>改动后待核验的点（需人工观察）。其中 {0} 条未分类，可点「筛选可Puppet核验项」或右键分类。</value>
   </data>
   <data name="LedgerVerifyManualHintNone" xml:space="preserve">
     <value>改动后待核验的点（需人工观察）。</value>
@@ -2767,11 +2803,8 @@
   <data name=")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数）。" xml:space="preserve">
     <value>)；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数）。</value>
   </data>
-  <data name="/agentsmd &lt;要求&gt;：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）" xml:space="preserve">
-    <value>/agentsmd &lt;要求&gt;：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）</value>
-  </data>
-  <data name="/globalagents &lt;要求&gt;：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）" xml:space="preserve">
-    <value>/globalagents &lt;要求&gt;：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）</value>
+  <data name="/agentsmd &lt;要求&gt;：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global &lt;要求&gt; 改全局 AGENTS.md（原 /globalagents 并入）" xml:space="preserve">
+    <value>/agentsmd &lt;要求&gt;：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global &lt;要求&gt; 改全局 AGENTS.md（原 /globalagents 并入）</value>
   </data>
   <data name="/loopapp &lt;描述&gt;：由本会话生成一个 LoopApp 单页界面（表格/表单/图表等）" xml:space="preserve">
     <value>/loopapp &lt;描述&gt;：由本会话生成一个 LoopApp 单页界面（表格/表单/图表等）</value>
@@ -2835,7 +2868,7 @@
     <value>特征与规则</value>
   </data>
   <data name="Harness 方案" xml:space="preserve">
-    <value>Harness 方案</value>
+    <value>Harness</value>
   </data>
   <data name="LedgerAdoptConfirm" xml:space="preserve">
     <value>采纳这个候选包？会写入新的激活版本（可回滚）。</value>
@@ -2991,10 +3024,10 @@
     <value>收起这条提示（不影响编辑与保存）</value>
   </data>
   <data name="TargetCommandAgents" xml:space="preserve">
-    <value>/agentsmd &lt;要求&gt;（/agents 同义）</value>
+    <value>/agentsmd &lt;要求&gt;</value>
   </data>
   <data name="TargetCommandGlobal" xml:space="preserve">
-    <value>/globalagents &lt;要求&gt;</value>
+    <value>/agentsmd global &lt;要求&gt;</value>
   </data>
   <data name="TargetCommandSystem" xml:space="preserve">
     <value>/sysprompt &lt;要求&gt;</value>
@@ -3036,10 +3069,46 @@
     <value>（预览为已保存版本，保存后更新）</value>
   </data>
   <data name="TargetCommandFileDesc" xml:space="preserve">
-    <value>/tcf &lt;路径&gt;：打开工作区内的 svg/html/gltf 文件做可视化编辑（带预览）；打开后直接说要求即可</value>
+    <value>/tcf [路径]：不带路径打开工作区文件夹；路径可模糊（plan.md、docs/plan.md 都行），文件夹进文件夹管理器、文件按类型打开；打开后直接说要求即可</value>
   </data>
-  <data name="SessionTargetPathNeeded" xml:space="preserve">
-    <value>/target 后面要写文件路径（本工作区内，例如 assets/logo.svg）</value>
+  <data name="TargetBannerFolder" xml:space="preserve">
+    <value>这是文件夹目标：左栏的树随磁盘实时变化。右键可以新建 / 重命名 / 删除，也可以让 agent 经 TargetFolder* 动作操作——改动直接落盘、立即生效，没有「保存」这一步。</value>
+  </data>
+  <data name="TargetFolderMore" xml:space="preserve">
+    <value>（还有更多…）</value>
+  </data>
+  <data name="OK" xml:space="preserve">
+    <value>确定</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="TargetFolderNewFolder" xml:space="preserve">
+    <value>新建文件夹</value>
+  </data>
+  <data name="TargetFolderNewFile" xml:space="preserve">
+    <value>新建文件</value>
+  </data>
+  <data name="TargetFolderRename" xml:space="preserve">
+    <value>重命名</value>
+  </data>
+  <data name="TargetFolderOpenFile" xml:space="preserve">
+    <value>打开文件</value>
+  </data>
+  <data name="TargetFolderReveal" xml:space="preserve">
+    <value>在资源管理器中显示</value>
+  </data>
+  <data name="TargetFolderDeleteAsk" xml:space="preserve">
+    <value>确定删除吗？此操作不可恢复：{0}</value>
+  </data>
+  <data name="TargetPathNotFound" xml:space="preserve">
+    <value>找不到目标：{0}（{1}）</value>
+  </data>
+  <data name="TargetPathNotFoundNone" xml:space="preserve">
+    <value>没有相近的文件或文件夹</value>
+  </data>
+  <data name="TargetPathSuggestions" xml:space="preserve">
+    <value>最接近：{0}</value>
   </data>
   <data name="TargetTipViewMarkdown" xml:space="preserve">
     <value>切换到 Markdown 渲染视图（只 markdown 目标有；渲染只读，点此可切回可编辑源码）</value>
@@ -3064,6 +3133,9 @@
   </data>
   <data name="TargetTipUndock" xml:space="preserve">
     <value>独立窗口：正文与工具栏一起搬出去</value>
+  </data>
+  <data name="TargetTipDock" xml:space="preserve">
+    <value>收回左栏：把独立窗口里的正文与工具栏搬回侧栏</value>
   </data>
   <data name="TargetUnsavedAsk" xml:space="preserve">
     <value>「{0}」有未保存的改动。
@@ -3354,6 +3426,9 @@
   <data name="步数" xml:space="preserve">
     <value>步数</value>
   </data>
+  <data name="睡眠" xml:space="preserve">
+    <value>睡眠</value>
+  </data>
   <data name="等待回调" xml:space="preserve">
     <value>等待回调</value>
   </data>
@@ -3380,6 +3455,12 @@
   </data>
   <data name="重置为未分诊" xml:space="preserve">
     <value>重置为未分诊</value>
+  </data>
+  <data name="强制结束" xml:space="preserve">
+    <value>强制结束</value>
+  </data>
+  <data name="强制结束失败" xml:space="preserve">
+    <value>强制结束失败</value>
   </data>
   <data name="转为源码类" xml:space="preserve">
     <value>转为源码类</value>
@@ -3416,6 +3497,48 @@
   </data>
   <data name="FontLarge" xml:space="preserve">
     <value>大号</value>
+  </data>
+  <data name="详情" xml:space="preserve">
+    <value>详情</value>
+  </data>
+  <data name="LedgerDetailCount" xml:space="preserve">
+    <value>{0} 条</value>
+  </data>
+  <data name="类型: " xml:space="preserve">
+    <value>类型: </value>
+  </data>
+  <data name="级别: " xml:space="preserve">
+    <value>级别: </value>
+  </data>
+  <data name="方向: " xml:space="preserve">
+    <value>方向: </value>
+  </data>
+  <data name="核验: " xml:space="preserve">
+    <value>核验: </value>
+  </data>
+  <data name="批次: " xml:space="preserve">
+    <value>批次: </value>
+  </data>
+  <data name="类别: " xml:space="preserve">
+    <value>类别: </value>
+  </data>
+  <data name="备注: " xml:space="preserve">
+    <value>备注: </value>
+  </data>
+  <data name="摘要" xml:space="preserve">
+    <value>摘要</value>
+  </data>
+  <data name="证据" xml:space="preserve">
+    <value>证据</value>
+  </data>
+  <data name="建议" xml:space="preserve">
+    <value>建议</value>
+  </data>
+  <data name="LedgerStatusVerified" xml:space="preserve">
+    <value>已核验</value>
+  </data>
+  <data name="LedgerSelfReportedSuffix" xml:space="preserve">
+    <value>（自报，未分诊）</value>
   </data>
   <data name="ConfirmExitTitle" xml:space="preserve">
     <value>退出 OpenLoop</value>

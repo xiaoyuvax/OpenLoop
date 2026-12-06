@@ -37,6 +37,7 @@ namespace OpenLoop.Core.Tests
         [InlineData("provider.free-limit", true)]
         [InlineData("Free usage limit reached", true)]
         [InlineData("免费额度已用尽", true)]
+        [InlineData("Daily usage limit exceeded: at most 5 pts per day", true)]
         [InlineData("429 Too Many Requests", false)]
         [InlineData("", false)]
         public void Free_limit_needs_its_own_signal(string text, bool expected)
@@ -79,6 +80,51 @@ namespace OpenLoop.Core.Tests
 
             Assert.Equal(expectedSeconds > 0, parsed);
             if (parsed) Assert.Equal(expectedSeconds, wait.TotalSeconds, 0);
+        }
+
+        /// <summary>
+        /// 「继续」护栏只针对没有自愈链路的额度失败：免费额度耗尽（provider.free-limit）的恢复动作
+        /// 就是换节点后再发一条「继续」，拦住等于掐断自愈（用户反馈 2026-12-06）。
+        /// </summary>
+        [Fact]
+        public void Free_limit_continue_is_never_blocked_even_with_long_window()
+        {
+            string[] turns =
+            [
+                "执行失败：provider.free-limit：Free usage limit reached.（HTTP 429）（上游建议 17 小时后重试）",
+                "执行失败：provider.free-limit：Free usage limit reached.（HTTP 429）（上游建议 17.3 小时后重试）",
+                "执行失败：provider.free-limit：Free usage limit reached.（HTTP 429）（上游建议 16.5 小时后重试）",
+                "执行失败：provider.free-limit：Free usage limit reached.（HTTP 429）（上游建议 16 小时后重试）"
+            ];
+
+            Assert.False(ServerNotice.FailureGate.ShouldBlockContinueFromHistory(turns));
+        }
+
+        [Fact]
+        public void Other_quota_failures_with_long_window_still_block_after_threshold()
+        {
+            string[] turns =
+            [
+                "执行失败：HTTP 402 Payment Required（上游建议 5 小时后重试）",
+                "执行失败：余额不足（上游建议 5 小时后重试）",
+                "执行失败：HTTP 402 Payment Required（上游建议 5 小时后重试）"
+            ];
+
+            Assert.True(ServerNotice.FailureGate.ShouldBlockContinueFromHistory(turns));
+            Assert.False(ServerNotice.FailureGate.ShouldBlockContinueFromHistory(turns.Take(2)));
+        }
+
+        [Fact]
+        public void Short_quota_window_never_blocks_continue()
+        {
+            string[] turns =
+            [
+                "执行失败：HTTP 429 Too Many Requests（上游建议 30 秒后重试）",
+                "执行失败：HTTP 429 Too Many Requests（上游建议 30 秒后重试）",
+                "执行失败：HTTP 429 Too Many Requests（上游建议 30 秒后重试）"
+            ];
+
+            Assert.False(ServerNotice.FailureGate.ShouldBlockContinueFromHistory(turns));
         }
 
         /// <summary>写出去再读回来必须一致：宿主靠这一对判「该等」还是「该停」。</summary>

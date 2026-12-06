@@ -74,6 +74,12 @@ namespace OpenLoop.Service.Worker
         /// <summary>后台命令明细（含已超时仍在跑的）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
         public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasks { get; set; } = [];
 
+        /// <summary>运行中已经多久没有思维链/工具输出（秒）；不在跑时为 0。</summary>
+        public int SilentSeconds { get; set; }
+
+        /// <summary>运行中静默超过账本 limit.silence_sleep：标签页/会话列表/平铺视图换「睡眠」标识。</summary>
+        public bool Sleeping { get; set; }
+
         /// <summary>最近一轮的结果：ok / budget / stopped / error。</summary>
         public string Outcome { get; set; }
         public decimal? Cost { get; set; }
@@ -356,6 +362,8 @@ namespace OpenLoop.Service.Worker
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            SilentSeconds = session.SilentSeconds,
+            Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
         };
 
@@ -816,6 +824,8 @@ namespace OpenLoop.Service.Worker
             session.Revision++;
             // 中途快照的节流间隔：开轮时从账本读一次（limit.checkpoint_interval），别每步都去读文件
             session.CheckpointEvery = ChatHistory.CheckpointIntervalOf(session.Workspace);
+            // 静默阈值同一口径：开轮读一次，快照投影与看门狗不再读账本
+            BeginRound(session);
 
             var cts = new CancellationTokenSource();
             session.Cancel?.Dispose();
@@ -911,6 +921,7 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        Signal(session);
                         stream += piece;
                         liveTokens += AgentContext.EstimateTokens(piece);
                         // 正文只放截掉协议片段后的部分：模型边写正文边吐调用原文时，别让协议原文先闪现
@@ -934,6 +945,7 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        Signal(session);
                         turn.Reasoning += piece;
                         liveTokens += AgentContext.EstimateTokens(piece);
                         session.ContextTokens = promptTokens + liveTokens;
@@ -960,6 +972,8 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        Signal(session);
+                        session.ToolsInFlight++;
                         stream = "";
                         turn.Assistant = "";
                         answerLen = 0;
@@ -977,6 +991,7 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        MarkNotice(session, ReasonerWiring.ProgressLabel(progress));
                         // 只在这一轮还什么都没有时挂进度行：已有正文/思维链/工具行时它会顶掉正文区的
                         // 工具行与思维链尾部闪现，用户就只看得到「等待模型响应…」（用户反馈）。
                         if (turn.Assistant.Length > 0 || turn.Reasoning.Length > 0 || turn.ToolLines.Length > 0
@@ -993,6 +1008,7 @@ namespace OpenLoop.Service.Worker
                     if (!string.IsNullOrWhiteSpace(text)) AppLog.Info("会话状态：" + text);
                     lock (_lock)
                     {
+                        MarkNotice(session, text);
                         // 通报（等待审批/压缩上下文）不是模型进度行：撤掉进度标记，免得被思维链增量误清
                         progressStatus = false;
                         turn.Status = text ?? "";
@@ -1003,6 +1019,7 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        Signal(session);
                         // 一次模型请求 = 一步：分段按它切（设置项「流式输出样式」）
                         (turn.TimelineRun ??= new RunTimeline()).Step();
                         promptTokens = tokens;
@@ -1017,6 +1034,8 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        Signal(session);
+                        session.ToolsInFlight = 0;
                         turn.Steps++;
                         turn.Ms += step.DurationMs;
                         string line = step.DisplayLine;
@@ -1105,6 +1124,8 @@ namespace OpenLoop.Service.Worker
                 string failedModel = null;
                 bool startedNext = false;
                 bool suggestSwitch = false;
+                // 本轮撞出更小的真实上限（错误文案学回来的）要在锁外读盘，读完在锁内落到会话上。
+                int learnedLimit = LearnedLimitFor(session);
                 lock (_lock)
                 {
                     turn.Streaming = false;
@@ -1140,6 +1161,9 @@ namespace OpenLoop.Service.Worker
                     session.Outcome = result.Outcome;
                     session.Cost = result.Cost;
                     session.ContextTokens = result.ContextTokens ?? session.ContextTokens;
+                    // 学到更小的真实上限就下调：界面占用占比与下一次压缩都按它算（只降不升）
+                    if (learnedLimit > 0 && (session.ContextLimit <= 0 || learnedLimit < session.ContextLimit))
+                        session.ContextLimit = learnedLimit;
                     session.State = result.Outcome is "ok" or "budget" ? Done : Interrupted;
                     session.Revision++;
 
@@ -1192,11 +1216,13 @@ namespace OpenLoop.Service.Worker
                 if (!startedNext)
                     OpenLoop.Service.Web.SessionBoard.Finished(AgentIdentity.IdFor("A", session.Id));
 
-                // 免费额度耗尽：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
+                // 免费额度耗尽（provider.free-limit）：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
+                // 只认免费额度耗尽这一种（不是任意 quota）：其他额度失败（402/余额不足）不换节点，
+                // 模型必须是 opencode 免费模型（FreeLimitRecovery 内部再判）。
                 // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
                 // 必须排在 Persist 之前：提示是这一轮唯一的结论，只留在内存里重启后就没了。
                 if (result.Outcome == "error"
-                    && ServerNotice.IsQuotaFailure(ServerNotice.FailedPrefix + result.ErrorMessage)
+                    && ServerNotice.IsFreeLimit(result.ErrorMessage)
                     && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
                 {
                     // 自愈发的「继续」是宿主生成的消息：界面上按宿主提示显示，不当成用户自己敲的
@@ -1272,6 +1298,8 @@ namespace OpenLoop.Service.Worker
                 {
                     lock (_lock)
                     {
+                        // 已被界面「强制结束」：KillBackground 已经移除并回报宿主消息，这里不再重复
+                        if (command.Killed) return;
                         session.Background.Remove(command);
                         session.Revision++;
                     }
@@ -1280,6 +1308,29 @@ namespace OpenLoop.Service.Worker
                 if (!Deliver(session.Id, text, command.Label, command.OriginTurnIndex)) return;
                 RaiseChanged(session.Id);
             });
+        }
+
+        /// <summary>
+        /// 强制结束一条后台命令（侧栏「后台」页右键菜单）：杀掉进程树、从清单移除，
+        /// 并以宿主消息告知会话（跳过 TrackBackground 的自动回调）。找不到返回 false。
+        /// </summary>
+        public bool KillBackground(string id, long startedAtMs)
+        {
+            OpenLoop.Core.Tools.Builtin.BackgroundCommand target;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                target = session.Background.FirstOrDefault(c => c.StartedAtMs == startedAtMs);
+                if (target == null) return false;
+                session.Background.Remove(target);
+                target.Kill();
+                session.Revision++;
+            }
+            RaiseChanged(id);
+            string text = "【后台回调】" + target.Label + " 已被强制结束（PID " + target.Pid + "）。";
+            if (!Deliver(id, text, target.Label, target.OriginTurnIndex)) return true;
+            RaiseChanged(id);
+            return true;
         }
 
         /// <summary>
@@ -1707,6 +1758,8 @@ namespace OpenLoop.Service.Worker
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            SilentSeconds = session.SilentSeconds,
+            Sleeping = session.Sleeping,
             Turns = session.Turns.Select(t => new WorkerTurn
             {
                 User = t.User,

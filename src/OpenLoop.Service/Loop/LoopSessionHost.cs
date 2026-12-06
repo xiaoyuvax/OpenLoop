@@ -72,6 +72,12 @@ namespace OpenLoop.Service.Loop
         /// <summary>后台命令明细（含已超时仍在跑的）：标签页后缀、列表徽标与侧栏「后台」页都读它。</summary>
         public List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasks { get; set; } = [];
 
+        /// <summary>运行中已经多久没有思维链/工具输出（秒）；不在跑时为 0。</summary>
+        public int SilentSeconds { get; set; }
+
+        /// <summary>运行中静默超过账本 limit.silence_sleep：标签页/会话列表/平铺视图换「睡眠」标识。</summary>
+        public bool Sleeping { get; set; }
+
         public string Outcome { get; set; }
         public decimal? Cost { get; set; }
         public int? ContextTokens { get; set; }
@@ -683,6 +689,8 @@ namespace OpenLoop.Service.Loop
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            SilentSeconds = session.SilentSeconds,
+            Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
         };
 
@@ -729,6 +737,8 @@ namespace OpenLoop.Service.Loop
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            SilentSeconds = session.SilentSeconds,
+            Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id),
             Turns = session.Turns.Select(t => new LoopTurn
             {

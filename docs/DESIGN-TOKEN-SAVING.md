@@ -164,3 +164,4 @@
 - JSON 数组只保留首 3 + 尾 3 项，没有识别「错误/离群」项；配置启发式（5 行以上含 `=`/`:`）对空行多的源码也可能命中，实际只去掉空行与 `#`/`;` 注释行。
 - ReadFile 只在真正返回骨架/定向片段时记 `Applied`；开关关闭时记不了 `Simulated`（关闭走原路径，不会为统计白算一份骨架）。
 - 旁路（`SideWorkView`）与演进 runner（`AgentTaskRunner`）不读这两个设置：走 `ToolRegistry` 默认值（ReadFile 强化开、收编钩子不挂）。
+- `ReadSkill` 与 ReadFile 同口径：正文或参考文件超过 16000 字符、或超过工具结果 2000 行上限时不再静默截断，先给骨架（头部 20 行 + 小标题 + 尾部 10 行，带行号）并标明 `offset` 续读；参考文件清单跟着骨架尾部一起返回。省下的字节记 `TokenSavingStats`（工具名 `ReadSkill`，kind `body-skeleton`/`file-segment` 等），设置页统计里与 ReadFile 并列。

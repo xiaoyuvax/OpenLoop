@@ -105,6 +105,8 @@ namespace OpenLoop.App
             _txtInput.Name = "txtInput";
             _txtInput.Dock = DockStyle.Fill;
             _txtInput.Multiline = true;
+            // AntdUI 只在 AutoScroll 打开时画滚动条，且自己按「文本高度超出可视区」决定显不显示
+            _txtInput.AutoScroll = true;
             _txtInput.Radius = 10;
             _txtInput.BorderWidth = 1;
             _txtInput.BackColor = UiStyle.Surface;

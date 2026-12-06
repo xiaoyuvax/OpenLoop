@@ -410,10 +410,11 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 
 ### 10.8 入口
 
-- 用户入口 `/target <路径> [要求]`（Worker / Loop 共用 `SessionView.TargetCommand`，
+- 用户入口 `/tcf [路径] [要求]`（Worker / Loop 共用 `SessionView.TargetFileCommand`，
   进 `Commands` 与 `FullViewCommands`）：不带要求只开面板；带要求 = 开面板 + 现有启用提示拼在消息前。
-- `TargetOpen(kind=file, path=…)` 继续可用，扩展名决定编辑器；agent 也能自己开。
-- 聊天区链接分流不动（`.svg`/`.html`/`.gltf` 仍进右侧文件预览），要雕塑面用 `/target`。
+  不带路径 = 工作区文件夹（§11）；路径可模糊。
+- `TargetOpen(kind=file|folder, path=…)` 继续可用，命中类型决定编辑器；agent 也能自己开。
+- 聊天区链接分流不动（`.svg`/`.html`/`.gltf` 仍进右侧文件预览），要雕塑面用 `/tcf`。
 
 ### 10.9 实现顺序
 
@@ -450,3 +451,33 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
   改 `src/TCF/runtime` 不更新指纹会直接编译失败，迭代因此会同步新资产。
 - 直接跑工作树（不迭代）时预览资产不会自动发布：手工把 `src/TCF/runtime` 拷到
   `%APPDATA%\OpenLoop\tcf\runtime`，否则面板提示「缺少 TCF 预览资产」。
+
+## 11. 文件夹目标与路径解析（2026-12-06）
+
+文件夹本身也是雕塑对象：用户会在 TCF 里多轮增删改目录结构，与反复改一段文本是同一类交互。
+因此新增 `TargetSpec.FolderKind`（`editor=tree`）。
+
+### 11.1 入口与路径解析
+
+- `/tcf`（Worker 与 Loop 同一套）：不带参数 = **本会话工作区文件夹**；带路径 = 打开该路径，
+  命中文件夹进文件夹管理器、命中文件按扩展名选编辑器（§10）。
+- 路径解析统一走 `TargetPathResolver`（Core，纯函数 + 单测），不要求精确写法：
+  绝对路径、工作区相对路径、`/docs/plan.md`、`./docs/plan.md`、`docs\plan.md` 等价；
+  只写文件名（`plan.md`）或可判定的目录后缀按工作区内模糊匹配。
+- **只有确实指向已存在的一项才自动打开**（相对路径后缀 / 同名 / 前缀命中）。
+  子串命中与拼写相近（`pln.md`）不自动打开——输入不存在时按编辑距离返回至多 3 条候选，
+  由 `TargetPathNotFound` / `TargetPathSuggestions` 拼进通知，避免静默打开相近的另一项。
+- 模糊扫描只在工作区内（跳过 `.git`/`bin`/`obj`/`node_modules`/`.openloop`，上限 4 万项）；
+  工作区外只能靠精确路径命中，打开前过 `ApprovalGate`（`ApprovalKind.OutsideWorkspace`）。
+
+### 11.2 呈现与操作
+
+- 正文区是 WinForms `TreeView`（AntdUI 无树控件）：根 = 目标文件夹，子目录懒加载，
+  每层最多 500 项；`FileSystemWatcher`（含子目录）+ 400ms 防抖重建树并保留展开状态。
+- 用户：右键新建文件夹/文件、重命名、删除（确认框）、用文件目标打开、资源管理器定位、刷新；
+  双击文件 = 换成本会话的文件目标（`FileOpenRequested`），不另开面板。
+- agent：`TargetFolderList` / `TargetFolderCreate` / `TargetFolderRename` / `TargetFolderDelete`，
+  全部直接落盘、没有「保存」这一步；`data.state` 同 §3.3（`folder=true`）。
+- 越界防护：所有操作解析后必须仍在目标文件夹内（`TargetPathResolver.Inside`）；
+  目标文件夹自身不能重命名/删除；删除目录是递归删除（`Risk=High`）。
+- 列表与新建返回的路径相对目标文件夹、统一正斜杠，方便 agent 直接回填。

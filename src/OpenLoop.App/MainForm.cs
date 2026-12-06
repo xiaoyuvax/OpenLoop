@@ -2214,11 +2214,15 @@ namespace OpenLoop.App
                     var state = StateOf(brief.State);
                     int waiting = brief.Waiting;
                     int collabWaiting = brief.CollabWaiting;
-                    if (session.State != state || session.Waiting != waiting || session.CollabWaiting != collabWaiting)
+                    bool sleeping = brief.Sleeping;
+                    if (session.State != state || session.Waiting != waiting || session.CollabWaiting != collabWaiting
+                        || session.Sleeping != sleeping)
                     {
                         session.State = state;
                         session.Waiting = waiting;
                         session.CollabWaiting = collabWaiting;
+                        session.Sleeping = sleeping;
+                        session.SilentSeconds = brief.SilentSeconds;
                         // 平铺视图的警示色外框：A 侧判成接口报错/额度耗尽才算，用户停止不算
                         session.Failed = state == SessionState.Interrupted && brief.Outcome == "error";
                         OnSessionStateChanged(session);
@@ -2295,6 +2299,9 @@ namespace OpenLoop.App
                     if (view == null || view.IsDisposed) continue;
                     // 空闲但还有后台命令在跑：标签页换成「等待回调」图标、标题带「· 后台 N」；
                     // 明细同时推给侧栏「后台」页（运行中也显示，不只在空闲时）
+                    bool sleepingChanged = view.Sleeping != brief.Sleeping;
+                    view.Sleeping = brief.Sleeping;
+                    if (sleepingChanged) RefreshOverview();
                     ApplyBackground(view, brief);
                     if (_loops.TryGetValue(LoopKey(view.Workspace, view.SessionId), out var entry))
                     {
@@ -2353,11 +2360,14 @@ namespace OpenLoop.App
                 session.View?.SyncFromWorker(snapshot);
                 var state = StateOf(snapshot.State);
                 if (session.State != state || session.Waiting != snapshot.Waiting
-                    || session.CollabWaiting != snapshot.CollabWaiting)
+                    || session.CollabWaiting != snapshot.CollabWaiting
+                    || session.Sleeping != snapshot.Sleeping)
                 {
                     session.State = state;
                     session.Waiting = snapshot.Waiting;
                     session.CollabWaiting = snapshot.CollabWaiting;
+                    session.Sleeping = snapshot.Sleeping;
+                    session.SilentSeconds = snapshot.SilentSeconds;
                     OnSessionStateChanged(session);
                 }
                 ApplyBackground(session, snapshot.BackgroundTasks);
@@ -4111,18 +4121,22 @@ namespace OpenLoop.App
                     svg = FeatureIcon(UiIcons.Collab, UiStyle.Loop, collabLoop.State);
                     break;
                 case Session session:
-                    svg = session.IsSideWork
-                        ? FeatureIcon(UiIcons.List, UiStyle.Puppet, session.State)
-                        : session.State == SessionState.Running
-                            ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
-                            : session.DisplayState == SessionState.Waiting
-                                ? UiIcons.Wait(UiStyle.Wait)
-                                : UiIcons.Dot(StateColor(session.State));
+                    svg = session.Sleeping
+                        ? UiIcons.Sleep(UiStyle.Sleep)
+                        : session.IsSideWork
+                            ? FeatureIcon(UiIcons.List, UiStyle.Puppet, session.State)
+                            : session.State == SessionState.Running
+                                ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
+                                : session.DisplayState == SessionState.Waiting
+                                    ? UiIcons.Wait(UiStyle.Wait)
+                                    : UiIcons.Dot(StateColor(session.State));
                     break;
                 case LoopView loop:
-                    svg = loop.DisplayState == SessionState.Waiting
-                        ? UiIcons.Wait(UiStyle.Wait)
-                        : FeatureIcon(UiIcons.Loop, UiStyle.Loop, loop.State);
+                    svg = loop.Sleeping
+                        ? UiIcons.Sleep(UiStyle.Sleep)
+                        : loop.DisplayState == SessionState.Waiting
+                            ? UiIcons.Wait(UiStyle.Wait)
+                            : FeatureIcon(UiIcons.Loop, UiStyle.Loop, loop.State);
                     break;
                 case PuppetView puppet:
                     svg = FeatureIcon(UiIcons.List, UiStyle.Puppet, puppet.State);
@@ -4144,8 +4158,9 @@ namespace OpenLoop.App
 
         private static bool IsRunningTab(AntdUI.TabPage page) => page.Tag switch
         {
-            Session session => session.State == SessionState.Running,
-            LoopView loop => loop.State == SessionState.Running,
+            // 睡眠中的页签用静态 zzZ：不再按呼吸节拍重算图标
+            Session session => session.State == SessionState.Running && !session.Sleeping,
+            LoopView loop => loop.State == SessionState.Running && !loop.Sleeping,
             PuppetView puppet => puppet.State == SessionState.Running,
             _ => false
         };
@@ -4379,7 +4394,7 @@ namespace OpenLoop.App
         /// </summary>
         internal static string UiImprovePrompt(string kind, string name, string owner, string path, string note)
             => $"""
-            改进此页：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。
+            {ImproveHeadline(name)}：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。
 
             - 类型：{kind}
             - 名称：{name}
@@ -4388,6 +4403,15 @@ namespace OpenLoop.App
             {(string.IsNullOrWhiteSpace(note) ? "" : $"- 说明：{note}\n")}
             用户接下来会描述对当前区域的改进意见，请逐条答复并落盘。
             """;
+
+        /// <summary>
+        /// 改进提示的首行抬头：「改进此页（页面名）」——折叠成一行时标题只取首行，
+        /// 不带页名的话一排改进会话看起来都一样，认不出哪条对应哪个页面。
+        /// </summary>
+        internal static string ImproveHeadline(string name)
+            => string.IsNullOrWhiteSpace(name)
+                ? "改进此页"
+                : $"改进此页（{name.Trim()}）";
 
         /// <summary>顶栏铃铛：随时打开通知记录。</summary>
         private void OnNotifications(object sender, EventArgs e) => NotificationsForm.ShowLog(this);

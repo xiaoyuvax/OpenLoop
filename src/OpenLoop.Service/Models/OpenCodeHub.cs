@@ -15,6 +15,7 @@ namespace OpenLoop.Service.Models
 
         public static OpenCodeStatus Status => _endpoint?.Status ?? OpenCodeStatus.Absent;
         public static string Url => _endpoint?.Url ?? "";
+        public static string Detail => _endpoint?.Detail ?? "";
         public static IReadOnlyList<ModelInfo> Models => _models;
 
         /// <summary>就绪后出现在提供商下拉里的虚拟提供商；未就绪时为 null。</summary>
@@ -30,7 +31,24 @@ namespace OpenLoop.Service.Models
         /// <summary>免费模型走 OpenCode Zen 的门禁更严，调用方据此保留原生工具表。</summary>
         public static bool IsFree(string model)
             => !string.IsNullOrWhiteSpace(model)
-               && _models.Any(m => m.IsFree && string.Equals(m.Id, model.Trim(), StringComparison.OrdinalIgnoreCase));
+               && (_models.FirstOrDefault(m => string.Equals(m.Id, model.Trim(), StringComparison.OrdinalIgnoreCase)) is { } known
+                   ? known.IsFree
+                   : IsFreeByName(model));
+
+        /// <summary>
+        /// 目录里查不到这个模型时（目录没加载好、opencode 刚重启、模型新加）按 id 兜底：
+        /// modelID 里写 free 才算免费，与 <c>PricedFree</c> 的命名兜底同一口径。
+        /// 少了这条，额度耗尽时 IsFree 落空，自愈什么都不做也不留痕（2026-12-06：会话全程没日志）。
+        /// </summary>
+        public static bool IsFreeByName(string model)
+        {
+            string id = (model ?? "").Trim();
+            if (!id.StartsWith(OpenCodeModelId.Prefix, StringComparison.OrdinalIgnoreCase)) return false;
+            id = id[OpenCodeModelId.Prefix.Length..];
+            int at = id.LastIndexOf('@');
+            if (at > 0) id = id[..at];
+            return id.Contains("free", StringComparison.OrdinalIgnoreCase);
+        }
 
         public static OpenCodeModelRef? Resolve(string model)
             => !string.IsNullOrWhiteSpace(model) && _byId.TryGetValue(model.Trim(), out var reference)

@@ -9,11 +9,15 @@ namespace OpenLoop.App
         private PictureBox _picLogo;
         private AntdUI.Label _lblTitle;
         private AntdUI.Label _lblSub;
+        private AntdUI.Button _btnRepo;
         private TableLayoutPanel _right;
-        private AntdUI.Label _lblVersions;
+        private AntdUI.Tabs _tabs;
+        private AntdUI.TabPage _tabVersions;
+        private AntdUI.TabPage _tabReadme;
         private AntdUI.Input _txtVersions;
         private AntdUI.Button _btnRollback;
         private AntdUI.Label _lblStatus;
+        private Panel _readmeHost;
         private ToolTip _tips;
 
         protected override void Dispose(bool disposing)
@@ -37,11 +41,15 @@ namespace OpenLoop.App
             _picLogo = new PictureBox();
             _lblTitle = new AntdUI.Label();
             _lblSub = new AntdUI.Label();
+            _btnRepo = new AntdUI.Button();
             _right = new TableLayoutPanel();
-            _lblVersions = new AntdUI.Label();
+            _tabs = new AntdUI.Tabs();
+            _tabVersions = new AntdUI.TabPage();
+            _tabReadme = new AntdUI.TabPage();
             _txtVersions = new AntdUI.Input();
             _btnRollback = new AntdUI.Button();
             _lblStatus = new AntdUI.Label();
+            _readmeHost = new Panel();
 
             SuspendLayout();
 
@@ -82,20 +90,40 @@ namespace OpenLoop.App
             _lblSub.Margin = new Padding(0, 2, 0, 0);
             _lblSub.Padding = new Padding(0);
 
+            // Logo 下方：跳转项目仓库（origin 优先，官方地址兜底）
+            _btnRepo.Dock = DockStyle.Top;
+            _btnRepo.IconSvg = UiIcons.Of(UiIcons.External, UiStyle.Accent);
+            _btnRepo.Text = Localization.T("AboutRepo");
+            _btnRepo.Ghost = true;
+            _btnRepo.Radius = 8;
+            _btnRepo.AutoSize = true;
+            _btnRepo.MinimumSize = new Size(150, 30);
+            _btnRepo.Margin = new Padding(0, 14, 0, 0);
+            _btnRepo.Click += OnOpenRepo;
+
             _right.Dock = DockStyle.Fill;
             _right.ColumnCount = 1;
-            _right.RowCount = 4;
+            _right.RowCount = 3;
             _right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _right.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _right.Margin = new Padding(16, 0, 0, 0);
 
-            _lblVersions.AutoSize = true;
-            _lblVersions.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            _lblVersions.ForeColor = UiStyle.Text;
-            _lblVersions.Margin = new Padding(0, 4, 0, 6);
+            // 组件版本 / Readme.md 两个页签；与设置页、Harness 页同一套卡片外观
+            _tabs.Dock = DockStyle.Fill;
+            _tabs.Type = AntdUI.TabType.Card;
+            _tabs.Gap = 18;
+            _tabs.Font = new Font("Segoe UI", 9F);
+            _tabs.Margin = new Padding(0);
+
+            _tabVersions.Text = Localization.T("AboutVersions");
+            _tabVersions.Padding = new Padding(4);
+            _tabVersions.Dock = DockStyle.Fill;
+
+            _tabReadme.Text = Localization.T("AboutReadme");
+            _tabReadme.Padding = new Padding(4);
+            _tabReadme.Dock = DockStyle.Fill;
 
             _txtVersions.Dock = DockStyle.Fill;
             _txtVersions.Multiline = true;
@@ -104,7 +132,11 @@ namespace OpenLoop.App
             _txtVersions.Radius = 8;
             _txtVersions.Font = new Font("Consolas", 10F);
             _txtVersions.BackColor = UiStyle.Surface;
-            _txtVersions.Margin = new Padding(0, 0, 0, 10);
+            _txtVersions.Margin = new Padding(0);
+
+            _readmeHost.Dock = DockStyle.Fill;
+            _readmeHost.BackColor = UiStyle.Surface;
+            _readmeHost.Margin = new Padding(0);
 
             _btnRollback.IconSvg = UiIcons.Of(UiIcons.Undo, UiStyle.Text);
             _btnRollback.Ghost = true;
@@ -119,15 +151,23 @@ namespace OpenLoop.App
             _lblStatus.ForeColor = UiStyle.Muted;
             _lblStatus.Margin = new Padding(0, 8, 0, 0);
 
-            // 左栏从下往上叠：副标题在标题上面会被 Top 停靠顺序反转，这里按 状态→标题→logo 加
+            // 左栏从下往上叠：副标题在标题上面会被 Top 停靠顺序反转，这里按 按钮→副标题→标题→logo 加
+            _side.Controls.Add(_btnRepo);
             _side.Controls.Add(_lblSub);
             _side.Controls.Add(_lblTitle);
             _side.Controls.Add(_picLogo);
 
-            _right.Controls.Add(_lblVersions, 0, 0);
-            _right.Controls.Add(_txtVersions, 0, 1);
-            _right.Controls.Add(_btnRollback, 0, 2);
-            _right.Controls.Add(_lblStatus, 0, 3);
+            // 版本页签：文本占满，下方退回与状态
+            _tabVersions.Controls.Add(_txtVersions);
+
+            _tabReadme.Controls.Add(_readmeHost);
+
+            _tabs.Pages.Add(_tabVersions);
+            _tabs.Pages.Add(_tabReadme);
+
+            _right.Controls.Add(_tabs, 0, 0);
+            _right.Controls.Add(_btnRollback, 0, 1);
+            _right.Controls.Add(_lblStatus, 0, 2);
 
             _root.Controls.Add(_side, 0, 0);
             _root.Controls.Add(_right, 1, 0);

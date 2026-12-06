@@ -398,6 +398,8 @@ namespace OpenLoop.App
             _tabs.Gap = 18;
             _tabs.Font = new Font("Segoe UI", 9F);
             _tabs.Margin = new Padding(0, 4, 0, 6);
+            // 页签头右键与列表右键同一份菜单（OnTabHeaderMouseUp 复用 ShowListMenu）
+            _tabs.MouseUp += OnTabHeaderMouseUp;
 
             _tabUnknown.Text = Localization.T("未分诊");
             _tabUnknown.Padding = new Padding(6);
@@ -909,25 +911,26 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 回归核验两页：结构相同（提示行 + 列表 + 操作条），只有最右主操作不同
-        /// （人工页「自动分类」、Puppet 页「启动核验会话」），统一在这里装配。
+        /// （人工页「筛选可Puppet核验项」、Puppet 页「启动核验会话」），统一在这里装配。
         /// </summary>
         private void BuildVerifyPages()
         {
-            _btnClassifyVerify.Text = Localization.T("自动分类");
+            _btnClassifyVerify.Text = Localization.T("筛选可Puppet核验项");
             _btnClassifyVerify.Click += OnVerifyClassify;
             _btnManualAssist.Text = Localization.T("让AI辅助我核验");
             _btnManualAssist.Click += OnManualAssist;
             _btnVerifyStart.Text = Localization.T("启动核验会话");
             _btnVerifyStart.Click += OnVerifyStart;
 
-            // 人工核验页主操作 = 「让AI辅助我核验」；自动分类退为次级按钮
+            // 人工核验页主操作 = 「让AI辅助我核验」；筛选可Puppet核验项退为次级按钮
             BuildVerifyPage(_tabVerifyManual, _pageVerifyManual, _lblVerifyManualHint, _lstVerifyManual,
                 _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
                 _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
                 _btnVerifyManualRefresh, _btnManualAssist);
             _btnClassifyVerify.Type = AntdUI.TTypeMini.Default;
             _btnClassifyVerify.Radius = 8;
-            _btnClassifyVerify.Size = new Size(100, 32);
+            // 文案改长（筛选可Puppet核验项）：宽度给到能容下 7 个汉字 + "Puppet"
+            _btnClassifyVerify.Size = new Size(170, 32);
             _btnClassifyVerify.Margin = new Padding(8, 6, 0, 0);
             _groupVerifyManualRight.Controls.Add(_btnClassifyVerify);
             _groupVerifyManualRight.Controls.SetChildIndex(_btnClassifyVerify, 1);

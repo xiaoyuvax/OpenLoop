@@ -79,6 +79,17 @@ namespace OpenLoop.Core.Agent
         /// <summary>退化输出（词沙拉/复读）整段丢弃后的重试次数；用尽按已跑进度收尾。</summary>
         public int MaxDegenerateRetries { get; set; } = 2;
 
+        /// <summary>运行中多久没有思维链/工具输出就标成「睡眠」（秒）；0 表示不标。</summary>
+        public int SilenceSleepSeconds { get; set; } = 300;
+
+        /// <summary>静默多久断开当前请求并自动续跑：没有错误号的计时型自愈。</summary>
+        public bool SilenceRecovery { get; set; } = true;
+
+        public int SilenceRecoverSeconds { get; set; } = 900;
+
+        /// <summary>同一条静默链上最多自动续跑几次；用户再发消息后重新计数。</summary>
+        public int MaxSilenceRecoveries { get; set; } = 3;
+
         /// <summary>按上下文窗口算出单次任务的输出 token 预算；&lt;=0 表示不限。</summary>
         public int OutputTokenBudgetFor(int contextLimit)
         {

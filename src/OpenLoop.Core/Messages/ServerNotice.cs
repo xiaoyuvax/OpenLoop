@@ -45,11 +45,15 @@ namespace OpenLoop.Core.Messages
             => !string.IsNullOrEmpty(text)
                && QuotaSignals.Any(signal => text.Contains(signal, StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>免费额度耗尽：重试只会一直撞同一堵墙，交给宿主走 ConnMan 换节点自愈。</summary>
+        /// <summary>
+        /// 免费额度耗尽：重试只会一直撞同一堵墙，交给宿主走 ConnMan 换节点自愈。
+        /// 含每日/窗口额度耗尽（实测 AMD 中转 429 回 "Daily usage limit exceeded: at most 5 pts per day"，
+        /// 与 provider.free-limit 同一性质：等窗口重置才有额度，退避重试只是空转）。
+        /// </summary>
         private static readonly string[] FreeLimitSignals =
         [
             "provider.free-limit", "free-limit", "free_limit", "free limit",
-            "free usage limit", "免费额度"
+            "free usage limit", "免费额度", "daily usage limit", "usage limit exceeded"
         ];
 
         /// <summary>瞬时限流信号：模型并发打满/上游排队，等一会儿再来就行（429、at capacity、overloaded）。</summary>
@@ -219,6 +223,8 @@ namespace OpenLoop.Core.Messages
             /// 壳侧「继续」护栏：按对话历史从最近往前数，末尾连续的额度失败若都带长重置窗口且达到阈值，
             /// 就拦下这一条「继续」。壳与 A/I 是不同进程，共用不了静态计数，只能按已落盘的轮次文本判。
             /// assistantTexts 必须按时间从新到旧排列。
+            /// 免费额度耗尽（provider.free-limit）是例外：它的自愈就是不停地发「继续」重新打一次模型，
+            /// 宿主与用户发的「继续」都是恢复动作，不能拦（拦下等于掐断 ConnMan 换节点后的恢复）。
             /// </summary>
             public static bool ShouldBlockContinueFromHistory(IEnumerable<string> assistantTexts)
             {
@@ -226,6 +232,9 @@ namespace OpenLoop.Core.Messages
                 foreach (string text in assistantTexts)
                 {
                     if (!IsQuotaFailure(text) || !HasLongWindow(text)) break;
+                    // 免费额度耗尽（provider.free-limit）不拦：它的自愈链路就是「换节点 → 再发一条‘继续’」，
+                    // 宿主自动发的与用户手点的都是恢复动作，拦下等于把自愈掐断（用户反馈 2026-12-06）。
+                    if (IsFreeLimit(text)) return false;
                     if (++count >= StopContinueAfter) return true;
                 }
                 return false;

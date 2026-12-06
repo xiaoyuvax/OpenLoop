@@ -5,7 +5,7 @@ namespace OpenLoop.Service.Models
     /// <summary>
     /// 服务商报的上下文窗口：<c>/models</c> 返回里的窗口字段，加上插件清单里声明的兜底值。
     /// 各家字段名不一样（<c>context_length</c>/<c>context_window</c>/<c>max_input_tokens</c> …），
-    /// 这里统一读掉，免得模型落回 <c>AgentContext.DefaultContextLimit</c>（32K）把长上下文截断。
+    /// 这里统一读掉，免得模型落回 <c>AgentContext.DefaultContextLimit</c>（1M）这个粗默认值：
     /// </summary>
     public static class ModelWindows
     {
@@ -95,13 +95,23 @@ namespace OpenLoop.Service.Models
             return 0;
         }
 
-        /// <summary>先在表里找整串，再找最后一段（服务商常只报不带厂商前缀的 id）。</summary>
+        /// <summary>先在表里找整串，再找最后一段（服务商常只报不带厂商前缀的 id）；只差变体后缀时按规范形再找一次。</summary>
         private static int? TryMatch(Dictionary<string, int> table, string id, string leaf)
         {
             if (table.TryGetValue(id, out int exact)) return exact;
-            if (leaf.Length == 0 || leaf == id) return null;
-            if (table.TryGetValue(leaf, out int byLeaf)) return byLeaf;
-            return null;
+            if (leaf.Length > 0 && leaf != id && table.TryGetValue(leaf, out int byLeaf)) return byLeaf;
+
+            // -free / :batch 这类变体后缀不改变窗口：命中多条且取值一致才采用（否则宁可留空回退默认值）。
+            string key = ModelIdKey.Canonical(leaf.Length > 0 ? leaf : id);
+            if (key.Length == 0) return null;
+            int? found = null;
+            foreach (var pair in table)
+            {
+                if (!string.Equals(ModelIdKey.Canonical(pair.Key), key, StringComparison.Ordinal)) continue;
+                if (found is int known && known != pair.Value) return null;
+                found = pair.Value;
+            }
+            return found;
         }
 
         private static string Leaf(string id) => id[(id.LastIndexOf('/') + 1)..];

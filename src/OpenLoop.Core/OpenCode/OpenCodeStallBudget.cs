@@ -18,7 +18,7 @@ namespace OpenLoop.Core.OpenCode
         public const int StallIdleSeconds = 180;
 
         /// <summary>
-        /// 记下「这么大的 prompt 挂住了」。小于 <see cref="AgentContext.DefaultContextLimit"/> 的 prompt
+        /// 记下「这么大的 prompt 挂住了」。小于 <see cref="AlwaysFitsTokens"/> 的 prompt
         /// 不算规模问题（任何模型都收得下），挂了多半是排队/额度，学了只会白白压掉上下文。
         /// </summary>
         public static void Learn(string model, int tokens)
@@ -27,10 +27,17 @@ namespace OpenLoop.Core.OpenCode
             string key = model.Trim();
             // 空闲收紧与规模无关：额度排队、上游卡住都该更早收场。
             Idle[key] = StallIdleSeconds;
-            if (tokens <= AgentContext.DefaultContextLimit) return;
+            if (tokens <= AlwaysFitsTokens) return;
             int limit = tokens / 2;
             Learned.AddOrUpdate(key, limit, (_, old) => Math.Min(old, limit));
         }
+
+        /// <summary>
+        /// 任何模型都收得下的 prompt 规模：低于它挂住不算「规模问题」（多半是排队/额度）。
+        /// 与 <see cref="AgentContext.DefaultContextLimit"/> 脱钩——默认窗口改成 1M 后，
+        /// 拿它当门槛会让 200k~900k 的 prompt 挂住时学不到东西。
+        /// </summary>
+        public const int AlwaysFitsTokens = 32_768;
 
         /// <summary>学到的上限；没学过返回 0（调用方按模型自报的窗口走）。</summary>
         public static int Limit(string model)

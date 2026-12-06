@@ -6,6 +6,12 @@ namespace OpenLoop.Service.Tests
 {
     public class ModelContextTests
     {
+        // 学到的上限会落盘：测试指到临时目录，别把用例的假模型 id 写进用户运行态。
+        static ModelContextTests()
+        {
+            OpenLoop.Core.Agent.LearnedContextLimit.StoreDir =
+                Path.Combine(Path.GetTempPath(), "openloop-learned-tests");
+        }
         [Fact]
         public void KnownTableFillsModelsWithoutProviderMetadata()
         {
@@ -26,6 +32,74 @@ namespace OpenLoop.Service.Tests
 
             Assert.Equal(200_000, ModelCatalog.ContextLimit("deepseek-flash-1017", settings));
             Assert.Equal(1_000_000, ModelCatalog.ContextLimit("deepseek-flash-1017", null));
+        }
+
+        [Fact]
+        public void VariantSuffixStillHitsTheKnownTable()
+        {
+            // 100MillionSeek 的 deepseek-v4.1-flash-free：表里记的是没有 -free 的那条，靠规范形对上。
+            Assert.Equal(1_000_000, KnownContext.Lookup("deepseek-v4.1-flash-free"));
+            Assert.Equal(1_000_000, KnownContext.Lookup("deepseek-v4.1-flash-free@100MillionSeek"));
+            Assert.Equal(1_000_000, KnownContext.Lookup("deepseek-v4.1-flash"));
+            Assert.Equal(0, KnownContext.Lookup("deepseek-v5.1-flash"));
+            // 同样的兜底在 ModelCatalog 里也生效（用不带别名的 id 断言，避开目录/窗口表的跨用例干扰）
+            Assert.Equal(1_000_000, ModelCatalog.ContextLimit("deepseek-v4.1-flash", new AppSettings()));
+        }
+
+        [Fact]
+        public void CanonicalOnlyStripsKnownVariantSuffixes()
+        {
+            Assert.Equal("deepseek-v4.1-flash", ModelIdKey.Canonical("DeepSeek-V4.1-Flash@AMD2"));
+            Assert.Equal("deepseek-v4.1-flash", ModelIdKey.Canonical("deepseek-v4.1-flash-free"));
+            Assert.Equal("deepseek-v4.1-flash", ModelIdKey.Canonical("deepseek-v4.1-flash:batch"));
+            Assert.True(ModelIdKey.Same("deepseek-v4.1-flash-free", "deepseek-v4.1-flash@AMD"));
+            // 不确定的差异不当成同一个模型
+            Assert.False(ModelIdKey.Same("deepseek-v4.1-flash", "deepseek-v4.1-pro"));
+            Assert.False(ModelIdKey.Same("deepseek-v4", "deepseek-v4-turbo"));
+            Assert.Equal("", ModelIdKey.Canonical("-free"));
+            Assert.Equal("", ModelIdKey.Canonical(""));
+        }
+
+        [Fact]
+        public void UserOverrideMatchesTheVariantOfTheSameProviderOnly()
+        {
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "AMD", Models = ["d4"] },
+                             new ProviderConfig { Name = "AMD2", Models = ["d4"] }],
+                ModelProps = { ["d4@AMD"] = new ModelProps { ContextLimit = 128_000 } }
+            };
+
+            // 同一家换了变体写法：仍然认那条覆盖
+            Assert.Equal(128_000, ModelCatalog.ContextLimit("d4-free@AMD", settings));
+            // 另一家没有自己的条目，也不借这家的窗口
+            Assert.Equal(OpenLoop.Core.Agent.AgentContext.DefaultContextLimit,
+                ModelCatalog.ContextLimit("d4-free@AMD2", settings));
+        }
+
+        [Fact]
+        public void LearnedLimitBeatsEverythingAndOnlyShrinks()
+        {
+            string model = "learn-clamp-" + System.Guid.NewGuid().ToString("N");
+            var settings = new AppSettings
+            {
+                ModelProps = { [model] = new ModelProps { ContextLimit = 400_000 } }
+            };
+
+            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
+
+            // 撞过一次之后按学到的值压（ModelCatalog 每轮都会读一次）
+            OpenLoop.Core.Agent.LearnedContextLimit.Learn(model, 200_000);
+            Assert.Equal(200_000, ModelCatalog.ContextLimit(model, settings));
+
+            // 挂住那次学到的（prompt 的一半）更小时也生效，两条来源取小
+            OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 300_000);
+            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, settings));
+
+            // 更大的报错值不会把窗口放大
+            OpenLoop.Core.Agent.LearnedContextLimit.Learn(model, 900_000);
+            Assert.Equal(200_000, OpenLoop.Core.Agent.LearnedContextLimit.Limit(model));
+            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, settings));
         }
 
         [Fact]

@@ -76,9 +76,10 @@ namespace OpenLoop.App
             _detail.Margin = new Padding(0);
 
             _header.Dock = DockStyle.Fill;
-            _header.ColumnCount = 1;
+            _header.ColumnCount = 2;
             _header.RowCount = 2;
             _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
             _header.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
             _header.Margin = new Padding(0);
@@ -99,6 +100,8 @@ namespace OpenLoop.App
 
             _header.Controls.Add(_lblTitle, 0, 0);
             _header.Controls.Add(_lblStatus, 0, 1);
+            _header.Controls.Add(_btnImprove, 1, 0);
+            _header.SetRowSpan(_btnImprove, 2);
 
             _txtPreview.Dock = DockStyle.Fill;
             _txtPreview.Multiline = true;
@@ -125,7 +128,7 @@ namespace OpenLoop.App
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text);
             _btnImprove.Radius = 8;
             _btnImprove.Size = new Size(34, 32);
-            _btnImprove.Margin = new Padding(0, 6, 8, 0);
+            _btnImprove.Margin = new Padding(0, 6, 0, 0);
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
@@ -166,7 +169,6 @@ namespace OpenLoop.App
             _buttons.Controls.Add(_btnSave);
             _buttons.Controls.Add(_btnEdit);
             _buttons.Controls.Add(_btnAccept);
-            _buttons.Controls.Add(_btnImprove);
 
             _detail.Controls.Add(_header, 0, 0);
             _detail.Controls.Add(_txtPreview, 0, 1);

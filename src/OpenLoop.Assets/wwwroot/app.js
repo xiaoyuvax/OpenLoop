@@ -76,6 +76,9 @@ const EN = {
   "复制日志路径": "Copy log path",
   "已复制日志路径": "Log path copied",
   "这些命令由宿主盯着：结束或超时会把结果送回本会话。": "The host watches these commands: the result returns to this session when they finish or time out.",
+  "强制结束": "Force terminate",
+  "强制结束失败：": "Force terminate failed: ",
+  "已强制结束 ": "Force terminated: ",
   "全部项目": "All projects",
   "暂无会话": "No sessions",
   "会话": "Sessions",
@@ -83,8 +86,11 @@ const EN = {
   "工作区": "Workspace",
   "历史": "History",
   "等待回调": "Awaiting callback",
+  "睡眠": "Sleeping",
+  "长时间没有输出，宿主将自动断开并继续": "No output for a while; the host will disconnect and continue",
   "等待后台回调": "Waiting for a background command to call back",
   "会话私信": "Session DM",
+  "会话 id": "Session id",
   "Puppet 动作": "Puppet action",
   "宿主提示": "Host note",
   "协作提示": "Collab notice",
@@ -319,6 +325,11 @@ const EN = {
   "只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。": "Read-only fetch of http/https page text as plain text; JavaScript is not executed and content is treated as untrusted data.",
   "内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。": "Private-network and loopback addresses are refused; only text/HTML/JSON/XML up to 2 MB per page is fetched, 6000 characters by default, at most 8 per turn. Applies to Worker and Loop alike.",
   "（插件）": " (plugin)",
+  "（内置）": " (built-in)",
+  "内置": "Built-in",
+  "重新探测": "Re-probe",
+  "探测失败：": "Probe failed: ",
+  "内置通道由 OpenLoop 直接接入，地址与模型只读；点「重新探测」同步状态。": "Built-in channels are wired in by OpenLoop itself; URL and models are read-only. Click \"Re-probe\" to refresh status.",
   "提供商 ": "Provider ",
   "提供商": "Provider",
   "还没有提供商": "No providers yet",
@@ -471,7 +482,7 @@ async function apiSince(path, since) {
 
 // 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 只接自己能真正执行的，其余明确回绝，别把「/命令」当正文发给模型
 const WEB_COMMANDS = ['/compact'];
-const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/globalagents', '/puppet', '/review', '/optimize'];
+const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/puppet', '/review', '/optimize'];
 const commandOf = text => {
   const m = /^(\S+)(?:\s|$)/.exec(text || '');
   return m ? m[1].toLowerCase() : '';
@@ -489,9 +500,21 @@ const stateDot = state => ({
 
 // 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令或协作会话在等回调（waiting/collab>0）时换成「等待」图标：
 // 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令/协作会话，与这一轮状态无关）。
-const Dot = ({ state, waiting, collab }) => {
+// 运行中长时间没有真实输出（sleeping）：换 zzZ，橙色系、比等待更重一档，提醒用户查看（宿主随后会断开并继续）。
+const Dot = ({ state, waiting, collab, sleeping }) => {
   const n = Number(waiting) || 0;
   const c = Number(collab) || 0;
+  if (sleeping && n === 0 && c === 0) {
+    return h('span', {
+      title: t('长时间没有输出，宿主将自动断开并继续'),
+      style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 12, height: 12, marginRight: 6, flex: 'none' }
+    },
+      h('svg', { width: 12, height: 12, viewBox: '0 0 24 24' },
+        h('g', { fill: 'none', stroke: '#e67e22', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' },
+          h('path', { d: 'M3 6h5.5L3 11.5h5.5' }),
+          h('path', { d: 'M10 10h7l-7 7h7' }),
+          h('path', { d: 'M17 3h4.5L17 7.5h4.5' }))));
+  }
   return n > 0 || c > 0
     ? h('span', {
         title: n > 0 ? tf('后台 {n} 条命令在跑', { n }) : tf('协作 {n} 个会话在跑', { n: c }),
@@ -682,16 +705,18 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
-                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting }),
+                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
               h('span', { style: { width: 90 } }, h(Muted, null,
-                s.waiting > 0
-                  ? (s.state === 'running' ? t('运行中 · 后台 ') : t('等待 ')) + s.waiting
-                  : s.collabWaiting > 0
-                    ? (s.state === 'running' ? t('运行中 · 协作 ') : t('协作 ')) + s.collabWaiting
-                    : (s.state || 'idle'))),
+                s.sleeping
+                  ? t('睡眠')
+                  : s.waiting > 0
+                    ? (s.state === 'running' ? t('运行中 · 后台 ') : t('等待 ')) + s.waiting
+                    : s.collabWaiting > 0
+                      ? (s.state === 'running' ? t('运行中 · 协作 ') : t('协作 ')) + s.collabWaiting
+                      : (s.state || 'idle'))),
               h('span', { style: { width: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 h(Muted, null, s.workspace || '—'))))))));
 }
@@ -1326,9 +1351,12 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
     }
   },
-    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting }),
+    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping }),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
+    snapshot?.sleeping
+      ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('睡眠'))
+      : null,
     snapshot?.waiting > 0
       ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('后台 ') + snapshot.waiting)
       : null,
@@ -1564,6 +1592,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         size: 'small', type: 'text', title: t('打开工作区'),
         onClick: () => act('open-workspace', null, t('已打开工作区'))
       }, '📂')),
+    h(Muted, null, t('会话 id')), h('div', { style: { wordBreak: 'break-all' } }, snapshot?.id || '—'),
     h(Muted, null, t('模型')), h('div', { style: { wordBreak: 'break-all' } }, activeModel || snapshot?.model || '—'),
     h(Muted, null, t('努力')), h('div', null, activeEffort || 'Auto'),
     h(Muted, null, t('上下文')),
@@ -1624,23 +1653,32 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const taskSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
     !(snapshot?.backgroundTasks || []).length
       ? h(Muted, null, t('没有后台命令'))
-      : (snapshot.backgroundTasks || []).map((b, i) => h('div', {
-          key: (b.pid || 0) + '-' + i,
-          style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 }
-        },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-            h('span', { className: 'ol-spin', style: b.timedOut ? { borderColor: '#ff4d4f', borderTopColor: 'transparent' } : undefined }),
-            h('span', { style: { color: b.timedOut ? '#ff4d4f' : '#faad14', fontWeight: 600 } },
-              (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)),
-            h(Muted, null, 'PID ' + (b.pid || '—'))),
-          h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label || '—'),
-          h('div', {
-            title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
-            onClick: () => {
-              navigator.clipboard?.writeText(b.logPath || '');
-              message.success(t('已复制日志路径'));
-            }
-          }, b.logPath || '—'))),
+      : (snapshot.backgroundTasks || []).map((b, i) => {
+        const menu = {
+          items: [{ key: 'kill', label: t('强制结束'), danger: true }],
+          onClick: ({ key }) => {
+            if (key !== 'kill' || !activeId) return;
+            post(`${base}/${activeId}/background-kill`, { startedAtMs: b.startedAtMs })
+              .then(() => message.success(t('已强制结束 ') + (b.label || '')))
+              .catch(e => message.error(t('强制结束失败：') + e.message));
+          }
+        };
+        return h(Dropdown, { key: (b.pid || 0) + '-' + i, trigger: ['contextMenu'], menu },
+          h('div', { style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+              h('span', { className: 'ol-spin', style: b.timedOut ? { borderColor: '#ff4d4f', borderTopColor: 'transparent' } : undefined }),
+              h('span', { style: { color: b.timedOut ? '#ff4d4f' : '#faad14', fontWeight: 600 } },
+                (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)),
+              h(Muted, null, 'PID ' + (b.pid || '—'))),
+            h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label || '—'),
+            h('div', {
+              title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
+              onClick: () => {
+                navigator.clipboard?.writeText(b.logPath || '');
+                message.success(t('已复制日志路径'));
+              }
+            }, b.logPath || '—')));
+      }),
     h(Muted, null, t('这些命令由宿主盯着：结束或超时会把结果送回本会话。')));
 
   // LoopApp 侧栏页（F-ef81f25b 最小可用版）：列出会话工作区 LoopApps 下的应用，点开在 iframe 里渲染 index.html
@@ -1996,7 +2034,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
               key: s.id, className: 'ol-item', style: { padding: '4px 8px' },
               title: s.workspace || '', onClick: () => onOpen && onOpen(s.id)
             },
-              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting }),
+              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping }),
               h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 (s.title || s.model || s.id)
                 + (s.waiting > 0 ? tf(' · 后台 {n}', { n: s.waiting }) : '')
@@ -2147,6 +2185,20 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     } catch (e) { message.error(t('读取插件失败：') + e.message); }
   };
   useEffect(() => { if (tab === 'plugins') loadPlugins(); }, [tab]);
+
+  // 内置通道（OpenCode / dsh）：打开模型或插件页就重探一次，服务可能在页面打开之后才启动
+  const probeBuiltin = async () => {
+    try {
+      const r = await post('/api/settings/builtin/probe', {});
+      const rows = r?.rows || [];
+      setDraft(d => {
+        if (!d) return d;
+        const others = (d.providers || []).filter(p => !p.builtin);
+        return { ...d, providers: others.concat(rows) };
+      });
+    } catch (e) { message.error(t('探测失败：') + e.message); }
+  };
+  useEffect(() => { if (tab === 'models' || tab === 'plugins') probeBuiltin(); }, [tab]);
 
   const loadExtensions = async kind => {
     try {
@@ -2498,7 +2550,10 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   ];
 
   const providerOptions = providers.map((p, i) => ({
-    value: i, label: p.plugin ? (p.label || (p.name + t('（插件）'))) : (p.name || (t('提供商 ') + (i + 1)))
+    value: i,
+    label: p.builtin ? ((p.name || '') + t('（内置）'))
+      : p.plugin ? (p.label || (p.name + t('（插件）')))
+        : (p.name || (t('提供商 ') + (i + 1)))
   }));
   const modelProps = draft.modelProps || {};
   const disabledModels = draft.disabledModels || [];
@@ -2532,35 +2587,43 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
           onChange: v => { setProviderIndex(v); setProviderStatus(''); }
         }),
         h(Button, { onClick: addProvider }, t('添加')),
-        h(Button, { danger: true, disabled: !provider || provider.plugin, onClick: removeProvider }, t('删除')))),
+        h(Button, { danger: true, disabled: !provider || provider.plugin || provider.builtin, onClick: removeProvider }, t('删除')))),
     h(SettingRow, { key: 'name', label: t('名称') },
       h(Input, {
-        value: provider?.name || '', disabled: !provider || provider.plugin, style: { maxWidth: 320 },
+        value: provider?.name || '', disabled: !provider || provider.plugin || provider.builtin, style: { maxWidth: 320 },
         onChange: e => setProvider(providerIndex, { name: e.target.value })
       })),
     h(SettingRow, { key: 'url', label: t('接口地址') },
       h(Input, {
-        value: provider?.baseUrl || '', disabled: !provider || provider.plugin, style: { maxWidth: 420 },
+        value: provider?.baseUrl || '', disabled: !provider || provider.plugin || provider.builtin, style: { maxWidth: 420 },
         onChange: e => setProvider(providerIndex, { baseUrl: e.target.value })
       })),
     h(SettingRow, { key: 'key', label: t('密钥') },
       h(Input.Password, {
-        value: provider?.key ?? '', disabled: !provider || provider.plugin, style: { maxWidth: 420 },
-        placeholder: provider?.plugin ? t('由插件清单管理')
-          : provider?.hasKey && provider?.key == null ? t('已保存（留空表示不改）') : t('粘贴 API Key'),
+        value: provider?.key ?? '', disabled: !provider || provider.plugin || provider.builtin, style: { maxWidth: 420 },
+        placeholder: provider?.builtin ? t('内置')
+          : provider?.plugin ? t('由插件清单管理')
+            : provider?.hasKey && provider?.key == null ? t('已保存（留空表示不改）') : t('粘贴 API Key'),
         onChange: e => setProvider(providerIndex, { key: e.target.value })
       })),
     h(SettingRow, { key: 'actions', label: '' },
-      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-        provider?.plugin ? null : h(Button, { disabled: !provider, onClick: fetchModels }, t('拉取模型')),
-        provider?.plugin ? null : h(Button, { disabled: !provider, onClick: testProvider }, t('测试')),
-        h(Muted, null, provider?.plugin
-          ? (provider.ready ? t('插件提供商：模型的增删写回它的 plugin.json')
-            : t('插件提供商当前不可用（服务未就绪），可以先停用'))
-          : providerStatus))),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+        provider?.builtin ? [
+          provider.canProbe
+            ? h(Button, { key: 'probe', onClick: probeBuiltin }, t('重新探测'))
+            : null,
+          h(Muted, { key: 'status' }, [provider.status, provider.source].filter(Boolean).join(' · '))
+        ] : [
+          provider?.plugin ? null : h(Button, { key: 'fetch', disabled: !provider, onClick: fetchModels }, t('拉取模型')),
+          provider?.plugin ? null : h(Button, { key: 'test', disabled: !provider, onClick: testProvider }, t('测试')),
+          h(Muted, { key: 'note' }, provider?.plugin
+            ? (provider.ready ? t('插件提供商：模型的增删写回它的 plugin.json')
+              : t('插件提供商当前不可用（服务未就绪），可以先停用'))
+            : providerStatus)
+        ])),
     h(SettingRow, { key: 'models', label: t('模型') },
       h('div', null,
-        h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        provider?.builtin ? null : h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
           h(Input, {
             value: modelInput, placeholder: t('模型 id，回车加入'), style: { maxWidth: 320 },
             onChange: e => setModelInput(e.target.value),
@@ -2585,11 +2648,12 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
               modelProps[propsKey(id)]?.name || modelProps[propsKey(id)]?.contextLimit || modelProps[propsKey(id)]?.callsPerMinute
                 ? h(Muted, null, `${modelProps[propsKey(id)]?.name || ''}${modelProps[propsKey(id)]?.contextLimit ? ' · ' + modelProps[propsKey(id)].contextLimit : ''}${modelProps[propsKey(id)]?.callsPerMinute ? ' · ' + modelProps[propsKey(id)].callsPerMinute + ' ' + t('次/分') : ''}`)
                 : null,
-              h(Button, { size: 'small', type: 'link', onClick: () => openProps(id) }, t('属性')),
-              h(Button, { size: 'small', type: 'link', danger: true, onClick: () => removeModel(id) }, t('删除'))))))),
+              provider?.builtin ? null : h(Button, { size: 'small', type: 'link', onClick: () => openProps(id) }, t('属性')),
+              provider?.builtin ? null : h(Button, { size: 'small', type: 'link', danger: true, onClick: () => removeModel(id) }, t('删除'))))))),
     h(SettingHint, { key: 'note' },
       t('「拉取模型」会请求提供商的 /models；「测试」会真的发一次最小补全。属性可设显示名称与上下文上限。')
-      + t('插件贡献的提供商标着「（插件）」，模型增删写回插件清单，停用状态存在 settings.json。'))
+      + t('插件贡献的提供商标着「（插件）」，模型增删写回插件清单，停用状态存在 settings.json。')
+      + t('内置通道由 OpenLoop 直接接入，地址与模型只读；点「重新探测」同步状态。'))
   ];
 
   const skillRows = skills.rows || [];
@@ -2633,6 +2697,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   ];
 
   const pluginRows = plugins.rows || [];
+  const builtinRows = providers.filter(p => p.builtin);
   const pluginsPage = [
     h(SettingRow, { key: 'roots', label: t('存放位置') },
       h('div', { style: { minWidth: 0 } },
@@ -2649,8 +2714,19 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
     },
       plugins.error ? h(Muted, { style: { display: 'block', padding: 8 } }, plugins.error)
-        : pluginRows.length === 0 ? h(Muted, { style: { display: 'block', padding: 8 } }, t('还没有插件'))
-          : pluginRows.map(row => h('div', {
+        : h('div', null,
+          builtinRows.map(row => h('div', {
+            key: 'builtin-' + row.kind,
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+          },
+            h('div', { style: { minWidth: 0, flex: 1 } },
+              h('div', { style: { fontSize: 13 } }, row.name,
+                h(Muted, { style: { marginLeft: 8 } }, row.kind),
+                h(Muted, { style: { marginLeft: 8 } }, t('内置'))),
+              h(Muted, { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                [row.status, row.source].filter(Boolean).join(' · ') || '')))),
+          pluginRows.length === 0 ? h(Muted, { style: { display: 'block', padding: 8 } }, t('还没有插件'))
+            : pluginRows.map(row => h('div', {
             key: row.directory,
             style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
           },
@@ -2669,7 +2745,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
                 modelPrefix: row.modelPrefix || '', key: '', models: row.models || 0
               })
             }, t('编辑')),
-            h(Button, { size: 'small', danger: true, onClick: () => removePlugin(row) }, t('卸载'))))),
+            h(Button, { size: 'small', danger: true, onClick: () => removePlugin(row) }, t('卸载')))))),
     h(SettingHint, { key: 'note' },
       t('存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，')
       + t('工具/MCP 型插件的清单自己去目录里改；「卸载」把整个目录移进回收目录，可捞回。')
@@ -3177,6 +3253,7 @@ function App() {
     const state = (mine ? snapshot.state : row?.state) || 'idle';
     const waiting = (mine ? snapshot.waiting : row?.waiting) || 0;
     const collab = (mine ? snapshot.collabWaiting : row?.collabWaiting) || 0;
+    const sleeping = mine ? !!snapshot.sleeping : !!row?.sleeping;
     // 后台命令数/协作会话数直接写进标签文字：图标有时看不清（与 WinForms 的「· 后台 N」「· 协作 N」后缀同一套）
     const label = (mine ? (snapshot.title || id) : (row?.title || row?.model || id))
       + (waiting > 0 ? tf(' · 后台 {n}', { n: waiting }) : '')
@@ -3184,7 +3261,7 @@ function App() {
     return {
       key,
       label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 240 } },
-        h(Dot, { state, waiting, collab }),
+        h(Dot, { state, waiting, collab, sleeping }),
         h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)), key)
     };
   };

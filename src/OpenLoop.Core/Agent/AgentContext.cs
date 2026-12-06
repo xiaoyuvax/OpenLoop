@@ -9,7 +9,12 @@ namespace OpenLoop.Core.Agent
     /// </summary>
     public static class AgentContext
     {
-        public const int DefaultContextLimit = 32768;
+        /// <summary>
+        /// 查不到上下文窗口时的默认值（1M）。早先取 32K 是为了「保守不超限」，代价是长上下文模型被
+        /// 莫名其妙压到 32K（100MillionSeek 的 deepseek-v4.1-flash-free 就这么被砍了 30 倍）。
+        /// 真实窗口事先查不到时按大值起跑，撞上限由错误文案学回来（<see cref="LearnedContextLimit"/>）。
+        /// </summary>
+        public const int DefaultContextLimit = 1_000_000;
         public const int KeepRecentMessages = 6;
 
         /// <summary>

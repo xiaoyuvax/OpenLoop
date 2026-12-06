@@ -11,8 +11,11 @@ namespace OpenLoop.Core.Agent
         public IReasoner Reasoner { get; init; }
         public AgentPolicy Policy { get; init; } = new();
 
-        /// <summary>0 表示不压缩。</summary>
-        public int ContextLimit { get; init; }
+        /// <summary>
+        /// 0 表示不压缩。运行中会按「撞过的真实上限」往下调：<see cref="LearnedContextLimit"/> 学到更小的窗口后
+        /// 本轮后续的压缩阈值立刻跟着收紧，不必等下一轮/下个会话。
+        /// </summary>
+        public int ContextLimit { get; set; }
 
         /// <summary>Single-task output token budget (reasoning+text+tool fragments); 0 means unlimited.</summary>
         public int OutputTokenBudget { get; init; }

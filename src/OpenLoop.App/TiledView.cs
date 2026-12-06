@@ -1177,13 +1177,14 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 状态高亮：标题栏底色 + 方块外框用同一个颜色连成整体，标题与关闭图标转浅色。
-        /// 优先级 异常中止 &gt; 固定 &gt; 正常停止；拖放落点是瞬时指示，只画框不染标题栏。
+        /// 优先级 异常中止 &gt; 睡眠 &gt; 固定 &gt; 正常停止；拖放落点是瞬时指示，只画框不染标题栏。
         /// </summary>
         private void ApplyState(TileBox tile)
         {
             var item = tile.Item;
             Color status =
                 Abnormal(item) ? AbnormalColor
+                : Sleeping(item) ? SleepingColor
                 : item.Pinned ? PinnedColor
                 : Stopped(item) ? NormalStopColor
                 : Done(item) ? NormalDoneColor
@@ -1230,10 +1231,11 @@ namespace OpenLoop.App
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
-        /// <summary>状态高亮色：固定 = Tailwind Cyan 500 / 异常中止 = LightCoral / 用户停止 = MistyRose / 正常结束 = MintCream。
-        /// 高亮 = 标题栏背景 + 方块外框同一颜色连成整体，标题文字按底色明暗自动取对比色。固定优先于停止。</summary>
+        /// <summary>状态高亮色：固定 = Tailwind Cyan 500 / 异常中止 = LightCoral / 睡眠 = 淡橙 / 用户停止 = MistyRose / 正常结束 = MintCream。
+        /// 高亮 = 标题栏背景 + 方块外框同一颜色连成整体，标题文字按底色明暗自动取对比色。睡眠优先于固定与停止。</summary>
         private static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
         private static readonly Color AbnormalColor = Color.FromArgb(0xF0, 0x80, 0x80);
+        private static readonly Color SleepingColor = Color.FromArgb(0xFF, 0xE7, 0xCC);
         private static readonly Color NormalStopColor = Color.FromArgb(0xFF, 0xE4, 0xE1);
         private static readonly Color NormalDoneColor = Color.FromArgb(0xF5, 0xFF, 0xFA);
 
@@ -1242,6 +1244,14 @@ namespace OpenLoop.App
             back.R * 0.299 + back.G * 0.587 + back.B * 0.114 > 180
                 ? Color.FromArgb(0x1F, 0x1F, 0x1F)
                 : Color.White;
+
+        /// <summary>运行中长时间没有真实输出（宿主计时自愈）：方块用淡橙高亮提醒用户查看。</summary>
+        private static bool Sleeping(TiledItem item) => item.Owner switch
+        {
+            Session session => session.Sleeping,
+            LoopView loop => loop.Sleeping,
+            _ => false
+        };
 
         /// <summary>用户主动停止（非异常中止）：状态为 Interrupted 且不是失败轮。点击后由宿主恢复状态，标记随之消失。</summary>
         private static bool Stopped(TiledItem item) => item.Owner switch

@@ -155,6 +155,11 @@ namespace OpenLoop.Service.Web
         public async Task<WorkerSessionSnapshot> StopAsync(string id, CancellationToken ct = default)
             => await PostAsync(Path(id) + "/stop", new { }, ct);
 
+        /// <summary>强制结束一条后台命令（侧栏「后台」页右键菜单）：杀进程树 + 宿主消息告知会话。</summary>
+        public async Task<WorkerSessionSnapshot> KillBackgroundAsync(string id, long startedAtMs,
+            CancellationToken ct = default)
+            => await PostAsync(Path(id) + "/background-kill", new { startedAtMs }, ct);
+
         /// <summary>软停止：当前轮在下一个 step 前收尾，忙着的工具不打断；on=false 收回。</summary>
         public async Task<WorkerSessionSnapshot> InterruptAsync(string id, bool on = true, CancellationToken ct = default)
             => await PostAsync(Path(id) + "/interrupt", new { on }, ct);

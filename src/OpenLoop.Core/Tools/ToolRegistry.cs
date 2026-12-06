@@ -103,7 +103,7 @@ namespace OpenLoop.Core.Tools
                 yield return new Builtin.WebFetchTool(approve, mode == "ask", maxWebFetches, read.Root);
             if (skills is { Count: > 0 })
             {
-                yield return new Builtin.ReadSkillTool(skills);
+                yield return new Builtin.ReadSkillTool(skills, read.Root);
                 yield return new Builtin.RunSkillScriptTool(write.Root, skills, approve, fullAccess);
             }
         }

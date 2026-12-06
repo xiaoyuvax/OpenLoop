@@ -18,6 +18,9 @@ namespace OpenLoop.App
         /// <summary>点日志路径：宿主把它送进「文件」页（与聊天区链接同一套分流）。</summary>
         public Action<string> OpenLog { get; set; }
 
+        /// <summary>右键「强制结束」：宿主杀进程树并作为宿主消息告知会话。</summary>
+        public Action<BackgroundTaskView> KillTask { get; set; }
+
         /// <summary>还有命令在跑：侧栏闲置回收据此延后，别把正在跑的明细页收掉。</summary>
         public bool HasTasks => _rows.Count > 0;
 
@@ -139,8 +142,24 @@ namespace OpenLoop.App
             panel.Controls.Add(status);
             panel.Controls.Add(command);
             panel.Controls.Add(log);
+            panel.ContextMenuStrip = RowMenu(task);
             _flow.Controls.Add(panel);
             return new Row { Panel = panel, Status = status, Spinner = spinner, Task = task };
+        }
+
+        /// <summary>后台条目右键菜单：目前只有「强制结束」（杀进程树 + 宿主消息告知会话）。</summary>
+        private ContextMenuStrip RowMenu(BackgroundTaskView task)
+        {
+            var menu = new ContextMenuStrip { ShowImageMargin = false };
+            var item = new ToolStripMenuItem(Localization.T("强制结束"));
+            item.Click += (_, _) => KillTask?.Invoke(task);
+            menu.Items.Add(item);
+            menu.Closed += (_, _) =>
+            {
+                if (IsDisposed || !IsHandleCreated) menu.Dispose();
+                else BeginInvoke(new Action(menu.Dispose));
+            };
+            return menu;
         }
 
         private Label Line(string text, int x, int y, int height, Color fore) => new()

@@ -57,6 +57,17 @@ namespace OpenLoop.Core.Store
 
         public const int DefaultWebFetches = 8;
 
+        /// <summary>运行中多久没有思维链/工具输出就标成「睡眠」（秒）：用户据此发现可能卡住的会话。</summary>
+        public const string SilenceSleep = "limit.silence_sleep";
+
+        public const int DefaultSilenceSleepSeconds = 300;
+
+        /// <summary>静默到多久就断开当前请求并自动续跑（秒）；靠计时而非错误号触发的自愈。</summary>
+        public const string SilenceRecover = "guard.silence_recover";
+
+        public const int DefaultSilenceRecoverSeconds = 900;
+        public const int DefaultMaxSilenceRecoveries = 3;
+
         public static IReadOnlyList<FeatureRecord> SeedFeatures() =>
         [
             new FeatureRecord
@@ -205,6 +216,18 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = SilenceSleep, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "会话运行中长时间没有思维链与工具输出，用户从标签页看不出它可能卡住了。",
+                Payload = J(new { value = DefaultSilenceSleepSeconds })
+            },
+            new FeatureRecord
+            {
+                Id = SilenceRecover, Kind = "guard", Source = "user", CreatedAt = Now(),
+                Problem = "模型连接挂住后既没有输出也没有错误号，整轮会一直静默下去，用户只能手动停止再喊继续。",
+                Payload = J(new { enabled = true, after = DefaultSilenceRecoverSeconds, max = DefaultMaxSilenceRecoveries })
+            },
+            new FeatureRecord
+            {
                 Id = "rule.read_before_write", Kind = "rule", Source = "user", CreatedAt = Now(),
                 Problem = "不先读现场就写，覆盖掉不知道的内容。",
                 Payload = JsonSerializer.SerializeToElement("写文件前先用 ListDir / ReadFile 看清现场；不确定是否存在或内容时，先读再改。")
@@ -255,6 +278,8 @@ namespace OpenLoop.Core.Store
                 Ref(FlashInterval, ("value", DefaultFlashInterval)),
                 Ref(CheckpointInterval, ("value", DefaultCheckpointSeconds)),
                 Ref(WebFetches, ("value", DefaultWebFetches)),
+                Ref(SilenceSleep, ("value", DefaultSilenceSleepSeconds)),
+                Ref(SilenceRecover, ("enabled", true), ("after", DefaultSilenceRecoverSeconds), ("max", DefaultMaxSilenceRecoveries)),
                 Ref("rule.read_before_write"),
                 Ref("rule.answer_first"),
                 Ref("rule.ask_when_unsure")
@@ -314,6 +339,14 @@ namespace OpenLoop.Core.Store
                         policy.MaxDegenerateRetries = Flag(reference, feature, "enabled")
                             ? Number(reference, feature, "max", policy.MaxDegenerateRetries)
                             : 0;
+                        break;
+                    case SilenceSleep:
+                        policy.SilenceSleepSeconds = Number(reference, feature, "value", policy.SilenceSleepSeconds);
+                        break;
+                    case SilenceRecover:
+                        policy.SilenceRecovery = Flag(reference, feature, "enabled");
+                        policy.SilenceRecoverSeconds = Number(reference, feature, "after", policy.SilenceRecoverSeconds);
+                        policy.MaxSilenceRecoveries = Number(reference, feature, "max", policy.MaxSilenceRecoveries);
                         break;
                     case MaxSteps:
                         policy.MaxSteps = Number(reference, feature, "value", policy.MaxSteps);

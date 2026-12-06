@@ -31,6 +31,7 @@
         private FlowLayoutPanel _rowContext;
         private AntdUI.Label _lblDWorkspace;
         private AntdUI.Label _lblDModel;
+        private AntdUI.Label _lblDSessionId;
         private AntdUI.Label _lblDEffort;
         private AntdUI.Label _lblDCtx;
         private AntdUI.Select _selDCtx;
@@ -105,6 +106,7 @@
             _rowContext = new FlowLayoutPanel();
             _lblDWorkspace = new AntdUI.Label();
             _lblDModel = new AntdUI.Label();
+            _lblDSessionId = new AntdUI.Label();
             _lblDEffort = new AntdUI.Label();
             _lblDCtx = new AntdUI.Label();
             _selDCtx = new AntdUI.Select();
@@ -283,6 +285,7 @@
 
             DetailRows.ConfigureGrid(_detailGrid);
             DetailRows.ConfigureHugLabel(_lblDWorkspace);
+            DetailRows.ConfigureLabel(_lblDSessionId);
             DetailRows.ConfigureLabel(_lblDModel);
             DetailRows.ConfigureLabel(_lblDEffort);
             DetailRows.ConfigureHugLabel(_lblDCtx);
@@ -290,6 +293,7 @@
             DetailRows.ConfigureLabel(_lblDStatus);
             _lblDWorkspace.Text = Localization.T("Workspace") + ": —";
             _lblDWorkspace.ShowTooltip = false;   // 用 _tips 显示全路径，不要 AntdUI 自己的全文 tooltip
+            _lblDSessionId.Text = Localization.T("SessionId") + ": —";
             _lblDModel.Text = Localization.T("Model") + ": —";
             _lblDEffort.Text = Localization.T("Effort") + ": —";
             _lblDCtx.Text = Localization.T("Context") + ": —";
@@ -297,6 +301,7 @@
             _lblDStatus.Text = Localization.T("Status") + ": —";
             _lblDModel.ForeColor = UiStyle.Text;
             _lblDWorkspace.ForeColor = UiStyle.Text;
+            _lblDSessionId.ForeColor = UiStyle.Text;
             _lblDStatus.ForeColor = UiStyle.Text;
 
             DetailRows.ConfigureRow(_rowWorkspace);
@@ -328,14 +333,16 @@
             _rowContext.Controls.Add(_selDCtx);
             _detailGrid.Controls.Add(_rowWorkspace, 0, 0);
             _detailGrid.SetColumnSpan(_rowWorkspace, 2);
-            _detailGrid.Controls.Add(_lblDModel, 0, 1);
+            _detailGrid.Controls.Add(_lblDSessionId, 0, 1);
+            _detailGrid.SetColumnSpan(_lblDSessionId, 2);
+            _detailGrid.Controls.Add(_lblDModel, 0, 2);
             _detailGrid.SetColumnSpan(_lblDModel, 2);
-            _detailGrid.Controls.Add(_lblDEffort, 0, 2);
+            _detailGrid.Controls.Add(_lblDEffort, 0, 3);
             _detailGrid.SetColumnSpan(_lblDEffort, 2);
-            _detailGrid.Controls.Add(_rowContext, 0, 3);
+            _detailGrid.Controls.Add(_rowContext, 0, 4);
             _detailGrid.SetColumnSpan(_rowContext, 2);
-            _detailGrid.Controls.Add(_lblDCost, 0, 4);
-            _detailGrid.Controls.Add(_lblDStatus, 1, 4);
+            _detailGrid.Controls.Add(_lblDCost, 0, 5);
+            _detailGrid.Controls.Add(_lblDStatus, 1, 5);
             _detailFlow.Controls.Add(_detailGrid);
             _detailFlow.Controls.Add(_btnIterate);
             _detailFlow.Controls.Add(_btnCommit);
@@ -367,6 +374,8 @@
             _txtInput.Name = "txtInput";
             _txtInput.Dock = DockStyle.Fill;
             _txtInput.Multiline = true;
+            // AntdUI 只在 AutoScroll 打开时画滚动条，且自己按「文本高度超出可视区」决定显不显示
+            _txtInput.AutoScroll = true;
             _txtInput.AcceptsTab = true;
             _txtInput.Radius = 10;
             _txtInput.BorderWidth = 1;

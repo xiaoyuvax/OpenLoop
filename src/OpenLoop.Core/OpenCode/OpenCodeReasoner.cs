@@ -15,11 +15,10 @@ namespace OpenLoop.Core.OpenCode
     /// OpenLoop 自己持有全部 trace（历史、工具调用、结果、思维链）；OpenCode 只当透传壳。
     /// 原生工具按宿主审批执行；调用与结果实时上报，作为 native 步骤写进 trace。
     /// </summary>
-    public sealed class OpenCodeReasoner : IReasoner, IStreamingReasoner, INativeToolObserver, INoticeObserver
+    public sealed class OpenCodeReasoner : IReasoner, IStreamingReasoner, IModelIdentified, INativeToolObserver, INoticeObserver
     {
         private OpenCodeClient _client;
         private OpenCodeModelRef _model;
-        /// <summary>模型 id（opencode/&lt;model&gt;@&lt;provider&gt;）：调用频率记录按它归账。</summary>
         private string _modelId;
         private readonly string _workspace;
         private readonly Func<OpenCodePermission, bool> _decide;
@@ -63,6 +62,9 @@ namespace OpenLoop.Core.OpenCode
         }
 
         public Action<OpenAiCompatibleReasoner.ReasonerProgress> OnProgress { get; set; }
+
+        /// <summary>模型 id（opencode/&lt;model&gt;@&lt;provider&gt;）：记账键，学习「撞过的真实窗口」时用。</summary>
+        public string ModelId => _modelId ?? "";
 
         /// <summary>原生工具调用实时上报（只用于 trace；调用结果由 OpenCode 侧决定）。</summary>
         public Action<NativeToolCall> OnNativeTool { get; set; }
@@ -374,7 +376,7 @@ namespace OpenLoop.Core.OpenCode
                     TimeSpan delay = RetryBackoff.Next(
                         attempt, policy.ConnectRetryBaseSeconds, policy.ConnectRetryMaxSeconds);
                     string reason = limited ? "网关/服务端错误"
-                        : IsRateLimited(ex) ? "模型接口限流" : "连接失败";
+                        : IsRateLimited(ex) ? RateLimitReason(ex) : "连接失败";
                     OnNotice?.Invoke(limited
                         ? $"{reason}，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次，最多 {LimitedRetryLimit} 次）"
                         : $"{reason}，{delay.TotalSeconds:0} 秒后重试（第 {attempt + 1} 次）");
@@ -425,8 +427,7 @@ namespace OpenLoop.Core.OpenCode
         internal static bool IsLimitedRetry(Exception ex) =>
             ex is OpenCodeHttpException http && LimitedRetryStatuses.Contains(http.Status);
 
-        /// <summary>
-        /// 瞬时限流（429 / 模型并发打满 / 上游排队）：与连接层同样退避重试到好。
+        /// <summary>瞬时限流（429 / 模型并发打满 / 上游排队）：与连接层同样退避重试到好。
         /// 免费额度耗尽（provider.free-limit）不算——它要交给宿主走 ConnMan 换节点。
         /// </summary>
         internal static bool IsRateLimited(Exception ex)
@@ -438,6 +439,15 @@ namespace OpenLoop.Core.OpenCode
                 InvalidOperationException => ServerNotice.LooksRateLimited(ex.Message),
                 _ => false
             };
+
+        /// <summary>
+        /// 限流重试的人话前缀：与 OpenAI 兼容通道同一形状（接口限流（429）：…），
+        /// OpenCode 自己回 429 时错误消息里已带状态码，这里只补前缀不加重复码。
+        /// </summary>
+        internal static string RateLimitReason(Exception ex)
+            => ex is OpenCodeHttpException { Status: 429 }
+                ? "接口限流（429）"
+                : "接口限流";
 
         /// <summary>
         /// 把一次调用里的原生工具与中间正文还原成历史消息：每次原生调用补一行 tool-call 和一行

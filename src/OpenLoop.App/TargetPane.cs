@@ -24,11 +24,15 @@ namespace OpenLoop.App
         /// <summary>工作区里的普通文本文件（如 docs 下的设计文档）：只在本工作区内打开，不登记账本。</summary>
         internal const string FileKind = "file";
 
-        /// <summary>正文编辑器：text=只读文本；svg=文本 + 实时预览；html=文本 + 已保存版本预览；gltf=覆盖层 JSON + 3D 预览。</summary>
+        /// <summary>文件夹目标（TCF 文件夹管理器）：树形呈现，增删改经 Folder* 动作直接落盘。</summary>
+        internal const string FolderKind = "folder";
+
+        /// <summary>正文编辑器：text=只读文本；svg=文本 + 实时预览；html=文本 + 已保存版本预览；gltf=覆盖层 JSON + 3D 预览；tree=文件夹树。</summary>
         internal const string EditorText = "text";
         internal const string EditorSvg = "svg";
         internal const string EditorHtml = "html";
         internal const string EditorGltf = "gltf";
+        internal const string EditorTree = "tree";
 
         /// <summary>prompt | agents | …（以后：svg / gltf / web）。</summary>
         internal string Kind { get; init; }
@@ -55,7 +59,10 @@ namespace OpenLoop.App
         /// <summary>会话工作区：闲置回收按它取账本 limit.browser_idle。</summary>
         internal string Workspace { get; init; }
 
-        internal bool Web => !string.Equals(Editor, EditorText, StringComparison.Ordinal);
+        internal bool Web => Editor is EditorSvg or EditorHtml or EditorGltf;
+
+        /// <summary>文件夹目标：正文区是树，不是文本缓冲。</summary>
+        internal bool Folder => string.Equals(Kind, FolderKind, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>主体是 md 文本（系统提示词 / AGENTS.md / .md 文件）：可切 MarkdownTextBox 渲染视图。</summary>
         internal bool IsMarkdown
@@ -132,22 +139,30 @@ namespace OpenLoop.App
             };
 
         /// <summary>
-        /// 工作区里的普通文本文件：标题是文件名，没有「实际」页（磁盘就是它的实际形态）。
-        /// 只接受工作区内的路径——目标面板能把内容存回磁盘，不能借它写工作区外。
+        /// 按用户/agent 给的路径打开目标：路径解析交给 <see cref="TargetPathResolver"/>（不要求精确写法），
+        /// 命中文件夹就开文件夹管理器、命中文件就按扩展名选编辑器。
+        /// 工作区外的路径要过审批（approveOutside 返回 false 就拒绝）。
         /// </summary>
-        internal static TargetSpec File(string workspace, string path)
+        internal static TargetSpec FromPath(string workspace, string input, Func<string, bool> approveOutside = null)
         {
-            // 相对路径按工作区解析（命令与 agent 都按工作区里的写法给路径，不是进程 CWD）
-            string full = System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path ?? "")
-                ? path
-                : System.IO.Path.Combine(workspace ?? "", path ?? ""));
-            string root = System.IO.Path.GetFullPath(workspace ?? "").TrimEnd(System.IO.Path.DirectorySeparatorChar);
-            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(root))
-                throw new ArgumentException(Localization.T("TargetFileOutside"), path);
-            if (!full.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException(Localization.T("TargetFileOutside"), path);
-            if (!System.IO.File.Exists(full))
-                throw new ArgumentException(Localization.T("TargetFileNotFound"), path);
+            var hit = TargetPathResolver.Resolve(workspace, input, out var suggestions);
+            if (hit == null)
+            {
+                string hint = suggestions.Count == 0
+                    ? Localization.T("TargetPathNotFoundNone")
+                    : string.Format(Localization.T("TargetPathSuggestions"), string.Join("、", suggestions));
+                throw new ArgumentException(string.Format(Localization.T("TargetPathNotFound"), input ?? "", hint));
+            }
+            if (hit.OutsideWorkspace && approveOutside?.Invoke(hit.FullPath) != true)
+                throw new ArgumentException(Localization.T("TargetFileOutside") + hit.FullPath);
+            return hit.IsFolder ? FolderSpec(workspace, hit.FullPath) : FileSpec(workspace, hit.FullPath);
+        }
+
+        /// <summary>
+        /// 工作区里的普通文本文件：标题是文件名，没有「实际」页（磁盘就是它的实际形态）。
+        /// </summary>
+        internal static TargetSpec FileSpec(string workspace, string full)
+        {
             return new()
             {
                 Kind = FileKind,
@@ -162,11 +177,27 @@ namespace OpenLoop.App
                     _ => EditorText
                 },
                 Asset = IsGltf(full) ? full : null,
-                Sidecar = IsGltf(full) ? SidecarPath(root, full) : null,
-                Path = IsGltf(full) ? SidecarPath(root, full) : full,
+                Sidecar = IsGltf(full) ? SidecarPath(workspace, full) : null,
+                Path = IsGltf(full) ? SidecarPath(workspace, full) : full,
                 // 判别原则：多文件包走持久态（改动直接落盘、隐藏保存按钮），单文件走内存态（等用户保存）。
                 // glTF 恒为包；html 只有引用同目录资源时才算包；svg / 其它单文件恒为单文件。
                 Persistent = IsPackage(full, ReadTextForProbe(full)),
+                Workspace = workspace
+            };
+        }
+
+        /// <summary>文件夹目标：树形呈现，所有操作直接落盘（没有「保存」这一步）。</summary>
+        internal static TargetSpec FolderSpec(string workspace, string full)
+        {
+            string trimmed = full.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            string name = System.IO.Path.GetFileName(trimmed);
+            return new()
+            {
+                Kind = FolderKind,
+                Title = string.IsNullOrEmpty(name) ? trimmed : name,
+                Path = trimmed,
+                Editor = EditorTree,
+                Persistent = true,
                 Workspace = workspace
             };
         }
@@ -276,6 +307,7 @@ namespace OpenLoop.App
         private System.Windows.Forms.Timer _debounce;
         private bool _actual;
         private Form _undocked;
+        private bool _docking;            // 代码要求把独立窗口搬回面板（不是用户点窗体的 X）
         private string _session = "";
         private bool _expanded;
         private bool _revealPending;      // Reveal 的 BeginInvoke 补滚惰性标记：连改多段只补最后一拍
@@ -287,6 +319,7 @@ namespace OpenLoop.App
         private bool _markdownRendered;        // md 目标：正文区显示 MarkdownTextBox 渲染页（否则 FCTB 源码，可编辑）
         private Panel _markdownHost;            // 渲染页容器（可滚动，按宽度重算内容高度）
         private MarkdownTextBox _markdown;      // 与 FilePreviewView 同一个渲染控件
+        private string _markdownText;          // 已渲染进 _markdown 的文本：内容没变不重排（长文档重排要几秒）
         private System.Windows.Forms.Timer _markdownFit; // 拖分隔条合并重排
         private System.Windows.Forms.Timer _idle;
         private DateTime _lastTouchUtc;
@@ -324,6 +357,24 @@ namespace OpenLoop.App
             SizeChanged += (_, _) => FitBanner();
             // 拆出去独立窗口后本控件尺寸不变，提示条宽度跟着窗体走：量高度也要跟着它
             _bannerBar.SizeChanged += (_, _) => FitBanner();
+            // 标题栏右键「改进此页」：面板整体右键由会话宿主挂（AttachPanelMenu），
+            // 但工具栏是子控件、右键不冒泡到面板，标题上就没有菜单——这里补上。
+            _bar.MouseUp += OnBarMenu;
+            _lblTitle.MouseUp += OnBarMenu;
+        }
+
+        /// <summary>「改进此页」：请求宿主针对目标面板起改进会话（与侧栏页签右键同一条路径）。</summary>
+        internal event Action ImproveRequested;
+
+        private void OnBarMenu(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            var item = new AntdUI.ContextMenuStripItem(Localization.T("MenuImprovePage"))
+            { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) };
+            AntdUI.ContextMenuStrip.open(_bar, selected =>
+            {
+                if (selected?.ID == "improve") ImproveRequested?.Invoke();
+            }, new AntdUI.IContextMenuStripItem[] { item });
         }
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
@@ -332,7 +383,7 @@ namespace OpenLoop.App
         internal string Title => _spec?.Title ?? "";
         internal string Path => _spec?.Path ?? "";
         internal bool Candidate => _spec?.Candidate == true;
-        internal bool IsDirty => _status != Clean;
+        internal bool IsDirty => _spec?.Folder != true && _status != Clean;
         private string Buffer => _text.Text;
 
         /// <summary>用户点「关闭」：宿主收起目标模式（面板不自己拆，由会话决定布局）。</summary>
@@ -355,7 +406,7 @@ namespace OpenLoop.App
 
             Shutdown();
             // 已 undock 的正文控件在独立窗体里：换目标/收起前先关窗，让它回到面板
-            if (_undocked != null && !_undocked.IsDisposed) _undocked.Close();
+            BringBack();
             _spec = spec;
             _session = session ?? "";
             _changed = changed;
@@ -376,14 +427,19 @@ namespace OpenLoop.App
                 : spec.IsMarkdown ? Language.Markdown
                 : LanguageDetector.StringToLanguage(spec.CodeLanguage);
             if (web) EnsurePreview();
+            if (spec?.Folder == true) EnsureTree();
             _bannerBar.Visible = spec != null && !_bannerHidden;
             // 不能读 _banner.Visible 判断：Bind 时面板还在折叠的 SplitContainer 里，Visible 读到的是有效可见性 false
             ShowBanner();
             _tips.SetToolTip(_lblTitle, _spec?.Asset == null ? Path : _spec.Asset + " → " + Path);
             _expanded = true;
             Watch();
-            LoadFromDisk(register: true);
-            EnsureGltfSidecar();
+            if (spec?.Folder == true) RefreshTree();
+            else
+            {
+                LoadFromDisk(register: true);
+                EnsureGltfSidecar();
+            }
             ApplyView();
             return true;
         }
@@ -391,7 +447,7 @@ namespace OpenLoop.App
         /// <summary>折叠面板：内容与脏标志留在控件里，只停掉 watcher。</summary>
         internal void Collapse()
         {
-            if (_undocked != null && !_undocked.IsDisposed) _undocked.Close();
+            BringBack();
             Shutdown();
             _expanded = false;
         }
@@ -420,6 +476,12 @@ namespace OpenLoop.App
         private void ShowBanner()
         {
             if (_spec == null) return;
+            if (_spec.Folder)
+            {
+                _banner.Text = Localization.T("TargetBannerFolder");
+                FitBanner();
+                return;
+            }
             if (_spec.Kind == TargetSpec.FileKind)
             {
                 // 普通文件没有对应的聊天命令：改动只经模型的目标动作，用户确认后保存
@@ -471,6 +533,11 @@ namespace OpenLoop.App
         {
             if (_spec == null || IsDisposed) return;
             Touch();
+            if (_spec.Folder)
+            {
+                RefreshTree();
+                return;
+            }
             if (_actual)
             {
                 ShowBuffer(_spec.Actual?.Invoke() ?? "");
@@ -557,7 +624,8 @@ namespace OpenLoop.App
         private void Watch()
         {
             Shutdown();
-            string dir = System.IO.Path.GetDirectoryName(_spec?.Path);
+            bool folder = _spec?.Folder == true;
+            string dir = folder ? _spec?.Path : System.IO.Path.GetDirectoryName(_spec?.Path);
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
 
             _debounce = new System.Windows.Forms.Timer { Interval = 400 };
@@ -568,9 +636,13 @@ namespace OpenLoop.App
             };
             _watcher = new FileSystemWatcher(dir)
             {
-                Filter = System.IO.Path.GetFileName(_spec.Path),
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size
-                    | NotifyFilters.FileName | NotifyFilters.CreationTime,
+                Filter = folder ? "*" : System.IO.Path.GetFileName(_spec.Path),
+                // 文件夹目标要看到子目录里的增删；Buffer 溢出时事件会丢，靠面板的刷新按钮补
+                IncludeSubdirectories = folder,
+                NotifyFilter = folder
+                    ? NotifyFilters.DirectoryName | NotifyFilters.FileName | NotifyFilters.LastWrite
+                    : NotifyFilters.LastWrite | NotifyFilters.Size
+                      | NotifyFilters.FileName | NotifyFilters.CreationTime,
                 EnableRaisingEvents = true
             };
             FileSystemEventHandler touch = (_, _) =>
@@ -581,7 +653,9 @@ namespace OpenLoop.App
             };
             _watcher.Changed += touch;
             _watcher.Created += touch;
+            _watcher.Deleted += touch;
             _watcher.Renamed += (_, _) => touch(null, null);
+            _watcher.Error += (_, _) => touch(null, null);
         }
 
         private void OnModeChanged(object sender, AntdUI.IntEventArgs e)
@@ -615,11 +689,12 @@ namespace OpenLoop.App
         {
             if (_preview != null || _spec?.Web != true) return;
             _preview = new TargetPreviewView { Dock = DockStyle.Fill, Visible = false };
+            // Dock 布局从 z-order 底部向顶部进行：Fill 必须放 z-order 顶部（index 0=最前）才会最后
+            // 布局、拿剩余区域。原 SetChildIndex(Count-1) 把 Fill 放 z-order 底、最先布局占满全面板，
+            // _bar/_bannerBar 随后压上来盖住正文上沿（实测：首次切预览时顶部被工具条遮住；
+            // undock/redock 重新按序 Add 后正确）。WebView2 盖条问题由布局区域不重叠解决。
             Controls.Add(_preview);
-            // Dock 顺序决定层叠：后加的在上面。预览要垫在工具栏与提示条之下，
-            // 否则 WebView2（独立 HWND）会把 _bar / _banner 整块盖住（实测：面板只有一片空白，
-            // 控件树却报 vis/on）。与 Designer 里 _text 先加、_banner / _bar 后加同一顺序。
-            Controls.SetChildIndex(_preview, Controls.Count - 1);
+            Controls.SetChildIndex(_preview, 0);
             _lastTouchUtc = DateTime.UtcNow;
         }
 
@@ -628,8 +703,10 @@ namespace OpenLoop.App
         {
             bool preview = _spec?.Web == true && !_showSource;
             bool renderMd = _spec?.IsMarkdown == true && _markdownRendered && !_actual && !preview;
-            _text.Visible = !preview && !renderMd;
+            bool tree = _spec?.Folder == true;
+            _text.Visible = !preview && !renderMd && !tree;
             if (_preview != null) _preview.Visible = preview;
+            if (_tree != null) _tree.Visible = tree;
             EnsureMarkdownView(renderMd);
             if (renderMd) RenderMarkdown(Buffer);
             else DestroyMarkdownView();
@@ -662,26 +739,32 @@ namespace OpenLoop.App
                 {
                     Name = "targetMarkdownHost",
                     Dock = DockStyle.Fill,
-                    AutoScroll = true,
                     BackColor = UiStyle.Surface,
                 };
                 _markdown = new MarkdownTextBox
                 {
                     Name = "targetMarkdown",
                     TabStop = false,
+                    Dock = DockStyle.Fill,
+                    ScrollBars = RichTextBoxScrollBars.Vertical,
                     BackColor = UiStyle.Surface,
                 };
-                _markdownHost.Controls.Add(_markdown);
                 _markdownFit = new System.Windows.Forms.Timer { Interval = 120 };
                 _markdownFit.Tick += (_, _) => { _markdownFit.Stop(); FitMarkdown(); };
+                // 滚轮由 MarkdownTextBox 自己的垂直滚动条处理（原来内容撑高 + 外层 AutoScroll：
+                // RichTextBox 吞掉 WM_MOUSEWHEEL，外层永远滚不动）；Resize 后格式化矩形重置，
+                // EM_SETRECT 四周留白要跟着重设（120ms 合并连续触发）。
+                _markdown.Resize += (_, _) => { _markdownFit.Stop(); _markdownFit.Start(); };
                 _markdownHost.Resize += (_, _) => { _markdownFit.Stop(); _markdownFit.Start(); };
+                _markdownHost.Controls.Add(_markdown);
             }
             // 只在「刚建好还没放进任何容器」时才挂到面板；已 undock 时 parent=独立窗体，别抢回来
             if (_markdownHost.Parent == null)
             {
                 Controls.Add(_markdownHost);
-                // 垫在工具栏/提示条之下（同 _preview 的 Z 序理由）
-                Controls.SetChildIndex(_markdownHost, Controls.Count - 1);
+                // 同 _preview：Fill 必须放 z-order 顶部（index 0）才最后布局拿剩余区域，
+                // 否则 dock 先让它占满、_bar/_bannerBar 压上来盖住正文上沿
+                Controls.SetChildIndex(_markdownHost, 0);
             }
             _markdownHost.Visible = true;
             FitMarkdown();
@@ -696,13 +779,23 @@ namespace OpenLoop.App
         private void FitMarkdown()
         {
             if (_markdown == null || _markdownHost == null) return;
-            _markdown.Width = Math.Max(100, _markdownHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
-            _markdown.Height = Math.Max(_markdownHost.ClientSize.Height, _markdown.GetPreferredContentHeight());
+            Padding m = UiRichText.MarkdownMargin(DeviceDpi);
+            UiRichText.ApplyMargins(_markdown, m.Left, m.Top, m.Right, m.Bottom);
         }
 
         private void RenderMarkdown(string text)
         {
             if (_markdown == null) EnsureMarkdownView(true);
+            string value = Normalize(text);
+            // 重排一整篇 markdown 在长文档上要几秒（实测 660 行 ≈ 7s，UI 线程整卡）：
+            // 只在内容真的变了才重排。ApplyView 会在 undock / 切页 / 关窗时反复调用，
+            // 每次都重排就是「独立窗口点关闭卡住」。
+            if (string.Equals(value, _markdownText, StringComparison.Ordinal))
+            {
+                FitMarkdown();
+                return;
+            }
+            _markdownText = value;
             _markdown.SetMarkdown(text ?? "");
             ChatFlow.ChatMarkdown.RecolorCodeChip(_markdown, UiStyle.Surface);
             FitMarkdown();
@@ -811,6 +904,7 @@ namespace OpenLoop.App
         internal OperationResult Read(int fromLine, int toLine)
         {
             if (_spec == null || IsDisposed) return Missing();
+            if (_spec.Folder) return Fail("这是文件夹目标：用 TargetFolderList 列目录，文本动作不适用");
             Touch();
             var buffer = Buffer;
             var page = TargetText.Page(buffer, fromLine, toLine);
@@ -861,6 +955,13 @@ namespace OpenLoop.App
         internal OperationResult ReloadFromDisk()
         {
             if (_spec == null || IsDisposed) return Missing();
+            if (_spec.Folder)
+            {
+                RefreshTree();
+                Touch();
+                return OperationResult.Success("已刷新文件夹树",
+                    new Dictionary<string, object> { ["state"] = StateObject() });
+            }
             if (_actual) return Fail("当前是「实际」页（只读 trace），没有可重读的文件");
             LoadFromDisk(register: true);
             Touch();
@@ -887,6 +988,12 @@ namespace OpenLoop.App
         internal OperationResult DiscardEdits()
         {
             if (_spec == null || IsDisposed) return Missing();
+            if (_spec.Folder)
+            {
+                RefreshTree();
+                return OperationResult.Success("文件夹目标没有未保存的改动，已刷新",
+                    new Dictionary<string, object> { ["state"] = StateObject() });
+            }
             if (_actual) return Fail("当前是「实际」页（只读 trace），没有可丢弃的改动");
             // 持久态每次改动都已落盘：没有「未保存的改动」可丢弃，重读只是回到磁盘现状
             LoadFromDisk(register: false);
@@ -939,6 +1046,11 @@ namespace OpenLoop.App
         {
             error = null;
             if (_spec == null || IsDisposed) { error = Missing(); return false; }
+            if (_spec.Folder)
+            {
+                error = Fail("这是文件夹目标：用 TargetFolderCreate / TargetFolderRename / TargetFolderDelete 操作，文本动作不适用");
+                return false;
+            }
             if (_actual) { error = Fail("当前是「实际」页（只读 trace），不能编辑"); return false; }
             return true;
         }
@@ -1118,6 +1230,7 @@ namespace OpenLoop.App
             ["actual"] = _actual,
             ["visible"] = _expanded && !IsDisposed,
             ["editor"] = _spec?.Editor ?? TargetSpec.EditorText,
+            ["folder"] = _spec?.Folder == true,
             ["isMarkdown"] = _spec?.IsMarkdown == true,
             ["markdownRendered"] = _markdownRendered,
             ["language"] = _spec?.IsMarkdown == true ? "markdown" : _spec?.CodeLanguage ?? "",
@@ -1148,12 +1261,17 @@ namespace OpenLoop.App
             // 面板收起时不给提示：设计 §2.1「面板一关就自然消失」，别让每条消息都白付这份成本
             if (!_expanded) return "";
             string buffer = Buffer;
+            bool folder = _spec.Folder;
             var sb = new StringBuilder();
             sb.Append(OpenLoop.Core.Agent.HostPrompt.TargetLead).Append("用户正看着左栏「").Append(Title)
-              .Append("」面板，本会话的唯一编辑目标是这个文件：").AppendLine();
+              .Append(folder ? "」面板，本会话的编辑目标是这个文件夹：" : "」面板，本会话的唯一编辑目标是这个文件：").AppendLine();
             sb.Append("路径：").AppendLine(Path);
-            sb.Append("sessionId=").Append(_session).Append("；行号 1-based 闭区间；面板缓冲 ")
-              .Append(buffer.Split('\n').Length).Append(" 行 / ").Append(buffer.Length).AppendLine(" 字符。");
+            if (folder)
+                sb.Append("sessionId=").Append(_session)
+                  .AppendLine("；动作里的路径相对这个文件夹，也接受工作区相对写法（docs/a.md、/docs/a.md）与绝对路径。");
+            else
+                sb.Append("sessionId=").Append(_session).Append("；行号 1-based 闭区间；面板缓冲 ")
+                  .Append(buffer.Split('\n').Length).Append(" 行 / ").Append(buffer.Length).AppendLine(" 字符。");
             if (Candidate) sb.AppendLine("这是 A/B 评测候选包：未过考核不生效。");
             if (_actual) sb.AppendLine("面板现在在「实际」页（只读 trace）：编辑动作会被拒绝，等用户切回编辑页。");
             if (_diskChanged) sb.AppendLine("磁盘已被外部改动：现在保存会被拒绝，先 TargetReload 再改。");
@@ -1175,12 +1293,21 @@ namespace OpenLoop.App
                       .Append("）：").AppendLine(action.Desc);
             else
                 sb.AppendLine("- 清单暂未取到：Puppet target=... action=describe instance=MainForm（一般不必，稍后再看）。");
-            sb.AppendLine("读全文按返回的 nextLine 翻页到 0；按行号改时只读目标区段。不需要先探测 manifest、不需要读文档。");
-            sb.AppendLine("规则：只改这个文件，不要动其它文件；不要用 WriteFile 改它（会与面板冲突）。");
-            if (_spec.Persistent)
-                sb.Append("这是持久态目标：每次改动直接写盘、立即生效，没有「保存」这一步，也不要调 TargetRequestSave。改完一句话说明改了什么。");
+            if (folder)
+            {
+                sb.AppendLine("先 TargetFolderList 看现状，改完再列一次核对；左栏的树随磁盘实时刷新，用户看得见每一步。");
+                sb.Append("这是文件夹目标：TargetFolderCreate / TargetFolderRename / TargetFolderDelete 直接落盘、立即生效，"
+                    + "没有「保存」这一步，也不要调 TargetRequestSave。改完一句话说明改了什么。");
+            }
             else
-                sb.Append("改动只进内存并实时显示；写盘只由用户点保存按钮触发——TargetRequestSave 只标记待确认，不要谎报已保存。改完一句话说明改了什么。");
+            {
+                sb.AppendLine("读全文按返回的 nextLine 翻页到 0；按行号改时只读目标区段。不需要先探测 manifest、不需要读文档。");
+                sb.AppendLine("规则：只改这个文件，不要动其它文件；不要用 WriteFile 改它（会与面板冲突）。");
+                if (_spec.Persistent)
+                    sb.Append("这是持久态目标：每次改动直接写盘、立即生效，没有「保存」这一步，也不要调 TargetRequestSave。改完一句话说明改了什么。");
+                else
+                    sb.Append("改动只进内存并实时显示；写盘只由用户点保存按钮触发——TargetRequestSave 只标记待确认，不要谎报已保存。改完一句话说明改了什么。");
+            }
             return sb.ToString();
         }
 
@@ -1236,6 +1363,9 @@ namespace OpenLoop.App
         private void OnClose(object sender, EventArgs e)
         {
             if (!ResolveDirty(Localization.T("TargetActionClose"))) return;
+            // 独立窗口里点面板的 ×：两件事都要做——关掉独立窗口（控件搬回面板）再收起左栏。
+            // 只发 CloseRequested 的话窗口要是没被真正关掉，就剩一个被搬空的白窗口。
+            BringBack();
             CloseRequested?.Invoke();
         }
 
@@ -1259,7 +1389,12 @@ namespace OpenLoop.App
 
         private void OnUndock(object sender, EventArgs e)
         {
-            if (_undocked != null && !_undocked.IsDisposed) { _undocked.Activate(); return; }
+            // 二态复用：独立窗口时再点一下 = 收回左栏（与 BrowserView 的 dock/undock 同一手感）
+            if (_undocked != null && !_undocked.IsDisposed)
+            {
+                BringBack();
+                return;
+            }
             Touch();
 
             var form = new Form
@@ -1275,27 +1410,54 @@ namespace OpenLoop.App
             Controls.Remove(_bar);
             if (_preview != null) Controls.Remove(_preview);
             if (_markdownHost != null) Controls.Remove(_markdownHost);
+            if (_tree != null) Controls.Remove(_tree);
             form.Controls.Add(_text);
             if (_preview != null) form.Controls.Add(_preview);
             if (_markdownHost != null) form.Controls.Add(_markdownHost);
+            if (_tree != null) form.Controls.Add(_tree);
             form.Controls.Add(_bannerBar);
             form.Controls.Add(_bar);
             _text.Dock = DockStyle.Fill;
             form.FormClosed += (_, _) =>
             {
+                bool userClosed = !_docking;   // 用户点窗体的 X：独立窗口消失即收起左栏
+                _docking = false;
                 _undocked = null;
                 if (IsDisposed) return;
                 Controls.Add(_text);
                 if (_preview != null) Controls.Add(_preview);
                 if (_markdownHost != null) Controls.Add(_markdownHost);
+                if (_tree != null) Controls.Add(_tree);
                 Controls.Add(_bannerBar);
                 Controls.Add(_bar);
                 Controls.SetChildIndex(_text, 0);
+                if (_tree != null) Controls.SetChildIndex(_tree, 0);
                 ApplyView();
+                ApplyUndockButton();
                 FitBanner();
+                // 用户主动关掉独立窗口 = 收起左栏（面板是竖窄栏，独立窗口是它的主形态）
+                if (userClosed) CloseRequested?.Invoke();
             };
             _undocked = form;
             form.Show();
+            ApplyUndockButton();
+        }
+
+        /// <summary>把独立窗口搬回面板（按钮二态的另一半；面板被折叠/换目标时也走它）。</summary>
+        private void BringBack()
+        {
+            if (_undocked == null || _undocked.IsDisposed) return;
+            _docking = true;
+            _undocked.Close();
+        }
+
+        /// <summary>undock 按钮按当前形态换图标与 tooltip：面板里=搬出去，独立窗口里=搬回来。</summary>
+        private void ApplyUndockButton()
+        {
+            if (IsDisposed) return;
+            bool undocked = _undocked != null && !_undocked.IsDisposed;
+            _btnUndock.IconSvg = UiIcons.Of(undocked ? UiIcons.Dock : UiIcons.Undock, UiStyle.Text);
+            _tips.SetToolTip(_btnUndock, Localization.T(undocked ? "TargetTipDock" : "TargetTipUndock"));
         }
 
         // ---------------- 读写的字节保真 ----------------

@@ -254,12 +254,15 @@ namespace OpenLoop.Core.Agent
                 // 长时间无输出（OpenCodeStalledException）也走这里：上游压完的摘要直接回灌，不必重调模型。
                 state.ContextOverflows++;
                 context.OnRestart?.Invoke();
+                // 错误文案里带了真实上限就学下来：本进程内同模型之后按这个值压缩与显示占用，
+                // 不再一次次拿整段超长前缀去撞墙（自报窗口虚高的免费模型靠这条收敛）。
+                LearnLimit(context, ex.Message);
                 int tailTokens = AgentContext.TailTokenBudget(
                     context.ContextLimit, context.Policy.CompressKeepTokens);
                 int before = state.LastPromptTokens is { } prompt && prompt > 0
                     ? prompt
                     : AgentContext.EstimateTokens(state.Messages);
-            List<LlmMessage> compressed = null;
+                List<LlmMessage> compressed = null;
                 // OpenCode 撞上限时自己会先压一次上下文（type=compaction 的消息里有摘要）。
                 // 有摘要就用它重建历史：信息比整段丢弃多，也不必再调一次模型写摘要（同样可能卡）。
                 // 没压完（压缩本身卡住）才退回确定性丢中间段。
@@ -292,6 +295,15 @@ namespace OpenLoop.Core.Agent
                 state.Result.Guards.Compressions++;
                 CompressionStep.Record(state, before, compressed);
                 return AgentStepResult.Continue(new ReplaceMessagesEffect(compressed));
+            }
+            catch (Exception ex) when (state.ContextOverflows >= context.Policy.CompressRetries
+                                       && (AgentContext.IsContextOverflow(ex.Message)
+                                           || ex is OpenLoop.Core.OpenCode.OpenCodeStalledException))
+            {
+                // 压缩重试已用尽：仍把错误文案里的真实上限学下来，下一轮/下次按它压缩再报错，
+                // 别再拿同一个超长前缀撞同一堵墙。
+                LearnLimit(context, ex.Message);
+                throw;
             }
             catch (DegenerateOutputException ex)
             {
@@ -382,6 +394,24 @@ namespace OpenLoop.Core.Agent
             effects.Add(new AppendMessageEffect("assistant", content));
             effects.Add(new RecordUsageEffect(completion?.Cost));
             return AgentStepResult.Continue(effects.ToArray());
+        }
+
+        /// <summary>
+        /// 错误文案里带了真实上限就学下来（按通道报的模型 id 记账），并立刻把本轮的压缩阈值往下调：
+        /// 同一个模型后面几步不必再拿同样的超长前缀去撞墙。通道报不出模型 id 时什么都做不了。
+        /// </summary>
+        private static void LearnLimit(AgentRunContext context, string message)
+        {
+            int parsed = LearnedContextLimit.Parse(message);
+            if (parsed <= 0) return;
+            if (context.Reasoner is not IModelIdentified identified) return;
+            string model = identified.ModelId?.Trim();
+            if (string.IsNullOrEmpty(model)) return;
+
+            LearnedContextLimit.Learn(model, parsed);
+            // 只收紧不放松：学到的值比当前配置更小时当场生效。
+            if (parsed < context.ContextLimit || context.ContextLimit <= 0)
+                context.ContextLimit = parsed;
         }
     }
 

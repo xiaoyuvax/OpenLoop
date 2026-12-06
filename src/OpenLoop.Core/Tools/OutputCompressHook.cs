@@ -44,7 +44,7 @@ namespace OpenLoop.Core.Tools
             if (result == null || !result.Ok || string.IsNullOrEmpty(result.Data)) return Keep();
             // 后台命令（Pending）只回 ACK，不收编
             if (result.Pending) return Keep();
-            // 只对「执行后才知道大小」的工具收编；ReadFile 已内建骨架，ListDir/ReadSkill/ReadEvidence 输出小
+            // 只对「执行后才知道大小」的工具收编；ReadFile/ReadSkill 已内建骨架并自记统计，ListDir/ReadEvidence 输出小
             string tool = call.Tool;
             if (tool is "ReadFile" or "ListDir" or "ReadSkill" or "ReadEvidence") return Keep();
 

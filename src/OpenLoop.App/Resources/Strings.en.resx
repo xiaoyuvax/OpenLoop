@@ -95,8 +95,20 @@
 
 Allow?</value>
   </data>
-  <data name="ApproveTitle" xml:space="preserve">
-    <value>Confirmation</value>
+  <data name="AboutReadme" xml:space="preserve">
+    <value>Readme.md</value>
+  </data>
+  <data name="AboutReadmeFailed" xml:space="preserve">
+    <value>Failed to read Readme: </value>
+  </data>
+  <data name="AboutRepo" xml:space="preserve">
+    <value>GitHub repository</value>
+  </data>
+  <data name="AboutRepoHint" xml:space="preserve">
+    <value>Open the project's repository page</value>
+  </data>
+  <data name="AboutNoReadme" xml:space="preserve">
+    <value>No Readme file</value>
   </data>
   <data name="AboutVersions" xml:space="preserve">
     <value>Component versions</value>
@@ -1078,11 +1090,29 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="Properties" xml:space="preserve">
     <value>Properties</value>
   </data>
+  <data name="Builtin" xml:space="preserve">
+    <value>Built-in</value>
+  </data>
+  <data name="BuiltinModelCount" xml:space="preserve">
+    <value>{0} models</value>
+  </data>
+  <data name="BuiltinTag" xml:space="preserve">
+    <value> (built-in)</value>
+  </data>
   <data name="Provider" xml:space="preserve">
     <value>Provider</value>
   </data>
   <data name="ProviderBuiltInHint" xml:space="preserve">
     <value>Built-in provider: click "Fetch models" to sync its model list. Checked=enabled, unchecked=disabled (left out of model dropdowns).</value>
+  </data>
+  <data name="ProviderBuiltinRow" xml:space="preserve">
+    <value>Built-in provider: {0}. Source: {1}. URL, key and models are managed by OpenLoop directly; read-only here.</value>
+  </data>
+  <data name="Probing" xml:space="preserve">
+    <value>Probing…</value>
+  </data>
+  <data name="Reprobe" xml:space="preserve">
+    <value>Re-probe</value>
   </data>
   <data name="ProviderCustomHint" xml:space="preserve">
     <value>Custom provider: add model ids one by one (e.g. gpt-4o-mini). Checked=enabled, unchecked=disabled (left out of model dropdowns).</value>
@@ -1311,6 +1341,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="Start" xml:space="preserve">
     <value>Start</value>
+  </data>
+  <data name="SessionId" xml:space="preserve">
+    <value>Session id</value>
   </data>
   <data name="Status" xml:space="preserve">
     <value>Status</value>
@@ -2650,8 +2683,8 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name="Puppet 核验" xml:space="preserve">
     <value>Puppet checks</value>
   </data>
-  <data name="自动分类" xml:space="preserve">
-    <value>Auto-classify</value>
+  <data name="筛选可Puppet核验项" xml:space="preserve">
+    <value>Filter Puppet-verifiable</value>
   </data>
   <data name="启动核验会话" xml:space="preserve">
     <value>Start check session</value>
@@ -2666,7 +2699,7 @@ Restarting the shell now interrupts them. Continue anyway?</value>
     <value>What went wrong (goes into the new source finding)</value>
   </data>
   <data name="LedgerVerifyManualHint" xml:space="preserve">
-    <value>Points to verify after a change (need a human look). {0} unclassified: use Auto-classify or the context menu.</value>
+    <value>Points to verify after a change (need a human look). {0} unclassified: use Filter Puppet-verifiable or the context menu.</value>
   </data>
   <data name="LedgerVerifyManualHintNone" xml:space="preserve">
     <value>Points to verify after a change (need a human look).</value>
@@ -2767,11 +2800,8 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name=")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数）。" xml:space="preserve">
     <value>); you can also set offset (first turn), step (first step within each turn), steps (tool steps per turn, -1 = all), query (full-text search over user / tool / reply, returns hit turns and hit count).</value>
   </data>
-  <data name="/agentsmd &lt;要求&gt;：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）" xml:space="preserve">
-    <value>/agentsmd &lt;request&gt;: change AGENTS.md from a side session (no request = open the editor)</value>
-  </data>
-  <data name="/globalagents &lt;要求&gt;：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）" xml:space="preserve">
-    <value>/globalagents &lt;request&gt;: change the global AGENTS.md (no request = open the editor)</value>
+  <data name="/agentsmd &lt;要求&gt;：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global &lt;要求&gt; 改全局 AGENTS.md（原 /globalagents 并入）" xml:space="preserve">
+    <value>/agentsmd &lt;request&gt;: change AGENTS.md (no request = open the editor); /agentsmd global &lt;request&gt;: change the global AGENTS.md (formerly /globalagents)</value>
   </data>
   <data name="/loopapp &lt;描述&gt;：由本会话生成一个 LoopApp 单页界面（表格/表单/图表等）" xml:space="preserve">
     <value>/loopapp &lt;description&gt;: generate a single-page LoopApp UI in this session (table / form / chart)</value>
@@ -2835,7 +2865,7 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value>Features and rules</value>
   </data>
   <data name="Harness 方案" xml:space="preserve">
-    <value>Harness plan</value>
+    <value>Harness</value>
   </data>
   <data name="LedgerAdoptConfirm" xml:space="preserve">
     <value>Adopt this candidate? A new active version is written (rollback is available).</value>
@@ -2991,10 +3021,10 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value>Hide this hint (editing and saving are unaffected)</value>
   </data>
   <data name="TargetCommandAgents" xml:space="preserve">
-    <value>/agentsmd &lt;requirement&gt; (/agents is the same)</value>
+    <value>/agentsmd &lt;requirement&gt;</value>
   </data>
   <data name="TargetCommandGlobal" xml:space="preserve">
-    <value>/globalagents &lt;requirement&gt;</value>
+    <value>/agentsmd global &lt;requirement&gt;</value>
   </data>
   <data name="TargetCommandSystem" xml:space="preserve">
     <value>/sysprompt &lt;requirement&gt;</value>
@@ -3036,10 +3066,46 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value> (preview shows the saved version; it updates after saving)</value>
   </data>
   <data name="TargetCommandFileDesc" xml:space="preserve">
-    <value>/tcf &lt;path&gt;: open a workspace svg/html/gltf file for visual editing (with preview); after it opens just state what you want</value>
+    <value>/tcf [path]: no path opens the workspace folder; the path can be fuzzy (plan.md, docs/plan.md both work); folders open the folder manager, files open by type; after it opens just state what you want</value>
   </data>
-  <data name="SessionTargetPathNeeded" xml:space="preserve">
-    <value>/tcf needs a file path inside this workspace (for example assets/logo.svg)</value>
+  <data name="TargetBannerFolder" xml:space="preserve">
+    <value>This is a folder target: the tree follows the disk live. Right-click to create / rename / delete, or let the agent use the TargetFolder* actions — changes are written immediately, there is no Save step.</value>
+  </data>
+  <data name="TargetFolderMore" xml:space="preserve">
+    <value>(more…)</value>
+  </data>
+  <data name="OK" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="TargetFolderNewFolder" xml:space="preserve">
+    <value>New folder</value>
+  </data>
+  <data name="TargetFolderNewFile" xml:space="preserve">
+    <value>New file</value>
+  </data>
+  <data name="TargetFolderRename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="TargetFolderOpenFile" xml:space="preserve">
+    <value>Open file</value>
+  </data>
+  <data name="TargetFolderReveal" xml:space="preserve">
+    <value>Show in Explorer</value>
+  </data>
+  <data name="TargetFolderDeleteAsk" xml:space="preserve">
+    <value>Delete permanently? This cannot be undone: {0}</value>
+  </data>
+  <data name="TargetPathNotFound" xml:space="preserve">
+    <value>Target not found: {0} ({1})</value>
+  </data>
+  <data name="TargetPathNotFoundNone" xml:space="preserve">
+    <value>no similar file or folder</value>
+  </data>
+  <data name="TargetPathSuggestions" xml:space="preserve">
+    <value>closest: {0}</value>
   </data>
   <data name="TargetTipViewMarkdown" xml:space="preserve">
     <value>Switch to the Markdown rendered view (markdown targets only; read-only — click again to return to editable source)</value>
@@ -3064,6 +3130,9 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   </data>
   <data name="TargetTipUndock" xml:space="preserve">
     <value>Separate window: text and toolbar move together</value>
+  </data>
+  <data name="TargetTipDock" xml:space="preserve">
+    <value>Back to sidebar: move text and toolbar back</value>
   </data>
   <data name="TargetUnsavedAsk" xml:space="preserve">
     <value>"{0}" has unsaved changes.
@@ -3354,6 +3423,9 @@ Cancel = do not {1}</value>
   <data name="步数" xml:space="preserve">
     <value>Steps</value>
   </data>
+  <data name="睡眠" xml:space="preserve">
+    <value>Sleeping</value>
+  </data>
   <data name="等待回调" xml:space="preserve">
     <value>Awaiting callback</value>
   </data>
@@ -3380,6 +3452,12 @@ Cancel = do not {1}</value>
   </data>
   <data name="重置为未分诊" xml:space="preserve">
     <value>Reset to untriaged</value>
+  </data>
+  <data name="强制结束" xml:space="preserve">
+    <value>Force terminate</value>
+  </data>
+  <data name="强制结束失败" xml:space="preserve">
+    <value>Force terminate failed</value>
   </data>
   <data name="转为源码类" xml:space="preserve">
     <value>Move to source findings</value>
@@ -3416,6 +3494,48 @@ Cancel = do not {1}</value>
   </data>
   <data name="FontLarge" xml:space="preserve">
     <value>Large</value>
+  </data>
+  <data name="详情" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="LedgerDetailCount" xml:space="preserve">
+    <value>{0} items</value>
+  </data>
+  <data name="类型: " xml:space="preserve">
+    <value>Type: </value>
+  </data>
+  <data name="级别: " xml:space="preserve">
+    <value>Severity: </value>
+  </data>
+  <data name="方向: " xml:space="preserve">
+    <value>Target: </value>
+  </data>
+  <data name="核验: " xml:space="preserve">
+    <value>Check: </value>
+  </data>
+  <data name="批次: " xml:space="preserve">
+    <value>Batch: </value>
+  </data>
+  <data name="类别: " xml:space="preserve">
+    <value>Kind: </value>
+  </data>
+  <data name="备注: " xml:space="preserve">
+    <value>Note: </value>
+  </data>
+  <data name="摘要" xml:space="preserve">
+    <value>Summary</value>
+  </data>
+  <data name="证据" xml:space="preserve">
+    <value>Evidence</value>
+  </data>
+  <data name="建议" xml:space="preserve">
+    <value>Suggestion</value>
+  </data>
+  <data name="LedgerStatusVerified" xml:space="preserve">
+    <value>Verified</value>
+  </data>
+  <data name="LedgerSelfReportedSuffix" xml:space="preserve">
+    <value> (self-reported, untriaged)</value>
   </data>
   <data name="ConfirmExitTitle" xml:space="preserve">
     <value>Quit OpenLoop</value>

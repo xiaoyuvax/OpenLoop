@@ -107,6 +107,10 @@ namespace OpenLoop.App
         public const string Undock =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M3 5h13v3h-2V7H5v10h3v2H3zM10 9h11v11H10zm2 2v7h7v-7z'/></svg>";
 
+        /// <summary>把独立窗口搬回侧栏（undock 的二态另一半）。</summary>
+        public const string Dock =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M3 5h9v2H5v10h7v2H3zM13 8h9v3h-2V10h-5v9h3v-3h-2v-2h4v9h-2v-1h-5z'/></svg>";
+
         /// <summary>Loop 标识：同心圆（OpenLoop 自己的 Worker），与 Worker 的纯文字标题区分。</summary>
         public const string Loop =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 3a7 7 0 100 14 7 7 0 000-14zm0 4a3 3 0 110 6 3 3 0 010-6z'/></svg>";
@@ -172,6 +176,11 @@ namespace OpenLoop.App
         public static string Wait(Color color) =>
             $"<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9' fill='none' stroke='{Hex(UiStyle.Wait)}' stroke-width='3'/>"
             + $"<path d='M12 6v7l5 3' fill='none' stroke='{Hex(color)}' stroke-width='3' stroke-linecap='round'/></svg>";
+
+        /// <summary>睡眠（zzZ）：长时间没有思维链/工具输出，宿主将断开并继续；与「等待回调」同一橙色系、更重一档。</summary>
+        public static string Sleep(Color color) =>
+            $"<svg viewBox='0 0 24 24'><g fill='none' stroke='{Hex(color)}' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'>"
+            + "<path d='M3 5h5.5L3 10.5h5.5'/><path d='M10 9h7l-7 7h7'/><path d='M17 2.5h4.5L17 7h4.5'/></g></svg>";
 
         /// <summary>呼吸动画的帧数：运行中的标签页图标在底色与本色之间来回渐变。</summary>
         public const int BreathFrames = 8;

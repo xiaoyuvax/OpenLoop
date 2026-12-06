@@ -93,6 +93,7 @@ namespace OpenLoop.App
             // 后台命令明细页（Shell background=true）：任务由快照推进来，点日志进「文件」页
             _tasksView = new BackgroundTasksView { Dock = DockStyle.Fill, Visible = false };
             _tasksView.OpenLog = ShowFilePage;
+            _tasksView.KillTask = t => KillBackgroundTask(t);
             _sideHost.Controls.Add(_tasksView);
             // 「后台」页按需出现：有后台命令在跑时才插这一页（见 ApplyTasks）
         }
@@ -244,6 +245,11 @@ namespace OpenLoop.App
                 Browser?.LoopAppOpen(slug);
             };
             _targetPane.CloseRequested += CloseTarget;
+            // 标题栏右键「改进此页」：与面板本体右键同一对象（宿主按同一个区域描述起改进会话）
+            _targetPane.ImproveRequested += () =>
+                ImprovePageRequested?.Invoke(Session, "目标面板（左栏）");
+            // 文件夹管理器里双击/右键打开文件：换成本会话的文件目标（面板不另开）
+            _targetPane.FileOpenRequested += path => OpenTarget(TargetSpec.FileKind, path: path);
             // SplitContainer 面板的「改进此面板」：宿主取 Panel 内 Dock=Fill 的内容控件，右键在聊天流/侧栏/目标面板上呼出
             AttachSplitMenus(region => region switch
             {
@@ -741,6 +747,18 @@ namespace OpenLoop.App
             catch (Exception ex) { AppLog.Warn("停止任务失败：" + ex.Message); }
         }
 
+        /// <summary>「后台」页右键「强制结束」：让 A 杀进程树并以宿主消息告知会话。</summary>
+        private async void KillBackgroundTask(OpenLoop.Core.Tools.Builtin.BackgroundTaskView task)
+        {
+            if (task == null || Session == null) return;
+            try { await Client.KillBackgroundAsync(Session.Id, task.StartedAtMs); }
+            catch (Exception ex)
+            {
+                AppLog.Warn("强制结束后台命令失败：" + ex.Message);
+                Notify(Localization.T("强制结束失败"), ex.Message, error: true);
+            }
+        }
+
         private void OnViewLoad(object sender, EventArgs e)
         {
             if (Session == null) return;
@@ -765,30 +783,34 @@ namespace OpenLoop.App
         /// 面板只读，用户通过聊天让 agent 改；文件一变面板立刻刷新，模板同时登记进账本。
         /// 以后加 svg / 网页等目标只是多一个 TargetSpec 与呈现控件。
         /// </summary>
-        internal void OpenTarget(string kind, string targetWorkspace = null, string path = null)
+        internal bool OpenTarget(string kind, string targetWorkspace = null, string path = null)
         {
             string workspace = targetWorkspace ?? Session?.Workspace ?? "";
             if (kind != TargetSpec.GlobalAgentsKind
                 && (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)))
             {
                 Notify(Localization.T("请选择工作目录"), Localization.T("工作目录不存在：") + workspace, error: true);
-                return;
+                return false;
             }
 
             TargetSpec spec;
             try
             {
-                spec = kind == TargetSpec.FileKind ? TargetSpec.File(workspace, path)
+                // file / folder 都按路径解析：写法不要求精确（plan.md、docs/plan.md、/docs/plan.md 都行），
+                // 空路径 = 工作区文件夹；命中文件夹自动开文件夹管理器，命中文件按扩展名选编辑器
+                spec = kind is TargetSpec.FileKind or TargetSpec.FolderKind
+                    ? TargetSpec.FromPath(workspace, path, ApproveOutside)
                     : kind == TargetSpec.GlobalAgentsKind ? TargetSpec.GlobalAgents()
                     : kind == TargetSpec.AgentsKind ? TargetSpec.Agents(workspace) : TargetSpec.Prompt(workspace);
             }
             catch (Exception ex)
             {
                 Notify(Localization.T("SessionTargetOpenFailed"), ex.Message, error: true);
-                return;
+                return false;
             }
 
-            if (!_targetPane.Bind(spec, Session?.Id ?? "", _ => SyncTarget(kind, workspace))) return;
+            // 用解析后的实际类型登记：/tcf 传的是 folder，命中文件时不能按 folder 去同步提示词
+            if (!_targetPane.Bind(spec, Session?.Id ?? "", _ => SyncTarget(spec.Kind, workspace))) return false;
             NeedsFullView?.Invoke();
             _targetSplit.Panel1Collapsed = false;
             // 折叠态刚解除时 SplitContainer 还没重算 Width，同步量 SplitterDistance 会被夹回 0、
@@ -800,7 +822,14 @@ namespace OpenLoop.App
                 _targetSplit.PerformLayout();
                 ApplyTargetLayout();
             }));
+            return true;
         }
+
+        /// <summary>打开工作区外路径前问一次（与工具调用的越界审批同一口径）。</summary>
+        private bool ApproveOutside(string path)
+            => ApprovalGate.Ask(this, _settings,
+                   new ApprovalRequest(ApprovalKind.OutsideWorkspace, "tcf", path,
+                       "打开工作区外的路径", Session?.Title), Session?.Workspace) != ApprovalDecision.Deny;
 
         /// <summary>关闭只是折叠：内容与脏标志留在面板里（TCF 的「关闭=隐藏」）。</summary>
         private void CloseTarget()
@@ -812,8 +841,8 @@ namespace OpenLoop.App
         /// <summary>模板改了要登记成账本特征并激活，否则 ActiveTemplate 回退内置默认。</summary>
         private void SyncTarget(string kind, string workspace)
         {
-            // 全局 AGENTS.md 跨工作区、普通文件不是 Harness 对象：都不登记账本
-            if (kind == TargetSpec.GlobalAgentsKind || kind == TargetSpec.FileKind) return;
+            // 全局 AGENTS.md 跨工作区、普通文件与文件夹不是 Harness 对象：都不登记账本
+            if (kind == TargetSpec.GlobalAgentsKind || kind == TargetSpec.FileKind || kind == TargetSpec.FolderKind) return;
             try
             {
                 // A/B 评测模式下改的是候选包：未过考核不登记、不激活
@@ -840,20 +869,35 @@ namespace OpenLoop.App
                 _targetSplit.SplitterDistance = distance;
         }
 
-        /// <summary>/sysprompt、/agentsmd（/agents 同义）、/globalagents：识别命令并切出要求。</summary>
+        /// <summary>/sysprompt、/agentsmd：识别命令并切出要求。
+        /// /agentsmd 后面第一个词是 global 时改全局 AGENTS.md（原 /globalagents 命令并入这里）。</summary>
         internal static bool TargetCommand(string text, out string kind, out string request)
         {
             kind = "";
             request = "";
             string command = IsCommand(text, "/sysprompt") ? "/sysprompt"
-                : IsCommand(text, "/globalagents") ? "/globalagents"
-                : IsCommand(text, "/agentsmd") ? "/agentsmd"
-                : IsCommand(text, "/agents") ? "/agents" : null;
+                : IsCommand(text, "/agentsmd") ? "/agentsmd" : null;
             if (command == null) return false;
-            kind = command == "/sysprompt" ? TargetSpec.PromptKind
-                : command == "/globalagents" ? TargetSpec.GlobalAgentsKind
-                : TargetSpec.AgentsKind;
+            kind = command == "/sysprompt" ? TargetSpec.PromptKind : TargetSpec.AgentsKind;
             request = text[command.Length..].Trim();
+            // /agentsmd global [<要求>] → 全局 AGENTS.md；其余照旧改本工作区 AGENTS.md
+            if (kind == TargetSpec.AgentsKind && GlobalScope(request, out string rest))
+            {
+                kind = TargetSpec.GlobalAgentsKind;
+                request = rest;
+            }
+            return true;
+        }
+
+        /// <summary>第一个词是 global（大小写不敏感）就是全局作用域；返回去掉该词后的剩余内容。</summary>
+        private static bool GlobalScope(string request, out string rest)
+        {
+            rest = request ?? "";
+            string body = rest.Trim();
+            int space = body.IndexOfAny([' ', '\t', '\n']);
+            string token = space < 0 ? body : body[..space];
+            if (!string.Equals(token, "global", StringComparison.OrdinalIgnoreCase)) return false;
+            rest = space < 0 ? "" : body[(space + 1)..].Trim();
             return true;
         }
 
@@ -1139,6 +1183,7 @@ namespace OpenLoop.App
                 _detailWorkspace = workspace;
                 _tips.SetToolTip(_lblDWorkspace, workspace);
             }
+            _lblDSessionId.Text = Localization.T("SessionId") + ": " + (Session?.Id ?? "—");
             _lblDModel.Text = Localization.T("Model") + ": " + (string.IsNullOrWhiteSpace(DetailModel) ? "—" : DetailModel);
             _lblDEffort.Text = Localization.T("Effort") + ": " + effort;
             _lblDCost.Text = Localization.T("Cost") + ": " + _lblCost.Text.Replace(Localization.T("Cost") + ": ", "");
@@ -1221,8 +1266,7 @@ namespace OpenLoop.App
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
             ("/tcf", Localization.T("TargetCommandFileDesc")),
-            ("/agentsmd", Localization.T("/agentsmd <要求>：由本会话的旁路会话改 AGENTS.md（不带要求=打开编辑器）")),
-            ("/globalagents", Localization.T("/globalagents <要求>：改 OpenLoop 全局 AGENTS.md（不带要求=打开编辑器）")),
+            ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global <要求> 改全局 AGENTS.md（原 /globalagents 并入）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
             ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新会话（可继续对话）并跳转")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
@@ -1233,7 +1277,7 @@ namespace OpenLoop.App
         /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
         private static readonly HashSet<string> FullViewCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/sysprompt", "/agents", "/agentsmd", "/globalagents", "/tcf", "/fork"
+            "/btw", "/sysprompt", "/agentsmd", "/tcf", "/fork"
         };
 
         /// <summary>
@@ -1385,15 +1429,15 @@ namespace OpenLoop.App
                 return (true, Localization.T(removed ? "SessionQueueRemoved" : "SessionQueueUpdated"));
             }
 
-            // /tcf <路径>：打开工作区文件的目标面板（svg / html / gltf 带预览）
+            // /tcf [路径]：不带路径 = 工作区文件夹；写法不要求精确（plan.md、docs/plan.md、/docs/plan.md 都行），
+            // 命中文件夹开文件夹管理器，命中文件按扩展名选编辑器（svg / html / gltf 带预览）
             if (TargetFileCommand(text, out string targetPath, out string targetRequest))
             {
-                if (targetPath.Length == 0)
+                if (!OpenTarget(TargetSpec.FolderKind, path: targetPath))
                 {
                     _txtInput.Clear();
-                    return (true, Localization.T("SessionTargetPathNeeded"));
+                    return (true, Localization.T("SessionTargetOpenFailed"));
                 }
-                OpenTarget(TargetSpec.FileKind, path: targetPath);
                 if (targetRequest.Length == 0)
                 {
                     _txtInput.Clear();
@@ -1403,8 +1447,8 @@ namespace OpenLoop.App
                 text = targetRequest;
             }
 
-            // /sysprompt、/agentsmd：打开左栏目标面板；带要求时把要求当普通消息发给本会话，
-            // 由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）
+            // /sysprompt、/agentsmd（/agentsmd global 改全局 AGENTS.md）：打开左栏目标面板；
+            // 带要求时把要求当普通消息发给本会话，由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）
             if (TargetCommand(text, out string kind, out string request))
             {
                 OpenTarget(kind);

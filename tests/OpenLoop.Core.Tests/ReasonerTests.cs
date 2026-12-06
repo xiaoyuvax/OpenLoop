@@ -577,6 +577,31 @@ public sealed class ReasonerTests
     }
 
     [Fact]
+    public void Api_error_brief_with_type_keeps_error_code()
+    {
+        // 429 限流消息要对齐 provider.free-limit 的「type：message」形状（用户反馈 2026-12-06）
+        string body = """{"error":{"message":"Daily usage limit exceeded: at most 5 pts per day","type":"provider.free-limit","status":429}}""";
+        Assert.Equal("provider.free-limit：Daily usage limit exceeded: at most 5 pts per day",
+            OpenAiCompatibleReasoner.ErrorBriefWithType(body));
+
+        // AMD 中转多包一层 detail 也一样取到 type
+        string nested = """{"detail":{"error":{"message":"Model 'DeepSeek-V4-Flash' is at capacity; Please retry in 5 seconds.","type":"rate_limit_error"}}}""";
+        Assert.Equal("rate_limit_error：Model 'DeepSeek-V4-Flash' is at capacity; Please retry in 5 seconds.",
+            OpenAiCompatibleReasoner.ErrorBriefWithType(nested));
+
+        // message 已以 type 开头：不重复
+        string dup = """{"error":{"message":"provider.free-limit：Free usage limit reached.","type":"provider.free-limit"}}""";
+        Assert.Equal("provider.free-limit：Free usage limit reached.",
+            OpenAiCompatibleReasoner.ErrorBriefWithType(dup));
+
+        // 没有 type 或非 JSON：退回 ErrorBrief
+        Assert.Equal("model is temporarily rate-limited upstream",
+            OpenAiCompatibleReasoner.ErrorBriefWithType("""{"error":{"message":"model is temporarily rate-limited upstream","code":429}}"""));
+        Assert.Equal("gateway exploded", OpenAiCompatibleReasoner.ErrorBriefWithType("gateway exploded"));
+        Assert.Empty(OpenAiCompatibleReasoner.ErrorBriefWithType(""));
+    }
+
+    [Fact]
     public void Backoff_Doubles_And_Caps_At_30s()
     {
         Assert.Equal(1000, OpenAiCompatibleReasoner.BackoffDelayMs(1));

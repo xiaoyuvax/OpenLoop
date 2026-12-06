@@ -56,6 +56,15 @@ namespace OpenLoop.Core.Reasoning
         Action<string> OnNotice { get; set; }
     }
 
+    /// <summary>
+    /// 通道能报出「当前模型 id」时实现它：上下文超限的错误文案学回来的真实窗口要按模型记账。
+    /// 报不出（外部进程通道等）就不实现，学习逻辑自动跳过。
+    /// </summary>
+    public interface IModelIdentified
+    {
+        string ModelId { get; }
+    }
+
     /// <summary>可选的流式通道：每来一段就回调，返回最终完整结果。</summary>
     public interface IStreamingReasoner
     {

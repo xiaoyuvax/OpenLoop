@@ -28,6 +28,9 @@ namespace OpenLoop.App
         /// <summary>等待后台回调（时钟外环）：与 Web 壳同一颗橙色。</summary>
         public static Color Wait { get; private set; } = Color.FromArgb(250, 173, 20);
 
+        /// <summary>睡眠/静默（zzZ 图标）：橙色系里更重的一档，与「等待回调」区分。</summary>
+        public static Color Sleep { get; private set; } = Color.FromArgb(230, 126, 34);
+
         /// <summary>agent 自动插入的提示（协作提示 / 协作监测汇报）底色：Windows 标准色 LightYellow。</summary>
         public static Color AutoInsertBack { get; private set; } = Color.FromArgb(255, 255, 224);
 

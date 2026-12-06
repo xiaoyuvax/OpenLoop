@@ -13,7 +13,7 @@ namespace OpenLoop.Core.Reasoning
     /// 代价：长任务期间界面只能靠工具状态提示，不能用逐 token 输出。
     /// OpenRouter 会自动请求 usage.include，以便把真实成本记进账本。
     /// </summary>
-    public sealed class OpenAiCompatibleReasoner : IReasoner, IStreamingReasoner
+    public sealed class OpenAiCompatibleReasoner : IReasoner, IStreamingReasoner, IModelIdentified
     {
         private static readonly HttpClient Http = new(new SocketsHttpHandler())
         {
@@ -82,8 +82,11 @@ namespace OpenLoop.Core.Reasoning
 
         private sealed class ImagesUnsupportedException : Exception;
 
-        /// <summary>Request-level output token cap (max_tokens); <=0 means unlimited. Set by host from the task budget.</summary>
+        /// <summary>Request-level output token cap (max_tokens); &lt;=0 means unlimited. Set by host from the task budget.</summary>
         public int MaxOutputTokens { get; set; }
+
+        /// <summary>请求里的模型名（学习「撞过的真实窗口」时按它记账）。</summary>
+        public string ModelId => _model;
 
         /// <summary>
         /// 调用频率限制（次/分，0 = 不限制）：发请求前在一分钟窗口里排队，避免把上游打到 429。
@@ -383,7 +386,7 @@ namespace OpenLoop.Core.Reasoning
                     throw new UpstreamStreamFailureException(
                         $"网关连续 {transientAttempt} 次返回 HTTP {code}，已停止重试。");
                 await RetryLaterAsync(transientAttempt,
-                    code == 429 ? $"接口限流（429）：{ErrorBrief(body)}" : $"HTTP {code}", ct);
+                    code == 429 ? $"接口限流（429）：{ErrorBriefWithType(body)}" : $"HTTP {code}", ct);
             }
         }
 
@@ -472,7 +475,7 @@ namespace OpenLoop.Core.Reasoning
             => (int)Math.Min(30_000, 1000d * Math.Pow(2, Math.Clamp(attempt - 1, 0, 5)));
 
         private static InvalidOperationException ApiError(int code, string phrase, string body)
-            => new($"模型接口返回 {code} {phrase}：{ErrorBrief(body)}");
+            => new($"模型接口返回 {code} {phrase}：{ErrorBriefWithType(body)}");
 
         /// <summary>网关错误体优先取 error.message（人话），拿不到再退回截断的原文。</summary>
         internal static string ErrorBrief(string body)
@@ -502,6 +505,44 @@ namespace OpenLoop.Core.Reasoning
                    && message.ValueKind == JsonValueKind.String
                     ? message.GetString()
                     : null;
+        }
+
+        /// <summary>
+        /// 错误体带类型号（error.type，如 provider.free-limit / rate_limit_error）时拼成「type：message」，
+        /// 与 OpenCode 通道 DescribeFailure 同一形状——两个通道看到的限流/额度消息一致，
+        /// 报障时也有同一个错误号可查（用户反馈 2026-12-06：429 消息要对齐 provider.free-limit）。
+        /// message 已以 type 开头、或取不到 type 时退回 <see cref="ErrorBrief"/>。
+        /// </summary>
+        internal static string ErrorBriefWithType(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return "";
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    if (Typed(doc.RootElement) is { Length: > 0 } text) return text;
+                    if (doc.RootElement.TryGetProperty("detail", out var detail)
+                        && detail.ValueKind == JsonValueKind.Object
+                        && Typed(detail) is { Length: > 0 } nested) return nested;
+                }
+            }
+            catch (JsonException)
+            {
+            }
+            return ErrorBrief(body);
+
+            static string Typed(JsonElement node)
+            {
+                if (!node.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object) return "";
+                string type = error.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String
+                    ? t.GetString() : null;
+                string message = error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
+                    ? m.GetString() : null;
+                if (string.IsNullOrEmpty(message)) return string.IsNullOrEmpty(type) ? "" : type;
+                if (string.IsNullOrEmpty(type)) return message;
+                return message.StartsWith(type, StringComparison.Ordinal) ? message : type + "：" + message;
+            }
         }
 
         /// <summary>

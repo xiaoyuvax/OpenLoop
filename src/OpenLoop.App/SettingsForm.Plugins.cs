@@ -201,9 +201,10 @@ namespace OpenLoop.App
         private void UpdatePluginButtons()
         {
             var row = CurrentPlugin;
-            _btnPluginOpen.Enabled = row != null;
-            _btnPluginEdit.Enabled = row is { Providers: > 0 };
-            _btnPluginRemove.Enabled = row != null;
+            bool real = row != null && !string.IsNullOrWhiteSpace(row.Directory);
+            _btnPluginOpen.Enabled = real;
+            _btnPluginEdit.Enabled = real && row.Providers > 0;
+            _btnPluginRemove.Enabled = real;
         }
 
         /// <summary>文件扫描不在 UI 线程上等；连点只认最后一次。</summary>
@@ -229,9 +230,35 @@ namespace OpenLoop.App
             }
 
             if (load != _pluginLoad) return;
+            rows.AddRange(BuiltinRows());
             _pluginRows = rows;
             RebindPlugins();
             UpdatePluginButtons();
+        }
+
+        /// <summary>内置模型通道在插件页里的只读行（目录为空 = 不参与编辑/卸载）。</summary>
+        private List<PluginStore.Row> BuiltinRows()
+        {
+            var rows = new List<PluginStore.Row>();
+            try
+            {
+                foreach (var info in BuiltinProviders.Rows(_source))
+                    rows.Add(new PluginStore.Row
+                    {
+                        Name = info.Name,
+                        Id = info.Kind,
+                        Kind = info.Models.Count > 0
+                            ? info.Status + " · " + string.Format(Localization.T("BuiltinModelCount"), info.Models.Count)
+                            : info.Status,
+                        From = Localization.T("Builtin"),
+                        Directory = ""
+                    });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取内置提供商失败：" + ex.Message);
+            }
+            return rows;
         }
 
         private void RebindPlugins()
@@ -301,7 +328,7 @@ namespace OpenLoop.App
         private void OnPluginRemove(object sender, EventArgs e)
         {
             var row = CurrentPlugin;
-            if (row == null) return;
+            if (row == null || string.IsNullOrWhiteSpace(row.Directory)) return;
 
             string where = string.Equals(row.From, Localization.T("ScopeGlobal"), StringComparison.Ordinal)
                 ? Localization.T("ScopeGlobal")

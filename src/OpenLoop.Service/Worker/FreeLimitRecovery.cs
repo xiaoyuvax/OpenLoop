@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Service.Logging;
+using OpenLoop.Service.Models;
 
 namespace OpenLoop.Service.Worker
 {
@@ -59,8 +60,16 @@ namespace OpenLoop.Service.Worker
             Func<string, bool> sendContinue, Action<string> notice, string key = null)
         {
             if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(model)) return;
-            // 只修 opencode 的免费额度；付费模型/别的后端不归 ConnMan 管
-            if (!model.StartsWith("opencode/", StringComparison.OrdinalIgnoreCase)) return;
+            // 只有 opencode 的免费模型额度耗尽（provider.free-limit）才归 ConnMan 管：
+            // opencode 付费模型、其他 provider 的任何模型（OpenRouter 免费、本地、AMD 等）都不换节点。
+            // 判不出来也要留痕：这条早退曾让「额度耗尽没通知 ConnMan」只能靠猜（2026-12-06）。
+            if (!model.StartsWith("opencode/", StringComparison.OrdinalIgnoreCase)
+                || !OpenCodeHub.IsFree(model))
+            {
+                AppLog.Info($"免费额度恢复：跳过（{model} 不是 opencode 免费模型，"
+                            + $"目录 {OpenCodeHub.Models.Count} 个，会话 {sessionId}）");
+                return;
+            }
             key = string.IsNullOrWhiteSpace(key) ? sessionId : key.Trim();
 
             if (CountAttempt(key, userEpoch))

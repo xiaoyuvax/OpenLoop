@@ -116,7 +116,7 @@ namespace OpenLoop.Service.Plugins
         public List<string> Models { get; set; } = [];
 
         /// <summary>
-        /// 可选：这家模型的上下文窗口。上游 <c>/models</c> 不报窗口时靠它，否则落回 32K 默认值把长上下文截断。
+        /// 可选：这家模型的上下文窗口。上游 <c>/models</c> 不报窗口时靠它，否则落回默认值把长上下文截断。
         /// 0 表示不声明（有报值就用报值）。
         /// </summary>
         public int ContextWindow { get; set; }

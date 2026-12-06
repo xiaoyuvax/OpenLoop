@@ -55,7 +55,7 @@ namespace OpenLoop.Core.Tools
         private static void Record(string workspaceRoot, string tool, string kind, bool applied,
             long rawBytes, long outBytes)
         {
-            if (rawBytes <= 0) return;
+            if (string.IsNullOrWhiteSpace(workspaceRoot) || rawBytes <= 0) return;
             if (outBytes < 0) outBytes = 0;
             var entry = new Entry(
                 DateTimeOffset.UtcNow.ToString("O"),

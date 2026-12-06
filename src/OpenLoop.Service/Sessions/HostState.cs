@@ -54,6 +54,32 @@ namespace OpenLoop.Service.Sessions
         public string State { get; set; } = "idle";
         public int Revision { get; set; }
 
+        /// <summary>最近一次真正的模型输出（思维链/正文/工具开始或收尾）时间：界面「睡眠」标志与静默自愈都读它。</summary>
+        public DateTime LastSignalAt { get; set; } = DateTime.UtcNow;
+
+        /// <summary>最近一次状态通报（等待模型/重试）的时间与正文：控制在跑的 retry 循环不被静默自愈打断。</summary>
+        public DateTime LastNoticeAt { get; set; } = DateTime.UtcNow;
+        public string LastNoticeText { get; set; } = "";
+
+        /// <summary>当前有工具在跑（开始 +1、任一步收尾归零）：工具执行期间不算静默。</summary>
+        public int ToolsInFlight { get; set; }
+
+        /// <summary>本会话最近一次静默自愈之后，连续自动续跑了几次；用户发消息后清零。</summary>
+        public int SilenceRecoveries { get; set; }
+
+        /// <summary>开轮时从账本读入（与 CheckpointEvery 同一口径），快照/看门狗只读字段。</summary>
+        public int SleepAfterSeconds { get; set; } = 300;
+        public int SilenceRecoverSeconds { get; set; } = 900;
+        public int MaxSilenceRecoveries { get; set; } = 3;
+        public bool SilenceRecoveryEnabled { get; set; } = true;
+
+        /// <summary>运行中已经多久没有真实输出（秒）；不在跑时为 0。</summary>
+        public int SilentSeconds => State == "running"
+            ? (int)Math.Max(0, (DateTime.UtcNow - LastSignalAt).TotalSeconds) : 0;
+
+        /// <summary>运行中静默超过账本阈值：标签页/会话列表/平铺视图据此换「睡眠」标识。</summary>
+        public bool Sleeping => State == "running" && SleepAfterSeconds > 0 && SilentSeconds >= SleepAfterSeconds;
+
         /// <summary>用户动过这个会话的次数；免费额度自愈靠它判断该不该继续重试。</summary>
         public int UserEpoch { get; set; }
         public bool Paused { get; set; }

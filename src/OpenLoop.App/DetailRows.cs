@@ -33,17 +33,17 @@ namespace OpenLoop.App
         ];
 
         /// <summary>
-        /// 六行网格：工作区 / 模型 / 强度 / 上下文 / 成本 + 状态 / 留白行。
+        /// 七行网格：工作区 / 会话 id / 模型 / 强度 / 上下文 / 成本 + 状态 / 留白行。
         /// 与下方按钮组的间隔用最后一行空行给，不用 Margin：Margin 会被缩放与重排改大，
         /// 而 0 怎么乘都还是 0，间隔因此不会随 resize 变成一大片空白。
         /// </summary>
         internal static void ConfigureGrid(TableLayoutPanel grid)
         {
             grid.ColumnCount = 2;
-            grid.RowCount = 6;
+            grid.RowCount = 7;
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0F));
             // 有人（缩放的往返、容器重排）给网格写 Margin 就立刻清零：间隔由最后一行空行承担，
             // 一旦 Margin 被写成几百像素，按钮组会被顶到侧栏底部之外、逼出滚动条，而且不会自己恢复。
@@ -71,10 +71,11 @@ namespace OpenLoop.App
             grid.RowStyles[0].Height = workspace;
             grid.RowStyles[1].Height = row;
             grid.RowStyles[2].Height = row;
-            grid.RowStyles[3].Height = context;
-            grid.RowStyles[4].Height = row;
-            grid.RowStyles[5].Height = gap;
-            grid.Height = workspace + row + row + context + row + gap;
+            grid.RowStyles[3].Height = row;
+            grid.RowStyles[4].Height = context;
+            grid.RowStyles[5].Height = row;
+            grid.RowStyles[6].Height = gap;
+            grid.Height = workspace + row + row + row + context + row + gap;
 
             if (grid.GetControlFromPosition(0, 0) is FlowLayoutPanel ws)
             {
@@ -85,7 +86,7 @@ namespace OpenLoop.App
                     button.Margin = new Padding(Dip(grid, 4), Math.Max(0, (workspace - button.Height) / 2), 0, 0);
                 }
             }
-            if (grid.GetControlFromPosition(0, 3) is FlowLayoutPanel ctx)
+            if (grid.GetControlFromPosition(0, 4) is FlowLayoutPanel ctx)
             {
                 Hug(ctx, context);
                 if (ctx.Controls.Count > 1 && ctx.Controls[1] is AntdUI.Select select)

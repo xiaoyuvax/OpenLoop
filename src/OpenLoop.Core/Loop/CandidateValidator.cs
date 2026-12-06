@@ -115,6 +115,13 @@ namespace OpenLoop.Core.Loop
                     case FeatureCatalog.WebFetches:
                         CheckNumber(problems, reference, feature, "value", 1, 100);
                         break;
+                    case FeatureCatalog.SilenceSleep:
+                        CheckNumber(problems, reference, feature, "value", 0, 3600);
+                        break;
+                    case FeatureCatalog.SilenceRecover:
+                        CheckNumber(problems, reference, feature, "after", 60, 7200);
+                        CheckNumber(problems, reference, feature, "max", 0, 10);
+                        break;
                     case FeatureCatalog.MaxParallel:
                         CheckNumber(problems, reference, feature, "value", 1, 32);
                         break;
@@ -144,6 +151,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.Promise or FeatureCatalog.Degenerate
                 => ["enabled", "max"],
             FeatureCatalog.ConnectRetry => ["enabled", "base", "max"],
+            FeatureCatalog.SilenceRecover => ["enabled", "after", "max"],
             FeatureCatalog.Poll => ["max", "total"],
             FeatureCatalog.BudgetExtend => ["steps", "max"],
             FeatureCatalog.CompressKeep => ["messages", "tokens"],
@@ -152,7 +160,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.PuppetResultLimit
                 or FeatureCatalog.OutputTokenRatio or FeatureCatalog.MentionTurns
                 or FeatureCatalog.FlashInterval or FeatureCatalog.BrowserIdle or FeatureCatalog.CheckpointInterval
-                or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel
+                or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel or FeatureCatalog.SilenceSleep
                 => ["value"],
             _ => ["enabled"]
         };

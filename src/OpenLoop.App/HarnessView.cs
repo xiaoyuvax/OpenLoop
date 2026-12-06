@@ -272,14 +272,6 @@ namespace OpenLoop.App
             else OpenLedger(LedgerForm.TabHarness);
         }
 
-        /// <summary>「改进此页」：对 Harness 侧栏页起改进 Loop 会话（宿主是 MainForm 时才可用）。</summary>
-        private void OnImprovePage(object sender, EventArgs e)
-        {
-            if (FindForm() is not MainForm main) return;
-            main.OpenImproveSession("Harness 页", "Harness", "右侧栏",
-                $"{nameof(HarnessView)} → def / 考核题 / 模式 / 演进 / 账本入口（{Workspace}）", "");
-        }
-
         private void OpenLedger(int initialTab)
         {
             string workspace = Workspace;

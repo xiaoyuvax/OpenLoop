@@ -312,7 +312,11 @@ namespace OpenLoop.Service.Loop
             }
             sb.AppendLine();
             sb.AppendLine("做法：");
-            sb.AppendLine("1. 先按「怎么验」跑真实路径：构建 / 测试 / 命令 / 工具表里的 Puppet 动作 / 截图 / 状态读取；没有 Puppet 工具就用 Shell 与构建。");
+            sb.AppendLine("1. 先按「怎么验」跑真实路径：构建 / 测试 / 命令 / Puppet 动作 / 截图 / 状态读取；没有 Puppet 工具就用 Shell 与构建。");
+            sb.AppendLine("   Puppet 能做的比想象多：target=shell 的 Test(tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/prop/call)");
+            sb.AppendLine("   可以读控件树、点按钮、切页签、读控件属性；CaptureAction 出应用内截图；get/state 读属性、invoke 调公开 Action；");
+            sb.AppendLine("   EvalBrowserScript 读 DOM 与点按填值、BrowserScreenshot 截网页；LoopApp 可起临时页面复现渲染；");
+            sb.AppendLine("   ReadEvidence / ReadSession 读账本、trace 与轮次。界面类核验先走这些，再考虑放弃。");
             sb.AppendLine("2. 一条只判一条；一次操作能同时观察到的合并判断。");
             sb.AppendLine("3. 通过：MarkFinding(id=\"F-xxx\", status=\"verified\", note=\"怎么验的 + 实际结果\")。");
             sb.AppendLine("4. 未通过：MarkFinding(id=\"F-xxx\", status=\"done\", verify=\"failed\", note=\"现象 + 原因\")，");

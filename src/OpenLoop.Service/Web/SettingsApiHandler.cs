@@ -42,6 +42,8 @@ namespace OpenLoop.Service.Web
                     return method == "POST" ? FetchModels(req) : NotFound(req);
                 case "provider/test":
                     return method == "POST" ? TestProvider(req) : NotFound(req);
+                case "builtin/probe":
+                    return method == "POST" ? ProbeBuiltin(req) : NotFound(req);
                 case "skills":
                     if (method == "GET") return Json(req, SkillRows(req));
                     return method == "POST" ? ToggleSkill(req) : NotFound(req);
@@ -148,7 +150,33 @@ namespace OpenLoop.Service.Web
             {
                 AppLog.Warn("读取插件提供商失败：" + ex.Message);
             }
+            rows.AddRange(BuiltinRows(settings));
             return rows.ToArray();
+        }
+
+        /// <summary>内置模型通道（OpenCode / dsh）：只读展示，不写 settings.json。</summary>
+        private static object[] BuiltinRows(AppSettings settings)
+        {
+            try
+            {
+                return [.. BuiltinProviders.Rows(settings).Select(info => (object)new
+                {
+                    name = info.Name,
+                    kind = info.Kind,
+                    baseUrl = info.Source ?? "",
+                    hasKey = false,
+                    models = info.Models,
+                    builtin = true,
+                    status = info.Status,
+                    source = info.Source,
+                    canProbe = info.CanProbe
+                })];
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取内置提供商失败：" + ex.Message);
+                return [];
+            }
         }
 
         private static bool Save(WebRequest req)
@@ -214,6 +242,8 @@ namespace OpenLoop.Service.Web
 
                 foreach (var item in body.Providers)
                 {
+                    // 内置通道只读展示，保存时原样跳过
+                    if (item?.Builtin == true) continue;
                     // 插件 provider 的 name 可以缺省（显示名由插件名兜底），内置的必须有名字
                     if (string.IsNullOrWhiteSpace(item?.Name) && item?.Plugin != true) continue;
 
@@ -346,6 +376,20 @@ namespace OpenLoop.Service.Web
             catch (Exception ex)
             {
                 return Bad(req, "连接失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>重新探测内置模型通道（目前只有 OpenCode）：设置页打开模型/插件页与「重新探测」都用它。</summary>
+        private static bool ProbeBuiltin(WebRequest req)
+        {
+            try
+            {
+                OpenCodeHub.RefreshAsync().GetAwaiter().GetResult();
+                return Json(req, new { ok = true, rows = BuiltinRows(AppSettings.Load()) });
+            }
+            catch (Exception ex)
+            {
+                return Bad(req, "探测失败：" + ex.Message);
             }
         }
 
@@ -773,6 +817,9 @@ namespace OpenLoop.Service.Web
             public string RawBaseUrl { get; set; }
             public string ModelsUrl { get; set; }
             public string ModelPrefix { get; set; }
+
+            /// <summary>内置通道（OpenCode / dsh）：只读展示，保存时跳过。</summary>
+            public bool Builtin { get; set; }
         }
 
         private sealed class SkillRequest

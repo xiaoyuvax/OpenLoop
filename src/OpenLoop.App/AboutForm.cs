@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text;
+using CDS.Markdown;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Shell;
 using OpenLoop.Service.Source;
@@ -27,12 +29,13 @@ namespace OpenLoop.App
             _picLogo.Image = LargestIconFrame(UiIcons.App);
             _lblTitle.Text = Localization.T("AppTitle");
             _lblSub.Text = Localization.T("AppSubtitle");
-            _lblVersions.Text = Localization.T("AboutVersions");
             _txtVersions.Text = VersionSummary();
             _btnRollback.Text = Localization.T("退回上一个版本");
             _tips.SetToolTip(_btnRollback,
                 Localization.T("把 A/I 退回上一版本，壳保持当前版本（没有上一版本时不可用）"));
+            _tips.SetToolTip(_btnRepo, Localization.T("AboutRepoHint"));
             SyncRollback();
+            LoadReadme();
         }
 
         /// <summary>
@@ -124,6 +127,110 @@ namespace OpenLoop.App
         }
 
         private void SyncRollback() => _btnRollback.Enabled = !_rollingBack && RollbackTargets().Count > 0;
+
+        /// <summary>
+        /// 项目仓库地址：优先本机 origin（开发布局下是真实仓库），读不到回退官方 GitHub 地址。
+        /// git 不可用或仓库没配 origin 时不阻塞（按钮仍可用，指向官方）。
+        /// </summary>
+        private static async Task<string> RepoUrlAsync()
+        {
+            try
+            {
+                string root = OpenLoop.Service.Source.LoopScope.SourceRoot;
+                var origin = await OpenLoop.Service.Source.SourceSync.OriginAsync(root);
+                if (!string.IsNullOrWhiteSpace(origin))
+                    return origin.TrimEnd('/', '\\');
+            }
+            catch
+            {
+            }
+            return OpenLoop.Service.Source.SourceSync.OpenLoopUrl.TrimEnd('/', '\\');
+        }
+
+        /// <summary>在默认浏览器打开仓库页（本机 origin 可能带 .git 后缀或 SSH 形式，能开就开，开不了不打扰）。</summary>
+        private async void OnOpenRepo(object sender, EventArgs e)
+        {
+            string url = await RepoUrlAsync();
+            if (url.StartsWith("git@", StringComparison.Ordinal))
+            {
+                string rest = url.Contains(':') ? url[(url.IndexOf(':') + 1)..] : url;
+                url = "https://github.com/" + rest;
+            }
+            url = url.Replace(".git", "", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("打开仓库页失败", ex);
+                AppNotify.error(this, Localization.T("打开失败："), ex.Message,
+                    AntdUI.TAlignFrom.TR, null, 4);
+            }
+        }
+
+        /// <summary>
+        /// Readme.md 渲染（与右侧文件预览同一个 MarkdownTextBox）：
+        /// 优先本仓库 README.md，缺了就 README.zh-CN.md，都没有就显示缺失说明（不弹错）。
+        /// </summary>
+        private void LoadReadme()
+        {
+            string root = OpenLoop.Service.Source.LoopScope.SourceRoot;
+            string readme = Path.Combine(root, "README.md");
+            if (!File.Exists(readme))
+            {
+                readme = Path.Combine(root, "README.zh-CN.md");
+            }
+            if (!File.Exists(readme))
+            {
+                _readmeHost.Controls.Add(new AntdUI.Label
+                {
+                    Dock = DockStyle.Fill,
+                    Text = Localization.T("AboutNoReadme"),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    ForeColor = UiStyle.Muted,
+                });
+                return;
+            }
+            try
+            {
+                var markdown = new MarkdownTextBox
+                {
+                    TabStop = false,
+                    Dock = DockStyle.Fill,
+                    ScrollBars = RichTextBoxScrollBars.Vertical,
+                    BackColor = UiStyle.Surface,
+                };
+                markdown.SetMarkdown(File.ReadAllText(readme, Encoding.UTF8));
+                // 深色主题：把库硬编码的浅灰代码底换成主题色（与文件预览、聊天区同一处修法）
+                ChatFlow.ChatMarkdown.RecolorCodeChip(markdown, UiStyle.Surface);
+                // MarkdownTextBox 没有 padding 概念，EM_SETRECT 缩一圈留白；Resize 后格式化矩形会重置，延迟合并重设
+                void Fit()
+                {
+                    Padding m = UiRichText.MarkdownMargin(markdown.DeviceDpi);
+                    UiRichText.ApplyMargins(markdown, m.Left, m.Top, m.Right, m.Bottom);
+                }
+                var delay = new System.Windows.Forms.Timer { Interval = 120 };
+                delay.Tick += (_, _) => { delay.Stop(); Fit(); };
+                _readmeHost.Resize += (_, _) => { delay.Stop(); delay.Start(); };
+                markdown.Resize += (_, _) => { delay.Stop(); delay.Start(); };
+                _readmeHost.Disposed += (_, _) => delay.Dispose();
+                Fit();
+                _readmeHost.Controls.Add(markdown);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("读取 Readme 失败", ex);
+                _readmeHost.Controls.Add(new AntdUI.Input
+                {
+                    Dock = DockStyle.Fill,
+                    Multiline = true,
+                    ReadOnly = true,
+                    BackColor = UiStyle.Surface,
+                    Text = Localization.T("AboutReadmeFailed") + ex.Message,
+                });
+            }
+        }
 
         private async void OnRollback(object sender, EventArgs e)
         {

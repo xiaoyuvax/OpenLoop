@@ -73,7 +73,7 @@ namespace OpenLoop.Service.Plugins
                     if (!IsPlugin(manifest)) continue;
                     found.Add(manifest);
 
-                    // 清单声明的窗口：静态模型（/models 里没有或没报窗口）靠它，免得落回 32K
+                    // 清单声明的窗口：静态模型（/models 里没有或没报窗口）靠它，免得落回默认值
                     foreach (var provider in manifest.Contributions?.Providers ?? [])
                         ModelWindows.Declare(provider.ModelPrefix, provider.Models, provider.ContextWindow);
                 }

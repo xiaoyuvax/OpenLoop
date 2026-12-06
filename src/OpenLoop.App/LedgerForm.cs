@@ -34,6 +34,9 @@ namespace OpenLoop.App
         private readonly List<FindingEntry> _verifyPuppetEntries = new();
         private readonly Dictionary<CheckedListBox, int> _anchor = new();
         private bool _bulkCheck;
+
+        /// <summary>右键点中的行（详情命令没有勾选时看这一行）；null = 没点到行。</summary>
+        private FindingEntry _menuEntry;
         // 「隐藏已处理」只影响显示，不改状态；对源码/Harness 两个终态栏生效
         private bool _hideDoneSource;
         private bool _hideDoneHarness;
@@ -483,12 +486,26 @@ namespace OpenLoop.App
         private void OnListMouseUp(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Right || sender is not CheckedListBox list) return;
+            // 记下右键点中的条目本身（不是行号）：定时刷新会重建列表，行号可能已经换了内容
+            int index = list.IndexFromPoint(e.Location);
+            _menuEntry = index >= 0 && index < list.Items.Count && list.Items[index] is FindingItem row
+                ? row.Entry : null;
+            ShowListMenu(list);
+        }
+
+        /// <summary>一份菜单：列表右键与页签头右键共用（页签头传当前页对应的列表）。</summary>
+        private void ShowListMenu(CheckedListBox list)
+        {
+            if (list == null) return;
             bool harness = ReferenceEquals(list, _lstHarness);
             bool source = ReferenceEquals(list, _lstSource);
             bool verify = ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet);
 
             var items = new List<AntdUI.IContextMenuStripItem>
             {
+                // 详情：列表一行装不下摘要/证据/建议，另开只读窗（非模态）看全文
+                new AntdUI.ContextMenuStripItem(Localization.T("详情")) { ID = "detail" },
+                new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("全选")) { ID = "selectall" },
                 new AntdUI.ContextMenuStripItem(Localization.T("删除")) { ID = "delete" }
             };
@@ -507,8 +524,11 @@ namespace OpenLoop.App
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("核验通过")) { ID = "verifypass" });
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("核验未通过")) { ID = "verifyfail" });
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为人工核验")) { ID = "verifymanual" });
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为 Puppet 核验")) { ID = "verifypuppet" });
+                // 当前页已有的分类不再出现：人工核验页不列「分类为人工核验」，Puppet 核验页同理
+                if (!ReferenceEquals(list, _lstVerifyManual))
+                    items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为人工核验")) { ID = "verifymanual" });
+                if (!ReferenceEquals(list, _lstVerifyPuppet))
+                    items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为 Puppet 核验")) { ID = "verifypuppet" });
             }
             else
             {
@@ -531,10 +551,33 @@ namespace OpenLoop.App
             AntdUI.ContextMenuStrip.open(list, item => OnListMenu(list, item?.ID), items.ToArray());
         }
 
+        /// <summary>
+        /// 页签头右键：与列表右键同一份菜单（复用 OnListMouseUp 的构造），作用于被点页签的列表。
+        /// 在 AntdUI 自己处理完这次 MouseUp（含选中页签）之后再弹，免得菜单被它的 reorder/选中流程打断。
+        /// </summary>
+        private void OnTabHeaderMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            var page = _tabs.ContainsTabPage(e.X, e.Y);
+            if (page == null) return;   // 页签条空白处不弹
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed) return;
+                int index = _tabs.Pages.IndexOf(page);
+                if (index < 0) return;
+                if (_tabs.SelectedIndex != index) _tabs.SelectedIndex = index;
+                _menuEntry = null;   // 页签头没点到行
+                ShowListMenu(ActiveList());
+            }));
+        }
+
         private void OnListMenu(CheckedListBox list, string id)
         {
             switch (id)
             {
+                case "detail":
+                    ShowDetail(list);
+                    break;
                 case "selectall":
                     SelectAll(list);
                     break;
@@ -578,6 +621,32 @@ namespace OpenLoop.App
                     OnImprovePage(list, EventArgs.Empty);
                     break;
             }
+        }
+
+        /// <summary>
+        /// 详情：把勾选条目（没勾选时用右键点中的那一行）的完整字段放进只读窗。
+        /// 列表一行只看得到摘要前 90 字，证据/建议看不全。
+        /// </summary>
+        private void ShowDetail(CheckedListBox list)
+        {
+            if (list == null) return;
+            var entries = DetailEntries(list);
+            if (entries.Count == 0)
+            {
+                Log("没有可看详情的条目：先勾选，或右键点在某一行上");
+                return;
+            }
+            FindingDetailForm.Show(this, entries);
+        }
+
+        private List<FindingEntry> DetailEntries(CheckedListBox list)
+        {
+            var entries = new List<FindingEntry>();
+            foreach (var item in list.CheckedItems)
+                if (item is FindingItem finding) entries.Add(finding.Entry);
+            if (entries.Count > 0) return entries;
+            if (_menuEntry != null) entries.Add(_menuEntry);
+            return entries;
         }
 
         /// <summary>重置为未分诊：勾选条目写 target=unknown 回到未分诊栏重新分诊（triage 记录追加保留）。</summary>
@@ -734,24 +803,37 @@ namespace OpenLoop.App
             Reload();
         }
 
+        /// <summary>
+        /// 「筛选可Puppet核验项」的判据：决策引擎（/systemone）与回落会话共用这一份措辞，改一处两处同时生效。
+        /// 默认偏向 puppet——只要能列出可执行的自动观察路径就判 puppet，manual 只留给必须真人主观判断的。
+        /// </summary>
         private static readonly IReadOnlyDictionary<string, string> VerifyCriteria = new Dictionary<string, string>
         {
-            [FindingTriage.VerifyManual] = "必须人工核验：涉及视觉、交互手感、需要人判断的效果，自动化观察不到",
-            [FindingTriage.VerifyPuppet] = "可 Puppet 核验：能用 Puppet / 命令 / 构建 / 截图 / 状态读取自动观察结果"
+            [FindingTriage.VerifyPuppet] =
+                "可自动核验（优先选它）：结果能被自动化观察到。可用手段：构建 / 测试 / 命令的退出码与输出；"
+                + "Puppet target=shell 的 Test（tree 读控件树、click / clicknowait 点按、settext 填值、select 选值、"
+                + "menu、tabs 切页签、cell、key、wheel、prop 读公开属性、call 调公开方法）与 CaptureAction 应用内截图；"
+                + "get / state 读属性、invoke 调公开 Action；EvalBrowserScript 读 DOM 与点按填值、BrowserScreenshot 截网页；"
+                + "LoopApp 起临时页面看渲染与提交结果；ReadEvidence / ReadSession 读账本、trace 与轮次；"
+                + "必要时临时装一个工具挂钩（hook）记录某次工具调用的入参与结果。"
+                + "凡是「打开界面看一眼 / 点一下 / 填一次 / 读一次返回值 / 查一次日志」能判定的，都属这一类。",
+            [FindingTriage.VerifyManual] =
+                "必须人工：结论只能由真人主观判断——视觉美观与排版观感、交互手感与流畅度、文案语气、偏好取舍；"
+                + "或必须由用户本人完成的操作（输密码、扫码登录、插拔设备、在别的机器上操作）。"
+                + "「要打开界面看」本身不算人工，截图、控件树与 DOM 都能自动看。"
         };
 
-        /// <summary>人工核验栏「自动分类」：把待分类（verify 为空）的条目判成 manual / puppet。</summary>
+        /// <summary>
+        /// 人工核验栏「筛选可Puppet核验项」：对本栏**所有**条目（不看勾选）逐条判 manual / puppet，
+        /// 判 puppet 的移到「Puppet 核验」栏。已分类的也重判——分类标准变了（Puppet 能力扩展）时要能整体翻新。
+        /// </summary>
         private async void OnVerifyClassify(object sender, EventArgs e)
         {
             if (_busy) return;
-            var ids = Checked(_lstVerifyManual);
-            var entries = _verifyManualEntries
-                .Where(entry => string.IsNullOrEmpty(entry.Verify))
-                .Where(entry => ids.Count == 0 || ids.Contains(entry.Finding.Id))
-                .ToList();
+            var entries = _verifyManualEntries.ToList();
             if (entries.Count == 0)
             {
-                Log("人工核验栏没有待分类条目");
+                Log("人工核验栏没有条目");
                 return;
             }
 
@@ -765,14 +847,15 @@ namespace OpenLoop.App
                     Log("没有配置模型，无法分类");
                     return;
                 }
-                StartSession(host, "回归核验分类 " + DateTime.Now.ToString("HH:mm"),
+                StartSession(host, "筛选可Puppet核验项 " + DateTime.Now.ToString("HH:mm"),
                     _model, BuildVerifyClassifyPrompt(entries, loop: IsHostWorkspace));
-                Log($"分类会话已打开：{entries.Count} 条；模型 {_model}（回落文本模型）");
+                Log($"分类会话已打开：{entries.Count} 条（全部条目）；模型 {_model}（回落文本模型）");
                 return;
             }
 
             var settings = _settings?.Invoke();
             _busy = true;
+            Log($"开始筛选：人工核验栏全部 {entries.Count} 条按「能否自动化核验」重判（不看勾选）");
             try
             {
                 var results = new List<(FindingEntry Entry, string Choice, double? Confidence, string Error)>();
@@ -788,7 +871,8 @@ namespace OpenLoop.App
                     try
                     {
                         var answer = await DecisionEngine.AskAsync(settings, decisionModel, state,
-                            "这条待回归核验项该由谁核验？", CancellationToken.None, VerifyCriteria);
+                            "这条待回归核验项该由谁核验？能自动化观察到结果的都判 puppet，只有必须真人主观判断的才判 manual。",
+                            CancellationToken.None, VerifyCriteria);
                         results.Add((entry, answer.Choice, answer.Confidence, null));
                     }
                     catch (Exception ex)
@@ -804,19 +888,28 @@ namespace OpenLoop.App
                         + "），未分类；可在右键菜单手动分类");
                     return;
                 }
+                int moved = 0, kept = 0;
                 foreach (var r in ok)
                 {
                     string verify = string.Equals(r.Choice, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase)
                         ? FindingTriage.VerifyPuppet
                         : FindingTriage.VerifyManual;
+                    // 已经在对的那一栏就不再追加 triage：每点一次写一行会把账本弄脏
+                    if (string.Equals(r.Entry.Verify ?? "", verify, StringComparison.OrdinalIgnoreCase))
+                    {
+                        kept++;
+                        continue;
+                    }
                     FindingTriage.Append(_workspace, r.Entry.Finding.Id, status: null, verify: verify,
                         note: $"决策引擎 {decisionModel} 分类（confidence={r.Confidence?.ToString("0.00") ?? "—"}）",
                         by: "decision-engine");
+                    moved++;
                     Log($"  {r.Entry.Finding.Id} → {(verify == FindingTriage.VerifyPuppet ? "Puppet 核验" : "人工核验")}：{r.Entry.Finding.Summary}");
                 }
                 Reload();
-                Log($"分类完成（{decisionModel}）：{ok.Count} 条"
-                    + (results.Count > ok.Count ? $"，{results.Count - ok.Count} 条调用失败（未分类）" : ""));
+                Log($"筛选完成（{decisionModel}）：{ok.Count} 条中 {moved} 条改判"
+                    + (kept > 0 ? $"，{kept} 条判据未变" : "")
+                    + (results.Count > ok.Count ? $"，{results.Count - ok.Count} 条调用失败（保持原状）" : ""));
             }
             finally
             {
@@ -873,7 +966,11 @@ namespace OpenLoop.App
             }
             sb.AppendLine();
             sb.AppendLine("做法：");
-            sb.AppendLine("1. 先按「怎么验」跑真实路径：构建 / 测试 / 命令 / 工具表里的 Puppet 动作 / 截图 / 状态读取；没有 Puppet 工具就用 Shell 与构建。");
+            sb.AppendLine("1. 先按「怎么验」跑真实路径：构建 / 测试 / 命令 / Puppet 动作 / 截图 / 状态读取；没有 Puppet 工具就用 Shell 与构建。");
+            sb.AppendLine("   Puppet 能做的比想象多：target=shell 的 Test(tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/prop/call)");
+            sb.AppendLine("   可以读控件树、点按钮、切页签、读控件属性；CaptureAction 出应用内截图；get/state 读属性、invoke 调公开 Action；");
+            sb.AppendLine("   EvalBrowserScript 读 DOM 与点按填值、BrowserScreenshot 截网页；LoopApp 可起临时页面复现渲染；");
+            sb.AppendLine("   ReadEvidence / ReadSession 读账本、trace 与轮次。界面类核验先走这些，再考虑放弃。");
             sb.AppendLine("2. 一条只判一条；一次操作能同时观察到的合并判断。");
             sb.AppendLine("3. 通过：MarkFinding(id=\"F-xxx\", status=\"verified\", note=\"怎么验的 + 实际结果\")。");
             sb.AppendLine("4. 未通过：MarkFinding(id=\"F-xxx\", status=\"done\", verify=\"failed\", note=\"现象 + 原因\")，");
@@ -1119,7 +1216,7 @@ async function assist(r) {
         private static string BuildVerifyClassifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」里要求把这些回归核验项分成「人工核验 / Puppet 核验」两类，逐条判，一条一个调用：");
+            sb.AppendLine("用户在「问题账本」里点了「筛选可Puppet核验项」：把这批条目全部重新判成「人工核验 / Puppet 核验」两类，逐条判，一条一个调用（已分类的也要重判——判据变了就要能整体翻新）：");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -1130,8 +1227,11 @@ async function assist(r) {
                     sb.Append("  怎么验：").AppendLine(entry.Finding.Suggestion);
             }
             sb.AppendLine();
-            sb.AppendLine("判据：能用自动化观察（构建、命令、Puppet 动作、截图、状态读取）得到确定结果的 → MarkFinding(id, verify=\"puppet\")；");
-            sb.AppendLine("只能人看 / 人判断（视觉、交互手感、主观效果）→ MarkFinding(id, verify=\"manual\")。");
+            sb.AppendLine("判据（与「筛选可Puppet核验项」的决策引擎同一份措辞，优先判 puppet）：");
+            sb.AppendLine("- 能自动核验 → MarkFinding(id, verify=\"puppet\")：" + VerifyCriteria[FindingTriage.VerifyPuppet]);
+            sb.AppendLine("- 必须人工 → MarkFinding(id, verify=\"manual\")：" + VerifyCriteria[FindingTriage.VerifyManual]);
+            sb.AppendLine("判 puppet 时顺手在 note 里写一句「打算怎么验」（哪条命令 / 哪个 Puppet 动作 / 看哪个文件），核验会话照它跑。");
+            sb.AppendLine("拿不准时按 puppet 判：核验会话跑不动会保留原状态并在回复里说明卡点，代价比多一次人工核验低。");
             sb.AppendLine("只分类，不要核验、不要改代码。");
             return sb.ToString();
         }

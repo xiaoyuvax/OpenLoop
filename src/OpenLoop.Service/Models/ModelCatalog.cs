@@ -20,7 +20,8 @@ namespace OpenLoop.Service.Models
 
         /// <summary>
         /// 上下文上限，优先级：设置里的逐模型覆盖 → 清单声明的窗口（想整家放宽时用）
-        /// → 服务商在 /models 报的窗口 → 目录/OpenCode 报的值 → 内置表 → 保守默认值。
+        /// → 服务商在 /models 报的窗口 → 目录/OpenCode 报的值 → 内置表 → 默认值（1M）。
+        /// 都查不到时不再保守取 32K：按 1M 起跑，撞上限后由错误文案学回来（见 LearnedContextLimit）。
         /// </summary>
         public static int ContextLimit(string model, AppSettings settings = null)
         {
@@ -29,8 +30,11 @@ namespace OpenLoop.Service.Models
             if (string.IsNullOrEmpty(id)) return Core.Agent.AgentContext.DefaultContextLimit;
 
             int limit = Declared(full, id, settings);
-            // 上游实际收得下的量只有挂过一次才知道（见 OpenCodeStallBudget）；学到的更小就按学到的压。
-            int learned = Core.OpenCode.OpenCodeStallBudget.Limit(id);
+            // 上游实际收得下的量只有撞过一次才知道：报错文案给的上限（LearnedContextLimit）与挂住那次的
+            // 一半（StallBudget）都算，学到的最小值生效。
+            int learned = Core.Agent.LearnedContextLimit.Limit(full);
+            int stalled = Core.OpenCode.OpenCodeStallBudget.Limit(id);
+            if (stalled > 0) learned = learned > 0 ? Math.Min(learned, stalled) : stalled;
             return learned > 0 && learned < limit ? learned : limit;
         }
 
@@ -38,7 +42,10 @@ namespace OpenLoop.Service.Models
         {
             // 逐模型覆盖按「完整 id」查：同一模型登记在多个提供商时（AMD/AMD2/AMD3），
             // 覆盖键是 裸名@提供商，会话模型 id 也带同后缀，两者对得上；剥掉后缀就串台了。
+            // 但用户手填的覆盖也常只差一个 -free：完整 id 查不到时按「同一个模型」再找一次，
+            // 免得多挂一个变体就得重配一遍（有歧义时仍然只认精确键）。
             int overridden = settings?.PropsFor(fullId)?.ContextLimit ?? 0;
+            if (overridden <= 0) overridden = EquivalentOverride(fullId, settings);
             if (overridden > 0) return overridden;
 
             int declared = ModelWindows.DeclaredLimit(id);
@@ -52,6 +59,40 @@ namespace OpenLoop.Service.Models
 
             int builtin = KnownContext.Lookup(id);
             return builtin > 0 ? builtin : Core.Agent.AgentContext.DefaultContextLimit;
+        }
+
+        /// <summary>
+        /// 逐模型覆盖的「同一模型」兜底：只差变体后缀（-free / :batch）的键算同一个模型。
+        /// 只认同一个提供商后缀的条目（不带后缀的条目也认），不同提供商的窗口不互相借用；
+        /// 命中多条时取最小窗口（宁可提前压，也不要拿着别家的大窗口去撞墙）。
+        /// </summary>
+        private static int EquivalentOverride(string fullId, AppSettings settings)
+        {
+            if (settings?.ModelProps is not { Count: > 0 } props) return 0;
+            string suffix = ProviderSuffix(fullId);
+            int found = 0;
+            foreach (var pair in props)
+            {
+                int limit = pair.Value?.ContextLimit ?? 0;
+                if (limit <= 0) continue;
+                // 两边都带提供商时必须是同一家（不同家的同名模型窗口可能不一样，不互相借用）；
+                // 目标是裸名时不认别家带后缀的条目（那是别家的独立配置），裸名键才算全局兜底。
+                string owner = ProviderSuffix(pair.Key);
+                if (owner.Length > 0 && (suffix.Length == 0
+                        || !string.Equals(owner, suffix, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                if (!ModelIdKey.Same(pair.Key, fullId)) continue;
+                found = found == 0 ? limit : Math.Min(found, limit);
+            }
+            return found;
+        }
+
+        /// <summary>id 末尾的 @提供商（没有则为空串）。</summary>
+        private static string ProviderSuffix(string id)
+        {
+            string key = (id ?? "").Trim();
+            int at = key.LastIndexOf('@');
+            return at > 0 && at < key.Length - 1 ? key[(at + 1)..] : "";
         }
 
         /// <summary>
@@ -84,9 +125,12 @@ namespace OpenLoop.Service.Models
         /// <summary>
         /// 服务商可能只给不带厂商前缀的 id（TeamRouter 的 glm-5.3-flash 在目录里是 z-ai/glm-5.3-flash），
         /// 精确匹配不到时按最后一段再找一次；名字下有多条不同来源就不猜，免得串台。
+        /// 最后一段也只差变体后缀（-free / :batch）时按 <see cref="ModelIdKey"/> 再找一次：
+        /// 各家报价的窗口一致才算数，不一致就不猜。
         /// </summary>
         private static ModelInfo Leaf(string id)
-            => UniqueLeaf(Items, id) ?? UniqueLeaf(OpenCodeHub.Models, id);
+            => UniqueLeaf(Items, id) ?? UniqueLeaf(OpenCodeHub.Models, id)
+               ?? CanonicalLeaf(Items, id) ?? CanonicalLeaf(OpenCodeHub.Models, id);
 
         private static ModelInfo UniqueLeaf(IReadOnlyList<ModelInfo> models, string id)
         {
@@ -103,6 +147,32 @@ namespace OpenLoop.Service.Models
                     continue;
                 if (found != null) return null;
                 found = model;
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// 只差变体后缀的同名模型：所有命中的窗口一致才采用（多数变体只是同一模型的免费/批处理入口），
+        /// 窗口不一致说明它们真的是不同规格，宁可留空回退默认值。
+        /// </summary>
+        private static ModelInfo CanonicalLeaf(IReadOnlyList<ModelInfo> models, string id)
+        {
+            string key = ModelIdKey.Canonical(id[(id.LastIndexOf('/') + 1)..]);
+            if (key.Length == 0) return null;
+
+            ModelInfo found = null;
+            int context = 0;
+            foreach (var model in models)
+            {
+                string candidate = model?.Id;
+                if (string.IsNullOrEmpty(candidate)) continue;
+                if (!string.Equals(ModelIdKey.Canonical(candidate[(candidate.LastIndexOf('/') + 1)..]), key,
+                        StringComparison.Ordinal))
+                    continue;
+                if (model.ContextLength <= 0) continue;
+                if (found != null && model.ContextLength != context) return null;
+                found = model;
+                context = model.ContextLength;
             }
             return found;
         }

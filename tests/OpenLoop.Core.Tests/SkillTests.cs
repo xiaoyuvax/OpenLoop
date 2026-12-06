@@ -409,6 +409,71 @@ public sealed class SkillTests : IDisposable
         Assert.Empty(SkillStore.LoadDisabled(file));
     }
 
+    [Fact]
+    public async Task ReadSkill_Oversized_Body_Returns_Skeleton_Then_Pages_With_Offset()
+    {
+        string body = string.Join("\n",
+            Enumerable.Range(1, 400).Select(i => $"line {i} 步骤内容 ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+        WriteSkill("big", "big-skill", "很大", body);
+        var tool = new ReadSkillTool(SkillCatalog.Load(_root), _root);
+
+        //首次读取不静默截断：给骨架 + 总量 + 续读方式
+        var first = await tool.ExecuteAsync(
+            new ToolArgs(new() { ["name"] = "big-skill" }), CancellationToken.None);
+        Assert.True(first.Ok, first.Error);
+        Assert.Contains("共 400 行", first.Data);
+        Assert.Contains("line 1 步骤内容", first.Data);
+        Assert.Contains("line 400 步骤内容", first.Data);      //尾部在骨架里
+        Assert.DoesNotContain("line 250 步骤内容", first.Data);
+        Assert.Contains("offset=", first.Data);
+
+        //offset 续读到骨架里没有的中段
+        var page = await tool.ExecuteAsync(
+            new ToolArgs(new() { ["name"] = "big-skill", ["offset"] = 250 }), CancellationToken.None);
+        Assert.True(page.Ok, page.Error);
+        Assert.Contains("line 250 步骤内容", page.Data);
+        Assert.Contains("line 400 步骤内容", page.Data);
+
+        //省下的字节进 token 统计
+        string stats = Path.Combine(_root, ".openloop", "tmp", "cache", "token-saving.jsonl");
+        Assert.True(File.Exists(stats));
+        Assert.Contains("ReadSkill", File.ReadAllText(stats));
+    }
+
+    [Fact]
+    public async Task ReadSkill_Body_Just_Over_Old_Limit_Is_Returned_Whole()
+    {
+        //实测反馈：6100 字符的正文被旧版 6000 硬截断，模型只拿到前 147 行
+        string body = string.Join("\n",
+            Enumerable.Range(1, 160).Select(i => $"line {i} 步骤内容 ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+        Assert.InRange(body.Length, 6001, 15900);
+        WriteSkill("medium", "medium-skill", "中等", body);
+        var tool = new ReadSkillTool(SkillCatalog.Load(_root), _root);
+
+        var result = await tool.ExecuteAsync(
+            new ToolArgs(new() { ["name"] = "medium-skill" }), CancellationToken.None);
+        Assert.True(result.Ok, result.Error);
+        Assert.DoesNotContain("截断", result.Data);
+        Assert.Contains("line 160 步骤内容", result.Data);
+    }
+
+    [Fact]
+    public async Task ReadSkill_Many_Short_Lines_Returns_Skeleton_Not_Silently_Clipped()
+    {
+        //字符数没超单次上限，但行数超过工具结果 2000 行上限：整段返回会被下游 Clip 砍掉尾部
+        string body = string.Join("\n", Enumerable.Range(1, 2500).Select(i => $"L{i}"));
+        Assert.InRange(body.Length, 3000, 16000 - 512);
+        WriteSkill("lines", "lines-skill", "多行", body);
+        var tool = new ReadSkillTool(SkillCatalog.Load(_root), _root);
+
+        var result = await tool.ExecuteAsync(
+            new ToolArgs(new() { ["name"] = "lines-skill" }), CancellationToken.None);
+        Assert.True(result.Ok, result.Error);
+        Assert.Contains("共 2500 行", result.Data);
+        Assert.Contains("offset=", result.Data);
+        Assert.DoesNotContain("L1500", result.Data);
+    }
+
     private string SkillPath(string folder)
         => Path.Combine(_root, ".openloop", "skills", folder, "SKILL.md");
 

@@ -72,6 +72,20 @@ namespace OpenLoop.Service.Config
         [JsonIgnore]
         public bool PluginReady { get; set; }
 
+        /// <summary>内置提供商（OpenCode / dsh）：只读展示，不写 settings.json，也不来自插件清单。</summary>
+        [JsonIgnore]
+        public bool Builtin { get; set; }
+
+        [JsonIgnore]
+        public string BuiltinStatus { get; set; }
+
+        [JsonIgnore]
+        public string BuiltinSource { get; set; }
+
+        /// <summary>是否支持「重新探测」（目前只有 OpenCode）。</summary>
+        [JsonIgnore]
+        public bool CanProbe { get; set; }
+
         /// <summary>插件密钥只在内存里给拉取/测试用，绝不落盘。</summary>
         [JsonIgnore]
         public string RuntimeKey { get; set; }

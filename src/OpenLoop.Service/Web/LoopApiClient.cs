@@ -389,6 +389,11 @@ namespace OpenLoop.Service.Web
         public async Task<LoopSessionSnapshot> SessionStopAsync(string id, CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/stop", new { }, ct);
 
+        /// <summary>强制结束一条后台命令（侧栏「后台」页右键菜单）：杀进程树 + 宿主消息告知会话。</summary>
+        public async Task<LoopSessionSnapshot> SessionKillBackgroundAsync(string id, long startedAtMs,
+            CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/background-kill", new { startedAtMs }, ct);
+
         public async Task<LoopSessionSnapshot> SessionInterruptAsync(string id, bool on = true,
             CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/interrupt", new { on }, ct);
