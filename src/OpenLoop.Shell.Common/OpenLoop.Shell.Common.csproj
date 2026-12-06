@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>13</LangVersion>
+    <RootNamespace>OpenLoop.Shell.Common</RootNamespace>
+    <AssemblyName>OpenLoop.Shell.Common</AssemblyName>
+    <Version>0.1.0</Version>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Shell.Common 在 Service 之上（壳引用 Shell.Common，无环）：引用 Service 拿 AppPaths/SourceSync/IterationRunner 等；
+       反向靠 InternalsVisibleTo：测试访问 Supervisor 的 internal 成员。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\OpenLoop.Service\OpenLoop.Service.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenLoop.Service.Tests" />
+  </ItemGroup>
+
+</Project>

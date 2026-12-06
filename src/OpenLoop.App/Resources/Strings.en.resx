@@ -2692,6 +2692,9 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name="回归" xml:space="preserve">
     <value>regression</value>
   </data>
+  <data name="核验中" xml:space="preserve">
+    <value>verifying</value>
+  </data>
   <data name="HarnessTabRules" xml:space="preserve">
     <value>Rules</value>
   </data>
@@ -3037,6 +3040,12 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   </data>
   <data name="SessionTargetPathNeeded" xml:space="preserve">
     <value>/tcf needs a file path inside this workspace (for example assets/logo.svg)</value>
+  </data>
+  <data name="TargetTipViewMarkdown" xml:space="preserve">
+    <value>Switch to the Markdown rendered view (markdown targets only; read-only — click again to return to editable source)</value>
+  </data>
+  <data name="TargetTipViewSource" xml:space="preserve">
+    <value>Switch to the FCTB source view (editable)</value>
   </data>
   <data name="TargetTipClean" xml:space="preserve">
     <value>No changes</value>

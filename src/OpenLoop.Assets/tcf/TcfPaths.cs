@@ -1,4 +1,4 @@
-namespace OpenLoop.Service.OpenUI
+namespace OpenLoop.Assets
 {
     /// <summary>
     /// TCF 预览页资产（<c>src/TCF/runtime</c>：viewer.html / viewer.js / viewer.css）的发布：

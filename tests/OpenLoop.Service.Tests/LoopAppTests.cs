@@ -1,3 +1,4 @@
+using OpenLoop.Assets;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Tools;
 using OpenLoop.Service.OpenUI;

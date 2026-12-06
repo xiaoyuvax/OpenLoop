@@ -43,6 +43,43 @@
 - 启动：`Start-Process <bin>\OpenLoop.exe -WorkingDirectory <repo根>`（默认工作区 = CWD）。Puppet 默认在 loopback 上启用，key 自动落盘，见下节。
 - 启动 OpenLoop 后确认 `D:\PUB\ConnMan\connman.exe` 已在跑（VPN 节点自动切换靠它，免费额度自愈也依赖它）：没有就 `Start-Process 'D:\PUB\ConnMan\connman.exe'`。
 
+### WSL2 / Linux 版发布与测评（frontier-harness-eval 在 WSL 里跑）
+
+- **用途**：Linux 版（A/I/壳）在 WSL2 Ubuntu-22.04 里编译与运行，供 frontier-harness-eval 这类只有 Linux CLI 的评测工具用。实测链路 2026-12-06 跑通。
+- **环境**：WSL2 Ubuntu-22.04；SDK 在 `/root/.dotnet`（dotnet 10.0.404，不在 PATH，用 `export PATH=/root/.dotnet:$PATH`）；git 2.34.1；源码工作树在 `~/olsrc/src/openloop`（从 Windows `/mnt/d/PUB/OpenLoop` tar 拷入，含未提交改动），组件在 `~/olsrc/src/{PuppetCore,ChatFlow,FastColoredTextBox}`。
+- **构建发布**（在 WSL 原生盘做，绕开 /mnt/d DrvFs 慢 I/O；脚本在仓库 `scripts/build-linux.sh`，拷到 WSL 后重跑即 `sh ~/olsrc/build-linux.sh`）：
+  ```sh
+  sh ~/olsrc/build-linux.sh
+  ```
+  脚本内容：`dotnet publish src/OpenLoop.Shell|A|I` 各 `-r linux-x64 --self-contained true -o ~/olsrc/dist/{shell,backends}`，再组装 `~/olsrc/run/`（壳在根、A/I 在 `backends/`）+ `chmod +x`。**注意**：PuppetCore 的 NuGet.config 里有 Windows 本地源 `D:\PUB\Nuget Packages`，WSL 里 restore 报 NU1801 是预期，必须带 `-p:RestoreIgnoreFailedSources=true`。
+- **启动**：
+  ```sh
+  cd ~/olsrc/run && export OPENROUTER_API_KEY=$(cat ~/.config/OpenLoop/openrouter.key)
+  nohup ./OpenLoop > ~/olsrc/run/shell.out 2>&1 &
+  ```
+  壳从 `backends/` 拉起 A（127.0.0.1:19180）/ I（127.0.0.1:19181），打印 `界面 http://127.0.0.1:19180/?key=<bus.key>`。密钥存 `~/.config/OpenLoop/{bus.key,openrouter.key,puppet.key}`（0600），`OPENROUTER_API_KEY` 环境变量注入。
+- **验证就绪**：
+  ```sh
+  K=$(cat ~/.config/OpenLoop/bus.key)
+  curl -s -H "X-OpenLoop-Key: $K" http://127.0.0.1:19180/api/capabilities   # {"worker":true,"loop":true,...}
+  curl -s -H "X-OpenLoop-Key: $K" http://127.0.0.1:19181/api/capabilities   # {"worker":false,"loop":true,...}
+  ```
+- **端到端冒烟**（建会话 → 发任务 → 验文件）：
+  ```sh
+  K=$(cat ~/.config/OpenLoop/bus.key); mkdir -p ~/smokework
+  curl -s -X POST -H "X-OpenLoop-Key: $K" -H 'Content-Type: application/json' \
+    -d '{"id":"smoke-001","workspace":"/root/smokework","model":"openrouter/free","effort":"low"}' \
+    http://127.0.0.1:19180/api/sessions
+  curl -s -X POST -H "X-OpenLoop-Key: $K" -H 'Content-Type: application/json' \
+    -d '{"tag":"user","text":"创建 linux-smoke.txt，内容写 ok"}' \
+    http://127.0.0.1:19180/api/sessions/smoke-001/messages
+  # 轮询 state → done 后：
+  cat ~/smokework/linux-smoke.txt   # 期望 ok
+  ```
+- **停止**：`kill -TERM <壳pid>`（SIGTERM 让 Supervisor 收摊，A/I 随之退出；不要 pkill 裸名）。
+- **换源码重测**：Windows 侧改了代码 → 增量同步到 WSL（`tar --exclude='*/bin' --exclude='*/obj' --exclude='logs' --exclude='.openloop' -cf ~/openloop-tree.tar src/openloop src/PuppetCore src/ChatFlow src/FastColoredTextBox` 从 `/mnt/d/PUB/OpenLoop` 打，WSL 侧解到 `~/olsrc` 覆盖）→ `sh ~/olsrc/build-linux.sh` → 重启壳。Linux 侧不提交、不推（改动都回 Windows 工作树）。
+- **模型密钥**：Linux 配置不能直接用 Windows 的 DPAPI 密文；`~/.config/OpenLoop/settings.json` 不存在时默认模型 `openrouter/free`，密钥只认 `OPENROUTER_API_KEY` 环境变量。需要别的模型先在 Linux 侧填 settings 或换 env。
+
 ## 运行时验证（Puppet A/B 面）
 
 - **A 面（`/agent/*`）**：开发期全反射调试，key 见下；**B 面（`/appagent/*`）**：用户 Agent 的具名 Action 通道，凭证在框架写的发现档案 `%LOCALAPPDATA%\Puppet.AppAgents\OpenLoop.<pid>.json`（`probe`/`help` 免凭证，其余带 `Authorization: Bearer <key>`）。两面调的是同一批公开方法，结果同源；区别只在 A 用位置参数、B 用按名参数（未知/缺必填直接 400）。

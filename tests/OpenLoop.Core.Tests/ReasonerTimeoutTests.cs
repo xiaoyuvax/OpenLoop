@@ -9,7 +9,7 @@ using Xunit;
 namespace OpenLoop.Core.Tests;
 
 /// <summary>
-/// 用本地"黑洞"/截断端点验证连接类故障的重试策略：一直指数退避重试，只有用户取消能中断。
+/// 用本地"黑洞"/截断/持续 500 端点验证连接类故障的重试策略：指数退避重试，撞配置上限或用户取消才停。
 /// 只连 127.0.0.1，不产生任何真实模型调用或费用。
 /// </summary>
 public sealed class ReasonerTimeoutTests
@@ -41,6 +41,28 @@ public sealed class ReasonerTimeoutTests
                 "应至少重试两次而不是首轮失败即放弃");
             Assert.DoesNotContain(progress, p => p.Phase == "放弃重试");
         }
+    }
+
+    [Fact]
+    public async Task Persistent_500_gives_up_after_retry_limit()
+    {
+        // 网关持续 500：过去会指数退避无限重试，界面永远「工作中」；撞顶后应抛给宿主柔性收尾。
+        using var server = Always500Server.Start();
+        var reasoner = new OpenAiCompatibleReasoner($"http://127.0.0.1:{server.Port}", "test-model", "key")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            TransientRetryLimit = 2
+        };
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var watch = Stopwatch.StartNew();
+
+        var ex = await Record.ExceptionAsync(() => reasoner.CompleteAsync(
+            [new LlmMessage("user", "hi")], guard.Token));
+
+        Assert.NotNull(ex);
+        Assert.Contains("停止重试", ex.Message);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"撞顶太慢：{watch.Elapsed}");
+        Assert.True(server.Connections >= 2, "应至少重试一次");
     }
 
     [Fact]
@@ -339,15 +361,31 @@ public sealed class ReasonerTimeoutTests
                             try
                             {
                                 using var stream = client.GetStream();
+                                using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
+                                // 先把请求体读干净：否则直接 Shutdown(Send) 会让 Windows 对未读数据回 RST，
+                                // 客户端看到的是连接复位而不是「流被提前关掉」，就走不到 ParseStreamAsync 的收尾判据。
+                                int length = 0;
+                                string header;
+                                while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(server._cts.Token)))
+                                    if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                                        int.TryParse(header[(header.IndexOf(':') + 1)..].Trim(), out length);
+                                if (length > 0)
+                                {
+                                    var body = new char[length];
+                                    int read = 0;
+                                    while (read < length && await reader.ReadAsync(body.AsMemory(read, length - read), server._cts.Token) is int chunk && chunk > 0)
+                                        read += chunk;
+                                }
                                 string payload = n == 1
-                                    ? "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 4096\r\n\r\n" +
+                                    ? "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n" +
                                       "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n"
                                     : "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n" +
                                       "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n" +
                                       "data: [DONE]\n\n";
                                 await stream.WriteAsync(Encoding.UTF8.GetBytes(payload), server._cts.Token);
                                 await stream.FlushAsync(server._cts.Token);
-                                // 第一条故意不写满声明的 4096 字节就关连接
+                                // 第一条故意不写 [DONE]、不写 finish_reason 就关连接（ResponseEnded）：
+                                // 合法的 SSE 流要么给 [DONE] 要么给非空 finish_reason，缺了就是被掐断。
                                 client.Client.Shutdown(SocketShutdown.Send);
                             }
                             catch { /* 客户端断开或服务器关闭 */ }
@@ -367,6 +405,76 @@ public sealed class ReasonerTimeoutTests
             {
                 foreach (var c in _held) c.Dispose();
             }
+            _cts.Dispose();
+        }
+    }
+
+    /// <summary>每次都回 500，且先读干净请求体以免 RST 干扰：验证连接层重试上限。</summary>
+    private sealed class Always500Server : IDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly CancellationTokenSource _cts = new();
+        private int _connections;
+
+        private Always500Server(TcpListener listener) => _listener = listener;
+
+        public int Port { get; private init; }
+        public int Connections => Volatile.Read(ref _connections);
+
+        public static Always500Server Start()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var server = new Always500Server(listener)
+            {
+                Port = ((IPEndPoint)listener.LocalEndpoint).Port
+            };
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!server._cts.IsCancellationRequested)
+                    {
+                        var client = await listener.AcceptTcpClientAsync(server._cts.Token);
+                        Interlocked.Increment(ref server._connections);
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                using (client)
+                                {
+                                    var stream = client.GetStream();
+                                    using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
+                                    int length = 0;
+                                    string header;
+                                    while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(server._cts.Token)))
+                                        if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                                            int.TryParse(header[(header.IndexOf(':') + 1)..].Trim(), out length);
+                                    if (length > 0)
+                                    {
+                                        var body = new char[length];
+                                        int read = 0;
+                                        while (read < length && await reader.ReadAsync(body.AsMemory(read, length - read), server._cts.Token) is int chunk && chunk > 0)
+                                            read += chunk;
+                                    }
+                                    const string payload = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 24\r\nConnection: close\r\n\r\n{\"error\":\"server error\"}";
+                                    await stream.WriteAsync(Encoding.UTF8.GetBytes(payload), server._cts.Token);
+                                    await stream.FlushAsync(server._cts.Token);
+                                }
+                            }
+                            catch { /* 客户端断开或服务器关闭 */ }
+                        });
+                    }
+                }
+                catch { /* 关闭时取消 */ }
+            });
+            return server;
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            _listener.Stop();
             _cts.Dispose();
         }
     }

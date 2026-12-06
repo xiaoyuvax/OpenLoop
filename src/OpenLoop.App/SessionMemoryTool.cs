@@ -27,7 +27,7 @@ namespace OpenLoop.App
             "step: number 可选（每轮从第几步工具行开始，1 起，默认 1）; " +
             "count: number 可选（最多轮数，默认 6，上限 50）; " +
             "steps: number 可选（每轮最多几条工具步骤，默认 10，-1=全部）; " +
-            "query: string 可选（全文检索用户/工具/回复，告知命中轮数与处数）";
+            "query: string 可选（全文检索用户/工具/回复，告知命中轮数与处数；以 re: 开头按 .NET 正则匹配，默认 literal 子串）";
         public bool IsReadOnly => true;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)

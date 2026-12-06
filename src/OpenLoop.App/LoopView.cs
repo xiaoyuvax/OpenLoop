@@ -2030,6 +2030,7 @@ namespace OpenLoop.App
             // 免费额度撞墙后按钮是「继续」：输入框为空时点它就把继续发出去
             if (_txtInput.Text.Trim().Length == 0 && _attachments.Count == 0 && !_running && QuotaOnLastTurn)
             {
+                if (BlockContinueOnLongQuotaWindow(_book.Turns)) return;
                 SendAsync(Localization.T("ContinuePrompt"), []);
                 return;
             }
@@ -2624,7 +2625,8 @@ namespace OpenLoop.App
         /// <summary>把排队文本放回输入框编辑，发送按钮变成「保存」。</summary>
         private void BeginEdit(OpenLoop.Service.Pending.PendingItem item)
         {
-            if (item == null || !_queue.Items.Contains(item)) return;
+            // 自动插入的宿主消息（协作提示/自愈「继续」）不给编辑：带回输入框会覆盖用户正在敲的内容
+            if (item == null || item.Auto || !_queue.Items.Contains(item)) return;
             _editing = item;
             // 编辑期间先搁置：本轮结束也不会被自动发出去，保存后才重新入列
             _queue.Hold(item);

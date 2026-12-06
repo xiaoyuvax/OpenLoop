@@ -7,6 +7,37 @@ namespace OpenLoop.App
     /// <summary>Loop 起草的考核题：人在这里确认、编辑或丢弃；确认后才写入 eval/tasks。</summary>
     internal sealed partial class TaskDraftsForm : Form
     {
+        private static readonly Dictionary<string, TaskDraftsForm> Instances = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>非模态打开题目候选页：同一工作区复用已开实例，关窗后回调宿主刷新。</summary>
+        internal static void Open(Form owner, string workspace, Func<EvalTask, CancellationToken, Task<string>> smoke,
+            Action changed, Action onClosed)
+        {
+            string key = Paths.Normalize(workspace);
+            if (Instances.TryGetValue(key, out var existing) && !existing.IsDisposed)
+            {
+                existing._onClosed = onClosed;
+                existing.Activate();
+                return;
+            }
+
+            var form = new TaskDraftsForm(workspace, smoke);
+            Instances[key] = form;
+            form._onClosed = onClosed;
+            form.Changed += changed;
+            form.FormClosed += (_, _) =>
+            {
+                Instances.Remove(key);
+                var callback = form._onClosed;
+                form._onClosed = null;
+                try { callback?.Invoke(); } catch { /* 调用方自己的刷新逻辑异常不影响关窗 */ }
+                form.Dispose();
+            };
+            form.Show(owner);
+        }
+
+        private Action _onClosed;
+
         private static readonly JsonSerializerOptions Json = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -253,6 +284,14 @@ namespace OpenLoop.App
         }
 
         private void OnClose(object sender, EventArgs e) => Close();
+
+        /// <summary>「改进此页」：对题目候选页起改进 Loop 会话（Owner 是 MainForm 时才可用）。</summary>
+        private void OnImprovePage(object sender, EventArgs e)
+        {
+            if (Owner is not MainForm main) return;
+            main.OpenImproveSession("题目候选页", "题目候选", "题目候选窗体",
+                $"{nameof(TaskDraftsForm)} → 草稿列表 / 预览 / 采纳编辑（{_workspace}）", "");
+        }
 
         private sealed class DraftItem
         {

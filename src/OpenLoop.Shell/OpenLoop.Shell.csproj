@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Service\OpenLoop.Service.csproj" />
+    <ProjectReference Include="..\OpenLoop.Shell.Common\OpenLoop.Shell.Common.csproj" />
   </ItemGroup>
 
 </Project>

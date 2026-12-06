@@ -7,20 +7,20 @@
     <LangVersion>13</LangVersion>
     <RootNamespace>OpenLoop.Service</RootNamespace>
     <AssemblyName>OpenLoop.Service</AssemblyName>
-    <Version>0.1.109</Version>
+    <Version>0.1.110</Version>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Core\OpenLoop.Core.csproj" />
+    <ProjectReference Include="..\OpenLoop.Assets\wwwroot\OpenLoop.Assets.WwwRoot.csproj" />
+    <ProjectReference Include="..\OpenLoop.Assets\openui\OpenLoop.Assets.OpenUi.csproj" />
+    <ProjectReference Include="..\OpenLoop.Assets\tcf\OpenLoop.Assets.Tcf.csproj" />
     <ProjectReference Include="..\..\..\PuppetCore\Puppet.Core\Puppet.Core.csproj" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <InternalsVisibleTo Include="OpenLoop.Service.Tests" />
-  </ItemGroup>
-
-  <!-- 唯一的静态界面：随引用方（A/I）复制到各自输出目录的 wwwroot/。 -->
-  <ItemGroup>
-    <None Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 壳共享层：Supervisor 迁到 Shell.Common 后仍要调 Service internal 的 ShellUpdate.Copy/Restore -->
+    <InternalsVisibleTo Include="OpenLoop.Shell.Common" />
   </ItemGroup>
 
 </Project>

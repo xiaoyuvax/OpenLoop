@@ -2692,6 +2692,9 @@
   <data name="回归" xml:space="preserve">
     <value>回归</value>
   </data>
+  <data name="核验中" xml:space="preserve">
+    <value>核验中</value>
+  </data>
   <data name="HarnessTabRules" xml:space="preserve">
     <value>规则</value>
   </data>
@@ -3037,6 +3040,12 @@
   </data>
   <data name="SessionTargetPathNeeded" xml:space="preserve">
     <value>/target 后面要写文件路径（本工作区内，例如 assets/logo.svg）</value>
+  </data>
+  <data name="TargetTipViewMarkdown" xml:space="preserve">
+    <value>切换到 Markdown 渲染视图（只 markdown 目标有；渲染只读，点此可切回可编辑源码）</value>
+  </data>
+  <data name="TargetTipViewSource" xml:space="preserve">
+    <value>切换到 FCTB 源码编辑视图（可编辑）</value>
   </data>
   <data name="TargetTipClean" xml:space="preserve">
     <value>无改动</value>

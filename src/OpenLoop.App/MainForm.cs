@@ -119,7 +119,22 @@ namespace OpenLoop.App
                 return _tabs.ContainsTabPage(hit.X, hit.Y);
             };
             TabHeaderRequested = IsTabHeaderPoint;
+            // 监管进程的三次失败告警：弹常驻通知并留通知记录（A/I 连不上时用户能看到）
+            Program.HealthAlert = (title, text) =>
+            {
+                try
+                {
+                    if (InvokeRequired) BeginInvoke(new Action(() => HealthAlertUi(title, text)));
+                    else HealthAlertUi(title, text);
+                }
+                catch { }
+            };
             UiHeartbeat.Start();   // UI 线程心跳：卡死留痕
+        }
+
+        private void HealthAlertUi(string title, string text)
+        {
+            AppNotify.error(this, title, text, AntdUI.TAlignFrom.TR, null, 0);
         }
 
         [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
@@ -2210,8 +2225,10 @@ namespace OpenLoop.App
                     }
                     ApplyBackground(session, brief.BackgroundTasks);
 
-                    // A 侧起的协作会话（Parent = 发起方）：壳里也摆进一个平铺页
-                    if (!string.IsNullOrWhiteSpace(brief.Parent))
+                    // A 侧起的协作会话（Parent = 发起方）：壳里也摆进一个平铺页；
+                    // 只收正在跑的成员：已结束的旧一批协作不混进新协作视图（_collabParent 在 A 侧不清除）
+                    if (!string.IsNullOrWhiteSpace(brief.Parent)
+                        && string.Equals(brief.State, WorkerSessionHost.Running, StringComparison.OrdinalIgnoreCase))
                     {
                         if (!collab.TryGetValue(brief.Parent, out var members))
                             collab[brief.Parent] = members = [];
@@ -2284,8 +2301,10 @@ namespace OpenLoop.App
                         UpdateLoopTabText(entry);
                         UpdateTabIcon(entry.Page);
                     }
-                    // I 侧起的协作会话（Parent = 发起方）：与 Worker 侧同一套，摆进一个平铺页
-                    if (!string.IsNullOrWhiteSpace(brief.Parent))
+                    // I 侧起的协作会话（Parent = 发起方）：与 Worker 侧同一套，摆进一个平铺页；
+                    // 只收正在跑的成员：已结束的旧一批协作不混进新协作视图
+                    if (!string.IsNullOrWhiteSpace(brief.Parent)
+                        && string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase))
                     {
                         if (!loopCollab.TryGetValue(brief.Parent, out var members))
                             loopCollab[brief.Parent] = members = [];
@@ -4417,20 +4436,20 @@ namespace OpenLoop.App
             }
             _settings.Theme = theme;
             try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存主题失败：" + ex.Message); }
-            RestartForTheme();
+            RestartForUiSetting();
         }
 
         /// <summary>
-        /// 三套配色只在启动时应用一次（Program.cs:35）：主题改完走壳交接重启生效，
+        /// 配色/字体/语言只在启动时应用（Program.cs:35-37）：保存后走壳交接重启生效，
         /// A/I 与正在跑的 Worker 会话不动；壳自己进程里有活或目标编辑未保存时拒绝并提示。
         /// </summary>
-        private void RestartForTheme()
+        private void RestartForUiSetting()
         {
             var restart = RestartShell();
             if (restart.Ok)
-                AppNotify.success(this, Localization.T("主题"), Localization.T("已保存，正在重启 OpenLoop 生效。"), AntdUI.TAlignFrom.TR, null, 3);
+                AppNotify.success(this, Localization.T("界面设置"), Localization.T("已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。"), AntdUI.TAlignFrom.TR, null, 3);
             else
-                AppNotify.warn(this, Localization.T("主题"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.TR, null, 6);
+                AppNotify.warn(this, Localization.T("界面设置"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.TR, null, 6);
         }
 
         /// <summary>非模态设置窗只有一份：重复点菜单时把已打开的那份提前。</summary>
@@ -4490,6 +4509,7 @@ namespace OpenLoop.App
         {
             string themeBefore = _settings.Theme;
             string fontBefore = string.IsNullOrWhiteSpace(_settings.UiFontScale) ? "default" : _settings.UiFontScale;
+            string langBefore = _settings.Language;
             _settings = dialog.Result;
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
             bool themeChanged = !string.Equals(
@@ -4498,6 +4518,7 @@ namespace OpenLoop.App
                 StringComparison.OrdinalIgnoreCase);
             string fontAfter = string.IsNullOrWhiteSpace(_settings.UiFontScale) ? "default" : _settings.UiFontScale;
             bool fontChanged = !string.Equals(fontBefore, fontAfter, StringComparison.OrdinalIgnoreCase);
+            bool langChanged = !string.Equals(langBefore ?? "", _settings.Language ?? "", StringComparison.OrdinalIgnoreCase);
             try
             {
                 _settings.Save();
@@ -4506,7 +4527,7 @@ namespace OpenLoop.App
                 _ = DecisionEngine.DetectAsync(_settings, force: true);
                 AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
                     AntdUI.TAlignFrom.TR, null, 2);
-                if (themeChanged || fontChanged) RestartForTheme();
+                if (themeChanged || fontChanged || langChanged) RestartForUiSetting();
             }
             catch (Exception ex)
             {

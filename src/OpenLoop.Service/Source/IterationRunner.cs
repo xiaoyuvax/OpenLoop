@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Assets;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.OpenUI;
@@ -103,7 +104,7 @@ namespace OpenLoop.Service.Source
         }
 
         /// <summary>
-        /// 七个节点的「现版本 → 目标版本」：先 restore（指纹取的是解析后的包闭包），
+        /// 节点的「现版本 → 目标版本」：先 restore（指纹取的是解析后的包闭包），
         /// 再按依赖图算指纹并级联升版。上游的内容或号一变，下游的指纹必然变，不需要另写级联规则。
         /// </summary>
         public static async Task<List<RolePlan>> PlanAsync(string shellExe = null, CancellationToken ct = default)
@@ -298,16 +299,20 @@ namespace OpenLoop.Service.Source
                 "src\\OpenLoop.Service\\OpenLoop.Service.csproj",
                 "src\\OpenLoop.A\\OpenLoop.A.csproj",
                 "src\\OpenLoop.I\\OpenLoop.I.csproj",
-                // openui / Web 壳 / TCF 资产都不是版本节点：改它们必须同步改 I 侧的指纹常数，
-                // 两处一起构成本轮计划内的改动（I 升版 → 迭代末尾随 I 发布资产）。
+                // I 侧三个指纹文件随「资产拆成版本节点」迁移而删除（一次性，删除行也按计划内放行）
                 "src\\OpenLoop.I\\OpenUiAssets.cs",
                 "src\\OpenLoop.I\\WebShellAssets.cs",
-                "src\\OpenLoop.I\\TcfAssets.cs"
+                "src\\OpenLoop.I\\TcfAssets.cs",
+                // 三资产与 Shell.Common 已是版本节点：它们的 csproj 承载 <Version>，迭代升版时会改写
+                "src\\OpenLoop.Assets\\wwwroot\\OpenLoop.Assets.WwwRoot.csproj",
+                "src\\OpenLoop.Assets\\openui\\OpenLoop.Assets.OpenUi.csproj",
+                "src\\OpenLoop.Assets\\tcf\\OpenLoop.Assets.Tcf.csproj",
+                "src\\OpenLoop.Shell.Common\\OpenLoop.Shell.Common.csproj"
             };
-            // 资产目录整目录都算本轮计划内（改目录 + 改指纹 = 计划内；只改目录会被指纹门拦下编不过）
-            string openUiSkill = "src\\OpenUI\\skills\\openui\\";
-            string tcfRuntime = "src\\TCF\\runtime\\";
-            string webShell = "src\\OpenLoop.Service\\wwwroot\\";
+            // 资产目录整目录都算本轮计划内（版本节点内容变化 → 指纹变 → 该节点升版）
+            string openUiSkill = "src\\OpenLoop.Assets\\openui\\";
+            string tcfRuntime = "src\\OpenLoop.Assets\\tcf\\";
+            string webShell = "src\\OpenLoop.Assets\\wwwroot\\";
 
             var offending = new List<string>();
             foreach (string line in statusLines ?? [])
@@ -452,15 +457,17 @@ namespace OpenLoop.Service.Source
 
             // 技能资产随二进制一起发布：LoopApp(create) 从全局技能库复制运行时与 SKILL.md，
             // 不同步的话迭代后部署态仍是旧样式（2026-11-27 反馈：app 里是旧 css）。
+            // openui 资产已搬到版本节点库（src/OpenLoop.Assets/openui，SKILL.md + references/runtime）。
             int skillFiles = LoopAppPaths.SyncSkill(
-                Path.Combine(SourceSync.SourceRoot, "src", "OpenUI", "skills", "openui"),
+                Path.Combine(SourceSync.SourceRoot, "src", "OpenLoop.Assets", "openui"),
                 AppSettings.GlobalSkillsPath, out string skillError);
             Add(new Iteration.Step("openui", skillError == null,
                 skillError ?? $"已同步 openui 技能 {skillFiles} 个文件到 {AppSettings.GlobalSkillsPath}"));
 
-            // TCF 预览页资产同一路径：壳内预览从 %APPDATA%\OpenLoop\tcf\runtime 加载
+            // TCF 预览页资产同一路径：壳内预览从 %APPDATA%\OpenLoop\tcf\runtime 加载。
+            // tcf 资产已搬到版本节点库（src/OpenLoop.Assets/tcf）。
             int tcfFiles = TcfPaths.SyncRuntime(
-                Path.Combine(SourceSync.SourceRoot, "src", "TCF", "runtime"),
+                Path.Combine(SourceSync.SourceRoot, "src", "OpenLoop.Assets", "tcf"),
                 AppPaths.TcfRuntimeDir, out string tcfError);
             Add(new Iteration.Step("tcf", tcfError == null,
                 tcfError ?? $"已同步 TCF 预览资产 {tcfFiles} 个文件到 {AppPaths.TcfRuntimeDir}"));

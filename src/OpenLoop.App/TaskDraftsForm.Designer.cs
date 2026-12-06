@@ -13,6 +13,8 @@ namespace OpenLoop.App
         private TextBox _txtPreview;
         private CheckBox _chkSmoke;
         private FlowLayoutPanel _buttons;
+        private ToolTip _tips;
+        private AntdUI.Button _btnImprove;
         private AntdUI.Button _btnAccept;
         private AntdUI.Button _btnEdit;
         private AntdUI.Button _btnSave;
@@ -38,6 +40,8 @@ namespace OpenLoop.App
             _txtPreview = new TextBox();
             _chkSmoke = new CheckBox();
             _buttons = new FlowLayoutPanel();
+            _tips = new ToolTip();
+            _btnImprove = new AntdUI.Button();
             _btnAccept = new AntdUI.Button();
             _btnEdit = new AntdUI.Button();
             _btnSave = new AntdUI.Button();
@@ -118,6 +122,13 @@ namespace OpenLoop.App
             _buttons.WrapContents = false;
             _buttons.Margin = new Padding(0);
 
+            _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text);
+            _btnImprove.Radius = 8;
+            _btnImprove.Size = new Size(34, 32);
+            _btnImprove.Margin = new Padding(0, 6, 8, 0);
+            _btnImprove.Click += OnImprovePage;
+            _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
+
             _btnClose.Text = Localization.T("Close");
             _btnClose.Radius = 8;
             _btnClose.Size = new Size(80, 32);
@@ -155,6 +166,7 @@ namespace OpenLoop.App
             _buttons.Controls.Add(_btnSave);
             _buttons.Controls.Add(_btnEdit);
             _buttons.Controls.Add(_btnAccept);
+            _buttons.Controls.Add(_btnImprove);
 
             _detail.Controls.Add(_header, 0, 0);
             _detail.Controls.Add(_txtPreview, 0, 1);

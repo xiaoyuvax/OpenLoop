@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>13</LangVersion>
+    <RootNamespace>OpenLoop.Assets</RootNamespace>
+    <AssemblyName>OpenLoop.Assets.Tcf</AssemblyName>
+    <Version>0.1.0</Version>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\OpenLoop.Core\OpenLoop.Core.csproj" />
+  </ItemGroup>
+
+  <!-- TCF 预览资产（viewer.* + three/）：随引用方（Service → A/I）复制到各自输出目录的 tcf/。 -->
+  <ItemGroup>
+    <None Update="**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          Link="tcf\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

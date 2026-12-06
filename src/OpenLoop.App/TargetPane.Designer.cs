@@ -13,6 +13,7 @@ namespace OpenLoop.App
         private System.Windows.Forms.Label _banner;
         private AntdUI.Button _btnBannerClose;
         private FastColoredTextBoxNS.FastColoredTextBox _text;
+        private AntdUI.Button _btnView;
         private System.Windows.Forms.ToolTip _tips;
 
         protected override void Dispose(bool disposing)
@@ -28,6 +29,7 @@ namespace OpenLoop.App
             _lblTitle = new AntdUI.Label();
             _segMode = new AntdUI.Segmented();
             _btnSave = new AntdUI.Button();
+            _btnView = new AntdUI.Button();
             _btnUndock = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
             _bannerBar = new System.Windows.Forms.TableLayoutPanel();
@@ -45,9 +47,10 @@ namespace OpenLoop.App
             _bar.Height = 36;
             _bar.Margin = new System.Windows.Forms.Padding(0);
             _bar.Padding = new System.Windows.Forms.Padding(0);
-            _bar.ColumnCount = 5;
+            _bar.ColumnCount = 6;
             _bar.RowCount = 1;
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
@@ -81,6 +84,18 @@ namespace OpenLoop.App
             _btnSave.Margin = new System.Windows.Forms.Padding(0);
             _btnSave.Click += OnSave;
             _tips.SetToolTip(_btnSave, Localization.T("TargetTipClean"));
+
+            // md 目标的「Markdown 渲染 / FCTB 源码」切换按钮（图标化，tooltip 说明；非 md 目标隐藏）
+            _btnView.Name = "targetView";
+            _btnView.Ghost = true;
+            _btnView.Radius = 6;
+            _btnView.IconSvg = UiIcons.Of(UiIcons.Eye, UiStyle.Text);
+            _btnView.Height = 28;
+            _btnView.Width = 28;
+            _btnView.Margin = new System.Windows.Forms.Padding(4, 0, 0, 0);
+            _btnView.Visible = false;
+            _btnView.Click += OnToggleView;
+            _tips.SetToolTip(_btnView, Localization.T("TargetTipViewMarkdown"));
 
             _btnUndock.Name = "targetUndock";
             _btnUndock.Ghost = true;
@@ -139,6 +154,9 @@ namespace OpenLoop.App
             _text.Name = "targetText";
             _text.Dock = System.Windows.Forms.DockStyle.Fill;
             _text.ReadOnly = true;
+            // 面板不抢焦点（用户还在聊天输入框），但失焦时也要绘制选区：
+            // FCTB 画选区的条件是 Focused || !HideSelection，默认 HideSelection=true 会让编辑后的高亮不可见。
+            _text.HideSelection = false;
             _text.ShowLineNumbers = false;
             _text.WordWrap = true;
             _text.BorderStyle = System.Windows.Forms.BorderStyle.None;
@@ -147,15 +165,17 @@ namespace OpenLoop.App
             _text.AllowProportionalFont = true; // 目标正文用比例字体（FCTB 2.19.2 起必须显式开启，否则 SetFont 抛异常、整个会话页构造失败）
             _text.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
             // 内边距与左侧边条按 DPI 在构造函数里设（设计器的固定像素在高 DPI 下等于贴边）
-            // 目标正文都是 markdown（system.md / AGENTS.md）：按 markdown 渲染，整篇一次着色（有代码围栏，只看可视区会串行）
+            // FCTB 是可编辑的唯一缓冲；Bind 时按目标扩展名重设语言（md 默认 Markdown，
+            // 用户可点工具栏按钮切到 MarkdownTextBox 渲染视图看排版）。
             _text.Language = FastColoredTextBoxNS.Text.Language.Markdown;
             _text.HighlightingRangeType = FastColoredTextBoxNS.HighlightingRangeType.AllTextRange;
 
             _bar.Controls.Add(_lblTitle, 0, 0);
             _bar.Controls.Add(_segMode, 1, 0);
             _bar.Controls.Add(_btnSave, 2, 0);
-            _bar.Controls.Add(_btnUndock, 3, 0);
-            _bar.Controls.Add(_btnClose, 4, 0);
+            _bar.Controls.Add(_btnView, 3, 0);
+            _bar.Controls.Add(_btnUndock, 4, 0);
+            _bar.Controls.Add(_btnClose, 5, 0);
 
             _bannerBar.Controls.Add(_banner, 0, 0);
             _bannerBar.Controls.Add(_btnBannerClose, 1, 0);

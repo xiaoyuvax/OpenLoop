@@ -1,5 +1,6 @@
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
+using OpenLoop.Shell.Common;
 using Xunit;
 
 namespace OpenLoop.Service.Tests

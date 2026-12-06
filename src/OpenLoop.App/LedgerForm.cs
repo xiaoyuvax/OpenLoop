@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
+using OpenLoop.Assets;
 using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Web;
 
@@ -1094,7 +1095,7 @@ async function assist(r) {
         {
             var sb = new StringBuilder();
             sb.AppendLine("用户在「问题账本」的「人工核验」页点了「让AI辅助我核验」。这些是回归核验项（改动已落盘、结果还没验证）。");
-            sb.AppendLine("宿主正在右侧栏打开一张可勾选的核验表格（每条有「核销」勾选框和「AI辅助」按钮）；打开可能需要几秒，先 `LoopApp(action=\"state\", name=\"人工核验辅助\")` 轮询到就绪再判断，不要因为一次没看到就以为没生成。用户在页面上提交的内容会作为消息发到本会话。");
+            sb.AppendLine("宿主正在右侧栏打开一张可勾选的核验表格（每条有「核销」勾选框和「AI辅助」按钮）。表格由宿主在创建本会话之后同步打开，可能还没就绪：先用 `LoopApp(action=\"state\", name=\"人工核验辅助\")` 轮询，确认表格已就绪再开工；state 显示尚未创建时等几秒重试，不要因为一次没看到就以为没生成，也不要反复 list/state/open 试探。用户提交的内容会作为消息发到本会话。");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -1683,7 +1684,9 @@ async function assist(r) {
                         FindingTriage.VerifyFailed => Localization.T("未通过"),
                         _ => Localization.T("待分类")
                     };
-                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}] · {summary}";
+                    string verifyStatus = Entry.Status == FindingTriage.Processing
+                        ? " · " + Localization.T("核验中") : "";
+                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{verifyStatus} · {summary}";
                 }
                 string status = Entry.Status switch
                 {

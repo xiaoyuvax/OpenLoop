@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace OpenLoop.Service.OpenUI
+namespace OpenLoop.Assets
 {
     /// <summary>
     /// LoopApp 的落盘布局：<c>&lt;workspace&gt;/.openloop/tmp/LoopApps/&lt;会话&gt;/&lt;slug&gt;/</c>。

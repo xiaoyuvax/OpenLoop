@@ -354,16 +354,16 @@ namespace OpenLoop.Service.Tests
         }
 
         /// <summary>
-        /// openui / Web 壳 / TCF 资产不是版本节点，改它们必须同时改 I 侧的指纹常数；这两处一起才是完整的一轮计划内改动。
+        /// openui / Web 壳 / TCF 资产是版本节点：资产目录整目录与承载版本的 csproj 都是本轮计划内改动。
         /// </summary>
         [Fact]
         public void Openui_assets_and_their_fingerprint_are_part_of_the_round()
         {
             Assert.Empty(IterationRunner.UnexpectedChanges(
             [
-                " M src/OpenUI/skills/openui/references/runtime/openui.css",
-                " M src/OpenUI/skills/openui/SKILL.md",
-                " M src/OpenLoop.I/OpenUiAssets.cs",
+                " M src/OpenLoop.Assets/openui/references/runtime/openui.css",
+                " M src/OpenLoop.Assets/openui/SKILL.md",
+                " M src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj",
                 " M ShellVersion.props"
             ]));
         }
@@ -373,8 +373,8 @@ namespace OpenLoop.Service.Tests
         {
             Assert.Empty(IterationRunner.UnexpectedChanges(
             [
-                " M src/OpenLoop.Service/wwwroot/app.js",
-                " M src/OpenLoop.I/WebShellAssets.cs"
+                " M src/OpenLoop.Assets/wwwroot/app.js",
+                " M src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj"
             ]));
         }
 

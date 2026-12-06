@@ -149,5 +149,91 @@ namespace OpenLoop.Core.Messages
             };
             return wait > TimeSpan.Zero;
         }
+
+        /// <summary>
+        /// 连续失败护栏：同一会话同一模型连着失败，或同一段很长的重置窗口内反复撞墙，都该给用户一个明确结论，
+        /// 而不是静默重试/让用户连点「继续」。计数与判定集中在这里，Worker 与 Loop 两侧共用同一口径。
+        /// </summary>
+        public static class FailureGate
+        {
+            /// <summary>连续失败到这个次数就建议换模型。</summary>
+            public const int SuggestSwitchAfter = 3;
+            /// <summary>同一长重置窗口内手动「继续」到这个次数就拦下，提示等待/换模型。</summary>
+            public const int StopContinueAfter = 3;
+            /// <summary>超过这个时长视为「长重置窗口」（等不起，换模型或等窗口过）。</summary>
+            public static readonly TimeSpan LongWindow = TimeSpan.FromHours(1);
+
+            private sealed class Record
+            {
+                public string Model = "";
+                public int Consecutive;
+                public string Window = "";
+                public int WindowAttempts;
+            }
+
+            private static readonly Dictionary<string, Record> Records = new(StringComparer.OrdinalIgnoreCase);
+            private static readonly object Sync = new();
+
+            /// <summary>失败轮收尾调用：返回 true 表示本轮达到「建议换模型」阈值（只报一次）。</summary>
+            public static bool RecordFailure(string session, string model, string failureText)
+            {
+                if (string.IsNullOrWhiteSpace(session)) return false;
+                lock (Sync)
+                {
+                    if (!Records.TryGetValue(session, out var record))
+                        Records[session] = record = new Record();
+                    if (!string.Equals(record.Model, model ?? "", StringComparison.Ordinal))
+                    {
+                        record.Model = model ?? "";
+                        record.Consecutive = 0;
+                        record.Window = "";
+                        record.WindowAttempts = 0;
+                    }
+                    record.Consecutive++;
+                    if (TryParseRetryHint(failureText, out var wait) && wait >= LongWindow)
+                    {
+                        string window = wait.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        if (!string.Equals(record.Window, window, StringComparison.Ordinal))
+                        {
+                            record.Window = window;
+                            record.WindowAttempts = 0;
+                        }
+                        record.WindowAttempts++;
+                    }
+                    return record.Consecutive == SuggestSwitchAfter;
+                }
+            }
+
+            /// <summary>成功轮调用：连续失败清零（重置窗口计数也一起清，成功说明窗口已过或换了模型）。</summary>
+            public static void RecordSuccess(string session)
+            {
+                if (string.IsNullOrWhiteSpace(session)) return;
+                lock (Sync) Records.Remove(session);
+            }
+
+            /// <summary>失败文案是否声明了一个「等不起」的长重置窗口（≥1 小时）。</summary>
+            public static bool HasLongWindow(string failureText)
+                => TryParseRetryHint(failureText, out var wait) && wait >= LongWindow;
+
+            /// <summary>
+            /// 壳侧「继续」护栏：按对话历史从最近往前数，末尾连续的额度失败若都带长重置窗口且达到阈值，
+            /// 就拦下这一条「继续」。壳与 A/I 是不同进程，共用不了静态计数，只能按已落盘的轮次文本判。
+            /// assistantTexts 必须按时间从新到旧排列。
+            /// </summary>
+            public static bool ShouldBlockContinueFromHistory(IEnumerable<string> assistantTexts)
+            {
+                int count = 0;
+                foreach (string text in assistantTexts)
+                {
+                    if (!IsQuotaFailure(text) || !HasLongWindow(text)) break;
+                    if (++count >= StopContinueAfter) return true;
+                }
+                return false;
+            }
+
+            /// <summary>被拦下时给用户看的明确提示（F-dd9737c1）。</summary>
+            public const string ContinueBlockedText =
+                "额度窗口未重置：上游建议很久以后才能重试，继续发送只会撞同一堵墙。建议等窗口重置，或用底部模型下拉换一个模型再试。";
+        }
     }
 }

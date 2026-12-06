@@ -5,6 +5,7 @@ using Microsoft.Web.WebView2.Core;
 using Puppet.Core;
 using Puppet.Core.AppAgent;
 using Puppet.Core.Extentions;
+using OpenLoop.Assets;
 using OpenLoop.Service.OpenUI;
 
 namespace OpenLoop.App

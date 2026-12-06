@@ -59,7 +59,7 @@ namespace OpenLoop.App
                    + sb.ToString()
                    + Localization.T("调用示例：ReadSession(session=\"<标题或 id>\", count=")
                    + count
-                   + Localization.T(")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数）。");
+                   + Localization.T(")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数；以 re: 开头按 .NET 正则匹配）。");
         }
 
         /// <summary>token 要独立成词：后面是行尾、空白或标点，避免「@A」误命中「@AB」。</summary>

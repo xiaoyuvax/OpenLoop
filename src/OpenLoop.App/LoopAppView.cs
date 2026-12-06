@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OpenLoop.Assets;
 using OpenLoop.Service.OpenUI;
 
 namespace OpenLoop.App

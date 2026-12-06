@@ -1471,6 +1471,7 @@ namespace OpenLoop.App
             // 免费额度撞墙后按钮是「继续」：输入框为空时点它就把继续发出去
             if (_txtInput.Text.Trim().Length == 0 && _attachments.Count == 0 && !_running && QuotaOnLastTurn)
             {
+                if (BlockContinueOnLongQuotaWindow(Session.Book.Turns)) return;
                 SendTask("task", Localization.T("ContinuePrompt"));
                 SetMode("task");
                 return;
@@ -1783,7 +1784,7 @@ namespace OpenLoop.App
             sb.Append("[用户反馈] 对 ").Append(role).Append(" 表现不满（会话「")
                 .Append(title).Append("」）：").AppendLine(complaint);
             sb.Append("需要轮次与工具细节时用 ReadSession 工具读源会话（session=\"").Append(title)
-                .AppendLine("\"，offset/count 可选）。");
+                .AppendLine("\"，offset/count/step/steps/query 可选；query 以 re: 开头按正则检索，按需读取避免浪费 token）。");
             // 会话 id 与落盘文件名是两个命名空间：不写清楚，agent 会把 <哈希>.json 当成 id 去开会话
             if (!string.IsNullOrWhiteSpace(sessionId))
                 sb.Append("源会话 id：").Append(sessionId)
@@ -1904,7 +1905,8 @@ namespace OpenLoop.App
         /// <summary>把排队文本放回输入框编辑，发送按钮变成「保存」。</summary>
         private void BeginEdit(PendingItem item)
         {
-            if (item == null || !_queue.Items.Contains(item)) return;
+            // 自动插入的宿主消息（协作提示/自愈「继续」）不给编辑：带回输入框会覆盖用户正在敲的内容
+            if (item == null || item.Auto || !_queue.Items.Contains(item)) return;
             _editing = item;
             // 编辑期间先搁置：本轮结束也不会被自动发出去，保存后才重新入列
             _queue.Hold(item);
@@ -3030,10 +3032,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            using var form = new TaskDraftsForm(workspace, SmokeBaselineAsync);
-            form.Changed += RefreshLedgerInfo;
-            form.ShowDialog(FindForm());
-            RefreshLedgerInfo();
+            TaskDraftsForm.Open(FindForm(), workspace, SmokeBaselineAsync, RefreshLedgerInfo, RefreshLedgerInfo);
         }
 
         private void OnEditPrompt(object sender, EventArgs e) => OpenTarget(TargetSpec.PromptKind);

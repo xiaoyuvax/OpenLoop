@@ -244,14 +244,14 @@ namespace OpenLoop.App
 
             // 行内操作全用图标（⚡ 立即 / ✎ 编辑 / 🗑 删除），减少多语种文案同步负担
             var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
-            var edit = RowIconButton(UiIcons.Edit, Localization.T("编辑"));
 
             // ✈ 立即发送：这条立刻发出并打断当前轮（与 ⚡ 模式切换含义不同）；自动插入的也能立刻发
             var sendNow = RowIconButton(UiIcons.SendPlane, Localization.T("立即发送：这条消息立刻发出并打断当前轮"));
             sendNow.Click += (_, _) => SendNowRequested?.Invoke(item);
             actions.Controls.Add(sendNow);
 
-            // 自动插入的已经是「立即」，不给「立即/等本轮」切换（与 Web 一致）
+            // 自动插入的已经自带「立即」语义，不给「立即/等本轮」切换，也不给「编辑」：
+            // 编辑会把宿主提示整段带回输入框、覆盖用户正在敲的内容（与 agent note 行、Web 一致，只留 ✈/删除）
             if (!item.Auto)
             {
                 var now = RowIconButton(UiIcons.Bolt, item.Immediate
@@ -271,10 +271,15 @@ namespace OpenLoop.App
                 Sync();
                 Removed?.Invoke(item);
             };
-            edit.Click += (_, _) => EditRequested?.Invoke(item);
-
             actions.Controls.Add(remove);
-            actions.Controls.Add(edit);
+
+            // ✎ 编辑：只对用户敲的条目提供（自动插入的宿主消息不可撤回编辑）
+            if (!item.Auto)
+            {
+                var edit = RowIconButton(UiIcons.Edit, Localization.T("编辑"));
+                edit.Click += (_, _) => EditRequested?.Invoke(item);
+                actions.Controls.Add(edit);
+            }
 
             row.Controls.Add(lead, 0, 0);
             row.Controls.Add(text, 1, 0);

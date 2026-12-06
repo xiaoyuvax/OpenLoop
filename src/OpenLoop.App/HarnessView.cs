@@ -217,10 +217,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            using var form = new TaskDraftsForm(workspace, SmokeBaselineAsync);
-            form.Changed += Reload;
-            form.ShowDialog(FindForm());
-            Reload();
+            TaskDraftsForm.Open(FindForm(), workspace, SmokeBaselineAsync, Reload, Reload);
         }
 
         private void OnOpenReports(object sender, EventArgs e)

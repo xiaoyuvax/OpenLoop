@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using CDS.Markdown;
 using FastColoredTextBoxNS;
+using FastColoredTextBoxNS.Text;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Store;
 using Puppet.Core.AppAgent;
@@ -54,6 +56,35 @@ namespace OpenLoop.App
         internal string Workspace { get; init; }
 
         internal bool Web => !string.Equals(Editor, EditorText, StringComparison.Ordinal);
+
+        /// <summary>主体是 md 文本（系统提示词 / AGENTS.md / .md 文件）：可切 MarkdownTextBox 渲染视图。</summary>
+        internal bool IsMarkdown
+        {
+            get
+            {
+                if (_isMarkdown.HasValue) return _isMarkdown.Value;
+                string path = Path ?? "";
+                _isMarkdown = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown";
+                return _isMarkdown.Value;
+            }
+        }
+        private bool? _isMarkdown;
+
+        /// <summary>非 md 的纯文本目标：按扩展名交给 FCTB 自动识别语言着色。</summary>
+        internal string CodeLanguage => LanguageKeyOf(System.IO.Path.GetExtension(Path ?? "").ToLowerInvariant());
+
+        private static string LanguageKeyOf(string ext) => ext switch
+        {
+            ".csproj" or ".props" or ".targets" or ".sln" or ".slnx" or ".xaml" or ".xml" or ".config" => "xml",
+            ".ts" or ".tsx" or ".jsx" or ".mjs" or ".cjs" => "js",
+            ".htm" or ".html" => "html",
+            ".py" => "python",
+            ".ps1" => "powershell",
+            ".rb" => "ruby",
+            ".cpp" or ".cc" or ".cxx" => "cpp",
+            ".h" or ".hpp" => "cpp",
+            _ => ext.TrimStart('.'),
+        };
 
         /// <summary>「实际」形态（只读），没有就隐藏那一页。</summary>
         internal Func<string> Actual { get; init; }
@@ -247,11 +278,16 @@ namespace OpenLoop.App
         private Form _undocked;
         private string _session = "";
         private bool _expanded;
+        private bool _revealPending;      // Reveal 的 BeginInvoke 补滚惰性标记：连改多段只补最后一拍
         private bool _bannerHidden;           // 用户点了提示条上的 ×：本次目标绑定内不再显示（换目标时复位）
         private bool _fitting;                // FitBanner 改高度会触发 _bannerBar.SizeChanged：防重入
 
         private TargetPreviewView _preview;
         private bool _showSource;              // web 目标：正文区显示源码页而不是预览页
+        private bool _markdownRendered;        // md 目标：正文区显示 MarkdownTextBox 渲染页（否则 FCTB 源码，可编辑）
+        private Panel _markdownHost;            // 渲染页容器（可滚动，按宽度重算内容高度）
+        private MarkdownTextBox _markdown;      // 与 FilePreviewView 同一个渲染控件
+        private System.Windows.Forms.Timer _markdownFit; // 拖分隔条合并重排
         private System.Windows.Forms.Timer _idle;
         private DateTime _lastTouchUtc;
         private bool _idleBlocked;             // 闲置到期但有未保存改动：只标状态，不销毁（脏内容不因无人值守被丢）
@@ -281,6 +317,8 @@ namespace OpenLoop.App
                 Shutdown();
                 _idle?.Dispose();
                 _idle = null;
+                _markdownFit?.Dispose();
+                _markdownFit = null;
                 DestroyPreview();
             };
             SizeChanged += (_, _) => FitBanner();
@@ -329,9 +367,14 @@ namespace OpenLoop.App
             _segMode.Visible = spec != null && (web || spec.Actual != null);
             _actual = false;
             _showSource = false;
+            _markdownRendered = false;
             _bannerHidden = false;
             _segMode.SelectIndex = 0;
             Touch();
+            // md 默认源码可编辑；其它文本按扩展名交给 FCTB 自动着色
+            _text.Language = spec == null ? Language.Markdown
+                : spec.IsMarkdown ? Language.Markdown
+                : LanguageDetector.StringToLanguage(spec.CodeLanguage);
             if (web) EnsurePreview();
             _bannerBar.Visible = spec != null && !_bannerHidden;
             // 不能读 _banner.Visible 判断：Bind 时面板还在折叠的 SplitContainer 里，Visible 读到的是有效可见性 false
@@ -488,6 +531,7 @@ namespace OpenLoop.App
             _text.SelectionStart = caret;
             _text.SelectionLength = 0;
             _text.DoSelectionVisible();
+            if (_markdownRendered && _spec?.IsMarkdown == true) RenderMarkdown(value);
             if (!_actual) RefreshPreview();
         }
 
@@ -561,6 +605,7 @@ namespace OpenLoop.App
             _actual = actual;
             Touch();
             Reload();
+            ApplyView();
             UpdateSaveButton();
         }
 
@@ -578,17 +623,89 @@ namespace OpenLoop.App
             _lastTouchUtc = DateTime.UtcNow;
         }
 
-        /// <summary>正文区二选一：预览页或只读源码。栏里的「实际」页只有 prompt 类有。</summary>
+        /// <summary>正文区按目标类型二选一：web 预览页 / md 渲染页 / 可编辑 FCTB 源码。</summary>
         private void ApplyView()
         {
             bool preview = _spec?.Web == true && !_showSource;
-            _text.Visible = !preview;
+            bool renderMd = _spec?.IsMarkdown == true && _markdownRendered && !_actual && !preview;
+            _text.Visible = !preview && !renderMd;
             if (_preview != null) _preview.Visible = preview;
+            EnsureMarkdownView(renderMd);
+            if (renderMd) RenderMarkdown(Buffer);
+            else DestroyMarkdownView();
             if (preview) RefreshPreview();
             else ShowBanner();
+            // 按钮可见性：只有 md 目标（且不在「实际」页）才显示切换
+            bool showToggle = _spec?.IsMarkdown == true && !_actual && !preview && !IsDisposed;
+            _btnView.Visible = showToggle;
+            _btnView.IconSvg = UiIcons.Of(_markdownRendered ? UiIcons.Edit : UiIcons.Eye, UiStyle.Text);
+            _tips.SetToolTip(_btnView, Localization.T(_markdownRendered ? "TargetTipViewSource" : "TargetTipViewMarkdown"));
             // 预览在面板刚展开时容器可能还没尺寸（Bind 早于布局完成）：延后一拍补一次
             if (preview && _preview != null && !_preview.Ready)
                 BeginInvoke(new Action(() => { if (!IsDisposed && _preview is { Visible: true }) RefreshPreview(); }));
+        }
+
+        private void OnToggleView(object sender, EventArgs e)
+        {
+            if (_spec?.IsMarkdown != true || _actual) return;
+            _markdownRendered = !_markdownRendered;
+            Touch();
+            ApplyView();
+        }
+
+        private void EnsureMarkdownView(bool visible)
+        {
+            if (!visible) return;
+            if (_markdownHost == null)
+            {
+                _markdownHost = new Panel
+                {
+                    Name = "targetMarkdownHost",
+                    Dock = DockStyle.Fill,
+                    AutoScroll = true,
+                    BackColor = UiStyle.Surface,
+                };
+                _markdown = new MarkdownTextBox
+                {
+                    Name = "targetMarkdown",
+                    TabStop = false,
+                    BackColor = UiStyle.Surface,
+                };
+                _markdownHost.Controls.Add(_markdown);
+                _markdownFit = new System.Windows.Forms.Timer { Interval = 120 };
+                _markdownFit.Tick += (_, _) => { _markdownFit.Stop(); FitMarkdown(); };
+                _markdownHost.Resize += (_, _) => { _markdownFit.Stop(); _markdownFit.Start(); };
+            }
+            // 只在「刚建好还没放进任何容器」时才挂到面板；已 undock 时 parent=独立窗体，别抢回来
+            if (_markdownHost.Parent == null)
+            {
+                Controls.Add(_markdownHost);
+                // 垫在工具栏/提示条之下（同 _preview 的 Z 序理由）
+                Controls.SetChildIndex(_markdownHost, Controls.Count - 1);
+            }
+            _markdownHost.Visible = true;
+            FitMarkdown();
+        }
+
+        private void DestroyMarkdownView()
+        {
+            if (_markdownHost == null) return;
+            _markdownHost.Visible = false;
+        }
+
+        private void FitMarkdown()
+        {
+            if (_markdown == null || _markdownHost == null) return;
+            _markdown.Width = Math.Max(100, _markdownHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
+            _markdown.Height = Math.Max(_markdownHost.ClientSize.Height, _markdown.GetPreferredContentHeight());
+        }
+
+        private void RenderMarkdown(string text)
+        {
+            if (_markdown == null) EnsureMarkdownView(true);
+            _markdown.SetMarkdown(text ?? "");
+            ChatFlow.ChatMarkdown.RecolorCodeChip(_markdown, UiStyle.Surface);
+            FitMarkdown();
         }
 
         /// <summary>svg 取缓冲（改动即见）；html 取磁盘（外部资源靠同目录解析，预览的是已保存版本）；gltf 资产 + 缓冲覆盖层实时叠加。</summary>
@@ -716,6 +833,8 @@ namespace OpenLoop.App
             var result = TargetText.Replace(Buffer, fromLine, toLine, text);
             if (!result.Ok) return Fail(result.Error);
             SetBuffer(result.Text);
+            // 渲染视图里 FCTB 被隐藏：先切回源码视图，编辑位置才看得见（Reveal 要作用在可见控件上）
+            if (_markdownRendered) { _markdownRendered = false; ApplyView(); }
             RevealLines(fromLine, CountLines(text));
             return OperationResult.Success(null, new Dictionary<string, object>
             {
@@ -730,6 +849,8 @@ namespace OpenLoop.App
             if (!Editable(out var error)) return error;
             int start = Buffer.Length;
             SetBuffer(Buffer + Normalize(text ?? ""));
+            // 同 Replace：渲染视图切回源码，编辑位置才看得见
+            if (_markdownRendered) { _markdownRendered = false; ApplyView(); }
             Reveal(start, Buffer.Length - start);
             return OperationResult.Success(null, new Dictionary<string, object>
             {
@@ -846,6 +967,17 @@ namespace OpenLoop.App
             _text.SelectionStart = start;
             _text.SelectionLength = Math.Clamp(length, 0, max - start);
             _text.DoSelectionVisible();
+            // 编辑刚切回源码视图时布局可能还没算完（SplitContainer 刚展开），
+            // DoVisibleRectangle 会按旧 ClientSize 算滚动量、滚不到位：延后一拍补一次。
+            // 连续编辑多次会堆积 BeginInvoke，这里用惰性标记只补最后一拍。
+            if (_revealPending) return;
+            _revealPending = true;
+            BeginInvoke(new Action(() =>
+            {
+                _revealPending = false;
+                if (IsDisposed) return;
+                _text.DoSelectionVisible();
+            }));
         }
 
         /// <summary>1-based 行号 → 字符偏移；越界给正文末尾。</summary>
@@ -892,6 +1024,7 @@ namespace OpenLoop.App
                 if (raw != null) _diskChanged = !SameHash(raw.Value.Hash, _baseline);
             }
             ShowBanner();
+            if (_markdownRendered && _spec?.IsMarkdown == true) RenderMarkdown(Buffer);
             RefreshPreview();
             UpdateSaveButton();
         }
@@ -985,6 +1118,9 @@ namespace OpenLoop.App
             ["actual"] = _actual,
             ["visible"] = _expanded && !IsDisposed,
             ["editor"] = _spec?.Editor ?? TargetSpec.EditorText,
+            ["isMarkdown"] = _spec?.IsMarkdown == true,
+            ["markdownRendered"] = _markdownRendered,
+            ["language"] = _spec?.IsMarkdown == true ? "markdown" : _spec?.CodeLanguage ?? "",
             ["asset"] = _spec?.Asset ?? "",
             ["sidecar"] = _spec?.Sidecar ?? "",
             ["webgl"] = _spec?.Editor == TargetSpec.EditorGltf && _preview != null && _preview.WebGl2,
@@ -1138,8 +1274,10 @@ namespace OpenLoop.App
             Controls.Remove(_bannerBar);
             Controls.Remove(_bar);
             if (_preview != null) Controls.Remove(_preview);
+            if (_markdownHost != null) Controls.Remove(_markdownHost);
             form.Controls.Add(_text);
             if (_preview != null) form.Controls.Add(_preview);
+            if (_markdownHost != null) form.Controls.Add(_markdownHost);
             form.Controls.Add(_bannerBar);
             form.Controls.Add(_bar);
             _text.Dock = DockStyle.Fill;
@@ -1149,9 +1287,11 @@ namespace OpenLoop.App
                 if (IsDisposed) return;
                 Controls.Add(_text);
                 if (_preview != null) Controls.Add(_preview);
+                if (_markdownHost != null) Controls.Add(_markdownHost);
                 Controls.Add(_bannerBar);
                 Controls.Add(_bar);
                 Controls.SetChildIndex(_text, 0);
+                ApplyView();
                 FitBanner();
             };
             _undocked = form;

@@ -85,5 +85,44 @@ namespace OpenLoop.Core.Tests
             string text = SessionQuery.Render("T", "运行中", Turns(3), 0, 0, 6, 0, "missing");
             Assert.Contains("0 轮命中", text);
         }
+
+        [Fact]
+        public void Regex_query_matches_by_pattern()
+        {
+            var turns = Turns(5)
+                .Select((t, i) => new SessionTurnText
+                {
+                    User = i == 1 ? "调用 Foo(1) 成功" : t.User,
+                    Tools = i == 3 ? "step Foo(2)" : t.Tools,
+                    Assistant = t.Assistant
+                })
+                .ToList();
+            string text = SessionQuery.Render("T", "运行中", turns, 0, 0, 50, 0, @"re:Foo\(\d+\)");
+            Assert.Contains("命中 2 轮", text);
+            Assert.Contains("Foo(1)", text);
+            Assert.Contains("Foo(2)", text);
+        }
+
+        [Fact]
+        public void Regex_query_reports_invalid_pattern()
+        {
+            string text = SessionQuery.Render("T", "运行中", Turns(3), 0, 0, 6, 0, "re:(");
+            Assert.Contains("无效", text);
+        }
+
+        [Fact]
+        public void Regex_prefix_is_case_sensitive_but_body_is_not()
+        {
+            var turns = Turns(2)
+                .Select((t, i) => new SessionTurnText
+                {
+                    User = i == 0 ? "ERROR happened" : t.User,
+                    Tools = t.Tools,
+                    Assistant = t.Assistant
+                })
+                .ToList();
+            string text = SessionQuery.Render("T", "运行中", turns, 0, 0, 50, 0, "re:error");
+            Assert.Contains("命中 1 轮", text);
+        }
     }
 }

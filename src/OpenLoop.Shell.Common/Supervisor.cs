@@ -2,9 +2,10 @@ using System.Diagnostics;
 using System.Text;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Shell;
 using OpenLoop.Service.Source;
 
-namespace OpenLoop.Service.Shell
+namespace OpenLoop.Shell.Common
 {
     /// <summary>
     /// 壳的进程监管：拉起 A/I、盯退出、按防抖重启、处理更新交接、退出时收摊。
@@ -17,6 +18,7 @@ namespace OpenLoop.Service.Shell
         private readonly Dictionary<string, string> _exePaths = new();
         private readonly HashSet<string> _updating = new();
         private readonly RestartGuard _guard = new(3, TimeSpan.FromMinutes(1));
+        private readonly RestartGuard _probeGuard = new(3, TimeSpan.FromMinutes(2));
         private readonly RestartGuard _updates = new(2, TimeSpan.FromMinutes(10));
         private readonly Dictionary<string, DateTime> _started = new();
         private readonly Dictionary<string, int> _shortLived = new();
@@ -29,11 +31,17 @@ namespace OpenLoop.Service.Shell
         private readonly string _runDir;
         private bool _stopping;
 
-        public Supervisor(Action<string> log = null, VersionStore store = null, string runDir = null)
+        private readonly Action<string, string> _alert;
+        private readonly HashSet<string> _alerted = new();
+        private IDisposable _watch;
+
+        public Supervisor(Action<string> log = null, VersionStore store = null, string runDir = null,
+            Action<string, string> alert = null)
         {
             // 没接日志回调的是无窗壳（OpenLoop.Shell）：没有控制台也没有 AppLog，只能自己写文件
             _logToFile = log == null;
             _log = log ?? Console.WriteLine;
+            _alert = alert;
             _store = store ?? new VersionStore();
             _runDir = string.IsNullOrWhiteSpace(runDir)
                 ? Path.Combine(AppContext.BaseDirectory, "backends")
@@ -92,9 +100,99 @@ namespace OpenLoop.Service.Shell
             return Spawn(role, exePath, wait ?? TimeSpan.FromSeconds(15));
         }
 
+        /// <summary>
+        /// 启动后持续探活 A/I 的 bus：进程还在但 bus 卡死/端口异常也算不健康。
+        /// 每个角色独立计数，连续三次静默重启仍失败就告警并停手（交给用户关掉重启）。
+        /// 只有壳在 spawner，A/I 不互相拉起，避免成环。
+        /// </summary>
+        public void StartHealthWatch(IEnumerable<string> roles = null)
+        {
+            var watch = roles?.ToArray() ?? new[] { BusRoles.A, BusRoles.I };
+            _watch = Task.Run(async () =>
+            {
+                while (!_stopping)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+                    if (_stopping) return;
+                    foreach (string role in watch)
+                    {
+                        if (_stopping) return;
+                        CheckHealth(role);
+                    }
+                }
+            });
+        }
+
+        private void CheckHealth(string role)
+        {
+            if (_stopping) return;
+            string exe;
+            lock (_lock)
+            {
+                if (_updating.Contains(role) || !_exePaths.TryGetValue(role, out exe)) return;
+            }
+
+            var info = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
+            bool healthy = false;
+            if (info is { IsAlive: true } && !string.IsNullOrWhiteSpace(info.Bus))
+            {
+                try
+                {
+                    using var client = new BusClient(info.Bus);
+                    client.HealthAsync().Wait(3000);
+                    healthy = true;
+                }
+                catch (Exception ex)
+                {
+                    Log($"[shell] {role} bus 探活失败（{info.Bus}）：{ex.Message}");
+                }
+            }
+
+            if (healthy)
+            {
+                if (_probeGuard.ResetIfSeen(role)) Log($"[shell] {role} bus 已恢复");
+                return;
+            }
+
+            lock (_lock)
+            {
+                if (_alerted.Contains(role)) return;
+            }
+            if (!_probeGuard.Allow(role))
+            {
+                Alert(role, exe);
+                return;
+            }
+
+            int attempt = _probeGuard.Count(role);
+            Log($"[shell] {role} 不健康，第 {attempt}/3 次静默重启");
+            RuntimeInfo.RemoveStale(AppPaths.RuntimeFile(role));
+            Restart(role, exe);
+        }
+
+        private void Alert(string role, string exe)
+        {
+            lock (_lock)
+            {
+                if (!_alerted.Add(role)) return;
+            }
+            string text = $"{role} 连续 3 次静默重启仍无法连接，请关闭 OpenLoop 后重新启动。可执行文件：{exe}";
+            Log("[shell] 告警：" + text);
+            try
+            {
+                string dir = Path.Combine(AppPaths.DataRoot, "runtime");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "health-alert.txt"),
+                    $"{DateTime.Now:O} {text}{Environment.NewLine}", new UTF8Encoding(false));
+            }
+            catch { }
+            try { _alert?.Invoke("OpenLoop 连接异常", text); } catch { }
+        }
+
         public void StopAll()
         {
             _stopping = true;
+            _watch?.Dispose();
 
             // 只换壳：旧壳退出前写过交接标记，A/I 留在原地等新壳接手（新壳启动时发布 pid，它们改守护它）
             if (ShellHandoff.IsOwnedByCurrent())

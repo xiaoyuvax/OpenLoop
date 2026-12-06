@@ -100,7 +100,7 @@ namespace OpenLoop.Core.Tools
 
             string mode = Builtin.WebFetchTool.NormalizeMode(webFetch);
             if (mode != "off")
-                yield return new Builtin.WebFetchTool(approve, mode == "ask", maxWebFetches);
+                yield return new Builtin.WebFetchTool(approve, mode == "ask", maxWebFetches, read.Root);
             if (skills is { Count: > 0 })
             {
                 yield return new Builtin.ReadSkillTool(skills);

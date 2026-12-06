@@ -167,8 +167,9 @@ namespace OpenLoop.Core.OpenCode
         /// <summary>
         /// 跑一次「模型调用」：临时会话 + 全量 prompt。默认权限一律 deny —— OpenCode 的原生工具
         /// （read/grep/edit/shell）因此不进入模型的工具表，工具只走 OpenLoop 的 tool-call 文本协议。
-        /// 免费模型例外：OpenCode Zen 的门禁要求请求里的工具表非空，deny 会被判成 free-limit，
-        /// 所以 keepTools 时用 ask 保留工具表，权限请求仍由调用方拒绝。
+        /// 免费模型例外：keepTools 时用 ask 保留工具表，把原生工具调用交给调用方裁决（默认拒绝），
+        /// 放行范围由 decide 决定。这与 free-limit 无关：实测工具表形状（ask/deny/空）、权限形状、并发、
+        /// prompt 体积、频次都不是触发条件，免费额度按用量（token/费用）计。
         /// 思维链与正文经事件流回调；会话用完即删，OpenCode 不保留任何历史。
         /// </summary>
         public async Task<OpenCodeTurn> RunTurnAsync(
@@ -179,8 +180,8 @@ namespace OpenLoop.Core.OpenCode
             IReadOnlyList<ToolAttachment> attachments = null,
             CancellationToken ct = default, Action<string> onNotice = null, Func<bool> shouldStop = null)
         {
-            // shortcut: 免费模型用 ask 保留工具表；原生工具在工作区内放行、shell 与工作区外一律拒绝，
-            // 等上游放宽门禁再回到 deny。
+            // 免费模型用 ask 保留工具表：是否放行原生工具由调用方 decide 裁决，与 free-limit 无关
+            // （实测请求形状不是触发条件，免费额度按用量计；不要再回到「门禁/工具表」那套假设）。
             string sessionID = await CreateSessionAsync(
                 SessionTitle, workspace, model, null, keepTools ? "ask" : "deny", ct,
                 new Dictionary<string, object> { ["openloopPid"] = Environment.ProcessId });

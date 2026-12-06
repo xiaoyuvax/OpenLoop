@@ -1,6 +1,7 @@
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
+using OpenLoop.Shell.Common;
 
 namespace OpenLoop.Shell
 {
@@ -31,6 +32,7 @@ namespace OpenLoop.Shell
             using var supervisor = new Supervisor();
             var infoI = supervisor.Ensure(BusRoles.I, iPath);
             var infoA = supervisor.Ensure(BusRoles.A, aPath);
+            supervisor.StartHealthWatch();
             // 壳自更新的 helper 靠这个标记判断「新壳真的起来了」
             OpenLoop.Service.Source.IterationRunner.MarkShellStarted();
 

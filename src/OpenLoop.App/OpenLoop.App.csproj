@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Core\OpenLoop.Core.csproj" />
     <ProjectReference Include="..\OpenLoop.Service\OpenLoop.Service.csproj" />
+    <ProjectReference Include="..\OpenLoop.Shell.Common\OpenLoop.Shell.Common.csproj" />
     <!-- 只为构建顺序：A/I 的可执行文件由下面的 CopyWorker 拷到 backends/，界面按同目录启动它们。 -->
     <!-- 只在 Debug 下引用 A/I：借构建顺序把它们的产物拷进 bin\backends\，方便本地直接跑。
          Release/发布不带 A/I（发布产物只含壳），backends 由换版链路填充。 -->

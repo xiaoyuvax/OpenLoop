@@ -39,6 +39,13 @@ namespace OpenLoop.Core.Reasoning
         public int StreamStallLimit { get; set; } = 3;
 
         /// <summary>
+        /// 连接层失败 / 5xx / 429 的连续重试上限（&lt;=0 表示沿用旧行为：一直重试到取消）。
+        /// 网关持续故障时无限退避会让界面永远停在「工作中」，撞顶后抛
+        /// <see cref="UpstreamStreamFailureException"/> 交宿主按柔性收尾处理。
+        /// </summary>
+        public int TransientRetryLimit { get; set; } = 8;
+
+        /// <summary>
         /// 模型把聊天模板标记泄进正文并退化成复读时的提示。这种输出是确定性的，重发只会再来一遍。
         /// </summary>
         internal const string DegenerateMessage =
@@ -149,6 +156,14 @@ namespace OpenLoop.Core.Reasoning
                     failure = StreamIdleTimeout > TimeSpan.Zero
                         ? $"正文停滞：{StreamIdleTimeout.TotalSeconds:0} 秒没有新数据"
                         : $"正文 {StreamTimeout.TotalSeconds:0} 秒未吐完";
+                    if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
+                        throw new InvalidOperationException($"模型连续 {stalls} 次{failure}，放弃这一轮");
+                }
+                catch (StreamTruncatedException ex) when (!ct.IsCancellationRequested)
+                {
+                    // 网关在结束标记前掐断连接：半截正文必须整轮丢弃，按停滞计次避免无限重发。
+                    stalls++;
+                    failure = ex.Message;
                     if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
                         throw new InvalidOperationException($"模型连续 {stalls} 次{failure}，放弃这一轮");
                 }
@@ -292,8 +307,10 @@ namespace OpenLoop.Core.Reasoning
         }
 
         /// <summary>
-        /// 发送与失败重试策略（用户约定，重试到用户中断为止）：
-        /// 429 瞬时限流、5xx / 网络异常 / 连接中断 / 超时 → 指数退避（1s 起步、封顶 30s）一直重试，只有取消令牌能中断；
+        /// 发送与失败重试策略：
+        /// 429 瞬时限流、5xx / 网络异常 / 连接中断 / 超时 → 指数退避（1s 起步、封顶 30s）重试，
+        /// 连续 <see cref="TransientRetryLimit"/> 次仍失败则抛 <see cref="UpstreamStreamFailureException"/>
+        /// 交宿主柔性收尾（&lt;=0 表示不设上限，退到旧行为：只有取消令牌能中断）；
         /// 免费额度耗尽（provider.free-limit）与 401/402/403 鉴权/额度 → 立即失败，不重试（前者交给 ConnMan 换节点）；
         /// 其余 4xx（参数/请求构造类）→ 同一请求最多重试 1 次（循环里内容变了计数自然刷新）。
         /// 正文阶段的断流由 <see cref="StreamAsync"/> 自己整轮重发（含 onRestart 通知宿主清屏）。
@@ -325,6 +342,9 @@ namespace OpenLoop.Core.Reasoning
                 catch (Exception ex) when (IsTransient(ex))
                 {
                     transientAttempt++;
+                    if (TransientExhausted(transientAttempt))
+                        throw new UpstreamStreamFailureException(
+                            $"网关连续 {transientAttempt} 次连接失败（{TransientReason(ex)}），已停止重试。");
                     await RetryLaterAsync(transientAttempt, TransientReason(ex), ct);
                     continue;
                 }
@@ -359,6 +379,9 @@ namespace OpenLoop.Core.Reasoning
                         throw ApiError(code, phrase, body);
                 }
                 transientAttempt++;
+                if (TransientExhausted(transientAttempt))
+                    throw new UpstreamStreamFailureException(
+                        $"网关连续 {transientAttempt} 次返回 HTTP {code}，已停止重试。");
                 await RetryLaterAsync(transientAttempt,
                     code == 429 ? $"接口限流（429）：{ErrorBrief(body)}" : $"HTTP {code}", ct);
             }
@@ -387,6 +410,10 @@ namespace OpenLoop.Core.Reasoning
 
         /// <summary>网关接了连接却一直不给响应头；不算瞬时错误，交给 StreamAsync 计停滞次数。</summary>
         private sealed class FirstResponseTimeoutException(string message) : Exception(message);
+
+        /// <summary>连续瞬时失败是否撞顶：撞顶就交宿主柔性收尾，不再空转。</summary>
+        private bool TransientExhausted(int attempt)
+            => TransientRetryLimit > 0 && attempt >= TransientRetryLimit;
 
         /// <summary>重试前先报进度，再按指数退避等待；等待期间每秒刷新剩余秒数。只有取消令牌能中断。</summary>
         private async Task RetryLaterAsync(int attempt, string reason, CancellationToken ct)
@@ -509,6 +536,7 @@ namespace OpenLoop.Core.Reasoning
             decimal? cost = null;
             int? tokensIn = null;
             int? tokensOut = null;
+            bool terminated = false;   // 正常收尾：读到 [DONE] 或网关给了 finish_reason
 
             using var idle = idleTimeout > TimeSpan.Zero
                 ? CancellationTokenSource.CreateLinkedTokenSource(ct)
@@ -521,7 +549,7 @@ namespace OpenLoop.Core.Reasoning
                 if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
                 string data = line[5..].Trim();
                 if (data.Length == 0) continue;
-                if (data == "[DONE]") break;
+                if (data == "[DONE]") { terminated = true; break; }
 
                 using var doc = JsonDocument.Parse(data);
                 var root = doc.RootElement;
@@ -566,13 +594,22 @@ namespace OpenLoop.Core.Reasoning
                 if (choice.TryGetProperty("delta", out delta))
                     NativeToolWire.MergeDelta(delta, toolCalls);
                 if (choice.TryGetProperty("finish_reason", out var f) && f.ValueKind == JsonValueKind.String)
+                {
                     finish = f.GetString();
+                    if (!string.IsNullOrEmpty(finish)) terminated = true;
+                }
             }
 
             // 网关可能在正文吐到一半时用 error 帧掐断（finish_reason 不会再来）：同样算失败，
             // 不能把半截正文当成正常回答交出去。
             if (error != null && finish == null)
                 throw new StreamErrorFrameException(error);
+
+            // 流在读到此帧之前就断了（没有 [DONE]、也没有非空 finish_reason）：这是被掐断的半截回答。
+            // 主流 OpenAI 兼容网关要么给 [DONE]、要么给 finish_reason，二者都没有就是异常收尾。
+            // 当成正常结果返回会让用户看到半句话，调用方无从判断——抛给 StreamAsync 整轮重发。
+            if (!terminated)
+                throw new StreamTruncatedException("流式响应在收到结束标记前被中断");
 
             var calls = NativeToolWire.Complete(toolCalls);
             string text = PreferNativeCalls(content.ToString(), calls);
@@ -771,6 +808,18 @@ namespace OpenLoop.Core.Reasoning
     internal sealed class StreamErrorFrameException : InvalidOperationException
     {
         public StreamErrorFrameException(string message) : base($"模型返回错误：{message}")
+        {
+        }
+    }
+
+    /// <summary>
+    /// 流式响应在收到结束标记（[DONE] / 非空 finish_reason）之前被网关掐断。
+    /// 由 <see cref="OpenAiCompatibleReasoner.StreamAsync"/> 整轮重发并重发前通知宿主清屏，
+    /// 避免把半截正文当成正常回答交出去。
+    /// </summary>
+    internal sealed class StreamTruncatedException : IOException
+    {
+        public StreamTruncatedException(string message) : base(message)
         {
         }
     }

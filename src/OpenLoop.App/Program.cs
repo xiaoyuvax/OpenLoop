@@ -1,6 +1,7 @@
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Shell;
+using OpenLoop.Shell.Common;
 
 namespace OpenLoop.App
 {
@@ -8,6 +9,10 @@ namespace OpenLoop.App
     {
         /// <summary>壳异常退出前的兜底保存；MainForm 建好后挂上来（没挂就是空操作）。</summary>
         internal static Action EmergencySave { get; set; }
+
+        /// <summary>监管进程发的连接异常告警：MainForm 起来后挂上来，没起来就只落盘。</summary>
+        internal static Action<string, string> HealthAlert { get; set; } = (title, text) =>
+            AppLog.Error("连接异常告警：" + title + " " + text);
 
         [STAThread]
         private static void Main(string[] args)
@@ -59,7 +64,8 @@ namespace OpenLoop.App
             var store = new VersionStore();
             // 只换壳的交接：公开本进程 pid，留在旧壳下的 A/I 认领后改守护这里，重启前后的会话不断
             ShellHandoff.PublishShell();
-            using var supervisor = new Supervisor(message => AppLog.Info(message), store);
+            using var supervisor = new Supervisor(message => AppLog.Info(message), store,
+                alert: (title, text) => HealthAlert(title, text));
             supervisor.PruneArchives();
             try
             {
@@ -72,6 +78,8 @@ namespace OpenLoop.App
                 if (string.IsNullOrWhiteSpace(loopExe)) loopExe = InstalledExe(store, BusRoles.I);
                 if (supervisor.Ensure(BusRoles.I, loopExe) == null)
                     AppLog.Error("Loop 未就绪，演进/回滚将不可用：" + loopExe);
+
+                supervisor.StartHealthWatch();
             }
             catch (Exception ex)
             {

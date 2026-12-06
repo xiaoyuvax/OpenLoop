@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 using ChatFlow;
+using OpenLoop.Core.Messages;
 using OpenLoop.Core.Tools.Builtin;
 using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Pending;
@@ -70,6 +71,19 @@ namespace OpenLoop.App
 
         /// <summary>通知条：两侧的标题与样式不同，措辞口径一致。</summary>
         protected abstract void Notify(string title, string text, bool error = false);
+
+        /// <summary>
+        /// 「继续」护栏（F-dd9737c1）：末尾连续 N 条都是带长重置窗口的额度失败时，拦下这一条并提示等待/换模型。
+        /// turns 是聊天区按时间从旧到新的顺序，这里倒序扫最近的失败轮；返回 true 表示已被拦下，调用方不要再发送。
+        /// </summary>
+        protected bool BlockContinueOnLongQuotaWindow(IEnumerable<ChatTurn> turns)
+        {
+            if (!ServerNotice.FailureGate.ShouldBlockContinueFromHistory(
+                    turns.Where(t => t.UserText?.Trim().Length > 0).Reverse().Select(t => t.AssistantText)))
+                return false;
+            Notify("额度窗口未重置", ServerNotice.FailureGate.ContinueBlockedText, error: true);
+            return true;
+        }
 
         /// <summary>把选中的对话组拼成纯文本复制到剪贴板（宿主消息不算对话内容）。</summary>
         protected void CopyTurns(IReadOnlyList<ChatTurn> turns)

@@ -1,5 +1,5 @@
 using System.ComponentModel;
-using OpenLoop.Service.OpenUI;
+using OpenLoop.Assets;
 using OpenLoop.Service.Pending;
 
 namespace OpenLoop.App

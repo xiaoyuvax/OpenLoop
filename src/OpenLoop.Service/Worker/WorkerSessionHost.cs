@@ -1104,6 +1104,7 @@ namespace OpenLoop.Service.Worker
 
                 string failedModel = null;
                 bool startedNext = false;
+                bool suggestSwitch = false;
                 lock (_lock)
                 {
                     turn.Streaming = false;
@@ -1141,7 +1142,15 @@ namespace OpenLoop.Service.Worker
                     session.ContextTokens = result.ContextTokens ?? session.ContextTokens;
                     session.State = result.Outcome is "ok" or "budget" ? Done : Interrupted;
                     session.Revision++;
+
                     failedModel = session.Model;
+
+                    // 连续失败护栏：同会话同模型连着失败到阈值时只落一条宿主提示建议换模型（F-4fc80a94）；
+                    // 成功轮在下面清掉计数。判定与 Worker/Loop 两侧共用 ServerNotice.FailureGate。
+                    if (result.Outcome == "error")
+                        suggestSwitch = ServerNotice.FailureGate.RecordFailure(id, failedModel, result.ErrorMessage);
+                    else
+                        ServerNotice.FailureGate.RecordSuccess(id);
 
                     // 已交给本轮、但没换来下一次请求的宿主消息（模型正好在这一步收尾）：放回队列，别让回调静默消失
                     RequeueUnsent(session);
@@ -1198,6 +1207,11 @@ namespace OpenLoop.Service.Worker
 
                 RaiseChanged(id);
                 Persist(session);
+
+                // 连续失败到阈值：在失败轮落一条宿主提示建议换模型（不新开一轮，避免再撞同一堵墙）。
+                if (suggestSwitch)
+                    NoteHost(id, "同一模型已连续失败 " + ServerNotice.FailureGate.SuggestSwitchAfter
+                        + " 次，建议换一个模型再试（用底部模型下拉切换后发送，或等额度窗口重置）。");
 
                 // 本轮把命令交给了运行时的后台（随会话清理被杀、不会回调）：提醒模型改用 background=true，
                 // 否则它会照着运行时那句「完成后会回来」向用户承诺一个不存在的回调。

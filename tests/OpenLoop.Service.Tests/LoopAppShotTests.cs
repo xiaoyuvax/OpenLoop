@@ -1,3 +1,4 @@
+using OpenLoop.Assets;
 using OpenLoop.Service.OpenUI;
 using Xunit;
 

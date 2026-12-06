@@ -2,9 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/OpenLoop.A/OpenLoop.A.csproj" />
     <Project Path="src/OpenLoop.App/OpenLoop.App.csproj" />
+    <Project Path="src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj" />
+    <Project Path="src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj" />
+    <Project Path="src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj" />
     <Project Path="src/OpenLoop.Core/OpenLoop.Core.csproj" />
     <Project Path="src/OpenLoop.I/OpenLoop.I.csproj" />
     <Project Path="src/OpenLoop.Service/OpenLoop.Service.csproj" />
+    <Project Path="src/OpenLoop.Shell.Common/OpenLoop.Shell.Common.csproj" />
     <Project Path="src/OpenLoop.Shell/OpenLoop.Shell.csproj" />
   </Folder>
   <Folder Name="/tests/">

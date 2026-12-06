@@ -2494,7 +2494,7 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
           h(Button, { size: 'small', onClick: loadStats }, t('刷新统计')),
           h(Button, { size: 'small', onClick: clearStats }, t('清除统计'))),
-        h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
+        h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 150, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
   ];
 
   const providerOptions = providers.map((p, i) => ({

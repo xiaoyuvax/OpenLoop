@@ -651,24 +651,24 @@ namespace OpenLoop.App
 
             // 工具：一行一个控件，说明文字折行排在控件下方（与 Web 设置页同一顺序与分组）
             _tools.Dock = DockStyle.Top;
-            _tools.Height = 554;
+            _tools.Height = 496;
             _tools.ColumnCount = 3;
             _tools.RowCount = 8;
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            // 8 行必须给满 8 条 RowStyle：漏一条会让 Percent 行错位、AutoSize 行按单行测高把多行描述裁没
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            // 8 行固定高度合计约 480：与窗口可视高度（600 - 根 Padding - 底栏 - 页头 ≈ 504）对齐，不出现滚动条
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
             // 两条长描述行给足 3 行高（250% DPI 下 8pt 每行约 27px）：AutoSize 行配 AntdUI.Label
             // 只会按单行测高，多行文案会被裁没（0.1.107 即因此丢描述），固定高度不受此影响
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 84F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 84F));
             // 第 7 行放统计区：固定高（与 _statsBox 两行高度一致），窗口不够高时由页签滚动，不把统计区压没
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 170F));
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 140F));
             _tools.Padding = new Padding(8, 8, 8, 8);
 
             ConfigureLabel(_lblWebFetch, "WebFetch");

@@ -5,7 +5,7 @@ namespace OpenLoop.Service.Source
     /// <summary>
     /// 迭代自动升版：源码版本号不高于运行版本时，patch +1 生成新目标版本，
     /// 并在编译前把新号写回该节点自己的版本文件，保证产物与登记版本真正升版。
-    /// 七个节点的号各自独立，按依赖边级联（见 <see cref="VersionScan"/>）。
+    /// 节点的号各自独立，按依赖边级联（见 <see cref="VersionScan"/>）。
     /// </summary>
     public static class VersionBump
     {
@@ -21,6 +21,11 @@ namespace OpenLoop.Service.Source
                 "i" => "src/OpenLoop.I/OpenLoop.I.csproj",
                 // 壳的两种产物共用一个号，只写这一处
                 "shell" => "ShellVersion.props",
+                // 可迭代资产与壳共享层各自独立升版（与版本图节点一一对应）
+                "shellcommon" => "src/OpenLoop.Shell.Common/OpenLoop.Shell.Common.csproj",
+                "wwwroot" => "src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj",
+                "openui" => "src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj",
+                "tcf" => "src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj",
                 _ => null
             };
             if (builtin != null) return builtin;

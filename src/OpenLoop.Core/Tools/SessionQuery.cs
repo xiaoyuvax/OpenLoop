@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace OpenLoop.Core.Tools
 {
@@ -52,12 +53,46 @@ namespace OpenLoop.Core.Tools
             return sb.ToString().TrimEnd();
         }
 
+        private const string RegexPrefix = "re:";
+
         private static string Search(string title, string state, IReadOnlyList<SessionTurnText> turns,
             int offset, int count, int firstStep, int stepLimit, string query)
         {
+            Regex regex = null;
+            if (query.StartsWith(RegexPrefix, StringComparison.Ordinal))
+            {
+                string pattern = query[RegexPrefix.Length..];
+                try
+                {
+                    regex = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                        TimeSpan.FromSeconds(1));
+                }
+                catch (ArgumentException ex)
+                {
+                    return $"会话「{title}」全文检索正则「{pattern}」无效：{ex.Message}";
+                }
+            }
+
+            // 模型给的正则可能 catastrophic backtracking：超时按 0 命中处理，不把整轮 ReadSession 卡死。
+            int Occurrences(SessionTurnText turn)
+            {
+                if (regex == null)
+                    return Count(turn.User, query) + Count(turn.Tools, query) + Count(turn.Assistant, query);
+                try
+                {
+                    return regex.Matches(turn.User ?? "").Count
+                         + regex.Matches(turn.Tools ?? "").Count
+                         + regex.Matches(turn.Assistant ?? "").Count;
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    return 0;
+                }
+            }
+
             var hits = new List<int>();
             for (int i = 0; i < turns.Count; i++)
-                if (Occurrences(turns[i], query) > 0) hits.Add(i);
+                if (Occurrences(turns[i]) > 0) hits.Add(i);
 
             if (hits.Count == 0)
                 return $"会话「{title}」（{state}，共 {turns.Count} 轮）全文检索「{query}」：0 轮命中。";
@@ -66,7 +101,7 @@ namespace OpenLoop.Core.Tools
             if (from > hits.Count)
                 return $"会话「{title}」全文检索「{query}」共命中 {hits.Count} 轮，offset={from} 超出范围。";
             int take = Math.Min(count, hits.Count - from + 1);
-            int occurrences = hits.Sum(i => Occurrences(turns[i], query));
+            int occurrences = hits.Sum(i => Occurrences(turns[i]));
 
             var sb = new StringBuilder();
             sb.AppendLine($"会话「{title}」全文检索「{query}」：命中 {hits.Count} 轮 / {occurrences} 处，显示第 {from}-{from + take - 1} 条（共 {turns.Count} 轮，{state}）：");
@@ -102,9 +137,6 @@ namespace OpenLoop.Core.Tools
             }
             sb.Append("   回复：").AppendLine(Cut(turn.Assistant, 500));
         }
-
-        private static int Occurrences(SessionTurnText turn, string query)
-            => Count(turn.User, query) + Count(turn.Tools, query) + Count(turn.Assistant, query);
 
         private static int Count(string text, string query)
         {
