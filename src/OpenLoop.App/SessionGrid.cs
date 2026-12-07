@@ -72,7 +72,7 @@ namespace OpenLoop.App
 
             SuspendLayout();
             BackColor = UiStyle.Page;
-            Padding = new Padding(16, 12, 16, 12);
+            Padding = new Padding(Dip(16), Dip(12), Dip(16), Dip(12));
 
             BuildBar();
             BuildTable();
@@ -83,49 +83,52 @@ namespace OpenLoop.App
             ResumeLayout(false);
         }
 
+        /// <summary>本机 250% DPI：TableLayoutPanel 的尺寸/Margin 都是物理像素，一律按 DIP 换算。</summary>
+        private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
+
         private void BuildBar()
         {
             _bar.Dock = DockStyle.Top;
-            _bar.Height = 40;
+            _bar.Height = Dip(40);
             _bar.ColumnCount = 6;
             _bar.RowCount = 1;
             _bar.ColumnStyles.Clear();
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132F));
-            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116F));
-            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148F));
-            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 176F));
-            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(132)));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(116)));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(148)));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(176)));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(130)));
             _bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             _txtSearch.Dock = DockStyle.Fill;
             _txtSearch.Radius = 8;
             _txtSearch.PlaceholderText = Localization.T("SearchSessions");
-            _txtSearch.Margin = new Padding(0, 4, 8, 4);
+            _txtSearch.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
             _txtSearch.TextChanged += (_, _) => { _searchDelay.Stop(); _searchDelay.Start(); };
 
             _selState.Dock = DockStyle.Fill;
             _selState.Radius = 8;
             _selState.ListAutoWidth = true;
-            _selState.Margin = new Padding(0, 4, 8, 4);
+            _selState.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
             _selState.SelectedValueChanged += (_, _) => RefreshRows();
 
             _selSeries.Dock = DockStyle.Fill;
             _selSeries.Radius = 8;
             _selSeries.ListAutoWidth = true;
-            _selSeries.Margin = new Padding(0, 4, 8, 4);
+            _selSeries.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
             _selSeries.SelectedValueChanged += (_, _) => RefreshRows();
 
             _selProvider.Dock = DockStyle.Fill;
             _selProvider.Radius = 8;
             _selProvider.ListAutoWidth = true;
-            _selProvider.Margin = new Padding(0, 4, 8, 4);
+            _selProvider.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
             _selProvider.SelectedValueChanged += (_, _) => RefreshRows();
 
             _selModel.Dock = DockStyle.Fill;
             _selModel.Radius = 8;
             _selModel.ListAutoWidth = true;
-            _selModel.Margin = new Padding(0, 4, 8, 4);
+            _selModel.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
             _selModel.SelectedValueChanged += (_, _) => RefreshRows();
 
             _lblCount.Dock = DockStyle.Fill;
@@ -148,9 +151,9 @@ namespace OpenLoop.App
             _table.Bordered = false;
             _table.MultipleRows = true;
             _table.VisibleHeader = true;
-            _table.RowHeight = 44;   // 与「会话」页同一行高，两表看起来一致
+            _table.RowHeight = 44;   // AntdUI 自己按 DIP 缩放，与「会话」页同一行高
             _table.EmptyText = Localization.T("EmptySessions");
-            _table.Margin = new Padding(0, 8, 0, 0);
+            _table.Margin = new Padding(0, Dip(8), 0, 0);
             _table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
             _table.CellClick += OnCellClick;
             _table.CellButtonClick += OnCellButtonClick;
@@ -537,7 +540,7 @@ namespace OpenLoop.App
         private static AntdUI.CellButton TitleCell(Row row)
         {
             bool loop = row?.Series == "loop";
-            return new AntdUI.CellButton(row?.Title ?? "")
+            return new AntdUI.CellButton("title", row?.Title ?? "")
             {
                 IconSvg = UiIcons.Of(loop ? UiIcons.Loop : UiIcons.List, loop ? UiStyle.Loop : UiStyle.Muted),
                 IconGap = 6,
@@ -545,8 +548,7 @@ namespace OpenLoop.App
                 Type = AntdUI.TTypeMini.Default,
                 Ghost = true,
                 BorderWidth = 0,
-                Radius = 8,
-                Tooltip = row == null ? "" : row.Workspace
+                Radius = 8
             };
         }
 
@@ -556,20 +558,25 @@ namespace OpenLoop.App
             bool canStop = row.State == SessionState.Running;
             return
             [
-                new AntdUI.CellButton("open", UiIcons.Of(UiIcons.Folder, UiStyle.Muted))
-                {
-                    Ghost = true, BorderWidth = 0, Radius = 6, Tooltip = Localization.T("打开工作区"), Gap = 4
-                },
-                new AntdUI.CellButton("stop", UiIcons.Of(UiIcons.Stop, canStop ? UiStyle.Error : UiStyle.Muted))
-                {
-                    Ghost = true, BorderWidth = 0, Radius = 6, Tooltip = Localization.T("停止"), Enabled = canStop, Gap = 4
-                },
-                new AntdUI.CellButton("go", UiIcons.Of(UiIcons.Go, UiStyle.Accent))
-                {
-                    Ghost = true, BorderWidth = 0, Radius = 6, Tooltip = Localization.T("前往会话"), Gap = 0
-                }
+                IconBtn("open", UiIcons.Of(UiIcons.Folder, UiStyle.Muted), Localization.T("打开工作区")),
+                IconBtn("stop", UiIcons.Of(UiIcons.Stop, canStop ? UiStyle.Error : UiStyle.Muted),
+                    Localization.T("停止"), enabled: canStop),
+                IconBtn("go", UiIcons.Of(UiIcons.Go, UiStyle.Accent), Localization.T("前往会话"))
             ];
         }
+
+        /// <summary>纯图标操作按钮：id 单参构造（首参是 id 不是文本），图标走 IconSvg 属性。</summary>
+        private static AntdUI.CellButton IconBtn(string id, string svg, string tooltip, bool enabled = true)
+            => new(id)
+            {
+                IconSvg = svg,
+                Tooltip = tooltip,
+                Enabled = enabled,
+                Ghost = true,
+                BorderWidth = 0,
+                Radius = 6,
+                Gap = 4
+            };
 
         private void OnCellButtonClick(object sender, AntdUI.TableButtonEventArgs e)
         {

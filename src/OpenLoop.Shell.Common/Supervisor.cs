@@ -25,6 +25,7 @@ namespace OpenLoop.Shell.Common
         private static readonly TimeSpan ShortLife = TimeSpan.FromSeconds(20);
         private const int FlapLimit = 3;
         private readonly object _lock = new();
+        private readonly Dictionary<string, object> _spawnGates = new();
         private readonly Action<string> _log;
         private readonly bool _logToFile;
         private readonly VersionStore _store;
@@ -276,6 +277,23 @@ namespace OpenLoop.Shell.Common
         }
 
         private RuntimeInfo Spawn(string role, string exePath, TimeSpan wait)
+        {
+            // F-5b062a6b：CheckHealth 心跳与 OnExited 在进程退出瞬间并发时，两边都会走到这里。
+            // 原有的「查重」与「_children 登记」分属两个锁区间，中间隔着 runtime 探活与 Process.Start，
+            // 并发下双方都能通过查重再各拉一个。按角色串行化整段拉起，后来的自然撞上已登记的实例。
+            object gate;
+            lock (_lock)
+            {
+                if (!_spawnGates.TryGetValue(role, out gate))
+                    _spawnGates[role] = gate = new object();
+            }
+            lock (gate)
+            {
+                return SpawnCore(role, exePath, wait);
+            }
+        }
+
+        private RuntimeInfo SpawnCore(string role, string exePath, TimeSpan wait)
         {
             // 拉起前查重（F-5b062a6b）：同一角色可能已被别的路径拉起（CheckHealth 心跳与 OnExited
             // 事件在进程退出瞬间并发，各 spawn 一次）；已有健康存活实例就直接复用，不再拉第二个。

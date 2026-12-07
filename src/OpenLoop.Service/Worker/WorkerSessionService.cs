@@ -234,7 +234,7 @@ namespace OpenLoop.Service.Worker
                         new OpenLoop.Core.Tools.Builtin.ManageSkillTool(workspace, approve)
                     ]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,
-                settings.ReadFileBoost, settings.ToolOutputCompress);
+                settings.ReadFileBoost, settings.ToolOutputCompress, sessionId: request.SessionId);
 
             var trace = TraceWriter.Start(workspace, request.Tag, request.Text, request.Model);
             // 原生 shell 被移到后台时留个记号：那个进程随会话清理被终止，本轮收尾后由宿主提醒模型

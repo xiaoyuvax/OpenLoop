@@ -2866,7 +2866,7 @@ namespace OpenLoop.App
         /// 「会话总览视图」：Worker 与 Loop 的全部会话（含没开过标签页的冷会话）一张全局表。
         /// 与「会话」页（按工作区分组、只列当前项目）无关，独立成页，单例复用。
         /// </summary>
-        private void OpenSessionGrid()
+        public OperationResult OpenSessionGrid()
         {
             if (_gridPage == null || _grid == null)
             {
@@ -2895,6 +2895,7 @@ namespace OpenLoop.App
                 _grid.RefreshRows();
             }
             _tabs.SelectTab(_gridPage);
+            return OperationResult.Success("已打开会话总览视图");
         }
 
         /// <summary>

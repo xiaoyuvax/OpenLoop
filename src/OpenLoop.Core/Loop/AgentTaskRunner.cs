@@ -80,7 +80,8 @@ namespace OpenLoop.Core.Loop
                 extra = extra.Concat(_puppetTools(bytes)).ToList();
             }
             var tools = ToolRegistry.Workspace(scope, null, skills, extra: extra, webFetch: _webFetch,
-                maxWebFetches: FeatureCatalog.ValueOf(activation, _features, FeatureCatalog.WebFetches, FeatureCatalog.DefaultWebFetches));
+                maxWebFetches: FeatureCatalog.ValueOf(activation, _features, FeatureCatalog.WebFetches, FeatureCatalog.DefaultWebFetches),
+                sessionId: name);
             var loop = new AgentLoop(tools, _reasonerFor(dir),
                 FeatureCatalog.PolicyFrom(activation, _features), skills: skills);
             // 基线/候选各用自己激活集里的 Prompt 与 AGENTS.md：A/B 才考得出候选文本的差别

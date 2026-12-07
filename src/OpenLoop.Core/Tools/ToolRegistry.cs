@@ -58,9 +58,9 @@ namespace OpenLoop.Core.Tools
             WorkspaceScope scope, ApprovalHandler approve = null,
             IReadOnlyList<SkillInfo> skills = null, bool fullAccess = false, IEnumerable<ITool> extra = null,
             string webFetch = null, int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null,
-            bool readFileBoost = true, bool collectOutput = false)
+            bool readFileBoost = true, bool collectOutput = false, string sessionId = null)
             => new(Common(scope, approve, skills, fullAccess, webFetch, maxWebFetches, background, readFileBoost,
-                    collectOutput)
+                    collectOutput, sessionId)
                 .Concat(extra ?? []));
 
         /// <summary>Loop 的工具集：读用 read 边界、写用 write 边界，外加只读证据通道 + 发现落账。</summary>
@@ -68,9 +68,9 @@ namespace OpenLoop.Core.Tools
             WorkspaceScope read, WorkspaceScope write, string workspaceRoot, ApprovalHandler approve = null,
             IReadOnlyList<SkillInfo> skills = null, IEnumerable<ITool> extra = null, string webFetch = null,
             int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null, bool readFileBoost = true,
-            bool collectOutput = false)
+            bool collectOutput = false, string sessionId = null)
             => new(Common(read, write, approve, skills, fullAccess: false, webFetch, maxWebFetches, background,
-                    readFileBoost, collectOutput).Concat(
+                    readFileBoost, collectOutput, sessionId).Concat(
             [
                 new Builtin.ReadEvidenceTool(workspaceRoot),
                 new Builtin.RecordFindingTool(workspaceRoot),
@@ -82,14 +82,15 @@ namespace OpenLoop.Core.Tools
         private static IEnumerable<ITool> Common(
             WorkspaceScope scope, ApprovalHandler approve, IReadOnlyList<SkillInfo> skills,
             bool fullAccess, string webFetch, int maxWebFetches, Action<Builtin.BackgroundCommand> background,
-            bool readFileBoost = true, bool collectOutput = false)
+            bool readFileBoost = true, bool collectOutput = false, string sessionId = null)
             => Common(scope, scope, approve, skills, fullAccess, webFetch, maxWebFetches, background, readFileBoost,
-                collectOutput);
+                collectOutput, sessionId);
 
         private static IEnumerable<ITool> Common(
             WorkspaceScope read, WorkspaceScope write, ApprovalHandler approve,
             IReadOnlyList<SkillInfo> skills, bool fullAccess, string webFetch, int maxWebFetches,
-            Action<Builtin.BackgroundCommand> background, bool readFileBoost = true, bool collectOutput = false)
+            Action<Builtin.BackgroundCommand> background, bool readFileBoost = true, bool collectOutput = false,
+            string sessionId = null)
         {
             yield return new Builtin.ReadFileTool(read, readFileBoost);
             yield return new Builtin.WriteFileTool(write);
@@ -100,7 +101,7 @@ namespace OpenLoop.Core.Tools
 
             string mode = Builtin.WebFetchTool.NormalizeMode(webFetch);
             if (mode != "off")
-                yield return new Builtin.WebFetchTool(approve, mode == "ask", maxWebFetches, read.Root);
+                yield return new Builtin.WebFetchTool(approve, mode == "ask", maxWebFetches, read.Root, sessionId);
             if (skills is { Count: > 0 })
             {
                 yield return new Builtin.ReadSkillTool(skills, read.Root);

@@ -163,6 +163,17 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Get_missing_session_returns_404_even_with_since()
+        {
+            // F-385b457f：GetIfChanged 对不存在的 id 返回 (null, true)，不能因 changed=true 就落到 200
+            var host = new WorkerSessionHost((_, _) => Task.FromResult(new WorkerRunResult { Outcome = "ok" }));
+            var handler = Handler(host);
+
+            Assert.Equal(404, Call(handler, "GET", "/api/sessions/nope").Response.StatusCode);
+            Assert.Equal(404, Call(handler, "GET", "/api/sessions/nope", null, "since=0").Response.StatusCode);
+        }
+
+        [Fact]
         public void Turns_window_returns_only_the_requested_slice()
         {
             // F-419423b0：/api/sessions/{id}/turns 在 A 侧渲染成文本，只回这几轮

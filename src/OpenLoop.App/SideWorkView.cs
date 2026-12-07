@@ -209,7 +209,7 @@ namespace OpenLoop.App
             scope.Approve = approve;
             var tools = ToolRegistry.Workspace(scope, approve, skills, fullAccess,
                 WorkerScopeRules.LoopApp(_workspace, OwnerId),
-                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(_workspace));
+                settings.WebFetchMode, FeatureCatalog.WebFetchesOf(_workspace), sessionId: OwnerId);
             TraceWriter trace;
             try
             {

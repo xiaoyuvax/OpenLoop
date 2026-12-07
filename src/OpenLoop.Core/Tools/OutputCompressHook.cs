@@ -44,9 +44,12 @@ namespace OpenLoop.Core.Tools
             if (result == null || !result.Ok || string.IsNullOrEmpty(result.Data)) return Keep();
             // 后台命令（Pending）只回 ACK，不收编
             if (result.Pending) return Keep();
-            // 只对「执行后才知道大小」的工具收编；ReadFile/ReadSkill 已内建骨架并自记统计，ListDir/ReadEvidence 输出小
+            // 只对「执行后才知道大小」的工具收编；ReadFile/ReadSkill 已内建骨架并自记统计，
+            // WebFetch 自己也内建收编（Collect 写全文 + 回填头尾并返回缓存路径，同 URL 复用），
+            // 再进这里会二次落盘一份「头尾的头尾」且把模型引向退化的第二份文件——直接跳过。
+            // ListDir/ReadEvidence 输出小。
             string tool = call.Tool;
-            if (tool is "ReadFile" or "ListDir" or "ReadSkill" or "ReadEvidence") return Keep();
+            if (tool is "ReadFile" or "ListDir" or "ReadSkill" or "ReadEvidence" or "WebFetch") return Keep();
 
             string data = result.Data;
             int bytes = Encoding.UTF8.GetByteCount(data);

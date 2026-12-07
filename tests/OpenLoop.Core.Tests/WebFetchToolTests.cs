@@ -147,6 +147,33 @@ namespace OpenLoop.Core.Tests
             => Assert.Equal(expected, WebFetchTool.NormalizeMode(mode));
 
         [Fact]
+        public void RegistryPassesSessionIdToWebFetchCache()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "openloop-tests", Guid.NewGuid().ToString("N"));
+            const string sessionId = "session-abc-123";
+            Directory.CreateDirectory(root);
+            try
+            {
+                var registry = ToolRegistry.Workspace(new WorkspaceScope(root), sessionId: sessionId);
+                var tool = (WebFetchTool)registry.Find("WebFetch");
+
+                string body = string.Join("\n", Enumerable.Range(0, 300).Select(i => $"line-{i:000} " + new string('x', 40)));
+                string view = tool.Collect(new Uri("https://example.com/big"), body, "text/plain", 1000);
+
+                string cacheDir = ToolOutputStore.SessionCacheDir(root, sessionId);
+                string[] files = Directory.GetFiles(cacheDir);
+                Assert.Single(files);
+                Assert.Contains(files[0], view);
+                Assert.Contains("line-299", File.ReadAllText(files[0]));
+                Assert.Equal(files[0], tool.CachedFetch("https://example.com/big"));
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        [Fact]
         public void RegistryExposesWebFetchUnlessDisabled()
         {
             string root = Path.Combine(Path.GetTempPath(), "openloop-tests", Guid.NewGuid().ToString("N"));

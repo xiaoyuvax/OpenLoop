@@ -167,7 +167,7 @@ namespace OpenLoop.Core.Tools.Builtin
         /// 组装返回文本。完整正文超过阈值（或截断视图丢弃太多）时全文收编到本地缓存（可逆，模型用 ReadFile 取片段），
         /// 回填只保留开头/结尾与统计；同 URL 在本轮内再抓直接复用缓存（不重复耗网络与 token）。
         /// </summary>
-        private string Collect(Uri uri, string body, string mediaType, int maxChars)
+        internal string Collect(Uri uri, string body, string mediaType, int maxChars)
         {
             string full = FullText(uri, body, mediaType);
             string view = FormatResult(uri, body, mediaType, maxChars);

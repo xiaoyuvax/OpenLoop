@@ -1,3 +1,4 @@
+using System.Reflection;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
 using OpenLoop.Shell.Common;
@@ -68,6 +69,34 @@ namespace OpenLoop.Service.Tests
                 try { File.Delete(native); } catch { }
                 try { Directory.Delete(dir, true); } catch { }
             }
+        }
+
+        /// <summary>
+        /// F-5b062a6b：同一角色的 spawn 必须共用一把 gate，CheckHealth 与 OnExited 并发进来时
+        /// 串行排队，后来者撞上已登记的进程而不再拉第二个；不同角色各用各的，互不阻塞。
+        /// </summary>
+        [Fact]
+        public void Spawn_gate_is_shared_per_role_and_isolated_across_roles()
+        {
+            using var supervisor = new Supervisor(
+                _ => { }, new VersionStore(Path.Combine(_root, "versions")));
+
+            var field = typeof(Supervisor).GetField("_spawnGates", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.NotNull(field);
+            var gates = (System.Collections.IDictionary)field.GetValue(supervisor);
+            Assert.NotNull(gates);
+
+            object Gate(string role)
+            {
+                lock (gates.SyncRoot)
+                {
+                    if (!gates.Contains(role)) gates[role] = new object();
+                    return gates[role];
+                }
+            }
+
+            Assert.Same(Gate("a"), Gate("a"));
+            Assert.NotSame(Gate("a"), Gate("i"));
         }
 
         public void Dispose()

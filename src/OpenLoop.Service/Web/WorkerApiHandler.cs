@@ -180,7 +180,7 @@ namespace OpenLoop.Service.Web
                 long since = -1;
                 if (req.Queries?["since"] != null && long.TryParse(req.Queries["since"], out since) && since < 0) since = -1;
                 var (snapshot, changed) = _host.GetIfChanged(id, since);
-                if (snapshot == null && !changed) return NotFound(req);
+                if (snapshot == null) return NotFound(req);
                 if (!changed) return Unchanged(req);
                 return Json(req, snapshot);
             }

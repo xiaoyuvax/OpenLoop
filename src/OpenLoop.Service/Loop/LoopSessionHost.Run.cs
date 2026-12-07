@@ -762,7 +762,7 @@ namespace OpenLoop.Service.Loop
                         globalStatePath: AppSettings.GlobalSkillsStatePath)]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
                 background: null, readFileBoost: settings.ReadFileBoost,
-                collectOutput: settings.ToolOutputCompress);
+                collectOutput: settings.ToolOutputCompress, sessionId: session.Id);
 
             string checkpoint = Snapshots.Create(writeScope.Root, "loop");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);

@@ -926,9 +926,10 @@ namespace OpenLoop.App
             int total = Buffer.Split('\n').Length;
             var result = TargetText.Replace(Buffer, fromLine, toLine, text);
             if (!result.Ok) return Fail(result.Error);
-            SetBuffer(result.Text);
-            // 渲染视图里 FCTB 被隐藏：先切回源码视图，编辑位置才看得见（Reveal 要作用在可见控件上）
+            // 渲染视图里 FCTB 被隐藏：先切回源码视图，编辑位置才看得见（Reveal 要作用在可见控件上），
+            // 也让 SetBuffer 跳过渲染视图：内容要回源码页显示，此刻整篇重排纯属浪费（长文档一次 ~7s）
             if (_markdownRendered) { _markdownRendered = false; ApplyView(); }
+            SetBuffer(result.Text);
             RevealLines(fromLine, CountLines(text));
             return OperationResult.Success(null, new Dictionary<string, object>
             {
@@ -942,9 +943,9 @@ namespace OpenLoop.App
         {
             if (!Editable(out var error)) return error;
             int start = Buffer.Length;
-            SetBuffer(Buffer + Normalize(text ?? ""));
-            // 同 Replace：渲染视图切回源码，编辑位置才看得见
+            // 同 Replace：先切回源码视图再写缓冲，省掉一次看不见的整篇重排
             if (_markdownRendered) { _markdownRendered = false; ApplyView(); }
+            SetBuffer(Buffer + Normalize(text ?? ""));
             Reveal(start, Buffer.Length - start);
             return OperationResult.Success(null, new Dictionary<string, object>
             {
