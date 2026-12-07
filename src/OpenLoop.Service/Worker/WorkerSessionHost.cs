@@ -373,6 +373,23 @@ namespace OpenLoop.Service.Worker
                 return _sessions.TryGetValue(id ?? "", out var session) ? snapshot(session) : null;
         }
 
+        /// <summary>
+        /// 带版本号的快照取（F-ba2e9cab）：壳每 250ms 轮询一次，revision 没变时直接返回 changed=false，
+        /// 不构造完整快照（大会话的 Turns 全量复制是 134MB 级分配的主源），序列化与传输一并省掉。
+        /// 返回 (null, true) 表示会话不存在；(null, false) 表示版本未变；(snap, true) 表示有新版本。
+        /// </summary>
+        public (WorkerSessionSnapshot Snapshot, bool Changed) GetIfChanged(string id, long since)
+        {
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return (null, true);
+                long before = session.Revision;
+                if (since >= 0 && before == since) return (null, false);
+                var snap = snapshot(session);
+                return (snap, true);
+            }
+        }
+
         public bool SetModel(string id, string model, string effort = null)
         {
             Func<AppSettings> settings;

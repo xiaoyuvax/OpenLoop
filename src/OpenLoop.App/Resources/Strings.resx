@@ -941,7 +941,7 @@
     <value>新建会话</value>
   </data>
   <data name="NewSessionHint" xml:space="preserve">
-    <value>描述任务，例如：为这个项目补一个 README（Enter 发送，Shift+Enter 换行）</value>
+    <value>描述任务，例如：为这个项目补一个 README（支持 / 命令与 @ 引用会话；Enter 发送，Shift+Enter 换行）</value>
   </data>
   <data name="NewSessionSubtitle" xml:space="preserve">
     <value>选择项目并描述任务，开始一个新的会话</value>
@@ -3547,5 +3547,44 @@
     <value>确定要关闭 OpenLoop 吗？
 
 正在运行的会话与 Loop 轮次会一起结束。</value>
+  </data>
+  <data name="会话总览视图" xml:space="preserve">
+    <value>会话总览视图</value>
+  </data>
+  <data name="模型服务商" xml:space="preserve">
+    <value>模型服务商</value>
+  </data>
+  <data name="全部角色" xml:space="preserve">
+    <value>全部角色</value>
+  </data>
+  <data name="全部服务商" xml:space="preserve">
+    <value>全部服务商</value>
+  </data>
+  <data name="全部模型" xml:space="preserve">
+    <value>全部模型</value>
+  </data>
+  <data name="空闲" xml:space="preserve">
+    <value>空闲</value>
+  </data>
+  <data name="已结束" xml:space="preserve">
+    <value>已结束</value>
+  </data>
+  <data name="已中断" xml:space="preserve">
+    <value>已中断</value>
+  </data>
+  <data name="Worker 会话" xml:space="preserve">
+    <value>Worker 会话</value>
+  </data>
+  <data name="Loop 会话" xml:space="preserve">
+    <value>Loop 会话</value>
+  </data>
+  <data name="打开工作区" xml:space="preserve">
+    <value>打开工作区</value>
+  </data>
+  <data name="前往会话" xml:space="preserve">
+    <value>前往会话</value>
+  </data>
+  <data name="{0} / {1} 个会话" xml:space="preserve">
+    <value>{0} / {1} 个会话</value>
   </data>
 </root>

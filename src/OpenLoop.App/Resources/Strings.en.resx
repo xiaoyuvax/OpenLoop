@@ -938,7 +938,7 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>New session</value>
   </data>
   <data name="NewSessionHint" xml:space="preserve">
-    <value>Describe a task, e.g. add a README for this project (Enter to send, Shift+Enter for a new line)</value>
+    <value>Describe a task, e.g. add a README for this project (supports / commands and @ mentions; Enter to send, Shift+Enter for a new line)</value>
   </data>
   <data name="NewSessionSubtitle" xml:space="preserve">
     <value>Pick a project, describe a task, start a new session</value>
@@ -3544,5 +3544,44 @@ Cancel = do not {1}</value>
     <value>Close OpenLoop?
 
 Running sessions and Loop rounds will be stopped.</value>
+  </data>
+  <data name="会话总览视图" xml:space="preserve">
+    <value>Session Grid</value>
+  </data>
+  <data name="模型服务商" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="全部角色" xml:space="preserve">
+    <value>All roles</value>
+  </data>
+  <data name="全部服务商" xml:space="preserve">
+    <value>All providers</value>
+  </data>
+  <data name="全部模型" xml:space="preserve">
+    <value>All models</value>
+  </data>
+  <data name="空闲" xml:space="preserve">
+    <value>Idle</value>
+  </data>
+  <data name="已结束" xml:space="preserve">
+    <value>Finished</value>
+  </data>
+  <data name="已中断" xml:space="preserve">
+    <value>Interrupted</value>
+  </data>
+  <data name="Worker 会话" xml:space="preserve">
+    <value>Worker session</value>
+  </data>
+  <data name="Loop 会话" xml:space="preserve">
+    <value>Loop session</value>
+  </data>
+  <data name="打开工作区" xml:space="preserve">
+    <value>Open workspace</value>
+  </data>
+  <data name="前往会话" xml:space="preserve">
+    <value>Go to session</value>
+  </data>
+  <data name="{0} / {1} 个会话" xml:space="preserve">
+    <value>{0} / {1} sessions</value>
   </data>
 </root>

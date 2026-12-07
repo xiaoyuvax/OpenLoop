@@ -472,8 +472,12 @@ namespace OpenLoop.Service.Source
             Add(new Iteration.Step("tcf", tcfError == null,
                 tcfError ?? $"已同步 TCF 预览资产 {tcfFiles} 个文件到 {AppPaths.TcfRuntimeDir}"));
 
-            // 整轮成功才把本轮指纹提升为基准；失败保持旧基准，下一轮按同一个号重试
-            VersionState.Promote(skipPromote ?? []);
+            // 整轮成功才把本轮指纹提升为基准；失败保持旧基准，下一轮按同一个号重试。
+            // 本轮没有任何节点真正发布（全 update=false 的空转轮）时不挪基准：否则未发布的
+            // 源码版本会被记成「已发布」，下一轮 Decide 按它判「未污染」就再也不升这个节点
+            // （2026-12-07：state.json 超前于 current.json/产物，迭代窗口全部「不变」）。
+            if (plan.Any(p => p.Update))
+                VersionState.Promote(skipPromote ?? []);
             return Finish(report, true);
         }
 

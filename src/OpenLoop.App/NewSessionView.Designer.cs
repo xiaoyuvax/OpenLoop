@@ -29,10 +29,12 @@ namespace OpenLoop.App
         private AntdUI.Select _selProject;
         private AntdUI.Label _lblPath;
         private ToolTip _tips;
+        private CommandPopup _cmdPopup;
 
         protected override void Dispose(bool disposing)
         {
             if (disposing) _tips?.Dispose();
+            if (disposing) _cmdPopup?.Dispose();
             if (disposing && (components != null)) components.Dispose();
             base.Dispose(disposing);
         }
@@ -215,6 +217,9 @@ namespace OpenLoop.App
             _toolbarLeft.Controls.Add(_freeSwitch);
             _toolbarLeft.Controls.Add(_lblFree);
             _toolbarLeft.Controls.Add(_selEffort);
+            // 附件按钮/计数靠拢左侧控件组（与 LoopView 一致：附件在左组末尾，右组只留发送类按钮）
+            _toolbarLeft.Controls.Add(_btnAttach);
+            _toolbarLeft.Controls.Add(_lblAttach);
 
             //附件：与对话页同一套（下拉第一项加附件，其余每项是待移除的附件），与发送按钮同一组、贴在它左侧
             _btnAttach.Name = "btnAttach";
@@ -240,14 +245,16 @@ namespace OpenLoop.App
             _lblAttach.Margin = new Padding(0, 4, 4, 0);
 
             //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）。
-            // 与「开始」同排、贴在它左侧（右组），不再放在左组末尾
+            // 放在项目行右下角：Dock=Right 贴 _projectRow 右侧，Margin 上下 5 使按钮与「工作区」行垂直居中，
+            // 右缘 16 与上方工具栏（_composer 右内边距 16）的「开始」按钮右对齐
             _btnImprove.Name = "btnImprove";
             _btnImprove.Width = 30;
             _btnImprove.Height = 36;
             _btnImprove.Ghost = true;
             _btnImprove.Radius = 8;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
-            _btnImprove.Margin = new Padding(8, 4, 4, 4);
+            _btnImprove.Dock = DockStyle.Right;
+            _btnImprove.Margin = new Padding(16, 5, 16, 5);
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
@@ -261,7 +268,7 @@ namespace OpenLoop.App
             _btnSend.Margin = new Padding(8, 4, 0, 4);
             _btnSend.Click += OnSend;
 
-            // 右组：从右到左 = 开始、改进此页、附件计数、附件按钮（与对话页一致：计数 label 在按钮右侧）
+            // 右组：从右到左 = 开始（附件与改进已移到别处）
             _toolbarRight.FlowDirection = FlowDirection.RightToLeft;
             _toolbarRight.WrapContents = false;
             _toolbarRight.AutoSize = true;
@@ -269,9 +276,6 @@ namespace OpenLoop.App
             _toolbarRight.Anchor = AnchorStyles.Right;
             _toolbarRight.Margin = new Padding(0);
             _toolbarRight.Controls.Add(_btnSend);
-            _toolbarRight.Controls.Add(_btnImprove);
-            _toolbarRight.Controls.Add(_lblAttach);
-            _toolbarRight.Controls.Add(_btnAttach);
 
             _toolbar.Controls.Add(_toolbarLeft, 0, 0);
             _toolbar.Controls.Add(_toolbarRight, 1, 0);
@@ -288,13 +292,15 @@ namespace OpenLoop.App
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380F));
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _projectRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _projectRow.Margin = new Padding(0);
+            // 与上方控件左对齐：项目行整体留出与 _composer.Padding.Left 相同的左边距（body 无内边距）
+            _projectRow.Margin = new Padding(16, 0, 0, 0);
 
             _lblProject.AutoSize = true;
             _lblProject.Text = Localization.T("Workspace");
             _lblProject.Font = new Font("Segoe UI", 9F);
             _lblProject.ForeColor = UiStyle.Muted;
-            _lblProject.Margin = new Padding(2, 9, 10, 0);
+            // 左 margin 0：与上方工具栏控件（_composer 左内边距 16）左对齐
+            _lblProject.Margin = new Padding(0, 9, 10, 0);
 
             _selProject.Name = "selProject";
             _selProject.Dock = DockStyle.Fill;
@@ -317,6 +323,17 @@ namespace OpenLoop.App
             _projectRow.Controls.Add(_lblProject, 0, 0);
             _projectRow.Controls.Add(_selProject, 1, 0);
             _projectRow.Controls.Add(_lblPath, 2, 0);
+            // 改进此页放项目行右下角：跨三列 + Dock=Right，Margin 右 16 与「开始」按钮右缘对齐
+            _projectRow.Controls.Add(_btnImprove, 0, 0);
+            _projectRow.SetColumnSpan(_btnImprove, 3);
+
+            // “/” 命令与 “@” 会话联想：浮在输入区上方，不占布局（与 SessionView / LoopView 同一套浮层）
+            _cmdPopup = new CommandPopup { Name = "cmdPopup", Dock = DockStyle.None, Font = new Font("Microsoft YaHei UI", 9.5F) };
+            _cmdPopup.Accepted += OnCommandAccepted;
+            // 挂 _composer（Panel）而非 _composerLayout（TableLayoutPanel 会按 cell 重排浮层）；
+            // 浮层向上溢出 _composer 绘制（WinForms 子控件默认不裁剪，与 SessionView 浮层语义一致）
+            _composer.Controls.Add(_cmdPopup);
+            _cmdPopup.BringToFront();
 
             _body.Controls.Add(_lblLogo, 0, 0);
             _body.Controls.Add(_lblSub, 0, 1);

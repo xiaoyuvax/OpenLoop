@@ -44,7 +44,7 @@ namespace OpenLoop.Service.Source
                         + "不要往这个项目的账上记；要彻底纠正就用 [Loop] 页新建一条会话重来。");
                 if (!SamePath(source, workspace))
                 {
-                    sb.AppendLine($"- 来源会话工作区 = {source}，只读（它的源码与 .openloop 运行态都不写）；只有 {Path.Combine(source, ".openloop", "tmp")} 的越界写自动放行（附件/生图产物）。");
+                    sb.AppendLine($"- 来源会话工作区 = {source}，只读（它的源码与 .openloop 运行态都不写；只有 {Path.Combine(source, ".openloop", "tmp")} 的越界写自动放行（附件/生图产物）。全局配置许可（设置页「允许访问工作区外」/自动审批/工作区级豁免）放开时，越界读也可用）。");
                     sb.AppendLine("- 来源会话的工作区是只读的检视对象，不决定本会话的工作区（本会话工作区只看上面那行自己的值）："
                         + "从 /complain、转交、/new、/fork、设置与 Harness 助手派生的 Loop 会话都建在 OpenLoop 自身工作区，"
                         + "别把来源路径当成本会话工作区，也不要把 findings / 账本记到它名下（那会记到用户项目账上）。");

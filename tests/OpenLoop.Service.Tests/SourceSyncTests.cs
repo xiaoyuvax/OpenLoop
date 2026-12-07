@@ -62,6 +62,23 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Loop_allowOutside_opens_other_workspaces_for_read_only()
+        {
+            string sessionRoot = Path.Combine(Path.GetTempPath(), "loop-workspace-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(sessionRoot);
+            string outside = Path.Combine(Path.GetTempPath(), "loop-scope-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(outside);
+
+            // 默认：工作区外不可读（既有边界）
+            var (readDeny, _) = LoopScope.Create(sessionWorkspace: sessionRoot);
+            Assert.False(readDeny.TryResolve(Path.Combine(outside, "notes", "a.md"), out _, out _));
+
+            // 全局配置许可放开：工作区外可读（本次修复点）
+            var (readAllow, _) = LoopScope.Create(sessionWorkspace: sessionRoot, allowOutside: true);
+            Assert.True(readAllow.TryResolve(Path.Combine(outside, "notes", "a.md"), out _, out _));
+        }
+
+        [Fact]
         public void Missing_source_with_a_package_falls_back_instead_of_failing()
         {
             var spec = new ComponentSpec

@@ -31,6 +31,41 @@ namespace OpenLoop.App
                 return;
             }
 
+            // 正式壳单实例（F-5b062a6b 同源问题）：壳是唯一的 Supervisor，两个壳会各拉起一套 A/I、
+            // 抢同一批端口与 runtime 文件。helper 分支在上面已返回，只有正式壳会走到这里持锁。
+            // 换版/重启时旧壳先退出再拉新壳（helper WaitExit 保证），Mutex 已释放，新壳可正常获得。
+            using (var single = new Mutex(initiallyOwned: false, "OpenLoop.Shell"))
+            {
+                bool owned;
+                try
+                {
+                    owned = single.WaitOne(TimeSpan.FromSeconds(3));
+                }
+                catch (AbandonedMutexException)
+                {
+                    owned = true; // 持有人在未释放时退出（崩了）：接管
+                }
+                if (!owned)
+                {
+                    AppLog.Warn("已有 OpenLoop 壳实例在运行，本进程退出");
+                    ExitTrace.Write("退出：已有壳实例在运行（单实例 Mutex）");
+                    return;
+                }
+
+                try
+                {
+                    RunShell(args);
+                }
+                finally
+                {
+                    try { single.ReleaseMutex(); } catch { }
+                }
+            }
+        }
+
+        /// <summary>正式壳主体：初始化 UI、拉起 A/I、进消息循环。持壳级 Mutex 期间运行。</summary>
+        private static void RunShell(string[] args)
+        {
             ApplicationConfiguration.Initialize();
             SelectHitArea.Install();
             BrowserLockFilter.Install();

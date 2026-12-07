@@ -173,12 +173,16 @@ namespace OpenLoop.Service.Loop
         /// <summary>
         /// 本轮没参与的节点要沿用旧基准（记成「已发布」会让下一轮以为它换过了，从此不再升它）：
         /// 全量一轮不用跳过任何节点；只换 A/I 跳过壳；只换壳跳过除壳以外的全部。
+        /// 壳永远跳过：壳的换版是 I 报告后由壳自己异步执行（helper 覆盖安装根再重启），I 无法确认
+        /// 结果——helper 起的新壳 8 秒内退出会被还原（2026-12-07 实际发生），I 却已经把 shell 提升成
+        /// 「已发布」，从此迭代窗口对壳永远判「不变」。壳升不升改由冷启动判污染（运行壳版本 vs 源码
+        /// 声明版本）决定：真换成了两边相等自然不升，没换成继续升，不依赖 state.json。
         /// </summary>
         internal static string[] SkipPromote(bool includeShell, bool shellOnly, IReadOnlyList<RolePlan> plan)
         {
             if (shellOnly)
                 return (plan ?? []).Where(p => p.Role != ShellRole).Select(p => p.Role).ToArray();
-            return includeShell ? [] : [ShellRole];
+            return [ShellRole];
         }
 
         /// <summary>

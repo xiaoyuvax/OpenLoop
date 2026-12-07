@@ -69,7 +69,7 @@ namespace OpenLoop.Service.Source
         /// <param name="writableComponents">额外可写的组件仓库；不传时按 <see cref="IterableComponents"/> 判定。</param>
         /// <param name="sessionWorkspace">本 Loop 会话来源会话的工作区（/complain、worker 转来）：额外只读。</param>
         /// <param name="allowOutside">全局配置许可（设置页「允许访问工作区外」/自动审批/工作区级豁免）：
-        /// 为 true 才放开 OpenLoop 自身工作区之外的写入；默认拒绝，不弹审批。</param>
+        /// 为 true 才放开 OpenLoop 自身工作区之外的读写；默认拒绝，不弹审批。</param>
         public static (WorkspaceScope Read, WorkspaceScope Write) Create(
             ApprovalHandler ask = null, IEnumerable<string> writableComponents = null,
             string sessionWorkspace = null, bool allowOutside = false)
@@ -80,12 +80,14 @@ namespace OpenLoop.Service.Source
             var read = new WorkspaceScope(root, allowed: [TempDir])
             {
                 // 读：安装路径、配置目录、参与编译的组件仓库，以及来源会话的工作区；
-                // 其它工作区不读（不弹审批，免得变成"问一句就能看"）
+                // 其它工作区不读（不弹审批，免得变成"问一句就能看"）；
+                // 全局配置许可（设置页「允许访问工作区外」/自动审批/工作区级豁免）放开时越界读也放行
                 Approve = request =>
                     Under(request.Detail, SourceSync.InstallRoot)
                     || Under(request.Detail, AppPaths.DataRoot)
                     || Under(request.Detail, sessionWorkspace)
                     || components.Any(c => Under(request.Detail, c))
+                    || allowOutside
                         ? ApprovalDecision.AllowAlways
                         : ApprovalDecision.Deny
             };

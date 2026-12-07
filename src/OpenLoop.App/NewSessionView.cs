@@ -31,6 +31,15 @@ namespace OpenLoop.App
         private int _gripStartHeight;
         private bool _gripHot;
         private readonly List<string> _attachments = [];
+        private readonly List<(string Command, string Description)> _cmdMatches = [];
+        /// <summary>浮层当前列的是 @ 会话（否则是 / 命令）：选中后替换 @token 而不是整段输入。</summary>
+        private bool _mentionMode;
+
+        /// <summary>同工作区已有会话（宿主注入）：@ 引用候选的数据源。</summary>
+        internal Func<IReadOnlyList<Session>> Sessions { get; set; }
+
+        /// <summary>同工作区的 Loop 会话（宿主注入）：@ 列表与 Worker 会话一起给。</summary>
+        internal Func<IReadOnlyList<LoopView>> MentionPeers { get; set; }
 
         public NewSessionView()
         {
@@ -39,6 +48,7 @@ namespace OpenLoop.App
             Resize += OnViewResize;
             _tips.SetToolTip(_btnAttach, Localization.T("添加附件（也可拖放或粘贴文件/图片）"));
             AttachmentsUi.EnableDrop(_composer, AddDroppedFiles);
+            _txtInput.TextChanged += (_, _) => UpdateCommandPopup();
             UpdateAttachments();
         }
 
@@ -322,6 +332,7 @@ namespace OpenLoop.App
         {
             if (_composerBase <= 0) return;
             SetComposerHeight(ComposerHeight);
+            if (_cmdPopup.IsOpen) _cmdPopup.PlaceAbove(_composerLayout);
         }
 
         /// <summary>拖动分隔条：只改输入区高度，上限 = 初始高度 + ComposerGrowDips，且不把整页顶出可视区。</summary>
@@ -391,6 +402,8 @@ namespace OpenLoop.App
 
         private void OnSend(object sender, EventArgs e)
         {
+            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去（已敲全的命令直接发）
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); return; }
             string text = _txtInput.Text?.Trim() ?? "";
             // 只挂附件、不写字也是合法消息（与对话页同一口径）
             if (text.Length == 0 && _attachments.Count == 0)
@@ -432,6 +445,15 @@ namespace OpenLoop.App
                     return;
                 }
             }
+            // 联想浮层开着：上下键移动、Tab/回车确认、Esc 关闭（与 SessionView / LoopView 同一套键位）
+            if (_cmdPopup.IsOpen)
+            {
+                if (e.KeyData == Keys.Down) { _cmdPopup.MoveSelection(1); e.Result = false; return; }
+                if (e.KeyData == Keys.Up) { _cmdPopup.MoveSelection(-1); e.Result = false; return; }
+                if (e.KeyData == Keys.Escape) { _cmdPopup.Close(); e.Result = false; return; }
+                if ((e.KeyData & Keys.KeyCode) == Keys.Tab) { _cmdPopup.Accept(); e.Result = false; return; }
+                if (e.KeyData == Keys.Enter && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); e.Result = false; return; }
+            }
             if (e.KeyData == Keys.Up && ComposerKeys.MoveToFirstLineStart(_txtInput))
             {
                 e.Result = false;
@@ -445,6 +467,77 @@ namespace OpenLoop.App
             if (shift) { ComposerKeys.InsertSoftNewline(_txtInput); return; }
             if (_txtInput.Text.Trim().Length == 0 && _attachments.Count == 0) return;
             OnSend(sender, EventArgs.Empty);
+        }
+
+        /// <summary>输入以 / 开头且还没写参数时列命令；末尾是 @token 时列同工作区其他会话。</summary>
+        private void UpdateCommandPopup()
+        {
+            string text = _txtInput.Text ?? "";
+            bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
+            _cmdMatches.Clear();
+            _mentionMode = false;
+            if (want)
+            {
+                foreach (var command in SessionView.Commands)
+                    if (command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
+                        _cmdMatches.Add(command);
+            }
+            else if (MentionPicker.Detect(text) is { } mention)
+            {
+                _mentionMode = true;
+                _cmdMatches.AddRange(MentionPicker.Items(MentionTargets(), mention.Query));
+            }
+
+            if (_cmdMatches.Count == 0)
+            {
+                _mentionMode = false;
+                _cmdPopup.Close();
+                return;
+            }
+
+            _cmdPopup.Open(_cmdMatches);
+            _cmdPopup.PlaceAbove(_composerLayout);   // 与浮层同父（_composer）：锚在输入区上方
+            _cmdPopup.BringToFront();
+        }
+
+        /// <summary>选中命令/会话：命令整段替换，@ 只替换末尾那个 token。</summary>
+        private void OnCommandAccepted(string command)
+        {
+            string text = _mentionMode ? _txtInput.Text ?? "" : "";
+            if (_mentionMode && MentionPicker.Detect(text) is { } mention) text = text[..mention.Start];
+            _mentionMode = false;
+            _txtInput.Text = text + command + " ";
+            _txtInput.SelectionStart = _txtInput.Text.Length;
+            _txtInput.Focus();
+        }
+
+        /// <summary>@ 可引用的会话：同工作区、除自己外（新建页没有“自己”，列全部）。</summary>
+        private List<MentionTarget> MentionTargets()
+        {
+            var targets = new List<MentionTarget>();
+            foreach (var session in Sessions?.Invoke() ?? [])
+            {
+                if (session == null) continue;
+                targets.Add(new MentionTarget
+                {
+                    Title = session.Title,
+                    Id = session.Id,
+                    Turns = session.Book.Turns.Count,
+                    State = session.State
+                });
+            }
+            foreach (var peer in MentionPeers?.Invoke() ?? [])
+            {
+                if (peer == null) continue;
+                targets.Add(new MentionTarget
+                {
+                    Title = peer.Title,
+                    Id = peer.SessionId,
+                    Turns = peer.Turns.Count,
+                    State = peer.State
+                });
+            }
+            return targets;
         }
 
         private void Notify(string text, AntdUI.TState state)

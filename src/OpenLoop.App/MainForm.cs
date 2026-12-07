@@ -41,6 +41,9 @@ namespace OpenLoop.App
         private Session _lastSession;
         private bool _closing;
         private bool _restoringTabs;
+        /// <summary>「会话总览视图」页（Worker + Loop 全部会话的全局表格，按需创建）。</summary>
+        private AntdUI.TabPage _gridPage;
+        private SessionGrid _grid;
 
         /// <summary>标签拖进平铺视图的进行态：MouseDown 记住按下的页与落点，MouseUp 落在平铺视图内容区就收进来。</summary>
         private AntdUI.TabPage _tabDragDown;
@@ -1807,7 +1810,12 @@ namespace OpenLoop.App
 
         private readonly System.Windows.Forms.Timer _maxBoundsTimer = new() { Interval = 120 };
 
-        private void RefreshOverview() => _overview.RefreshSessions(_sessions, _settings.Projects);
+        private void RefreshOverview()
+        {
+            _overview.RefreshSessions(_sessions, _settings.Projects);
+            // 总览页开着且在前台就一起刷：它列的是全局会话，状态与模型随时变
+            if (_grid != null && _gridPage != null && _tabs.SelectedTab == _gridPage) _grid.RefreshRows();
+        }
 
         private void OnFormShown(object sender, EventArgs e)
         {
@@ -2855,6 +2863,41 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 「会话总览视图」：Worker 与 Loop 的全部会话（含没开过标签页的冷会话）一张全局表。
+        /// 与「会话」页（按工作区分组、只列当前项目）无关，独立成页，单例复用。
+        /// </summary>
+        private void OpenSessionGrid()
+        {
+            if (_gridPage == null || _grid == null)
+            {
+                _grid = new SessionGrid { Dock = DockStyle.Fill };
+                _grid.Sessions = () => _sessions;
+                _grid.Loops = () => LoopIndex.List();
+                _grid.Settings = () => _settings;
+                _grid.LiveLoop = (workspace, sessionId) =>
+                    _loops.TryGetValue(LoopKey(workspace, sessionId), out var live) ? live.View : null;
+                _grid.OpenRequested += ShowSession;
+                _grid.LoopRequested += (workspace, sessionId) => EnsureLoop(workspace, true, sessionId);
+                _gridPage = new AntdUI.TabPage
+                {
+                    Text = Localization.T("会话总览视图"),
+                    IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Accent),
+                    ReadOnly = false,
+                    Tag = _grid,
+                    Dock = DockStyle.Fill
+                };
+                _gridPage.Controls.Add(_grid);
+                _tabs.Pages.Add(_gridPage);
+                _grid.Initialize();
+            }
+            else
+            {
+                _grid.RefreshRows();
+            }
+            _tabs.SelectTab(_gridPage);
+        }
+
+        /// <summary>
         /// 「平铺视图」：把还没进任何平铺视图的会话收进一个页面按 n×m 铺开，其它标签页关掉（会话不停）。
         /// 已在别的平铺视图（协作视图等）里的会话不再收，多个平铺页可以并存；已有通用平铺页就只把新会话补进去。
         /// </summary>
@@ -3415,6 +3458,13 @@ namespace OpenLoop.App
             bool selected = _tabs.SelectedTab == page;
             _tabs.Pages.Remove(page);
             if (page == _newPage) _newPage = null;
+            // 总览视图页关掉即弃视图：重开按当前会话重建成新表（Dispose 会一并带走它的定时器）
+            if (page == _gridPage)
+            {
+                _gridPage = null;
+                _grid = null;
+                page.Dispose();
+            }
             // LoopView 不需要收场：关标签只移除页面（_loops 里保留条目），Loop 轮继续跑，重开时复用同一个视图
             if (page.Tag is PuppetView puppet)
             {
@@ -3656,12 +3706,16 @@ namespace OpenLoop.App
             // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
             // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
             if (global)
+            {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
+                // 全局会话总览（Worker + Loop 全部会话一张表）：独立页，不动「会话」页本身
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("会话总览视图")) { ID = "grid" });
+            }
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
             if (items.Count > 0)
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
-            if (!global)
+            if (!global && page.Tag is not SessionGrid)
             {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("重命名")) { ID = "rename" });
                 // 「与主窗口分离」与「重命名」同属针对当前页的动作，放在一起（会话/Loop/平铺页才分离）。
@@ -3698,6 +3752,7 @@ namespace OpenLoop.App
                 case "recent5": OpenRecentSessions(5); break;
                 case "closenactive": CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page)); break;
                 case "tile": OpenTiledView(); break;
+                case "grid": OpenSessionGrid(); break;
                 case "addtile": AddToTiled(target); break;
                 case "collabview": OpenCollabFromLineage(CollabRootId(target.Tag)); break;
                 case "right": CloseRange(target, 1); break;
@@ -3803,6 +3858,7 @@ namespace OpenLoop.App
 
         private void RenameTab(AntdUI.TabPage page)
         {
+            if (page?.Tag is SessionGrid) return;   // 总览页标题固定，不给重命名
             var session = page.Tag as Session;
             var loop = page.Tag as LoopView;
             // 「让AI总结」只对有对话内容的 Worker / Loop 会话有意义；总览页等保持原来的纯输入框。
@@ -3950,6 +4006,8 @@ namespace OpenLoop.App
                     foreach (var item in tiled.Items) UpdateTabIcon(item.Page);
             }
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
+            // 总览页只在头条时跑定时刷新
+            if (_grid != null) _grid.SetActive(_gridPage != null && selected == _gridPage);
             RefreshOverview();
             SaveOpenTabs();
         }
@@ -4202,6 +4260,11 @@ namespace OpenLoop.App
 
             var view = new NewSessionView { Dock = DockStyle.Fill };
             view.Initialize(_settings, ProjectChoices(), workspace ?? "");
+            view.Sessions = () => _sessions;
+            view.MentionPeers = () => OnUi(() => _loops.Values
+                .Select(e => e.View)
+                .Where(v => v != null)
+                .ToList());
             view.Submit += request =>
             {
                 var page = _newPage;

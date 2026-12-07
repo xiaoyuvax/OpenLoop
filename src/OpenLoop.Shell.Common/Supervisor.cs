@@ -132,6 +132,15 @@ namespace OpenLoop.Shell.Common
                 if (_updating.Contains(role) || !_exePaths.TryGetValue(role, out exe)) return;
             }
 
+            // 迭代换版在途（交接单已写、旧进程已退出或正要退出）时不做静默重启：
+            // 探活先把旧版拉起会占用 backends 的 exe，让 ApplyUpdate 安装撞文件锁而失败
+            // （2026-12-07 两轮迭代都在 restart a 后报「安装没生效」/ install failed）。
+            if (UpdateRequest.TryLoad(role) != null)
+            {
+                Log($"[shell] {role} 有更新交接单，跳过探活重启（换版流程在途）");
+                return;
+            }
+
             var info = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
             bool healthy = false;
             if (info is { IsAlive: true } && !string.IsNullOrWhiteSpace(info.Bus))
@@ -268,6 +277,35 @@ namespace OpenLoop.Shell.Common
 
         private RuntimeInfo Spawn(string role, string exePath, TimeSpan wait)
         {
+            // 拉起前查重（F-5b062a6b）：同一角色可能已被别的路径拉起（CheckHealth 心跳与 OnExited
+            // 事件在进程退出瞬间并发，各 spawn 一次）；已有健康存活实例就直接复用，不再拉第二个。
+            lock (_lock)
+            {
+                if (_children.TryGetValue(role, out var alive) && !alive.HasExited)
+                {
+                    Log($"[shell] {role} 已有存活进程（pid {alive.Id}），跳过重复 spawn");
+                    return RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
+                }
+            }
+            var existing = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
+            if (existing is { IsAlive: true } && !string.IsNullOrWhiteSpace(existing.Bus))
+            {
+                // runtime 文件里有个活着的同角色实例（可能是别的壳/本次会话早先拉起的）：
+                // 先探活它的 bus，能通就直接接管，不再拉第二个。
+                try
+                {
+                    using var client = new BusClient(existing.Bus);
+                    client.HealthAsync().Wait(1500);
+                    Log($"[shell] {role} 已有健康实例（pid {existing.Pid}，{existing.Bus}），接管而非重复 spawn");
+                    Adopt(role, existing);
+                    return existing;
+                }
+                catch (Exception ex)
+                {
+                    Log($"[shell] {role} runtime 里的实例探活失败（pid {existing.Pid}，{existing.Bus}）：{ex.Message}");
+                }
+            }
+
             if (!File.Exists(exePath))
                 throw new FileNotFoundException($"找不到 {role} 的可执行文件：{exePath}");
 
@@ -517,6 +555,29 @@ namespace OpenLoop.Shell.Common
                 _store.Log(role, "rollback", update.Version, update.Dir, "missing executable");
                 GiveUp(role, previousExe, null);
                 return;
+            }
+
+            // 安装前清掉仍存活的同角色实例：交接单是旧进程临死前写的，但探活节拍可能与
+            // restart a 重合、先拉起一个旧版替身占着 backends 的 exe（2026-12-07 两轮迭代
+            // 都因替身占锁 install failed）。目标版本此刻只在 versions\ 存档里，backends 里
+            // 还活着的必然是旧版，直接优雅关掉再安装。
+            RuntimeInfo.RemoveStale(AppPaths.RuntimeFile(role));
+            var occupant = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
+            if (occupant is { IsAlive: true })
+            {
+                try
+                {
+                    Log($"[shell] {role} 安装前发现仍存活的实例（pid {occupant.Pid}，{occupant.Bus}），先关掉再装新版");
+                    using var client = new BusClient(occupant.Bus, KeyFile.ReadOrCreate(AppPaths.BusKeyPath));
+                    client.ShutdownAsync("iteration replace").Wait(2000);
+                }
+                catch (Exception ex)
+                {
+                    Log($"[shell] {role} 关掉旧实例失败：{ex.Message}");
+                }
+                var gone = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (DateTime.UtcNow < gone && RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role)) is { IsAlive: true })
+                    Thread.Sleep(200);
             }
 
             string backup = BackupDir(role);

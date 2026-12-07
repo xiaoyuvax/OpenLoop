@@ -16,6 +16,29 @@ namespace OpenLoop.Service.Host
             int parent = IntArg(args, "--parent");
             string bind = StringArg(args, "--bind") ?? defaultEndpoint;
 
+            // 单实例互斥（F-5b062a6b 补充）：同一角色同一端口只允许一个进程起 bus。
+            // 命名 Mutex 按「角色 + 端口」区分，A 与 I 互不干扰；换版时旧实例退出会释放 Mutex，
+            // 新实例短等它交接，拿不到（旧实例还活着且不退）就退出，由壳的探活/重启路径收拾。
+            // 比"起来发现端口被占再退出"更早拦截第二个实例。
+            string mutexName = "OpenLoop.Bus." + role + "." + bind.Replace(':', '_').Replace('.', '_');
+            using var single = new Mutex(initiallyOwned: false, mutexName);
+            bool hasSingle = false;
+            try
+            {
+                // 等 3 秒：旧实例换版退出/交接的时间窗；超时拿不到说明真有一个活着的同角色实例
+                hasSingle = single.WaitOne(TimeSpan.FromSeconds(3));
+            }
+            catch (AbandonedMutexException)
+            {
+                // 持有人在没释放的情况下退出（崩了）：Mutex 状态被放弃，我们有权接管
+                hasSingle = true;
+            }
+            if (!hasSingle)
+            {
+                Console.Error.WriteLine($"[{role}] 已有同角色实例在运行（{mutexName}），本进程退出");
+                return 1;
+            }
+
             using var host = new BusHost(role, bind);
             host.VersionDir = StringArg(args, "--version-dir") ?? AppContext.BaseDirectory;
             configure?.Invoke(host);
@@ -42,7 +65,12 @@ namespace OpenLoop.Service.Host
                 {
                     // 只换壳：旧壳交代过由新壳接手，就不跟着退出，改守护新壳
                     int next = ShellHandoff.NextShellPid(parent);
-                    if (next > 0) Say($"[{role}] 壳已重启，改守护新壳 pid {next}");
+                    if (next > 0)
+                    {
+                        Say($"[{role}] 壳已重启，改守护新壳 pid {next}");
+                        // 发现文件可能被顺延端口存活的假实例覆盖过：改守护时重写自己的登记（F-5b062a6b）
+                        try { host.Reannounce(); } catch { }
+                    }
                     return next;
                 })
                 : null;

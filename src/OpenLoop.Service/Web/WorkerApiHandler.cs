@@ -175,12 +175,13 @@ namespace OpenLoop.Service.Web
 
             if (method == "GET" && parts.Length == 3)
             {
-                var snapshot = _host.Get(id);
-                if (snapshot == null) return NotFound(req);
-                // 版本没变时只回 304：壳每 250ms 轮询一次，整份轮次正文的序列化与传输都省掉（F-df36eed4）
-                if (snapshot.Revision > 0
-                    && long.TryParse(req.Queries?["since"], out long since) && since == snapshot.Revision)
-                    return Unchanged(req);
+                // 版本没变时只回 304：壳每 250ms 轮询一次，先比对 revision 再决定要不要构造完整快照，
+                // 避免把大会话的 Turns 全量复制/序列化出来（F-ba2e9cab；304 逻辑原在 F-df36eed4）。
+                long since = -1;
+                if (req.Queries?["since"] != null && long.TryParse(req.Queries["since"], out since) && since < 0) since = -1;
+                var (snapshot, changed) = _host.GetIfChanged(id, since);
+                if (snapshot == null && !changed) return NotFound(req);
+                if (!changed) return Unchanged(req);
                 return Json(req, snapshot);
             }
 
