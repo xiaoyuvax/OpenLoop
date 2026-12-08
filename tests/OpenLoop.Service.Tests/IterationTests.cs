@@ -38,7 +38,9 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void SkipPromote_keeps_the_old_baseline_for_untouched_nodes()
         {
-            Assert.Empty(IterationService.SkipPromote(includeShell: true, shellOnly: false, Plan));
+            // 壳永远跳过（换版由壳自己异步执行、I 无法确认结果，见 IterationService.SkipPromote 的注释），
+            // 所以全量一轮也返回 ["shell"]，不再返回空数组。
+            Assert.Equal(["shell"], IterationService.SkipPromote(includeShell: true, shellOnly: false, Plan));
             Assert.Equal(["shell"], IterationService.SkipPromote(includeShell: false, shellOnly: false, Plan));
             Assert.Equal(["a", "i", "core"], IterationService.SkipPromote(includeShell: true, shellOnly: true, Plan));
         }

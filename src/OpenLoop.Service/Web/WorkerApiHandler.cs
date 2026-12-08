@@ -166,7 +166,7 @@ namespace OpenLoop.Service.Web
                 var body = ReadBody<SessionsRequest>(req);
                 if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
                 var snapshot = _host.Create(body.Workspace ?? "", body.Model ?? "", body.Effort ?? "",
-                    AppSettings.Load, body.Id);
+                    AppSettings.Load, body.Id, body.Mode);
                 return Json(req, snapshot, 201);
             }
 
@@ -457,6 +457,9 @@ namespace OpenLoop.Service.Web
             public string Workspace { get; set; }
             public string Model { get; set; }
             public string Effort { get; set; }
+
+            /// <summary>会话类型：worker（默认）| bot。Bot 壳建会话时传 bot（落盘到工作区、裁工具）。</summary>
+            public string Mode { get; set; }
         }
 
         private sealed class ModelRequest

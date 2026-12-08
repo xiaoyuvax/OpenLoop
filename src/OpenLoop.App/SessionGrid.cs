@@ -26,8 +26,10 @@ namespace OpenLoop.App
 
         private readonly TableLayoutPanel _bar;
         private readonly AntdUI.Input _txtSearch;
-        /// <summary>全文搜索开关（搜索框右侧那颗搜索图标）。</summary>
+        /// <summary>全文搜索（放大镜 + 文档）：点一下按输入框当前关键字检索一次。</summary>
         private readonly AntdUI.Button _btnFullText;
+        /// <summary>清除搜索（X）：清空关键字并退出全文搜索。</summary>
+        private readonly AntdUI.Button _btnClear;
         private readonly AntdUI.Select _selState;
         private readonly AntdUI.Select _selSeries;
         private readonly AntdUI.Select _selProvider;
@@ -51,8 +53,10 @@ namespace OpenLoop.App
         private readonly SessionSearchIndex _search = new();
         /// <summary>命中子行的展开状态（用户折叠过的保持折叠）。</summary>
         private SearchTree _tree;
-        /// <summary>全文搜索开关：开着时搜索框检索对话内容（命中挂在子行），关着只筛可见文字。</summary>
+        /// <summary>全文检索已按当前关键字执行过（按钮显强调色；清除后归 false）。</summary>
         private bool _fullText;
+        /// <summary>输入框里当前生效的筛选词（逐字重排只按它，与全文检索词分开）。</summary>
+        private string _titleQuery = "";
         private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 2000 };
         private AntdUI.Column _sortColumn;
         private bool _sortDesc;
@@ -67,6 +71,7 @@ namespace OpenLoop.App
             _bar = new TableLayoutPanel();
             _txtSearch = new AntdUI.Input();
             _btnFullText = new AntdUI.Button();
+            _btnClear = new AntdUI.Button();
             _selState = new AntdUI.Select();
             _selSeries = new AntdUI.Select();
             _selProvider = new AntdUI.Select();
@@ -99,9 +104,37 @@ namespace OpenLoop.App
         /// <summary>全文搜索按钮的二态（两处列表同一套绘制与文案）。</summary>
         private void ApplyFullTextButton()
         {
-            _btnFullText.Toggle = _fullText;
-            SearchRows.StyleButton(_btnFullText);
+            SearchRows.StyleButton(_btnFullText, _fullText);
             _tipsSearch.SetToolTip(_btnFullText, SearchRows.ButtonHint(_fullText));
+            if (_btnClear != null) _btnClear.Visible = _txtSearch.Text?.Length > 0;
+        }
+
+        /// <summary>
+        /// 执行一次全文检索（点搜索按钮）：关键字取输入框当前内容，命中挂到会话行的子行。
+        /// 关键字为空时等同于清除全文检索（只回到可见文字筛选）。
+        /// </summary>
+        internal void RunFullText(bool rerun = true)
+        {
+            string q = _txtSearch.Text?.Trim() ?? "";
+            _searchDelay.Stop();
+            _fullText = q.Length > 0;
+            _search.SetQuery(q, rerun);
+            _tree?.Reset();
+            ApplyFullTextButton();
+            RefreshRows();
+        }
+
+        /// <summary>清除搜索：清空输入框、退出全文检索、恢复完整列表。</summary>
+        internal void ClearSearch()
+        {
+            _searchDelay.Stop();
+            _txtSearch.Text = "";
+            _titleQuery = "";
+            _fullText = false;
+            _search.SetQuery("");
+            _tree?.Reset();
+            ApplyFullTextButton();
+            RefreshRows();
         }
 
         /// <summary>命中子行的展开状态（用户折叠过的保持折叠）：控件建好之后才能挂事件。</summary>
@@ -129,10 +162,11 @@ namespace OpenLoop.App
         {
             _bar.Dock = DockStyle.Top;
             _bar.Height = Dip(40);
-            _bar.ColumnCount = 7;
+            _bar.ColumnCount = 8;
             _bar.RowCount = 1;
             _bar.ColumnStyles.Clear();
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(38)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(38)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(132)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(116)));
@@ -145,14 +179,30 @@ namespace OpenLoop.App
             _txtSearch.Radius = 8;
             _txtSearch.PlaceholderText = Localization.T("SearchSessions");
             _txtSearch.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
-            _txtSearch.TextChanged += (_, _) => { _searchDelay.Stop(); _searchDelay.Start(); };
+            // 输入只做标题筛选；全文检索点右侧那颗按钮才跑一次
+            _txtSearch.TextChanged += (_, _) =>
+            {
+                if (_btnClear != null) _btnClear.Visible = _txtSearch.Text?.Length > 0;
+                _searchDelay.Stop();
+                _searchDelay.Start();
+            };
 
-            // 全文搜索开关（与「会话」页同一颗按钮、同一套文案）：开 = 检索对话内容，命中挂子行
+            // 清除搜索（X）：与「会话」页同一颗按钮
+            _btnClear.Dock = DockStyle.Fill;
+            _btnClear.Ghost = true;
+            _btnClear.Radius = 8;
+            _btnClear.IconSvg = UiIcons.Of(UiIcons.Close, UiStyle.Muted);
+            _btnClear.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
+            _btnClear.Visible = false;
+            _btnClear.Click += (_, _) => ClearSearch();
+
+            // 全文搜索（与「会话」页同一颗按钮、同一套文案）：点一下按当前关键字检索一次，命中挂子行
             _btnFullText.Dock = DockStyle.Fill;
             _btnFullText.Ghost = true;
             _btnFullText.Radius = 8;
+            _btnFullText.IconSvg = UiIcons.Of(UiIcons.FullText, UiStyle.Muted);
             _btnFullText.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
-            _btnFullText.Click += (_, _) => { _fullText = !_fullText; ApplyFullTextButton(); RefreshRows(); };
+            _btnFullText.Click += (_, _) => RunFullText();
             _selState.Dock = DockStyle.Fill;
             _selState.Radius = 8;
             _selState.ListAutoWidth = true;
@@ -184,12 +234,13 @@ namespace OpenLoop.App
             _lblCount.Margin = new Padding(0);
 
             _bar.Controls.Add(_txtSearch, 0, 0);
-            _bar.Controls.Add(_btnFullText, 1, 0);
-            _bar.Controls.Add(_selState, 2, 0);
-            _bar.Controls.Add(_selSeries, 3, 0);
-            _bar.Controls.Add(_selProvider, 4, 0);
-            _bar.Controls.Add(_selModel, 5, 0);
-            _bar.Controls.Add(_lblCount, 6, 0);
+            _bar.Controls.Add(_btnClear, 1, 0);
+            _bar.Controls.Add(_btnFullText, 2, 0);
+            _bar.Controls.Add(_selState, 3, 0);
+            _bar.Controls.Add(_selSeries, 4, 0);
+            _bar.Controls.Add(_selProvider, 5, 0);
+            _bar.Controls.Add(_selModel, 6, 0);
+            _bar.Controls.Add(_lblCount, 7, 0);
         }
 
         private void BuildTable()
@@ -256,6 +307,9 @@ namespace OpenLoop.App
 
         internal event Action<Session> OpenRequested;
         internal event Action<string, string> LoopRequested;
+
+        /// <summary>全文搜索命中子行：跳到会话里对应的轮与步并高亮关键字（宿主负责切页与滚动）。</summary>
+        internal event Action<object, OpenLoop.Core.Tools.SessionHit> HitRequested;
 
         internal void Initialize()
         {
@@ -434,9 +488,12 @@ namespace OpenLoop.App
             SyncChoice(_selModel, Localization.T("全部模型"), rows.Select(r => r.Model));
 
             string q = _txtSearch.Text?.Trim() ?? "";
-            bool queryChanged = !string.Equals(q, _search.Query, StringComparison.Ordinal);
-            _search.SetQuery(q);
-            if (queryChanged) _tree?.Reset();
+            // 输入框只做可见文字筛选（逐字重排很便宜）；全文检索只在点搜索按钮时跑一次，见 RunFullText
+            if (!string.Equals(q, _titleQuery, StringComparison.Ordinal))
+            {
+                _titleQuery = q;
+                _tree?.Reset();
+            }
             string state = FilterTag(_selState);
             string series = FilterTag(_selSeries);
             string provider = FilterTag(_selProvider);
@@ -449,15 +506,14 @@ namespace OpenLoop.App
                     && (model.Length == 0 || string.Equals(r.Model, model, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
-            // 搜索词为空：只按表里看得见的文字粗筛（与改版前一致）。
-            // 有搜索词：全文检索（与 ReadSession 的 query 同一份判据），命中挂在会话行的子行；
-            // 命中在后台算（冷会话要读对话文件），这次先用缓存里的，算完再刷一次。
+            // 没有全文检索结果：只按表里看得见的文字粗筛（与改版前一致）。
+            // 有：按命中挂子行（命中在后台算过，新出现的会话补扫一趟）。
             var pending = new List<SessionSearchIndex.Item>();
             var shown = new List<Row>();
             foreach (var row in matched)
             {
                 row.SearchRows = [];
-                if (!_fullText || !_search.Active)
+                if (!_search.Active)
                 {
                     if (q.Length == 0 || row.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase)) shown.Add(row);
                     continue;
@@ -474,7 +530,7 @@ namespace OpenLoop.App
                 var hits = _search.TryGet(row.Id, searchSig);
                 if (hits == null)
                 {
-                    // 还没算出命中：先按可见文字粗筛，别让刚敲进去的词把行全清空
+                    // 检索之后才活跃的会话还没扫过：这一帧先按可见文字筛，排到后台补扫
                     if (row.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase)) shown.Add(row);
                     pending.Add(new SessionSearchIndex.Item { Key = row.Id, Sig = searchSig, Load = loader });
                     continue;
@@ -508,8 +564,8 @@ namespace OpenLoop.App
             }
             _tipsSearch.SetToolTip(_txtSearch, _search.Error != null
                 ? string.Format(Localization.T("正则无效：{0}"), _search.Error)
-                : _fullText
-                    ? Localization.T("搜索会话（也可检索对话内容：输 re: 前缀按正则匹配）")
+                : _search.Active
+                    ? Localization.T("搜索会话（当前关键字已按全文检索筛过；输 re: 前缀按正则匹配）")
                     : Localization.T("搜索会话"));
             if (pending.Count > 0) _search.Ensure(pending, PostRefresh);
         }
@@ -525,7 +581,7 @@ namespace OpenLoop.App
         /// 折叠等于按不住）。展开动作自己也会触发 ExpandChanged，由 SearchTree 挡掉。
         /// </summary>
         private void ExpandHits()
-            => Tree.Expand(_fullText && _search.Active ? _rows : []);
+            => Tree.Expand(_search.Active ? _rows : []);
 
         /// <summary>后台算完命中：切回界面线程再刷一次（那时才有子行）。</summary>
         private void PostRefresh()
@@ -788,16 +844,12 @@ namespace OpenLoop.App
 
         private void OnCellClick(object sender, AntdUI.TableClickEventArgs e)
         {
-            // 全文搜索的命中子行：点一下跳到它所属的会话
+            // 全文搜索的命中子行：点一下打开会话，并跳到对应的轮与步、高亮那里的关键字
             if (e?.Record is SearchRow hit)
             {
                 if (e.Button != MouseButtons.Left || e.Column is AntdUI.ColumnCheck) return;
                 if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;
-                switch (hit.Owner)
-                {
-                    case Session session: OpenRequested?.Invoke(session); break;
-                    case LoopRef loop: LoopRequested?.Invoke(loop.Workspace, loop.SessionId); break;
-                }
+                HitRequested?.Invoke(hit.Owner, hit.Hit);
                 return;
             }
             if (e?.Record is not Row row || e.Button != MouseButtons.Left) return;

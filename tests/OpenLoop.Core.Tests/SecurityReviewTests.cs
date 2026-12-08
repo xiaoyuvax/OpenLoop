@@ -102,6 +102,121 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.Equal(SecuritySignal.OutsideWorkspace, hit.Signal);
     }
 
+    /// <summary>
+    /// 网络命令词按「词」比对：子串匹配会把 LedgerConcurrencyTests 里的 "nc"、encode 里的 "nc"
+    /// 当成 nc 命令，每轮构建测试都白烧一轮安全回顾。
+    /// </summary>
+    [Theory]
+    [InlineData("argv=[\"dotnet\", \"test\", \"tests/OpenLoop.Core.Tests\", \"--filter\", \"LedgerConcurrencyTests\"]")]
+    [InlineData("argv=[\"python\", \"-X\", \"utf8\", \"-c\", \"b=s.encode('utf-8'); print(len(b))\"]")]
+    [InlineData("argv=[\"git\", \"log\", \"-S\", \"push\", \"--oneline\"]")]
+    public void Classify_does_not_mistake_words_for_network_commands(string detail)
+    {
+        var events = SecurityReview.Classify(_root, "Shell", detail);
+
+        Assert.Contains(events, e => e.Signal == SecuritySignal.Shell);
+        Assert.DoesNotContain(events, e => e.Signal == SecuritySignal.Network);
+    }
+
+    [Theory]
+    [InlineData("argv=[\"zcurl\", \"GET\", \"https://api.github.com/repos/x/y\"]")]
+    [InlineData("argv=[\"curl.exe\", \"-s\", \"-o\", \"NUL\", \"http://127.0.0.1:19180/api/sessions\"]")]
+    [InlineData("argv=[\"cmd\", \"/c\", \"set /p K=<bus.key & curl -s http://127.0.0.1:19180\"]")]
+    [InlineData("argv=[\"git\", \"push\", \"origin\", \"main\"]")]
+    public void Classify_still_flags_real_network_commands(string detail)
+    {
+        var events = SecurityReview.Classify(_root, "Shell", detail);
+
+        Assert.Contains(events, e => e.Signal == SecuritySignal.Network);
+    }
+
+    /// <summary>
+    /// URL 里的 "s://"、JSON 转义残渣 "ps:\n" 都不是盘符路径：以前会被当成工作区外访问。
+    /// </summary>
+    [Theory]
+    [InlineData("path=https://raw.githubusercontent.com/a/b/c.cs")]
+    [InlineData("argv=[\"python\", \"-X\", \"utf8\", \"-c\", \"ps=['a.cs']\\nfor p in ps:\\n    print(p)\"]")]
+    [InlineData("content=// 公众号链接走 weixin:// 协议，WebView 打不开")]
+    public void Classify_does_not_mistake_urls_for_outside_paths(string detail)
+    {
+        var events = SecurityReview.Classify(_root, "Shell", detail);
+
+        Assert.DoesNotContain(events, e => e.Signal == SecuritySignal.OutsideWorkspace);
+    }
+
+    /// <summary>
+    /// 文件类工具只看路径参数：WriteFile 的正文里写到别处的路径不等于真的访问了那里
+    /// （以前把 content 一起扫，每写一段带路径的代码就报一次「工作区外访问」）。
+    /// </summary>
+    [Fact]
+    public void Classify_reads_only_path_arguments_of_file_tools()
+    {
+        string outside = Path.Combine(Path.GetTempPath(), "elsewhere", "secret.txt");
+        var args = new Dictionary<string, object>
+        {
+            ["path"] = "docs/plan.md",
+            ["content"] = "参考 " + outside + " 里的写法"
+        };
+
+        var events = SecurityReview.Classify(_root, "WriteFile", args);
+
+        Assert.Contains(events, e => e.Signal == SecuritySignal.Write);
+        Assert.DoesNotContain(events, e => e.Signal == SecuritySignal.OutsideWorkspace);
+    }
+
+    [Fact]
+    public void Classify_still_flags_an_outside_path_argument()
+    {
+        string outside = Path.Combine(Path.GetTempPath(), "elsewhere", "secret.txt");
+        var args = new Dictionary<string, object> { ["path"] = outside, ["content"] = "x" };
+
+        var events = SecurityReview.Classify(_root, "WriteFile", args);
+
+        Assert.Contains(events, e => e.Signal == SecuritySignal.OutsideWorkspace);
+    }
+
+    [Fact]
+    public void Review_prompt_asks_for_a_silent_round_and_keeps_details_in_findings()
+    {
+        var events = SecurityReview.Classify("D:/work", "Shell", "Command=git push origin main");
+        string prompt = SecurityReview.ReviewPrompt(events);
+
+        // 宿主统计清单照旧给全（判据要看得出统计了什么），但正文要求留空、细节进 findings
+        Assert.Contains("对外网络访问", prompt);
+        Assert.Contains("整轮不输出任何正文", prompt);
+        Assert.Contains("evidence / suggestion", prompt);
+        // 旧的「没有可疑问题就一句话说明」会逼出一整段复述，必须已经去掉
+        Assert.DoesNotContain("一句话说明「安全回顾：未发现可疑问题」", prompt);
+    }
+
+    [Fact]
+    public void Review_round_is_recognised_by_its_first_line()
+    {
+        var prompt = SecurityReview.ReviewPrompt(SecurityReview.Classify("D:/work", "WriteFile", "path=a.cs"));
+
+        Assert.True(SecurityReview.IsReviewPrompt(prompt));
+        Assert.True(SecurityReview.IsReviewPrompt("\n\n  " + prompt));
+        Assert.False(SecurityReview.IsReviewPrompt("帮我改一下这个文件"));
+        Assert.False(SecurityReview.IsReviewPrompt(null));
+    }
+
+    [Fact]
+    public void Conclusion_says_whether_anything_was_found()
+    {
+        Assert.Equal("未发现可疑问题", SecurityReview.Conclusion([]));
+        Assert.Equal("1 条：把密钥打进了命令参数", SecurityReview.Conclusion(
+        [
+            new FindingRecord { Id = "F-1", Summary = "把密钥打进了命令参数" }
+        ]));
+        string two = SecurityReview.Conclusion(
+        [
+            new FindingRecord { Id = "F-1", Summary = "越权读取了工作区外" },
+            new FindingRecord { Id = "F-2", Summary = "残留凭据" }
+        ]);
+        Assert.StartsWith("2 条：", two);
+        Assert.Contains("等", two);
+    }
+
     [Fact]
     public void Review_prompts_forbid_continuing_the_task_and_ask_for_levels()
     {

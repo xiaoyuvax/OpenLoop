@@ -12,6 +12,11 @@ namespace OpenLoop.Service.Sessions
     internal class HostSession<TTurn> where TTurn : SessionTurn
     {
         public string Id { get; init; }
+        /// <summary>
+        /// 会话类型：worker（默认）| bot。Bot 会话每次启动新建、存工作区、工具与命令都裁过
+        /// （见 docs/DESIGN-BOT-MODE.md §3）。写进快照与会话索引，供界面区分第三种会话类型。
+        /// </summary>
+        public string Mode { get; init; } = SessionModes.Worker;
         public string Workspace { get; init; }
         public string Model { get; set; }
         public string Effort { get; set; }

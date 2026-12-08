@@ -137,6 +137,15 @@ namespace OpenLoop.App
         /// <summary>平铺方块里点了 markdown 表格标签：同上，挂回普通标签页后照常走 /loopapp 流程。</summary>
         internal void OpenTableFromTile(ChatTableAppClickedEventArgs e) => OnChatTableAppClicked(_chat, e);
 
+        /// <summary>全文搜索结果点进来：跳到第 turn 轮 step 步并高亮关键字（0 起轮号；step 0 = 用户消息/回复）。</summary>
+        internal bool JumpToHit(int turn, int step, string query)
+        {
+            if (_chat == null || _chat.IsDisposed) return false;
+            // 会话页在后台会暂停渲染：先恢复，否则滚到的行还没实例化，高亮无处可刷
+            _chat.SuspendRendering = false;
+            return _chat.JumpToHit(turn, step, query);
+        }
+
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public BrowserView Browser => _browser;
 
@@ -1928,9 +1937,6 @@ namespace OpenLoop.App
             // （User 取本地的宿主提示），用户的正文就整条不显示（实测「改进此页」会话直接开始推理）。
             // 提示一律经 I 落盘，再按快照渲染；历史会随用户首条消息一起提交给模型。
             string sessionId = _sessionId;
-            string workspace = _workspace;
-            string model = _model;
-            string effort = _effort;
             _ = Task.Run(async () =>
             {
                 string failure = null;
@@ -1938,12 +1944,9 @@ namespace OpenLoop.App
                 try
                 {
                     // 新建的 Loop 页在 I 上还没有会话：先登记再写提示（直接 defer 会 404，提示静默丢掉）
-                    var remote = await SessionClient.SessionGetAsync(sessionId, CancellationToken.None)
-                                 ?? await SessionClient.SessionCreateAsync(sessionId, workspace, model, effort,
-                                     CancellationToken.None);
-                    if (remote == null) failure = "滞后宿主提示：I 上没有会话且登记失败，已跳过：" + sessionId;
-                    else snapshot = await SessionClient.SessionDeferNoticeAsync(sessionId, text, "host");
-                    if (snapshot == null && failure == null) failure = "滞后宿主提示未写入 I：" + sessionId;
+                    snapshot = await PostEnsuringSessionAsync(
+                        () => SessionClient.SessionDeferNoticeAsync(sessionId, text, "host"));
+                    if (snapshot == null) failure = "滞后宿主提示未写入 I：" + sessionId;
                 }
                 catch (Exception ex)
                 {

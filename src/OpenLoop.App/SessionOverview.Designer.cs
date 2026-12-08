@@ -23,8 +23,10 @@ namespace OpenLoop.App
         private AntdUI.Button _btnDelete;
         private AntdUI.Button _btnNewSession;
         private AntdUI.Button _btnImprove;
-        /// <summary>全文搜索开关：开着时搜索框检索对话内容（命中挂在会话行的子行），关着只筛标题。</summary>
+        /// <summary>全文搜索按钮（放大镜 + 文档）：点一下按输入框当前关键字检索一次。</summary>
         private AntdUI.Button _btnFullText;
+        /// <summary>清除搜索（X）：清空关键字并退出全文搜索。</summary>
+        private AntdUI.Button _btnClear;
         private ToolTip _tips;
         private TableLayoutPanel _pathBar;
         private AntdUI.Button _btnOpenPath;
@@ -67,6 +69,7 @@ namespace OpenLoop.App
             _btnNewSession = new AntdUI.Button();
             _btnImprove = new AntdUI.Button();
             _btnFullText = new AntdUI.Button();
+            _btnClear = new AntdUI.Button();
             _pathBar = new TableLayoutPanel();
             _btnOpenPath = new AntdUI.Button();
             _lblProjectPath = new AntdUI.Label();
@@ -257,24 +260,37 @@ namespace OpenLoop.App
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
-            _rightBar.Controls.Add(_txtSearch, 0, 0);
+            // 清除搜索（X）：输入框里有字才显示，点了清空并退出全文搜索
+            _btnClear.Name = "btnClear";
+            _btnClear.Ghost = true;
+            _btnClear.Radius = 8;
+            _btnClear.Dock = DockStyle.Fill;
+            _btnClear.IconSvg = UiIcons.Of(UiIcons.Close, UiStyle.Muted);
+            _btnClear.Margin = new Padding(0, 9, 8, 9);
+            _btnClear.Visible = false;
+            _btnClear.Click += OnClearSearch;
+            _tips.SetToolTip(_btnClear, Localization.T("清除搜索"));
+
             _btnFullText.Name = "btnFullText";
             _btnFullText.Ghost = true;
             _btnFullText.Radius = 8;
             _btnFullText.Dock = DockStyle.Fill;
-            _btnFullText.IconSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _btnFullText.IconSvg = UiIcons.Of(UiIcons.FullText, UiStyle.Muted);
             _btnFullText.Margin = new Padding(0, 9, 8, 9);
-            _btnFullText.Click += OnToggleFullText;
-            _tips.SetToolTip(_btnFullText, Localization.T("全文搜索"));
+            _btnFullText.Click += OnFullTextClick;
+            _tips.SetToolTip(_btnFullText, SearchRows.ButtonHint(false));
 
-            _rightBar.Controls.Add(_btnFullText, 1, 0);
-            _rightBar.Controls.Add(_btnDelete, 2, 0);
-            _rightBar.Controls.Add(_btnNewSession, 3, 0);
-            _rightBar.Controls.Add(_btnImprove, 4, 0);
+            _rightBar.Controls.Add(_txtSearch, 0, 0);
+            _rightBar.Controls.Add(_btnClear, 1, 0);
+            _rightBar.Controls.Add(_btnFullText, 2, 0);
+            _rightBar.Controls.Add(_btnDelete, 3, 0);
+            _rightBar.Controls.Add(_btnNewSession, 4, 0);
+            _rightBar.Controls.Add(_btnImprove, 5, 0);
 
-            _rightBar.ColumnCount = 5;
+            _rightBar.ColumnCount = 6;
             _rightBar.ColumnStyles.Clear();
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));

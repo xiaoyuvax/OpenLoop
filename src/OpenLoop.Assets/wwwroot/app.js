@@ -155,6 +155,7 @@ const EN = {
   "已暂不处理": "Left for later",
   "[安全审查] ": "[Security review] ",
   "安全审查": "Security review",
+  "安全回顾": "Security review",
   "处理": "Handle",
   "暂不处理": "Not now",
   "是": "Yes",
@@ -859,11 +860,13 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
   const hideUser = turn.suppressUi;
   const noticeLabel = turn.noticeKind === 'mention' ? t('会话私信')
     : turn.noticeKind === 'puppet' ? t('Puppet 动作')
+    : turn.noticeKind === 'security' ? t('安全回顾')
     : turn.noticeKind === 'host' ? t('宿主提示') : t('协作提示');
   // 轮内插进来的宿主消息（后台回调等）：与 WinForms 同一套宿主提示折行，紧跟用户消息
   const notes = turn.notes || [];
   const noteSummary = (n) => {
     const label = n.kind === 'collab' ? t('协作提示') : n.kind === 'host' ? t('宿主提示')
+      : n.kind === 'security' ? t('安全回顾')
       : n.kind === 'compact' ? t('上下文压缩') : '';
     const first = (n.text || '').split('\n')[0];
     return label ? label + ' · ' + first : first;
@@ -931,8 +934,10 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
           bodyChildren)
       : null;
   return h('div', { className: 'ol-turn' },
-    // 协作提示（agent 自动插入的仿用户消息）：折叠成一行标题 + 淡黄底，详情点开看
-    turn.notice ? h('details', { className: 'ol-details ol-notice' },
+    // 协作提示（agent 自动插入的仿用户消息）：折叠成一行标题 + 淡黄底，详情点开看。
+    // 回调轮/安全回顾轮（suppressUi）整条提示不显示：全文已回挂到发起轮的 Notes 里
+    // （安全回顾那一轮的结论就是那条 Notes），与 WinForms 把 User 置空同一口径。
+    (turn.notice && !hideUser) ? h('details', { className: 'ol-details ol-notice' },
         h('summary', null, noticeLabel + ' · ' + user.split('\n')[0]),
         h('pre', null, user)) : null,
     (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },

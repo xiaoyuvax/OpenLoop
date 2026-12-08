@@ -157,7 +157,8 @@
 
 ## 安全回顾评估（宿主判定）
 
-- **触发由宿主统计，不问模型**：一轮里出现过工作区外访问、写/改文件或装/卸技能、shell / 技能脚本、对外网络访问（含命令里带 curl/wget/scp/ssh/git push 这类）任一类，收尾后宿主发一条 `noticeKind=security` 的宿主消息，要求模型**只做一轮安全回顾、不许继续原任务**。判断口径在 `OpenLoop.Core.Safety.SecurityReview`（`Classify` 按工具名与参数判类别，`ReviewPrompt` 出提示词）。
+- **触发由宿主统计，不问模型**：一轮里出现过工作区外访问、写/改文件或装/卸技能、shell / 技能脚本、对外网络访问（含命令里带 curl/wget/scp/ssh/git push 这类）任一类，收尾后宿主发一条 `noticeKind=security` 的宿主消息，要求模型**只做一轮安全回顾、不许继续原任务**。判断口径在 `OpenLoop.Core.Safety.SecurityReview`（`Classify` 按工具名与参数判类别，`ReviewPrompt` 出提示词）。**判据宁缺不误报**：网络命令词按「词」比对（不做子串，`encode`/`LedgerConcurrencyTests` 里的 `nc` 不算）；盘符路径要求前面不是字母数字与 `.:/\-`（URL 里的 `s://` 不算），JSON 转义残渣（`s:\n`）也不算；文件类工具（ReadFile/WriteFile/EditFile/Grep/ListDir 与原生 read/write/edit/grep/glob）只拿路径参数判「工作区外」，正文里的路径不算。
+- **回顾轮默认静默**：提示词要求模型**整轮不输出正文**（无线索时）或只写一句结论（有线索时），详情一律进 `RecordFinding`；空正文对这一轮是合法结果——`AgentState.SilentRound`（构造时按 `SecurityReview.IsReviewPrompt` 定）让 `ResponseGuardStep` 跳过空正文重试与兜底文案。宿主收尾把结论折成轮内一条 `kind=security` 的折叠行（「安全回顾 · 未发现可疑问题」/「安全回顾 · 2 条：…」），模型那轮的正文空着不画，宿主统计清单仍留在折叠区里备查。两侧 `NoticeKindText` / `app.js` 的 `security` 标签统一是「安全回顾」。
 - **无论用户是否授权都要回顾**：审批放行、自动审批、完全许可都不取消这一步——授权只代表这次允许执行，不代表事后不用复核。
 - 模型的结论用 `RecordFinding(security="high"|"medium"|"low")` 落账，`target` 恒为 `security`：这类条目单列进账本**「安全审查」栏**，不进 harness/source 分诊与派单（`FindingTriage.IsSecurityEntry` / `OpenEntries` 已排除）。等级三档：`high` = 数据外泄/凭据暴露/不可逆破坏/越权写入工作区外；`medium` = 范围或权限超出必要、留下敏感残留；`low` = 流程瑕疵。
 - **高等级立即问用户**：收尾时宿主把本轮新增的 high 安全审查项开一张 `category=security` 的确认（与审批框同一套，`ApprovalGate`），用户选「处理」→ 宿主再发一条 `noticeKind=security` 消息，要求模型评估影响、给出立即止损与后续加固两套方案，**这一轮不改文件**，方案交用户拍板；选「暂不处理」→ 只发通知。

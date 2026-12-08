@@ -35,6 +35,9 @@ namespace OpenLoop.Service.Worker
     public sealed class WorkerSessionSnapshot
     {
         public string Id { get; set; }
+
+        /// <summary>会话类型：worker | bot（界面据此给第三种图标与只读标记）。</summary>
+        public string Mode { get; set; } = OpenLoop.Service.Sessions.SessionModes.Worker;
         public string Workspace { get; set; }
         public string Model { get; set; }
         public string Effort { get; set; }
@@ -214,18 +217,23 @@ namespace OpenLoop.Service.Worker
         }
 
         public WorkerSessionSnapshot Create(string workspace, string model, string effort, Func<AppSettings> settings,
-            string id = null)
+            string id = null, string mode = null)
         {
+            bool bot = OpenLoop.Service.Sessions.SessionModes.IsBot(mode);
             var session = new Session
             {
                 Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]) : id,
+                Mode = bot ? OpenLoop.Service.Sessions.SessionModes.Bot : OpenLoop.Service.Sessions.SessionModes.Worker,
                 Workspace = workspace ?? "",
                 Model = model ?? "",
                 Effort = effort ?? "",
                 Settings = settings ?? (() => new AppSettings())
             };
 
-            var entries = ChatHistory.Read(session.Workspace, session.Id);
+            // Bot 会话的对话落盘在工作区（搬迁时整目录拷走就是全部对话），Worker 会话仍在 %APPDATA%
+            string chatRoot = bot ? ChatHistory.BotRoot(session.Workspace) : null;
+
+            var entries = ChatHistory.Read(session.Workspace, session.Id, chatRoot);
             foreach (var entry in entries)
             {
                 if (entry == null) continue;
@@ -268,7 +276,7 @@ namespace OpenLoop.Service.Worker
             }
 
             // 冷启动判定用：文件最后写入时间（缓存已冷）+ 是否换了模型（前缀对不上，缓存本来也没有）。
-            string path = ChatHistory.PathFor(session.Workspace, session.Id);
+            string path = ChatHistory.PathFor(session.Workspace, session.Id, chatRoot);
             if (File.Exists(path)) session.LastSavedAt = File.GetLastWriteTimeUtc(path);
             session.Steps = entries.LastOrDefault()?.Steps ?? 0;
 
@@ -299,7 +307,7 @@ namespace OpenLoop.Service.Worker
             }
 
             // 冷启动（Web 打开旧会话）：标题在索引里，快照也要带，否则页头丢标题
-            session.Title = ChatHistory.Index().FirstOrDefault(e => e.Id == session.Id)?.Title;
+            session.Title = ChatHistory.Index(chatRoot).FirstOrDefault(e => e.Id == session.Id)?.Title;
 
             lock (_lock) _sessions[session.Id] = session;
             // 老会话从来没有标题（自动总结只在收尾时试过、失败就放弃）：打开时补一次。
@@ -342,8 +350,7 @@ namespace OpenLoop.Service.Worker
                         State = Idle,
                         Title = entry.Title,
                         Steps = entry.Steps
-                    });
-                }
+                    });                }
             }
             catch (Exception ex)
             {
@@ -356,6 +363,7 @@ namespace OpenLoop.Service.Worker
         private WorkerSessionSnapshot brief(Session session) => new()
         {
             Id = session.Id,
+            Mode = session.Mode,
             Workspace = session.Workspace,
             Model = session.Model,
             Effort = session.Effort,
@@ -894,10 +902,11 @@ namespace OpenLoop.Service.Worker
                 Model = session.Model,
                 Effort = session.Effort,
                 SessionId = session.Id,
-                // 协作工具只在设置里打开时挂给会话：关掉后连工具名都看不见
-                Collab = session.Settings().EnableCollab ? this : null,
-                // 会话查阅（ReadSession）始终可用：@ 引用同工作区会话后模型按轮查
-                SessionReader = this,
+                // Bot 会话：没有协作、没有会话互读（工具连名字都不出现），提示词另加角色附录
+                Mode = session.Mode,
+                Collab = !Sessions.SessionModes.IsBot(session.Mode) && session.Settings().EnableCollab
+                    ? this : null,
+                SessionReader = Sessions.SessionModes.IsBot(session.Mode) ? null : this,
                 // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮）
                 Background = command => TrackBackground(session, command),
                 // 运行中到达的宿主消息（后台回调等）：每个 step 边界插进当前轮，不等这一轮收尾
@@ -1109,16 +1118,17 @@ namespace OpenLoop.Service.Worker
                 WorkerRunResult result;
                 try
                 {
-                    if (_loop != null)
+                    // 激活集本地只读（读写分离）：不再依赖 I 在线。
+                    // I 掉线/换版时不再「按全部关闭运行」——那份 harness 就在工作区里，A 自己读得到。
+                    try
                     {
-                        try
-                        {
-                            request.Activation = await _loop.GetActivationAsync(request.Workspace).ConfigureAwait(false);
-                        }
-                        catch (Exception ex)
-                        {
-                            AppLog.Warn("读取激活集失败：" + ex.Message);
-                        }
+                        request.Activation = OpenLoop.Service.Loop.LocalActivation.Read(request.Workspace);
+                        if (request.Activation?.Activation == null)
+                            AppLog.Warn("工作区还没有激活集，本轮按全部关闭运行：" + request.Workspace);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("读取激活集失败：" + ex.Message);
                     }
 
                     result = await _runner(request, cts.Token).ConfigureAwait(false);
@@ -1546,6 +1556,10 @@ namespace OpenLoop.Service.Worker
             string workspace;
             string id;
             int steps;
+            // Bot 会话落盘在工作区（跟着工作区搬迁），Worker 会话仍在 %APPDATA%
+            string chatRoot = OpenLoop.Service.Sessions.SessionModes.IsBot(session.Mode)
+                ? ChatHistory.BotRoot(session.Workspace)
+                : null;
 
             lock (_lock)
             {
@@ -1590,14 +1604,14 @@ namespace OpenLoop.Service.Worker
             if (entries.Count == 0)
             {
                 // 撤回全部轮次后这条会话就没有对话了：别留文件，也别再登进索引
-                lock (_persistGate) ChatHistory.Delete(workspace, id);
+                lock (_persistGate) ChatHistory.Delete(workspace, id, chatRoot);
                 return;
             }
 
             lock (_persistGate)
             {
-                ChatHistory.Write(workspace, id, entries);
-                ChatHistory.Touch(workspace, id, null, steps);
+                ChatHistory.Write(workspace, id, entries, chatRoot);
+                ChatHistory.Touch(workspace, id, null, steps, root: chatRoot);
             }
         }
 
@@ -1614,6 +1628,9 @@ namespace OpenLoop.Service.Worker
             AppSettings settings;
             List<(string User, string Assistant)> turns;
             int attempts;
+            string chatRoot = OpenLoop.Service.Sessions.SessionModes.IsBot(session.Mode)
+                ? ChatHistory.BotRoot(session.Workspace)
+                : null;
             lock (_lock)
             {
                 // 收尾就试（不限于首轮）：失败一次（429/免费额度耗尽）之后还有机会补上，
@@ -1635,7 +1652,7 @@ namespace OpenLoop.Service.Worker
             {
                 // 占位标题（「转交 09:05」「分叉 11:20」「HarnessConfigPrompt 10:00」）不算已有标题：
                 // 与 Loop 的 Seed 同一口径，否则这类会话永远停在占位名上。
-                var entry = ChatHistory.Index().FirstOrDefault(e => e.Id == id);
+                var entry = ChatHistory.Index(chatRoot).FirstOrDefault(e => e.Id == id);
                 return entry != null && (entry.TitleManual || !SessionTitles.NeedsTitle(entry.Title));
             };
             Action<string> apply = title =>
@@ -1645,7 +1662,7 @@ namespace OpenLoop.Service.Worker
                     session.Title = title;
                     session.Revision++;
                 }
-                ChatHistory.Touch(workspace, id, title);
+                ChatHistory.Touch(workspace, id, title, root: chatRoot);
                 OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdFor("A", id), title);
             };
             if (!useModel)
@@ -1772,6 +1789,7 @@ namespace OpenLoop.Service.Worker
             return new()
         {
             Id = session.Id,
+            Mode = session.Mode,
             Workspace = session.Workspace,
             BrowserIdleMinutes = LoopAppLayout.IdleMinutes(session.Workspace),
             Model = session.Model,

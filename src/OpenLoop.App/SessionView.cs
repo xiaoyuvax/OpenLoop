@@ -577,6 +577,16 @@ namespace OpenLoop.App
         /// <summary>只有选中的会话页持续渲染：切走暂停（A 的快照照常并进数据），切回滚到底再按最新数据重建。</summary>
         internal void SetActive(bool active) => _chat.SuspendRendering = !active;
 
+        /// <summary>全文搜索结果点进来：跳到第 turn 轮 step 步并高亮关键字（0 起轮号；step 0 = 用户消息/回复）。</summary>
+        internal bool JumpToHit(int turn, int step, string query)
+        {
+            if (_chat == null || _chat.IsDisposed) return false;
+            // 会话页在后台会暂停渲染：先恢复，否则滚到的行还没实例化，高亮无处可刷
+            _chat.SuspendRendering = false;
+            return _chat.JumpToHit(turn, step, query);
+        }
+
+
         /// <summary>平铺方块里点了聊天区的链接：方块放不下侧栏，宿主先把会话挂回普通标签页再走同一套分流。</summary>
         internal void OpenLinkFromTile(ChatLinkClickedEventArgs e) => OnChatLinkClicked(_chat, e);
 

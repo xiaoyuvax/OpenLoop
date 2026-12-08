@@ -13,9 +13,16 @@ namespace OpenLoop.Core.Agent
             Messages = new List<LlmMessage>(history ?? []);
             if (!string.IsNullOrEmpty(userMessage))
                 Messages.Add(new LlmMessage("user", userMessage));
+            SilentRound = OpenLoop.Core.Safety.SecurityReview.IsReviewPrompt(userMessage);
         }
 
         public List<LlmMessage> Messages { get; }
+
+        /// <summary>
+        /// 开轮时那条用户消息就是「允许空正文」的静默轮（安全回顾）：结论由宿主写进对话里那一行，
+        /// 模型这边留空才对。构造时定一次——轮内插入的工具结果不该改变这一轮的语义。
+        /// </summary>
+        public bool SilentRound { get; init; }
 
         public AgentRunResult Result { get; } = new();
 

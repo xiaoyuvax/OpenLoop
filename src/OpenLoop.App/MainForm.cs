@@ -760,12 +760,12 @@ namespace OpenLoop.App
         /// <summary>Puppet 用：会话列表里勾选了的行。</summary>
         public string[] OverviewChecked() => _overview.CheckedRows();
 
-        /// <summary>Puppet 用：会话列表的全文搜索（开关 + 关键字），返回命中的子行（「第 n 轮 m 步：…」）。</summary>
+        /// <summary>Puppet 用：会话列表的全文搜索（关键字 + 是否走全文），返回命中的子行（「第 n 轮 m 步：…」）。</summary>
         public string[] SearchSessions(string query, bool fullText = true)
         {
             ShowOverview();
-            _overview.SetFullText(fullText);
-            return _overview.SetSearch(query);
+            _overview.SetSearch(query);
+            return fullText ? _overview.RunFullTextAndWait() : _overview.SearchHitLines();
         }
 
         public bool SelectLoopOverview()
@@ -991,6 +991,14 @@ namespace OpenLoop.App
         private T OnUi<T>(Func<T> work)
             => InvokeRequired ? (T)Invoke(work) : work();
 
+        /// <summary>同上，只求副作用（忽略返回值）。</summary>
+        private void OnUi(Action work)
+        {
+            if (work == null) return;
+            if (InvokeRequired) Invoke(work);
+            else work();
+        }
+
         private static string LoopTabText(string workspace, string sessionId)
         {
             string summary = LoopIndex.Title(workspace, sessionId);
@@ -1075,6 +1083,45 @@ namespace OpenLoop.App
             return OperationResult.Success("已提交新建会话（校验不通过会弹出提示）");
         }
 
+        /// <summary>
+        /// 全文搜索命中跳转：打开会话（Worker 打开标签页，Loop 建/切 Loop 页）后，
+        /// 滚到命中的那一轮那一步并高亮关键字。轮次是 1 起（SessionHit.Turn），聊天区按 0 起。
+        /// </summary>
+        private void JumpToHit(object owner, OpenLoop.Core.Tools.SessionHit hit)
+        {
+            if (hit == null) return;
+            int turn = Math.Max(0, hit.Turn - 1);
+            string query = hit.Match;
+            if (owner is LoopRef loop)
+            {
+                var view = EnsureLoop(loop.Workspace, select: true, loop.SessionId);
+                if (view != null) OnUi(() => view.JumpToHit(turn, hit.Step, query));
+                return;
+            }
+            if (owner is not Session session) return;
+            if (session.Id.StartsWith("loop:", StringComparison.Ordinal))
+            {
+                var view = EnsureLoop(session.Workspace, select: true, session.Id["loop:".Length..]);
+                if (view != null) OnUi(() => view.JumpToHit(turn, hit.Step, query));
+                return;
+            }
+            if (session.Id.StartsWith("puppet:", StringComparison.Ordinal)) return;   // 留言板会话没有本地正文
+            ShowSession(session);
+            // 视图是按需建的（冷会话要读历史）：排到本轮界面消息之后，等行建出来再滚
+            if (session.View != null) OnUi(() => session.View.JumpToHit(turn, hit.Step, query));
+        }
+
+        /// <summary>Puppet 用：点全文搜索命中子行（第 turn 轮 1 起、step 0=用户/回复），返回是否落到会话视图。</summary>
+        public bool JumpToSearchHit(string sessionTitle, int turn, int step, string word)
+        {
+            var session = FindByTitle(sessionTitle)
+                ?? _sessions.FirstOrDefault(s => s.Id.StartsWith(sessionTitle ?? "", StringComparison.OrdinalIgnoreCase));
+            if (session == null) return false;
+            ShowSession(session);
+            EnsureView(session);
+            return OnUi(() => session.View?.JumpToHit(Math.Max(0, turn - 1), step, word) ?? false);
+        }
+
         private Session FindByTitle(string title)
             => _sessions.FirstOrDefault(s => string.Equals(s.Title, title, StringComparison.OrdinalIgnoreCase));
 
@@ -1102,6 +1149,8 @@ namespace OpenLoop.App
             _overview.LoopLedgerRequested += () => OpenLedgerForWorkspace(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace);
             _overview.OpenActiveSessionsRequested += OpenActiveSessions;
             _overview.SettingsRequested += OpenSettings;
+            // 全文搜索命中子行：打开会话后跳到那一轮那一步，并把关键字高亮出来
+            _overview.HitRequested += (owner, hit) => JumpToHit(owner, hit);
 
             _settings = AppSettings.Load();
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
@@ -2897,6 +2946,7 @@ namespace OpenLoop.App
                 _grid.Relation = RelationText;
                 _grid.OpenRequested += ShowSession;
                 _grid.LoopRequested += (workspace, sessionId) => EnsureLoop(workspace, true, sessionId);
+                _grid.HitRequested += (owner, hit) => JumpToHit(owner, hit);
                 _gridPage = new AntdUI.TabPage
                 {
                     Text = Localization.T("表格视图"),

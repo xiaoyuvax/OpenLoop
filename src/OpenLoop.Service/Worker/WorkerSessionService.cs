@@ -107,6 +107,12 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>宿主探测到的环境缺口（缺 git、源码过旧、拉不下来、只能本地提交）：拼进系统提示词的「环境自足」分节。</summary>
         public Source.EnvironmentFacts Environment { get; set; }
+
+        /// <summary>
+        /// 会话类型（worker | bot）。Bot 会话在宿主侧已经把 Collab/SessionReader 传成 null，
+        /// 这里只用来决定「提示词附录」与「MarkFinding 之类的演进设施工具要不要挂」。
+        /// </summary>
+        public string Mode { get; set; } = Sessions.SessionModes.Worker;
     }
 
     public sealed class WorkerRunContext
@@ -225,20 +231,7 @@ namespace OpenLoop.Service.Worker
                     .Concat(WorkerScopeRules.LoopApp(workspace, request.SessionId))
                     .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
                     // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost
-                    .Concat([
-                        new OpenLoop.Core.Tools.Builtin.RecordFindingTool(
-                            workspace, source: "worker", projectScoped: true),
-                        // 改动后待回归核验的点（等本项目下一轮构建/换版后再验）
-                        new OpenLoop.Core.Tools.Builtin.RecordRegressionTool(
-                            workspace, source: "worker", projectScoped: true),
-                        // 问题账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）
-                        new OpenLoop.Core.Tools.Builtin.MarkFindingTool(workspace),
-                        // 涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区（与用户渠道 /complain、/report host 平行）
-                        new OpenLoop.Core.Tools.Builtin.ReportHostTool(OpenLoop.Service.Source.LoopScope.SourceRoot),
-                        // 技能目录是 harness 运行态，通用文件工具不写 .openloop；装/卸技能走专用工具（与设置页同一份实现）。
-                        // Worker 只操作本工作区技能库，全局技能库由 OpenLoop 自身会话（Loop）管理
-                        new OpenLoop.Core.Tools.Builtin.ManageSkillTool(workspace, approve)
-                    ]),
+                    .Concat(BotToolSubset(request.Mode, workspace, approve)),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,
                 settings.ReadFileBoost, settings.ToolOutputCompress, sessionId: request.SessionId);
 
@@ -303,7 +296,7 @@ namespace OpenLoop.Service.Worker
                     ? AgentsInstructions.Load(workspace, AppSettings.GlobalAgentsPath)
                     : null,
                 workspace,
-                appendix: Source.EnvironmentGuide.Text(request.Environment, workspace));
+                appendix: Appendices(request, workspace));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(skills, skillProblems);
@@ -384,7 +377,7 @@ namespace OpenLoop.Service.Worker
 
                 try
                 {
-                    RunSpool.Write(workspace, new RunRecord
+                    var record = new RunRecord
                     {
                         Id = Ledger.NewId("R"),
                         ActivationVersion = activation?.Version ?? 0,
@@ -394,7 +387,22 @@ namespace OpenLoop.Service.Worker
                         Cost = result.Cost,
                         TraceDir = trace.DirectoryPath,
                         At = DateTimeOffset.UtcNow.ToString("O")
-                    });
+                    };
+                    // Bot 工作区没有 I 来收 spool：本地直接入账，否则 .openloop/spool 永久堆积、账本是空的。
+                    // 写者是 A 自己，但这个工作区里本来就没有第二个写者，不违反「每工作区一个写者」。
+                    if (Sessions.SessionModes.IsBot(request.Mode))
+                    {
+                        try { Ledger.Open(workspace).AppendRun(record); }
+                        catch (Exception ex)
+                        {
+                            AppLog.Warn("Bot 运行记录本地入账失败（保留 spool 文件）：" + ex.Message);
+                            RunSpool.Write(workspace, record);
+                        }
+                    }
+                    else
+                    {
+                        RunSpool.Write(workspace, record);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -408,6 +416,46 @@ namespace OpenLoop.Service.Worker
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 系统提示词末尾的固定分节：环境缺口（所有会话）+ Bot 角色附录（仅 Bot 会话）。
+        /// 拼在模板之后、模板改不掉——与 Loop 的布局与路径分节同一做法。
+        /// </summary>
+        private static string Appendices(WorkerRunRequest request, string workspace)
+        {
+            string text = Source.EnvironmentGuide.Text(request.Environment, workspace);
+            if (!Sessions.SessionModes.IsBot(request.Mode)) return text;
+
+            string bot = BotRolePrompt.Text;
+            return string.IsNullOrWhiteSpace(text) ? bot : text.TrimEnd() + "\n\n" + bot;
+        }
+
+        /// <summary>
+        /// 记账与技能类工具：Bot 少给一个 <c>MarkFinding</c>（回写处置状态属于演进设施，
+        /// Bot 只产出 findings、不处置它们）。
+        /// 协作与会话互读不在这里裁——宿主把 Collab / SessionReader 传成 null，连工具名都不出现。
+        /// </summary>
+        private static IEnumerable<ITool> BotToolSubset(string mode, string workspace, ApprovalHandler approve)
+        {
+            yield return new OpenLoop.Core.Tools.Builtin.RecordFindingTool(
+                workspace, source: "worker", projectScoped: true);
+            // 改动后待回归核验的点（等本项目下一轮构建/换版后再验）
+            yield return new OpenLoop.Core.Tools.Builtin.RecordRegressionTool(
+                workspace, source: "worker", projectScoped: true);
+            // 涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区（与用户渠道 /complain、/report host 平行）：
+            // 宿主工作区不存在时改投共享投递箱，正式 OpenLoop 启动时并入；再不行才落本工作区
+            yield return new OpenLoop.Core.Tools.Builtin.ReportHostTool(
+                OpenLoop.Service.Source.LoopScope.SourceRoot,
+                OpenLoop.Service.Runtime.AppPaths.HostInboxDir,
+                workspace);
+            // 技能目录是 harness 运行态，通用文件工具不写 .openloop；装/卸技能走专用工具（与设置页同一份实现）。
+            // Worker 只操作本工作区技能库，全局技能库由 OpenLoop 自身会话（Loop）管理
+            yield return new OpenLoop.Core.Tools.Builtin.ManageSkillTool(workspace, approve);
+
+            // 问题账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）；Bot 不处置，不给
+            if (!Sessions.SessionModes.IsBot(mode))
+                yield return new OpenLoop.Core.Tools.Builtin.MarkFindingTool(workspace);
         }
 
         /// <summary>stopped 的来源：宿主给的软停止原因，其次守卫；都没有就记 soft-stop（避免事后只有 outcome=stopped）。</summary>

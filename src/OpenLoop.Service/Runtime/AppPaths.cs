@@ -31,6 +31,13 @@ namespace OpenLoop.Service.Runtime
         /// <summary>Puppet 共享 key（与 WinForms 壳同一份，其他 agent 读它接入）。</summary>
         public static string PuppetKeyPath => Path.Combine(DataRoot, "puppet.key");
 
+        /// <summary>
+        /// 宿主投递箱：Bot 这类成品部署里没有 OpenLoop 工作区，ReportHost 把观察投到这里，
+        /// 正式 OpenLoop 启动时扫一遍并入自己的账本（<c>DrainHostInbox</c>）。
+        /// 放用户级目录而不是工作区/安装目录：跨工作区可达、不污染任何一边。
+        /// </summary>
+        public static string HostInboxDir => Path.Combine(DataRoot, "host-inbox");
+
         /// <summary>静态界面：与可执行文件同目录的 wwwroot（A/I 各自带一份）。可用环境变量覆盖。</summary>
         public static string WwwRoot { get; } = ResolveWwwRoot();
 

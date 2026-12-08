@@ -631,6 +631,39 @@ namespace OpenLoop.Core.Tests
             Assert.Contains("继续", result.FinalAnswer);
         }
 
+        /// <summary>
+        /// 安全回顾轮是例外：结论由宿主写进对话里那一行（详情在 findings），模型留空才是对的——
+        /// 不能补「模型这次没有返回正文」，也不能为它重试三次白烧额度。
+        /// </summary>
+        [Fact]
+        public async Task SecurityReviewRoundStaysSilentWhenNothingFound()
+        {
+            var reasoner = new ReasoningOnlyReasoner("想了一下，但没有可疑问题。");
+            var loop = Loops.Build(new FakeTool(), reasoner);
+            string prompt = OpenLoop.Core.Safety.SecurityReview.ReviewPrompt(
+                OpenLoop.Core.Safety.SecurityReview.Classify("D:/work", "WriteFile", "path=a.cs"));
+
+            var result = await loop.RunAsync([], prompt);
+
+            Assert.Equal("", result.FinalAnswer);
+            Assert.Equal(1, reasoner.Calls);
+            Assert.Equal(0, result.Guards.EmptyRetries);
+        }
+
+        /// <summary>回顾轮有一句结论时原样留下（不再被当成承诺/空正文反复纠正）。</summary>
+        [Fact]
+        public async Task SecurityReviewRoundKeepsItsOneLineConclusion()
+        {
+            var loop = Loops.Build(new FakeTool(), new ScriptedReasoner("1 条：把密钥打进了命令参数"));
+            string prompt = OpenLoop.Core.Safety.SecurityReview.ReviewPrompt(
+                OpenLoop.Core.Safety.SecurityReview.Classify("D:/work", "Shell", "argv=[\"curl\",\"x\"]"));
+
+            var result = await loop.RunAsync([], prompt);
+
+            Assert.Equal("1 条：把密钥打进了命令参数", result.FinalAnswer);
+            Assert.Equal(0, result.Guards.PromiseNudges);
+        }
+
         [Fact]
         public async Task ContextTokens_Uses_Prompt_Estimate_Not_Channel_Bill()
         {

@@ -115,11 +115,14 @@ namespace OpenLoop.App
         {
             try
             {
-                var snapshot = await SessionClient.SessionSendAsync(_sessionId, tag ?? "task", text, CancellationToken.None,
-                    immediate: immediate, imageModel: _imageModel, paths: files,
+                var snapshot = await PostEnsuringSessionAsync(() => SessionClient.SessionSendAsync(_sessionId, tag ?? "task", text,
+                    CancellationToken.None, immediate: immediate, imageModel: _imageModel, paths: files,
                     context: MentionPicker.Context(text, MentionTargets(), SessionView.MentionTurns(_workspace)),
-                    noticeKind: noticeKind);
+                    noticeKind: noticeKind));
                 if (snapshot != null) ApplyLoopSnapshot(snapshot);
+                else Notify(Localization.T("Loop 不可用"),
+                    Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
+                    error: true);
             }
             catch (Exception ex)
             {
@@ -129,17 +132,40 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 投递到 I，会话在 I 侧还不存在时先登记再重投一次。
+        /// 壳里刚建、从没发过消息的 Loop 页（/complain、设置助手、问题账本起的会话都是）在 I 上还没有会话，
+        /// /notice、/messages、/defer 一律 404；客户端把 404 折成 null，静默丢掉就等于「只开空会话、没有内容」。
+        /// </summary>
+        private async Task<LoopSessionSnapshot> PostEnsuringSessionAsync(Func<Task<LoopSessionSnapshot>> post)
+        {
+            var snapshot = await post();
+            if (snapshot != null) return snapshot;
+            var created = await SessionClient.SessionCreateAsync(_sessionId, _workspace, _model, _effort,
+                CancellationToken.None);
+            return created == null ? null : await post();
+        }
+
         /// <summary>外部投递（协作/私信/自愈继续）：走 I 的 /notice 入队，回包镜像。</summary>
         private async Task NoticeViaIAsync(string text, string tag)
         {
             try
             {
-                var snapshot = await SessionClient.SessionNoticeAsync(_sessionId, text, tag);
+                var snapshot = await PostEnsuringSessionAsync(
+                    () => SessionClient.SessionNoticeAsync(_sessionId, text, tag));
                 if (snapshot != null) ApplyLoopSnapshot(snapshot);
+                else
+                {
+                    AppLog.Warn("投递提示到 I 失败：I 上没有这个会话且登记失败：" + _sessionId);
+                    Notify(Localization.T("Loop 不可用"),
+                        Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
+                        error: true);
+                }
             }
             catch (Exception ex)
             {
                 AppLog.Warn("投递提示到 I 失败：" + ex.Message);
+                Notify(Localization.T("投递失败"), ex.Message, error: true);
             }
         }
 

@@ -7,7 +7,8 @@ namespace OpenLoop.Core.Store
     /// <summary>
     /// 账本：append-only 的 JSONL + 一次写定的版本文件。
     /// 三条契约在此落地——id 不复用、证据不重写、顺序不重排。
-    /// ponytail: 单进程访问；同一目录被多进程同时写时再加文件锁。
+    /// 写入口有两层锁：进程内按工作区分桶的 <see cref="Gate"/>，跨进程的 <see cref="LedgerFileLock"/>。
+    /// 读入口无锁（append-only + 整文件替换，读到的要么是旧的要么是新的）。
     /// </summary>
     public sealed class Ledger
     {
@@ -27,7 +28,51 @@ namespace OpenLoop.Core.Store
             WriteIndented = false
         };
 
-        private readonly object _gate = new();
+        /// <summary>
+        /// 进程内写锁：按工作区分桶（同一目录的多个 Ledger 实例共用一把）。
+        /// 原来是实例字段，每次 Open 都 new 一个，同进程两个会话同时写时形同无锁。
+        /// </summary>
+        private static readonly Dictionary<string, object> Gates = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly object GatesGate = new();
+
+        private object Gate
+        {
+            get
+            {
+                lock (GatesGate)
+                {
+                    if (!Gates.TryGetValue(Workspace, out var gate))
+                        Gates[Workspace] = gate = new object();
+                    return gate;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 写入口统一走这里：进程内按工作区串行，再拿跨进程文件锁（同目录的 ledger.lock）。
+        /// 可重入：外层已持锁时内层直接执行（例如 AppendFeature 里调 Append）。
+        /// 拿不到文件锁时 <see cref="LedgerFileLock"/> 返回 null，按「没有锁」继续——
+        /// 与它原有的语义一致（清理侧另有长度校验兜底），不在这里改成无限等待。
+        /// </summary>
+        private T Write<T>(Func<T> body)
+        {
+            lock (Gate)
+            {
+                if (_held.Value)
+                    return body();
+                using (LedgerFileLock.Acquire(Root))
+                {
+                    _held.Value = true;
+                    try { return body(); }
+                    finally { _held.Value = false; }
+                }
+            }
+        }
+
+        private void Write(Action body) => Write<object>(() => { body(); return null; });
+
+        /// <summary>当前线程是否已持有本工作区的写锁（Write 的可重入判据）。</summary>
+        private readonly ThreadLocal<bool> _held = new(() => false);
 
         private Ledger(string workspace) => Workspace = workspace;
 
@@ -45,7 +90,7 @@ namespace OpenLoop.Core.Store
 
         public void EnsureInitialized()
         {
-            lock (_gate)
+            Write(() =>
             {
                 Directory.CreateDirectory(Root);
                 Directory.CreateDirectory(DefsDir);
@@ -54,8 +99,9 @@ namespace OpenLoop.Core.Store
                 foreach (var feature in FeatureCatalog.SeedFeatures())
                     if (FindFeature(feature.Id) == null) AppendFeature(feature);
 
+                // 种子激活集也要抢版本号：两个进程同时首次初始化时，后到的那个重试写 v2 而不是抛
                 if (Activations().Count == 0) WriteActivation(FeatureCatalog.SeedActivation());
-            }
+            });
         }
 
         public IReadOnlyList<FeatureRecord> Features()
@@ -133,12 +179,12 @@ namespace OpenLoop.Core.Store
         {
             if (feature == null || string.IsNullOrWhiteSpace(feature.Id))
                 throw new ArgumentException("特征必须有 id", nameof(feature));
-            lock (_gate)
+            Write(() =>
             {
                 if (FindFeature(feature.Id) != null)
                     throw new InvalidOperationException($"特征 id 已被使用：{feature.Id}（id 永不复用，改内容请新增版本 id）");
                 Append("feature", feature);
-            }
+            });
         }
 
         /// <summary>
@@ -152,7 +198,7 @@ namespace OpenLoop.Core.Store
             string slug = Slug(name);
             string id = $"rule.{(slug.Length == 0 ? "user" : slug)}_{ShortHash(text)}";
 
-            lock (_gate)
+            return Write(() =>
             {
                 var existing = FindFeature(id);
                 if (existing != null)
@@ -174,7 +220,33 @@ namespace OpenLoop.Core.Store
                 };
                 Append("feature", record);
                 return record;
-            }
+            });
+        }
+
+        /// <summary>
+        /// 事务式激活：把「读 Current → 算 refs → 写下一版」整段放进写锁里。
+        /// 调用方（技能同步、提示词登记）算 refs 时依赖的 current 必须就是即将被写的那一版，
+        /// 否则并发时后写者会拿旧快照覆盖前者的改动（版本号不撞、但改动丢了）。
+        /// <paramref name="compute"/> 返回 null = 不需要新版本。
+        /// </summary>
+        public ActivationRecord ActivateWith(
+            Func<ActivationRecord, IReadOnlyList<FeatureRef>> compute,
+            string by, string note, IReadOnlyList<string> evidence = null)
+        {
+            if (compute == null) throw new ArgumentNullException(nameof(compute));
+
+            return Write(() =>
+            {
+                var features = Features().Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+                var refs = compute(Current);
+                if (refs == null) return null;
+                if (refs.Count == 0) throw new ArgumentException("激活集不能为空", nameof(compute));
+                foreach (var feature in refs)
+                    if (feature?.Id == null || !features.Contains(feature.Id))
+                        throw new InvalidOperationException($"激活引用了不存在的特征：{feature?.Id}");
+
+                return WriteNextActivation(by, note, refs.ToList());
+            });
         }
 
         public ActivationRecord Activate(
@@ -184,13 +256,27 @@ namespace OpenLoop.Core.Store
             if (features == null || features.Count == 0)
                 throw new ArgumentException("激活集不能为空", nameof(features));
 
-            lock (_gate)
+            return Write(() =>
             {
                 var known = Features().Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
                 foreach (var feature in features)
                     if (feature?.Id == null || !known.Contains(feature.Id))
                         throw new InvalidOperationException($"激活引用了不存在的特征：{feature?.Id}");
 
+                return WriteNextActivation(by, note, features.ToList());
+            });
+        }
+
+        /// <summary>
+        /// 写下一个激活版本：锁内重读 <see cref="Current"/> 取版本号，撞号就重读重试。
+        /// 这样两个写者同时 Activate 时是「逐次合并」（后写者建在前者之上），不是覆盖、也不抛异常。
+        /// </summary>
+        private ActivationRecord WriteNextActivation(
+            string by, string note, List<FeatureRef> features, int? baselineVersion = null)
+        {
+            const int MaxAttempts = 8;
+            for (int attempt = 1; ; attempt++)
+            {
                 var current = Current;
                 var record = new ActivationRecord
                 {
@@ -198,10 +284,27 @@ namespace OpenLoop.Core.Store
                     At = Now(),
                     By = by ?? "user",
                     Note = note,
-                    Features = features.ToList()
+                    Features = features
                 };
-                WriteActivation(record);
-                return record;
+                try
+                {
+                    WriteActivation(record);
+                    return record;
+                }
+                catch (InvalidOperationException) when (attempt < MaxAttempts)
+                {
+                    // 撞版本号：别的写者刚建了同一版。丢掉本进程的激活集缓存，重读后重试。
+                    InvalidateActivationCache();
+                }
+            }
+        }
+
+        private void InvalidateActivationCache()
+        {
+            lock (CacheGate)
+            {
+                _activations = null;
+                _activationsAt = DateTime.MinValue;
             }
         }
 
@@ -209,21 +312,13 @@ namespace OpenLoop.Core.Store
             int version, string by = "user", string note = null,
             IReadOnlyList<string> evidence = null)
         {
-            lock (_gate)
+            return Write(() =>
             {
                 var target = Activations().FirstOrDefault(a => a.Version == version)
                     ?? throw new ArgumentException($"账本里没有 v{version}", nameof(version));
                 var current = Current;
 
-                var record = new ActivationRecord
-                {
-                    Version = current.Version + 1,
-                    At = Now(),
-                    By = by,
-                    Note = note ?? $"回滚到 v{version}",
-                    Features = target.Features
-                };
-                WriteActivation(record);
+                var record = WriteNextActivation(by, note ?? $"回滚到 v{version}", target.Features.ToList());
 
                 AppendVerdict(new VerdictRecord
                 {
@@ -237,20 +332,20 @@ namespace OpenLoop.Core.Store
                     At = Now()
                 });
                 return record;
-            }
+            });
         }
 
         public void AppendVerdict(VerdictRecord verdict)
         {
             if (verdict == null) throw new ArgumentNullException(nameof(verdict));
-            lock (_gate)
+            Write(() =>
             {
                 if (string.IsNullOrWhiteSpace(verdict.Id))
                     throw new ArgumentException("裁决记录必须有 id", nameof(verdict));
                 if (Verdicts().Any(v => v.Id == verdict.Id))
                     throw new InvalidOperationException($"裁决 id 已被使用：{verdict.Id}");
                 Append("verdict", verdict);
-            }
+            });
         }
 
         public IReadOnlyList<VerdictRecord> Verdicts()
@@ -268,12 +363,12 @@ namespace OpenLoop.Core.Store
         public void AppendRun(RunRecord run)
         {
             if (run == null) throw new ArgumentNullException(nameof(run));
-            lock (_gate)
+            Write(() =>
             {
                 if (string.IsNullOrWhiteSpace(run.Id))
                     throw new ArgumentException("运行记录必须有 id", nameof(run));
                 Append("run", run);
-            }
+            });
         }
 
         public IReadOnlyList<RunRecord> Runs()
@@ -304,15 +399,22 @@ namespace OpenLoop.Core.Store
         private void WriteActivation(ActivationRecord record)
         {
             string path = Path.Combine(DefsDir, $"v{record.Version}.json");
-            if (File.Exists(path))
-                throw new InvalidOperationException($"版本 v{record.Version} 已存在，不能覆盖");
             Directory.CreateDirectory(DefsDir);
-            File.WriteAllText(path, JsonSerializer.Serialize(record, Json), new UTF8Encoding(false));
-            lock (CacheGate)
+            // 先写临时文件再 Move：两个进程同时抢同一版本号时，输家的 Move 会失败（不覆盖别人的），
+            // 而不是双方都往同一个文件里写半份内容。临时名带 pid + 随机段，避免互相顶掉。
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            try
             {
-                _activations = null;
-                _activationsAt = DateTime.MinValue;
+                File.WriteAllText(temp, JsonSerializer.Serialize(record, Json), new UTF8Encoding(false));
+                if (File.Exists(path))
+                    throw new InvalidOperationException($"版本 v{record.Version} 已存在，不能覆盖");
+                File.Move(temp, path, overwrite: false);
             }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+            InvalidateActivationCache();
         }
 
         private void Append(string kind, object body)

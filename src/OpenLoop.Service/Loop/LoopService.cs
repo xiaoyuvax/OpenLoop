@@ -169,25 +169,12 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>
-        /// 账本初始化 + 技能发现即启用，然后把 A 运行要用的那份投影给出去。
-        /// A 不再自己碰账本：读这一个端点、写只写 spool。
+        /// 账本初始化 + 技能发现即启用，然后把投影给出去（界面/API 走它）。
+        /// 写路径在 <see cref="LocalActivation.Sync"/>；A 的运行期读取改走 <see cref="LocalActivation.Read"/>，
+        /// 不再依赖 I 在线。
         /// </summary>
         public ActivationPayload LoadActivation(string workspace)
-        {
-            var ledger = Ledger.Open(workspace);
-            ledger.EnsureInitialized();
-            var skills = SkillCatalog.Sync(ledger,
-                SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath), out var problems,
-                SkillStore.LoadDisabled(AppSettings.GlobalSkillsStatePath));
-
-            return new ActivationPayload
-            {
-                Activation = ledger.Current,
-                Features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
-                Skills = skills.Select(s => s.Name).ToList(),
-                Problems = problems.ToList()
-            };
-        }
+            => LocalActivation.Sync(workspace);
 
         /// <summary>启用/停用技能：写一个新的激活版本。</summary>
         public void SetSkill(string workspace, string name, bool enabled)
@@ -206,6 +193,18 @@ namespace OpenLoop.Service.Loop
         {
             var ledger = Ledger.Open(workspace);
             ledger.EnsureInitialized();
+
+            // 技能发现即启用挂在这里：A 每轮收尾都会调本方法（WorkerSessionHost），
+            // 于是「往 .openloop/skills 丢一个技能，下一条消息就能用」这条时效不变——
+            // 即使 A 的激活集读取已经改成纯读（LocalActivation.Read）。
+            try
+            {
+                LocalActivation.Sync(workspace);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("技能同步失败（不影响本轮入账）：" + ex.Message);
+            }
 
             var known = ledger.Runs().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             int drained = 0;
@@ -227,12 +226,67 @@ namespace OpenLoop.Service.Loop
                 RunSpool.Remove(path);
             }
             if (drained > 0) TryAutoEvolve(ledger.Workspace);
+            // Bot / 成品部署投进共享投递箱的观察：并入 OpenLoop 工作区账本
+            // （只有 OpenLoop 自身工作区的调用者是「宿主」，别的工作区并入会串味）
+            try
+            {
+                string host = Source.LoopScope.SourceRoot;
+                if (!string.IsNullOrWhiteSpace(host) && PathsEqual(host, ledger.Workspace)
+                    && DrainHostInbox(ledger.Workspace) > 0)
+                    AppLog.Info("已并入共享投递箱里的宿主观察");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("并入投递箱失败：" + ex.Message);
+            }
             // 自动核验：每次证据入账都看一眼「可 Puppet 核验的回归项攒够没有」
             //（回归项经 RecordRegression 直接落账，不投 spool，不能只挂在 drained>0 上）
             TryAutoVerify(ledger.Workspace);
             // 源码可能在这期间攒了新提交：顺手更新自动迭代的判据（壳轮询它）
             if (drained > 0 && Iteration != null) _ = Task.Run(() => Iteration.RefreshAutoIterateAsync());
             return drained;
+        }
+
+        /// <summary>
+        /// 把共享投递箱里 Bot / 成品部署报上来的观察并入 OpenLoop 工作区账本。
+        /// 调用点：I 启动后一次、每次 DrainSpool 之后（投递箱随时可能来新的）。
+        /// 按投递箱文件逐条搬运：写进账本成功才删文件，失败留到下次——不丢观察。
+        /// </summary>
+        public int DrainHostInbox(string workspace)
+        {
+            string inbox = Runtime.AppPaths.HostInboxDir;
+            var pending = HostInbox.Pending(inbox);
+            if (pending.Count == 0) return 0;
+
+            var ledger = Ledger.Open(workspace);
+            ledger.EnsureInitialized();
+            int merged = 0;
+            foreach (var (path, record) in pending)
+            {
+                try
+                {
+                    // 来源工作区拼进 evidence：并入后仍能看出「这是哪个 Bot 报的」
+                    string evidence = string.IsNullOrWhiteSpace(record.OriginWorkspace)
+                        ? record.Evidence
+                        : (string.IsNullOrWhiteSpace(record.Evidence)
+                            ? "来自 Bot 工作区 " + record.OriginWorkspace
+                            : record.Evidence + " · 来自 Bot 工作区 " + record.OriginWorkspace);
+
+                    FindingsLog.Append(
+                        workspace, record.Summary,
+                        source: string.IsNullOrWhiteSpace(record.Source) ? "worker" : record.Source,
+                        target: record.Target, objectKind: record.Object,
+                        kind: record.Kind, severity: record.Severity,
+                        evidence: evidence, suggestion: record.Suggestion);
+                    HostInbox.Remove(path);
+                    merged++;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("投递箱并入失败（留到下次）：" + path, ex);
+                }
+            }
+            return merged;
         }
 
         /// <summary>
@@ -632,6 +686,21 @@ namespace OpenLoop.Service.Loop
         }
 
         private static string Normalize(string workspace) => (workspace ?? "").Trim().ToLowerInvariant();
+
+        /// <summary>两个路径是否指同一个目录（大小写与尾斜杠都归一）。</summary>
+        private static bool PathsEqual(string left, string right)
+        {
+            try
+            {
+                string a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(left ?? ""));
+                string b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(right ?? ""));
+                return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         private static string TrimLog(string text)
             => string.IsNullOrEmpty(text) ? "（空）" : text.Length <= 2000 ? text : text[..2000] + "…";

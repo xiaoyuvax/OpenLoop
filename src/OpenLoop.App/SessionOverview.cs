@@ -47,7 +47,10 @@ namespace OpenLoop.App
         /// <summary>命中子行的展开状态（用户按住的折叠保持折叠）。</summary>
         private SearchTree _tree;
 
-        /// <summary>全文搜索开关（搜索栏那颗搜索图标）：关着时搜索框只筛标题，开着才读对话内容。</summary>
+        /// <summary>输入框里当前生效的标题筛选词（逐字重排只看它，与全文检索词分开）。</summary>
+        private string _titleQuery = "";
+
+        /// <summary>全文检索已执行过（点过搜索按钮且有关键字）：列表按命中结果挂子行；清除后归 false。</summary>
         private bool _fullText;
 
         /// <summary>[Puppet] 页每 3 秒刷新一次：留言板上的会话由各 agent 随时加入/退出。</summary>
@@ -191,22 +194,21 @@ namespace OpenLoop.App
         private void RefreshRows()
         {
             string q = _txtSearch.Text?.Trim() ?? "";
-            bool queryChanged = !string.Equals(q, _search.Query, StringComparison.Ordinal);
-            _search.SetQuery(q);
-            if (queryChanged) _tree?.Reset();
-            var candidates = BuildRows(q);
-            // 先把上一轮行对象收进 _prevRows（复选列勾选写在这些对象上），再重建行
-            _prevRows.Clear();
-            foreach (var row in _rows) _prevRows[row.Id] = row;
+            // 输入框只做标题筛选（逐字重排很便宜）；全文检索只在点搜索按钮时跑一次，见 RunFullText
+            if (!string.Equals(q, _titleQuery, StringComparison.Ordinal))
+            {
+                _titleQuery = q;
+                _tree?.Reset();
+            }
+            var candidates = BuildRows();
 
-            // 全文搜索的命中在后台算（冷会话要读对话文件）：这次先用缓存里的，算完再刷一次
+            // 已跑的全文检索结果按会话挂子行；没跑过（或关了全文搜索）就只筛标题
             var pending = new List<SessionSearchIndex.Item>();
             _rows.Clear();
             foreach (var row in candidates)
             {
                 row.SearchRows = [];
-                // 关掉全文搜索只筛标题；[Puppet] 页没有本地轮次，同样只筛标题/主机
-                if (!_fullText || !_search.Active || row.IsPuppet)
+                if (!_search.Active || row.IsPuppet)
                 {
                     if (QuickMatch(row, q)) _rows.Add(row);
                     continue;
@@ -216,11 +218,14 @@ namespace OpenLoop.App
                 var hits = _search.TryGet(row.Id, sig);
                 if (hits == null)
                 {
-                    // 还没算出命中：先按标题/路径粗筛（刚敲进去的词不该把行全清空），排到后台去算
+                    // 新出现的会话还没扫过（检索之后才活跃）：这一帧先不算，排到后台补扫
                     if (QuickMatch(row, q)) _rows.Add(row);
-                    var loader = LoaderOf(row);
-                    if (loader != null)
-                        pending.Add(new SessionSearchIndex.Item { Key = row.Id, Sig = sig, Load = loader });
+                    if (_fullText)
+                    {
+                        var loader = LoaderOf(row);
+                        if (loader != null)
+                            pending.Add(new SessionSearchIndex.Item { Key = row.Id, Sig = sig, Load = loader });
+                    }
                     continue;
                 }
 
@@ -235,10 +240,38 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 按当前项目页生成会话行（不改 _rows）：[Puppet] 页没有轮次，搜索仍只按标题/主机粗筛。
-        /// 行对象从 _prevRows 复用（复选列勾选写在对象上）。
+        /// 执行一次全文搜索（点搜索按钮）：关键字取输入框当前内容，命中挂到会话行的子行。
+        /// 关键字为空时等同于清除全文搜索（只回到标题筛选）。
         /// </summary>
-        private List<Session> BuildRows(string q)
+        internal void RunFullText(bool rerun = true)
+        {
+            string q = _txtSearch.Text?.Trim() ?? "";
+            _searchDelay.Stop();
+            _fullText = q.Length > 0;
+            _search.SetQuery(q, rerun);
+            _tree?.Reset();
+            ApplyFullTextButton();
+            RefreshRows();
+        }
+
+        /// <summary>清除搜索：清空输入框、退出全文搜索、恢复完整列表。</summary>
+        internal void ClearSearch()
+        {
+            _searchDelay.Stop();
+            _txtSearch.Text = "";
+            _titleQuery = "";
+            _fullText = false;
+            _search.SetQuery("");
+            _tree?.Reset();
+            ApplyFullTextButton();
+            RefreshRows();
+        }
+
+        /// <summary>
+        /// 按当前项目页生成会话行（不改 _rows）：行对象从 _prevRows 复用（复选列勾选写在对象上）。
+        /// 标题筛选在 RefreshRows 里做，这里只负责按页取行。
+        /// </summary>
+        private List<Session> BuildRows()
         {
             var rows = new List<Session>();
             if (_project == PuppetTag)
@@ -296,6 +329,9 @@ namespace OpenLoop.App
             SearchRow { Owner: LoopRef loop } => "loop:" + loop.SessionId,
             _ => null
         };
+
+        /// <summary>点命中的子行：跳到会话里对应的轮与步，并高亮那里的关键字。</summary>
+        internal event Action<object, SessionHit> HitRequested;
 
         /// <summary>点命中的子行要打开的会话对象（Worker 是 Session 本身，[Loop] 页是 LoopRef）。</summary>
         private object OwnerOf(Session row)
@@ -391,8 +427,8 @@ namespace OpenLoop.App
             // 搜索框提示：按全文搜索开关换说法；正则有错时优先报错（那时不筛任何行）
             _tips.SetToolTip(_txtSearch, _search.Error != null
                 ? string.Format(Localization.T("正则无效：{0}"), _search.Error)
-                : _fullText
-                    ? Localization.T("搜索会话（也可检索对话内容：输 re: 前缀按正则匹配）")
+                : _search.Active
+                    ? Localization.T("搜索会话（当前关键字已按全文检索筛过；输 re: 前缀按正则匹配）")
                     : Localization.T("搜索会话"));
         }
 
@@ -500,33 +536,23 @@ namespace OpenLoop.App
 
         private void OnSearchChanged(object sender, EventArgs e)
         {
+            // 输入只做标题筛选（便宜）；全文检索必须点搜索按钮，见 OnFullTextClick
+            _btnClear.Visible = _txtSearch.Text?.Length > 0;
             _searchDelay.Stop();
             _searchDelay.Start();
         }
 
-        /// <summary>
-        /// 全文搜索开关：关着时搜索框只筛标题（与改版前一致，不读对话文件）；
-        /// 开着时检索对话内容，命中挂在会话行下的子行（「第 n 轮 m 步：…关键字…」，关键字加粗高亮）。
-        /// </summary>
-        /// <summary>
-        /// 切全文搜索（开关按钮与 Puppet 动作同一入口）：变了才重筛。
-        /// </summary>
-        internal void SetFullText(bool on)
-        {
-            if (_fullText == on) return;
-            _fullText = on;
-            ApplyFullTextButton();
-            RefreshRows();
-        }
+        /// <summary>搜索按钮：拿输入框当前内容跑一次全文检索（同一词再点一次也强制重跑）。</summary>
+        private void OnFullTextClick(object sender, EventArgs e) => RunFullText();
 
-        private void OnToggleFullText(object sender, EventArgs e) => SetFullText(!_fullText);
+        private void OnClearSearch(object sender, EventArgs e) => ClearSearch();
 
-        /// <summary>按钮二态：开着是强调色（实心图标），关着是灰色；文案放 tooltip，与表格视图同一套。</summary>
+        /// <summary>按钮二态：执行过全文检索是强调色，否则灰色；文案放 tooltip，与表格视图同一套。</summary>
         private void ApplyFullTextButton()
         {
-            _btnFullText.Toggle = _fullText;
-            SearchRows.StyleButton(_btnFullText);
+            SearchRows.StyleButton(_btnFullText, _fullText);
             _tips.SetToolTip(_btnFullText, SearchRows.ButtonHint(_fullText));
+            _btnClear.Visible = _txtSearch.Text?.Length > 0;
         }
 
         private void OnAddProject(object sender, EventArgs e) => NewSessionRequested?.Invoke("");
@@ -664,11 +690,11 @@ namespace OpenLoop.App
 
         private void OnCellClick(object sender, AntdUI.TableClickEventArgs e)
         {
-            // 全文搜索的命中子行：点一下跳到它所属的会话
+            // 全文搜索的命中子行：点一下打开会话，并跳到对应的轮与步、高亮那里的关键字
             if (e?.Record is SearchRow hit)
             {
                 if (e.Button != MouseButtons.Left || e.Column is AntdUI.ColumnCheck) return;
-                OpenOwner(hit.Owner);
+                HitRequested?.Invoke(hit.Owner, hit.Hit);
                 return;
             }
             if (e?.Record is not Session session) return;
@@ -710,19 +736,20 @@ namespace OpenLoop.App
 
         internal string[] RowTitles() => _rows.Select(r => r.Title).ToArray();
 
-        /// <summary>Puppet 检查面：设搜索词并等到命中算完（全文搜索开关另用 SetFullText）。</summary>
-        internal string[] SetSearch(string query)
+        /// <summary>Puppet 检查面：设搜索词（只做标题筛选，不触发全文检索；全文检索走 RunFullText）。</summary>
+        internal void SetSearch(string query) => _txtSearch.Text = query ?? "";
+
+        /// <summary>Puppet 检查面：跑一次全文检索并等到命中算完，返回命中子行（最多等 5 秒）。</summary>
+        internal string[] RunFullTextAndWait()
         {
-            _searchDelay.Stop();
-            _txtSearch.Text = query ?? "";
-            RefreshRows();
-            // 命中在后台算：Puppet 动作等它落地再回，调用方拿到的是最终结果（最多 5 秒）
+            RunFullText();
             var until = DateTime.UtcNow.AddSeconds(5);
             while (_search.Busy && DateTime.UtcNow < until)
             {
                 Application.DoEvents();
                 Thread.Sleep(20);
             }
+            RefreshRows();
             return SearchHitLines();
         }
 

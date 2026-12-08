@@ -69,6 +69,13 @@ namespace OpenLoop.App
         public const string Search =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M10 3a7 7 0 015.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z'/></svg>";
 
+        /// <summary>全文搜索：放大镜 + 下方文档行（「在会话正文里搜」），与只筛标题的普通搜索区分。</summary>
+        public const string FullText =
+            "<svg viewBox='0 0 24 24'><g fill='none' stroke='{0}' stroke-width='1.8' stroke-linecap='round'>" +
+            "<circle cx='9.6' cy='8' r='4.4'/><path d='M12.9 11.3L16 14.4'/>" +
+            "<path d='M3.4 16h10.2M3.4 18.6h10.2M3.4 21.2h6.4'/></g></svg>";
+
+
         public const string Edit =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M4 20h4l10.5-10.5-4-4L4 16v4zm12.7-12.7l1.6-1.6a1 1 0 000-1.4l-2.6-2.6a1 1 0 00-1.4 0l-1.6 1.6z'/></svg>";
 

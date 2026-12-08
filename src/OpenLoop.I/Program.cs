@@ -17,6 +17,19 @@ namespace OpenLoop.I
             loop.Iteration = iteration;
             // 自动迭代：启动就先看一次源码攒了多少提交（壳起来后读这份判据）
             _ = Task.Run(() => iteration.RefreshAutoIterateAsync());
+            // 共享投递箱：Bot / 成品部署报上来的宿主观察，启动时并入 OpenLoop 自身工作区账本
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    int merged = loop.DrainHostInbox(OpenLoop.Service.Source.LoopScope.SourceRoot);
+                    if (merged > 0) AppLog.Info($"启动时并入投递箱 {merged} 条宿主观察");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("启动时并入投递箱失败：" + ex.Message);
+                }
+            });
 
             // Loop 会话宿主：会话表与轮次循环跑在 I 里，壳与网页都只是轮询视图（与 A 的 WorkerSessionHost 对称）
             // ReadSession 要能找到跑在 A 里的 Worker 会话（/complain 的来源会话）：A 内存优先，A 不在线退回磁盘索引

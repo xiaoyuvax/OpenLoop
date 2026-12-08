@@ -97,18 +97,18 @@ namespace OpenLoop.App
             _ => Localization.T("回复")
         };
 
-        /// <summary>按钮二态：开着是强调色图标，关着是灰色；文案（全文搜索：开/关）放 tooltip，两处列表共用。</summary>
-        public static void StyleButton(AntdUI.Button button)
+        /// <summary>全文搜索按钮：强调色 = 已按当前关键字执行过全文检索；灰色 = 只在筛标题。两处列表共用。</summary>
+        public static void StyleButton(AntdUI.Button button, bool on)
         {
             if (button == null) return;
-            bool on = button.Toggle;
-            button.IconSvg = UiIcons.Of(UiIcons.Search, on ? UiStyle.Accent : UiStyle.Muted);
+            button.Toggle = on;
+            button.IconSvg = UiIcons.Of(UiIcons.FullText, on ? UiStyle.Accent : UiStyle.Muted);
         }
 
-        /// <summary>全文搜索开关的提示文案（开关两侧同一套说法）。</summary>
+        /// <summary>全文搜索按钮的提示文案（两处列表同一套说法）。</summary>
         public static string ButtonHint(bool on) => on
-            ? Localization.T("全文搜索：开（点一下只筛标题）")
-            : Localization.T("全文搜索：关（点一下检索对话内容）");
+            ? Localization.T("全文搜索：已按当前关键字检索（改关键字后再点一次）")
+            : Localization.T("全文搜索：点一下在全部会话正文里检索当前关键字");
 
         /// <summary>标题列的分段渲染：轮/步号 + 前文 + 命中词（加粗高亮）+ 后文。</summary>
         public static AntdUI.ICell[] Title(SearchRow row)
@@ -226,11 +226,14 @@ namespace OpenLoop.App
             get { lock (_gate) return _busy; }
         }
 
-        /// <summary>设置检索词：变了就丢掉全部缓存（下次刷新会在后台重算）。</summary>
-        public void SetQuery(string query)
+        /// <summary>
+        /// 设置全文检索词（只有点「全文搜索」按钮或清空时才调，不跟输入框逐字联动）：
+        /// 换了词就丢缓存；<paramref name="rerun"/> = 同一个词也强制重算一次（用户再点一次按钮）。
+        /// </summary>
+        public void SetQuery(string query, bool rerun = false)
         {
             string q = query?.Trim() ?? "";
-            if (string.Equals(q, Query, StringComparison.Ordinal)) return;
+            if (!rerun && string.Equals(q, Query, StringComparison.Ordinal)) return;
             Query = q;
             var matcher = q.Length == 0 ? null : SessionQuery.Matcher(q);
             Error = matcher?.Error;

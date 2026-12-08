@@ -201,12 +201,20 @@ namespace OpenLoop.Core.Store
 
             if (!current.Features.Any(r => string.Equals(r.Id, id, StringComparison.Ordinal)))
             {
-                var refs = current.Features
-                    .Where(r => r?.Id != null && !IsNamed(
-                        ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal), r.Id, kind))
-                    .ToList();
-                refs.Add(new FeatureRef { Id = id });
-                ledger.Activate(refs, "user", kind == AgentsKind ? "更新 AGENTS.md" : "更新系统提示词模板");
+                // 「读 Current → 换掉同类引用 → 写下一版」整段在写锁里做（ActivateWith）：
+                // 否则与技能同步并发时，后写者会拿旧快照覆盖前者的改动。
+                ledger.ActivateWith(activation =>
+                {
+                    if (activation == null) return null;
+                    if (activation.Features.Any(r => string.Equals(r.Id, id, StringComparison.Ordinal)))
+                        return null;   // 已在锁内被别的写者加上了
+                    var known = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
+                    var refs = activation.Features
+                        .Where(r => r?.Id != null && !IsNamed(known, r.Id, kind))
+                        .ToList();
+                    refs.Add(new FeatureRef { Id = id });
+                    return refs;
+                }, "user", kind == AgentsKind ? "更新 AGENTS.md" : "更新系统提示词模板");
             }
             return id;
         }

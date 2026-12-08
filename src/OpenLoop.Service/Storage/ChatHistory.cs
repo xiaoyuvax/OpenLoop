@@ -175,19 +175,33 @@ namespace OpenLoop.Service.Storage
         public static string Dir => Root ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenLoop", "chats");
 
-        public static string PathFor(string workspace, string kind)
+        /// <summary>
+        /// Bot 会话的落盘根：<c>&lt;workspace&gt;/.openloop/chats</c>。
+        /// Bot 会话必须跟着工作区走（搬迁时整目录拷走就是全部对话），而 Worker / Loop 会话仍在
+        /// <see cref="Dir"/>——所以各入口都收一个可选 <paramref name="root"/>，默认 = 全局那份，
+        /// 改动是「加参数」而不是「改默认值」，既有路径零影响。
+        /// </summary>
+        public static string BotRoot(string workspace)
+            => string.IsNullOrWhiteSpace(workspace)
+                ? null
+                : Path.Combine(Path.GetFullPath(workspace.Trim()), ".openloop", "chats");
+
+        public static string PathFor(string workspace, string kind, string root = null)
         {
-            string normalized = Path.GetFullPath(workspace.Trim()).ToLowerInvariant();
-            if (!string.IsNullOrWhiteSpace(kind)) normalized += "|" + kind;
+            // Bot 会话（root 非空）的目录本身已经按工作区隔离，文件名只按会话 id 哈希：
+            // 否则工作区一搬家（路径变）哈希就变，文件明明在目录里却读不出来——搬迁就断了。
+            string normalized = root == null
+                ? Path.GetFullPath(workspace.Trim()).ToLowerInvariant() + (string.IsNullOrWhiteSpace(kind) ? "" : "|" + kind)
+                : (kind ?? "").Trim().ToLowerInvariant();
             string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)))[..16]
                 .ToLowerInvariant();
-            return Path.Combine(Dir, hash + ".json");
+            return Path.Combine(root ?? Dir, hash + ".json");
         }
 
-        public static List<ChatEntry> Read(string workspace, string kind)
+        public static List<ChatEntry> Read(string workspace, string kind, string root = null)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return [];
-            return ReadEntries(PathFor(workspace, kind));
+            return ReadEntries(PathFor(workspace, kind, root));
         }
 
         /// <summary>按文件路径读条目：延迟回读 transcript 时只传路径，不再重复算哈希。</summary>
@@ -299,7 +313,7 @@ namespace OpenLoop.Service.Storage
 
         private static readonly object WriteGate = new();
 
-        public static void Write(string workspace, string kind, IEnumerable<ChatEntry> entries)
+        public static void Write(string workspace, string kind, IEnumerable<ChatEntry> entries, string root = null)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             try
@@ -308,15 +322,16 @@ namespace OpenLoop.Service.Storage
                 // 没有任何一轮对话 = 不该留下会话：连文件和索引一起清掉（关窗时壳会对空会话调 Save）
                 if (list.Count == 0)
                 {
-                    Delete(workspace, kind);
+                    Delete(workspace, kind, root);
                     return;
                 }
                 lock (WriteGate)
                 {
-                    CarryTranscripts(workspace, kind, list);
+                    CarryTranscripts(workspace, kind, list, root);
                     SlimForStorage(list);
-                    Directory.CreateDirectory(Dir);
-                    string path = PathFor(workspace, kind);
+                    string dir = root ?? Dir;
+                    Directory.CreateDirectory(dir);
+                    string path = PathFor(workspace, kind, root);
                     // 临时名带进程号与随机段：A 与壳会同时写同一份会话（中途快照 + 界面保存），
                     // 共用一个 .tmp 会互相顶掉（会话索引用共用临时名时实测丢过 40 多条）。
                     string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
@@ -348,10 +363,10 @@ namespace OpenLoop.Service.Storage
         /// 两个写入方（A 的 Persist、壳的 ChatStore.Save）都是整表覆盖，而壳手里的轮次往往没有
         /// transcript：写之前把磁盘上同一轮的那份续上，否则一次界面保存就把上下文抹掉。
         /// </summary>
-        private static void CarryTranscripts(string workspace, string kind, List<ChatEntry> entries)
+        private static void CarryTranscripts(string workspace, string kind, List<ChatEntry> entries, string root = null)
         {
             if (entries.Count == 0) return;
-            var onDisk = Read(workspace, kind);
+            var onDisk = Read(workspace, kind, root);
             for (int i = 0; i < entries.Count && i < onDisk.Count; i++)
             {
                 var entry = entries[i];
@@ -363,14 +378,14 @@ namespace OpenLoop.Service.Storage
             }
         }
 
-        public static void Delete(string workspace, string kind)
+        public static void Delete(string workspace, string kind, string root = null)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             try
             {
                 lock (WriteGate)
                 {
-                    string path = PathFor(workspace, kind);
+                    string path = PathFor(workspace, kind, root);
                     if (File.Exists(path)) File.Delete(path);
                     lock (ExistsGate) ExistsCache.Remove(path);
                     if (!string.IsNullOrWhiteSpace(kind)) Forget(kind);
@@ -397,6 +412,13 @@ namespace OpenLoop.Service.Storage
         public static string IndexPath => Path.Combine(Dir, "index.json");
 
         /// <summary>
+        /// Bot 会话自己的索引（<c>&lt;workspace&gt;/.openloop/chats/index.json</c>）。
+        /// Bot 会话不进全局索引（正式壳因此天然看不到它们），所以重启后要靠这份恢复；
+        /// 不建它，A 重启后 Bot 会话就「消失」了。
+        /// </summary>
+        public static string IndexPathFor(string root) => Path.Combine(root ?? Dir, "index.json");
+
+        /// <summary>
         /// 索引的进程内缓存：路径 + 写入时间 + 长度没变就直接用上次解析的结果。
         /// /api/sessions 每 3 秒被壳与网页各拉一次，每次都整份反序列化 index.json（会话越多越大）。
         /// 写入口（Mutate/Delete）与文件变化都会让缓存失效。
@@ -409,11 +431,11 @@ namespace OpenLoop.Service.Storage
             lock (IndexCacheGate) _indexCache = default;
         }
 
-        public static IReadOnlyList<ChatIndexEntry> Index()
+        public static IReadOnlyList<ChatIndexEntry> Index(string root = null)
         {
             try
             {
-                string path = IndexPath;
+                string path = IndexPathFor(root);
                 DateTime at;
                 long length;
                 try
@@ -459,8 +481,9 @@ namespace OpenLoop.Service.Storage
         }
 
         /// <param name="manual">标题是否由用户手动改的（true=不再自动覆盖）；null = 不动这一位。</param>
+        /// <param name="root">索引所在目录；null = 全局索引（Bot 会话传 <see cref="BotRoot"/>）。</param>
         public static void Touch(string workspace, string kind, string title = null, int? steps = null,
-            bool? manual = null)
+            bool? manual = null, string root = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(kind)) return;
             string full = Path.GetFullPath(workspace.Trim());
@@ -491,13 +514,13 @@ namespace OpenLoop.Service.Storage
                     if (steps.HasValue) item.Steps = steps.Value;
                 }
                 return all;
-            });
+            }, root);
         }
 
-        public static void Forget(string kind)
+        public static void Forget(string kind, string root = null)
         {
             if (string.IsNullOrWhiteSpace(kind)) return;
-            Mutate(all => all.Where(e => e.Id != kind).ToList());
+            Mutate(all => all.Where(e => e.Id != kind).ToList(), root);
         }
 
         /// <summary>
@@ -541,10 +564,10 @@ namespace OpenLoop.Service.Storage
 
         private static readonly TimeSpan ExistsTtl = TimeSpan.FromMinutes(5);
 
-        public static bool Exists(string workspace, string kind)
+        public static bool Exists(string workspace, string kind, string root = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(kind)) return false;
-            string path = PathFor(workspace, kind);
+            string path = PathFor(workspace, kind, root);
             lock (ExistsGate)
             {
                 if (ExistsCache.TryGetValue(path, out var hit) && DateTime.UtcNow - hit.At < ExistsTtl)
@@ -572,7 +595,7 @@ namespace OpenLoop.Service.Storage
         }
 
         /// <summary>把「读 index.json → 改 → 写新文件替换」整段放进跨进程锁里。</summary>
-        private static void Mutate(Func<List<ChatIndexEntry>, List<ChatIndexEntry>> change)
+        private static void Mutate(Func<List<ChatIndexEntry>, List<ChatIndexEntry>> change, string root = null)
         {
             lock (IndexGate)
             {
@@ -582,14 +605,15 @@ namespace OpenLoop.Service.Storage
                     locked = EnterIndexMutex();
                     // 写路径直接读盘，不用 Index() 的缓存：调用方会在返回的条目上就地改字段，
                     // 万一写盘失败不能让缓存跟着变脏。
-                    var all = change(ReadIndex(IndexPath).ToList());
+                    string indexPath = IndexPathFor(root);
+                    var all = change(ReadIndex(indexPath).ToList());
 
-                    Directory.CreateDirectory(Dir);
-                    string temp = $"{IndexPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+                    Directory.CreateDirectory(root ?? Dir);
+                    string temp = $"{indexPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                     try
                     {
                         File.WriteAllText(temp, JsonSerializer.Serialize(all, Json), new UTF8Encoding(false));
-                        File.Move(temp, IndexPath, true);
+                        File.Move(temp, indexPath, true);
                         InvalidateIndexCache();
                     }
                     finally

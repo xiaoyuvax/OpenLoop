@@ -868,6 +868,16 @@ namespace OpenLoop.Core.Agent
             state.PendingReasoning = null;
             state.PendingFinishReason = null;
 
+            // 安全回顾轮：允许空正文（结论由宿主写进对话里那一行，详情在 findings），
+            // 也不许把「回顾结论」当承诺/完成声明再纠一次——这一轮只做复核。
+            if (IsSilentRound(state))
+            {
+                string kept = AgentLoop.StripFinalMarker(content);
+                bool quiet = LlmTextSanitizer.StripSafetyLines(kept ?? "").Trim().Length == 0;
+                return Task.FromResult(AgentStepResult.Complete(
+                    new SetFinalAnswerEffect(quiet ? "" : kept!.Trim(), finishReason)));
+            }
+
             // 模型显式收尾：标记优先于措辞启发式，并从最终正文里去掉
             bool markedFinal = AgentLoop.HasFinalMarker(content);
             content = AgentLoop.StripFinalMarker(content);
@@ -969,5 +979,12 @@ namespace OpenLoop.Core.Agent
             return Task.FromResult(AgentStepResult.Complete(new SetFinalAnswerEffect(
                 GuardStopText.Answer(content, finishReason, state), finishReason)));
         }
+
+        /// <summary>
+        /// 这一轮是不是「允许空正文」的静默轮：安全回顾的结论由宿主写进对话里那一行（详情在 findings），
+        /// 模型这边留空才是对的。判据是开轮时那条用户消息的固定首句（<see cref="AgentState.SilentRound"/>），
+        /// 不按措辞猜、也不被轮内插入的工具结果带偏。
+        /// </summary>
+        internal static bool IsSilentRound(AgentState state) => state?.SilentRound == true;
     }
 }

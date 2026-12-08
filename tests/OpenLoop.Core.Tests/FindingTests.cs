@@ -151,7 +151,9 @@ public sealed class FindingTests : IDisposable
     {
         string project = Path.Combine(_root, "project");
         string host = Path.Combine(_root, "openloop");
-        var tool = new ReportHostTool(host);
+        // 宿主工作区真实存在时才直写（Bot 成品部署里那个路径不存在，改投投递箱——见 ReportHostToolTests）
+        Directory.CreateDirectory(host);
+        var tool = new ReportHostTool(host, localWorkspace: project);
 
         var result = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
         {

@@ -197,34 +197,43 @@ namespace OpenLoop.Core.Skills
             if (ledger == null || catalog == null) return catalog ?? [];
 
             RegisterFeatures(ledger, catalog);
-            var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
-            var current = ledger.Current;
-            var refs = (current?.Features ?? []).ToList();
-            var everActive = EverActiveSkillNames(ledger, features);
-
             var installed = new HashSet<string>(catalog.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             var disabled = new HashSet<string>(globallyDisabled ?? [], StringComparer.OrdinalIgnoreCase);
 
-            bool changed = refs.RemoveAll(r => r?.Id != null
-                && features.TryGetValue(r.Id, out var feature)
-                && feature.Kind == "skill"
-                && !installed.Contains(PayloadText(feature, "name"))) > 0;
-
-            foreach (var skill in catalog)
+            // 「读 Current → 算 refs → 写下一版」整段在写锁里做（ActivateWith）：
+            // 否则两个写者并发时，后写者会拿旧快照覆盖前者的改动（版本号不撞，改动却丢了）。
+            ActivationRecord current = null;
+            bool changed = false;
+            current = ledger.ActivateWith(activation =>
             {
-                string id = FeatureId(skill);
-                if (refs.Any(r => string.Equals(r.Id, id, StringComparison.Ordinal))) continue;
-                //同一技能的旧版本引用还在激活集里 = 内容改过：直接换成新版本
-                bool hasOldVersion = refs.Any(r => IsSkillNamed(features, r.Id, skill.Name));
-                //用户停用过的技能不自动重开（含它改了内容后的新版本）；全局关掉的只影响没配置过的项目
-                if (!hasOldVersion && (everActive.Contains(skill.Name) || disabled.Contains(skill.Name))) continue;
+                var featuresNow = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
+                var refs = (activation?.Features ?? []).ToList();
+                var everActive = EverActiveSkillNames(ledger, featuresNow);
 
-                refs.RemoveAll(r => IsSkillNamed(features, r.Id, skill.Name));
-                refs.Add(new FeatureRef { Id = id });
-                changed = true;
-            }
+                bool dirty = refs.RemoveAll(r => r?.Id != null
+                    && featuresNow.TryGetValue(r.Id, out var feature)
+                    && feature.Kind == "skill"
+                    && !installed.Contains(PayloadText(feature, "name"))) > 0;
 
-            if (changed && refs.Count > 0) current = ledger.Activate(refs, "user", "自动启用新技能");
+                foreach (var skill in catalog)
+                {
+                    string id = FeatureId(skill);
+                    if (refs.Any(r => string.Equals(r.Id, id, StringComparison.Ordinal))) continue;
+                    //同一技能的旧版本引用还在激活集里 = 内容改过：直接换成新版本
+                    bool hasOldVersion = refs.Any(r => IsSkillNamed(featuresNow, r.Id, skill.Name));
+                    //用户停用过的技能不自动重开（含它改了内容后的新版本）；全局关掉的只影响没配置过的项目
+                    if (!hasOldVersion && (everActive.Contains(skill.Name) || disabled.Contains(skill.Name))) continue;
+
+                    refs.RemoveAll(r => IsSkillNamed(featuresNow, r.Id, skill.Name));
+                    refs.Add(new FeatureRef { Id = id });
+                    dirty = true;
+                }
+
+                changed = dirty && refs.Count > 0;
+                return changed ? refs : null;
+            }, "user", "自动启用新技能") ?? ledger.Current;
+
+            var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
             return Active(current, features, catalog, out problems);
         }
 

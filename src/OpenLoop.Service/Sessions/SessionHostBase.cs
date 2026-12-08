@@ -342,7 +342,9 @@ namespace OpenLoop.Service.Sessions
             if (session == null || string.IsNullOrWhiteSpace(tool)) return;
             try
             {
-                var events = SecurityReview.Classify(session.Workspace, tool, ArgsSummary(args));
+                var events = args is IReadOnlyDictionary<string, object> map
+                    ? SecurityReview.Classify(session.Workspace, tool, map)
+                    : SecurityReview.Classify(session.Workspace, tool, ArgsSummary(args));
                 if (events.Count == 0) return;
                 lock (_lock) session.SecurityEvents.AddRange(events);
             }
@@ -483,6 +485,10 @@ namespace OpenLoop.Service.Sessions
             // 本轮动过手，或在回顾轮里（模型刚落了账）：看看账本有没有新的安全审查项
             if (events.Count == 0 && !reviewRound) return;
             var fresh = TakeSecurityFindings(session);
+
+            // 回顾轮的结论留在对话里：一行折叠（「安全回顾 · 未发现可疑问题」），详情在 findings。
+            // 模型的正文这一轮是空的（提示词要求留空），用户看到的就这一行。
+            if (reviewRound) AddSecurityConclusion(session, fresh);
             if (fresh.Count == 0) return;
 
             var high = fresh.Where(f => string.Equals(f.Security, FindingTriage.SecurityHigh,
@@ -506,6 +512,32 @@ namespace OpenLoop.Service.Sessions
 
             // 中低等级，以及用户选了「暂不处理」的高等级：只发通知，到账本「安全审查」栏适时处置
             PublishSecurityNotice(session, handled ? fresh.Where(f => !high.Contains(f)).ToList() : fresh);
+        }
+
+        /// <summary>
+        /// 回顾轮的结论折成一条「安全回顾」行（「未发现可疑问题」/「2 条：…」）：模型这一轮不产出正文，
+        /// 宿主那份统计清单也不再单独占一行（详情在账本「安全审查」栏与 trace 里）。
+        /// 用轮内 Notes 而不是改正文：Notes 只用于显示，不进下一轮的模型上下文。
+        /// 模型自己写了结论、又没落 findings 时保留它的正文（那是这一轮唯一的产出，不能抹掉）。
+        /// </summary>
+        private protected void AddSecurityConclusion(HostSession<TTurn> session, IReadOnlyList<FindingRecord> findings)
+        {
+            string text = SecurityReview.Conclusion(findings);
+            if (string.IsNullOrWhiteSpace(text)) return;
+            lock (_lock)
+            {
+                var turn = session.Turns.LastOrDefault();
+                if (turn == null) return;
+                turn.SuppressUi = true;
+                turn.Notes.Add(new OpenLoop.Service.Storage.ChatNoteEntry
+                {
+                    Text = text,
+                    Kind = SecurityReview.NoticeKind
+                });
+                // 有 findings 时结论已在上面那条 Note 里：模型那句复述不再重复显示
+                if (findings.Count > 0) turn.Assistant = "";
+                session.Revision++;
+            }
         }
 
         /// <summary>安全回顾要问用户的问题（与审批框同一套界面）；实现侧直接转各自的 <c>Ask</c>。</summary>
