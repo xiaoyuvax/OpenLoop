@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using OpenLoop.Core.Tools;
 using OpenLoop.Service.Source;
 
 namespace OpenLoop.App
@@ -35,10 +36,19 @@ namespace OpenLoop.App
 
         /// <summary>上一次真正重建的项目菜单与表格行；相同就不动控件（切标签会连续触发两次刷新）。</summary>
         private List<string> _builtProjects = [];
-        private readonly List<(string Id, SessionState State, string Title, int Steps, int Waiting, int CollabWaiting)> _shownRows = [];
+        private readonly List<(string Id, SessionState State, string Title, int Steps, int Waiting, int CollabWaiting, int Hits)> _shownRows = [];
 
         /// <summary>搜索框防抖：每敲一个字就整表重置重绘代价太大。</summary>
         private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 250 };
+
+        /// <summary>全文搜索：命中判据与 ReadSession 的 query 同一份（SessionQuery），命中挂在会话行的子行。</summary>
+        private readonly SessionSearchIndex _search = new();
+
+        /// <summary>命中子行的展开状态（用户按住的折叠保持折叠）。</summary>
+        private SearchTree _tree;
+
+        /// <summary>全文搜索开关（搜索栏那颗搜索图标）：关着时搜索框只筛标题，开着才读对话内容。</summary>
+        private bool _fullText;
 
         /// <summary>[Puppet] 页每 3 秒刷新一次：留言板上的会话由各 agent 随时加入/退出。</summary>
         private readonly System.Windows.Forms.Timer _puppetRefresh = new() { Interval = 3000 };
@@ -69,6 +79,9 @@ namespace OpenLoop.App
         /// <summary>[Loop] 行的运行状态来自本进程里还活着的 Loop 会话（关掉标签页也在跑）。</summary>
         internal Func<string, string, SessionState> LoopState;
 
+        /// <summary>[Loop] 行对应的活视图（全文搜索要读它的内存轮次；关掉标签页的没有，回读对话文件）。</summary>
+        internal Func<string, string, LoopView> LiveLoop;
+
         /// <summary>(宿主 @A/@I, 会话 id)：在 [Puppet] 页点开会话。</summary>
         internal event Action<string, string> PuppetRequested;
         internal event Action<string> NewSessionRequested;
@@ -88,17 +101,22 @@ namespace OpenLoop.App
         {
             if (_ready) return;
             _ready = true;
-            _colState.Render = (value, row, index) => Badge(row as Session);
+            _colState.Render = (value, row, index) => row is SearchRow hit ? SearchRows.Field(hit) : Badge(row as Session);
             // 留言板会话的标题用青色 + 列表图标标出来，和 Worker/Loop 行区分
             _colTitle.Render = (value, row, index) => row switch
             {
+                SearchRow hit => SearchRows.Title(hit),
                 Session { IsPuppet: true } => PuppetTitle(value as string),
                 Session { IsSideWork: true } => SideWorkTitle(value as string),
                 _ => value
             };
+            // 会话行按 SearchRows（全文搜索命中）展开子行；命中折叠/展开由控件自己记
+            _colTitle.SetTree(nameof(Session.SearchRows));
             _table.RowHeight = 44;
             _table.SortModeChanged += OnSortModeChanged;
             _table.DataSource = _rows;
+            _tree = new SearchTree(_table, IdOfSearchRow, row => row is Session session && session.SearchRows is { Count: > 0 });
+            ApplyFullTextButton();
             RebuildProjects();
         }
 
@@ -173,20 +191,64 @@ namespace OpenLoop.App
         private void RefreshRows()
         {
             string q = _txtSearch.Text?.Trim() ?? "";
+            bool queryChanged = !string.Equals(q, _search.Query, StringComparison.Ordinal);
+            _search.SetQuery(q);
+            if (queryChanged) _tree?.Reset();
+            var candidates = BuildRows(q);
             // 先把上一轮行对象收进 _prevRows（复选列勾选写在这些对象上），再重建行
             _prevRows.Clear();
             foreach (var row in _rows) _prevRows[row.Id] = row;
-            _rows.Clear();
 
+            // 全文搜索的命中在后台算（冷会话要读对话文件）：这次先用缓存里的，算完再刷一次
+            var pending = new List<SessionSearchIndex.Item>();
+            _rows.Clear();
+            foreach (var row in candidates)
+            {
+                row.SearchRows = [];
+                // 关掉全文搜索只筛标题；[Puppet] 页没有本地轮次，同样只筛标题/主机
+                if (!_fullText || !_search.Active || row.IsPuppet)
+                {
+                    if (QuickMatch(row, q)) _rows.Add(row);
+                    continue;
+                }
+
+                string sig = SignatureOf(row);
+                var hits = _search.TryGet(row.Id, sig);
+                if (hits == null)
+                {
+                    // 还没算出命中：先按标题/路径粗筛（刚敲进去的词不该把行全清空），排到后台去算
+                    if (QuickMatch(row, q)) _rows.Add(row);
+                    var loader = LoaderOf(row);
+                    if (loader != null)
+                        pending.Add(new SessionSearchIndex.Item { Key = row.Id, Sig = sig, Load = loader });
+                    continue;
+                }
+
+                // 命中的会话挂在子行；一处都不命中的会话不进列表（搜索结果就是包含关键字的条目）
+                row.SearchRows = SearchRows.Build(hits, OwnerOf(row));
+                if (hits.Count > 0 || QuickMatch(row, q)) _rows.Add(row);
+            }
+
+            ApplySort();
+            Apply();
+            if (pending.Count > 0) _search.Ensure(pending, PostRefresh);
+        }
+
+        /// <summary>
+        /// 按当前项目页生成会话行（不改 _rows）：[Puppet] 页没有轮次，搜索仍只按标题/主机粗筛。
+        /// 行对象从 _prevRows 复用（复选列勾选写在对象上）。
+        /// </summary>
+        private List<Session> BuildRows(string q)
+        {
+            var rows = new List<Session>();
             if (_project == PuppetTag)
             {
                 foreach (var s in OpenLoop.Service.Web.PuppetBoard.Sessions())
                 {
-                    string title = string.IsNullOrWhiteSpace(s.LastText) ? "" : OneLine(s.LastText);
-                    string pid = "puppet:" + s.Host + "|" + s.Id;
-                    if (q.Length > 0 && !(s.Host + " " + title).Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
                     if (s.Live) _puppetLive.Add(s.Host);
+                    string title = string.IsNullOrWhiteSpace(s.LastText) ? "" : OneLine(s.LastText);
                     // 复选列勾选写回 Session.Selected：复用行对象保住勾选，只更新可变字段
+                    string pid = "puppet:" + s.Host + "|" + s.Id;
                     if (!_prevRows.TryGetValue(pid, out var row) || !row.IsPuppet)
                         _prevRows[pid] = row = new Session { Id = pid, Workspace = s.Host, IsPuppet = true };
                     row.CustomTitle = title;
@@ -194,16 +256,14 @@ namespace OpenLoop.App
                     row.State = s.Live ? SessionState.Running
                         : _puppetLive.Contains(s.Host) ? SessionState.Done : SessionState.Idle;
                     row.Steps = s.Steps?.Length ?? 0;
-                    _rows.Add(row);
+                    rows.Add(row);
                 }
+                return rows;
             }
-            else if (_project == LoopTag)
+
+            if (_project == LoopTag)
             {
-                foreach (var loop in LoopIndex.List()
-                             .Where(l => q.Length == 0 ||
-                                         ProjectName(l.Workspace).Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                                         (l.Title ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
-                             .OrderByDescending(l => l.UpdatedAt))
+                foreach (var loop in LoopIndex.List().OrderByDescending(l => l.UpdatedAt))
                 {
                     // 复选列勾选写回 Session.Selected：复用行对象保住勾选，只更新可变字段
                     string lid = "loop:" + loop.SessionId;
@@ -213,19 +273,70 @@ namespace OpenLoop.App
                     row.LastActiveAt = loop.UpdatedAt.LocalDateTime;
                     row.State = LoopState?.Invoke(loop.Workspace, loop.SessionId) ?? SessionState.Idle;
                     row.Steps = loop.Steps;
-                    _rows.Add(row);
+                    rows.Add(row);
                 }
+                return rows;
             }
-            else
+
+            rows.AddRange(_all.Where(s => Paths.Same(s.Workspace, _project)));
+            return rows;
+        }
+
+        /// <summary>没算出全文命中时先按标题/路径粗筛：刚敲进字时列表不该整屏清空（[Puppet] 页同样按标题/主机）。</summary>
+        private static bool QuickMatch(Session row, string q)
+            => q.Length == 0
+               || row.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || row.Workspace.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>树形子行的行 id：命中子行归到它所属的会话行（折叠记录按会话 id）。</summary>
+        private static string IdOfSearchRow(object record) => record switch
+        {
+            Session session => session.Id,
+            SearchRow { Owner: Session owner } => owner.Id,
+            SearchRow { Owner: LoopRef loop } => "loop:" + loop.SessionId,
+            _ => null
+        };
+
+        /// <summary>点命中的子行要打开的会话对象（Worker 是 Session 本身，[Loop] 页是 LoopRef）。</summary>
+        private object OwnerOf(Session row)
+        {
+            if (!row.IsLoop) return row;
+            string id = row.Id.StartsWith("loop:", StringComparison.Ordinal) ? row.Id["loop:".Length..] : row.Id;
+            return LoopIndex.List().FirstOrDefault(l => Paths.Same(l.Workspace, row.Workspace) && l.SessionId == id)
+                   ?? (object)row;
+        }
+
+        /// <summary>检索输入：活会话在界面线程拍快照，冷会话后台读对话文件（见 SessionSearchIndex.Loader）。</summary>
+        private Func<IReadOnlyList<SessionTurnText>> LoaderOf(Session row)
+        {
+            if (!row.IsLoop) return SessionSearchIndex.Loader(row);
+            var loop = OwnerOf(row) as LoopRef;
+            if (loop == null) return null;
+            var view = LiveLoop?.Invoke(loop.Workspace, loop.SessionId);
+            return SessionSearchIndex.Loader(loop, view);
+        }
+
+        /// <summary>命中缓存签名：步数 / 最后活动时间变了就重算（运行中的会话跟着刷新）。</summary>
+        private static string SignatureOf(Session row)
+            => SessionSearchIndex.Signature(0, row.Steps, row.LastActiveAt);
+
+        /// <summary>后台算完命中：切回界面线程再刷一次（那时才有子行）。</summary>
+        private void PostRefresh()
+        {
+            if (IsDisposed) return;
+            try
             {
-                _rows.AddRange(_all
-                    .Where(s => Paths.Same(s.Workspace, _project))
-                    .Where(s => q.Length == 0 || s.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(s => s.LastActiveAt));
+                if (InvokeRequired) BeginInvoke(new Action(() => { if (!IsDisposed) RefreshRows(); }));
+                else RefreshRows();
             }
+            catch (InvalidOperationException)
+            {
+            }
+        }
 
-            ApplySort();
-
+        /// <summary>把 _rows 推给表格（行没变就不重置数据源，否则滚动位置被拉回顶部）并收敛按钮可用性。</summary>
+        private void Apply()
+        {
             bool loops = _project == LoopTag;
             bool puppets = _project == PuppetTag;
             _lblProjectPath.Text = loops
@@ -246,7 +357,9 @@ namespace OpenLoop.App
                     var shown = _shownRows[i];
                     if (shown.Id != row.Id || shown.State != row.State || shown.Steps != row.Steps
                         || shown.Waiting != row.Waiting || shown.CollabWaiting != row.CollabWaiting
-                        || !string.Equals(shown.Title, row.Title, StringComparison.Ordinal))
+                        || !string.Equals(shown.Title, row.Title, StringComparison.Ordinal)
+                        // 命中子行从无到有也算变化：后台算完要挂上去
+                        || shown.Hits != (row.SearchRows?.Count ?? 0))
                     {
                         same = false;
                         break;
@@ -256,9 +369,13 @@ namespace OpenLoop.App
             if (!same)
             {
                 _shownRows.Clear();
-                foreach (var row in _rows) _shownRows.Add((row.Id, row.State, row.Title, row.Steps, row.Waiting, row.CollabWaiting));
+                foreach (var row in _rows)
+                    _shownRows.Add((row.Id, row.State, row.Title, row.Steps, row.Waiting, row.CollabWaiting,
+                        row.SearchRows?.Count ?? 0));
                 _table.DataSource = null;
                 _table.DataSource = _rows;
+                // 全文搜索时命中就是要看的：新出现的子行默认展开（用户手动折叠过的保持折叠）
+                if (_fullText && _search.Active) _tree?.Expand(_rows.Where(r => r.SearchRows is { Count: > 0 }));
             }
             // [Loop] 页也能开会话：没有项目可依附，工作区用安装目录；[Puppet] 页的会话由 agent 自己出现，不能新建
             _btnNewSession.Enabled = loops || (!puppets && !string.IsNullOrEmpty(_project));
@@ -271,16 +388,22 @@ namespace OpenLoop.App
                 if (!_puppetRefresh.Enabled) _puppetRefresh.Start();
             }
             else _puppetRefresh.Stop();
+            // 搜索框提示：按全文搜索开关换说法；正则有错时优先报错（那时不筛任何行）
+            _tips.SetToolTip(_txtSearch, _search.Error != null
+                ? string.Format(Localization.T("正则无效：{0}"), _search.Error)
+                : _fullText
+                    ? Localization.T("搜索会话（也可检索对话内容：输 re: 前缀按正则匹配）")
+                    : Localization.T("搜索会话"));
         }
 
         /// <summary>勾选（复选列 / Ctrl+Shift 多选）后删除；没勾选什么都不做。</summary>
         private void OnDelete(object sender, EventArgs e)
         {
             if (_project == PuppetTag) return;
+            // 命中的子行不是会话，勾了也不算（子行随刷新重建，勾选留不住，免得误删）；
+            // 树形展开后显示序号与 _rows 下标不再一致，按行对象取选中的会话
             var picked = _rows.Where(r => r.Selected)
-                .Concat((_table.SelectedIndexs ?? [])
-                    .Where(i => i >= 1 && i <= _rows.Count)
-                    .Select(i => _rows[i - 1]))
+                .Concat(_table.SelectedsTree().OfType<Session>())
                 .Distinct()
                 .ToList();
             if (picked.Count == 0) return;
@@ -379,6 +502,31 @@ namespace OpenLoop.App
         {
             _searchDelay.Stop();
             _searchDelay.Start();
+        }
+
+        /// <summary>
+        /// 全文搜索开关：关着时搜索框只筛标题（与改版前一致，不读对话文件）；
+        /// 开着时检索对话内容，命中挂在会话行下的子行（「第 n 轮 m 步：…关键字…」，关键字加粗高亮）。
+        /// </summary>
+        /// <summary>
+        /// 切全文搜索（开关按钮与 Puppet 动作同一入口）：变了才重筛。
+        /// </summary>
+        internal void SetFullText(bool on)
+        {
+            if (_fullText == on) return;
+            _fullText = on;
+            ApplyFullTextButton();
+            RefreshRows();
+        }
+
+        private void OnToggleFullText(object sender, EventArgs e) => SetFullText(!_fullText);
+
+        /// <summary>按钮二态：开着是强调色（实心图标），关着是灰色；文案放 tooltip，与表格视图同一套。</summary>
+        private void ApplyFullTextButton()
+        {
+            _btnFullText.Toggle = _fullText;
+            SearchRows.StyleButton(_btnFullText);
+            _tips.SetToolTip(_btnFullText, SearchRows.ButtonHint(_fullText));
         }
 
         private void OnAddProject(object sender, EventArgs e) => NewSessionRequested?.Invoke("");
@@ -516,12 +664,31 @@ namespace OpenLoop.App
 
         private void OnCellClick(object sender, AntdUI.TableClickEventArgs e)
         {
+            // 全文搜索的命中子行：点一下跳到它所属的会话
+            if (e?.Record is SearchRow hit)
+            {
+                if (e.Button != MouseButtons.Left || e.Column is AntdUI.ColumnCheck) return;
+                OpenOwner(hit.Owner);
+                return;
+            }
             if (e?.Record is not Session session) return;
             // 右键留给右键菜单，只有左键点行才打开会话
             if (e.Button != MouseButtons.Left) return;
             // 复选列只勾选，Ctrl/Shift 多选也不打开会话（AntdUI 在触发 CellClick 前已经处理完选择）
             if (e.Column is AntdUI.ColumnCheck) return;
             if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;
+            OpenOwner(session);
+        }
+
+        /// <summary>打开一个会话行（Worker 会话 / [Loop] 页的 LoopRef / [Puppet] 页的留言板会话）。</summary>
+        private void OpenOwner(object owner)
+        {
+            if (owner is LoopRef loop)
+            {
+                LoopRequested?.Invoke(loop.Workspace, loop.SessionId);
+                return;
+            }
+            if (owner is not Session session) return;
             if (session.Id.StartsWith("puppet:", StringComparison.Ordinal))
             {
                 string rest = session.Id["puppet:".Length..];
@@ -534,6 +701,7 @@ namespace OpenLoop.App
             else OpenRequested?.Invoke(session);
         }
 
+
         // ---- Puppet 检查面：只读 + 选中，不改业务语义 ----
 
         internal string[] MenuItems() => _menu.Items.Select(i => i.Text ?? "").ToArray();
@@ -541,6 +709,28 @@ namespace OpenLoop.App
         internal string Selection => _project == LoopTag ? "[Loop]" : _project == PuppetTag ? "[Puppet]" : _project;
 
         internal string[] RowTitles() => _rows.Select(r => r.Title).ToArray();
+
+        /// <summary>Puppet 检查面：设搜索词并等到命中算完（全文搜索开关另用 SetFullText）。</summary>
+        internal string[] SetSearch(string query)
+        {
+            _searchDelay.Stop();
+            _txtSearch.Text = query ?? "";
+            RefreshRows();
+            // 命中在后台算：Puppet 动作等它落地再回，调用方拿到的是最终结果（最多 5 秒）
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (_search.Busy && DateTime.UtcNow < until)
+            {
+                Application.DoEvents();
+                Thread.Sleep(20);
+            }
+            return SearchHitLines();
+        }
+
+        /// <summary>Puppet 检查面：当前命中的子行（「第 n 轮 m 步：…」），用来核验全文搜索真的挂上了子行。</summary>
+        internal string[] SearchHitLines() => _rows
+            .SelectMany(r => r.SearchRows?.OfType<SearchRow>() ?? [])
+            .Select(h => h.Plain)
+            .ToArray();
 
         internal string[] CheckedRows() => _rows.Where(r => r.Selected).Select(r => r.Title).ToArray();
 

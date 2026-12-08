@@ -25,6 +25,12 @@ namespace OpenLoop.Core.Store
 
         public string Kind { get; init; }
         public string Severity { get; init; }
+
+        /// <summary>
+        /// 安全审查等级：high / medium / low（空 = 不是安全审查项）。
+        /// 安全审查项由宿主发起的安全回顾评估产出，单列进账本「安全审查」栏，不进 harness/source 分诊。
+        /// </summary>
+        public string Security { get; init; }
         public string Summary { get; init; }
         public string Evidence { get; init; }
         public string Suggestion { get; init; }
@@ -34,6 +40,49 @@ namespace OpenLoop.Core.Store
         /// 不进演进分诊与派单，只在账本的「人工核验 / Puppet 核验」两栏排队。
         /// </summary>
         public bool Regression { get; init; }
+    }
+
+    /// <summary>
+    /// 账本文件的跨进程锁：A 与 I 可能同时往同一个工作区的 findings.jsonl / triage.jsonl 追加，
+    /// 清理又要整文件重写。用同目录下的 ledger.lock 把「读—改—写」串起来：
+    /// 句柄独占、关掉即删（不在账本目录里留文件），拿不到锁最多等 2 秒，
+    /// 之后按原样继续（清理侧还有长度校验兜底）。
+    /// </summary>
+    public static class LedgerFileLock
+    {
+        private const int WaitMs = 2000;
+        private const int StepMs = 10;
+
+        public static IDisposable Acquire(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return null;
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, "ledger.lock");
+                for (int waited = 0; ; waited += StepMs)
+                {
+                    try
+                    {
+                        return new FileStream(path, FileMode.OpenOrCreate,
+                            FileAccess.ReadWrite, FileShare.None, 1,
+                            FileOptions.DeleteOnClose);
+                    }
+                    catch (IOException) when (waited < WaitMs)
+                    {
+                        Thread.Sleep(StepMs);
+                    }
+                    catch (Exception)
+                    {
+                        return null;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
     }
 
     /// <summary>
@@ -62,7 +111,8 @@ namespace OpenLoop.Core.Store
             string workspace, string summary,
             string source = "loop", string target = "unknown", string objectKind = "other",
             string kind = "other", string severity = "info",
-            string evidence = null, string suggestion = null, bool regression = false)
+            string evidence = null, string suggestion = null, bool regression = false,
+            string security = null)
         {
             if (string.IsNullOrWhiteSpace(workspace))
                 throw new ArgumentException("工作区不能为空", nameof(workspace));
@@ -82,13 +132,18 @@ namespace OpenLoop.Core.Store
                 summary = summary.Trim(),
                 evidence = evidence?.Trim(),
                 suggestion = suggestion?.Trim(),
-                regression
+                regression,
+                security = string.IsNullOrWhiteSpace(security) ? null : security.Trim().ToLowerInvariant()
             }, Json);
 
             lock (Gate)
             {
-                Directory.CreateDirectory(DirectoryPath(workspace));
-                File.AppendAllText(FilePath(workspace), line + "\n", new UTF8Encoding(false));
+                // 清理会整文件重写这本账：追加也走同一把跨进程锁，别在重写窗口里插一条进去
+                using (LedgerFileLock.Acquire(DirectoryPath(workspace)))
+                {
+                    Directory.CreateDirectory(DirectoryPath(workspace));
+                    File.AppendAllText(FilePath(workspace), line + "\n", new UTF8Encoding(false));
+                }
             }
             return id;
         }

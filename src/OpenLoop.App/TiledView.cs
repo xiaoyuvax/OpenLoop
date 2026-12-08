@@ -1014,22 +1014,6 @@ namespace OpenLoop.App
             return string.Join("\n", lines);
         }
 
-        /// <summary>最近一轮非正常中止（接口报错/额度耗尽等，不含用户停止）：方块画警示色外框。
-        /// 失败标记在壳里丢失时（如重启后重开历史会话），按失败轮正文前缀兜底。</summary>
-        private static bool Abnormal(TiledItem item) => item.Owner switch
-        {
-            Session session => session.Failed || FailedTurn(session.Book),
-            LoopView loop => loop.Failed || FailedTurn(loop.Book),
-            _ => false
-        };
-
-        private static bool FailedTurn(ChatTurnBook book)
-        {
-            var turn = book?.Turns.LastOrDefault();
-            return turn?.AssistantText?.StartsWith(OpenLoop.Core.Messages.ServerNotice.FailedPrefix,
-                StringComparison.Ordinal) == true;
-        }
-
         private static string WorkspaceOf(TiledItem item) => item.Owner switch
         {
             Session session => session.Workspace,
@@ -1182,20 +1166,15 @@ namespace OpenLoop.App
         private void ApplyState(TileBox tile)
         {
             var item = tile.Item;
-            Color status =
-                Abnormal(item) ? AbnormalColor
-                : Sleeping(item) ? SleepingColor
-                : item.Pinned ? PinnedColor
-                : Stopped(item) ? NormalStopColor
-                : Done(item) ? NormalDoneColor
-                : Color.Empty;
+            var kind = SessionVisuals.KindOf(item.Owner, item.Pinned);
+            Color status = SessionVisuals.TileBack(kind);
             Color state = status.A != 0 ? status
                 : ReferenceEquals(_dragTarget, tile) ? UiStyle.Accent
                 : Color.Transparent;
             if (tile.State == state) return;
             tile.State = state;
             bool lit = status.A != 0;
-            Color fore = lit ? ContrastOn(state) : Color.Empty;
+            Color fore = lit ? SessionVisuals.ContrastOn(state) : Color.Empty;
             tile.Overlay.BackColor = state;
             if (tile.Bar != null && !tile.Bar.IsDisposed)
                 tile.Bar.BackColor = lit ? state : UiStyle.SecondaryBack;
@@ -1230,48 +1209,6 @@ namespace OpenLoop.App
         }
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
-
-        /// <summary>状态高亮色：固定 = Tailwind Cyan 500 / 异常中止 = LightCoral / 睡眠 = 淡橙 / 用户停止 = MistyRose / 正常结束 = MintCream。
-        /// 高亮 = 标题栏背景 + 方块外框同一颜色连成整体，标题文字按底色明暗自动取对比色。睡眠优先于固定与停止。</summary>
-        private static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
-        private static readonly Color AbnormalColor = Color.FromArgb(0xF0, 0x80, 0x80);
-        private static readonly Color SleepingColor = Color.FromArgb(0xFF, 0xE7, 0xCC);
-        private static readonly Color NormalStopColor = Color.FromArgb(0xFF, 0xE4, 0xE1);
-        private static readonly Color NormalDoneColor = Color.FromArgb(0xF5, 0xFF, 0xFA);
-
-        /// <summary>浅底（如 MistyRose / MintCream）上白字看不清，按感知亮度切到固定深色文字（底色不随主题，文字也不能随主题）。</summary>
-        private static Color ContrastOn(Color back) =>
-            back.R * 0.299 + back.G * 0.587 + back.B * 0.114 > 180
-                ? Color.FromArgb(0x1F, 0x1F, 0x1F)
-                : Color.White;
-
-        /// <summary>运行中长时间没有真实输出（宿主计时自愈）：方块用淡橙高亮提醒用户查看。</summary>
-        private static bool Sleeping(TiledItem item) => item.Owner switch
-        {
-            Session session => session.Sleeping,
-            LoopView loop => loop.Sleeping,
-            _ => false
-        };
-
-        /// <summary>用户主动停止（非异常中止）：状态为 Interrupted 且不是失败轮。点击后由宿主恢复状态，标记随之消失。</summary>
-        private static bool Stopped(TiledItem item) => item.Owner switch
-        {
-            Session session => session.State == SessionState.Interrupted && !session.Failed
-                               && !FailedTurn(session.Book),
-            LoopView loop => loop.State == SessionState.Interrupted && !loop.Failed
-                             && !FailedTurn(loop.Book),
-            _ => false
-        };
-
-        /// <summary>模型输出完毕的正常结束（非用户停止、非异常）：状态为 Done 且不是失败轮。</summary>
-        private static bool Done(TiledItem item) => item.Owner switch
-        {
-            Session session => session.State == SessionState.Done && !session.Failed
-                               && !FailedTurn(session.Book),
-            LoopView loop => loop.State == SessionState.Done && !loop.Failed
-                             && !FailedTurn(loop.Book),
-            _ => false
-        };
 
         /// <summary>画圆角矩形边框：宽度/高度为矩形总尺寸，笔按外沿内收半个线宽绘制，四角一致。</summary>
         private static void DrawRounded(Graphics g, Pen pen, int x, int y, int w, int h, int radius)

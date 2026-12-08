@@ -15,7 +15,8 @@ namespace OpenLoop.App
 {
     /// <summary>
     /// 旁路（/btw）：拿当前会话的上下文，在工作区里跑一个一次性的 agent 任务，
-    /// 结果显示在会话右侧栏。只读——不并入会话历史，也没有输入框，不能继续对话。
+    /// 结果显示在会话右侧栏「旁路」页（只读，没有输入框、不能继续对话）。
+    /// 跑完不落成标签页：结果留在这页，同时另存一份会话历史（标题「旁路」），用户要翻再去会话列表点开。
     /// </summary>
     public partial class SideWorkView : UserControl
     {
@@ -35,7 +36,7 @@ namespace OpenLoop.App
         /// <summary>自愈重试表的键：同一个 SideWorkView 实例同一时刻只留一个重试。</summary>
         private readonly string _recoveryKey = "btw-" + Guid.NewGuid().ToString("N")[..8];
 
-        /// <summary>旁路一轮跑完（正常/失败/停止都触发）：宿主据此落盘并决定是否转成普通会话页。</summary>
+        /// <summary>旁路一轮跑完（正常/失败/停止都触发）：宿主据此把结果落进会话历史（只登记，不开标签页）。</summary>
         internal event Action<IReadOnlyList<ChatTurn>, string, string> Completed;
 
         public SideWorkView()
@@ -120,6 +121,7 @@ namespace OpenLoop.App
         {
             _userEpoch++;
             _book.Clear();
+            Interlocked.Exchange(ref _landed, 0);
             _lblStatus.Text = Localization.T("只读 · 尚未运行");
         }
 
@@ -130,15 +132,20 @@ namespace OpenLoop.App
             _cts?.Cancel();
         }
 
-        /// <summary>旁路跑完已被宿主落成会话页：清掉侧栏临时区，避免下次被挤走时重复建会话。</summary>
+        /// <summary>
+        /// 本轮结果已交给宿主落进会话历史（只登记，不开标签页）：结果继续留在侧栏这一页，
+        /// 只打上标记，避免下次被挤走/关壳时重复建一份旁路会话。
+        /// </summary>
         public void LandToSession()
         {
-            if (Interlocked.Exchange(ref _landed, 1) != 0) return;
-            RunOnUi(Reset);
+            Interlocked.Exchange(ref _landed, 1);
         }
 
         /// <summary>本轮结果是否已交给宿主落盘（LandToSession 置位）。</summary>
         private int _landed;
+
+        /// <summary>这一份旁路内容已经落过会话历史：再被挤走/关壳时不要重复落一份。</summary>
+        public bool Landed => Volatile.Read(ref _landed) != 0;
 
         /// <summary>免费额度自愈读的用户动作计数；这个旁路已关/已销毁返回 null（自愈据此收工）。</summary>
         private int? UserEpochOf() => _closed || IsDisposed ? null : _userEpoch;
@@ -490,8 +497,14 @@ namespace OpenLoop.App
                 _cts = null;
                 SetRunning(false);
                 RefreshChat();
-                // 旁路一轮结束（正常/失败/停止都算）：宿主落成旁路会话页，结果不丢、可继续对话
-                if (landOnFinish) Completed?.Invoke(Snapshot(), _model, _effort);
+                // 旁路一轮结束（正常/失败/停止都算）：宿主落一份会话历史，结果不丢、可继续对话；
+                // 侧栏这一页原样保留，不摘标签、不开会话页
+                if (landOnFinish)
+                {
+                    Completed?.Invoke(Snapshot(), _model, _effort);
+                    // 告诉用户结果同时进了会话历史（列表里按「旁路」标题找得到），免得以为跑完就没了
+                    _lblStatus.Text = _lblStatus.Text + " · " + Localization.T("SideWorkLandedHint");
+                }
             }
         }
 

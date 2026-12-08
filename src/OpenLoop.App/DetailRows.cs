@@ -18,7 +18,9 @@ namespace OpenLoop.App
         internal const int ContextRowHeight = 32;
         internal const int IconSize = 26;
         internal const int ContextWidth = 92;
-        internal const int GridGap = 8;
+
+        /// <summary>信息区与下方按钮组的间距：约一行高（此前 8 像素，两组贴在一起分不开）。</summary>
+        internal const int GroupGap = RowHeight;
 
         /// <summary>上下文上限下拉：0 = 自动（目录 / 内置表 / 默认），其余是固定窗口。</summary>
         internal static readonly (string Label, int Value)[] ContextChoices =
@@ -33,17 +35,19 @@ namespace OpenLoop.App
         ];
 
         /// <summary>
-        /// 七行网格：工作区 / 会话 id / 模型 / 强度 / 上下文 / 成本 + 状态 / 留白行。
+        /// 详情网格：工作区 / 会话 id / 模型 / 强度 / 上下文 / 中间各数据行 / 留白行。
+        /// Loop 详情页比 Worker 多「开始」「轮次」两行，行数由 <paramref name="rows"/> 给。
         /// 与下方按钮组的间隔用最后一行空行给，不用 Margin：Margin 会被缩放与重排改大，
         /// 而 0 怎么乘都还是 0，间隔因此不会随 resize 变成一大片空白。
         /// </summary>
-        internal static void ConfigureGrid(TableLayoutPanel grid)
+        /// <param name="rows">行数：Worker 详情页 7 行（6 数据行 + 留白）；Loop 详情页多「开始」「轮次」两行，用 9 行。</param>
+        internal static void ConfigureGrid(TableLayoutPanel grid, int rows = 7)
         {
             grid.ColumnCount = 2;
-            grid.RowCount = 7;
+            grid.RowCount = rows;
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < rows; i++)
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0F));
             // 有人（缩放的往返、容器重排）给网格写 Margin 就立刻清零：间隔由最后一行空行承担，
             // 一旦 Margin 被写成几百像素，按钮组会被顶到侧栏底部之外、逼出滚动条，而且不会自己恢复。
@@ -67,15 +71,23 @@ namespace OpenLoop.App
             int workspace = Dip(grid, WorkspaceRowHeight);
             int row = Dip(grid, RowHeight);
             int context = Dip(grid, ContextRowHeight);
-            int gap = Dip(grid, GridGap);
+            int gap = Dip(grid, GroupGap);
+            // 行分配按实际行数走，不写死索引：前五行固定（工作区 / 会话 id / 模型 / 强度 / 上下文），
+            // 中间各行一律数据行、末行留白。Loop 详情页比 Worker 多「开始」「轮次」两行，
+            // 行数不同就换不来这一套通用分配，两边又得各写一份布局。
             grid.RowStyles[0].Height = workspace;
             grid.RowStyles[1].Height = row;
             grid.RowStyles[2].Height = row;
             grid.RowStyles[3].Height = row;
             grid.RowStyles[4].Height = context;
-            grid.RowStyles[5].Height = row;
-            grid.RowStyles[6].Height = gap;
-            grid.Height = workspace + row + row + row + context + row + gap;
+            int height = workspace + row * 3 + context;
+            for (int i = 5; i < grid.RowCount - 1; i++)
+            {
+                grid.RowStyles[i].Height = row;
+                height += row;
+            }
+            grid.RowStyles[grid.RowCount - 1].Height = gap;
+            grid.Height = height + gap;
 
             if (grid.GetControlFromPosition(0, 0) is FlowLayoutPanel ws)
             {
@@ -124,6 +136,23 @@ namespace OpenLoop.App
             label.Font = new Font("Segoe UI", 9F);
             label.ForeColor = UiStyle.Muted;
             label.Margin = new Padding(0);
+        }
+
+        /// <summary>
+        /// 详情页「会话 ID」行：点击把会话 ID 复制到剪贴板，并强制弹出 tooltip 提示已复制。
+        /// label 自身仍显示「会话 ID: &lt;id&gt;」，复制的只有裸 id。
+        /// </summary>
+        internal static void EnableSessionIdCopy(AntdUI.Label label, ToolTip tips, Func<string> id)
+        {
+            label.Cursor = Cursors.Hand;
+            label.Click += (_, _) =>
+            {
+                string value = id();
+                if (string.IsNullOrWhiteSpace(value)) return;
+                try { Clipboard.SetText(value); }
+                catch { return; }
+                tips.Show(Localization.T("SessionIdCopied"), label);
+            };
         }
 
         /// <summary>紧跟后面控件的标签：宽度按文本算，不参与流式拉伸。</summary>

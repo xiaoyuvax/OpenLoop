@@ -128,15 +128,20 @@ namespace OpenLoop.Core.Agent
         /// <summary>
         /// 按轮（旧行为）：正文之后又出现思维/工具就另起一段。
         /// 正文停在句子中间时不分段：模型常在答案写到一半时插一次工具调用，断在这里会把一句话劈到两个折叠区之间。
+        /// 每段携带本段内容开始时已发起的模型请求数作为锚点（宿主消息按 Step 落到对应段后），
+        /// 但 StepSpan 保持 0 = 按轮：界面据此不显示「第 N 步」，观感与旧行为一致。
         /// </summary>
         private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderRoundPhases()
         {
             var phases = new List<(int Step, int StepSpan, string Thinking, string Answer)>();
             var thinking = new StringBuilder();
             var answer = new StringBuilder();
+            int step = 0, phaseStep = 0;
+            bool started = false;
             foreach (var block in _blocks)
             {
-                if (block.Step > 0) continue;
+                if (block.Step > 0) { step = block.Step; continue; }
+                if (!started) { phaseStep = step; started = true; }
                 if (block.Answer)
                 {
                     answer.Append(block.Text);
@@ -144,14 +149,15 @@ namespace OpenLoop.Core.Agent
                 }
                 if (answer.Length > 0 && EndsAtBreak(answer))
                 {
-                    phases.Add((0, 0, thinking.ToString().TrimEnd(), answer.ToString()));
+                    phases.Add((phaseStep, 0, thinking.ToString().TrimEnd(), answer.ToString()));
                     thinking.Clear();
                     answer.Clear();
+                    phaseStep = step; started = true;   // 当前非正文块开启下一段
                 }
                 if (thinking.Length > 0) thinking.Append("\n\n");
                 thinking.Append(block.Text.ToString().TrimEnd());
             }
-            phases.Add((0, 0, thinking.ToString().TrimEnd(), answer.ToString()));
+            phases.Add((phaseStep, 0, thinking.ToString().TrimEnd(), answer.ToString()));
             return phases;
         }
 

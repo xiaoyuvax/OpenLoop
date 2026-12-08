@@ -126,6 +126,7 @@ namespace OpenLoop.App
         private CheckedListBox _lstModels;
 
         private AntdUI.TabPage _pageCollab;
+        private AntdUI.TabPage _pageLedger;
         private TableLayoutPanel _collab;
         private AntdUI.Label _lblEnableCollab;
         private FlowLayoutPanel _enableCollabFlow;
@@ -172,6 +173,7 @@ namespace OpenLoop.App
             _pageHooks = new AntdUI.TabPage();
             _pageMcp = new AntdUI.TabPage();
             _pageCollab = new AntdUI.TabPage();
+            _pageLedger = new AntdUI.TabPage();
 
             _skills = new TableLayoutPanel();
             _skillHeader = new TableLayoutPanel();
@@ -368,6 +370,10 @@ namespace OpenLoop.App
             _pageCollab.Text = Localization.T("TabCollab");
             _pageCollab.ReadOnly = true;
             _pageCollab.Dock = DockStyle.Fill;
+
+            _pageLedger.Text = Localization.T("TabLedger");
+            _pageLedger.ReadOnly = true;
+            _pageLedger.Dock = DockStyle.Fill;
 
             // 普通
             _general.Dock = DockStyle.Fill;
@@ -1156,10 +1162,12 @@ namespace OpenLoop.App
             _tabs.Pages.Add(_pageHooks);
             _tabs.Pages.Add(_pageMcp);
             _tabs.Pages.Add(_pageCollab);
+            _tabs.Pages.Add(_pageLedger);
             _tabs.SelectedIndexChanged += OnSelectedTabChanged;
             InitPluginsPage(_pagePlugins);
             InitExtensionPage(_pageHooks, OpenLoop.Core.Store.HarnessObjects.Hook);
             InitExtensionPage(_pageMcp, OpenLoop.Core.Store.HarnessObjects.Mcp);
+            InitLedgerPage(_pageLedger);
 
             _buttons.Dock = DockStyle.Fill;
             _buttons.FlowDirection = FlowDirection.RightToLeft;

@@ -64,6 +64,12 @@ namespace OpenLoop.App
         public AntdUI.TabPage Page { get; set; }
         public SessionView View { get; set; }
 
+        /// <summary>
+        /// 全文搜索命中的子行（只在内存，不落盘）：会话列表按它挂树形子行；
+        /// 由 <see cref="SessionSearchIndex"/> 在后台算好后填进来，搜索词变空时清掉。
+        /// </summary>
+        public List<object> SearchRows { get; set; }
+
         /// <summary>会话列表的「活动时间」列：会话按最后活动倒序，列里也显示它，并带日期（只给时:分会被当成时钟）。</summary>
         public string Started => LastActiveAt.ToString("MM-dd HH:mm");
 
@@ -81,7 +87,7 @@ namespace OpenLoop.App
         /// <summary>[Loop] 页的行：标题按 Loop 规格带前缀。</summary>
         public bool IsLoop { get; init; }
 
-        /// <summary>旁路会话（/btw 跑成独立标签页）：标题带「旁路 ·」前缀，会话列表用旁路图标；与普通会话一样可继续对话，只是初始只读。</summary>
+        /// <summary>旁路会话（/btw 跑完落成的一份历史）：标题带「旁路 ·」前缀，会话列表用旁路图标；只在用户点开时才成标签页。</summary>
         public bool IsSideWork { get; init; }
 
         /// <summary>[Puppet] 页的行：留言板上的会话，标题用不同颜色 + 图标标识。</summary>

@@ -1030,6 +1030,8 @@ namespace OpenLoop.App
         private void OnSelectedTabChanged(object sender, EventArgs e)
         {
             if (_tabs.SelectedTab == _pageTools) OnRefreshStats(sender, e);
+            // 账本页懒加载：切到这一页才扫 dropped 条目与占用（大盘账本不必在打开设置时读）
+            if (_tabs.SelectedTab == _pageLedger) EnsureLedgerScanned();
             // 模型/插件页都列内置通道：打开就重新探一次（opencode 可能在壳起来之后才启动）
             if (_tabs.SelectedTab == _pageModels || _tabs.SelectedTab == _pagePlugins)
             {

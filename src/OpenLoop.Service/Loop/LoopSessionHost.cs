@@ -83,6 +83,9 @@ namespace OpenLoop.Service.Loop
         public int? ContextTokens { get; set; }
         public int ContextLimit { get; set; }
         public int Steps { get; set; }
+
+        /// <summary>会话开始时间（首次登账那一刻，从 loops.json 读回）；详情页显示「开始」。</summary>
+        public DateTimeOffset StartedAt { get; set; }
         public string Parent { get; set; }
 
         /// <summary>
@@ -104,10 +107,16 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>用户手动跳过本地限流的剩余秒数（0 = 没跳过）。</summary>
         public int ThrottleSkipSeconds { get; set; }
+
+        /// <summary>宿主安全通知序号与正文（每发一条 +1）：界面按 Seq 判断有没有新的要弹。</summary>
+        public int SecurityNoticeSeq { get; set; }
+        public string SecurityNotice { get; set; }
         public List<LoopTurn> Turns { get; set; } = [];
         public List<string> Pending { get; set; } = [];
         public List<bool> PendingAuto { get; set; } = [];
         public List<string> PendingNotice { get; set; } = [];
+        public List<bool> PendingImmediate { get; set; } = [];
+        public List<string> PendingTag { get; set; } = [];
         public List<LoopPromptView> Prompts { get; set; } = [];
     }
 
@@ -226,6 +235,8 @@ namespace OpenLoop.Service.Loop
                 .FirstOrDefault(i => LoopLedgerRef_SamePath(i.Workspace, session.Workspace)
                                      && string.Equals(i.Id, session.Id, StringComparison.Ordinal));
             session.Title = ledger.Title;
+            // 开始时间取账本里首次登账那一刻（旧账本没有这一项就留建会话时刻）：详情页「开始」
+            if (ledger.StartedAt != default) session.StartedAt = ledger.StartedAt;
 
             lock (_lock) _sessions[session.Id] = session;
             // 老会话从来没有标题（自动总结只在收尾时试过、失败就放弃）：打开时补一次。
@@ -685,6 +696,7 @@ namespace OpenLoop.Service.Loop
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
             Steps = session.Steps,
+            StartedAt = session.StartedAt,
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
@@ -733,6 +745,7 @@ namespace OpenLoop.Service.Loop
                 ? session.ContextLimit
                 : ModelCatalog.ContextLimit(session.Model, session.Settings()),
             Steps = session.Steps,
+            StartedAt = session.StartedAt,
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
@@ -767,11 +780,15 @@ namespace OpenLoop.Service.Loop
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
             PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),
+            PendingImmediate = session.Pending.Select(p => p.Immediate).ToList(),
+            PendingTag = session.Pending.Select(p => p.Tag).ToList(),
             ThrottleSeq = session.ThrottleSeq,
             ThrottleModel = session.ThrottleModel,
             ThrottlePerMinute = perMinute,
             ThrottleWaitedMs = session.ThrottleWaitedMs,
             ThrottleWaiting = waiting,
+            SecurityNoticeSeq = session.SecurityNoticeSeq,
+            SecurityNotice = session.SecurityNotice,
             ThrottleRemaining = OpenLoop.Core.Reasoning.CallRate.Remaining(session.Model, perMinute),
             ThrottleSkipSeconds = (int)Math.Ceiling(
                 OpenLoop.Core.Reasoning.CallRate.SkipRemaining(session.Model).TotalSeconds),

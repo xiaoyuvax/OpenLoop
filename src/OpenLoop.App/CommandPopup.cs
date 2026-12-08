@@ -45,17 +45,42 @@ namespace OpenLoop.App
         internal int PreferredHeight => Math.Max(1, MaxRows) * RowHeight + Dip(8);
 
         /// <summary>
-        /// 浮到输入区正上方（同一父容器里），宽度与输入区一致；上方空间不够就压缩，
-        /// 至少留一行，绝不挤压输入框本身（旧的“占一行”方案会把输入框压成一条线）。
+        /// 浮到输入区正上方，宽度与输入区一致；上方空间不够就压缩，至少留一行，
+        /// 绝不挤压输入框本身（旧的“占一行”方案会把输入框压成一条线）。
         /// </summary>
+        /// <remarks>
+        /// 锚点允许挂在别的父容器里（新建会话页的输入区在页面中部的 _composer 里，浮层挂在整页上才有地方向上展开）：
+        /// 一律按屏幕坐标换算，再折回浮层父容器的客户区坐标；越界会钳回容器内，否则会被父窗口裁掉、看着像“浮层不显示”。
+        /// </remarks>
         internal void PlaceAbove(Control anchor)
         {
-            if (anchor == null || anchor.Parent != Parent) return;
+            var parent = Parent;
+            if (anchor == null || parent == null) return;
             int gap = Dip(4);
-            int left = anchor.Left + anchor.Padding.Left;
-            int width = Math.Max(Dip(160), anchor.Width - anchor.Padding.Horizontal);
-            int height = Math.Min(PreferredHeight, Math.Max(RowHeight + Dip(8), anchor.Top - gap));
-            Bounds = new Rectangle(left, anchor.Top - gap - height, width, height);
+            if (anchor.Parent == parent)
+            {
+                int left0 = anchor.Left + anchor.Padding.Left;
+                int width0 = Math.Max(Dip(160), anchor.Width - anchor.Padding.Horizontal);
+                int height0 = Math.Min(PreferredHeight, Math.Max(RowHeight + Dip(8), anchor.Top - gap));
+                Bounds = new Rectangle(left0, anchor.Top - gap - height0, width0, height0);
+                BringToFront();
+                return;
+            }
+
+            // 不同父容器（新建会话页）：按屏幕坐标换算，再钳回浮层父容器的客户区内，
+            // 否则会跑到容器外被布局/兄弟面板盖住，看着像“浮层不显示”。
+            Rectangle area = anchor.RectangleToScreen(anchor.ClientRectangle);
+            Rectangle room = parent.RectangleToScreen(parent.ClientRectangle);
+            // 布局还没完成（尺寸为 0）时不摆：摆出来只会贴着容器左上角缩成一条
+            if (area.Width <= 0 || room.Width <= 0 || room.Height <= 0) return;
+            int innerLeft = area.Left + anchor.Padding.Left;
+            int innerWidth = Math.Max(0, area.Width - anchor.Padding.Horizontal);
+            int available = area.Top - gap - room.Top;
+            int height = Math.Min(PreferredHeight, Math.Max(RowHeight + Dip(8), available));
+            int width = Math.Min(room.Width, Math.Max(Dip(160), innerWidth));
+            int left = Math.Clamp(innerLeft - room.Left, 0, Math.Max(0, room.Width - width));
+            int top = Math.Max(0, available - height);
+            Bounds = new Rectangle(left, top, width, height);
             BringToFront();
         }
 

@@ -27,45 +27,57 @@ namespace OpenLoop.App
         private AntdUI.TabPage _tabUnknown;
         private AntdUI.TabPage _tabSource;
         private AntdUI.TabPage _tabHarness;
+        private AntdUI.TabPage _tabSecurity;
         private AntdUI.TabPage _tabVerifyManual;
         private AntdUI.TabPage _tabVerifyPuppet;
         private AntdUI.Button _btnImprove;
         private ToolTip _tips;
         private TableLayoutPanel _pageSource;
         private TableLayoutPanel _pageHarness;
+        private TableLayoutPanel _pageSecurity;
         private TableLayoutPanel _pageUnknown;
         private FlowLayoutPanel _filterSource;
         private FlowLayoutPanel _filterHarness;
+        private FlowLayoutPanel _filterSecurity;
         private FlowLayoutPanel _filterUnknown;
         private AntdUI.Input _txtSearchSource;
         private AntdUI.Input _txtSearchHarness;
+        private AntdUI.Input _txtSearchSecurity;
         private AntdUI.Input _txtSearchUnknown;
         private AntdUI.Select _cboTypeSource;
         private AntdUI.Select _cboTypeHarness;
         private AntdUI.Select _cboTypeUnknown;
         private AntdUI.Select _cboStatusSource;
         private AntdUI.Select _cboStatusHarness;
+        private AntdUI.Select _cboStatusSecurity;
         private AntdUI.Select _cboStatusUnknown;
         private AntdUI.Select _cboLevelSource;
         private AntdUI.Select _cboLevelHarness;
+        private AntdUI.Select _cboLevelSecurity;
         private AntdUI.Select _cboLevelUnknown;
         private CheckedListBox _lstSource;
         private CheckedListBox _lstHarness;
+        private CheckedListBox _lstSecurity;
         private CheckedListBox _lstUnknown;
         private TableLayoutPanel _barSource;
         private TableLayoutPanel _barHarness;
+        private TableLayoutPanel _barSecurity;
         private TableLayoutPanel _barUnknown;
         private FlowLayoutPanel _groupSourceLeft;
         private FlowLayoutPanel _groupSourceRight;
         private FlowLayoutPanel _groupHarnessLeft;
         private FlowLayoutPanel _groupHarnessRight;
+        private FlowLayoutPanel _groupSecurityLeft;
+        private FlowLayoutPanel _groupSecurityRight;
         private FlowLayoutPanel _groupUnknownLeft;
         private FlowLayoutPanel _groupUnknownRight;
         private AntdUI.Button _btnSelectAllSource;
         private AntdUI.Button _btnSelectAllHarness;
+        private AntdUI.Button _btnSelectAllSecurity;
         private AntdUI.Button _btnSelectAllUnknown;
         private AntdUI.Button _btnDeleteSource;
         private AntdUI.Button _btnDeleteHarness;
+        private AntdUI.Button _btnDeleteSecurity;
         private AntdUI.Button _btnDeleteUnknown;
         private AntdUI.Checkbox _chkHideDoneSource;
         private AntdUI.Checkbox _chkHideDoneHarness;
@@ -73,6 +85,8 @@ namespace OpenLoop.App
         private AntdUI.Button _btnCleanupHarness;
         private AntdUI.Button _btnSourceStart;
         private AntdUI.Button _btnSourceRefresh;
+        private AntdUI.Button _btnSecurityStart;
+        private AntdUI.Button _btnSecurityRefresh;
         private AntdUI.Button _btnEvalStart;
         private AntdUI.Button _btnAdopt;
         private AntdUI.Button _btnHarnessRefresh;
@@ -143,6 +157,7 @@ namespace OpenLoop.App
             _tabUnknown = new AntdUI.TabPage();
             _tabSource = new AntdUI.TabPage();
             _tabHarness = new AntdUI.TabPage();
+            _tabSecurity = new AntdUI.TabPage();
             _tabVerifyManual = new AntdUI.TabPage();
             _tabVerifyPuppet = new AntdUI.TabPage();
             _pageVerifyManual = new TableLayoutPanel();
@@ -170,39 +185,50 @@ namespace OpenLoop.App
             _btnVerifyPuppetRefresh = new AntdUI.Button();
             _pageSource = new TableLayoutPanel();
             _pageHarness = new TableLayoutPanel();
+            _pageSecurity = new TableLayoutPanel();
             _pageUnknown = new TableLayoutPanel();
             _filterSource = new FlowLayoutPanel();
             _filterHarness = new FlowLayoutPanel();
+            _filterSecurity = new FlowLayoutPanel();
             _filterUnknown = new FlowLayoutPanel();
             _txtSearchSource = new AntdUI.Input();
             _txtSearchHarness = new AntdUI.Input();
+            _txtSearchSecurity = new AntdUI.Input();
             _txtSearchUnknown = new AntdUI.Input();
             _cboTypeSource = new AntdUI.Select();
             _cboTypeHarness = new AntdUI.Select();
             _cboTypeUnknown = new AntdUI.Select();
             _cboStatusSource = new AntdUI.Select();
             _cboStatusHarness = new AntdUI.Select();
+            _cboStatusSecurity = new AntdUI.Select();
             _cboStatusUnknown = new AntdUI.Select();
             _cboLevelSource = new AntdUI.Select();
             _cboLevelHarness = new AntdUI.Select();
+            _cboLevelSecurity = new AntdUI.Select();
             _cboLevelUnknown = new AntdUI.Select();
             _lstSource = new CheckedListBox();
             _lstHarness = new CheckedListBox();
+            _lstSecurity = new CheckedListBox();
             _lstUnknown = new CheckedListBox();
             _barSource = new TableLayoutPanel();
             _barHarness = new TableLayoutPanel();
+            _barSecurity = new TableLayoutPanel();
             _barUnknown = new TableLayoutPanel();
             _groupSourceLeft = new FlowLayoutPanel();
             _groupSourceRight = new FlowLayoutPanel();
             _groupHarnessLeft = new FlowLayoutPanel();
             _groupHarnessRight = new FlowLayoutPanel();
+            _groupSecurityLeft = new FlowLayoutPanel();
+            _groupSecurityRight = new FlowLayoutPanel();
             _groupUnknownLeft = new FlowLayoutPanel();
             _groupUnknownRight = new FlowLayoutPanel();
             _btnSelectAllSource = new AntdUI.Button();
             _btnSelectAllHarness = new AntdUI.Button();
+            _btnSelectAllSecurity = new AntdUI.Button();
             _btnSelectAllUnknown = new AntdUI.Button();
             _btnDeleteSource = new AntdUI.Button();
             _btnDeleteHarness = new AntdUI.Button();
+            _btnDeleteSecurity = new AntdUI.Button();
             _btnDeleteUnknown = new AntdUI.Button();
             _chkHideDoneSource = new AntdUI.Checkbox();
             _chkHideDoneHarness = new AntdUI.Checkbox();
@@ -210,6 +236,8 @@ namespace OpenLoop.App
             _btnCleanupHarness = new AntdUI.Button();
             _btnSourceStart = new AntdUI.Button();
             _btnSourceRefresh = new AntdUI.Button();
+            _btnSecurityStart = new AntdUI.Button();
+            _btnSecurityRefresh = new AntdUI.Button();
             _btnEvalStart = new AntdUI.Button();
             _btnAdopt = new AntdUI.Button();
             _btnHarnessRefresh = new AntdUI.Button();
@@ -413,6 +441,10 @@ namespace OpenLoop.App
             _tabHarness.Padding = new Padding(6);
             _tabHarness.Dock = DockStyle.Fill;
 
+            _tabSecurity.Text = Localization.T("LedgerSecurityTab");
+            _tabSecurity.Padding = new Padding(6);
+            _tabSecurity.Dock = DockStyle.Fill;
+
             _pageSource.Dock = DockStyle.Fill;
             _pageSource.ColumnCount = 1;
             _pageSource.RowCount = 3;
@@ -430,6 +462,15 @@ namespace OpenLoop.App
             _pageHarness.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _pageHarness.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _pageHarness.Margin = new Padding(0);
+
+            _pageSecurity.Dock = DockStyle.Fill;
+            _pageSecurity.ColumnCount = 1;
+            _pageSecurity.RowCount = 3;
+            _pageSecurity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _pageSecurity.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _pageSecurity.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _pageSecurity.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _pageSecurity.Margin = new Padding(0);
 
             _pageUnknown.Dock = DockStyle.Fill;
             _pageUnknown.ColumnCount = 1;
@@ -449,6 +490,11 @@ namespace OpenLoop.App
             _filterHarness.FlowDirection = FlowDirection.LeftToRight;
             _filterHarness.WrapContents = false;
             _filterHarness.Margin = new Padding(0);
+
+            _filterSecurity.Dock = DockStyle.Fill;
+            _filterSecurity.FlowDirection = FlowDirection.LeftToRight;
+            _filterSecurity.WrapContents = false;
+            _filterSecurity.Margin = new Padding(0);
 
             _filterUnknown.Dock = DockStyle.Fill;
             _filterUnknown.FlowDirection = FlowDirection.LeftToRight;
@@ -472,6 +518,15 @@ namespace OpenLoop.App
             _txtSearchHarness.Margin = new Padding(0, 4, 8, 0);
             _txtSearchHarness.Tag = _lstHarness;
             _txtSearchHarness.TextChanged += OnFilterChanged;
+
+            _txtSearchSecurity.Size = new Size(260, 30);
+            _txtSearchSecurity.Radius = 8;
+            _txtSearchSecurity.BorderWidth = 1;
+            _txtSearchSecurity.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _txtSearchSecurity.PlaceholderText = Localization.T("搜索编号 / 摘要 / 证据");
+            _txtSearchSecurity.Margin = new Padding(0, 4, 8, 0);
+            _txtSearchSecurity.Tag = _lstSecurity;
+            _txtSearchSecurity.TextChanged += OnFilterChanged;
 
             _txtSearchUnknown.Size = new Size(260, 30);
             _txtSearchUnknown.Radius = 8;
@@ -522,6 +577,14 @@ namespace OpenLoop.App
             _cboStatusHarness.Tag = _lstHarness;
             _cboStatusHarness.SelectedValueChanged += OnFilterChanged;
 
+            _cboStatusSecurity.Width = 116;
+            _cboStatusSecurity.Height = 30;
+            _cboStatusSecurity.Radius = 8;
+            _cboStatusSecurity.ListAutoWidth = true;
+            _cboStatusSecurity.Margin = new Padding(0, 4, 8, 0);
+            _cboStatusSecurity.Tag = _lstSecurity;
+            _cboStatusSecurity.SelectedValueChanged += OnFilterChanged;
+
             _cboStatusUnknown.Width = 116;
             _cboStatusUnknown.Height = 30;
             _cboStatusUnknown.Radius = 8;
@@ -545,6 +608,14 @@ namespace OpenLoop.App
             _cboLevelHarness.Margin = new Padding(0, 4, 8, 0);
             _cboLevelHarness.Tag = _lstHarness;
             _cboLevelHarness.SelectedValueChanged += OnFilterChanged;
+
+            _cboLevelSecurity.Width = 108;
+            _cboLevelSecurity.Height = 30;
+            _cboLevelSecurity.Radius = 8;
+            _cboLevelSecurity.ListAutoWidth = true;
+            _cboLevelSecurity.Margin = new Padding(0, 4, 8, 0);
+            _cboLevelSecurity.Tag = _lstSecurity;
+            _cboLevelSecurity.SelectedValueChanged += OnFilterChanged;
 
             _cboLevelUnknown.Width = 108;
             _cboLevelUnknown.Height = 30;
@@ -600,6 +671,12 @@ namespace OpenLoop.App
             _cboStatusHarness.Items.Add(new AntdUI.SelectItem(Localization.T("已处理")) { Tag = FindingTriage.Done });
             _cboStatusHarness.SelectedIndex = 0;
 
+            _cboStatusSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            _cboStatusSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
+            _cboStatusSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
+            _cboStatusSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("已处理")) { Tag = FindingTriage.Done });
+            _cboStatusSecurity.SelectedIndex = 0;
+
             _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
             _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
             _cboStatusUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
@@ -620,6 +697,12 @@ namespace OpenLoop.App
             _cboLevelHarness.Items.Add(new AntdUI.SelectItem("info") { Tag = "info" });
             _cboLevelHarness.SelectedIndex = 0;
 
+            _cboLevelSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerSecurityGradeAll")) { Tag = "" });
+            _cboLevelSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerSecurityHigh")) { Tag = FindingTriage.SecurityHigh });
+            _cboLevelSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerSecurityMedium")) { Tag = FindingTriage.SecurityMedium });
+            _cboLevelSecurity.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerSecurityLow")) { Tag = FindingTriage.SecurityLow });
+            _cboLevelSecurity.SelectedIndex = 0;
+
             _cboLevelUnknown.Items.Add(new AntdUI.SelectItem(Localization.T("全部级别")) { Tag = "" });
             _cboLevelUnknown.Items.Add(new AntdUI.SelectItem("high") { Tag = "high" });
             _cboLevelUnknown.Items.Add(new AntdUI.SelectItem("warn") { Tag = "warn" });
@@ -636,12 +719,16 @@ namespace OpenLoop.App
             _filterHarness.Controls.Add(_cboStatusHarness);
             _filterHarness.Controls.Add(_cboLevelHarness);
 
+            _filterSecurity.Controls.Add(_txtSearchSecurity);
+            _filterSecurity.Controls.Add(_cboStatusSecurity);
+            _filterSecurity.Controls.Add(_cboLevelSecurity);
+
             _filterUnknown.Controls.Add(_txtSearchUnknown);
             _filterUnknown.Controls.Add(_cboTypeUnknown);
             _filterUnknown.Controls.Add(_cboStatusUnknown);
             _filterUnknown.Controls.Add(_cboLevelUnknown);
 
-            foreach (var list in new[] { _lstSource, _lstHarness, _lstUnknown })
+            foreach (var list in new[] { _lstSource, _lstHarness, _lstSecurity, _lstUnknown })
             {
                 list.Dock = DockStyle.Fill;
                 list.IntegralHeight = false;
@@ -659,7 +746,7 @@ namespace OpenLoop.App
             // 底部操作条：贴列表左右边界各一组。左组 = 次要操作与状态（全选 / 删除 / 隐藏已处理 / 清理已处理 / 刷新状态），
             // 右组 = 主操作（启动处理会话 / 启动评测 / 演进一轮 / 启动分诊），中间是弹性空档（Harness 栏放候选包状态）。
             // 每栏都是三格：左组（AutoSize）· 中间弹性空档 · 右组（AutoSize）。
-            foreach (var bar in new[] { _barSource, _barHarness, _barUnknown })
+            foreach (var bar in new[] { _barSource, _barHarness, _barSecurity, _barUnknown })
             {
                 bar.Dock = DockStyle.Fill;
                 bar.ColumnCount = 3;
@@ -671,7 +758,7 @@ namespace OpenLoop.App
                 bar.Margin = new Padding(0);
             }
 
-            foreach (var group in new[] { _groupSourceLeft, _groupSourceRight, _groupHarnessLeft, _groupHarnessRight, _groupUnknownLeft, _groupUnknownRight })
+            foreach (var group in new[] { _groupSourceLeft, _groupSourceRight, _groupHarnessLeft, _groupHarnessRight, _groupSecurityLeft, _groupSecurityRight, _groupUnknownLeft, _groupUnknownRight })
             {
                 group.AutoSize = true;
                 group.AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -680,10 +767,12 @@ namespace OpenLoop.App
             }
             _groupSourceLeft.FlowDirection = FlowDirection.LeftToRight;
             _groupHarnessLeft.FlowDirection = FlowDirection.LeftToRight;
+            _groupSecurityLeft.FlowDirection = FlowDirection.LeftToRight;
             _groupUnknownLeft.FlowDirection = FlowDirection.LeftToRight;
             // 右组从右往左排：第一个加进去的贴最右，加序即「主操作在前」
             _groupSourceRight.FlowDirection = FlowDirection.RightToLeft;
             _groupHarnessRight.FlowDirection = FlowDirection.RightToLeft;
+            _groupSecurityRight.FlowDirection = FlowDirection.RightToLeft;
             _groupUnknownRight.FlowDirection = FlowDirection.RightToLeft;
 
             _btnSelectAllSource.Text = Localization.T("全选");
@@ -699,6 +788,13 @@ namespace OpenLoop.App
             _btnSelectAllHarness.Margin = new Padding(0, 6, 8, 0);
             _btnSelectAllHarness.Tag = _lstHarness;
             _btnSelectAllHarness.Click += OnSelectAll;
+
+            _btnSelectAllSecurity.Text = Localization.T("全选");
+            _btnSelectAllSecurity.Radius = 8;
+            _btnSelectAllSecurity.Size = new Size(72, 32);
+            _btnSelectAllSecurity.Margin = new Padding(0, 6, 8, 0);
+            _btnSelectAllSecurity.Tag = _lstSecurity;
+            _btnSelectAllSecurity.Click += OnSelectAll;
 
             _btnSelectAllUnknown.Text = Localization.T("全选");
             _btnSelectAllUnknown.Radius = 8;
@@ -720,6 +816,13 @@ namespace OpenLoop.App
             _btnDeleteHarness.Margin = new Padding(0, 6, 8, 0);
             _btnDeleteHarness.Tag = _lstHarness;
             _btnDeleteHarness.Click += OnDelete;
+
+            _btnDeleteSecurity.Text = Localization.T("删除");
+            _btnDeleteSecurity.Radius = 8;
+            _btnDeleteSecurity.Size = new Size(72, 32);
+            _btnDeleteSecurity.Margin = new Padding(0, 6, 8, 0);
+            _btnDeleteSecurity.Tag = _lstSecurity;
+            _btnDeleteSecurity.Click += OnDelete;
 
             _btnDeleteUnknown.Text = Localization.T("删除");
             _btnDeleteUnknown.Radius = 8;
@@ -778,6 +881,19 @@ namespace OpenLoop.App
             _btnSourceRefresh.Size = new Size(110, 32);
             _btnSourceRefresh.Margin = new Padding(0, 6, 8, 0);
             _btnSourceRefresh.Click += OnRefresh;
+
+            _btnSecurityStart.Type = AntdUI.TTypeMini.Primary;
+            _btnSecurityStart.Text = Localization.T("启动处理会话");
+            _btnSecurityStart.Radius = 8;
+            _btnSecurityStart.Size = new Size(150, 32);
+            _btnSecurityStart.Margin = new Padding(0, 6, 8, 0);
+            _btnSecurityStart.Click += OnSecurityStart;
+
+            _btnSecurityRefresh.Text = Localization.T("刷新状态");
+            _btnSecurityRefresh.Radius = 8;
+            _btnSecurityRefresh.Size = new Size(110, 32);
+            _btnSecurityRefresh.Margin = new Padding(0, 6, 8, 0);
+            _btnSecurityRefresh.Click += OnRefresh;
 
             _btnEvalStart.Text = Localization.T("启动评测");
             _btnEvalStart.Radius = 8;
@@ -854,6 +970,13 @@ namespace OpenLoop.App
             _barHarness.Controls.Add(_lblCandidate, 1, 0);
             _barHarness.Controls.Add(_groupHarnessRight, 2, 0);
 
+            _groupSecurityLeft.Controls.Add(_btnSelectAllSecurity);
+            _groupSecurityLeft.Controls.Add(_btnDeleteSecurity);
+            _groupSecurityLeft.Controls.Add(_btnSecurityRefresh);
+            _groupSecurityRight.Controls.Add(_btnSecurityStart);
+            _barSecurity.Controls.Add(_groupSecurityLeft, 0, 0);
+            _barSecurity.Controls.Add(_groupSecurityRight, 2, 0);
+
             _groupUnknownLeft.Controls.Add(_btnSelectAllUnknown);
             _groupUnknownLeft.Controls.Add(_btnDeleteUnknown);
             _groupUnknownLeft.Controls.Add(_btnUnknownRefresh);
@@ -862,7 +985,7 @@ namespace OpenLoop.App
             _barUnknown.Controls.Add(_groupUnknownRight, 2, 0);
 
             // 右组从右往左排，间距要放在左边（右组最外侧贴边，不留空）
-            foreach (var button in new[] { _btnSourceStart, _btnAdopt, _btnEvalStart, _btnTriageStart })
+            foreach (var button in new[] { _btnSourceStart, _btnSecurityStart, _btnAdopt, _btnEvalStart, _btnTriageStart })
                 button.Margin = new Padding(8, 6, 0, 0);
 
             _pageSource.Controls.Add(_filterSource, 0, 0);
@@ -873,6 +996,10 @@ namespace OpenLoop.App
             _pageHarness.Controls.Add(_lstHarness, 0, 1);
             _pageHarness.Controls.Add(_barHarness, 0, 2);
 
+            _pageSecurity.Controls.Add(_filterSecurity, 0, 0);
+            _pageSecurity.Controls.Add(_lstSecurity, 0, 1);
+            _pageSecurity.Controls.Add(_barSecurity, 0, 2);
+
             _pageUnknown.Controls.Add(_filterUnknown, 0, 0);
             _pageUnknown.Controls.Add(_lstUnknown, 0, 1);
             _pageUnknown.Controls.Add(_barUnknown, 0, 2);
@@ -880,10 +1007,12 @@ namespace OpenLoop.App
             _tabUnknown.Controls.Add(_pageUnknown);
             _tabSource.Controls.Add(_pageSource);
             _tabHarness.Controls.Add(_pageHarness);
+            _tabSecurity.Controls.Add(_pageSecurity);
 
             _tabs.Pages.Add(_tabUnknown);
             _tabs.Pages.Add(_tabSource);
             _tabs.Pages.Add(_tabHarness);
+            _tabs.Pages.Add(_tabSecurity);
             _tabs.Pages.Add(_tabVerifyManual);
             _tabs.Pages.Add(_tabVerifyPuppet);
             BuildVerifyPages();

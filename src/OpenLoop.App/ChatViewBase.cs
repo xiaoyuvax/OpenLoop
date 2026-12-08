@@ -417,21 +417,6 @@ namespace OpenLoop.App
             ShowSidePage(_sideWorkPage);
         }
 
-        /// <summary>旁路结果已落成会话页：收起侧栏这一页，没有旁路时就该看不见它。</summary>
-        protected void HideSideWorkPage()
-        {
-            if (_sideWorkPage < 0) return;
-            int selected = SideTabs.SelectIndex;
-            int removed = _sideWorkPage;
-            SideTabs.Items.RemoveAt(removed);
-            _sideWorkPage = -1;
-            if (_filePage > removed) _filePage--;
-            if (selected < removed) return;
-            int next = Math.Max(0, selected - 1);
-            SideTabs.SelectIndex = next;
-            UpdateSideVisibility(next);
-        }
-
         /// <summary>
         /// 收起「网页」页：摘掉标签、隐藏页面；实例留着，闲置到点由 <c>IdleExpired</c> 销毁。
         /// 与右键「关闭网页」的区别就在这里——那个是立刻销毁。

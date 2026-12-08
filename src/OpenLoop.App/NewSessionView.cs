@@ -332,7 +332,7 @@ namespace OpenLoop.App
         {
             if (_composerBase <= 0) return;
             SetComposerHeight(ComposerHeight);
-            if (_cmdPopup.IsOpen) _cmdPopup.PlaceAbove(_composerLayout);
+            if (_cmdPopup.IsOpen) _cmdPopup.PlaceAbove(_txtInput);
         }
 
         /// <summary>拖动分隔条：只改输入区高度，上限 = 初始高度 + ComposerGrowDips，且不把整页顶出可视区。</summary>
@@ -372,6 +372,8 @@ namespace OpenLoop.App
             int clamped = Math.Max(min, Math.Min(max, height));
             if (clamped == ComposerHeight) return;
             ComposerHeight = clamped;
+            // 输入区被拖动时联想浮层要跟着走（浮层挂在整页上，不会自己随布局移动）
+            if (_cmdPopup.IsOpen) _cmdPopup.PlaceAbove(_txtInput);
         }
 
         /// <summary>分隔条画一条居中短横线：悬停/拖动时高亮，提示这里可以上下拉。</summary>
@@ -496,7 +498,7 @@ namespace OpenLoop.App
             }
 
             _cmdPopup.Open(_cmdMatches);
-            _cmdPopup.PlaceAbove(_composerLayout);   // 与浮层同父（_composer）：锚在输入区上方
+            _cmdPopup.PlaceAbove(_txtInput);   // 浮层挂在整页上，锚点按输入框的屏幕位置换算
             _cmdPopup.BringToFront();
         }
 

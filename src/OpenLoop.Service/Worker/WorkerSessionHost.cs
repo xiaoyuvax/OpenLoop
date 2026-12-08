@@ -111,6 +111,10 @@ namespace OpenLoop.Service.Worker
         /// <summary>用户手动跳过本地限流的剩余秒数（0 = 没跳过）。</summary>
         public int ThrottleSkipSeconds { get; set; }
 
+        /// <summary>宿主安全通知序号与正文（每发一条 +1）：界面按 Seq 判断有没有新的要弹。</summary>
+        public int SecurityNoticeSeq { get; set; }
+        public string SecurityNotice { get; set; }
+
         public List<WorkerTurn> Turns { get; set; } = [];
 
         /// <summary>排队中的文本；与 <see cref="PendingAuto"/> 一一对应。</summary>
@@ -121,6 +125,12 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>这条的宿主提示来源（host / collab / mention…）：非空同样按宿主消息显示，与 <see cref="Pending"/> 一一对应。</summary>
         public List<string> PendingNotice { get; set; } = [];
+
+        /// <summary>排队项是否「立即」（下一步插入）：与 <see cref="Pending"/> 一一对应，界面据此显示/切换模式。</summary>
+        public List<bool> PendingImmediate { get; set; } = [];
+
+        /// <summary>排队项的发送模式标签（task / criterion / correction）：编辑后按原标签重发。</summary>
+        public List<string> PendingTag { get; set; } = [];
 
         /// <summary>发起方会话 id（协作会话才有）：它不隶属发起方，只记着是谁派的活。</summary>
         public string Parent { get; set; }
@@ -837,6 +847,8 @@ namespace OpenLoop.Service.Worker
             };
             session.Turns.Add(turn);
             session.ThrottleHitThisTurn = false;   // 限流提示只在本轮内保持（F-4923475c）
+            // 普通轮开跑：上一轮留下的「回顾待跑」标记到此作废，免得把普通轮误当成回顾轮而漏掉回顾
+            if (!IsSecurityReviewRound(text)) session.SecurityReviewPending = false;
             session.State = Running;
             session.Revision++;
             // 中途快照的节流间隔：开轮时从账本读一次（limit.checkpoint_interval），别每步都去读文件
@@ -899,6 +911,8 @@ namespace OpenLoop.Service.Worker
                 Approve = approval => Approve(session, approval, cts.Token),
                 ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", cts.Token) > 0,
                 ShouldStop = () => ShouldStopRun(session),
+                // 安全动作统计：本轮攒够就收尾发一轮安全回顾（见 FinishSecurity）
+                ToolSecurity = (name, args) => TrackSecurity(session, name, args),
                 // 本地限流拦下请求：记进会话（Seq 自增），界面轮询时据此弹通知
                 Throttled = (throttledModel, perMinute, waited) =>
                 {
@@ -1141,10 +1155,13 @@ namespace OpenLoop.Service.Worker
                 string failedModel = null;
                 bool startedNext = false;
                 bool suggestSwitch = false;
+                List<SecurityEvent> securityEvents = null;
                 // 本轮撞出更小的真实上限（错误文案学回来的）要在锁外读盘，读完在锁内落到会话上。
                 int learnedLimit = LearnedLimitFor(session);
                 lock (_lock)
                 {
+                    // 安全回顾只统计这一轮的动作：下面的 Start 会为下一轮清空，所以一进来就先摘走
+                    securityEvents = TakeSecurityEvents(session);
                     turn.Streaming = false;
                     turn.Status = "";
                     turn.Steps = result.Steps > turn.Steps ? result.Steps : turn.Steps;
@@ -1219,6 +1236,9 @@ namespace OpenLoop.Service.Worker
                             sendSingle.SuppressUi);
                     }
                 }
+
+                // 安全回顾评估（锁外）：本轮动过手就发一轮回顾；回顾轮自己不会再触发（防无限循环）
+                FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
 
                 // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
                 // 这一轮只落兜底标题，下一次成功轮再正常生成
@@ -1704,6 +1724,10 @@ namespace OpenLoop.Service.Worker
             }
         }
 
+        /// <summary>安全回顾要问用户的问题：与审批框同一套界面（Category=security），1/2 = 处理，0 = 暂不处理或超时。</summary>
+        private protected override int AskSecurity(Session session, string text, CancellationToken ct)
+            => Ask(session, "confirm", SecurityReview.PromptCategory, text, "", "", "", ct);
+
         /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮。</summary>
         private static List<PendingSend> TakeBatch(List<PendingSend> pending)
         {
@@ -1803,6 +1827,8 @@ namespace OpenLoop.Service.Worker
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
             PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),
+            PendingImmediate = session.Pending.Select(p => p.Immediate).ToList(),
+            PendingTag = session.Pending.Select(p => p.Tag).ToList(),
             Parent = ParentOf(session.Id),
             ThrottleSeq = session.ThrottleSeq,
             ThrottleModel = session.ThrottleModel,
@@ -1811,6 +1837,8 @@ namespace OpenLoop.Service.Worker
             ThrottleWaiting = CallRate.IsWaiting(session.Model),
             ThrottleRemaining = CallRate.Remaining(session.Model, perMinute),
             ThrottleSkipSeconds = (int)Math.Ceiling(CallRate.SkipRemaining(session.Model).TotalSeconds),
+            SecurityNoticeSeq = session.SecurityNoticeSeq,
+            SecurityNotice = session.SecurityNotice,
             Prompts = session.Prompts.Select(p => new WorkerPromptView
             {
                 Id = p.Id,

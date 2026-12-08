@@ -69,6 +69,26 @@ namespace OpenLoop.Core.Store
         public const string Source = "source";
         public const string Unknown = "unknown";
 
+        /// <summary>
+        /// 安全审查项（<see cref="FindingRecord.Security"/> 非空）的方向标记：不进 harness / source 分诊，
+        /// 单列在账本「安全审查」栏，处置流程与源码类相同（起处理会话，由 MarkFinding 回写）。
+        /// </summary>
+        public const string Security = "security";
+
+        /// <summary>安全审查结论的三档：高（宿主立即问用户是否处理）/ 中 / 低（只发通知存档）。</summary>
+        public const string SecurityHigh = "high";
+        public const string SecurityMedium = "medium";
+        public const string SecurityLow = "low";
+
+        /// <summary>这条 finding 是不是安全审查项。</summary>
+        public static bool IsSecurity(FindingRecord finding)
+            => !string.IsNullOrWhiteSpace(finding?.Security);
+
+        /// <summary>安全审查等级是否合法（空 = 不是安全审查项，也接受）。</summary>
+        public static bool IsSecurityLevel(string level)
+            => string.IsNullOrWhiteSpace(level)
+               || level.Trim().ToLowerInvariant() is SecurityHigh or SecurityMedium or SecurityLow;
+
         private static readonly object Gate = new();
 
         private static readonly JsonSerializerOptions Json = new()
@@ -106,8 +126,11 @@ namespace OpenLoop.Core.Store
 
             lock (Gate)
             {
-                Directory.CreateDirectory(FindingsLog.DirectoryPath(workspace));
-                File.AppendAllText(FilePath(workspace), line + "\n", new UTF8Encoding(false));
+                using (LedgerFileLock.Acquire(FindingsLog.DirectoryPath(workspace)))
+                {
+                    Directory.CreateDirectory(FindingsLog.DirectoryPath(workspace));
+                    File.AppendAllText(FilePath(workspace), line + "\n", new UTF8Encoding(false));
+                }
             }
         }
 
@@ -170,12 +193,15 @@ namespace OpenLoop.Core.Store
                 verifyOf.TryGetValue(f.Id, out var verify);
                 // target=unknown 不算正式分诊：决策引擎判 unknown、以及账本「重置为未分诊」
                 // 都写 target=unknown，条目据此回到未分诊栏重新分诊（否则三栏都不显示）
-                bool triaged = !string.IsNullOrWhiteSpace(target)
-                    && !string.Equals(target, Unknown, StringComparison.OrdinalIgnoreCase);
+                // 安全审查项例外：落账即归「安全审查」栏，不需要再过 harness/source 分诊
+                bool triaged = IsSecurity(f)
+                    || (!string.IsNullOrWhiteSpace(target)
+                        && !string.Equals(target, Unknown, StringComparison.OrdinalIgnoreCase));
                 return new FindingEntry
                 {
                     Finding = f,
-                    Target = string.IsNullOrWhiteSpace(target) ? f.Target : target,
+                    Target = IsSecurity(f) && string.IsNullOrWhiteSpace(target) ? Security
+                        : string.IsNullOrWhiteSpace(target) ? f.Target : target,
                     Triaged = triaged,
                     Status = record?.Status ?? Open,
                     Batch = record?.Batch,
@@ -185,11 +211,17 @@ namespace OpenLoop.Core.Store
             }).ToList();
         }
 
-        /// <summary>还没被处置的 findings（带有效方向）：分诊与派单按它过滤。回归核验项不参与分诊。</summary>
+        /// <summary>还没被处置的 findings（带有效方向）：分诊与派单按它过滤。回归核验项与安全审查项都不参与 harness/source 分诊。</summary>
         public static IReadOnlyList<FindingEntry> OpenEntries(string workspace)
             => Entries(workspace)
-                .Where(e => !e.Finding.Regression && e.Status == Open)
+                .Where(e => !e.Finding.Regression && !IsSecurityEntry(e) && e.Status == Open)
                 .ToList();
+
+        /// <summary>这条账本条目是安全审查项（落账带 security 等级，或方向被改判成 security）。</summary>
+        public static bool IsSecurityEntry(FindingEntry entry)
+            => entry != null
+               && (IsSecurity(entry.Finding)
+                   || string.Equals(entry.Target, Security, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>把源码类 findings 写成交给下一次 Loop 会话处理的派单。</summary>
         // shortcut: 派单只写一次、处理完不回收，队列随批次累积；要清理时再加「处理完回写 done」

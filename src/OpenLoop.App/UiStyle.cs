@@ -129,6 +129,7 @@ namespace OpenLoop.App
                 Border = Border,
                 Control = dark ? Color.FromArgb(43, 43, 43) : Surface,
                 MenuHover = dark ? Color.FromArgb(55, 55, 55) : Color.FromArgb(235, 240, 246),
+                MenuBack = dark ? Color.FromArgb(50, 50, 50) : Color.FromArgb(245, 248, 252),
                 InputBack = Surface,
                 InputFore = Text,
                 ChatFore = Text,

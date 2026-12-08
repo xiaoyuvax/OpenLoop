@@ -191,8 +191,17 @@
   <data name="CollabReuseHint" xml:space="preserve">
     <value>协作会话带上发起方已完成的对话，复用前缀缓存（同模型才生效）</value>
   </data>
+  <data name="ColDiskSize" xml:space="preserve">
+    <value>占用</value>
+  </data>
   <data name="ColParams" xml:space="preserve">
     <value>参数</value>
+  </data>
+  <data name="ColSummary" xml:space="preserve">
+    <value>摘要</value>
+  </data>
+  <data name="ColTime" xml:space="preserve">
+    <value>时间</value>
   </data>
   <data name="ColSession" xml:space="preserve">
     <value>会话</value>
@@ -918,6 +927,42 @@
   <data name="LedgerCleanupDone" xml:space="preserve">
     <value>清理已处理</value>
   </data>
+  <data name="LedgerSecurityHigh" xml:space="preserve">
+    <value>高</value>
+  </data>
+  <data name="LedgerSecurityMedium" xml:space="preserve">
+    <value>中</value>
+  </data>
+  <data name="LedgerSecurityLow" xml:space="preserve">
+    <value>低</value>
+  </data>
+  <data name="LedgerSecurityGradeAll" xml:space="preserve">
+    <value>全部等级</value>
+  </data>
+  <data name="LedgerSecurityTab" xml:space="preserve">
+    <value>安全审查</value>
+  </data>
+  <data name="LedgerSecurityTag" xml:space="preserve">
+    <value>安全</value>
+  </data>
+  <data name="LedgerSecurityStart" xml:space="preserve">
+    <value>处理安全审查项</value>
+  </data>
+  <data name="SecurityReviewNotice" xml:space="preserve">
+    <value>安全审查</value>
+  </data>
+  <data name="SecurityReviewNoticeBody" xml:space="preserve">
+    <value>已记录一条安全审查结论，可在问题账本「安全审查」栏适时处置。</value>
+  </data>
+  <data name="SecurityReviewAskTitle" xml:space="preserve">
+    <value>立即处理这条安全问题？</value>
+  </data>
+  <data name="SecurityReviewHandle" xml:space="preserve">
+    <value>立即处理</value>
+  </data>
+  <data name="SecurityReviewLater" xml:space="preserve">
+    <value>暂不处理</value>
+  </data>
   <data name="LedgerPendingCount" xml:space="preserve">
     <value>待处置</value>
   </data>
@@ -1216,6 +1261,9 @@
   <data name="RolledBack" xml:space="preserve">
     <value>已回滚</value>
   </data>
+  <data name="Rounds" xml:space="preserve">
+    <value>轮次</value>
+  </data>
   <data name="RuleAddTitle" xml:space="preserve">
     <value>新增规则</value>
   </data>
@@ -1346,7 +1394,10 @@
     <value>开始</value>
   </data>
   <data name="SessionId" xml:space="preserve">
-    <value>会话 id</value>
+    <value>会话 ID</value>
+  </data>
+  <data name="SessionIdCopied" xml:space="preserve">
+    <value>会话ID已复制</value>
   </data>
   <data name="Status" xml:space="preserve">
     <value>状态</value>
@@ -1392,6 +1443,43 @@
   </data>
   <data name="TabMcp" xml:space="preserve">
     <value>MCP</value>
+  </data>
+  <data name="TabLedger" xml:space="preserve">
+    <value>账本</value>
+  </data>
+  <data name="LedgerScan" xml:space="preserve">
+    <value>重新扫描</value>
+  </data>
+  <data name="LedgerScanning" xml:space="preserve">
+    <value>正在扫描账本…</value>
+  </data>
+  <data name="LedgerScanHint" xml:space="preserve">
+    <value>切到本页时自动扫描；没有可清理条目</value>
+  </data>
+  <data name="LedgerScanFailed" xml:space="preserve">
+    <value>扫描账本失败：</value>
+  </data>
+  <data name="LedgerCleanEmpty" xml:space="preserve">
+    <value>没有标记删除的条目，无需清理</value>
+  </data>
+  <data name="LedgerCleanStatus" xml:space="preserve">
+    <value>可清理 {0} 条 · 回收 {1} · 账本共 {2}</value>
+  </data>
+  <data name="LedgerClean" xml:space="preserve">
+    <value>清理账本</value>
+  </data>
+  <data name="LedgerCleanConfirm" xml:space="preserve">
+    <value>彻底删除 {0} 条标记删除（dropped）的账本条目，回收约 {1} 磁盘？
+删的是 findings.jsonl 与 triage.jsonl 的原文，不可恢复。</value>
+  </data>
+  <data name="LedgerCleanDone" xml:space="preserve">
+    <value>已清理 {0} 条，回收 {1}</value>
+  </data>
+  <data name="LedgerCleanFailed" xml:space="preserve">
+    <value>清理账本失败</value>
+  </data>
+  <data name="LedgerCleanNote" xml:space="preserve">
+    <value>问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小。</value>
   </data>
   <data name="ExtensionAddTitle" xml:space="preserve">
     <value>新建扩展</value>
@@ -2016,6 +2104,9 @@
   </data>
   <data name="SideWorkStatus" xml:space="preserve">
     <value>只读 · {0} · {1} 步</value>
+  </data>
+  <data name="SideWorkLandedHint" xml:space="preserve">
+    <value>结果已存入会话历史（按「旁路」标题可找到）</value>
   </data>
   <data name="SessionNotFound" xml:space="preserve">
     <value>找不到会话 {0}</value>
@@ -3548,6 +3639,27 @@
 
 正在运行的会话与 Loop 轮次会一起结束。</value>
   </data>
+  <data name="关系" xml:space="preserve">
+    <value>关系</value>
+  </data>
+  <data name="协作主控" xml:space="preserve">
+    <value>协作主控</value>
+  </data>
+  <data name="协作参与" xml:space="preserve">
+    <value>协作参与</value>
+  </data>
+  <data name="旁路自" xml:space="preserve">
+    <value>旁路自</value>
+  </data>
+  <data name="分叉自" xml:space="preserve">
+    <value>分叉自</value>
+  </data>
+  <data name="引用自" xml:space="preserve">
+    <value>引用自</value>
+  </data>
+  <data name="表格视图" xml:space="preserve">
+    <value>表格视图</value>
+  </data>
   <data name="会话总览视图" xml:space="preserve">
     <value>会话总览视图</value>
   </data>
@@ -3586,5 +3698,29 @@
   </data>
   <data name="{0} / {1} 个会话" xml:space="preserve">
     <value>{0} / {1} 个会话</value>
+  </data>
+  <data name="用户" xml:space="preserve">
+    <value>用户</value>
+  </data>
+  <data name="工具" xml:space="preserve">
+    <value>工具</value>
+  </data>
+  <data name="回复" xml:space="preserve">
+    <value>回复</value>
+  </data>
+  <data name="第 {0} 轮：" xml:space="preserve">
+    <value>第 {0} 轮：</value>
+  </data>
+  <data name="第 {0} 轮第 {1} 步：" xml:space="preserve">
+    <value>第 {0} 轮第 {1} 步：</value>
+  </data>
+  <data name="…还有 {0} 处命中（缩小关键字再看）" xml:space="preserve">
+    <value>…还有 {0} 处命中（缩小关键字再看）</value>
+  </data>
+  <data name="搜索会话（也可检索对话内容：输 re: 前缀按正则匹配）" xml:space="preserve">
+    <value>搜索会话（也可检索对话内容：输 re: 前缀按正则匹配）</value>
+  </data>
+  <data name="正则无效：{0}" xml:space="preserve">
+    <value>正则无效：{0}</value>
   </data>
 </root>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenLoop.Core.Agent;
+using OpenLoop.Core.Safety;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
@@ -49,6 +50,8 @@ namespace OpenLoop.Service.Sessions
             session.LastNoticeAt = DateTime.UtcNow;
             session.LastNoticeText = "";
             session.ToolsInFlight = 0;
+            // 安全回顾只统计「本轮」的动作：空跑一场就清零，回顾轮自己不再往外滚
+            session.SecurityEvents.Clear();
         }
 
         /// <summary>记录一次真实输出（思维链/正文/工具开始或收尾）：睡眠标志与静默自愈从此刻重新计时。</summary>
@@ -262,6 +265,51 @@ namespace OpenLoop.Service.Sessions
             return true;
         }
 
+        /// <summary>切换排队项的「立即/等本轮」：立即项挪到队首并打断当前轮，改回等本轮时收回打断。</summary>
+        public bool TogglePending(string id, int index)
+        {
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                if (index < 0 || index >= session.Pending.Count) return false;
+                var item = session.Pending[index];
+                item.Immediate = !item.Immediate;
+                if (item.Immediate)
+                {
+                    session.Pending.RemoveAt(index);
+                    session.Pending.Insert(0, item);
+                }
+                session.UserEpoch++;
+                session.Revision++;
+            }
+
+            RaiseChanged(id);
+            return true;
+        }
+
+        /// <summary>改写排队项正文（队列栏「编辑」保存）：空文本视为撤回该项。</summary>
+        public bool EditPending(string id, int index, string text)
+        {
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                if (index < 0 || index >= session.Pending.Count) return false;
+                if (string.IsNullOrWhiteSpace(text)) session.Pending.RemoveAt(index);
+                else session.Pending[index] = new PendingSend
+                {
+                    Text = text.Trim(), Tag = session.Pending[index].Tag, Immediate = session.Pending[index].Immediate,
+                    ImageModel = session.Pending[index].ImageModel, Attachments = session.Pending[index].Attachments,
+                    Context = session.Pending[index].Context, NoticeKind = session.Pending[index].NoticeKind,
+                    Auto = session.Pending[index].Auto, SuppressUi = session.Pending[index].SuppressUi
+                };
+                session.UserEpoch++;
+                session.Revision++;
+            }
+
+            RaiseChanged(id);
+            return true;
+        }
+
         /// <summary>回答一个等待中的审批/确认：0 = 拒绝，1 = 允许一次，2 = 同类后续都允许。</summary>
         public bool ResolvePrompt(string id, string promptId, int decision)
         {
@@ -282,6 +330,198 @@ namespace OpenLoop.Service.Sessions
         {
             // 只有「立即」项才算插队：同伴播报这类顺带告知排在队尾、不标 Immediate（F-e5cec5a7）
             lock (_lock) return session.Interrupt || session.Pending.Exists(p => p.Immediate);
+        }
+
+        /// <summary>
+        /// 统计一次安全相关动作：由工具开始回调（onToolStart）与原生工具回调各调一次，
+        /// 类别判定在 <see cref="SecurityReview.Classify"/>（工作区外访问 / 写与配置改动 / shell / 对外网络访问）。
+        /// 判不出来就不记：宁缺不误报。
+        /// </summary>
+        private protected void TrackSecurity(HostSession<TTurn> session, string tool, object args)
+        {
+            if (session == null || string.IsNullOrWhiteSpace(tool)) return;
+            try
+            {
+                var events = SecurityReview.Classify(session.Workspace, tool, ArgsSummary(args));
+                if (events.Count == 0) return;
+                lock (_lock) session.SecurityEvents.AddRange(events);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("安全动作统计失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 参数摘要：结构化参数拼成「名=值」，拿不到结构就用原文。
+        /// （AgentLoop.SummarizeArgs 是 Core 的 internal，Service 这边只能自己拼一份粗摘要。）
+        /// </summary>
+        private protected static string ArgsSummary(object args) => args switch
+        {
+            null => "",
+            string text => text,
+            IDictionary<string, object> map => string.Join(", ", map.Select(kv => kv.Key + "=" + kv.Value)),
+            _ => args.ToString()
+        };
+
+        /// <summary>本轮是不是安全回顾/安全影响评估轮：这两种轮次只做复核，自己的写工具不再触发下一轮回顾。</summary>
+        internal static bool IsSecurityReviewRound(string text)
+            => (text ?? "").TrimStart().StartsWith("（系统提示·安全回顾评估）", StringComparison.Ordinal)
+               || (text ?? "").TrimStart().StartsWith("（系统提示·安全影响评估）", StringComparison.Ordinal);
+
+        /// <summary>
+        /// 收尾要不要再发一轮安全回顾：本轮统计到安全动作、本轮不是回顾轮、也没有已排队等着跑的回顾轮。
+        /// 抽成纯函数便于单测（防无限循环的最后一道判据）。
+        /// </summary>
+        internal static bool ShouldReview(IReadOnlyList<SecurityEvent> events, bool reviewRound, bool pending)
+            => !reviewRound && !pending && SecurityReview.NeedsReview(events);
+
+        /// <summary>把本轮统计到的事件摘下来（收尾时调用）：回顾只针对这一轮，摘完清零。</summary>
+        private protected List<SecurityEvent> TakeSecurityEvents(HostSession<TTurn> session)
+        {
+            lock (_lock)
+            {
+                var batch = session.SecurityEvents.ToList();
+                session.SecurityEvents.Clear();
+                return batch;
+            }
+        }
+
+        /// <summary>
+        /// 本轮新增、还没处置的安全审查项（模型在回顾轮里用 RecordFinding(security=…) 落的）。
+        /// 读盘在锁外做，已知 id 的登记在锁内做；存量登记见 <see cref="EnsureSecuritySeeded"/>。
+        /// </summary>
+        private protected IReadOnlyList<FindingRecord> TakeSecurityFindings(HostSession<TTurn> session)
+        {
+            if (session == null || !session.SecuritySeeded) return [];
+            IReadOnlyList<FindingEntry> entries;
+            try
+            {
+                entries = FindingTriage.Entries(session.Workspace ?? "");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取安全审查项失败：" + ex.Message);
+                return [];
+            }
+
+            List<FindingRecord> fresh;
+            lock (_lock)
+            {
+                var known = session.SecurityKnown;
+                fresh = entries.Where(e => FindingTriage.IsSecurityEntry(e) && e.Status == FindingTriage.Open)
+                               .Where(e => !known.Contains(e.Finding.Id ?? ""))
+                               .Select(e => e.Finding).ToList();
+                foreach (var entry in entries)
+                    if (!string.IsNullOrWhiteSpace(entry.Finding.Id)) known.Add(entry.Finding.Id);
+            }
+            return fresh;
+        }
+
+        /// <summary>
+        /// 会话第一次做安全统计前先登记账本里已有的条目（老问题不该让用户再拍一次板）。
+        /// 必须在发回顾轮之前调用，否则回顾轮当场落账的那些会被当成存量吞掉。
+        /// </summary>
+        private protected void EnsureSecuritySeeded(HostSession<TTurn> session)
+        {
+            if (session == null || session.SecuritySeeded) return;
+            IReadOnlyList<FindingEntry> entries;
+            try
+            {
+                entries = FindingTriage.Entries(session.Workspace ?? "");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取安全审查项失败：" + ex.Message);
+                entries = [];
+            }
+
+            lock (_lock)
+            {
+                foreach (var entry in entries)
+                    if (!string.IsNullOrWhiteSpace(entry.Finding.Id)) session.SecurityKnown.Add(entry.Finding.Id);
+                session.SecuritySeeded = true;
+            }
+        }
+
+        /// <summary>
+        /// 一轮收尾时的安全回顾评估（必须在锁外调用）：把本轮统计到的动作摘下来，需要就发一轮回顾；
+        /// 回顾轮本身不再触发回顾（防无限循环）；回顾轮里落的高等级安全审查项当场问用户要不要处理。
+        /// </summary>
+        private protected void FinishSecurity(HostSession<TTurn> session, IReadOnlyList<SecurityEvent> securityEvents,
+            string roundText, string outcome, CancellationToken ct)
+        {
+            if (session == null) return;
+            var events = securityEvents ?? [];
+
+            // 要统计安全问题的会话先登记存量：待在发回顾轮之前做，回顾轮当场落账的才算「新增」
+            if (events.Count > 0) EnsureSecuritySeeded(session);
+            bool paused;
+            bool reviewRound;
+            bool queued;
+            lock (_lock)
+            {
+                // 判据以本轮文本为准（回顾轮的正文由 Core 常量给出）；标记兜住「刚发出去、还没跑」的一段
+                reviewRound = IsSecurityReviewRound(roundText) || session.SecurityReviewPending;
+                queued = session.Pending.Exists(p =>
+                    string.Equals(p.NoticeKind, SecurityReview.NoticeKind, StringComparison.Ordinal));
+                session.SecurityReviewPending = false;
+                paused = session.Paused;
+            }
+
+            bool reviewed = false;
+            if (outcome != "error" && !paused && ShouldReview(events, reviewRound, queued))
+            {
+                // 先置标记再发：即便 Send 当场开会话，紧接着那一轮的收尾也认得出自己是回顾轮
+                lock (_lock) session.SecurityReviewPending = true;
+                if (!Send(session.Id, SecurityReview.PromptCategory, SecurityReview.ReviewPrompt(events),
+                        noticeKind: SecurityReview.NoticeKind))
+                    lock (_lock) session.SecurityReviewPending = false;
+                else reviewed = true;
+            }
+
+            // 本轮动过手，或在回顾轮里（模型刚落了账）：看看账本有没有新的安全审查项
+            if (events.Count == 0 && !reviewRound) return;
+            var fresh = TakeSecurityFindings(session);
+            if (fresh.Count == 0) return;
+
+            var high = fresh.Where(f => string.Equals(f.Security, FindingTriage.SecurityHigh,
+                StringComparison.OrdinalIgnoreCase)).ToList();
+            // 高等级：当场问用户要不要处理；刚发出的回顾轮不再插问（等它跑完那一轮再问）
+            bool asked = high.Count > 0 && !paused && !reviewed;
+            bool handled = false;
+            if (asked)
+            {
+                string question = "安全回顾发现 " + high.Count + " 条高等级安全问题："
+                    + string.Join("；", high.Select(f => f.Id + " " + f.Summary))
+                    + "。现在处理吗？（处理＝先给影响评估与方案，本轮不改文件）";
+                if (AskSecurity(session, question, ct) >= 1)
+                {
+                    lock (_lock) session.SecurityReviewPending = true;
+                    handled = Send(session.Id, SecurityReview.PromptCategory, SecurityReview.ImpactPrompt(high),
+                        noticeKind: SecurityReview.NoticeKind);
+                    if (!handled) lock (_lock) session.SecurityReviewPending = false;
+                }
+            }
+
+            // 中低等级，以及用户选了「暂不处理」的高等级：只发通知，到账本「安全审查」栏适时处置
+            PublishSecurityNotice(session, handled ? fresh.Where(f => !high.Contains(f)).ToList() : fresh);
+        }
+
+        /// <summary>安全回顾要问用户的问题（与审批框同一套界面）；实现侧直接转各自的 <c>Ask</c>。</summary>
+        private protected abstract int AskSecurity(HostSession<TTurn> session, string text, CancellationToken ct);
+
+        /// <summary>落一条宿主安全通知（中低等级，或高等级但用户选了暂不处理）：界面按 Seq 判断有没有新的要弹。</summary>
+        private protected void PublishSecurityNotice(HostSession<TTurn> session, IReadOnlyList<FindingRecord> findings)
+        {
+            string text = SecurityReview.NoticeText(findings);
+            if (string.IsNullOrWhiteSpace(text)) return;
+            lock (_lock)
+            {
+                session.SecurityNoticeSeq++;
+                session.SecurityNotice = text;
+                session.Revision++;
+            }
         }
 
         /// <summary>会话关闭时留给留言板的最后一句：优先最后一条回答，未完成的任务说清楚。</summary>

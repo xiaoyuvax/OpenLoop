@@ -8,7 +8,7 @@
     <LangVersion>13</LangVersion>
     <AssemblyName>OpenLoop.A</AssemblyName>
     <RootNamespace>OpenLoop.A</RootNamespace>
-    <Version>0.1.114</Version>
+    <Version>0.1.115</Version>
     <!-- Server GC：A 是常驻的 HTTP 服务，会话快照/响应序列化产生大量 LOH 大对象，
          Server GC 对多核机器回收更积极，减少大对象滞留（F-ba2e9cab） -->
     <ServerGarbageCollection>true</ServerGarbageCollection>

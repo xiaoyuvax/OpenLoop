@@ -381,10 +381,10 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/defer", new { text, tag }, ct);
 
-        /// <summary>操作排队项：action=send（立即发这一条）/ now（插到队首）/ 其它（移除）。</summary>
+        /// <summary>操作排队项：action=send（立即发这一条）/ now（插到队首）/ toggle（切模式）/ edit（改正文）/ 其它（移除）。</summary>
         public async Task<LoopSessionSnapshot> SessionPendingAsync(string id, int index, string action = "remove",
-            CancellationToken ct = default)
-            => await SessionPostAsync(SessionPath(id) + "/pending", new { index, action }, ct);
+            string text = null, CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/pending", new { index, action, text }, ct);
 
         public async Task<LoopSessionSnapshot> SessionStopAsync(string id, CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/stop", new { }, ct);

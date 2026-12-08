@@ -1,3 +1,4 @@
+using OpenLoop.Core.Safety;
 using OpenLoop.Core.Tools.Builtin;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Storage;
@@ -28,6 +29,10 @@ namespace OpenLoop.Service.Sessions
 
         public Func<AppSettings> Settings { get; init; }
         public DateTime CreatedAt { get; } = DateTime.UtcNow;
+
+        /// <summary>会话开始时间（详情页「开始」）：建会话时取一次，Loop 侧优先用 loops.json 里首次登账的时刻。
+        /// 存字段不每次读盘——快照每 250ms 投影一次。</summary>
+        public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.Now;
         public List<TTurn> Turns { get; } = [];
         public List<PendingSend> Pending { get; } = [];
         public List<HostPrompt> Prompts { get; } = [];
@@ -72,6 +77,27 @@ namespace OpenLoop.Service.Sessions
         public int SilenceRecoverSeconds { get; set; } = 900;
         public int MaxSilenceRecoveries { get; set; } = 3;
         public bool SilenceRecoveryEnabled { get; set; } = true;
+
+        /// <summary>
+        /// 本轮统计到的安全相关动作（工作区外访问 / 写与配置改动 / shell / 对外网络访问）：
+        /// 开轮时清空，收尾时取一份判断要不要发一轮安全回顾。由宿主按工具与实际参数统计，不问模型。
+        /// </summary>
+        public List<SecurityEvent> SecurityEvents { get; set; } = [];
+
+        /// <summary>当前这一轮就是安全回顾/安全影响评估轮：它自己的写工具不再触发下一轮回顾（防无限循环）。</summary>
+        public bool SecurityReviewPending { get; set; }
+
+        /// <summary>已经处理过的安全审查项 id：只有本轮新增的高等级项才问用户，老条目不再重复弹。</summary>
+        public HashSet<string> SecurityKnown { get; set; } = new(StringComparer.Ordinal);
+
+        /// <summary>会话首次做安全统计时只登记存量（老问题不该让用户再拍一次板）。</summary>
+        public bool SecuritySeeded { get; set; }
+
+        /// <summary>宿主安全通知的序号（每发一条 +1）：界面拿它判断有没有新通知要弹。</summary>
+        public int SecurityNoticeSeq { get; set; }
+
+        /// <summary>最近一条安全通知正文（「已存档 F-xxx…到账本安全审查栏处置」）；Seq 为 0 时无意义。</summary>
+        public string SecurityNotice { get; set; }
 
         /// <summary>运行中已经多久没有真实输出（秒）；不在跑时为 0。</summary>
         public int SilentSeconds => State == "running"

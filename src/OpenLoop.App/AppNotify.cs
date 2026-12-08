@@ -32,6 +32,18 @@ namespace OpenLoop.App
             Toast(owner, Localization.T("限流生效"), text, true, TType.Warn, TAlignFrom.TR, null, 12, null, source);
         }
 
+        /// <summary>
+        /// 安全审查有中低等级结论：只告知、不弹「是/否」，用户到问题账本「安全审查」栏处置。
+        /// 与限流通知同一套（记录保留，不带「打开会话」跳转）。
+        /// </summary>
+        public static void Security(Form owner, string source, string text)
+        {
+            string body = string.IsNullOrWhiteSpace(text)
+                ? Localization.T("SecurityReviewNoticeBody")
+                : text;
+            Toast(owner, Localization.T("SecurityReviewNotice"), body, true, TType.Warn, TAlignFrom.TR, null, 14, null, source);
+        }
+
         private static void Toast(Form owner, string title, string text, bool error, TType type,
             TAlignFrom align, Font font, int? time, Func<bool> open, string source)
         {

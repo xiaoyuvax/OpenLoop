@@ -66,6 +66,28 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void RoundPhasesCarryStepAnchorButNoStepSpan()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("想一");
+            timeline.Answer("正文一。");
+            timeline.Thinking("想二");
+            timeline.Answer("正文二。");
+            timeline.Step();
+            timeline.Thinking("想三");
+            timeline.Answer("正文三。");
+
+            var phases = timeline.RenderPhases(PhaseStyle.Round);
+            Assert.Equal(3, phases.Count);
+            // 按轮照样在「正文后又出现思维」处切段；每段带本段起始步号作锚点，
+            // 但 StepSpan=0 表示按轮：界面不显示「第 N 步」。
+            Assert.Equal((1, 0, "想一", "正文一。"), phases[0]);
+            Assert.Equal((1, 0, "想二", "正文二。"), phases[1]);
+            Assert.Equal((2, 0, "想三", "正文三。"), phases[2]);
+        }
+
+        [Fact]
         public void RenderPhasesKeepsMidSentenceAnswerInOnePhase()
         {
             var timeline = new RunTimeline();

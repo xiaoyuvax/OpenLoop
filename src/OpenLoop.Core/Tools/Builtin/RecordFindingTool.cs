@@ -8,8 +8,11 @@ namespace OpenLoop.Core.Tools.Builtin
     {
         private static readonly string[] Kinds = ["access", "claim", "quality", "other"];
         private static readonly string[] Severities = ["info", "warn", "high"];
-        private static readonly string[] Targets = [FindingTriage.Harness, FindingTriage.Source, FindingTriage.Unknown];
+        private static readonly string[] Targets =
+            [FindingTriage.Harness, FindingTriage.Source, FindingTriage.Unknown, FindingTriage.Security];
         private static readonly string[] Objects = ["prompt", "skill", "rule", "limit", "guard", "code", "other"];
+        private static readonly string[] SecurityLevels =
+            [FindingTriage.SecurityHigh, FindingTriage.SecurityMedium, FindingTriage.SecurityLow];
 
         private readonly string _workspace;
         private readonly string _source;
@@ -30,11 +33,13 @@ namespace OpenLoop.Core.Tools.Builtin
               "当场已修好的、环境故障、一次性事故不写；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项不写 findings，用 RecordRegression 记入回归核验清单。"
             : "把一条尚未处置的观察追加写入 .openloop/loop/findings.jsonl（只追加，不改账本与 trace）。" +
               "只记能分派到 Prompt/Skill/Rule/Limit/Guard/源码的问题，一条只记一个对象；" +
+              "安全回顾评估产出的安全审查项用 security=high|medium|low 落账（单列进账本「安全审查」栏，不进 harness/source 分诊）；" +
               "当场已修好的、环境故障、一次性事故不写；「测试未做」「视觉核对未做」「二进制未替换等换版」这类有时效性、下次构建/换版即失效的进度项不写 findings，用 RecordRegression 记入回归核验清单。";
         public string ParamsSchema =>
-            "summary: string（一句话结论）; target: string（harness|source|unknown，默认 unknown）; " +
+            "summary: string（一句话结论）; target: string（harness|source|unknown|security，默认 unknown）; " +
             "object: string（prompt|skill|rule|limit|guard|code|other，默认 other）; " +
             "kind: string（access|claim|quality|other）; severity: string（info|warn|high）; " +
+            "security: string 可选（high|medium|low，只给安全回顾评估产出的安全审查项：填了它就落进账本「安全审查」栏，不进 harness/source 分诊）; " +
             "evidence: string 可选（trace/账本路径或工具名）; suggestion: string 可选（建议改法）";
         public bool IsReadOnly => false;
 
@@ -44,17 +49,27 @@ namespace OpenLoop.Core.Tools.Builtin
             if (string.IsNullOrWhiteSpace(summary))
                 return Task.FromResult(AgentToolResult.Failure("缺少参数 summary"));
 
+            string security = (args.Str("security") ?? "").Trim().ToLowerInvariant();
+            if (security.Length > 0 && !SecurityLevels.Contains(security))
+                return Task.FromResult(AgentToolResult.Failure("security 只能是 high / medium / low（安全审查等级）"));
+
             try
             {
                 string id = FindingsLog.Append(
                     _workspace, summary,
                     source: _source,
-                    target: Pick(args.Str("target"), FindingTriage.Unknown, Targets),
+                    // 安全审查项单列一栏：填了等级就不进 harness/source 分诊，方向恒为 security
+                    target: security.Length > 0
+                        ? FindingTriage.Security
+                        : Pick(args.Str("target"), FindingTriage.Unknown, Targets),
                     objectKind: Pick(args.Str("object"), "other", Objects),
                     kind: Pick(args.Str("kind"), "other", Kinds),
                     severity: Pick(args.Str("severity"), "info", Severities),
-                    evidence: args.Str("evidence"), suggestion: args.Str("suggestion"));
-                return Task.FromResult(AgentToolResult.Success($"已记录发现 {id}（演进时分诊）"));
+                    evidence: args.Str("evidence"), suggestion: args.Str("suggestion"),
+                    security: security);
+                return Task.FromResult(AgentToolResult.Success(security.Length > 0
+                    ? $"已记录安全审查项 {id}（{security}，账本「安全审查」栏）"
+                    : $"已记录发现 {id}（演进时分诊）"));
             }
             catch (Exception ex)
             {

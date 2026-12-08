@@ -64,6 +64,12 @@ namespace OpenLoop.Service.Worker
         /// <summary>工具开始执行时的一行提示（与收尾后的工具行同形）：界面在正文为空时据此显示调用进度。</summary>
         public Action<string> ToolStarted { get; set; }
 
+        /// <summary>
+        /// 安全相关动作统计（工具名 + 参数）：宿主在工具开始与原生工具回调两处调用，
+        /// 攒够一轮后由宿主收尾发一轮安全回顾。判类别与「发不发」都在宿主，模型不参与触发。
+        /// </summary>
+        public Action<string, object> ToolSecurity { get; set; }
+
         /// <summary>即时状态通报（例如「等待审批：shell …」），null = 清除。界面拿它填状态行，避免一片空白。</summary>
         public Action<string> Notice { get; set; }
 
@@ -248,6 +254,8 @@ namespace OpenLoop.Service.Worker
                 {
                     trace.NativeTool(tool);
                     request.Step?.Invoke(ReasonerWiring.NativeStep(tool));
+                    // 原生 shell 也是「执行了命令」：Classify 会剥掉 native: 前缀按同名工具判
+                    request.ToolSecurity?.Invoke(tool.Tool, tool.Input);
                     nativeBackground ??= NativeBackground.Label(tool.Tool, tool.Output);
                 },
                 ModelProgress = request.ModelProgress,
@@ -275,7 +283,12 @@ namespace OpenLoop.Service.Worker
                     request.Step?.Invoke(step);
                     trace.Step(step);
                 },
-                onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
+                onToolStart: (name, args) =>
+                {
+                    // 先统计安全动作，再转发界面进度行：并行只读批次也走这里，每条命令路都覆盖
+                    request.ToolSecurity?.Invoke(name, args);
+                    request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args));
+                },
                 confirmContinue: request.ConfirmContinue,
                 skills: skills,
                 hooks: extensions.Hooks().Append(

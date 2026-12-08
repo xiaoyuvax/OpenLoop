@@ -295,7 +295,7 @@ namespace OpenLoop.App
         /// <summary>标题（重新总结后）变了：宿主用它刷新标签页文本。</summary>
         internal event Action<string> TitleChanged;
 
-        /// <summary>旁路一轮跑完（结果落成会话页，由宿主建/复用旁路会话）。签名同 SessionView.SideWorkEvicted。</summary>
+        /// <summary>旁路一轮跑完（结果落进会话历史，但不开标签页；结果留在侧栏「旁路」页）。签名同 SessionView.SideWorkEvicted。</summary>
         internal event Action<string, IReadOnlyList<ChatTurn>, string, string, string> SideWorkEvicted;
 
         /// <summary>运行状态变了：宿主用它刷新标签页图标的颜色。</summary>
@@ -380,16 +380,21 @@ namespace OpenLoop.App
             _pending.EditRequested += BeginEdit;
             _pending.ImmediateRequested += OnImmediateRequested;
             _pending.SendNowRequested += OnQueueSendNow;
+            // 方案 B：队列行的增改删都以 I 的 Pending 为准；本机只驱动 I 的 /pending 端点。
             _pending.Removed += item =>
             {
                 DropEdit(item);
-                // 撤回最后一条「立即」也要收回打断，否则这一轮仍会在 step 前收尾
-                SyncInterrupt();
+                int index = IndexOfQueued(item);
+                if (index >= 0) _ = PendingOpAsync(index, "remove");
             };
-            // 队列跟着会话落盘：进程被强杀也不丢已经排好的消息
+            // 启动时先看 I 的快照：I 内存里的 Pending 是真相源，PendingStore 只是旧版本镜像缓存。
+            // 这里不发起网络请求，首次拿到快照时 MirrorPending 会用 I 的 Pending 覆盖这份缓存。
             var savedQueue = PendingStore.Load(_workspace, _sessionId);
             _queue.Restore(savedQueue.Items, savedQueue.Paused);
-            _queue.Changed += () => PendingStore.Save(_workspace, _sessionId, _queue);
+            _queue.Changed += () =>
+            {
+                if (!_mirrorFromSnapshot) PendingStore.Save(_workspace, _sessionId, _queue);
+            };
             _pending.Sync();
             _txtInput.TextChanged += (_, _) => { UpdateSendButton(); UpdateCommandPopup(); };
 
@@ -405,6 +410,7 @@ namespace OpenLoop.App
                 foreach (var t in _book.Turns) t.ColdLoad = true;
             ChatStore.PruneCold(_workspace, _sessionId, _model, _book.Turns, _loadedEntries);
             _loadedEntries = null;   // 只在 Initialize 用这一次，别让它挂着几十 MB 不放
+            RefreshStartedAt();
             if (_book.Turns.Count > 0)
                 LoopIndex.Touch(_workspace, _sessionId, _book.Turns.LastOrDefault(t => t.User != null)?.ToolStepCount);
             _chat.PlaceholderText = Localization.T("NoMessages");
@@ -449,12 +455,12 @@ namespace OpenLoop.App
             _sideBtw.OwnerId = _sessionId;
             _sideBtw.Initialize(_workspace, settings);
             _sideBtw.HostTitle = _lblTitle.Text;   // 旁路审批弹框标注来源会话
-            // 旁路一轮跑完：落成旁路会话页（与 Worker 侧同一事件签名，MainForm 统一接 OnSideWorkEvicted）
+            // 旁路一轮跑完：结果留在右侧栏「旁路」页（不摘标签、不开会话页），
+            // 同时落一份会话历史——用户要翻的时候去会话列表找得到，可继续对话
             _sideBtw.Completed += (turns, model, effort) =>
             {
                 SideWorkEvicted?.Invoke(_workspace, turns, model, effort, _sessionId);
                 _sideBtw.LandToSession();
-                HideSideWorkPage();
             };
             // Harness 页：与 Worker 同一套入口，演进/回滚走 I 的 /api/loop/*
             _harness.Initialize(() => _workspace, settings, () => _model, () => _effort, Notify);
@@ -581,7 +587,8 @@ namespace OpenLoop.App
         internal void TileQueueRemoved(OpenLoop.Service.Pending.PendingItem item)
         {
             DropEdit(item);
-            SyncInterrupt();
+            int index = IndexOfQueued(item);
+            if (index >= 0) _ = PendingOpAsync(index, "remove");
         }
 
         /// <summary>发到 Loop：空闲直接开跑；运行中 immediate=插到下一步（软打断本轮），否则等本轮返回；只取输入框内容时 text 传 null。</summary>
@@ -597,11 +604,9 @@ namespace OpenLoop.App
             bool fromInput = text == null;
             string body = (fromInput ? _txtInput.Text : text).Trim();
             if (body.Length == 0) return "输入框为空，没有发送";
-            var item = _queue.Add(body, "task", immediate ? PendingMode.NextStep : PendingMode.AfterTurn);
-            _queue.Paused = false;
+            // 方案 B：运行中直接交给 I 入 Pending（唯一真相源），回包镜像；壳不再本机入队/打断。
+            _ = EnqueueViaIAsync(body, "task", immediate, null, null);
             if (fromInput) _txtInput.Clear();
-            _pending.Sync();
-            if (item != null && item.Immediate) OnImmediateRequested(item);
             return immediate ? "已插队，本轮收尾后立刻发送" : "已入队，本轮结束后发送";
         }
 
@@ -626,9 +631,8 @@ namespace OpenLoop.App
                 catch (InvalidOperationException) { }
                 return;
             }
-            _queue.Add(text, noticeKind ?? "task", auto: noticeKind != null);
-            _pending.Sync();
-            DrainQueue();
+            // 方案 B：外部投递交给 I 的 /notice 入队（自动提示语义），回包镜像；壳不再本机入队/续发。
+            _ = NoticeViaIAsync(text, noticeKind ?? "task");
         }
 
         internal bool Running => _running;
@@ -676,29 +680,18 @@ namespace OpenLoop.App
                 return;
             }
 
-            _queue.Add(text, kind ?? "collab", PendingMode.NextStep, auto: true);
-            _pending.Sync();
-            if (_running) SyncInterrupt();
-            else DrainQueue();
+            // 方案 B：自动提示交给 I 的 /notice 入队（I 侧按「立即 + Auto」处理并驱动打断），回包镜像。
+            _ = NoticeViaIAsync(text, kind ?? "collab");
         }
 
-        /// <summary>当前轮结束后调用：优先「立即」，其次按入队顺序。</summary>
+        /// <summary>
+        /// 方案 B：续发已由 I 侧轮后 TakeBatch 负责，壳不再从本机队列取批次发送。
+        /// 保留入口供既有调用方编译，实际只做一次队列栏同步（镜像会以最新快照为准）。
+        /// </summary>
         private void DrainQueue()
         {
-            if (IsDisposed || _running) return;
-
-            var batch = _queue.TakeBatch();
-            if (batch.Count == 0) return;
+            if (IsDisposed) return;
             _pending.Sync();
-            string merged = batch.Count == 1
-                ? batch[0].Text
-                : string.Join("\n\n", batch.Select((b, i) => $"{i + 1}. {b.Text}"));
-            // 整批都是 agent 自动塞的（协作提示 / 私信 / Puppet 动作）：记下来，界面上折成一行、淡黄底
-            _noticeBatch = batch.All(b => b.Auto);
-            _noticeKind = _noticeBatch ? batch[0].Tag : null;
-            var files = batch.SelectMany(b => b.Attachments ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            // 只带这一批自己的附件：传 null 会被 SendAsync 当成「取输入框里的附件」，宿主消息就会捎上用户的附件
-            SendAsync(merged, files);
         }
 
         /// <summary>停止当前轮，并暂停自动续跑（队列保留），与 Worker 一致。</summary>
@@ -716,9 +709,9 @@ namespace OpenLoop.App
             _closed = true;
             _cts?.Cancel();
             OpenLoop.Service.Web.SessionBoard.Leaving(BoardId(), LastWords(), remote: true);
-            // 旁路还没落盘成会话页的：关壳前落掉，别丢结果
+            // 旁路还没落过会话历史的：关壳前落一份，别丢结果（已落过的只留在会话历史里）
             var side = _sideBtw.Snapshot();
-            if (side.Count > 0)
+            if (side.Count > 0 && !_sideBtw.Landed)
                 SideWorkEvicted?.Invoke(_workspace, side, _sideBtw.Model, _sideBtw.Effort, _sessionId);
             _sideBtw.Shutdown();
             CloseBrowserPage();
@@ -837,12 +830,15 @@ namespace OpenLoop.App
         {
             if (!await RemoteAvailableAsync())
             {
-                // 这一轮没有开跑：把消息放回队列，I 起来后（同步循环接回）还能发出去
-                _queue.Paused = true;
-                if (!string.IsNullOrWhiteSpace(text))
-                    _queue.Add(text, notice ? noticeKind ?? "host" : "task", auto: notice);
-                _pending.Sync();
-                if (fromInput) _txtInput.Clear();
+                // 方案 B：_queue 只是 I 的镜像，不能当真相源塞消息（下次快照会覆盖导致丢失）。
+                // I 不可达就把正文/附件放回输入框，提示用户重试。
+                if (!string.IsNullOrWhiteSpace(text) && _txtInput.Text.Trim().Length == 0)
+                    _txtInput.Text = text;
+                if (pendingFiles is { Count: > 0 })
+                {
+                    _attachments.AddRange(pendingFiles);
+                    UpdateAttachments();
+                }
                 SetRunning(false);
                 Failed = true;
                 SetState(SessionState.Interrupted);
@@ -852,8 +848,9 @@ namespace OpenLoop.App
                     error: true);
                 return;
             }
+            // 方案 B：队列是 I 的镜像、续发由 I 负责；空闲开新轮不需要 immediate 标记（I 空闲分支直接 Start）。
             SendRemoteAsync(notice ? noticeKind ?? "host" : "task", text, pendingFiles.ToList(),
-                fromComposer, immediate: _queue.AnyImmediate, noticeKind: notice ? noticeKind : null);
+                fromComposer, immediate: false, noticeKind: notice ? noticeKind : null);
         }
 
         /// <summary>失败轮的正文：只写失败原因，跑了几步看思维链区。</summary>
@@ -1285,6 +1282,18 @@ namespace OpenLoop.App
             finally { _fillingContext = false; }
             _lblDCost.Text = Localization.T("Cost") + ": " + _lastCost;
             _lblDStatus.Text = Localization.T("Status") + ": " + status;
+            _lblDStarted.Text = Localization.T("Start") + ": " + StartedText();
+            // 轮数 = 用户发起的轮次（协作提示也占一轮）；步数 = 各轮工具步数之和。
+            // 只数界面上真有用户行的轮次：回调轮（SuppressUi）没有用户行，与 Worker 详情页同一口径。
+            int rounds = 0;
+            int steps = 0;
+            foreach (var turn in _book.Turns)
+            {
+                if (turn.User == null) continue;
+                rounds++;
+                steps += turn.ToolStepCount;
+            }
+            _lblDRounds.Text = Localization.T("Rounds") + $": {rounds} · {steps} {Localization.T("Steps")}";
             RefreshDetailPerm();
             DetailRows.Fit(_detailGrid, _detailFlow);
         }
@@ -1367,6 +1376,15 @@ namespace OpenLoop.App
             ShowSideWorkPage();
             _sideBtw.SetModel(_model);
             _sideBtw.SetEffort(_effort);
+            // 与 Worker 侧同口径：只保留最新一条旁路，上一条已落过会话历史的就不再重复落
+            var previous = _sideBtw.Snapshot();
+            if (previous.Count > 0)
+            {
+                if (!_sideBtw.Landed)
+                    SideWorkEvicted?.Invoke(_workspace, previous, _sideBtw.Model, _sideBtw.Effort, _sessionId);
+                _sideBtw.Reset();
+            }
+            // 跑完只落一份会话历史（[Loop] 列表里找得到，可继续对话），结果留在右侧栏这一页
             _sideBtw.Run(request, BuildHistory(), hostNotice);
         }
 
@@ -1383,6 +1401,40 @@ namespace OpenLoop.App
             => ChatPathActions.OpenFolder(this, _workspace);
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
+
+        /// <summary>详情页「开始」：会话开始时间（首次登账那一刻）。
+        /// 只在 Initialize 与收尾各取一次，不在 ApplyDetail 里读盘——它跟着状态文本高频调用。</summary>
+        private DateTimeOffset? _startedAt;
+
+        private string StartedText()
+            => _startedAt.HasValue ? _startedAt.Value.LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "—";
+
+        /// <summary>刷新详情页「开始」：优先取小账本里首次登账的时间（loops.json），
+        /// 还没有账本条目（新会话第一次落盘前）就退回对话文件的创建时间；都没有就留空。
+        /// 只由 Initialize 与收尾调用——快照每 250ms 一拍，别在 ApplySnapshot 里反复读盘。</summary>
+        private void RefreshStartedAt()
+        {
+            var started = LoopIndex.StartedAt(_workspace, _sessionId);
+            if (started == null && !string.IsNullOrWhiteSpace(_workspace))
+            {
+                try
+                {
+                    string path = ChatHistory.PathFor(_workspace, _sessionId);
+                    if (File.Exists(path))
+                        started = new DateTimeOffset(File.GetCreationTime(path));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("读取会话文件创建时间失败：" + ex.Message);
+                }
+            }
+            _startedAt = started;
+            _startedProbed = true;
+        }
+
+        /// <summary>壳侧账本已经查过（无论有没有值）：旧 I 的快照不带开始时间，别每拍都去读一次 loops.json。</summary>
+        private bool _startedProbed;
+
 
         private void ApplyLayout()
         {
@@ -1511,26 +1563,23 @@ namespace OpenLoop.App
         {
             string text = _txtInput.Text.Trim();
 
-            // 正在编辑排队项：这一下只保存，不发送
+            // 正在编辑排队项：这一下只把新正文交给 I（空文本按撤回），不发送。
+            // 编辑态只允许本机把条目搁置（Hold），I 端不搁置；保存/撤回后由快照重建镜像。
             if (_editing != null)
             {
                 var editing = _editing;
                 _editing = null;
-                bool removed = text.Length == 0;
-                if (removed) _queue.Remove(editing);
-                else
-                {
-                    editing.Text = text;
-                    // 编辑期间这一条被搁置，保存后才重新可发
-                    _queue.Release(editing);
-                }
+                string savedText = text;
+                int index = IndexOfQueued(editing);
                 _txtInput.Clear();
-                _pending.Sync();
-                // 编辑保存/删除也会改变「立即」项有无：打断状态跟着队列走
-                SyncInterrupt();
                 UpdateSendButton();
-                // 本轮可能早在编辑时就收尾了（队列因搁置取不到东西）：保存后补发
-                if (!removed && !_running) DrainQueue();
+                if (index >= 0)
+                {
+                    _ = PendingOpAsync(index, "edit", savedText);
+                    return;
+                }
+                // 已被 I 收走（轮后续发/别的入口删掉）：没有可编辑项，保留输入让用户重发
+                _txtInput.Text = savedText;
                 return;
             }
 
@@ -1587,21 +1636,16 @@ namespace OpenLoop.App
                     Stop();
                     return;
                 }
-                // shortcut: 排队项只存附件路径，发送时才读文件；源文件被删/改动会按当时的文件内容发送
-                var files = _attachments.ToList();
-                var item = _queue.Add(text, "task", immediate
-                    ? OpenLoop.Service.Pending.PendingMode.NextStep
-                    : OpenLoop.Service.Pending.PendingMode.AfterTurn, files);
-                // 和 Worker 一样：新排一条就恢复自动续发（Stop 暂停过队列）
-                _queue.Paused = false;
+                // 方案 B：运行中直接交给 I 的 /messages 入 Pending（唯一真相源），
+                // 轮后 TakeBatch 自动续发、Immediate 驱动打断；壳只读回包镜像，不再本机入队/打断。
+                var pendingFiles = _attachments.ToList();
+                _ = EnqueueViaIAsync(text, "task", immediate, pendingFiles, null);
                 _txtInput.Clear();
-                if (files.Count > 0)
+                if (pendingFiles.Count > 0)
                 {
                     _attachments.Clear();
                     UpdateAttachments();
                 }
-                _pending.Sync();
-                if (item != null && item.Immediate) OnImmediateRequested(item);
                 // 用户主动发消息（排队/插队）：恢复自动跟随，新消息出现时滚到尾部
                 _chat.ScrollToEnd();
                 return;
@@ -2548,97 +2592,47 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「立即」：先让当前轮在下一个 step 前收尾，收尾后 DrainQueue 会先发这一条；
-        /// 改回「等本轮」时收回打断，否则这一轮照样在 step 后收尾、排队项仍被提前发出去。
+        /// 队列行「立即/等本轮」切换：PendingQueueView 已本机切了模式，这里把切换交给 I。
+        /// I 的 Pending.Immediate 驱动软打断与轮后续发，壳不再 RequestInterrupt / DrainQueue。
         /// </summary>
         private void OnImmediateRequested(OpenLoop.Service.Pending.PendingItem item)
         {
-            if (item == null) return;
-            _queue.Paused = false;
-            _pending.Sync();
-            if (!_running)
-            {
-                if (item.Immediate) DrainQueue();
-                return;
-            }
-            SyncInterrupt();
-        }
-
-        /// <summary>打断状态以队列为准，与 Worker 的 SessionView.SyncInterrupt 同一语义。</summary>
-        private void SyncInterrupt()
-        {
-            bool on = _running && _queue.AnyImmediate;
-            // 轮次跑在 I：本地标记它看不见，必须把打断推过去，
-            // 否则「立即」项永远等不到 step 边界，只能等整轮跑完才发（F-95845efd）。
-            RequestInterrupt(on);
-        }
-
-        /// <summary>把打断/收回推给 I：按点击顺序串起来，连点「立即→等本轮」时两条请求不能反序到达。</summary>
-        private void RequestInterrupt(bool on = true)
-        {
-            if (_interruptOn == on) return;
-            _interruptOn = on;
-            var client = SessionClient;
-            string id = _sessionId;
-            _interruptChain = ChainInterruptAsync(_interruptChain, client, id, on);
-        }
-
-        private async Task ChainInterruptAsync(Task previous, OpenLoop.Service.Web.LoopApiClient client, string id, bool on)
-        {
-            await previous;
-            try
-            {
-                await client.SessionInterruptAsync(id, on);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("打断当前轮失败：" + ex.Message);
-                // 没送到就别说自己送到了：下一次同步按队列重推（否则「立即」项会一直等到整轮跑完）
-                _interruptOn = null;
-            }
+            int index = IndexOfQueued(item);
+            if (index >= 0) _ = PendingOpAsync(index, "toggle");
         }
 
         /// <summary>
-        /// 队列行的「立即发送」（✈）：这条消息立刻发出并打断当前轮。
-        /// 运行中先标软打断（被顶替的轮次按 Superseded 显示，不补「（已停止）」）再硬停，
-        /// 停稳后把这一条单独发出去；空闲直接发。与 Worker 的 SessionView.OnQueueSendNow 同一语义。
+        /// 方案 B：打断由 I 侧 Pending.Immediate 驱动，壳不再推本地打断标记。
+        /// 保留方法供 SetRunning 等既有调用方编译，实际不做事。
+        /// </summary>
+        private void SyncInterrupt()
+        {
+        }
+
+        /// <summary>保留字段与方法以兼容既有调用方；方案 B 下不再作为发送/打断驱动。</summary>
+        private void RequestInterrupt(bool on = true)
+        {
+        }
+
+        /// <summary>
+        /// 队列行的「立即发送」（✈）：让 I 立刻发出这一条并打断当前轮，界面跟着回包镜像刷新。
         /// </summary>
         private void OnQueueSendNow(OpenLoop.Service.Pending.PendingItem item)
         {
-            if (item == null) return;
-            if (!_running)
-            {
-                // 空闲：把这一条单独发出去
-                SendSingle(item);
-                return;
-            }
-            _sendNowPending = true;   // 收尾时正文不补「（已停止）」、按 Superseded 显示
-            _sendNowItem = item;
-            SyncInterrupt();          // _sendNowItem 不在队列 Immediate 里，手动补软打断标记
-            Stop();
-            // 轮次收尾（finally）里由 SendNowFlush 发出
+            int index = IndexOfQueued(item);
+            if (index >= 0) _ = PendingOpAsync(index, "send");
         }
 
-        /// <summary>把单条排队消息立即发出（发送时才读附件，与普通发送同一口径）。</summary>
+        /// <summary>方案 B：单条立即发送已由 I 的 /pending?action=send 负责，本机不再发送。</summary>
         private void SendSingle(OpenLoop.Service.Pending.PendingItem item)
         {
-            if (_running || item == null) return;
-            _queue.Remove(item);
-            _pending.Sync();
-            var files = (item.Attachments ?? []).ToList();
-            // 排队项是宿主消息时沿用提示样式（与 A 的 SendSingle 同一口径）
-            _noticeBatch = item.Auto;
-            _noticeKind = item.Auto ? item.Tag : null;
-            SendAsync(item.Text, files);
         }
 
-        /// <summary>「立即发送」顶替当前轮：收尾时不补「（已停止）」，收尾后立刻发出那条消息。</summary>
+        /// <summary>方案 B：SendNowFlush 不再需要，保留兼容；实际发送由 I 完成。</summary>
         private void SendNowFlush()
         {
-            var item = _sendNowItem;
             _sendNowPending = false;
             _sendNowItem = null;
-            SendSingle(item);
         }
 
         private bool _sendNowPending;

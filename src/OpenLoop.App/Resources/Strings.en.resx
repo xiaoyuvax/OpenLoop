@@ -188,11 +188,20 @@ Allow?</value>
   <data name="CollabReuseHint" xml:space="preserve">
     <value>Collab sessions carry the initiator's finished turns to reuse the prompt cache (same model only)</value>
   </data>
+  <data name="ColDiskSize" xml:space="preserve">
+    <value>Size</value>
+  </data>
   <data name="ColParams" xml:space="preserve">
     <value>Params</value>
   </data>
   <data name="ColSession" xml:space="preserve">
     <value>Session</value>
+  </data>
+  <data name="ColSummary" xml:space="preserve">
+    <value>Summary</value>
+  </data>
+  <data name="ColTime" xml:space="preserve">
+    <value>Time</value>
   </data>
   <data name="ColStarted" xml:space="preserve">
     <value>Last active</value>
@@ -915,6 +924,42 @@ Iterate with the local code anyway?</value>
   <data name="LedgerCleanupDone" xml:space="preserve">
     <value>Clean up done</value>
   </data>
+  <data name="LedgerSecurityHigh" xml:space="preserve">
+    <value>High</value>
+  </data>
+  <data name="LedgerSecurityMedium" xml:space="preserve">
+    <value>Medium</value>
+  </data>
+  <data name="LedgerSecurityLow" xml:space="preserve">
+    <value>Low</value>
+  </data>
+  <data name="LedgerSecurityGradeAll" xml:space="preserve">
+    <value>All levels</value>
+  </data>
+  <data name="LedgerSecurityTab" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="LedgerSecurityTag" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="LedgerSecurityStart" xml:space="preserve">
+    <value>Handle security findings</value>
+  </data>
+  <data name="SecurityReviewNotice" xml:space="preserve">
+    <value>Security review</value>
+  </data>
+  <data name="SecurityReviewNoticeBody" xml:space="preserve">
+    <value>A security review finding was recorded. Handle it in the Security tab of the problem ledger when convenient.</value>
+  </data>
+  <data name="SecurityReviewAskTitle" xml:space="preserve">
+    <value>Handle this security issue now?</value>
+  </data>
+  <data name="SecurityReviewHandle" xml:space="preserve">
+    <value>Handle now</value>
+  </data>
+  <data name="SecurityReviewLater" xml:space="preserve">
+    <value>Not now</value>
+  </data>
   <data name="LedgerPendingCount" xml:space="preserve">
     <value>pending</value>
   </data>
@@ -1213,6 +1258,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="RolledBack" xml:space="preserve">
     <value>Rolled back</value>
   </data>
+  <data name="Rounds" xml:space="preserve">
+    <value>Rounds</value>
+  </data>
   <data name="RuleAddTitle" xml:space="preserve">
     <value>Add rule</value>
   </data>
@@ -1343,7 +1391,10 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>Start</value>
   </data>
   <data name="SessionId" xml:space="preserve">
-    <value>Session id</value>
+    <value>Session ID</value>
+  </data>
+  <data name="SessionIdCopied" xml:space="preserve">
+    <value>Session ID copied</value>
   </data>
   <data name="Status" xml:space="preserve">
     <value>Status</value>
@@ -1389,6 +1440,43 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   </data>
   <data name="TabMcp" xml:space="preserve">
     <value>MCP</value>
+  </data>
+  <data name="TabLedger" xml:space="preserve">
+    <value>Ledger</value>
+  </data>
+  <data name="LedgerScan" xml:space="preserve">
+    <value>Rescan</value>
+  </data>
+  <data name="LedgerScanning" xml:space="preserve">
+    <value>Scanning the ledger…</value>
+  </data>
+  <data name="LedgerScanHint" xml:space="preserve">
+    <value>Scans automatically when this tab opens; nothing to clean up</value>
+  </data>
+  <data name="LedgerScanFailed" xml:space="preserve">
+    <value>Cannot scan the ledger: </value>
+  </data>
+  <data name="LedgerCleanEmpty" xml:space="preserve">
+    <value>No dropped entries; nothing to clean up</value>
+  </data>
+  <data name="LedgerCleanStatus" xml:space="preserve">
+    <value>{0} cleanable · frees {1} · ledger {2}</value>
+  </data>
+  <data name="LedgerClean" xml:space="preserve">
+    <value>Clean ledger</value>
+  </data>
+  <data name="LedgerCleanConfirm" xml:space="preserve">
+    <value>Permanently delete {0} dropped ledger entry/entries, freeing about {1}?
+The originals in findings.jsonl and triage.jsonl are removed and cannot be restored.</value>
+  </data>
+  <data name="LedgerCleanDone" xml:space="preserve">
+    <value>Removed {0} entry/entries, freed {1}</value>
+  </data>
+  <data name="LedgerCleanFailed" xml:space="preserve">
+    <value>Cannot clean the ledger</value>
+  </data>
+  <data name="LedgerCleanNote" xml:space="preserve">
+    <value>Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing. Cleaning here removes the dropped lines entirely, so the ledger files actually shrink.</value>
   </data>
   <data name="ExtensionAddTitle" xml:space="preserve">
     <value>New extension</value>
@@ -2013,6 +2101,9 @@ The whole folder will be deleted and cannot be restored:
   </data>
   <data name="SideWorkStatus" xml:space="preserve">
     <value>Read-only · {0} · {1} steps</value>
+  </data>
+  <data name="SideWorkLandedHint" xml:space="preserve">
+    <value>saved to session history (titled “Side work”)</value>
   </data>
   <data name="SessionNotFound" xml:space="preserve">
     <value>Session not found: {0}</value>
@@ -3545,6 +3636,27 @@ Cancel = do not {1}</value>
 
 Running sessions and Loop rounds will be stopped.</value>
   </data>
+  <data name="关系" xml:space="preserve">
+    <value>Relation</value>
+  </data>
+  <data name="协作主控" xml:space="preserve">
+    <value>Collab lead </value>
+  </data>
+  <data name="协作参与" xml:space="preserve">
+    <value>Collab member </value>
+  </data>
+  <data name="旁路自" xml:space="preserve">
+    <value>Side work of </value>
+  </data>
+  <data name="分叉自" xml:space="preserve">
+    <value>Forked from </value>
+  </data>
+  <data name="引用自" xml:space="preserve">
+    <value>Referred from </value>
+  </data>
+  <data name="表格视图" xml:space="preserve">
+    <value>Table View</value>
+  </data>
   <data name="会话总览视图" xml:space="preserve">
     <value>Session Grid</value>
   </data>
@@ -3583,5 +3695,29 @@ Running sessions and Loop rounds will be stopped.</value>
   </data>
   <data name="{0} / {1} 个会话" xml:space="preserve">
     <value>{0} / {1} sessions</value>
+  </data>
+  <data name="用户" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="工具" xml:space="preserve">
+    <value>Tool</value>
+  </data>
+  <data name="回复" xml:space="preserve">
+    <value>Reply</value>
+  </data>
+  <data name="第 {0} 轮：" xml:space="preserve">
+    <value>Turn {0}: </value>
+  </data>
+  <data name="第 {0} 轮第 {1} 步：" xml:space="preserve">
+    <value>Turn {0} step {1}: </value>
+  </data>
+  <data name="…还有 {0} 处命中（缩小关键字再看）" xml:space="preserve">
+    <value>…{0} more matches (narrow the keyword)</value>
+  </data>
+  <data name="搜索会话（也可检索对话内容：输 re: 前缀按正则匹配）" xml:space="preserve">
+    <value>Search sessions (or their transcripts; prefix re: for a regex)</value>
+  </data>
+  <data name="正则无效：{0}" xml:space="preserve">
+    <value>Invalid regex: {0}</value>
   </data>
 </root>

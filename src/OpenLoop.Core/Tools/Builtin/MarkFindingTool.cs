@@ -17,7 +17,7 @@ namespace OpenLoop.Core.Tools.Builtin
         ];
 
         private static readonly string[] Targets =
-            [FindingTriage.Harness, FindingTriage.Source, FindingTriage.Unknown];
+            [FindingTriage.Harness, FindingTriage.Source, FindingTriage.Unknown, FindingTriage.Security];
 
         private static readonly string[] Verifies =
         [

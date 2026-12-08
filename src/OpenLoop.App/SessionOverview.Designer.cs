@@ -23,6 +23,8 @@ namespace OpenLoop.App
         private AntdUI.Button _btnDelete;
         private AntdUI.Button _btnNewSession;
         private AntdUI.Button _btnImprove;
+        /// <summary>全文搜索开关：开着时搜索框检索对话内容（命中挂在会话行的子行），关着只筛标题。</summary>
+        private AntdUI.Button _btnFullText;
         private ToolTip _tips;
         private TableLayoutPanel _pathBar;
         private AntdUI.Button _btnOpenPath;
@@ -64,6 +66,7 @@ namespace OpenLoop.App
             _btnDelete = new AntdUI.Button();
             _btnNewSession = new AntdUI.Button();
             _btnImprove = new AntdUI.Button();
+            _btnFullText = new AntdUI.Button();
             _pathBar = new TableLayoutPanel();
             _btnOpenPath = new AntdUI.Button();
             _lblProjectPath = new AntdUI.Label();
@@ -255,13 +258,24 @@ namespace OpenLoop.App
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _rightBar.Controls.Add(_txtSearch, 0, 0);
-            _rightBar.Controls.Add(_btnDelete, 1, 0);
-            _rightBar.Controls.Add(_btnNewSession, 2, 0);
-            _rightBar.Controls.Add(_btnImprove, 3, 0);
+            _btnFullText.Name = "btnFullText";
+            _btnFullText.Ghost = true;
+            _btnFullText.Radius = 8;
+            _btnFullText.Dock = DockStyle.Fill;
+            _btnFullText.IconSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _btnFullText.Margin = new Padding(0, 9, 8, 9);
+            _btnFullText.Click += OnToggleFullText;
+            _tips.SetToolTip(_btnFullText, Localization.T("全文搜索"));
 
-            _rightBar.ColumnCount = 4;
+            _rightBar.Controls.Add(_btnFullText, 1, 0);
+            _rightBar.Controls.Add(_btnDelete, 2, 0);
+            _rightBar.Controls.Add(_btnNewSession, 3, 0);
+            _rightBar.Controls.Add(_btnImprove, 4, 0);
+
+            _rightBar.ColumnCount = 5;
             _rightBar.ColumnStyles.Clear();
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
             _rightBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
             // 「改进此页」是纯图标按钮：列宽只给图标所需（与主窗口标题栏同宽 38），不再撑一整列

@@ -61,6 +61,47 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Ledger_endpoint_reports_dropped_entries_and_disk_usage()
+        {
+            string workspace = Path.Combine(Path.GetTempPath(), "openloop-settings-ledger",
+                Guid.NewGuid().ToString("N"));
+            try
+            {
+                string dropped = OpenLoop.Core.Store.FindingsLog.Append(workspace, "删掉的观察");
+                OpenLoop.Core.Store.FindingsLog.Append(workspace, "留着的观察");
+                OpenLoop.Core.Store.FindingTriage.Append(workspace, dropped,
+                    OpenLoop.Core.Store.FindingTriage.Dropped, note: "用户删除", by: "user");
+
+                var req = Call("GET", "/api/settings/ledger");
+                req.Queries["workspace"] = workspace;
+                new SettingsApiHandler(Key).Handle(req);
+                Assert.NotEqual(404, req.Response.StatusCode);
+                using (var doc = JsonDocument.Parse(req.Response.Buffer))
+                {
+                    var root = doc.RootElement;
+                    Assert.Equal(1, root.GetProperty("count").GetInt32());
+                    Assert.True(root.GetProperty("freeBytes").GetInt64() > 0);
+                    Assert.True(root.GetProperty("totalBytes").GetInt64() > root.GetProperty("freeBytes").GetInt64());
+                    Assert.Equal(dropped, root.GetProperty("rows")[0].GetProperty("id").GetString());
+                }
+
+                var clean = Call("POST", "/api/settings/ledger/clean",
+                    body: "{\"workspace\":\"" + workspace.Replace("\\", "\\\\") + "\"}");
+                Assert.NotEqual(404, clean.Response.StatusCode);
+                using (var doc = JsonDocument.Parse(clean.Response.Buffer))
+                {
+                    Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+                    Assert.Equal(1, doc.RootElement.GetProperty("removed").GetInt32());
+                }
+                Assert.Single(OpenLoop.Core.Store.FindingsLog.Read(workspace));
+            }
+            finally
+            {
+                try { Directory.Delete(workspace, true); } catch { }
+            }
+        }
+
+        [Fact]
         public void Other_api_paths_are_left_to_other_handlers()
         {
             var req = new WebRequest { Method = "GET", InputStream = new MemoryStream() };

@@ -133,11 +133,11 @@ namespace OpenLoop.Service.Web
         }
 
         public async Task<WorkerSessionSnapshot> SendAsync(string id, string tag, string text,
-            CancellationToken ct = default, string imageModel = null,
+            CancellationToken ct = default, bool immediate = false, string imageModel = null,
             IReadOnlyList<Media.AttachmentPayload> attachments = null, IReadOnlyList<string> paths = null,
             string context = null, string noticeKind = null)
             => await PostAsync(Path(id) + "/messages",
-                new { tag, text, context, imageModel, attachments = attachments ?? [], paths = paths ?? [], noticeKind }, ct);
+                new { tag, text, context, immediate, imageModel, attachments = attachments ?? [], paths = paths ?? [], noticeKind }, ct);
 
         /// <summary>
         /// 以「协作提示」身份给会话插一条消息（agent 自动塞的仿用户消息）：空闲直接开跑，运行中插到队首、
@@ -147,10 +147,10 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await PostAsync(Path(id) + "/notice", new { text, tag }, ct);
 
-        /// <summary>操作 A 的排队项：action=send（立即发这一条）/ now（插到队首）/ 其它（移除）。</summary>
+        /// <summary>操作 A 的排队项：action=send（立即发这一条）/ now（插到队首）/ toggle（切模式）/ edit（改正文）/ 其它（移除）。</summary>
         public async Task<WorkerSessionSnapshot> PendingAsync(string id, int index, string action = "remove",
-            CancellationToken ct = default)
-            => await PostAsync(Path(id) + "/pending", new { index, action }, ct);
+            string text = null, CancellationToken ct = default)
+            => await PostAsync(Path(id) + "/pending", new { index, action, text }, ct);
 
         public async Task<WorkerSessionSnapshot> StopAsync(string id, CancellationToken ct = default)
             => await PostAsync(Path(id) + "/stop", new { }, ct);

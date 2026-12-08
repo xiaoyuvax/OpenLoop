@@ -65,6 +65,10 @@ namespace OpenLoop.Service.Web
                     return method == "GET" ? TokenStats(req) : NotFound(req);
                 case "token-stats/clear":
                     return method == "POST" ? ClearTokenStats(req) : NotFound(req);
+                case "ledger":
+                    return method == "GET" ? LedgerPlan(req) : NotFound(req);
+                case "ledger/clean":
+                    return method == "POST" ? CleanLedger(req) : NotFound(req);
                 default:
                     return NotFound(req);
             }
@@ -721,6 +725,57 @@ namespace OpenLoop.Service.Web
         {
             public string Workspace { get; set; }
         }
+
+        /// <summary>设置页「账本」页：可清理条目与磁盘占用（懒加载，切到那页才调）。</summary>
+        private static bool LedgerPlan(WebRequest req)
+        {
+            string workspace = LedgerWorkspace(Query(req, "workspace"));
+            try
+            {
+                var plan = OpenLoop.Core.Store.LedgerCleanup.Plan(workspace);
+                return Json(req, new
+                {
+                    count = plan.Count,
+                    freeBytes = plan.FreeBytes,
+                    totalBytes = plan.TotalBytes,
+                    findingsBytes = plan.FindingsBytes,
+                    triageBytes = plan.TriageBytes,
+                    dir = OpenLoop.Core.Store.FindingsLog.DirectoryPath(workspace),
+                    rows = plan.Items.Select(item => new
+                    {
+                        id = item.Id,
+                        at = item.At,
+                        summary = item.Summary,
+                        bytes = item.Bytes
+                    })
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(req, new { error = "扫描账本失败：" + ex.Message }, 500);
+            }
+        }
+
+        /// <summary>设置页「账本」页：彻底删除 dropped 条目（界面先确认过）。</summary>
+        private static bool CleanLedger(WebRequest req)
+        {
+            var body = ReadBody<TokenStatsClearRequest>(req);
+            string workspace = LedgerWorkspace(body?.Workspace);
+            try
+            {
+                var result = OpenLoop.Core.Store.LedgerCleanup.Apply(workspace);
+                return Json(req, new { ok = true, removed = result.Removed, freedBytes = result.FreedBytes });
+            }
+            catch (Exception ex)
+            {
+                return Json(req, new { ok = false, error = "清理账本失败：" + ex.Message }, 500);
+            }
+        }
+
+        private static string LedgerWorkspace(string workspace)
+            => string.IsNullOrWhiteSpace(workspace)
+                ? OpenLoop.Service.Source.LoopScope.SourceRoot
+                : workspace;
 
         private sealed class ExtensionRequest
         {

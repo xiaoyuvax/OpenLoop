@@ -760,6 +760,14 @@ namespace OpenLoop.App
         /// <summary>Puppet 用：会话列表里勾选了的行。</summary>
         public string[] OverviewChecked() => _overview.CheckedRows();
 
+        /// <summary>Puppet 用：会话列表的全文搜索（开关 + 关键字），返回命中的子行（「第 n 轮 m 步：…」）。</summary>
+        public string[] SearchSessions(string query, bool fullText = true)
+        {
+            ShowOverview();
+            _overview.SetFullText(fullText);
+            return _overview.SetSearch(query);
+        }
+
         public bool SelectLoopOverview()
         {
             ShowOverview();
@@ -955,7 +963,7 @@ namespace OpenLoop.App
                 page.Text = text;
                 RefreshOverview();
             };
-            // Loop 侧旁路跑完：与 Worker 侧同一处理——落成旁路会话页（标题硬标「旁路」，可继续对话）
+            // Loop 侧旁路跑完：与 Worker 侧同一处理——只落会话历史（标题硬标「旁路」），不开标签页
             view.SideWorkEvicted += OnSideWorkEvicted;
             // Loop 通知上的「打开会话」：页签关掉了就重新挂上再选中
             view.ActivatePage = () =>
@@ -1082,6 +1090,9 @@ namespace OpenLoop.App
                 _loops.TryGetValue(LoopKey(workspace, sessionId), out var live)
                     ? live.View.DisplayState
                     : SessionState.Idle;
+            // 全文搜索：活着的 Loop 视图内存里有轮次，关掉标签页的回读对话文件
+            _overview.LiveLoop = (workspace, sessionId) =>
+                _loops.TryGetValue(LoopKey(workspace, sessionId), out var live) ? live.View : null;
             _overview.PuppetRequested += (host, agentId) => EnsurePuppet(host, agentId);
             _overview.NewSessionRequested += OpenNewSessionTab;
             _overview.DeleteRequested += OnDeleteRequested;
@@ -1813,9 +1824,13 @@ namespace OpenLoop.App
         private void RefreshOverview()
         {
             _overview.RefreshSessions(_sessions, _settings.Projects);
-            // 总览页开着且在前台就一起刷：它列的是全局会话，状态与模型随时变
-            if (_grid != null && _gridPage != null && _tabs.SelectedTab == _gridPage) _grid.RefreshRows();
+            // 表格视图开着且在前台（或已拖出成独立窗口）就一起刷：它列的是全局会话，状态与模型随时变
+            if (_grid != null && GridShowing) _grid.RefreshRows();
         }
+
+        /// <summary>表格视图是否正在显示：在标签栏前台，或已拖出成独立窗口（两种情况都要跑定时刷新）。</summary>
+        private bool GridShowing => _grid != null && _gridPage != null
+            && (_floatingWindows.ContainsKey(_grid) || _tabs.SelectedTab == _gridPage);
 
         private void OnFormShown(object sender, EventArgs e)
         {
@@ -2029,7 +2044,7 @@ namespace OpenLoop.App
                     if (!Directory.Exists(saved.Workspace)) continue;
                     // 本次启动前活跃的历史会话：灰图标；打开时折叠区/代码块一律默认收起（ColdHistory）
                     // 标题以「旁路」开头的（旁路跑完落成的会话页）：恢复成带旁路标记的会话页（列表/标签图标可辨）
-                    bool sideWork = saved.Title?.StartsWith(Localization.T("旁路"), StringComparison.Ordinal) == true;
+                    bool sideWork = IsSideWorkTitle(saved.Title);
                     CreateSession(saved.Workspace, saved.Id, saved.Title, saved.StartedAt, saved.LastActiveAt,
                         saved.Steps, saved.TitleManual, cold: saved.LastActiveAt < ProcessStart, isSideWork: sideWork);
                 }
@@ -2187,7 +2202,7 @@ namespace OpenLoop.App
                 {
                     if (_sessions.Any(s => s.Id == item.Id) || !Directory.Exists(item.Workspace)) continue;
                     CreateSession(item.Workspace, item.Id, item.Title, item.StartedAt, item.LastActiveAt, item.Steps,
-                        item.TitleManual);
+                        item.TitleManual, isSideWork: IsSideWorkTitle(item.Title));
                     created = true;
                 }
 
@@ -2863,8 +2878,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「会话总览视图」：Worker 与 Loop 的全部会话（含没开过标签页的冷会话）一张全局表。
-        /// 与「会话」页（按工作区分组、只列当前项目）无关，独立成页，单例复用。
+        /// 「会话总览视图」：建视图时正在跑的会话（Worker + Loop）一张表，之后新活跃的自动加入，
+        /// 停下的保留直到「关闭所有非活动会话」；含没开过标签页的会话，单例复用。
+        /// 与「会话」页（按工作区分组、只列当前项目）无关，独立成页。
         /// </summary>
         public OperationResult OpenSessionGrid()
         {
@@ -2876,11 +2892,14 @@ namespace OpenLoop.App
                 _grid.Settings = () => _settings;
                 _grid.LiveLoop = (workspace, sessionId) =>
                     _loops.TryGetValue(LoopKey(workspace, sessionId), out var live) ? live.View : null;
+                _grid.IsActive = IsActiveOwner;
+                _grid.IsPinned = IsPinnedSession;
+                _grid.Relation = RelationText;
                 _grid.OpenRequested += ShowSession;
                 _grid.LoopRequested += (workspace, sessionId) => EnsureLoop(workspace, true, sessionId);
                 _gridPage = new AntdUI.TabPage
                 {
-                    Text = Localization.T("会话总览视图"),
+                    Text = Localization.T("表格视图"),
                     IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Accent),
                     ReadOnly = false,
                     Tag = _grid,
@@ -2894,8 +2913,14 @@ namespace OpenLoop.App
             {
                 _grid.RefreshRows();
             }
+            // 表格视图已拖出成独立窗口：把那个窗口拉到前面（页不在标签栏里，SelectTab 无从选起）
+            if (_floatingWindows.TryGetValue(_grid, out var gridForm) && !gridForm.IsDisposed)
+            {
+                gridForm.Activate();
+                return OperationResult.Success("表格视图已在独立窗口");
+            }
             _tabs.SelectTab(_gridPage);
-            return OperationResult.Success("已打开会话总览视图");
+            return OperationResult.Success("已打开表格视图");
         }
 
         /// <summary>
@@ -2969,6 +2994,63 @@ namespace OpenLoop.App
                 foreach (var item in ((TiledView)page.Tag).Items)
                     set.Add(item.Owner);
             return set;
+        }
+
+        /// <summary>会话（Worker / Loop）是否在任意平铺视图里置顶；表格视图据此同步置顶高亮。</summary>
+        private bool IsPinnedSession(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            foreach (var page in TiledPages())
+                foreach (var item in ((TiledView)page.Tag).Items)
+                {
+                    if (!item.Pinned) continue;
+                    string key = item.Owner is LoopView ? "loop:" + IdOf(item.Owner) : IdOf(item.Owner);
+                    if (string.Equals(key, id, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            return false;
+        }
+
+        /// <summary>
+        /// lineage 关系文本缓存：表格每行都问一次关系，lineage.json 只读一次（1 秒内复用）。
+        /// ByChild = 衍生会话 → 其关系边；Masters = 协作主控（被别人 collab 引用为源）。
+        /// </summary>
+        private (DateTime At, Dictionary<string, global::OpenLoop.Service.Storage.SessionLink> ByChild,
+            HashSet<string> Masters) _relationCache;
+
+        private string RelationText(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return "";
+            var now = DateTime.UtcNow;
+            if (_relationCache.At == default || (now - _relationCache.At).TotalSeconds > 1)
+            {
+                var byChild = new Dictionary<string, global::OpenLoop.Service.Storage.SessionLink>(
+                    StringComparer.OrdinalIgnoreCase);
+                var masters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var edge in global::OpenLoop.Service.Storage.SessionLineage.All())
+                {
+                    if (string.IsNullOrWhiteSpace(edge.Id)) continue;
+                    byChild[edge.Id] = edge;   // 与 SessionLineage.Get 一致：同一 id 取最后一条
+                    if (string.Equals(edge.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Collab,
+                            StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(edge.SourceId))
+                        masters.Add(edge.SourceId);
+                }
+                _relationCache = (now, byChild, masters);
+            }
+
+            var cache = _relationCache;
+            // 协作主控优先：它是别的协作会话的发起方（本会话 id 就是主控 id）
+            if (cache.Masters.Contains(id)) return Localization.T("协作主控") + id;
+            if (!cache.ByChild.TryGetValue(id, out var link)) return "";
+            string src = link.SourceId ?? "";
+            if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Collab,
+                    StringComparison.OrdinalIgnoreCase)) return Localization.T("协作参与") + src;
+            if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Btw,
+                    StringComparison.OrdinalIgnoreCase)) return Localization.T("旁路自") + src;
+            if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,
+                    StringComparison.OrdinalIgnoreCase)) return Localization.T("分叉自") + src;
+            if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Complain,
+                    StringComparison.OrdinalIgnoreCase)) return Localization.T("引用自") + src;
+            return "";
         }
 
         /// <summary>标签栏里的平铺页（通用页与协作页都在 _tabs.Pages 里）。</summary>
@@ -3337,6 +3419,7 @@ namespace OpenLoop.App
                 LoopView loop => loop,
                 TiledView tiled => tiled,
                 PuppetView puppet => puppet,
+                SessionGrid grid => grid,
                 _ => null
             };
             if (view == null || _floatingWindows.ContainsKey(owner)) return;
@@ -3371,6 +3454,7 @@ namespace OpenLoop.App
                 case LoopView l: l.SetActive(true); break;
                 case TiledView t: t.SetActive(true); break;
                 case PuppetView p: break;   // Puppet 视图按 Visible 自行刷新，浮出后窗口可见即继续刷新
+                case SessionGrid g: g.SetActive(true); break;
             }
             form.Show();
             if (wasSelected) _tabs.SelectTab(_overviewPage);
@@ -3388,6 +3472,7 @@ namespace OpenLoop.App
                 LoopView l => _loops.TryGetValue(LoopKey(l.Workspace, l.SessionId), out var e) ? e.Page : null,
                 TiledView t => t.Page,
                 PuppetView p => _puppets.FirstOrDefault(x => x.Value.View == p).Value.Page,
+                SessionGrid => _gridPage,
                 _ => null
             };
             if (page != null && !page.IsDisposed)
@@ -3398,6 +3483,7 @@ namespace OpenLoop.App
                     LoopView l => l,
                     TiledView t => t,
                     PuppetView p => p,
+                    SessionGrid g => g,
                     _ => null
                 };
                 if (view != null)
@@ -3416,6 +3502,7 @@ namespace OpenLoop.App
                     case LoopView l: l.SetActive(active); break;
                     case TiledView t: t.SetActive(active); break;
                     case PuppetView p: break;
+                    case SessionGrid g: g.SetActive(active); break;
                 }
             }
             form.Dispose();
@@ -3520,7 +3607,7 @@ namespace OpenLoop.App
             if (_tabDragDown == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
             if (_tabDragDown == _overviewPage
-                || _tabDragDown.Tag is not (Session or LoopView or TiledView or PuppetView)) return;
+                || _tabDragDown.Tag is not (Session or LoopView or TiledView or PuppetView or SessionGrid)) return;
             if (!_tabDragActive)
             {
                 _tabDragActive = true;
@@ -3639,7 +3726,7 @@ namespace OpenLoop.App
             OnTabTiledDragEnd();
             if (page == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
-            if (page == _overviewPage || page.Tag is not (Session or LoopView or TiledView or PuppetView)) return;
+            if (page == _overviewPage || page.Tag is not (Session or LoopView or TiledView or PuppetView or SessionGrid)) return;
 
             // AntdUI 还要在这次 MouseUp 里做 DragOrder 内部重排：别在它处理集合时同步改
             // Pages（IndexOf 会拿到 -1），把摘页/脱离都留到消息循环下一轮。
@@ -3710,7 +3797,7 @@ namespace OpenLoop.App
             {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
                 // 全局会话总览（Worker + Loop 全部会话一张表）：独立页，不动「会话」页本身
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("会话总览视图")) { ID = "grid" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图")) { ID = "grid" });
             }
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
@@ -3723,6 +3810,12 @@ namespace OpenLoop.App
                 // 它是新加的命令：按上面的约定，不要插进「打开」/「Close」之间。
                 if (IsSessionTab(page) || page.Tag is TiledView)
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("与主窗口分离")) { ID = "detach" });
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+            }
+            else if (page.Tag is SessionGrid)
+            {
+                // 表格视图标题固定（不给重命名），但可以拖出成独立窗口：这页信息量大，常要单独摆一块屏
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("与主窗口分离")) { ID = "detach" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
             // 「打开」与「Close」是一对偶命令，务必相邻：后续新增命令请加在别处，不要插进二者之间。
@@ -3751,7 +3844,10 @@ namespace OpenLoop.App
                 case "detach": FloatTabWindow(target); break;
                 case "openactive": OpenActiveTabs(); break;
                 case "recent5": OpenRecentSessions(5); break;
-                case "closenactive": CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page)); break;
+                case "closenactive":
+                    CloseTabsWhere(page => IsSessionTab(page) && !IsActiveTab(page));
+                    _grid?.RemoveInactive();
+                    break;
                 case "tile": OpenTiledView(); break;
                 case "grid": OpenSessionGrid(); break;
                 case "addtile": AddToTiled(target); break;
@@ -4007,8 +4103,8 @@ namespace OpenLoop.App
                     foreach (var item in tiled.Items) UpdateTabIcon(item.Page);
             }
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
-            // 总览页只在头条时跑定时刷新
-            if (_grid != null) _grid.SetActive(_gridPage != null && selected == _gridPage);
+            // 表格视图只在「头条或独立窗口」时跑定时刷新
+            if (_grid != null) _grid.SetActive(GridShowing);
             RefreshOverview();
             SaveOpenTabs();
         }
@@ -4033,7 +4129,10 @@ namespace OpenLoop.App
             RefreshOverview();
         }
 
-        /// <summary>旁路跑完/被挤走/关窗：结果落成一个旁路会话（标题硬标「旁路」，保留在会话列表，可继续对话）。</summary>
+        /// <summary>
+        /// 旁路跑完/关窗：结果落进会话历史（标题硬标「旁路」，会话列表/历史里找得到、可继续对话），
+        /// 但**不打开标签页**——旁路结果就留在所属会话右侧栏的「旁路」页里，用户要翻再去会话历史点开。
+        /// </summary>
         private void OnSideWorkEvicted(string workspace, IReadOnlyList<ChatTurn> turns,
             string model = null, string effort = null, string sourceId = null)
         {
@@ -4055,22 +4154,22 @@ namespace OpenLoop.App
                     sourceId, "worker", workspace, SessionLineage.Btw);
                 return;
             }
+            // 只登记元数据（会话列表/历史里一行），不挂标签页：页面在用户点开时才由 EnsureView 按需建
             var session = CreateSession(workspace, steps: steps, isSideWork: true, titleManual: true);
-            session.Book.ReplaceAll(turns, null);
-            // 旁路用的模型/强度跟着落盘：转成普通会话后重开也还是它
             ChatStore.Save(workspace, turns, session.Id, model, effort);
-            // 标题硬标「旁路」：模型自动总结不覆盖（titleManual），会话列表/历史里一眼可辨
             ChatStore.Touch(workspace, session.Id, Localization.T("旁路"), steps, manual: true);
             LinkSession(session.Id, "worker", session.Workspace,
                 sourceId, "worker", workspace, SessionLineage.Btw);
             RefreshOverview();
-            // 旁路跑完：直接打开结果页（与普通会话同一体验，可继续对话）
-            ShowSession(session);
         }
+
+        /// <summary>标题以「旁路」开头 = 旁路跑完落成的会话（恢复/同步时都要按旁路会话登记，图标与标题才一致）。</summary>
+        private static bool IsSideWorkTitle(string title)
+            => title?.StartsWith(Localization.T("旁路"), StringComparison.Ordinal) == true;
 
         /// <summary>
         /// OpenLoop 自身工作区的旁路落成 Loop 会话（Loop 才是 OpenLoop 的 Worker）：
-        /// 历史写进 LoopIndex，打开后与普通 Loop 会话一样可继续对话。
+        /// 历史写进 LoopIndex，[Loop] 列表里找得到，用户点开时才建视图、可继续对话——不主动开标签页。
         /// </summary>
         private void EvictSideWorkToLoop(string workspace, IReadOnlyList<ChatTurn> turns,
             string model, string effort, string sourceId)
@@ -4084,17 +4183,9 @@ namespace OpenLoop.App
                 ? "loop"
                 : "worker";
             LinkSession(id, "loop", target, sourceId, role, workspace, SessionLineage.Btw);
-            if (_closing) return;
-            EnsureLoop(target, select: true, id, model: model, effort: effort, sourceWorkspace: workspace);
+            // [Loop] 列表立刻出现这一条（不建标签页，用户点开时才建视图）
+            if (!_closing) RefreshOverview();
         }
-
-        private static Color StateColor(SessionState state) => state switch
-        {
-            SessionState.Done => UiStyle.Success,
-            SessionState.Interrupted => UiStyle.Error,
-            SessionState.Waiting => UiStyle.Wait,
-            _ => UiStyle.Muted
-        };
 
         /// <summary>会话标签页标题：标题 + 待答问卷 ● + 后台命令数 + 协作会话数（都可共存）。</summary>
         private static string TabText(Session session)
@@ -4169,60 +4260,20 @@ namespace OpenLoop.App
         private void UpdateTabIcon(AntdUI.TabPage page)
         {
             if (page == null) return;
-            string svg = null;
-            switch (page.Tag)
+            string svg = page.Tag switch
             {
-                // 协作期间（发起方还在等协作回调）：用协作视图图标代替会话状态图标
-                case Session collab when collab.CollabWaiting > 0:
-                    svg = FeatureIcon(UiIcons.Collab, UiStyle.Accent, collab.State);
-                    break;
-                case LoopView collabLoop when collabLoop.CollabWaiting > 0:
-                    svg = FeatureIcon(UiIcons.Collab, UiStyle.Loop, collabLoop.State);
-                    break;
-                case Session session:
-                    svg = session.Sleeping
-                        ? UiIcons.Sleep(UiStyle.Sleep)
-                        : session.IsSideWork
-                            ? FeatureIcon(UiIcons.List, UiStyle.Puppet, session.State)
-                            : session.State == SessionState.Running
-                                ? UiIcons.Breath(UiIcons.DotShape, UiStyle.Accent, _tabPulsePhase)
-                                : session.DisplayState == SessionState.Waiting
-                                    ? UiIcons.Wait(UiStyle.Wait)
-                                    : UiIcons.Dot(StateColor(session.State));
-                    break;
-                case LoopView loop:
-                    svg = loop.Sleeping
-                        ? UiIcons.Sleep(UiStyle.Sleep)
-                        : loop.DisplayState == SessionState.Waiting
-                            ? UiIcons.Wait(UiStyle.Wait)
-                            : FeatureIcon(UiIcons.Loop, UiStyle.Loop, loop.State);
-                    break;
-                case PuppetView puppet:
-                    svg = FeatureIcon(UiIcons.List, UiStyle.Puppet, puppet.State);
-                    break;
-            }
+                Session session => SessionVisuals.Icon(session, false, _tabPulsePhase),
+                LoopView loop => SessionVisuals.Icon(loop, false, _tabPulsePhase),
+                PuppetView puppet => SessionVisuals.Icon(puppet, false, _tabPulsePhase),
+                _ => null
+            };
             // 只有图标真的变了才赋值：10Hz 的呼吸节拍里，赋一个相同字符串也会让控件重解析 SVG、整块重绘
             if (svg != null && !string.Equals(page.IconSvg, svg, StringComparison.Ordinal))
                 page.IconSvg = svg;
-            if (IsRunningTab(page) && !_tabPulse.Enabled) _tabPulse.Start();
+            if (SessionVisuals.IsRunning(page.Tag) && !_tabPulse.Enabled) _tabPulse.Start();
         }
 
-        private string FeatureIcon(string template, Color color, SessionState state) => state switch
-        {
-            SessionState.Running => UiIcons.Breath(template, color, _tabPulsePhase),
-            SessionState.Done => UiIcons.Of(template, color),
-            SessionState.Interrupted => UiIcons.Of(template, UiStyle.Error),
-            _ => UiIcons.Of(template, UiStyle.Muted)
-        };
-
-        private static bool IsRunningTab(AntdUI.TabPage page) => page.Tag switch
-        {
-            // 睡眠中的页签用静态 zzZ：不再按呼吸节拍重算图标
-            Session session => session.State == SessionState.Running && !session.Sleeping,
-            LoopView loop => loop.State == SessionState.Running && !loop.Sleeping,
-            PuppetView puppet => puppet.State == SessionState.Running,
-            _ => false
-        };
+        private static bool IsRunningTab(AntdUI.TabPage page) => SessionVisuals.IsRunning(page?.Tag);
 
         private void OnTabPulseTick(object sender, EventArgs e)
         {

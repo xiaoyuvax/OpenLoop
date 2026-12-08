@@ -437,7 +437,11 @@ namespace OpenLoop.Service.Web
                         ? _sessions.SendSingle(id, body.Index)
                         : string.Equals(body.Action, "now", StringComparison.OrdinalIgnoreCase)
                             ? _sessions.SendNow(id, body.Index)
-                            : _sessions.RemovePending(id, body.Index);
+                            : string.Equals(body.Action, "toggle", StringComparison.OrdinalIgnoreCase)
+                                ? _sessions.TogglePending(id, body.Index)
+                                : string.Equals(body.Action, "edit", StringComparison.OrdinalIgnoreCase)
+                                    ? _sessions.EditPending(id, body.Index, body.Text)
+                                    : _sessions.RemovePending(id, body.Index);
                     return ok ? Json(req, _sessions.Get(id)) : NotFound(req);
                 }
                 // 别的会话/壳推进来的自动提示（协作监测汇报、私信、自愈「继续」）：仿用户消息入队
@@ -785,6 +789,8 @@ namespace OpenLoop.Service.Web
         {
             public int Index { get; set; }
             public string Action { get; set; }
+            /// <summary>action=edit 时的新正文。</summary>
+            public string Text { get; set; }
         }
 
         private sealed class InterruptRequest

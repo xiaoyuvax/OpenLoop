@@ -28,6 +28,10 @@ namespace OpenLoop.Service.Loop
     /// </summary>
     public sealed partial class LoopSessionHost
     {
+        /// <summary>安全回顾要问用户的问题：与审批框同一套界面（Category=security），1/2 = 处理，0 = 暂不处理或超时。</summary>
+        private protected override int AskSecurity(Session session, string text, CancellationToken ct)
+            => Ask(session, "confirm", SecurityReview.PromptCategory, text, "", "", "", ct);
+
         /// <summary>审批类别：outside（工作区外）/ sensitive（风险操作）。</summary>
         private ApprovalDecision Approve(Session session, ApprovalRequest request, CancellationToken ct)
         {
@@ -136,6 +140,8 @@ namespace OpenLoop.Service.Loop
             session.Turns.Add(turn);
             session.State = Running;
             session.ThrottleHitThisTurn = false;   // 限流提示只在本轮内保持（F-4923475c，与 Worker 同口径）
+            // 普通轮开跑：上一轮留下的「回顾待跑」标记到此作废，免得把普通轮误当成回顾轮而漏掉回顾
+            if (!IsSecurityReviewRound(text)) session.SecurityReviewPending = false;
             session.Revision++;
             session.CheckpointEvery = ChatHistory.CheckpointIntervalOf(session.Workspace);
             BeginRound(session);
@@ -378,10 +384,13 @@ namespace OpenLoop.Service.Loop
                 string failedModel = null;
                 bool startedNext = false;
                 bool suggestSwitch = false;
+                List<SecurityEvent> securityEvents = null;
                 // 本轮撞出更小的真实上限（错误文案学回来的）要在锁外读盘，读完在锁内落到会话上（与 Worker 同口径）。
                 int learnedLimit = LearnedLimitFor(session);
                 lock (_lock)
                 {
+                    // 安全回顾只统计这一轮的动作：下面的 Start 会为下一轮清空，所以一进来就先摘走
+                    securityEvents = TakeSecurityEvents(session);
                     failedModel = session.Model;
                     turn.Streaming = false;
                     turn.Status = "";
@@ -449,6 +458,9 @@ namespace OpenLoop.Service.Loop
                             sendSingle.Attachments, sendSingle.Context, NoticeKindOf(sendSingle));
                     }
                 }
+
+                // 安全回顾评估（锁外）：与 Worker 侧同一套，回顾轮自己不会再触发（防无限循环）
+                FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
 
                 // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
                 // 这一轮只落兜底标题，下一次成功轮再正常生成
@@ -779,6 +791,8 @@ namespace OpenLoop.Service.Loop
                 {
                     trace.NativeTool(tool);
                     request.Step?.Invoke(ReasonerWiring.NativeStep(tool));
+                    // 原生 shell 也是「执行了命令」：与 Worker 侧同一口径
+                    TrackSecurity(session, tool.Tool, tool.Input);
                     nativeBackground ??= OpenLoop.Core.OpenCode.NativeBackground.Label(tool.Tool, tool.Output);
                 },
                 ModelProgress = request.ModelProgress,
@@ -804,7 +818,12 @@ namespace OpenLoop.Service.Loop
                     request.Step?.Invoke(step);
                     trace.Step(step);
                 },
-                onToolStart: (name, args) => request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args)),
+                onToolStart: (name, args) =>
+                {
+                    // 先统计安全动作，再转发界面进度行（与 Worker 侧同一口径）
+                    TrackSecurity(session, name, args);
+                    request.ToolStarted?.Invoke(AgentStepRecord.InFlightLine(name, args));
+                },
                 confirmContinue: request.ConfirmContinue,
                 skills: activeSkills,
                 hooks: extensions.Hooks().Append(
@@ -1127,7 +1146,7 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        internal static IReadOnlyList<(string Workspace, string Id, string Title, int Steps, bool Seed)> LoopLedgerList()
+        internal static IReadOnlyList<(string Workspace, string Id, string Title, int Steps, bool Seed, DateTimeOffset StartedAt)> LoopLedgerList()
         {
             try
             {
@@ -1135,7 +1154,8 @@ namespace OpenLoop.Service.Loop
                 if (!File.Exists(path)) return [];
                 var items = System.Text.Json.JsonSerializer.Deserialize<List<LoopLedgerRef>>(
                     File.ReadAllText(path)) ?? [];
-                return items.Select(i => (i.Workspace ?? "", i.Id ?? "loop", i.Title, i.Steps, i.Seed)).ToList();
+                return items.Select(i => (i.Workspace ?? "", i.Id ?? "loop", i.Title, i.Steps, i.Seed,
+                    i.StartedAt)).ToList();
             }
             catch
             {
@@ -1173,6 +1193,9 @@ namespace OpenLoop.Service.Loop
                     Id = id,
                     Title = title ?? existing?.Title,
                     Steps = steps ?? existing?.Steps ?? 0,
+                    // 开始时间只在首次登账时取一次（Touch 每轮都走到，不能每轮刷新，否则「开始」会往后跑）
+                    StartedAt = existing is { StartedAt: var started } && started != default
+                        ? started : DateTimeOffset.Now,
                     // 自动生成的标题不算占位：设过标题就把 Seed 收掉（开轮时的兜底标题标 seed=true，留给收尾重算）
                     Seed = seed || (title == null && (existing?.Seed ?? false))
                 });
@@ -1210,6 +1233,9 @@ namespace OpenLoop.Service.Loop
             public string Title { get; set; }
             public int Steps { get; set; }
             public bool Seed { get; set; }
+
+            /// <summary>会话开始时间（首次登账那一刻）：详情页显示「开始」。旧账本没有这一项（default）。</summary>
+            public DateTimeOffset StartedAt { get; set; }
 
             [System.Text.Json.Serialization.JsonIgnore]
             public string SessionId => string.IsNullOrWhiteSpace(Id) ? "loop" : Id;

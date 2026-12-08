@@ -22,11 +22,141 @@ namespace OpenLoop.App
         private LoopApiClient SessionClient
             => _sessionClient ??= new LoopApiClient();
 
-        private Remote.RemoteSessionView Remote => _remote ??= new LoopSessionView(this, _settings, SessionClient, () => _sessionId);
+        private Remote.RemoteSessionView Remote => _remote ??= new LoopSessionView(this, _settings, SessionClient, () => _sessionId, MirrorPending);
 
         /// <summary>远端模式可用性：I 的会话 API 能 ping 通就走远端（壳剥离的运行时开关）。异步、短超时。</summary>
         internal async Task<bool> RemoteAvailableAsync()
             => await SessionClient.SessionPingAsync();
+
+        // ===== 方案 B：本机 _queue 只是 I 侧 Pending 的镜像（唯一真相源在 I）=====
+
+        /// <summary>镜像项的引用表：PendingQueueView 的删除事件里本机项已被摘走，靠它按引用找回 I 队列里的 index。</summary>
+        private readonly List<OpenLoop.Service.Pending.PendingItem> _mirrorItems = [];
+        private bool _mirrorFromSnapshot;
+
+        /// <summary>
+        /// 把 I 快照里的 Pending 整份静默镜像到本机 _queue（供队列栏/平铺视图渲染）。
+        /// 本机不再自己续发/打断：mode、auto 全部来自 I；_editing 按正文找回新引用。
+        /// </summary>
+        private void MirrorPending(Remote.IRemoteSnapshot snapshot)
+        {
+            if (snapshot == null) return;
+            var texts = snapshot.Pending ?? [];
+            var immediate = snapshot.PendingImmediate ?? [];
+            var tags = snapshot.PendingTag ?? [];
+            var auto = snapshot.PendingAuto ?? [];
+            var notice = snapshot.PendingNotice ?? [];
+            string editingText = _editing?.Text;
+
+            _mirrorFromSnapshot = true;
+            try
+            {
+                var mirrored = new List<OpenLoop.Service.Pending.PendingItem>(texts.Count);
+                for (int i = 0; i < texts.Count; i++)
+                {
+                    bool isAuto = (i < auto.Count && auto[i])
+                        || (i < notice.Count && !string.IsNullOrWhiteSpace(notice[i]));
+                    mirrored.Add(new OpenLoop.Service.Pending.PendingItem
+                    {
+                        Text = texts[i] ?? "",
+                        Tag = i < tags.Count && !string.IsNullOrWhiteSpace(tags[i]) ? tags[i] : "task",
+                        Mode = i < immediate.Count && immediate[i]
+                            ? OpenLoop.Service.Pending.PendingMode.NextStep
+                            : OpenLoop.Service.Pending.PendingMode.AfterTurn,
+                        Auto = isAuto
+                    });
+                }
+                _queue.Restore(mirrored);
+                _mirrorItems.Clear();
+                _mirrorItems.AddRange(mirrored);
+
+                // 镜像重建冲掉了编辑项的引用：正文还在就重新指向新项，否则退出编辑态。
+                if (editingText != null)
+                {
+                    var same = mirrored.FirstOrDefault(i => i.Text == editingText && !i.Auto);
+                    if (same != null)
+                    {
+                        _editing = same;
+                        _queue.Hold(same);
+                    }
+                    else
+                    {
+                        _editing = null;
+                        UpdateSendButton();
+                    }
+                }
+                // 所有 Pending（含自动提示）已在 _queue 统一渲染，不再另走 agent-note 行。
+                _pending.SetAgentNotes([]);
+            }
+            finally
+            {
+                _mirrorFromSnapshot = false;
+            }
+        }
+
+        /// <summary>应用快照并同步镜像队列：所有显式拿到快照的入口都走这里。</summary>
+        private void ApplyLoopSnapshot(LoopSessionSnapshot snapshot)
+        {
+            if (snapshot == null) return;
+            // 「开始」以 I 的快照为准（I 从 loops.json 首次登账时刻取），旧 I 不带这一项时退回壳侧账本（只查一次）
+            if (snapshot.StartedAt != default) _startedAt = snapshot.StartedAt;
+            else if (!_startedProbed) RefreshStartedAt();
+            var remote = new LoopRemoteSnapshot(snapshot);
+            Remote.ApplySnapshot(remote);
+            MirrorPending(remote);
+        }
+
+        private int IndexOfQueued(OpenLoop.Service.Pending.PendingItem item)
+            => item == null ? -1 : _mirrorItems.IndexOf(item);
+
+        /// <summary>运行中提交/入队：交给 I 的 /messages 入 Pending（唯一真相源），回包镜像；壳不再本机入队/打断。</summary>
+        private async Task EnqueueViaIAsync(string text, string tag, bool immediate,
+            IReadOnlyList<string> files, string noticeKind)
+        {
+            try
+            {
+                var snapshot = await SessionClient.SessionSendAsync(_sessionId, tag ?? "task", text, CancellationToken.None,
+                    immediate: immediate, imageModel: _imageModel, paths: files,
+                    context: MentionPicker.Context(text, MentionTargets(), SessionView.MentionTurns(_workspace)),
+                    noticeKind: noticeKind);
+                if (snapshot != null) ApplyLoopSnapshot(snapshot);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("排队到 I 失败：" + ex.Message);
+                Notify(Localization.T("排队失败"), ex.Message, error: true);
+                if (_txtInput.Text.Trim().Length == 0) _txtInput.Text = text;
+            }
+        }
+
+        /// <summary>外部投递（协作/私信/自愈继续）：走 I 的 /notice 入队，回包镜像。</summary>
+        private async Task NoticeViaIAsync(string text, string tag)
+        {
+            try
+            {
+                var snapshot = await SessionClient.SessionNoticeAsync(_sessionId, text, tag);
+                if (snapshot != null) ApplyLoopSnapshot(snapshot);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("投递提示到 I 失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>队列项操作：toggle/send/remove/edit 统一走 I 的 /pending，回包镜像。</summary>
+        private async Task PendingOpAsync(int index, string action, string text = null)
+        {
+            try
+            {
+                var snapshot = await SessionClient.SessionPendingAsync(_sessionId, index, action, text);
+                if (snapshot != null) ApplyLoopSnapshot(snapshot);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("排队项操作失败（" + action + "）：" + ex.Message);
+                Notify(Localization.T("排队操作失败"), ex.Message, error: true);
+            }
+        }
 
         // ===== IRemoteViewHost：把壳的渲染能力交给共享基类 =====
 
@@ -102,6 +232,14 @@ namespace OpenLoop.App
             _chat.SetThinkingThrottle(active,
                 active ? ThrottleStatus.Hint(waiting, perMinute, remaining, skipSeconds) : null);
         }
+
+        /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在问题账本「安全审查」栏。</summary>
+        void IRemoteViewHost.OnSecurityNotice(string text)
+        {
+            var form = FindForm();
+            if (form != null) AppNotify.Security(form, _lblTitle.Text, text);
+        }
+
         /// <summary>
         /// 发送入口（远端模式，≙ SessionView.SendTask）：文本交给 I 的会话表，自己不再跑 Agent。
         /// noticeKind 非空 = 宿主消息（协作提示/自愈「继续」）：不折叠样式会丢，必须独立于 tag 传递。
@@ -160,10 +298,9 @@ namespace OpenLoop.App
                     _attachments.Clear();
                     UpdateAttachments();
                 }
-                // 进远端模式前的本地打断状态 I 并不知道：复位后由 SyncInterrupt 按当前队列重推一次
-                _interruptOn = null;
-                SyncInterrupt();
-                Remote.ApplySnapshot(new LoopRemoteSnapshot(snapshot));
+                // 方案 B：I 的 Pending.Immediate 驱动打断，壳不再推本地打断标记；
+                // 回包整份镜像到 _queue，队列栏反映 I 的真实排队状态。
+                ApplyLoopSnapshot(snapshot);
                 SaveLoopChat();
 
                 snapshot = await Remote.AwaitRunAsync(new LoopRemoteSnapshot(snapshot), ct) is LoopRemoteSnapshot wrapped
@@ -241,7 +378,7 @@ namespace OpenLoop.App
             if (settled)
             {
                 snapshot = final;
-                Remote.ApplySnapshot(new LoopRemoteSnapshot(final));
+                ApplyLoopSnapshot(final);
             }
             // 未落定：不 ApplySnapshot（旧帧会把详情页与状态钉回上一轮），但保留快照供下面的
             // 正文/成本读取；这一轮的结果由 failure 与本地轮次决定。
@@ -295,6 +432,8 @@ namespace OpenLoop.App
 
             SetRunning(false);
             LoopIndex.Touch(_workspace, _sessionId, remoteTurn?.Steps ?? snapshot?.Steps ?? 0);
+            // 「开始」在收尾时可能才第一次有账本条目（首轮之前只有对话文件）：跟着刷一次
+            RefreshStartedAt();
             Failed = outcome == "error";
             SetState(outcome is "ok" or "budget" ? SessionState.Done : SessionState.Interrupted);
             RefreshChat();
@@ -302,10 +441,8 @@ namespace OpenLoop.App
                 _chat.ScrollToAnswerStart(turn);
             SaveLoopChat();
             _ = RefreshRepoActionsAsync();
-            if (outcome is "ok" or "budget") _queue.Paused = false;
-            if (outcome != "error" && !IsDisposed && IsHandleCreated) BeginInvoke(new Action(DrainQueue));
-            if (_sendNowPending && outcome != "error" && !IsDisposed && IsHandleCreated)
-                BeginInvoke(new Action(SendNowFlush));
+            // 方案 B：续发由 I 侧 SessionHostBase 轮后 TakeBatch 负责，壳不再本机 DrainQueue/SendNowFlush。
+            // final 快照里的 Pending 已是 I 收尾后的真实状态，上面 ApplyLoopSnapshot(final) 已镜像过。
         }
 
         /// <summary>跟随外部轮次（≙ SyncFromWorker + TrackExternalAsync 的合并）：还在跑就接着跑到底。</summary>
@@ -315,11 +452,10 @@ namespace OpenLoop.App
 
             if (snapshot.State == LoopSessionHost.Running)
             {
-                Remote.ApplySnapshot(new LoopRemoteSnapshot(snapshot));
+                ApplyLoopSnapshot(snapshot);
                 _lblStatus.Text = Localization.T("状态: 运行中…");
                 SetState(SessionState.Running);
-                // 先认远端模式再置忙：SetRunning(true) 里的 SyncInterrupt 要按远端口径把
-                // 队列里已有的「立即」项推给 I（I 自己也知道它有一轮在跑）
+                // 方案 B：打断由 I 侧 Pending.Immediate 驱动；重置本地标记以免陈旧值误判。
                 _interruptOn = null;
                 SetRunning(true);
                 string failure = null;
@@ -353,7 +489,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            Remote.ApplySnapshot(new LoopRemoteSnapshot(snapshot));
+            ApplyLoopSnapshot(snapshot);
             Failed = snapshot.State == LoopSessionHost.Interrupted && snapshot.Outcome == "error";
             _lblStatus.Text = Localization.T("状态: ")
                               + (string.IsNullOrEmpty(snapshot.Outcome) ? "" : snapshot.Outcome);
@@ -365,6 +501,14 @@ namespace OpenLoop.App
             if (prompt.Kind == "continue")
             {
                 answer(AskOnUi(prompt.Text) ? 1 : 0);
+                return;
+            }
+
+            // 安全审查高风险确认（category=security）：答 1 = 立即处理、0 = 暂不处理
+            if (string.Equals(prompt.Category, OpenLoop.Core.Safety.SecurityReview.PromptCategory,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                answer(ApprovalGate.ConfirmSecurity(this, Title, prompt.Text) ? 1 : 0);
                 return;
             }
 
@@ -389,13 +533,15 @@ namespace OpenLoop.App
     {
         private readonly LoopApiClient _client;
         private readonly Func<string> _sessionId;
+        private readonly Action<Remote.IRemoteSnapshot> _mirror;
 
         public LoopSessionView(IRemoteViewHost host, Func<AppSettings> settings,
-            LoopApiClient client, Func<string> sessionId)
+            LoopApiClient client, Func<string> sessionId, Action<Remote.IRemoteSnapshot> mirror)
             : base(host, settings)
         {
             _client = client;
             _sessionId = sessionId;
+            _mirror = mirror;
         }
 
         protected override string SessionId => _sessionId();
@@ -403,14 +549,18 @@ namespace OpenLoop.App
         protected override async Task<Remote.IRemoteSnapshot> GetAsync(CancellationToken ct)
         {
             var s = await _client.SessionGetAsync(SessionId, ct);
-            return s == null ? null : new LoopRemoteSnapshot(s);
+            var remote = s == null ? null : new LoopRemoteSnapshot(s);
+            _mirror?.Invoke(remote);
+            return remote;
         }
 
         protected override async Task<(bool Changed, Remote.IRemoteSnapshot Snapshot)> GetIfChangedAsync(
             long since, CancellationToken ct)
         {
             var (changed, s) = await _client.SessionGetIfChangedAsync(SessionId, since, ct);
-            return (changed, s == null ? null : new LoopRemoteSnapshot(s));
+            var remote = s == null ? null : new LoopRemoteSnapshot(s);
+            if (changed) _mirror?.Invoke(remote);
+            return (changed, remote);
         }
 
         protected override Task AnswerPromptAsync(Remote.IRemotePrompt prompt, int decision, CancellationToken ct)

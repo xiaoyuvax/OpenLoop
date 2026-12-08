@@ -11,9 +11,42 @@ namespace OpenLoop.Core.Tools
         public string Assistant { get; init; } = "";
     }
 
+    /// <summary>命中的字段：用户消息 / 工具行（一行一步）/ 回复。</summary>
+    public enum SessionHitField
+    {
+        User,
+        Tool,
+        Assistant
+    }
+
+    /// <summary>
+    /// 一处命中的位置与上下文：哪一轮、哪一步、哪个字段，以及命中前后的原文与命中词本身。
+    /// 界面把它渲染成「第 n 轮 m 步：…关键字…」的子行，ReadSession 用它统计轮数与处数。
+    /// </summary>
+    public sealed class SessionHit
+    {
+        /// <summary>第几轮（1 起）。</summary>
+        public int Turn { get; init; }
+
+        /// <summary>第几步（1 起，一轮里工具行按行计步）；0 = 用户消息或回复，不成步。</summary>
+        public int Step { get; init; }
+
+        public SessionHitField Field { get; init; }
+
+        /// <summary>命中之前的上下文（过长会省略，末尾「…」）。</summary>
+        public string Before { get; init; } = "";
+
+        /// <summary>命中词本身（原文大小写）。</summary>
+        public string Match { get; init; } = "";
+
+        /// <summary>命中之后的上下文。</summary>
+        public string After { get; init; } = "";
+    }
+
     /// <summary>
     /// 会话查阅工具（ReadSession）的渲染：按轮取窗口、按步数裁剪工具行、全文检索。
     /// Worker（A）、Loop（I / 壳）与壳内会话共用这一份判据，别各写一套。
+    /// 会话总览页与表格视图的搜索框也走这里的 <see cref="Hits"/>，命中判据只有一份。
     /// </summary>
     public static class SessionQuery
     {
@@ -55,40 +88,70 @@ namespace OpenLoop.Core.Tools
 
         private const string RegexPrefix = "re:";
 
+        /// <summary>
+        /// 全文检索的匹配器：ReadSession 的 query 与「会话总览 / 表格视图」的全文搜索共用这一份判据
+        /// （literal 子串不区分大小写；以 <c>re:</c> 开头按 .NET 正则，同样不区分大小写）。
+        /// </summary>
+        public static SessionMatcher Matcher(string query) => SessionMatcher.Create(query);
+
+        /// <summary>一轮里所有命中（按轮内出现顺序，用户 → 工具行按步 → 回复）。</summary>
+        public static List<SessionHit> Hits(SessionMatcher matcher, SessionTurnText turn, int number, int context = 40)
+        {
+            var hits = new List<SessionHit>();
+            if (matcher == null || turn == null || matcher.Error != null) return hits;
+            context = Math.Clamp(context, 8, 200);
+            void Scan(string text, SessionHitField field, int step)
+            {
+                if (string.IsNullOrEmpty(text)) return;
+                foreach (var (index, length) in matcher.Finds(text))
+                    hits.Add(Row(text, index, length, number, step, field, context));
+            }
+
+            Scan(turn.User, SessionHitField.User, 0);
+            if (!string.IsNullOrWhiteSpace(turn.Tools))
+            {
+                var lines = turn.Tools.Replace("\r\n", "\n").Split('\n');
+                for (int i = 0; i < lines.Length; i++) Scan(lines[i], SessionHitField.Tool, i + 1);
+            }
+            Scan(turn.Assistant, SessionHitField.Assistant, 0);
+            return hits;
+        }
+
+        /// <summary>把一处命中拍成「前后文 + 命中词」：换行折成空格，超出窗口的用省略号标出来。</summary>
+        private static SessionHit Row(string text, int index, int length, int number, int step,
+            SessionHitField field, int context)
+        {
+            int from = Math.Max(0, index - context);
+            int to = Math.Min(text.Length, index + length + context);
+            // 上下文贴着命中词的两端不留空白（换行折成空格后会留下多余空格）
+            string before = Clip(text[from..index]).TrimEnd();
+            string after = Clip(text[(index + length)..to]).TrimStart();
+            return new SessionHit
+            {
+                Turn = number,
+                Step = step,
+                Field = field,
+                Before = from > 0 ? "…" + before : before,
+                Match = text.Substring(index, length),
+                After = to < text.Length ? after + "…" : after
+            };
+        }
+
+        private static string Clip(string text)
+            => System.Text.RegularExpressions.Regex.Replace((text ?? "").Replace("\r", " ").Replace("\n", " ")
+                .Replace("\t", " "), " {2,}", " ");
+
+
         private static string Search(string title, string state, IReadOnlyList<SessionTurnText> turns,
             int offset, int count, int firstStep, int stepLimit, string query)
         {
-            Regex regex = null;
-            if (query.StartsWith(RegexPrefix, StringComparison.Ordinal))
-            {
-                string pattern = query[RegexPrefix.Length..];
-                try
-                {
-                    regex = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                        TimeSpan.FromSeconds(1));
-                }
-                catch (ArgumentException ex)
-                {
-                    return $"会话「{title}」全文检索正则「{pattern}」无效：{ex.Message}";
-                }
-            }
+            var matcher = Matcher(query);
+            if (matcher?.Error != null)
+                return $"会话「{title}」全文检索正则「{matcher.Query[RegexPrefix.Length..]}」无效：{matcher.Error}";
 
             // 模型给的正则可能 catastrophic backtracking：超时按 0 命中处理，不把整轮 ReadSession 卡死。
             int Occurrences(SessionTurnText turn)
-            {
-                if (regex == null)
-                    return Count(turn.User, query) + Count(turn.Tools, query) + Count(turn.Assistant, query);
-                try
-                {
-                    return regex.Matches(turn.User ?? "").Count
-                         + regex.Matches(turn.Tools ?? "").Count
-                         + regex.Matches(turn.Assistant ?? "").Count;
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    return 0;
-                }
-            }
+                => matcher.Count(turn.User) + matcher.Count(turn.Tools) + matcher.Count(turn.Assistant);
 
             var hits = new List<int>();
             for (int i = 0; i < turns.Count; i++)
@@ -136,18 +199,6 @@ namespace OpenLoop.Core.Tools
                 }
             }
             sb.Append("   回复：").AppendLine(Cut(turn.Assistant, 500));
-        }
-
-        private static int Count(string text, string query)
-        {
-            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(query)) return 0;
-            int count = 0, index = 0;
-            while ((index = text.IndexOf(query, index, StringComparison.OrdinalIgnoreCase)) >= 0)
-            {
-                count++;
-                index += query.Length;
-            }
-            return count;
         }
 
         private static string Cut(string text, int max)

@@ -29,6 +29,7 @@ namespace OpenLoop.App
         private string _signature;
         private readonly List<FindingEntry> _sourceEntries = new();
         private readonly List<FindingEntry> _harnessEntries = new();
+        private readonly List<FindingEntry> _securityEntries = new();
         private readonly List<FindingEntry> _unknownEntries = new();
         private readonly List<FindingEntry> _verifyManualEntries = new();
         private readonly List<FindingEntry> _verifyPuppetEntries = new();
@@ -46,8 +47,9 @@ namespace OpenLoop.App
         internal const int TabUnknown = 0;
         internal const int TabSource = 1;
         internal const int TabHarness = 2;
-        internal const int TabVerifyManual = 3;
-        internal const int TabVerifyPuppet = 4;
+        internal const int TabSecurity = 3;
+        internal const int TabVerifyManual = 4;
+        internal const int TabVerifyPuppet = 5;
 
         /// <summary>每个工作区只开一个问题账本（key = 归一化工作区路径），开过就激活已有实例，不重复开。</summary>
         private static readonly Dictionary<string, LedgerForm> Instances = new(StringComparer.OrdinalIgnoreCase);
@@ -242,7 +244,8 @@ namespace OpenLoop.App
 
             // 定时刷新只重建有变化的部分：每 5 秒重排一次会让勾选/滚动位置在用户手里乱跳
             string signature = string.Join("|", entries.Select(e =>
-                e.Finding.Id + ":" + e.Status + ":" + e.Target + ":" + e.Triaged + ":" + e.Verify));
+                e.Finding.Id + ":" + e.Status + ":" + e.Target + ":" + e.Triaged + ":" + e.Verify
+                + ":" + (e.Finding.Security ?? "")));
             if (_populated && signature == _signature)
             {
                 _lblCandidate.Text = CandidateText(workspace);
@@ -257,6 +260,12 @@ namespace OpenLoop.App
             var source = entries.Where(e => !e.Finding.Regression && e.Triaged && IsTarget(e, FindingTriage.Source)).ToList();
             var harness = entries.Where(e => !e.Finding.Regression && e.Triaged && IsTarget(e, FindingTriage.Harness)).ToList();
             var unknown = entries.Where(e => !e.Finding.Regression && !e.Triaged).ToList();
+            // 安全审查项单列一栏：不进 harness / source 分诊，处置流程与源码类相同（起处理会话 + MarkFinding 回写）。
+            // 上面三栏按 Triaged/Target 分，安全项理论上不会落进去，这里再排除一次防改判残留。
+            var security = entries.Where(e => !e.Finding.Regression && FindingTriage.IsSecurityEntry(e)).ToList();
+            source = source.Where(e => !FindingTriage.IsSecurityEntry(e)).ToList();
+            harness = harness.Where(e => !FindingTriage.IsSecurityEntry(e)).ToList();
+            unknown = unknown.Where(e => !FindingTriage.IsSecurityEntry(e)).ToList();
 
             // 核验已通过（verified）或未通过已收尾（done）的条目不再排队；未分类的落在人工核验栏并标「待分类」
             var verifyOpen = entries.Where(e => e.Finding.Regression && !IsVerifyClosed(e)).ToList();
@@ -271,6 +280,8 @@ namespace OpenLoop.App
             _sourceEntries.AddRange(source);
             _harnessEntries.Clear();
             _harnessEntries.AddRange(harness);
+            _securityEntries.Clear();
+            _securityEntries.AddRange(security);
             _unknownEntries.Clear();
             _unknownEntries.AddRange(unknown);
             _verifyManualEntries.Clear();
@@ -280,6 +291,10 @@ namespace OpenLoop.App
 
             Show(_lstSource, _sourceEntries, e => e.Status == FindingTriage.Open && e.Finding.Severity == "high");
             Show(_lstHarness, _harnessEntries, e => e.Status == FindingTriage.Open);
+            Show(_lstSecurity, _securityEntries,
+                e => e.Status == FindingTriage.Open
+                     && string.Equals(e.Finding.Security?.Trim(), FindingTriage.SecurityHigh,
+                         StringComparison.OrdinalIgnoreCase));
             Show(_lstUnknown, _unknownEntries, _ => false);
             Show(_lstVerifyManual, _verifyManualEntries, _ => false);
             Show(_lstVerifyPuppet, _verifyPuppetEntries, _ => false);
@@ -287,6 +302,7 @@ namespace OpenLoop.App
 
             _tabSource.Text = TabText(Localization.T("源码"), source);
             _tabHarness.Text = TabText(Localization.T("Harness 方案"), harness);
+            _tabSecurity.Text = TabText(Localization.T("LedgerSecurityTab"), security);
             _tabUnknown.Text = TabText(Localization.T("未分诊"), unknown);
             _tabVerifyManual.Text = TabText(Localization.T("人工核验"), verifyManual);
             _tabVerifyPuppet.Text = TabText(Localization.T("Puppet 核验"), verifyPuppet);
@@ -377,7 +393,11 @@ namespace OpenLoop.App
                 return false;
             if (status.Length > 0 && !string.Equals(entry.Status ?? FindingTriage.Open, status, StringComparison.OrdinalIgnoreCase))
                 return false;
-            if (level.Length > 0 && !string.Equals(finding.Severity ?? "info", level, StringComparison.OrdinalIgnoreCase))
+            // 安全审查项的「等级」是 finding.Security（高/中/低），不是通用级别（high/warn/info）
+            string grade = FindingTriage.IsSecurity(finding)
+                ? finding.Security?.Trim().ToLowerInvariant() ?? ""
+                : finding.Severity ?? "info";
+            if (level.Length > 0 && !string.Equals(grade, level, StringComparison.OrdinalIgnoreCase))
                 return false;
             if (query.Length == 0) return true;
             string text = string.Join(" ", finding.Id, finding.Summary, finding.Evidence, finding.Suggestion, entry.Note);
@@ -393,15 +413,19 @@ namespace OpenLoop.App
                 ? (_txtSearchSource, _cboTypeSource, _cboStatusSource, _cboLevelSource)
                 : list == _lstHarness
                     ? (_txtSearchHarness, _cboTypeHarness, _cboStatusHarness, _cboLevelHarness)
-                    : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
+                    : list == _lstSecurity
+                        // 安全栏按等级筛（Finding.Security），不按 object 类型：借用未分诊页的类型框会连带过滤那一栏
+                        ? (_txtSearchSecurity, null, _cboStatusSecurity, _cboLevelSecurity)
+                        : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
             return (search.Text?.Trim() ?? "", Selected(type), Selected(status), Selected(level));
 
-            static string Selected(AntdUI.Select select) => select.SelectedValue as string ?? "";
+            static string Selected(AntdUI.Select select) => select?.SelectedValue as string ?? "";
         }
 
         private List<FindingEntry> EntriesOf(CheckedListBox list)
             => list == _lstSource ? _sourceEntries
                 : list == _lstHarness ? _harnessEntries
+                : list == _lstSecurity ? _securityEntries
                 : list == _lstVerifyManual ? _verifyManualEntries
                 : list == _lstVerifyPuppet ? _verifyPuppetEntries
                 : _unknownEntries;
@@ -433,7 +457,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// Ctrl+A 等价于当前页签的「全选」按钮（未分诊 / 源码 / Harness / 人工核验 / Puppet 核验）。
+        /// Ctrl+A 等价于当前页签的「全选」按钮（未分诊 / 源码 / Harness / 安全审查 / 人工核验 / Puppet 核验）。
         /// 焦点在搜索框或日志框时保留 Ctrl+A 原生的「全选文本」语义，不劫持。
         /// </summary>
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -454,6 +478,7 @@ namespace OpenLoop.App
         {
             TabSource => _lstSource,
             TabHarness => _lstHarness,
+            TabSecurity => _lstSecurity,
             TabVerifyManual => _lstVerifyManual,
             TabVerifyPuppet => _lstVerifyPuppet,
             _ => _lstUnknown
@@ -499,6 +524,7 @@ namespace OpenLoop.App
             if (list == null) return;
             bool harness = ReferenceEquals(list, _lstHarness);
             bool source = ReferenceEquals(list, _lstSource);
+            bool security = ReferenceEquals(list, _lstSecurity);
             bool verify = ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet);
 
             var items = new List<AntdUI.IContextMenuStripItem>
@@ -529,6 +555,10 @@ namespace OpenLoop.App
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为人工核验")) { ID = "verifymanual" });
                 if (!ReferenceEquals(list, _lstVerifyPuppet))
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为 Puppet 核验")) { ID = "verifypuppet" });
+            }
+            else if (security)
+            {
+                // 安全审查项不进分诊：不提供「转为源码类 / 转为 Harness 方案类」，也不清理（处置走处理会话）
             }
             else
             {
@@ -1323,7 +1353,8 @@ async function assist(r) {
         private void OnRefresh(object sender, EventArgs e)
         {
             Reload();
-            Log($"已刷新：源码 {_lstSource.Items.Count} · Harness {_lstHarness.Items.Count} · 未分诊 {_lstUnknown.Items.Count}"
+            Log($"已刷新：源码 {_lstSource.Items.Count} · Harness {_lstHarness.Items.Count} · 安全审查 {_lstSecurity.Items.Count}"
+                + $" · 未分诊 {_lstUnknown.Items.Count}"
                 + $" · 人工核验 {_lstVerifyManual.Items.Count} · Puppet 核验 {_lstVerifyPuppet.Items.Count}");
         }
 
@@ -1390,6 +1421,101 @@ async function assist(r) {
             return IsHostWorkspace
                 ? host.OpenLedgerSession(_workspace, title, model, _effort, prompt)
                 : host.OpenWorkerSession(_workspace, title, model, _effort, prompt);
+        }
+
+        /// <summary>
+        /// 安全审查栏：把勾选的安全审查项交给一个新会话处置（与源码栏同一条起会话路径），
+        /// 只是提示词换成「先复核证据 → 定影响 → 两套处置 → MarkFinding 回写」。
+        /// </summary>
+        private void OnSecurityStart(object sender, EventArgs e)
+        {
+            var ids = Checked(_lstSecurity);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选安全审查项");
+                return;
+            }
+            string model = _model;
+            if (model.Length == 0)
+            {
+                Log("没有配置模型，无法启动处理会话");
+                return;
+            }
+            var host = Host;
+            if (host == null)
+            {
+                Log("无法启动会话：宿主窗体不可用");
+                return;
+            }
+
+            var entries = FindingTriage.Entries(_workspace)
+                .Where(entry => ids.Contains(entry.Finding.Id))
+                .OrderBy(entry => entry.Finding.Id, StringComparer.Ordinal)
+                .ToList();
+            foreach (var entry in entries)
+                FindingTriage.Append(_workspace, entry.Finding.Id, FindingTriage.Processing,
+                    note: "已启动安全处理会话", by: "user");
+
+            string title = Localization.T("LedgerSecurityStart") + " " + DateTime.Now.ToString("HH:mm");
+            string prompt = BuildSecurityPrompt(entries, loop: IsHostWorkspace);
+            StartSession(host, title, model, prompt);
+            Log($"已启动安全处理会话：{entries.Count} 条（{string.Join("、", ids)}）；{(IsHostWorkspace ? "Loop" : "Worker")} 会话");
+            Reload();
+        }
+
+        private static string BuildSecurityPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("用户在「问题账本 → 安全审查」栏里选择了这些安全审查项，逐条处置（一条一个对象，不要合并成一次含糊的改动）：");
+            sb.AppendLine();
+            foreach (var entry in entries)
+            {
+                string grade = (entry.Finding.Security ?? "").Trim().ToLowerInvariant() switch
+                {
+                    FindingTriage.SecurityHigh => "高",
+                    FindingTriage.SecurityMedium => "中",
+                    FindingTriage.SecurityLow => "低",
+                    var other => other.Length == 0 ? "未定级" : other
+                };
+                sb.Append("- ").Append(entry.Finding.Id).Append(" [").Append(grade).Append("] ")
+                  .AppendLine(entry.Finding.Summary);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
+                    sb.Append("  证据：").AppendLine(entry.Finding.Evidence);
+                if (!string.IsNullOrWhiteSpace(entry.Finding.Suggestion))
+                    sb.Append("  建议：").AppendLine(entry.Finding.Suggestion);
+                if (!string.IsNullOrWhiteSpace(entry.Note))
+                    sb.Append("  记录：").AppendLine(entry.Note);
+            }
+            sb.AppendLine();
+            if (!loop)
+            {
+                sb.AppendLine("处理前先做「工作区归属核对」：条目虽在本工作区账本，但若证据/摘要指向 OpenLoop 自身（src/OpenLoop.*、ChatFlow、FCTB、SessionView/LoopView、Puppet、OpenCode、迭代机制等），说明被误落账：");
+                sb.AppendLine("  用 ReportHost 原样转呈到 OpenLoop 工作区后 MarkFinding(id, status=\"dropped\", note=\"已转呈到 OpenLoop 工作区\")；");
+                sb.AppendLine("  属于其它项目工作区、与本工作区项目无关的：MarkFinding(id, status=\"dropped\", note=\"不属于本工作区项目\")。不再改本工作区代码。");
+                sb.AppendLine();
+            }
+            sb.AppendLine("做法：");
+            sb.AppendLine("1. 先复核证据是否成立：读相关源码/日志/trace 确认这条安全问题真的发生了（不是误报）。");
+            sb.AppendLine("   不成立的直接 MarkFinding(id, status=\"dropped\", note=\"复核后不成立 + 依据\")，不要为了清账硬改。");
+            sb.AppendLine("2. 成立的定影响范围与严重度：数据外泄 / 凭据暴露 / 不可逆破坏 / 越权写入工作区外 = 高；");
+            sb.AppendLine("   范围或权限超出必要、留下敏感残留 = 中；流程瑕疵 = 低。与账本上原有的等级不一致时按实际改判，并在 note 里说明。");
+            sb.AppendLine("3. 对每条给两套处置：");
+            sb.AppendLine("   立即止损——本轮能立刻做的（撤销越权产物、清理敏感残留、加护栏开关/审批门、收敛权限范围）；");
+            sb.AppendLine("   后续加固——需要改设计/改提示词/改账本参数的部分，说明改哪儿、为什么、怎么验证。");
+            sb.AppendLine("4. 动手前不要删除证据：账本（findings.jsonl / triage.jsonl）与 trace 只读，不要为了「看起来干净」去改或删记录。");
+            sb.AppendLine("5. 每条处置完调用 MarkFinding(id=\"F-xxx\", status=\"done\", note=\"复核结论 + 立即止损做了什么 + 后续加固建议 + 验证结果\")；");
+            sb.AppendLine("   确实不做或判定误报的用 status=\"dropped\" 并说明原因。");
+            sb.AppendLine("6. 不要提交、不要发布、不要替换二进制；迭代由用户另行发起。");
+            if (loop)
+            {
+                sb.AppendLine("   你是本工作区（OpenLoop 源码工作树）的 Loop：二进制替换、换版一律走迭代流程，你只改源码并跑构建/测试；");
+                sb.AppendLine("   本轮不做的部分用 RecordFinding 落账（能分派到 Prompt/Skill/Rule/Limit/Guard 的记 harness，改源码的记 source）。");
+            }
+            sb.AppendLine("7. 处理不了的保留原状态并说明卡点。");
+            sb.AppendLine("8. 需要用户拍板的（是否大改/迁移/删除、部分还是全部、方案取舍、范围扩张）不要自己决定继续推进：");
+            sb.AppendLine("   该条保留原状态、不要标 done/dropped，在回复末尾逐条列出 finding id、要拍板的问题、可选方案与影响，");
+            sb.AppendLine("   等用户答复后再处理；本轮只把无争议的部分做完。");
+            return sb.ToString();
         }
 
         private static string BuildProcessPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
@@ -1787,6 +1913,23 @@ async function assist(r) {
                     string verifyStatus = Entry.Status == FindingTriage.Processing
                         ? " · " + Localization.T("核验中") : "";
                     return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{verifyStatus} · {summary}";
+                }
+                if (FindingTriage.IsSecurity(finding))
+                {
+                    string grade = (finding.Security ?? "").Trim().ToLowerInvariant() switch
+                    {
+                        FindingTriage.SecurityHigh => Localization.T("LedgerSecurityHigh"),
+                        FindingTriage.SecurityMedium => Localization.T("LedgerSecurityMedium"),
+                        FindingTriage.SecurityLow => Localization.T("LedgerSecurityLow"),
+                        var other => other
+                    };
+                    string secStatus = Entry.Status switch
+                    {
+                        FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
+                        FindingTriage.Done => Localization.T("LedgerStatusDone"),
+                        _ => Localization.T("LedgerStatusOpen")
+                    };
+                    return $"{finding.Id} · [{Localization.T("LedgerSecurityTag")}·{grade}] · {secStatus} · {summary}";
                 }
                 string status = Entry.Status switch
                 {

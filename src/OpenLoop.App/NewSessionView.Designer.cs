@@ -245,7 +245,7 @@ namespace OpenLoop.App
             _lblAttach.Margin = new Padding(0, 4, 4, 0);
 
             //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）。
-            // 放在项目行右下角：Dock=Right 贴 _projectRow 右侧，Margin 上下 5 使按钮与「工作区」行垂直居中，
+            // 放在项目行最右列（第 4 列）：Dock=Right 贴该列右缘，Margin 上下 5 使按钮与「工作区」行垂直居中，
             // 右缘 16 与上方工具栏（_composer 右内边距 16）的「开始」按钮右对齐
             _btnImprove.Name = "btnImprove";
             _btnImprove.Width = 30;
@@ -285,12 +285,17 @@ namespace OpenLoop.App
             _composer.Controls.Add(_composerLayout);
 
             _projectRow.Dock = DockStyle.Top;
-            _projectRow.Height = 46;
-            _projectRow.ColumnCount = 3;
+            // 高度按最右列按钮（36 DIP + 上下 5）与下拉（38 DIP + 上下 3）里较高的那个留足：
+            // 固定 46 DIP 在 250% 下会压扁下拉（行高 106px，下拉只分到 92px，而它要 99px）
+            _projectRow.Height = 52;
+            // 4 列：改进此页按钮单独占第 4 列。与「工作区」标签挤在同一格 (0,0) 时，
+            // TableLayoutPanel 会把标签/下拉/路径整体挤进隐式第 2 行，而本行高度固定 → 整行被裁掉
+            _projectRow.ColumnCount = 4;
             _projectRow.RowCount = 1;
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380F));
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _projectRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             // 与上方控件左对齐：项目行整体留出与 _composer.Padding.Left 相同的左边距（body 无内边距）
             _projectRow.Margin = new Padding(16, 0, 0, 0);
@@ -323,18 +328,14 @@ namespace OpenLoop.App
             _projectRow.Controls.Add(_lblProject, 0, 0);
             _projectRow.Controls.Add(_selProject, 1, 0);
             _projectRow.Controls.Add(_lblPath, 2, 0);
-            // 改进此页放项目行右下角：跨三列 + Dock=Right，Margin 右 16 与「开始」按钮右缘对齐
-            _projectRow.Controls.Add(_btnImprove, 0, 0);
-            _projectRow.SetColumnSpan(_btnImprove, 3);
+            // 改进此页独占第 4 列：不再跨列 Add 到 (0,0)，否则会和工作区标签挤同一格
+            _projectRow.Controls.Add(_btnImprove, 3, 0);
 
             // “/” 命令与 “@” 会话联想：浮在输入区上方，不占布局（与 SessionView / LoopView 同一套浮层）
             _cmdPopup = new CommandPopup { Name = "cmdPopup", Dock = DockStyle.None, Font = new Font("Microsoft YaHei UI", 9.5F) };
             _cmdPopup.Accepted += OnCommandAccepted;
-            // 挂 _composer（Panel）而非 _composerLayout（TableLayoutPanel 会按 cell 重排浮层）；
-            // 浮层向上溢出 _composer 绘制（WinForms 子控件默认不裁剪，与 SessionView 浮层语义一致）
-            _composer.Controls.Add(_cmdPopup);
-            _cmdPopup.BringToFront();
-
+            // 挂整页（本视图）而非 _composer：_composer 只比输入区高 14 DIP，浮层没有向上展开的空间，
+            // 会跑到父容器客户区之外被裁掉（表现为敲 / 什么都不弹）。挂整页后由 CommandPopup 自己按屏幕坐标定位。
             _body.Controls.Add(_lblLogo, 0, 0);
             _body.Controls.Add(_lblSub, 0, 1);
             _body.Controls.Add(new Panel { Margin = new Padding(0) }, 0, 2);
@@ -344,6 +345,9 @@ namespace OpenLoop.App
             _body.Controls.Add(_projectRow, 0, 6);
 
             _root.Controls.Add(_body, 1, 1);
+
+            Controls.Add(_cmdPopup);
+            _cmdPopup.BringToFront();
 
             AutoScaleDimensions = new SizeF(7F, 17F);
             AutoScaleMode = AutoScaleMode.Font;

@@ -48,6 +48,8 @@ namespace OpenLoop.App.Remote
         IReadOnlyList<string> Pending { get; }
         IReadOnlyList<bool> PendingAuto { get; }
         IReadOnlyList<string> PendingNotice { get; }
+        IReadOnlyList<bool> PendingImmediate { get; }
+        IReadOnlyList<string> PendingTag { get; }
         IReadOnlyList<IRemotePrompt> Prompts { get; }
 
         /// <summary>本地限流拦下请求的次数（每拦一次 +1）；视图拿它与上次相比判断要不要弹通知。</summary>
@@ -66,6 +68,12 @@ namespace OpenLoop.App.Remote
 
         /// <summary>用户手动跳过本地限流的剩余秒数（0 = 没跳过）。</summary>
         int ThrottleSkipSeconds { get; }
+
+        /// <summary>宿主登记的安全审查结论条数（每登记一条 +1）：视图拿它与上次相比判断要不要弹通知。</summary>
+        int SecurityNoticeSeq { get; }
+
+        /// <summary>最近一条安全审查告知（中低等级结论）；Seq 为 0 时无意义。</summary>
+        string SecurityNotice { get; }
     }
 
     /// <summary>等待界面应答的审批/确认（Worker/Loop 同形状）。</summary>
@@ -121,6 +129,9 @@ namespace OpenLoop.App.Remote
 
         /// <summary>限流状态（等待中 / 已跳过 / 剩余配额）：把末尾指示行换成「限流中…」并带悬停说明。</summary>
         void OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds);
+
+        /// <summary>宿主登记了一条安全审查告知（中低等级结论）：弹一次通知，并留档到通知记录。</summary>
+        void OnSecurityNotice(string text);
     }
 
     /// <summary>
@@ -139,6 +150,10 @@ namespace OpenLoop.App.Remote
         private int _throttleSeen;
         /// <summary>第一帧只对齐序号不弹：重开一个早先被限流过的会话时不该立刻弹通知。</summary>
         private bool _throttlePrimed;
+        /// <summary>已经通报过的那一条安全审查告知序号（同限流：只弹新发生的）。</summary>
+        private int _securitySeen;
+        /// <summary>安全审查告知的第一帧只对齐序号不弹（重开旧会话不该立刻弹）。</summary>
+        private bool _securityPrimed;
 
         protected RemoteSessionView(IRemoteViewHost host, Func<AppSettings> settings)
         {
@@ -185,6 +200,18 @@ namespace OpenLoop.App.Remote
 
             Host.OnThrottleState(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
                 snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds);
+
+            // 安全审查结论：中低等级只告知（不打断轮次），机制同限流——首帧对齐序号，之后序号变大就弹一次
+            if (!_securityPrimed)
+            {
+                _securityPrimed = true;
+                _securitySeen = snapshot.SecurityNoticeSeq;
+            }
+            else if (snapshot.SecurityNoticeSeq > _securitySeen)
+            {
+                _securitySeen = snapshot.SecurityNoticeSeq;
+                Host.OnSecurityNotice(snapshot.SecurityNotice);
+            }
 
             bool structure = false;
             var turns = (snapshot.Turns ?? [])

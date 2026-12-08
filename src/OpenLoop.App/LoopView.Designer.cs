@@ -35,6 +35,8 @@
         private AntdUI.Label _lblDEffort;
         private AntdUI.Label _lblDCtx;
         private AntdUI.Select _selDCtx;
+        private AntdUI.Label _lblDStarted;
+        private AntdUI.Label _lblDRounds;
         private AntdUI.Label _lblDCost;
         private AntdUI.Label _lblDStatus;
         private AntdUI.Label _lblDOutside;
@@ -110,6 +112,8 @@
             _lblDEffort = new AntdUI.Label();
             _lblDCtx = new AntdUI.Label();
             _selDCtx = new AntdUI.Select();
+            _lblDStarted = new AntdUI.Label();
+            _lblDRounds = new AntdUI.Label();
             _lblDCost = new AntdUI.Label();
             _lblDStatus = new AntdUI.Label();
             _lblDOutside = new AntdUI.Label();
@@ -283,14 +287,18 @@
             _fileView.Dock = DockStyle.Fill;
             _fileView.Visible = false;
 
-            DetailRows.ConfigureGrid(_detailGrid);
+            DetailRows.ConfigureGrid(_detailGrid, 9);
             DetailRows.ConfigureHugLabel(_lblDWorkspace);
             DetailRows.ConfigureLabel(_lblDSessionId);
+            _lblDSessionId.ShowTooltip = false;   // 用 _tips 弹出「会话ID已复制」，不要 AntdUI 自己的全文 tooltip
+            DetailRows.EnableSessionIdCopy(_lblDSessionId, _tips, () => _sessionId);
             DetailRows.ConfigureLabel(_lblDModel);
             DetailRows.ConfigureLabel(_lblDEffort);
             DetailRows.ConfigureHugLabel(_lblDCtx);
             DetailRows.ConfigureLabel(_lblDCost);
             DetailRows.ConfigureLabel(_lblDStatus);
+            DetailRows.ConfigureLabel(_lblDStarted);
+            DetailRows.ConfigureLabel(_lblDRounds);
             _lblDWorkspace.Text = Localization.T("Workspace") + ": —";
             _lblDWorkspace.ShowTooltip = false;   // 用 _tips 显示全路径，不要 AntdUI 自己的全文 tooltip
             _lblDSessionId.Text = Localization.T("SessionId") + ": —";
@@ -299,6 +307,10 @@
             _lblDCtx.Text = Localization.T("Context") + ": —";
             _lblDCost.Text = Localization.T("Cost") + ": —";
             _lblDStatus.Text = Localization.T("Status") + ": —";
+            _lblDStarted.Text = Localization.T("Start") + ": —";
+            _lblDRounds.Text = Localization.T("Rounds") + ": —";
+            _lblDStarted.ForeColor = UiStyle.Text;
+            _lblDRounds.ForeColor = UiStyle.Text;
             _lblDModel.ForeColor = UiStyle.Text;
             _lblDWorkspace.ForeColor = UiStyle.Text;
             _lblDSessionId.ForeColor = UiStyle.Text;
@@ -341,8 +353,13 @@
             _detailGrid.SetColumnSpan(_lblDEffort, 2);
             _detailGrid.Controls.Add(_rowContext, 0, 4);
             _detailGrid.SetColumnSpan(_rowContext, 2);
-            _detailGrid.Controls.Add(_lblDCost, 0, 5);
-            _detailGrid.Controls.Add(_lblDStatus, 1, 5);
+            // 开始时间与轮次/步数各占一整行：左对齐、单行省略，与上面几行标签同一套排法
+            _detailGrid.Controls.Add(_lblDStarted, 0, 5);
+            _detailGrid.SetColumnSpan(_lblDStarted, 2);
+            _detailGrid.Controls.Add(_lblDRounds, 0, 6);
+            _detailGrid.SetColumnSpan(_lblDRounds, 2);
+            _detailGrid.Controls.Add(_lblDCost, 0, 7);
+            _detailGrid.Controls.Add(_lblDStatus, 1, 7);
             _detailFlow.Controls.Add(_detailGrid);
             _detailFlow.Controls.Add(_btnIterate);
             _detailFlow.Controls.Add(_btnCommit);
@@ -561,7 +578,8 @@
             _btnRollback.Width = 236;
             _btnRollback.IconSvg = UiIcons.Of(UiIcons.Undo, UiStyle.Text);
             _btnRollback.Enabled = false;
-            _btnRollback.Margin = new Padding(0, 0, 0, 8);
+            // 与下方「审批豁免」那组开关之间留一行空白：两组是不同性质的东西，贴着看分不开
+            _btnRollback.Margin = new Padding(0, 0, 0, DetailRows.GroupGap);
             _btnRollback.Click += OnRollbackClick;
 
             _btnOpenWorkspace.Name = "btnOpenWorkspace";

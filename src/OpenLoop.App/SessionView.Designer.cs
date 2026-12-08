@@ -544,6 +544,8 @@ namespace OpenLoop.App
             DetailRows.ConfigureGrid(_detailGrid);
             DetailRows.ConfigureHugLabel(_lblDWorkspace);
             DetailRows.ConfigureLabel(_lblDSessionId);
+            _lblDSessionId.ShowTooltip = false;   // 用 _tips 弹出「会话ID已复制」，不要 AntdUI 自己的全文 tooltip
+            DetailRows.EnableSessionIdCopy(_lblDSessionId, _tips, () => Session?.Id);
             DetailRows.ConfigureLabel(_lblDModel);
             DetailRows.ConfigureLabel(_lblDEffort);
             DetailRows.ConfigureHugLabel(_lblDCtx);

@@ -50,6 +50,8 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<string> Pending => _s.Pending;
         public IReadOnlyList<bool> PendingAuto => _s.PendingAuto;
         public IReadOnlyList<string> PendingNotice => _s.PendingNotice;
+        public IReadOnlyList<bool> PendingImmediate => _s.PendingImmediate;
+        public IReadOnlyList<string> PendingTag => _s.PendingTag;
         public IReadOnlyList<IRemotePrompt> Prompts => (_s.Prompts ?? []).Select(p => new WorkerRemotePrompt(p)).ToList();
         public int ThrottleSeq => _s.ThrottleSeq;
         public string ThrottleModel => _s.ThrottleModel;
@@ -58,6 +60,8 @@ namespace OpenLoop.App.Remote
         public bool ThrottleWaiting => _s.ThrottleWaiting;
         public int ThrottleRemaining => _s.ThrottleRemaining;
         public int ThrottleSkipSeconds => _s.ThrottleSkipSeconds;
+        public int SecurityNoticeSeq => _s.SecurityNoticeSeq;
+        public string SecurityNotice => _s.SecurityNotice;
     }
 
     public sealed class WorkerRemotePrompt : IRemotePrompt
@@ -119,6 +123,8 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<string> Pending => _s.Pending;
         public IReadOnlyList<bool> PendingAuto => _s.PendingAuto;
         public IReadOnlyList<string> PendingNotice => _s.PendingNotice;
+        public IReadOnlyList<bool> PendingImmediate => _s.PendingImmediate;
+        public IReadOnlyList<string> PendingTag => _s.PendingTag;
         public IReadOnlyList<IRemotePrompt> Prompts => (_s.Prompts ?? []).Select(p => new LoopRemotePrompt(p)).ToList();
         public int ThrottleSeq => _s.ThrottleSeq;
         public string ThrottleModel => _s.ThrottleModel;
@@ -127,6 +133,8 @@ namespace OpenLoop.App.Remote
         public bool ThrottleWaiting => _s.ThrottleWaiting;
         public int ThrottleRemaining => _s.ThrottleRemaining;
         public int ThrottleSkipSeconds => _s.ThrottleSkipSeconds;
+        public int SecurityNoticeSeq => _s.SecurityNoticeSeq;
+        public string SecurityNotice => _s.SecurityNotice;
     }
 
     public sealed class LoopRemotePrompt : IRemotePrompt

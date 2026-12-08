@@ -8,7 +8,7 @@ namespace OpenLoop.App
     /// 一条 Loop 会话。Id 是对话文件的 kind：旧索引没有 Id，当时每个工作区只存一份（kind="loop"）。
     /// </summary>
     internal sealed record LoopRef(string Workspace, DateTimeOffset UpdatedAt, string Id = null, string Title = null,
-        int Steps = 0)
+        int Steps = 0, DateTimeOffset StartedAt = default)
     {
         /// <summary>标题只是建会话时的占位（「反馈 15:19」）：自动总结可以覆盖，不算已有标题。</summary>
         public bool Seed { get; init; }
@@ -36,8 +36,11 @@ namespace OpenLoop.App
                 var items = List();
                 var existing = items.FirstOrDefault(i => Same(i, workspace, id));
                 items = items.Where(i => !Same(i, workspace, id)).ToList();
+                // 开始时间只在首次登账时取一次：Touch 每轮都会走到，不能每轮刷新，否则「开始」跟着往前跑
+                var started = existing?.StartedAt ?? default;
+                if (started == default) started = DateTimeOffset.Now;
                 items.Add(new LoopRef(workspace, DateTimeOffset.Now, id, existing?.Title,
-                    steps ?? existing?.Steps ?? 0) { Seed = existing?.Seed ?? false });
+                    steps ?? existing?.Steps ?? 0, started) { Seed = existing?.Seed ?? false });
                 Write(items);
             }
             catch
@@ -62,6 +65,14 @@ namespace OpenLoop.App
             }
             if (filled > 0) Write(items);
             return filled;
+        }
+
+        /// <summary>会话开始时间（首次登账那一刻）；旧账本没有这一项时返回 null。</summary>
+        public static DateTimeOffset? StartedAt(string workspace, string sessionId)
+        {
+            string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
+            var item = List().FirstOrDefault(i => Same(i, workspace, id));
+            return item == null || item.StartedAt == default ? null : item.StartedAt;
         }
 
         /// <summary>总结出来的标题：存在小账本里，重开这个 Loop 会话时页头直接用它。</summary>
@@ -100,7 +111,7 @@ namespace OpenLoop.App
                 var existing = items.FirstOrDefault(i => Same(i, workspace, id));
                 if (existing == null)
                 {
-                    items.Add(new LoopRef(workspace, DateTimeOffset.Now, id, title) { Seed = seed });
+                    items.Add(new LoopRef(workspace, DateTimeOffset.Now, id, title) { Seed = seed, StartedAt = DateTimeOffset.Now });
                 }
                 else
                 {

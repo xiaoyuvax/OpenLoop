@@ -41,7 +41,10 @@ const TPL = {
   '协作 {n} 个会话在跑': '{n} collab session(s) running',
   '{h} 小时 {m} 分': '{h} h {m} min',
   '{m} 分 {s} 秒': '{m} min {s} s',
-  '{s} 秒': '{s} s'
+  '{s} 秒': '{s} s',
+  '可清理 {n} 条 · 回收 {size} · 账本共 {total}': '{n} cleanable · frees {size} · ledger {total}',
+  '彻底删除 {n} 条标记删除（dropped）的账本条目，回收约 {size}？删的是 findings.jsonl 与 triage.jsonl 的原文，不可恢复。': 'Permanently delete {n} dropped ledger entry/entries, freeing about {size}? The originals in findings.jsonl and triage.jsonl are removed and cannot be restored.',
+  '已清理 {n} 条，回收 {size}': 'Removed {n} entry/entries, freed {size}'
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
@@ -90,7 +93,8 @@ const EN = {
   "长时间没有输出，宿主将自动断开并继续": "No output for a while; the host will disconnect and continue",
   "等待后台回调": "Waiting for a background command to call back",
   "会话私信": "Session DM",
-  "会话 id": "Session id",
+  "会话 ID": "Session ID",
+  "会话ID已复制": "Session ID copied",
   "Puppet 动作": "Puppet action",
   "宿主提示": "Host note",
   "协作提示": "Collab notice",
@@ -147,6 +151,12 @@ const EN = {
   "拒绝": "Deny",
   "已调整": "Rate updated",
   "调整": "Adjust",
+  "已开始处理": "Handling started",
+  "已暂不处理": "Left for later",
+  "[安全审查] ": "[Security review] ",
+  "安全审查": "Security review",
+  "处理": "Handle",
+  "暂不处理": "Not now",
   "是": "Yes",
   "否": "No",
   "已取消": "Cancelled",
@@ -177,6 +187,9 @@ const EN = {
   "努力": "Effort",
   "上下文": "Context",
   "成本": "Cost",
+  "开始": "Start",
+  "轮次": "Rounds",
+  " 步": " steps",
   "打开工作区": "Open workspace",
   "已打开工作区": "Workspace opened",
   "已设置上下文上限": "Context limit updated",
@@ -443,6 +456,12 @@ const EN = {
   "缺少内容": "Nothing to record",
   "记录失败：": "Report failed: ",
   "立即发送：这条消息立刻发出并打断当前轮": "Send now: this message goes out immediately and interrupts the current turn",
+  "立即：插到下一步（当前轮在下一个 step 前收尾）": "Now: send at the next step (this turn wraps before the next step)",
+  "等本轮：等这一轮返回（Ctrl+Enter 发送）": "After this turn: wait for it to return (Ctrl+Enter to send)",
+  "编辑排队项：把文本放回输入框，保存后更新": "Edit queued item: load the text into the composer, save to update",
+  "编辑排队项：Enter 保存，Esc 取消，清空后 Enter 撤回": "Editing queued item: Enter saves, Esc cancels, empty + Enter retracts",
+  "请先保存正在编辑的排队项": "Save the queued item you are editing first",
+  "这条排队项已变化或已被发出，未保存": "That queued item changed or was already sent; nothing was saved",
   "已切到 A/B 评测模式：Prompt 与 AGENTS.md 的改动先暂存为候选包": "Switched to A/B evaluation mode: changes to Prompt and AGENTS.md are staged as a candidate package",
   "已切到用户直配模式：Prompt 与 AGENTS.md 的改动下一个会话直接生效": "Switched to direct mode: changes to Prompt and AGENTS.md take effect in the next session",
   "模式：A/B 评测": "Mode: A/B evaluation",
@@ -450,6 +469,15 @@ const EN = {
   "候选包待评估：": "Candidate pending evaluation: ",
   "系统提示词": "System prompt",
   "没有待评估的候选包": "No candidate pending evaluation",
+  "账本目录": "Ledger folder",
+  "重新扫描": "Rescan",
+  "清理账本": "Clean ledger",
+  "正在扫描账本…": "Scanning the ledger…",
+  "没有标记删除的条目，无需清理": "No dropped entries; nothing to clean up",
+  "扫描账本失败：": "Cannot scan the ledger: ",
+  "清理账本失败：": "Cannot clean the ledger: ",
+  "问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。": "Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing.",
+  "这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。": "Cleaning here removes the dropped lines entirely, so the ledger files actually shrink; this cannot be undone.",
 };
 const t = s => (LANG === 'en' ? (EN[s] ?? s) : s);
 
@@ -945,6 +973,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   base = '/api/sessions', role = 'worker', caps }) {
   const loop = role === 'loop';
   const [text, setText] = useState('');
+  const [editingIndex, setEditingIndex] = useState(null);   // 正在编辑的排队项下标；null=普通发送态
+  const [sessionTip, setSessionTip] = useState('');          // 详情页会话 ID 点击复制后的强制 tooltip 文案
+  const sessionTipTimer = useRef(null);
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [freeOnly, setFreeOnly] = useState(true);
@@ -961,6 +992,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const [imageOpen, setImageOpen] = useState(false);
   const chatRef = useRef(null);
   const answerRef = useRef(null);
+  const inputRef = useRef(null);   // 输入框实例：进入编辑态时聚焦并把光标放到末尾
+  const editOriginal = useRef(null); // 进入编辑态时的原文本：保存前核对下标是否仍指向同一条
   const prevRun = useRef(null);   // 上一次快照的会话 id 与是否运行中：用来识别「本轮刚正常收尾」
   const fileInput = useRef(null);
 
@@ -1144,6 +1177,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     setProvider(providers.includes(wantProvider) ? wantProvider : '');
   }, [providers, wantProvider]);
 
+  useEffect(() => () => clearTimeout(sessionTipTimer.current), []);
+
   const choices = useMemo(() => {
     const imageIds = new Set((images || []).map(m => m.id));
     const list = models
@@ -1171,6 +1206,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     if (imageChoices.some(m => m.value === imageModel)) return;
     setImageModel(imageChoices[0]?.value || '');
   }, [imageChoices]);
+
+  // 切会话时退出编辑态：下标属于原会话的队列，带到新会话会改错条目
+  useEffect(() => { setEditingIndex(null); editOriginal.current = null; }, [activeId]);
 
   const running = snapshot?.state === 'running';
   const value = text.trim();
@@ -1270,6 +1308,29 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
 
   const send = async (immediate = true) => {
     if (!activeId) return;
+    // 正在编辑排队项：这一下只保存，不发送（与 WinForms 的「保存」按钮同一语义）
+    if (editingIndex != null) {
+      const idx = editingIndex;
+      const current = (snapshot?.pending || [])[idx];
+      const original = editOriginal.current;
+      setEditingIndex(null);
+      editOriginal.current = null;
+      if (current !== original) {
+        message.warning(t('这条排队项已变化或已被发出，未保存'));
+        setText('');
+        return;
+      }
+      if (!value) {
+        await act('pending', { index: idx, action: 'remove' }, t('已撤回'));
+      } else {
+        try {
+          await post(`${base}/${activeId}/pending`, { index: idx, action: 'edit', text: value });
+          message.success(t('已保存'));
+        } catch (e) { setEditingIndex(idx); editOriginal.current = original; message.error(t('保存失败：') + e.message); }
+      }
+      setText('');
+      return;
+    }
     // 命令不走普通对话：/compact 直接执行（Worker 与 Loop 会话同一条路，压缩都在服务端做）；
     // WinForms 才有的命令回绝并保留原文，免得模型收到一句看不懂的「/xxx」
     const command = value.startsWith('/') ? commandOf(value) : '';
@@ -1331,6 +1392,17 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     if (!activeId) return;
     try { await post(`${base}/${activeId}/${action}`, body); if (ok) message.success(ok); }
     catch (e) { message.error(t('失败：') + e.message); }
+  };
+
+  const beginEdit = (i, item) => {
+    if (editingIndex != null && editingIndex !== i) return message.warning(t('请先保存正在编辑的排队项'));
+    setEditingIndex(i);
+    editOriginal.current = item;
+    setText(item);
+    setTimeout(() => {
+      const el = inputRef.current?.resizableTextArea?.textArea;
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    }, 0);
   };
 
   const pickModel = async (id, nextEffort) => {
@@ -1433,18 +1505,21 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     (snapshot?.prompts || []).map(p => {
       // 「继续/确认」类问题只要是/否两键；审批类才有「同类都允许」（与 WinForms 的弹框一致）
       const isAsk = p.kind === 'continue';
+      // 安全回顾的高等级确认（category=security）：两个键是「处理 / 暂不处理」，不是「允许 / 同类都允许」
+      const security = p.category === 'security';
       const rate = p.category === 'rate';
       return h('div', { key: p.id, className: 'ol-prompt' },
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div', { style: { fontWeight: 600, whiteSpace: 'pre-wrap' } },
-          (p.category && !rate ? '[' + p.category + '] ' : '') + (p.tool ? p.tool + t('：') : '') + (p.text || '')),
+          (p.category && !rate && !security ? '[' + p.category + '] ' : security ? t('[安全审查] ') : '')
+          + (p.tool ? p.tool + t('：') : '') + (p.text || '')),
         p.reason ? h(Muted, null, p.reason) : null),
       h(Space, { size: 4, style: { flex: 'none' } },
-        h(Button, { size: 'small', type: 'primary', onClick: () => act('approval', { id: p.id, decision: 1 }, t(rate ? '已调整' : '已允许')) },
-          t(rate ? '调整' : isAsk ? '继续' : '允许一次')),
-        isAsk ? null : h(Button, { size: 'small', onClick: () => act('approval', { id: p.id, decision: 2 }, t('已允许同类')) }, t('同类都允许')),
-        h(Button, { size: 'small', danger: true, onClick: () => act('approval', { id: p.id, decision: 0 }, t(isAsk ? '已取消' : '已拒绝')) },
-          t(isAsk ? '停止' : '拒绝'))));
+        h(Button, { size: 'small', type: 'primary', onClick: () => act('approval', { id: p.id, decision: 1 }, t(rate ? '已调整' : security ? '已开始处理' : '已允许')) },
+          t(rate ? '调整' : security ? '处理' : isAsk ? '继续' : '允许一次')),
+        isAsk || security ? null : h(Button, { size: 'small', onClick: () => act('approval', { id: p.id, decision: 2 }, t('已允许同类')) }, t('同类都允许')),
+        h(Button, { size: 'small', danger: true, onClick: () => act('approval', { id: p.id, decision: 0 }, t(isAsk ? '已取消' : security ? '已暂不处理' : '已拒绝')) },
+          t(isAsk ? '停止' : security ? '暂不处理' : '拒绝'))));
     }));
 
   const pending = (snapshot?.pending || []).length
@@ -1454,11 +1529,30 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
           // agent 自动插入 / 宿主提示（协作监测汇报、自愈「继续」…）用特殊底色标出，用户敲的仍是普通底色
           const auto = (snapshot.pendingAuto || [])[i] === true
             || !!((snapshot.pendingNotice || [])[i] || '').trim()
+          const immediate = (snapshot.pendingImmediate || [])[i] === true;
           return h('div', { key: i, className: 'ol-pending-row' + (auto ? ' ol-pending-auto' : '') },
             auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
             h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
             h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
-            h(Button, { size: 'small', type: 'link', title: t('撤回'), onClick: () => act('pending', { index: i, action: 'remove' }) }, '✕'))
+            // 自动插入项自带「立即」语义，不给模式切换 / 编辑，与 WinForms 一致只留 ✈/✕
+            ...(auto ? [] : [
+              h(Button, {
+                size: 'small', type: 'link',
+                title: immediate ? t('立即：插到下一步（当前轮在下一个 step 前收尾）') : t('等本轮：等这一轮返回（Ctrl+Enter 发送）'),
+                onClick: () => act('pending', { index: i, action: 'toggle' })
+              }, immediate ? '⚡' : '⏰'),
+              h(Button, {
+                size: 'small', type: 'link', title: t('编辑排队项：把文本放回输入框，保存后更新'),
+                onClick: () => beginEdit(i, item)
+              }, '✎')
+            ]),
+            h(Button, {
+              size: 'small', type: 'link', title: t('撤回'),
+              onClick: () => {
+                if (editingIndex === i) { setEditingIndex(null); editOriginal.current = null; setText(''); }
+                act('pending', { index: i, action: 'remove' });
+              }
+            }, '✕'))
         }))
     : null;
 
@@ -1500,8 +1594,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     }),
     h(Button, {
       type: 'primary', style: { width: 96 },
-      danger: running && !value, onClick: () => send(true)
-    }, running ? (value ? t('发送') : t('停止')) : retry ? t('继续') : t('发送')));
+      danger: editingIndex == null && running && !value, onClick: () => send(true)
+    }, editingIndex != null ? t('保存') : running ? (value ? t('发送') : t('停止')) : retry ? t('继续') : t('发送')));
 
   const attachMenu = {
     items: [
@@ -1536,9 +1630,16 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     onDrop: e => { e.preventDefault(); acceptFiles(e.dataTransfer?.files); }
   },
     h(Input.TextArea, {
+      ref: inputRef,
       value: text, onChange: e => setText(e.target.value), autoSize: { minRows: 3, maxRows: 10 },
-      placeholder: t('描述任务（Enter=本步后发送，Ctrl+Enter=本轮后发送，Shift+Enter=软换行）'),
+      placeholder: editingIndex != null ? t('编辑排队项：Enter 保存，Esc 取消，清空后 Enter 撤回') : t('描述任务（Enter=本步后发送，Ctrl+Enter=本轮后发送，Shift+Enter=软换行）'),
       onKeyDown: e => {
+        // 编辑态下 Esc = 取消（WinForms 侧靠「保存/取消」按钮，Web 没有独立按钮，用 Esc 兜底）
+        if (editingIndex != null && e.key === 'Escape') {
+          e.preventDefault();
+          setEditingIndex(null); editOriginal.current = null; setText('');
+          return;
+        }
         // 与 WinForms 一致：Enter 即时发送（运行中=打断本轮），Ctrl+Enter 排队等本轮返回，Shift+Enter 软换行；输入法组字中的 Enter 不算
         if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return;
         e.preventDefault();
@@ -1581,6 +1682,14 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     ? [...contextChoices, { value: contextLimit, label: contextLimit.toLocaleString() }]
     : contextChoices;
 
+  // 「开始」与「轮次/步数」：与 WinForms 详情页同源——开始时间取 I 快照（I 从 loops.json 首次登账时刻取），
+  // 轮数按用户发起的轮次算、步数是各轮工具步数之和（协作提示占一轮）。
+  const startedAt = snapshot?.startedAt || '';
+  const detailTurns = snapshot?.turns || [];
+  // 回调轮（suppressUi）不算一轮：与 WinForms 同一口径（那边这种轮次界面上没有用户行）
+  const rounds = detailTurns.filter(t => (t.user || '') !== '' && !t.suppressUi).length;
+  const stepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.steps || 0), 0);
+
   const detailSide = h('div', { style: { padding: 12, display: 'grid', gap: 6 } },
     h(Muted, null, t('工作区')),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
@@ -1592,7 +1701,20 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         size: 'small', type: 'text', title: t('打开工作区'),
         onClick: () => act('open-workspace', null, t('已打开工作区'))
       }, '📂')),
-    h(Muted, null, t('会话 id')), h('div', { style: { wordBreak: 'break-all' } }, snapshot?.id || '—'),
+    h(Muted, null, t('会话 ID')),
+    h(Tooltip, {
+      title: sessionTip || t('会话 ID'), open: !!sessionTip
+    }, h('div', {
+      style: { wordBreak: 'break-all', cursor: 'pointer' },
+      onClick: () => {
+        const id = snapshot?.id || '';
+        if (!id) return;
+        navigator.clipboard?.writeText(id);
+        setSessionTip(t('会话ID已复制'));
+        clearTimeout(sessionTipTimer.current);
+        sessionTipTimer.current = setTimeout(() => setSessionTip(''), 1500);
+      }
+    }, snapshot?.id || '—')),
     h(Muted, null, t('模型')), h('div', { style: { wordBreak: 'break-all' } }, activeModel || snapshot?.model || '—'),
     h(Muted, null, t('努力')), h('div', null, activeEffort || 'Auto'),
     h(Muted, null, t('上下文')),
@@ -1602,9 +1724,13 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       size: 'small', value: contextLimit, options: contextOptions, style: { width: 128 },
       onChange: value => act('context', { limit: value }, t('已设置上下文上限'))
     }),
+    // 「开始」「轮次/步数」只在快照带开始时间时显示（Loop 快照有；Worker 详情页与 WinForms 一致，不显示这两行）
+    ...(startedAt ? [
+      h(Muted, null, t('开始')), h('div', null, new Date(startedAt).toLocaleString()),
+      h(Muted, null, t('轮次')), h('div', null, rounds + ' · ' + stepTotal + t(' 步'))
+    ] : []),
     h(Muted, null, t('成本')), h('div', null, snapshot?.cost != null ? snapshot.cost.toFixed(4) : '—'),
     h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'));
-
   const puppetAll = ((puppetSheet && puppetSheet.actions) || []).map(a => {
     const params = (a.parameters || []).slice()
       .sort((x, y) => (x.required ? 0 : 1) - (y.required ? 0 : 1));
@@ -2211,6 +2337,45 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     if (tab === 'mcp') loadExtensions('mcp');
   }, [tab]);
 
+  // 账本页懒加载：切到这一页才扫 dropped 条目与占用（账本大时不必在打开设置时读）
+  const bytesText = n => {
+    const bytes = Number(n) || 0;
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+  };
+  const [ledgerView, setLedgerView] = useState(null);
+  const [ledgerBusy, setLedgerBusy] = useState(false);
+  const loadLedger = async () => {
+    setLedgerBusy(true);
+    try {
+      const r = await api(`/api/settings/ledger?workspace=${encodeURIComponent(workspace)}`);
+      setLedgerView(r || { rows: [], count: 0 });
+    } catch (e) {
+      setLedgerView(null);
+      message.error(t('扫描账本失败：') + e.message);
+    } finally { setLedgerBusy(false); }
+  };
+  useEffect(() => { if (tab === 'ledger') loadLedger(); }, [tab]);
+
+  // 清理账本：删的是 findings.jsonl / triage.jsonl 原文，不可恢复，先确认
+  const cleanLedger = async () => {
+    const view = ledgerView || {};
+    const count = view.count || 0;
+    if (!count || ledgerBusy) return;
+    if (!window.confirm(tf('彻底删除 {n} 条标记删除（dropped）的账本条目，回收约 {size}？删的是 findings.jsonl 与 triage.jsonl 的原文，不可恢复。',
+      { n: count, size: bytesText(view.freeBytes) }))) return;
+    setLedgerBusy(true);
+    try {
+      const r = await post('/api/settings/ledger/clean', { workspace });
+      if (!r?.ok) { message.error(r?.error || t('清理账本失败')); return; }
+      message.success(tf('已清理 {n} 条，回收 {size}', { n: r.removed, size: bytesText(r.freedBytes) }));
+      await loadLedger();
+    } catch (e) { message.error(t('清理账本失败：') + e.message); }
+    finally { setLedgerBusy(false); }
+  };
+
   const saveExtension = async () => {
     if (!extensionDraft) return;
     setBusy(true);
@@ -2517,6 +2682,48 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       + t('全部会话结束或不可恢复地中止后自动停止。暂不支持跨工作区协作。'))
   ];
 
+  // 账本页：清理账本（彻底删 dropped 条目），懒加载
+  const ledgerPage = (() => {
+    const view = ledgerView;
+    const rows = view?.rows || [];
+    return [
+      h(SettingRow, { key: 'root', label: t('账本目录') },
+        h(Muted, { style: { display: 'block', wordBreak: 'break-all' } },
+          view?.dir || workspace || '')),
+      h(SettingRow, { key: 'actions', label: '' },
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+          h(Button, { disabled: ledgerBusy, onClick: loadLedger }, t('重新扫描')),
+          h(Button, {
+            danger: true, loading: ledgerBusy, disabled: !rows.length, onClick: cleanLedger
+          }, t('清理账本')),
+          ledgerBusy ? h(Muted, null, t('正在扫描账本…'))
+            : view == null ? null
+              : rows.length === 0 ? h(Muted, null, t('没有标记删除的条目，无需清理'))
+                : h(Muted, null, tf('可清理 {n} 条 · 回收 {size} · 账本共 {total}',
+                  { n: rows.length, size: bytesText(view.freeBytes), total: bytesText(view.totalBytes) })))),
+      h('div', {
+        className: 'ol-scroll',
+        style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
+      },
+        !rows.length
+          ? h(Muted, { style: { display: 'block', padding: 8 } },
+            ledgerBusy ? t('正在扫描账本…') : t('没有标记删除的条目，无需清理'))
+          : rows.map(row => h('div', {
+            key: row.id,
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+          },
+            h('div', { style: { minWidth: 0, flex: 1 } },
+              h('div', { style: { fontSize: 13 } }, row.id,
+                h(Muted, { style: { marginLeft: 8 } }, (row.at || '').replace('T', ' ').slice(0, 16)),
+                h(Muted, { style: { marginLeft: 8 } }, bytesText(row.bytes))),
+              h(Muted, { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                row.summary || ''))))),
+      h(SettingHint, { key: 'note' },
+        t('问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。')
+        + t('这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。'))
+    ];
+  })();
+
   const tools = [
     h(SettingRow, { key: 'webfetch', label: 'WebFetch', compact: true },
       h(Select, {
@@ -2809,7 +3016,8 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         { key: 'plugins', label: t('插件'), children: h('div', { style: { paddingTop: 12 } }, pluginsPage) },
         { key: 'hooks', label: t('挂钩'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('hook')) },
         { key: 'mcp', label: t('MCP'), children: h('div', { style: { paddingTop: 12 } }, extensionPage('mcp')) },
-        { key: 'collab', label: t('协作'), children: h('div', { style: { paddingTop: 12 } }, collab) }
+        { key: 'collab', label: t('协作'), children: h('div', { style: { paddingTop: 12 } }, collab) },
+        { key: 'ledger', label: t('账本'), children: h('div', { style: { paddingTop: 12 } }, ledgerPage) }
       ]
     }),
     h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 } },
@@ -2967,6 +3175,20 @@ function App() {
     }), 8);
   };
 
+  // 宿主登记了一条安全审查告知（中低等级结论，securityNoticeSeq 每次 +1）：弹一次通知并留档。
+  // 与限流同一口径：换会话时先对齐序号，打开一个早存过结论的会话不该立刻弹。
+  const securitySeq = useRef(0);
+  const securityPrimed = useRef(false);
+  useEffect(() => { securityPrimed.current = false; securitySeq.current = 0; }, [activeKey]);
+  const noteSecurity = next => {
+    const seq = next?.securityNoticeSeq || 0;
+    if (!securityPrimed.current) { securityPrimed.current = true; securitySeq.current = seq; return; }
+    if (seq <= securitySeq.current) return;
+    securitySeq.current = seq;
+    if (!next?.securityNotice) return;
+    notify('warning', next.securityNotice, { id: next.id || '', title: next.title || next.id || '' }, 10);
+  };
+
   // 探索护栏的是/否确认也要进通知记录（带会话标题，与 WinForms 同一口径）：闪过去之后还能查到是哪个会话在问
   const asksSeen = useRef(new Set());
   const noteAsk = next => {
@@ -3078,7 +3300,7 @@ function App() {
         // 带版本号：没变就 304，省掉整份轮次正文的序列化与传输（与 WinForms 同一口径）
         const since = stateRef.current.snapshot?.revision;
         const r = await apiSince(base + '/' + activeId, since);
-        if (alive && r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); noteAsk(r.data); }
+        if (alive && r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); noteSecurity(r.data); noteAsk(r.data); }
       } catch {
         // 只有「索引里有、宿主里没有」才从磁盘恢复；会话被删掉就别再 POST 把他救回来
         const row = (base === '/api/loop/sessions' ? stateRef.current.loopSessions : stateRef.current.sessions)
@@ -3243,7 +3465,10 @@ function App() {
       onTabMenu(key);
     }
   });
-  const tabLabel = (label, id) => h(Dropdown, { trigger: ['contextMenu'], menu: tabMenu(id) }, label);
+  // Antd 的 Dropdown 对 children 用 Children.only：传字符串会让整个 App 挂载失败（F-f85b40a7）。
+  // 这里统一兜一层元素，调用点传字符串也不会再炸。
+  const tabLabel = (label, id) => h(Dropdown, { trigger: ['contextMenu'], menu: tabMenu(id) },
+    React.isValidElement(label) ? label : h('span', null, label));
 
   const sessionTab = key => {
     const loop = key.startsWith('loop:');

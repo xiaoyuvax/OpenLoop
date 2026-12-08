@@ -124,5 +124,73 @@ namespace OpenLoop.Core.Tests
             string text = SessionQuery.Render("T", "运行中", turns, 0, 0, 50, 0, "re:error");
             Assert.Contains("命中 1 轮", text);
         }
+
+        [Fact]
+        public void Hits_carry_turn_step_and_the_matched_word()
+        {
+            var turn = new SessionTurnText
+            {
+                User = "开头 needle 结尾",
+                Tools = "line1\nline2 needle",
+                Assistant = "回答里也有 needle"
+            };
+            var matcher = SessionQuery.Matcher("needle");
+            var hits = SessionQuery.Hits(matcher, turn, 4, 8);
+
+            Assert.Equal(3, hits.Count);
+            // 用户消息不成步：轮号有、步号为 0
+            Assert.Equal(new[] { 4, 4, 4 }, hits.Select(h => h.Turn));
+            Assert.Equal(new[] { 0, 2, 0 }, hits.Select(h => h.Step));
+            Assert.Equal(new[] { SessionHitField.User, SessionHitField.Tool, SessionHitField.Assistant },
+                hits.Select(h => h.Field));
+            Assert.All(hits, h => Assert.Equal("needle", h.Match));
+            Assert.Equal("开头", hits[0].Before);
+            Assert.Equal("line2", hits[1].Before);
+        }
+
+        [Fact]
+        public void Hits_context_is_clipped_with_ellipsis()
+        {
+            string longText = new string('a', 100) + "needle" + new string('b', 100);
+            var hits = SessionQuery.Hits(SessionQuery.Matcher("needle"),
+                new SessionTurnText { User = longText }, 1, 8);
+
+            var hit = Assert.Single(hits);
+            Assert.StartsWith("…", hit.Before);
+            Assert.EndsWith("…", hit.After);
+            Assert.Equal(8, hit.Before.Length - 1);
+            Assert.Equal(8, hit.After.Length - 1);
+        }
+
+        [Fact]
+        public void Hits_context_folds_newlines_into_spaces()
+        {
+            var hits = SessionQuery.Hits(SessionQuery.Matcher("needle"),
+                new SessionTurnText { Assistant = "第一行\nneedle\r\n第三行" }, 1, 20);
+
+            var hit = Assert.Single(hits);
+            Assert.DoesNotContain("\n", hit.Before + hit.After);
+            Assert.Equal("第三行", hit.After.Trim());
+            Assert.Equal("第一行", hit.Before.Trim());
+            // 换行折成空格后不留下连续空白
+            Assert.DoesNotContain("  ", hit.Before + hit.After);
+        }
+
+        [Fact]
+        public void Matcher_is_case_insensitive_for_literal_and_regex()
+        {
+            var literal = SessionQuery.Matcher("NeEdLe");
+            Assert.True(literal.Any("xx NEedle yy"));
+            Assert.Equal(2, literal.Count("needle needle"));
+
+            var regex = SessionQuery.Matcher("re:ne+dle");
+            Assert.True(regex.IsRegex);
+            Assert.True(regex.Any("NEEEDLE"));
+
+            Assert.Null(SessionQuery.Matcher("   "));
+            Assert.NotNull(SessionQuery.Matcher("re:(")?.Error);
+            Assert.Empty(SessionQuery.Hits(SessionQuery.Matcher("re:("),
+                new SessionTurnText { User = "anything" }, 1));
+        }
     }
 }

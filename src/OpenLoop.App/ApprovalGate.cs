@@ -91,6 +91,33 @@ namespace OpenLoop.App
             return UiTiming.Measure("探索护栏确认", () => AntdUI.Modal.open(config) == DialogResult.OK);
         }
 
+        /// <summary>
+        /// 安全审查高风险确认（是/否）：与探索护栏确认同一套弹框，按钮按「立即处理 / 暂不处理」写死
+        /// （它问的不是「继续执行」）。
+        /// </summary>
+        public static bool ConfirmSecurity(Control owner, string source, string text, Func<bool> open = null)
+        {
+            if (owner == null || owner.IsDisposed || !owner.IsHandleCreated) return false;
+            if (owner.InvokeRequired)
+                return (bool)owner.Invoke(new Func<bool>(() => ConfirmSecurity(owner, source, text, open)));
+
+            var form = owner as Form ?? owner.FindForm();
+            if (form == null) form = Application.OpenForms.Cast<Form>().FirstOrDefault();
+            if (form == null) return false;
+
+            string title = Localization.T("SecurityReviewAskTitle");
+            AppNotify.Show(form, Localization.T("SecurityReviewNotice"), text, false, open,
+                AntdUI.TType.Warn, source);
+
+            var (panel, _) = BuildPanel(text, form.Font, DialogWidthDip, form.DeviceDpi / 96f, layout: 1f,
+                withRemember: false);
+            var config = AntdUI.Modal.config(form,
+                string.IsNullOrEmpty(source) ? title : source + " · " + title, (object)panel);
+            config.OkText = Localization.T("SecurityReviewHandle");
+            config.CancelText = Localization.T("SecurityReviewLater");
+            return UiTiming.Measure("安全审查确认", () => AntdUI.Modal.open(config) == DialogResult.OK);
+        }
+
         /// <summary>非模态审批：不阻塞 UI 线程（也就不阻塞 Worker 的快照轮询），结果走回调。
         /// 一直没人点就挂着；Worker 侧 60 秒超时按拒绝处理，对话框随后自动关掉。</summary>
         public static void AskNonBlocking(Control owner, Func<AppSettings> settings, ApprovalRequest request,
