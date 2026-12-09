@@ -4,7 +4,7 @@ using System.Windows.Forms;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 侧栏详情页「审批豁免」两行的统一尺寸与样式：一行一个说明 + 一个开关，开关右对齐。
+    /// 侧栏详情页「审批豁免」三行的统一尺寸与样式：一行一个说明 + 一个开关，开关右对齐。
     /// Worker（SessionView）与 Loop（LoopView）共用同一套数值，免得两侧各摆一套、说明与开关对不上号
     /// （此前是一行合成标签「工作区外写入 / 风险操作」加两个无标注开关，看不出哪个管什么）。
     /// 容器与 Controls.Add 仍写在各自 Designer 里（设计器兼容约定），这里只给属性与尺寸。
@@ -51,7 +51,7 @@ namespace OpenLoop.App
             // 不用 AutoSize：FlowButtons.Center 按控件 Width 算居中，自适宽会让它跟按钮组对不齐
             box.AutoSize = false;
             box.Width = BoxWidth;
-            box.Height = RowHeight * 2;
+            box.Height = RowHeight * 3;
             // 与上方按钮组之间只留按钮自己的下边距：上下 Margin 恒为 0（左右由 FlowButtons.Center 摆）。
             // Margin 一旦被布局/缩放往返改大，这组开关会被顶到侧栏底部之外，逼出滚动条。
             box.Margin = Padding.Empty;

@@ -481,7 +481,8 @@ namespace OpenLoop.App
             if (want)
             {
                 foreach (var command in SessionView.Commands)
-                    if (command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(command.Command, "/bot-init", StringComparison.OrdinalIgnoreCase)
+                        && command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
                         _cmdMatches.Add(command);
             }
             else if (MentionPicker.Detect(text) is { } mention)

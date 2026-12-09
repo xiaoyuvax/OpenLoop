@@ -303,6 +303,8 @@ const EN = {
   "一切工具调用都无需审批（含工作区外访问与风险操作；打开后下面的「工作区外访问」一并生效）": "No approval for any tool call (including outside-workspace access and risky operations; the outside-workspace access switch below turns on with it)",
   "工作区外访问": "Outside-workspace access",
   "工作区外的读/写/执行都不再弹审批；被「完全许可」「自动审批」包含时自动勾选并禁用": "Reads/writes/executions outside the workspace are approved silently; auto-checked and disabled when covered by Full access / Auto-approve",
+  "安全回顾": "Security review",
+  "会话收尾时若本轮有写文件、执行命令或访问网络等动作，插入一轮安全回顾；每个工作区可在会话详情页覆盖": "When a round touches files, runs commands or reaches the network, insert a review round at the end of the session; each workspace can override it on its detail page",
   "把全局与项目 AGENTS.md 注入系统提示词": "Inject global and project AGENTS.md into the system prompt",
   "思考过程": "Reasoning",
   "新回话默认展开「思考与工具过程」": "New turns expand \"reasoning and tool steps\" by default",
@@ -935,8 +937,8 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
       : null;
   return h('div', { className: 'ol-turn' },
     // 协作提示（agent 自动插入的仿用户消息）：折叠成一行标题 + 淡黄底，详情点开看。
-    // 回调轮/安全回顾轮（suppressUi）整条提示不显示：全文已回挂到发起轮的 Notes 里
-    // （安全回顾那一轮的结论就是那条 Notes），与 WinForms 把 User 置空同一口径。
+    // 回调轮/安全回顾轮（suppressUi）整条提示不显示：前者全文已回挂到发起轮的 Notes 里，
+    // 后者那段的统计清单只是给模型的输入（结论就是这一轮的正文），与 WinForms 把 User 置空同一口径。
     (turn.notice && !hideUser) ? h('details', { className: 'ol-details ol-notice' },
         h('summary', null, noticeLabel + ' · ' + user.split('\n')[0]),
         h('pre', null, user)) : null,
@@ -2272,7 +2274,10 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
   });
   const [extensionDraft, setExtensionDraft] = useState(null);
   const [statsView, setStatsView] = useState('');
+  const [statSessions, setStatSessions] = useState([]);
+  const [statIndex, setStatIndex] = useState(0);
   const workspace = caps?.workspace || localStorage.getItem('openloop.workspace') || '';
+  const currentWs = localStorage.getItem('openloop.workspace') || caps?.workspace || '';
 
   const reload = async () => {
     try {
@@ -2291,19 +2296,38 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
     } catch (e) { message.error(t('读取技能失败：') + e.message); }
   };
   useEffect(() => { if (tab === 'skills') loadSkills(skillScope); }, [tab, skillScope]);
-  // 工具页打开即加载统计（探针常设在记，不必等点刷新）
+  // 工具页统计：下拉列出所有打开的会话（Worker + Loop，不论是否在跑），默认选中当前会话。
+  const statOptions = statSessions.filter(s => s.workspace);
+  const selectedStatWs = statOptions[statIndex]?.workspace || workspace;
+  const loadStatSessions = async () => {
+    try {
+      const [workers, loops] = await Promise.all([
+        api('/api/sessions?summary=1').catch(() => []),
+        caps?.loop ? api('/api/loop/sessions?summary=1').catch(() => []) : []
+      ]);
+      const rows = [];
+      (workers || []).forEach(s => rows.push({ title: s.title || s.id, workspace: s.workspace }));
+      (loops || []).forEach(s => rows.push({ title: (s.title || s.id) + ' · ' + s.id, workspace: s.workspace }));
+      // 当前会话工作区排在最前，默认选中它
+      const cur = rows.findIndex(s => s.workspace === currentWs);
+      if (cur > 0) rows.unshift(rows.splice(cur, 1)[0]);
+      setStatSessions(rows.length ? rows : [{ title: currentWs || t('（空工作区）'), workspace: currentWs }]);
+      setStatIndex(0);
+    } catch { /* 拉不到会话清单就用当前工作区 */ }
+  };
   const loadStats = async () => {
     try {
-      const r = await api(`/api/settings/token-stats?workspace=${encodeURIComponent(workspace)}`);
+      const r = await api(`/api/settings/token-stats?workspace=${encodeURIComponent(selectedStatWs)}`);
       setStatsView(r?.text || t('（暂无统计）'));
     } catch (e) { setStatsView(t('统计读取失败：') + e.message); }
   };
-  useEffect(() => { if (tab === 'tools') loadStats(); }, [tab]);
+  useEffect(() => { if (tab === 'tools') loadStatSessions(); }, [tab]);
+  useEffect(() => { if (tab === 'tools') loadStats(); }, [tab, selectedStatWs]);
 
   // 清除统计：删内存与落盘 jsonl，成功后立刻回显「暂无统计」
   const clearStats = async () => {
     try {
-      const r = await post('/api/settings/token-stats/clear', { workspace });
+      const r = await post('/api/settings/token-stats/clear', { workspace: selectedStatWs });
       if (!r?.ok) { message.error(t('清除统计失败')); return; }
       message.success(t('已清除统计'));
       await loadStats();
@@ -2631,6 +2655,11 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       hint: t('工作区外的读/写/执行都不再弹审批；被「完全许可」「自动审批」包含时自动勾选并禁用'),
       warn: false
     }),
+    h(SwitchRow, {
+      key: 'security-review', label: t('安全回顾'), checked: draft.securityReview,
+      onChange: v => patch({ securityReview: v }),
+      hint: t('会话收尾时若本轮有写文件、执行命令或访问网络等动作，插入一轮安全回顾；每个工作区可在会话详情页覆盖')
+    }),
     h(SettingHint, { key: 'note' }, t('完全许可、自动审批立即生效。'))
   ];
 
@@ -2752,12 +2781,18 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       onChange: v => patch({ toolOutputCompress: v }),
       hint: t('开启后，Shell/Grep/WebFetch 等的大输出（超过 4096 字节）不再原样或简单截断进上下文：全文收编到本地缓存，回填保留首尾/错误行/统计的压缩视图与缓存路径，需要原文用 ReadFile 读缓存文件；历史消息中的高冗余内容（JSON/日志/diff/搜索结构）按类型压缩后进上下文，需要时可还原。')
     }),
-    // 刷新按钮独占一行、左对齐（与 WinForms 工具页同构）：统计文本另起一行占满，不与按钮抢宽度
+    // 刷新按钮独占一行、左对齐（与 Web/WinForms 工具页同构）：会话下拉 + 统计文本另起一行
     h(SettingRow, { key: 'stats', label: t('token 节省统计'), compact: true },
       h('div', { style: { minWidth: 0 } },
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
           h(Button, { size: 'small', onClick: loadStats }, t('刷新统计')),
           h(Button, { size: 'small', onClick: clearStats }, t('清除统计'))),
+        h(Select, {
+          size: 'small', style: { width: '100%', marginBottom: 8 },
+          value: statIndex,
+          onChange: v => setStatIndex(v),
+          options: statOptions.map((s, i) => ({ value: i, label: s.title + ' · ' + s.workspace }))
+        }),
         h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 150, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
   ];
 

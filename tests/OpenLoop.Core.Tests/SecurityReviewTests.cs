@@ -176,15 +176,18 @@ public sealed class SecurityReviewTests : IDisposable
     }
 
     [Fact]
-    public void Review_prompt_asks_for_a_silent_round_and_keeps_details_in_findings()
+    public void Review_prompt_asks_for_one_line_conclusion_and_keeps_details_in_findings()
     {
         var events = SecurityReview.Classify("D:/work", "Shell", "Command=git push origin main");
         string prompt = SecurityReview.ReviewPrompt(events);
 
-        // 宿主统计清单照旧给全（判据要看得出统计了什么），但正文要求留空、细节进 findings
+        // 宿主统计清单照旧给全（判据要看得出统计了什么），但正文只留一句结论、细节进 findings
         Assert.Contains("对外网络访问", prompt);
-        Assert.Contains("整轮不输出任何正文", prompt);
+        Assert.Contains("未发现可疑问题", prompt);
+        Assert.Contains("正文只写一句结论", prompt);
         Assert.Contains("evidence / suggestion", prompt);
+        // 宿主不再另挂折叠行：不能再要求「整轮不输出正文」（那会与正文那一份重复，或干脆什么都没有）
+        Assert.DoesNotContain("整轮不输出任何正文", prompt);
         // 旧的「没有可疑问题就一句话说明」会逼出一整段复述，必须已经去掉
         Assert.DoesNotContain("一句话说明「安全回顾：未发现可疑问题」", prompt);
     }

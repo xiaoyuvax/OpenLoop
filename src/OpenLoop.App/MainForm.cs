@@ -4844,7 +4844,17 @@ namespace OpenLoop.App
             SettingsForm dialog;
             try
             {
-                dialog = new SettingsForm(_settings, Current?.Workspace ?? _lastSession?.Workspace ?? _settings.Projects.FirstOrDefault() ?? "");
+                string currentWorkspace = Current?.Workspace ?? _lastSession?.Workspace ?? _settings.Projects.FirstOrDefault() ?? "";
+                var options = new List<StatsSessionOption>();
+                foreach (var s in _sessions)
+                    if (!string.IsNullOrWhiteSpace(s.Workspace))
+                        options.Add(new StatsSessionOption(s.Title, s.Workspace));
+                foreach (var entry in _loops.Values)
+                    if (entry.View != null && !string.IsNullOrWhiteSpace(entry.View.Workspace))
+                        options.Add(new StatsSessionOption(
+                            LoopCollabHost.PlainTitle(entry.View) + " · " + entry.View.SessionId,
+                            entry.View.Workspace));
+                dialog = new SettingsForm(_settings, currentWorkspace, options);
             }
             catch (Exception ex)
             {

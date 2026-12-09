@@ -868,7 +868,7 @@ namespace OpenLoop.Core.Agent
             state.PendingReasoning = null;
             state.PendingFinishReason = null;
 
-            // 安全回顾轮：允许空正文（结论由宿主写进对话里那一行，详情在 findings），
+            // 安全回顾轮：允许空正文（模型该写一句结论，宿主收尾才兜底补），
             // 也不许把「回顾结论」当承诺/完成声明再纠一次——这一轮只做复核。
             if (IsSilentRound(state))
             {
@@ -981,9 +981,9 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>
-        /// 这一轮是不是「允许空正文」的静默轮：安全回顾的结论由宿主写进对话里那一行（详情在 findings），
-        /// 模型这边留空才是对的。判据是开轮时那条用户消息的固定首句（<see cref="AgentState.SilentRound"/>），
-        /// 不按措辞猜、也不被轮内插入的工具结果带偏。
+        /// 这一轮是不是「允许空正文」的静默轮：安全回顾的结论本该写在正文里，模型的正文被清空时
+        /// 宿主收尾补一句、空正文也不补「模型这次没有返回正文」。判据是开轮时那条用户消息的固定首句
+        /// （<see cref="AgentState.SilentRound"/>），不按措辞猜、也不被轮内插入的工具结果带偏。
         /// </summary>
         internal static bool IsSilentRound(AgentState state) => state?.SilentRound == true;
     }

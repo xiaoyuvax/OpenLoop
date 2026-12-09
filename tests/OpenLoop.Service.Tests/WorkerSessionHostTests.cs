@@ -987,6 +987,70 @@ namespace OpenLoop.Service.Tests
             Assert.True(ServerNotice.IsNotice(turn.Assistant));
         }
 
+        /// <summary>
+        /// 回顾轮的结论只留正文这一份：宿主不再往 Notes 里挂「安全回顾 · …」折叠行
+        /// （用户反馈：同一句话在界面上出现两次）。模型一个字没写时才由宿主补这一句。
+        /// </summary>
+        [Fact]
+        public async Task Security_review_round_keeps_one_conclusion_and_no_folded_note()
+        {
+            string reviewText = null;
+            var host = NewHost((request, ct) =>
+            {
+                if (SecurityReview.IsReviewPrompt(request.Text))
+                {
+                    reviewText = request.Text;
+                    return Task.FromResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "" });
+                }
+                request.ToolSecurity?.Invoke("Shell", "argv=[\"git\",\"status\"]");
+                return Task.FromResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+            });
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "hi");
+            await WaitAsync(() => reviewText != null
+                                  && host.Get(session.Id).Turns.Count >= 2
+                                  && host.Get(session.Id).State == WorkerSessionHost.Done);
+
+            var turn = host.Get(session.Id).Turns[^1];
+            // 统计清单那一轮的用户行在界面隐藏（它只是给模型的输入）
+            Assert.True(turn.SuppressUi);
+            // 模型留空 → 宿主补一句，且只补在正文里
+            Assert.Equal(SecurityReview.ConclusionLabel + "未发现可疑问题", turn.Assistant);
+            Assert.DoesNotContain(turn.Notes, n => n.Kind == SecurityReview.NoticeKind);
+        }
+
+        /// <summary>模型自己写了结论就原样保留，宿主既不覆盖也不另挂折叠行。</summary>
+        [Fact]
+        public async Task Security_review_round_keeps_the_models_own_conclusion()
+        {
+            string reviewText = null;
+            var host = NewHost((request, ct) =>
+            {
+                if (SecurityReview.IsReviewPrompt(request.Text))
+                {
+                    reviewText = request.Text;
+                    return Task.FromResult(new WorkerRunResult
+                    {
+                        Outcome = "ok",
+                        FinalAnswer = SecurityReview.ConclusionLabel + "未发现可疑问题"
+                    });
+                }
+                request.ToolSecurity?.Invoke("Shell", "argv=[\"git\",\"status\"]");
+                return Task.FromResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+            });
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "hi");
+            await WaitAsync(() => reviewText != null
+                                  && host.Get(session.Id).Turns.Count >= 2
+                                  && host.Get(session.Id).State == WorkerSessionHost.Done);
+
+            var turn = host.Get(session.Id).Turns[^1];
+            Assert.Equal(SecurityReview.ConclusionLabel + "未发现可疑问题", turn.Assistant);
+            Assert.DoesNotContain(turn.Notes, n => n.Kind == SecurityReview.NoticeKind);
+        }
+
         [Fact]
         public async Task Send_carries_attachments_and_image_model()
         {

@@ -10,6 +10,7 @@ using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
 using OpenLoop.Core.Safety;
 using OpenLoop.Core.Trace;
+using OpenLoop.Service.Config;
 using OpenLoop.Service.Media;
 using OpenLoop.Service.Pending;
 using OpenLoop.Service.Shell;
@@ -384,6 +385,7 @@ namespace OpenLoop.App
             _tips.SetToolTip(_btnRollback, Localization.T("把 A/I 退回上一版本，壳保持当前版本（没有上一版本时不可用）"));
             _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteWorkspaceHint"));
             _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveWorkspaceHint"));
+            _tips.SetToolTip(_switchDSecurityReview, Localization.T("SecurityReviewWorkspaceHint"));
             SyncRepoButtons();
             _pending.Bind(_queue);
             _pending.EditRequested += BeginEdit;
@@ -1366,7 +1368,22 @@ namespace OpenLoop.App
             _suspendPermEvents = true;
             _switchDOutside.Checked = outside;
             _switchDSensitive.Checked = sensitive;
+            _switchDSecurityReview.Checked = WorkspaceSettings.Load(_workspace)?.SecurityReview
+                ?? _settings?.Invoke()?.SecurityReview ?? true;
             _suspendPermEvents = false;
+        }
+
+        private void OnDetailSecurityReviewChanged(object sender, EventArgs e)
+        {
+            if (_suspendPermEvents) return;
+            if (string.IsNullOrWhiteSpace(_workspace)) return;
+            try
+            {
+                var overlay = WorkspaceSettings.Load(_workspace) ?? new WorkspaceSettings();
+                overlay.SecurityReview = _switchDSecurityReview.Checked;
+                overlay.Save(_workspace);
+            }
+            catch (Exception ex) { AppLog.Warn("保存工作区安全回顾设置失败：" + ex.Message); }
         }
 
         private bool _suspendPermEvents;
@@ -1628,6 +1645,13 @@ namespace OpenLoop.App
             if (TryRunCommand(text))
             {
                 _txtInput.Clear();
+                return;
+            }
+            // /bot-init 只对 Worker 会话有效：Loop 里明确拒绝，不当普通消息发出去
+            if (SessionView.IsCommand(text, "/bot-init"))
+            {
+                Notify(Localization.T("命令不可用"),
+                    Localization.T("/bot-init 只对 Worker 会话有效。"), error: true);
                 return;
             }
             //命令写了但没写请求：只提示，不要把「/btw」本身当任务发出去

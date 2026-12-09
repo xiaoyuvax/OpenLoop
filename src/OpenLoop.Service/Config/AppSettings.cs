@@ -303,6 +303,9 @@ namespace OpenLoop.Service.Config
         /// <summary>自动审批：一切工具调用都不再询问（路径/环境隔离仍按设置生效）。</summary>
         public bool AutoApprove { get; set; }
 
+        /// <summary>安全回顾：会话收尾时若本轮有安全相关动作，插入一轮回顾（工作区可在详情页覆盖）。</summary>
+        public bool SecurityReview { get; set; } = true;
+
         /// <summary>WebFetch 的联网策略：off（不提供）/ ask（每次审批）/ allow（直接抓取，默认）。</summary>
         public string WebFetchMode { get; set; } = "allow";
 

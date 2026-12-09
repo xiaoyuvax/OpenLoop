@@ -372,11 +372,12 @@ namespace OpenLoop.Service.Sessions
                || (text ?? "").TrimStart().StartsWith("（系统提示·安全影响评估）", StringComparison.Ordinal);
 
         /// <summary>
-        /// 收尾要不要再发一轮安全回顾：本轮统计到安全动作、本轮不是回顾轮、也没有已排队等着跑的回顾轮。
-        /// 抽成纯函数便于单测（防无限循环的最后一道判据）。
+        /// 收尾要不要再发一轮安全回顾：本轮统计到安全动作、本轮不是回顾轮、也没有已排队等着跑的回顾轮、
+        /// 且开关打开（全局设置或工作区覆盖）。抽成纯函数便于单测（防无限循环的最后一道判据）。
         /// </summary>
-        internal static bool ShouldReview(IReadOnlyList<SecurityEvent> events, bool reviewRound, bool pending)
-            => !reviewRound && !pending && SecurityReview.NeedsReview(events);
+        internal static bool ShouldReview(IReadOnlyList<SecurityEvent> events, bool reviewRound, bool pending,
+            bool enabled = true)
+            => enabled && !reviewRound && !pending && SecurityReview.NeedsReview(events);
 
         /// <summary>把本轮统计到的事件摘下来（收尾时调用）：回顾只针对这一轮，摘完清零。</summary>
         private protected List<SecurityEvent> TakeSecurityEvents(HostSession<TTurn> session)
@@ -472,7 +473,8 @@ namespace OpenLoop.Service.Sessions
             }
 
             bool reviewed = false;
-            if (outcome != "error" && !paused && ShouldReview(events, reviewRound, queued))
+            if (outcome != "error" && !paused
+                && ShouldReview(events, reviewRound, queued, session.EffectiveSettings().SecurityReview))
             {
                 // 先置标记再发：即便 Send 当场开会话，紧接着那一轮的收尾也认得出自己是回顾轮
                 lock (_lock) session.SecurityReviewPending = true;
@@ -486,8 +488,7 @@ namespace OpenLoop.Service.Sessions
             if (events.Count == 0 && !reviewRound) return;
             var fresh = TakeSecurityFindings(session);
 
-            // 回顾轮的结论留在对话里：一行折叠（「安全回顾 · 未发现可疑问题」），详情在 findings。
-            // 模型的正文这一轮是空的（提示词要求留空），用户看到的就这一行。
+            // 回顾轮的结论只留正文那一份（提示词要求「正文只写一句结论」），不再另挂折叠行。
             if (reviewRound) AddSecurityConclusion(session, fresh);
             if (fresh.Count == 0) return;
 
@@ -515,27 +516,19 @@ namespace OpenLoop.Service.Sessions
         }
 
         /// <summary>
-        /// 回顾轮的结论折成一条「安全回顾」行（「未发现可疑问题」/「2 条：…」）：模型这一轮不产出正文，
-        /// 宿主那份统计清单也不再单独占一行（详情在账本「安全审查」栏与 trace 里）。
-        /// 用轮内 Notes 而不是改正文：Notes 只用于显示，不进下一轮的模型上下文。
-        /// 模型自己写了结论、又没落 findings 时保留它的正文（那是这一轮唯一的产出，不能抹掉）。
+        /// 回顾轮的结论只留正文这一份：提示词要求模型正文写一句结论（「未发现可疑问题」/「N 条：首条摘要」），
+        /// 宿主不再往 Notes 里另挂一条折叠行（同一句话出现两次）。模型一个字没写时由宿主补这句，别让轮次空着。
+        /// 宿主那份统计清单（用户行）仍在界面隐藏：它只是给模型的输入。
         /// </summary>
         private protected void AddSecurityConclusion(HostSession<TTurn> session, IReadOnlyList<FindingRecord> findings)
         {
-            string text = SecurityReview.Conclusion(findings);
-            if (string.IsNullOrWhiteSpace(text)) return;
             lock (_lock)
             {
                 var turn = session.Turns.LastOrDefault();
                 if (turn == null) return;
                 turn.SuppressUi = true;
-                turn.Notes.Add(new OpenLoop.Service.Storage.ChatNoteEntry
-                {
-                    Text = text,
-                    Kind = SecurityReview.NoticeKind
-                });
-                // 有 findings 时结论已在上面那条 Note 里：模型那句复述不再重复显示
-                if (findings.Count > 0) turn.Assistant = "";
+                if (string.IsNullOrWhiteSpace(turn.Assistant))
+                    turn.Assistant = SecurityReview.ConclusionLabel + SecurityReview.Conclusion(findings);
                 session.Revision++;
             }
         }

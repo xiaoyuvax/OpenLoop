@@ -227,6 +227,7 @@ namespace OpenLoop.App
             _tips.SetToolTip(_lblTasks, Localization.T("点击查看考核题"));
             _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteWorkspaceHint"));
             _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveWorkspaceHint"));
+            _tips.SetToolTip(_switchDSecurityReview, Localization.T("SecurityReviewWorkspaceHint"));
             _sideBtw.OwnerId = session.Id;
             _sideBtw.Initialize(session.Workspace, settings);
             _sideBtw.ActivatePage = () => ActivatePage?.Invoke() ?? false;
@@ -353,7 +354,7 @@ namespace OpenLoop.App
         // ── ChatViewBase 抽象接点（命令联想/发送按钮共用逻辑的差异面）──
 
         internal override string ComposerWorkspace => Workspace;
-        internal override (string Command, string Description)[] CommandItems => Commands;
+        internal override (string Command, string Description)[] CommandItems => AvailableCommands;
         internal override LoopApiClient LoopClient => Loop;
         internal override AntdUI.Input ComposerInput => _txtInput;
         internal override CommandPopup CommandPopupControl => _cmdPopup;
@@ -1225,11 +1226,31 @@ namespace OpenLoop.App
         /// <summary>详情页的审批开关：只作用于本会话工作区（全局开关在设置里）。</summary>
         private void RefreshDetailPerm()
         {
-            var (outside, sensitive) = WorkspacePermissions.Get(Session?.Workspace?.Trim() ?? "");
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            var (outside, sensitive) = WorkspacePermissions.Get(workspace);
             _suspendPermEvents = true;
             _switchDOutside.Checked = outside;
             _switchDSensitive.Checked = sensitive;
+            _switchDSecurityReview.Checked = SecurityReviewEffective(workspace);
             _suspendPermEvents = false;
+        }
+
+        /// <summary>本会话工作区生效的安全回顾开关：工作区覆盖优先，没有覆盖就跟随全局。</summary>
+        private bool SecurityReviewEffective(string workspace)
+            => WorkspaceSettings.Load(workspace)?.SecurityReview ?? _settings?.Invoke()?.SecurityReview ?? true;
+
+        private void OnDetailSecurityReviewChanged(object sender, EventArgs e)
+        {
+            if (_suspendPermEvents) return;
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(workspace)) return;
+            try
+            {
+                var overlay = WorkspaceSettings.Load(workspace) ?? new WorkspaceSettings();
+                overlay.SecurityReview = _switchDSecurityReview.Checked;
+                overlay.Save(workspace);
+            }
+            catch (Exception ex) { AppLog.Warn("保存工作区安全回顾设置失败：" + ex.Message); }
         }
 
         private bool _suspendPermEvents;
@@ -1301,7 +1322,8 @@ namespace OpenLoop.App
             ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新会话（可继续对话）并跳转")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
             ("/loopapp", Localization.T("打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp <描述> 由本会话生成一个单页界面")),
-            ("/new", Localization.T("开一个新会话，沿用当前的模型与强度；/new host 直接开一个新的 Loop 会话"))
+            ("/new", Localization.T("开一个新会话，沿用当前的模型与强度；/new host 直接开一个新的 Loop 会话")),
+            ("/bot-init", Localization.T("体检当前 Worker 工作区并生成 Bot 启动脚本（写 bot.json / install-root.txt / start-bot.*）"))
         };
 
         /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
@@ -1644,6 +1666,12 @@ namespace OpenLoop.App
                 return true;
             }
 
+            if (IsCommand(text, "/bot-init"))
+            {
+                RunBotInit();
+                return true;
+            }
+
             if (IsCommand(text, "/new"))
             {
                 string request = text[4..].Trim();
@@ -1663,6 +1691,39 @@ namespace OpenLoop.App
             }
 
             return false;
+        }
+
+        /// <summary>/bot-init：对当前 Worker 工作区跑一次 Bot 体检；不建会话、不动 harness。</summary>
+        private void RunBotInit()
+        {
+            if (_running)
+            {
+                Notify(Localization.T("正在运行"),
+                    Localization.T("请先停止当前任务，再执行 /bot-init。"), error: true);
+                return;
+            }
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(workspace))
+            {
+                Notify(Localization.T("缺少工作区"),
+                    Localization.T("/bot-init 需要当前会话有工作区。"), error: true);
+                return;
+            }
+            try
+            {
+                var output = new StringWriter();
+                int code = OpenLoop.Service.Shell.BotInit.Run(workspace, false, output);
+                string report = output.ToString().TrimEnd();
+                if (code == 0)
+                    Notify(Localization.T("Bot 体检完成"), report);
+                else
+                    Notify(Localization.T("Bot 体检失败") + "（" + code + "）", report, error: true);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("执行 /bot-init 失败", ex);
+                Notify(Localization.T("Bot 体检失败"), ex.Message, error: true);
+            }
         }
 
         /// <summary>/loopapp 的生成指示：告诉会话里的 agent 用 LoopApp 五步把需求做成单页界面。</summary>
@@ -2617,8 +2678,13 @@ namespace OpenLoop.App
             }
             catch (Exception ex)
             {
-                // 轮询断了不算这一轮失败：下一拍 SyncFromWorker 发现还在跑会重新接上
+                // 轮询断了不算这一轮失败：下一拍 SyncFromWorker 发现还在跑会重新接上。
+                // 这里必须收手：继续走 FinishRunAsync 会拿上一帧 running 快照误判成「任务完成」或
+                // 「执行失败：Worker 上找不到这个会话」弹通知，而它结尾的 SetRunning(false) 又让
+                // 下一拍重新跟随，于是每 3 秒弹一次，直到会话真正结束（2026-12-09 用户反馈）。
                 AppLog.Warn("跟随外部轮次失败：" + ex.Message);
+                SetRunning(false);
+                return;
             }
             finally
             {
@@ -2637,10 +2703,10 @@ namespace OpenLoop.App
         internal bool IsBotSession => Session != null
             && OpenLoop.Service.Sessions.SessionModes.IsBot(Session.Mode);
 
-        /// <summary>Bot 形态禁用的命令：都会派生别的会话或拉起 Loop（§3.2）。</summary>
+        /// <summary>Bot 形态禁用的命令：都会派生别的会话或拉起 Loop，或会改动本 Bot 的宿主工作区（§3.2）。</summary>
         private static readonly HashSet<string> BotForbiddenCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/complain", "/fork", "/new", "/report"
+            "/btw", "/complain", "/fork", "/new", "/report", "/bot-init"
         };
 
         private static bool IsBotForbiddenCommand(string text)

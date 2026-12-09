@@ -48,6 +48,28 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Legacy_security_note_is_dropped_on_read()
+        {
+            // 旧文件里宿主另挂过一条 kind=security 折叠行（「未发现可疑问题」），与正文那句重复；
+            // 读回来一律清掉，别的宿主消息（后台回调/压缩摘要）照旧保留。
+            var entry = new ChatEntry
+            {
+                User = "q",
+                Assistant = "安全回顾 · 未发现可疑问题",
+                Notes =
+                [
+                    new ChatNoteEntry { Kind = "security", Text = "未发现可疑问题" },
+                    new ChatNoteEntry { Kind = "compact", Text = "100 → 20 tokens" }
+                ]
+            };
+
+            ChatHistory.RestoreDerived(entry);
+
+            var note = Assert.Single(entry.Notes);
+            Assert.Equal("compact", note.Kind);
+        }
+
+        [Fact]
         public void Old_entry_without_phases_is_left_alone()
         {
             // 旧文件没有分段：不补、不丢，保持原样（老的显示路径还要用它）

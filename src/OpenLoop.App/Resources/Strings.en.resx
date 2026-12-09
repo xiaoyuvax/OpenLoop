@@ -1408,6 +1408,15 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="SecurityNote" xml:space="preserve">
     <value>Full access and auto-approve apply immediately.</value>
   </data>
+  <data name="SecurityReview" xml:space="preserve">
+    <value>Security review</value>
+  </data>
+  <data name="SecurityReviewHint" xml:space="preserve">
+    <value>When a round touches files, runs commands or reaches the network, insert a review round at the end of the session; each workspace can override this on its detail page.</value>
+  </data>
+  <data name="SecurityReviewWorkspaceHint" xml:space="preserve">
+    <value>Applies to this workspace only: when off, no security review round is inserted at the end of its sessions.</value>
+  </data>
   <data name="Stop" xml:space="preserve">
     <value>Stop</value>
   </data>

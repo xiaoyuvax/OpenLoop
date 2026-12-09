@@ -46,6 +46,9 @@
         private FlowLayoutPanel _permBox;
         private TableLayoutPanel _permRowOutside;
         private TableLayoutPanel _permRowSensitive;
+        private AntdUI.Label _lblDSecurityReview;
+        private AntdUI.Switch _switchDSecurityReview;
+        private TableLayoutPanel _permRowSecurityReview;
         private TableLayoutPanel _inputArea;
         private CommandPopup _cmdPopup;
         private AntdUI.Input _txtInput;
@@ -123,6 +126,9 @@
             _permBox = new FlowLayoutPanel();
             _permRowOutside = new TableLayoutPanel();
             _permRowSensitive = new TableLayoutPanel();
+            _lblDSecurityReview = new AntdUI.Label();
+            _switchDSecurityReview = new AntdUI.Switch();
+            _permRowSecurityReview = new TableLayoutPanel();
             _inputArea = new TableLayoutPanel();
             _cmdPopup = new CommandPopup();
             _txtInput = new AntdUI.Input();
@@ -324,11 +330,14 @@
 
             _switchDOutside.CheckedChanged += OnDetailPermChanged;
             _switchDSensitive.CheckedChanged += OnDetailPermChanged;
+            _switchDSecurityReview.CheckedChanged += OnDetailSecurityReviewChanged;
 
             PermissionRows.ConfigureLabel(_lblDOutside, "OutsideWriteWorkspace");
             PermissionRows.ConfigureSwitch(_switchDOutside);
             PermissionRows.ConfigureLabel(_lblDSensitive, "SensitiveWorkspace");
             PermissionRows.ConfigureSwitch(_switchDSensitive);
+            PermissionRows.ConfigureLabel(_lblDSecurityReview, "SecurityReview");
+            PermissionRows.ConfigureSwitch(_switchDSecurityReview);
             PermissionRows.ConfigureBox(_permBox);
             PermissionRows.ConfigureRow(_permRowOutside);
             _permRowOutside.Controls.Add(_lblDOutside, 0, 0);
@@ -336,8 +345,12 @@
             PermissionRows.ConfigureRow(_permRowSensitive);
             _permRowSensitive.Controls.Add(_lblDSensitive, 0, 0);
             _permRowSensitive.Controls.Add(_switchDSensitive, 1, 0);
+            PermissionRows.ConfigureRow(_permRowSecurityReview);
+            _permRowSecurityReview.Controls.Add(_lblDSecurityReview, 0, 0);
+            _permRowSecurityReview.Controls.Add(_switchDSecurityReview, 1, 0);
             _permBox.Controls.Add(_permRowOutside);
             _permBox.Controls.Add(_permRowSensitive);
+            _permBox.Controls.Add(_permRowSecurityReview);
 
             _rowWorkspace.Controls.Add(_lblDWorkspace);
             _rowWorkspace.Controls.Add(_btnOpenWorkspace);

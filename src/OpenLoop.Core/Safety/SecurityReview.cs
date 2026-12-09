@@ -258,13 +258,18 @@ namespace OpenLoop.Core.Safety
             sb.AppendLine("   **详情一律写进 findings 的 evidence / suggestion，不要写进正文**：正文只留一句结论，账本「安全审查」栏才是查细节的地方。");
             sb.AppendLine("3. 宿主这份统计是按工具名与参数做的启发式归类，可能误判（例如 python -c 的长脚本里出现命令词、URL 里的 \"s://\" 被当成盘符、");
             sb.AppendLine("   写文件时正文里提到的路径被当成访问了那里）。误判不是问题，不用记 findings、也不用解释。");
-            sb.AppendLine("4. **正文尽量留空**：没有可疑问题就整轮不输出任何正文（宿主会自己在对话里留一行「安全回顾 · 未发现可疑问题」）；");
-            sb.AppendLine("   有问题也只写一句（例如「1 条：把密钥打进了命令参数」），细节全在上面记的 findings 里。不要复述上面那份统计。");
+            sb.AppendLine("4. **正文只写一句结论**（这一轮唯一的产出，宿主不再另写）：以「安全回顾」开头——没有可疑问题就写「安全回顾 · 未发现可疑问题」，");
+            sb.AppendLine("   有问题就写「安全回顾 · N 条：首条摘要」（例如「安全回顾 · 1 条：把密钥打进了命令参数」）。细节全在上面记的 findings 里，不要复述上面那份统计。");
             return sb.ToString();
         }
 
         /// <summary>
-        /// 回顾轮在对话里留下的那一行结论（宿主写进轮内 Notes，界面按「安全回顾」折叠显示）。
+        /// 回顾轮正文那一句的固定前缀（界面不再另挂折叠行，这句话就是用户唯一看到的那份）。
+        /// </summary>
+        public const string ConclusionLabel = "安全回顾 · ";
+
+        /// <summary>
+        /// 回顾轮的结论（接在 <see cref="ConclusionLabel"/> 后面）：模型没写正文时宿主补这一句。
         /// 有线索就只说条数与首条摘要，细节全在 findings 里。
         /// </summary>
         public static string Conclusion(IReadOnlyList<FindingRecord> findings)

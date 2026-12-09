@@ -1411,6 +1411,15 @@
   <data name="SecurityNote" xml:space="preserve">
     <value>完全许可、自动审批立即生效。</value>
   </data>
+  <data name="SecurityReview" xml:space="preserve">
+    <value>安全回顾</value>
+  </data>
+  <data name="SecurityReviewHint" xml:space="preserve">
+    <value>会话收尾时，如果本轮有写文件、执行命令或访问网络等动作，自动插入一轮安全回顾；可在会话详情页按工作区覆盖。</value>
+  </data>
+  <data name="SecurityReviewWorkspaceHint" xml:space="preserve">
+    <value>只作用于本工作区：关闭后本工作区不再在会话尾部插入安全回顾。</value>
+  </data>
   <data name="Stop" xml:space="preserve">
     <value>停止</value>
   </data>

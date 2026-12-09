@@ -87,6 +87,7 @@ namespace OpenLoop.Service.Web
                 fullAccess = settings.FullAccess,
                 autoApprove = settings.AutoApprove,
                 allowOutsideWorkspace = settings.AllowOutsideWorkspace,
+                securityReview = settings.SecurityReview,
                 webFetchMode = settings.WebFetchMode,
                 readFileBoost = settings.ReadFileBoost,
                 toolOutputCompress = settings.ToolOutputCompress,
@@ -197,6 +198,7 @@ namespace OpenLoop.Service.Web
             if (body.FullAccess.HasValue) settings.FullAccess = body.FullAccess.Value;
             if (body.AutoApprove.HasValue) settings.AutoApprove = body.AutoApprove.Value;
             if (body.AllowOutsideWorkspace.HasValue) settings.AllowOutsideWorkspace = body.AllowOutsideWorkspace.Value;
+            if (body.SecurityReview.HasValue) settings.SecurityReview = body.SecurityReview.Value;
             if (body.UseAgentsMd.HasValue) settings.UseAgentsMd = body.UseAgentsMd.Value;
             if (body.ThinkingExpandedByDefault.HasValue)
                 settings.ThinkingExpandedByDefault = body.ThinkingExpandedByDefault.Value;
@@ -837,6 +839,7 @@ namespace OpenLoop.Service.Web
             public bool? FullAccess { get; set; }
             public bool? AutoApprove { get; set; }
             public bool? AllowOutsideWorkspace { get; set; }
+            public bool? SecurityReview { get; set; }
             public bool? UseAgentsMd { get; set; }
             public bool? ThinkingExpandedByDefault { get; set; }
             public bool? AutoEvolve { get; set; }

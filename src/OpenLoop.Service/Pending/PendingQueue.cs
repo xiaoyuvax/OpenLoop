@@ -83,15 +83,34 @@ namespace OpenLoop.Service.Pending
             return item;
         }
 
-        /// <summary>启动时把上次残留的条目放回来（不逐条触发 Changed）。</summary>
+        /// <summary>
+        /// 启动时把上次残留的条目放回来（不逐条触发 Changed）。
+        /// 运行中 A/I 快照会反复调它：必须按位置复用已有 PendingItem 实例，只覆写字段。
+        /// 队列栏每一行的按钮闭包捕获的是实例引用，Toggle/Remove/编辑都靠引用相等定位；
+        /// 若每次 Clear + new，按钮握着的旧实例立刻失效，四个操作全部静默失灵。
+        /// </summary>
         public void Restore(IEnumerable<PendingItem> items, bool paused = false)
         {
+            var list = items?.Where(i => !string.IsNullOrWhiteSpace(i?.Text) || (i?.Attachments?.Count ?? 0) > 0).ToList()
+                ?? [];
+            var reuse = new List<PendingItem>(_items);
             _items.Clear();
             _held.Clear();
-            foreach (var item in items ?? [])
+            for (int i = 0; i < list.Count; i++)
             {
-                if (string.IsNullOrWhiteSpace(item?.Text) && (item?.Attachments?.Count ?? 0) == 0) continue;
-                _items.Add(item);
+                var fresh = list[i];
+                if (i < reuse.Count)
+                {
+                    var slot = reuse[i];
+                    slot.Text = fresh.Text;
+                    slot.Tag = fresh.Tag ?? "task";
+                    slot.Mode = fresh.Mode;
+                    slot.Attachments.Clear();
+                    slot.Attachments.AddRange(fresh.Attachments);
+                    slot.Auto = fresh.Auto;
+                    _items.Add(slot);
+                }
+                else _items.Add(fresh);
             }
             _paused = paused;
         }

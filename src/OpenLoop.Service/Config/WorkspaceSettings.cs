@@ -40,6 +40,7 @@ namespace OpenLoop.Service.Config
         public bool? FullAccess { get; set; }
         public bool? AllowOutsideWorkspace { get; set; }
         public bool? AllowSensitiveActions { get; set; }
+        public bool? SecurityReview { get; set; }
         public string WebFetchMode { get; set; }
         public bool? ReadFileBoost { get; set; }
         public bool? ToolOutputCompress { get; set; }
@@ -86,6 +87,7 @@ namespace OpenLoop.Service.Config
             if (FullAccess.HasValue) merged.FullAccess = FullAccess.Value;
             if (AllowOutsideWorkspace.HasValue) merged.AllowOutsideWorkspace = AllowOutsideWorkspace.Value;
             if (AllowSensitiveActions.HasValue) merged.AllowSensitiveActions = AllowSensitiveActions.Value;
+            if (SecurityReview.HasValue) merged.SecurityReview = SecurityReview.Value;
             if (!string.IsNullOrWhiteSpace(WebFetchMode)) merged.WebFetchMode = WebFetchMode.Trim();
             if (ReadFileBoost.HasValue) merged.ReadFileBoost = ReadFileBoost.Value;
             if (ToolOutputCompress.HasValue) merged.ToolOutputCompress = ToolOutputCompress.Value;
@@ -117,6 +119,7 @@ namespace OpenLoop.Service.Config
                 FullAccess = s.FullAccess,
                 AllowOutsideWorkspace = s.AllowOutsideWorkspace,
                 AllowSensitiveActions = s.AllowSensitiveActions,
+                SecurityReview = s.SecurityReview,
                 WebFetchMode = s.WebFetchMode,
                 ReadFileBoost = s.ReadFileBoost,
                 ToolOutputCompress = s.ToolOutputCompress,

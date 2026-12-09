@@ -1153,6 +1153,9 @@ namespace OpenLoop.App
                 string icon = item.Icon();
                 if (tile.Title.PrefixSvg != icon) tile.Title.PrefixSvg = icon;
                 if (tile.Queue == null) BindQueue(tile, tile.Popup);
+                // A/I 快照整份 Restore 不触发 queue.Changed，浮窗行可能停在旧内容；
+                // Sync 按内容指纹去重，没变就是零开销（2026-12-09 队列浮窗按钮失效）。
+                tile.Popup?.Sync();
                 if (!_holding) SyncMirror(tile);   // 布局还没停手：正文等 ReleaseHold 一次渲染
                 ApplyState(tile);                  // 状态高亮（异常/停止/固定/拖放）按需重画
                 if (tile.Input != null && !tile.Input.IsDisposed) item.Draft = tile.Input.Text;

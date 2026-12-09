@@ -8,6 +8,9 @@ namespace OpenLoop.App
     /// <summary>设置页里技能列表的一行（Table 按属性名取值，On 由 Render 画成徽标）。</summary>
     internal sealed record SkillRow(string Name, string Description, bool On, string From, SkillInfo Skill = null);
 
+    /// <summary>设置页工具页「token 节省统计」的会话下拉项：Tag 用工作区（统计文件按工作区分），显示用标题。</summary>
+    internal sealed record StatsSessionOption(string Title, string Workspace);
+
     internal sealed partial class SettingsForm : Form
     {
         private readonly AppSettings _source;
@@ -21,6 +24,8 @@ namespace OpenLoop.App
         private bool _listing;
         private readonly Dictionary<string, ModelProps> _modelProps = new(StringComparer.OrdinalIgnoreCase);
         private readonly string _workspace;
+        private readonly IReadOnlyList<StatsSessionOption> _statsSessions;
+        private string _statsWorkspace;
         private ProviderConfig _loaded;
         private bool _filling;
 
@@ -28,10 +33,12 @@ namespace OpenLoop.App
         private OpenLoop.Service.Web.LoopApiClient _loopClient;
         private OpenLoop.Service.Web.LoopApiClient Loop => _loopClient ??= new OpenLoop.Service.Web.LoopApiClient();
 
-        public SettingsForm(AppSettings source, string workspace = "")
+        public SettingsForm(AppSettings source, string workspace = "",
+            IReadOnlyList<StatsSessionOption> statsSessions = null)
         {
             _source = source ?? new AppSettings();
             _workspace = workspace ?? "";
+            _statsSessions = statsSessions ?? [];
             InitializeComponent();
             Disposed += (_, _) => _loopClient?.Dispose();
             Disposed += (_, _) => OpenCodeHub.Changed -= OnBuiltinChanged;
@@ -83,7 +90,10 @@ namespace OpenLoop.App
             _cboCollabPoll.SelectedValue = PollChoice(_source.CollabPollSeconds);
             _switchCollabReuse.Checked = _source.CollabReuseContext;
             _switchOutsideWrite.Checked = _source.AllowOutsideWorkspace;
+            _switchSecurityReview.Checked = _source.SecurityReview;
             _filling = false;
+
+            FillStatsSessions();
 
             // 安全开关联动：完全许可 ⊇ 自动审批 ⊇ 工作区外访问。打开上级时自动勾选并禁用下级，
             // 取消时恢复各自勾选前的状态（侧栏详情页的工作区开关不受影响，运行时是 OR）。
@@ -946,6 +956,7 @@ namespace OpenLoop.App
                 //设置页已删掉全局「风险操作」开关（被自动审批覆盖），AllowSensitiveActions 保留旧值兼容旧 settings.json
                 AllowOutsideWorkspace = _switchOutsideWrite.Checked,
                 AllowSensitiveActions = _source.AllowSensitiveActions,
+                SecurityReview = _switchSecurityReview.Checked,
                 UseAgentsMd = _switchAgents.Checked,
                 ReadFileBoost = _switchReadFileBoost.Checked,
                 ToolOutputCompress = _switchToolOutputCompress.Checked,
@@ -998,12 +1009,42 @@ namespace OpenLoop.App
         /// <summary>点了「让 AI 帮我配置」时记下当前页；非空表示关掉设置页后由 MainForm 起一个 Loop 会话。</summary>
         public string AiConfigPage { get; private set; }
 
-        /// <summary>工具页「刷新 token 节省统计」：读常设探针的聚合结果展示。</summary>
+        /// <summary>工具页统计会话下拉：列出所有打开的会话（Worker + Loop，不论是否在跑），Tag 为工作区；默认选中当前会话。</summary>
+        private void FillStatsSessions()
+        {
+            _cboStatsSession.Items.Clear();
+            _statsWorkspace = string.IsNullOrWhiteSpace(_workspace)
+                ? OpenLoop.Service.Source.LoopScope.SourceRoot
+                : _workspace;
+            int selected = -1;
+            int i = 0;
+            foreach (var opt in _statsSessions)
+            {
+                if (string.IsNullOrWhiteSpace(opt.Workspace)) continue;
+                _cboStatsSession.Items.Add(new AntdUI.SelectItem(opt.Title) { Tag = opt.Workspace });
+                // 同工作区可能有多个会话，默认落在第一个与当前工作区相同的会话上
+                if (selected < 0 && string.Equals(opt.Workspace, _workspace, StringComparison.OrdinalIgnoreCase))
+                    selected = i;
+                i++;
+            }
+            if (selected < 0)
+                _cboStatsSession.Items.Insert(0, new AntdUI.SelectItem(_workspace) { Tag = _workspace });
+            _cboStatsSession.SelectedIndex = selected < 0 ? 0 : selected;
+        }
+
+        private void OnStatsSessionChanged(object sender, EventArgs e)
+        {
+            if (_cboStatsSession.SelectedValue is string ws && !string.IsNullOrWhiteSpace(ws))
+                _statsWorkspace = ws;
+            OnRefreshStats(sender, e);
+        }
+
+        /// <summary>工具页「刷新 token 节省统计」：读所选会话工作区的常设探针聚合结果展示。</summary>
         private void OnRefreshStats(object sender, EventArgs e)
         {
             try
             {
-                _txtTokenStats.Text = OpenLoop.Core.Tools.TokenSavingStats.Aggregate(StatsWorkspace);
+                _txtTokenStats.Text = OpenLoop.Core.Tools.TokenSavingStats.Aggregate(_statsWorkspace);
             }
             catch (Exception ex)
             {
@@ -1014,17 +1055,13 @@ namespace OpenLoop.App
         /// <summary>工具页「清除 token 节省统计」：清内存与落盘 jsonl，清完立刻回显「暂无统计」。</summary>
         private void OnClearStats(object sender, EventArgs e)
         {
-            if (!OpenLoop.Core.Tools.TokenSavingStats.Clear(StatsWorkspace))
+            if (!OpenLoop.Core.Tools.TokenSavingStats.Clear(_statsWorkspace))
             {
                 _txtTokenStats.Text = "清除统计失败：统计文件被占用或无权删除";
                 return;
             }
             OnRefreshStats(sender, e);
         }
-
-        private string StatsWorkspace => string.IsNullOrWhiteSpace(_workspace)
-            ? OpenLoop.Service.Source.LoopScope.SourceRoot
-            : _workspace;
 
         /// <summary>切到「工具」页就自动加载统计：探针常设在记，不必等用户点刷新才知道有没有数据。</summary>
         private void OnSelectedTabChanged(object sender, EventArgs e)

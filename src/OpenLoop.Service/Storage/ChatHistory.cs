@@ -245,7 +245,12 @@ namespace OpenLoop.Service.Storage
         /// </summary>
         internal static void RestoreDerived(ChatEntry entry)
         {
-            if (entry?.Phases is not { Count: > 0 }) return;
+            if (entry == null) return;
+            // 回顾轮的结论只留正文那一份：旧文件里宿主还另挂过一条 kind=security 的折叠行，
+            // 同一句话在界面上会显示两次（用户反馈）。新代码不再写这种 Note，读回来顺手清掉。
+            entry.Notes?.RemoveAll(n => string.Equals(n?.Kind, OpenLoop.Core.Safety.SecurityReview.NoticeKind,
+                StringComparison.Ordinal));
+            if (entry.Phases is not { Count: > 0 }) return;
             string joined = JoinThinking(entry.Phases);
             if (string.IsNullOrEmpty(entry.Reasoning)) entry.Reasoning = joined;
             if (string.IsNullOrEmpty(entry.Timeline)) entry.Timeline = joined;

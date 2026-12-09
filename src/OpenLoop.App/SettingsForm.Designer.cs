@@ -26,6 +26,7 @@ namespace OpenLoop.App
         private AntdUI.Label _lblToolsNote;
         private TableLayoutPanel _statsBox;
         private AntdUI.Label _lblStatsTitle;
+        private AntdUI.Select _cboStatsSession;
         private AntdUI.Input _txtTokenStats;
         private FlowLayoutPanel _statsButtons;
         private AntdUI.Button _btnRefreshStats;
@@ -96,6 +97,10 @@ namespace OpenLoop.App
     private FlowLayoutPanel _outsideWriteFlow;
     private AntdUI.Switch _switchOutsideWrite;
     private AntdUI.Label _lblOutsideWriteHint;
+    private AntdUI.Label _lblSecurityReview;
+    private FlowLayoutPanel _securityReviewFlow;
+    private AntdUI.Switch _switchSecurityReview;
+    private AntdUI.Label _lblSecurityReviewHint;
 
         private TableLayoutPanel _models;
         private AntdUI.Label _lblProvider;
@@ -213,6 +218,7 @@ namespace OpenLoop.App
             _lblToolsNote = new AntdUI.Label();
             _statsBox = new TableLayoutPanel();
             _lblStatsTitle = new AntdUI.Label();
+            _cboStatsSession = new AntdUI.Select();
             _txtTokenStats = new AntdUI.Input();
             _statsButtons = new FlowLayoutPanel();
             _btnRefreshStats = new AntdUI.Button();
@@ -255,6 +261,10 @@ namespace OpenLoop.App
             _outsideWriteFlow = new FlowLayoutPanel();
             _switchOutsideWrite = new AntdUI.Switch();
             _lblOutsideWriteHint = new AntdUI.Label();
+            _lblSecurityReview = new AntdUI.Label();
+            _securityReviewFlow = new FlowLayoutPanel();
+            _switchSecurityReview = new AntdUI.Switch();
+            _lblSecurityReviewHint = new AntdUI.Label();
 
             _collab = new TableLayoutPanel();
             _lblEnableCollab = new AntdUI.Label();
@@ -584,6 +594,19 @@ namespace OpenLoop.App
             _outsideWriteFlow.Controls.Add(_switchOutsideWrite);
             _outsideWriteFlow.Controls.Add(_lblOutsideWriteHint);
 
+            ConfigureLabel(_lblSecurityReview, Localization.T("SecurityReview"));
+            _securityReviewFlow.Dock = DockStyle.Fill;
+            _securityReviewFlow.FlowDirection = FlowDirection.LeftToRight;
+            _securityReviewFlow.WrapContents = false;
+            _securityReviewFlow.Margin = new Padding(0);
+
+            _switchSecurityReview.Width = 44;
+            _switchSecurityReview.Height = 22;
+            _switchSecurityReview.Margin = new Padding(0, 9, 8, 0);
+
+            _securityReviewFlow.Controls.Add(_switchSecurityReview);
+            ConfigureHint(_lblSecurityReviewHint, Localization.T("SecurityReviewHint"));
+
             _general.Controls.Add(_lblLanguage, 0, 0);
             _general.Controls.Add(_cboLanguage, 1, 0);
             _general.Controls.Add(_lblTheme, 0, 1);
@@ -601,15 +624,17 @@ namespace OpenLoop.App
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 
-            // 安全（许可 / 审批 / 访问，三个开关一组，按包含关系排列）
+            // 安全（许可 / 审批 / 访问 / 回顾，四个开关一组，按包含关系排列）
             _security.Dock = DockStyle.Fill;
             _security.ColumnCount = 2;
-            _security.RowCount = 4;
+            _security.RowCount = 6;
             _security.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _security.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 60F));
             _security.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _security.Padding = new Padding(8, 16, 8, 8);
             _security.Controls.Add(_lblFullAccess, 0, 0);
@@ -618,7 +643,11 @@ namespace OpenLoop.App
             _security.Controls.Add(_autoApproveFlow, 1, 1);
             _security.Controls.Add(_lblOutsideWrite, 0, 2);
             _security.Controls.Add(_outsideWriteFlow, 1, 2);
-            _security.Controls.Add(_lblSecurityNote, 0, 3);
+            _security.Controls.Add(_lblSecurityReview, 0, 3);
+            _security.Controls.Add(_securityReviewFlow, 1, 3);
+            _security.Controls.Add(_lblSecurityReviewHint, 0, 4);
+            _security.SetColumnSpan(_lblSecurityReviewHint, 2);
+            _security.Controls.Add(_lblSecurityNote, 0, 5);
             _security.SetColumnSpan(_lblSecurityNote, 2);
             _pageSecurity.Controls.Add(_security);
 
@@ -628,14 +657,14 @@ namespace OpenLoop.App
             _iterate.RowCount = 7;
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
-            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
-            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _iterate.Padding = new Padding(8, 16, 8, 8);
+            _iterate.Padding = new Padding(8, 8, 8, 8);
 
             ConfigureHint(_lblAutoEvolveHint, Localization.T("AutoEvolveHint"));
             ConfigureHint(_lblAutoIterateHint, Localization.T("AutoIterateHint"));
@@ -719,10 +748,11 @@ namespace OpenLoop.App
             // 统计文本占满下一行，只读框可滚动
             _statsBox.Dock = DockStyle.Fill;
             _statsBox.ColumnCount = 2;
-            _statsBox.RowCount = 2;
+            _statsBox.RowCount = 3;
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             _statsBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _statsBox.Margin = new Padding(0);
 
@@ -752,6 +782,11 @@ namespace OpenLoop.App
             _statsButtons.Controls.Add(_btnRefreshStats);
             _statsButtons.Controls.Add(_btnClearStats);
 
+            _cboStatsSession.Dock = DockStyle.Fill;
+            _cboStatsSession.Radius = 8;
+            _cboStatsSession.Margin = new Padding(0, 2, 0, 2);
+            _cboStatsSession.SelectedValueChanged += OnStatsSessionChanged;
+
             _txtTokenStats.Dock = DockStyle.Fill;
             _txtTokenStats.Multiline = true;
             _txtTokenStats.ReadOnly = true;
@@ -764,7 +799,9 @@ namespace OpenLoop.App
 
             _statsBox.Controls.Add(_lblStatsTitle, 0, 0);
             _statsBox.Controls.Add(_statsButtons, 1, 0);
-            _statsBox.Controls.Add(_txtTokenStats, 0, 1);
+            _statsBox.Controls.Add(_cboStatsSession, 0, 1);
+            _statsBox.SetColumnSpan(_cboStatsSession, 2);
+            _statsBox.Controls.Add(_txtTokenStats, 0, 2);
             _statsBox.SetColumnSpan(_txtTokenStats, 2);
 
             _tools.Controls.Add(_lblWebFetch, 0, 0);

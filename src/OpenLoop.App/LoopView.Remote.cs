@@ -495,8 +495,12 @@ namespace OpenLoop.App
                 }
                 catch (Exception ex)
                 {
-                    // 轮询断了不算这一轮失败：下一拍同步发现还在跑会重新接上
+                    // 轮询断了不算这一轮失败：下一拍同步发现还在跑会重新接上。
+                    // 这里必须收手：继续走 FinishRemoteRunAsync 会拿上一帧 running 快照误判成「任务完成」弹通知，
+                    // 它结尾的 SetRunning(false) 又让下一拍重新跟随，于是每 3 秒弹一次（2026-12-09 用户反馈，≙ Worker 侧）。
                     AppLog.Warn("跟随外部 Loop 轮次失败：" + ex.Message);
+                    SetRunning(false);
+                    return;
                 }
                 try
                 {

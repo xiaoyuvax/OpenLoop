@@ -51,6 +51,12 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Review_not_triggered_when_switch_is_off()
+        {
+            Assert.False(SessionHostBase<WorkerTurn>.ShouldReview(OneEvent(), false, false, enabled: false));
+        }
+
+        [Fact]
         public void Review_prompt_carries_what_host_counted()
         {
             var events = SecurityReview.Classify("D:/work", "Shell", "Command=git push origin main");
