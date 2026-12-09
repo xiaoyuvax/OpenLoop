@@ -2253,7 +2253,7 @@ const blankProvider = () => ({
   hasKey: false, key: null, models: []
 });
 
-function SettingsPanel({ caps, onClose, onLanguage }) {
+function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
   const [loaded, setLoaded] = useState(null);
   const [draft, setDraft] = useState(null);
   const [tab, setTab] = useState('general');
@@ -2306,12 +2306,13 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
         caps?.loop ? api('/api/loop/sessions?summary=1').catch(() => []) : []
       ]);
       const rows = [];
-      (workers || []).forEach(s => rows.push({ title: s.title || s.id, workspace: s.workspace }));
-      (loops || []).forEach(s => rows.push({ title: (s.title || s.id) + ' · ' + s.id, workspace: s.workspace }));
-      // 当前会话工作区排在最前，默认选中它
+      (workers || []).forEach(s => { if (tabs.includes(s.id)) rows.push({ title: s.title || s.id, workspace: s.workspace }); });
+      (loops || []).forEach(s => { if (tabs.includes('loop:' + s.id)) rows.push({ title: (s.title || s.id) + ' · ' + s.id, workspace: s.workspace }); });
+      // 当前工作区排最前并默认选中；当前工作区不在可见会话里时补一个当前工作区项（统计按工作区算，不能没有默认值）
       const cur = rows.findIndex(s => s.workspace === currentWs);
       if (cur > 0) rows.unshift(rows.splice(cur, 1)[0]);
-      setStatSessions(rows.length ? rows : [{ title: currentWs || t('（空工作区）'), workspace: currentWs }]);
+      if (!rows.some(s => s.workspace === currentWs)) rows.unshift({ title: currentWs || t('（空工作区）'), workspace: currentWs });
+      setStatSessions(rows);
       setStatIndex(0);
     } catch { /* 拉不到会话清单就用当前工作区 */ }
   };
@@ -2781,18 +2782,18 @@ function SettingsPanel({ caps, onClose, onLanguage }) {
       onChange: v => patch({ toolOutputCompress: v }),
       hint: t('开启后，Shell/Grep/WebFetch 等的大输出（超过 4096 字节）不再原样或简单截断进上下文：全文收编到本地缓存，回填保留首尾/错误行/统计的压缩视图与缓存路径，需要原文用 ReadFile 读缓存文件；历史消息中的高冗余内容（JSON/日志/diff/搜索结构）按类型压缩后进上下文，需要时可还原。')
     }),
-    // 刷新按钮独占一行、左对齐（与 Web/WinForms 工具页同构）：会话下拉 + 统计文本另起一行
+    // token 节省统计（常设探针展示）：标题一行，会话下拉 + 刷新/清除按钮同行左对齐，统计文本占满下一行
     h(SettingRow, { key: 'stats', label: t('token 节省统计'), compact: true },
       h('div', { style: { minWidth: 0 } },
-        h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+          h(Select, {
+            size: 'small', style: { width: 220 },
+            value: statIndex,
+            onChange: v => setStatIndex(v),
+            options: statOptions.map((s, i) => ({ value: i, label: s.title + ' · ' + s.workspace }))
+          }),
           h(Button, { size: 'small', onClick: loadStats }, t('刷新统计')),
           h(Button, { size: 'small', onClick: clearStats }, t('清除统计'))),
-        h(Select, {
-          size: 'small', style: { width: '100%', marginBottom: 8 },
-          value: statIndex,
-          onChange: v => setStatIndex(v),
-          options: statOptions.map((s, i) => ({ value: i, label: s.title + ' · ' + s.workspace }))
-        }),
         h('pre', { style: { margin: 0, fontSize: 12, maxHeight: 150, overflow: 'auto', whiteSpace: 'pre-wrap' } }, statsView)))
   ];
 
@@ -3626,7 +3627,7 @@ function App() {
         open: settingsOpen, title: t('设置'), width: 960, footer: null,
         onCancel: () => setSettingsOpen(false), destroyOnClose: true
       },
-        h(SettingsPanel, { caps, onClose: () => setSettingsOpen(false), onLanguage: pickLanguage })),
+        h(SettingsPanel, { caps, onClose: () => setSettingsOpen(false), onLanguage: pickLanguage, tabs })),
       h(Modal, {
         open: notifOpen, title: t('通知记录'), width: 640, footer: null,
         onCancel: () => setNotifOpen(false)

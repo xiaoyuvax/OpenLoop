@@ -117,6 +117,16 @@ namespace OpenLoop.App
 
         private bool _savedFull, _savedAuto, _savedOutside;
 
+        /// <summary>安全回顾解说宽度跟随开关所在行：FlowLayoutPanel 不替子控件拉伸，得自己算（同 DetailRows.Fit）。</summary>
+        private void OnSecurityReviewFlowLayout(object sender, LayoutEventArgs e)
+        {
+            if (_securityReviewFlow.IsDisposed) return;
+            int width = _securityReviewFlow.ClientSize.Width - _switchSecurityReview.Width
+                        - _switchSecurityReview.Margin.Horizontal - _lblSecurityReviewHint.Margin.Horizontal;
+            if (width > 0 && _lblSecurityReviewHint.Width != width)
+                _lblSecurityReviewHint.Width = width;
+        }
+
         /// <summary>用户手动拨动开关时记下意图（被禁用的开关是联动值，不记）；随后按意图重算显示。</summary>
         private void OnApprovalToggled(object sender, EventArgs e)
         {

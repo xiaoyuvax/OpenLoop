@@ -449,9 +449,11 @@ namespace OpenLoop.Service.Loop
                         }
                     }
 
+                    // 用户显式点的「立即发送」：哪怕被顶替的那轮以 error 收尾，
+                    // 这条已从 Pending 摘出，不发就等于消息凭空消失（与 Worker 侧同一口径）。
                     var sendSingle = session.SendSingleAfterStop;
                     session.SendSingleAfterStop = null;
-                    if (sendSingle != null && result.Outcome != "error")
+                    if (sendSingle != null)
                     {
                         startedNext = true;
                         Start(session, sendSingle.Tag ?? "task", sendSingle.Text, sendSingle.ImageModel,

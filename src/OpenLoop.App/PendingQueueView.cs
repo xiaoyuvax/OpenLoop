@@ -267,9 +267,11 @@ namespace OpenLoop.App
             }
             remove.Click += (_, _) =>
             {
+                // 先让宿主按 item 取到 A 队列的 index（本机 Remove 之后 IndexOfQueued 就拿不到了）；
+                // 宿主要靠这个 index 调 A 的 /pending 删除，否则下一帧快照会把行补回来（2026-12-09）。
+                Removed?.Invoke(item);
                 if (_queue?.Remove(item) != true) return;
                 Sync();
-                Removed?.Invoke(item);
             };
             actions.Controls.Add(remove);
 

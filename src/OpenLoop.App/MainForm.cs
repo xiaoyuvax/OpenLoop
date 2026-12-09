@@ -127,6 +127,8 @@ namespace OpenLoop.App
             InitializeComponent();
             DoubleBuffered = true;   // 拖动缩放时整窗重画走后台缓冲，少一层闪烁
             Icon = UiIcons.App;
+            // Bot 形态：主窗体只当宿主（消息循环/会话/托盘），唯一可见窗口是浮出的会话窗（§5.1 单窗口）
+            ShowInTaskbar = !botMode;
             // 异常退出前的兜底：Loop 的正文只有壳自己写（A 的 Persist 只管 Worker 会话）
             Program.EmergencySave = EmergencySave;
             _tabPulse.Tick += OnTabPulseTick;
@@ -1958,6 +1960,10 @@ namespace OpenLoop.App
                     default, "bot");
                 ShowSession(session);
                 FloatTabWindow(session.Page);
+                // 单窗口：会话窗已浮出，主窗体退到后台（仍承载消息循环/托盘）；托盘「显示」直接唤回会话窗
+                if (_floatingWindows.TryGetValue(session, out var botForm) && !botForm.IsDisposed)
+                    botForm.Text = "OpenBot · " + BotName;
+                Hide();
                 Text = "OpenBot · " + BotName;
                 AppLog.Info($"Bot 会话已建立：{session.Id}");
             }
@@ -2046,6 +2052,20 @@ namespace OpenLoop.App
         private void ShowFromTray()
         {
             if (IsDisposed) return;
+            if (BotMode)
+            {
+                // 单窗口：主窗体退到后台，托盘「显示」只把浮出的 Bot 会话窗唤回
+                var session = _sessions.FirstOrDefault();
+                if (session != null && _floatingWindows.TryGetValue(session, out var floatForm)
+                    && !floatForm.IsDisposed)
+                {
+                    floatForm.Show();
+                    if (floatForm.WindowState == FormWindowState.Minimized)
+                        floatForm.WindowState = FormWindowState.Normal;
+                    floatForm.Activate();
+                    return;
+                }
+            }
             Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
@@ -3647,7 +3667,13 @@ namespace OpenLoop.App
             form.FormClosing += (_, e) =>
             {
                 if (_closing) return;   // 主窗体退出已在 OnFormClosing 里统一 Shutdown
-                e.Cancel = true;        // 自己关：走 DockFloatingBack，别让 Form 连同视图一起 Dispose
+                e.Cancel = true;        // 自己关：别让 Form 连同视图一起 Dispose
+                if (BotMode && owner is Session)
+                {
+                    // Bot 单窗口：主窗体已隐藏，X 关会话窗=缩到托盘（不搬回空壳主窗体）
+                    BeginInvoke(new Action(() => { form.Hide(); _tray?.HintHidden(); }));
+                    return;
+                }
                 BeginInvoke(new Action(() => DockFloatingBack(owner)));
             };
             bool wasSelected = _tabs.SelectedTab == page;
@@ -4846,11 +4872,14 @@ namespace OpenLoop.App
             {
                 string currentWorkspace = Current?.Workspace ?? _lastSession?.Workspace ?? _settings.Projects.FirstOrDefault() ?? "";
                 var options = new List<StatsSessionOption>();
+                // 只列当前标签栏/平铺视图里可见的会话（不论是否在运行）：统计下拉跟着可见页走，关掉的会话不占位
                 foreach (var s in _sessions)
-                    if (!string.IsNullOrWhiteSpace(s.Workspace))
+                    if (!string.IsNullOrWhiteSpace(s.Workspace) && s.Page != null
+                        && (_tabs.Pages.Contains(s.Page) || InTiled(s)))
                         options.Add(new StatsSessionOption(s.Title, s.Workspace));
                 foreach (var entry in _loops.Values)
-                    if (entry.View != null && !string.IsNullOrWhiteSpace(entry.View.Workspace))
+                    if (entry.View != null && !string.IsNullOrWhiteSpace(entry.View.Workspace) && entry.Page != null
+                        && (_tabs.Pages.Contains(entry.Page) || InTiled(entry.View)))
                         options.Add(new StatsSessionOption(
                             LoopCollabHost.PlainTitle(entry.View) + " · " + entry.View.SessionId,
                             entry.View.Workspace));

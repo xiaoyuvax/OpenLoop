@@ -190,7 +190,12 @@ namespace OpenLoop.App
             _pending.SendNowRequested += OnQueueSendNow;
             _pending.AgentNoteRemoved += RemoveWorkerPending;
             _pending.AgentNoteSendNow += SendWorkerPendingNow;
-            _pending.Removed += DropEdit;
+            _pending.Removed += item =>
+            {
+                DropEdit(item);
+                int index = IndexOfQueued(item);
+                if (index >= 0) RemoveWorkerPending(index);
+            };
             // 启动时先看 A 的快照：A 内存里的 Pending 是真相源，PendingStore 只是旧版本的镜像缓存。
             // 这里不发起网络请求，首次 ApplySnapshot 会用 A 的 Pending 覆盖这份缓存。
             var savedQueue = PendingStore.Load(session.Workspace, session.Id);
@@ -3830,7 +3835,12 @@ namespace OpenLoop.App
         /// <summary>平铺视图方块队列栏的「立即发送」。</summary>
         internal void TileQueueSendNow(PendingItem item) => OnQueueSendNow(item);
 
-        /// <summary>平铺视图方块队列栏的「删除」。</summary>
-        internal void TileQueueRemoved(PendingItem item) => DropEdit(item);
+        /// <summary>平铺视图方块队列栏的「删除」：与主队列栏同一套（本机退出编辑 + 通知 A 删除）。</summary>
+        internal void TileQueueRemoved(PendingItem item)
+        {
+            DropEdit(item);
+            int index = IndexOfQueued(item);
+            if (index >= 0) RemoveWorkerPending(index);
+        }
     }
 }

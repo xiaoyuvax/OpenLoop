@@ -184,8 +184,12 @@ namespace OpenLoop.Service.Web
                 long since = -1;
                 if (req.Queries?["since"] != null && long.TryParse(req.Queries["since"], out since) && since < 0) since = -1;
                 var (snapshot, changed) = _host.GetIfChanged(id, since);
-                if (snapshot == null) return NotFound(req);
+                // GetIfChanged 用两元组区分三种结果：(null,true)=会话不存在、(null,false)=版本未变、
+                // (snap,true)=有新版本。「版本未变」时 snapshot 也是 null，必须先判 changed 再判 null，
+                // 否则正常轮询会收到 404「Worker 上找不到这个会话」，界面误弹失败通知并反复重跟随
+                // （2026-12-09 用户反馈）。与 LoopApiHandler 先确认存在、再判版本的顺序一致。
                 if (!changed) return Unchanged(req);
+                if (snapshot == null) return NotFound(req);
                 return Json(req, snapshot);
             }
 

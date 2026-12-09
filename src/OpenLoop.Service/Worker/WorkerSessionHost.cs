@@ -1235,10 +1235,13 @@ namespace OpenLoop.Service.Worker
                         }
                     }
 
-                    // 「立即发送」顶替的轮次：停稳后只发那一条（失败轮也不发，与失败轮不续发队列同一口径）
+                    // 「立即发送」顶替的轮次：停稳后只发那一条。
+                    // 这是用户显式点的操作，不像「失败轮自动续发队列」——哪怕被顶替的那轮
+                    // 以 error 收尾（额度/接口错误），用户要发的这条也不能被静默吞掉：
+                    // 它已从 Pending 里摘出，不发就等于消息凭空消失（2026-12-09「立即发送点了无效」）。
                     var sendSingle = session.SendSingleAfterStop;
                     session.SendSingleAfterStop = null;
-                    if (sendSingle != null && result.Outcome != "error")
+                    if (sendSingle != null)
                     {
                         startedNext = true;
                         Start(session, sendSingle.Tag ?? "task", sendSingle.Text, sendSingle.ImageModel,

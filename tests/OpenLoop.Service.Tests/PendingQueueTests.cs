@@ -165,5 +165,27 @@ namespace OpenLoop.Service.Tests
             Assert.Equal("extra", queue.Items[1].Text);
             Assert.Equal(2, queue.Count);
         }
+
+        [Fact]
+        public void RepeatedRestore_across_frames_keeps_row_item_reference_usable()
+        {
+            var queue = new PendingQueue();
+            var row = queue.Add("frame0");
+
+            // 运行中 A/I 每帧快照都会 Restore 一份全新建的 PendingItem。
+            // 行按钮在建行时捕获的是实例引用，靠引用相等去 Toggle/Remove；
+            // 每一帧都必须复用同一个实例、就地更新字段，否则按钮点了无效（2026-12-09）。
+            for (int frame = 1; frame <= 15; frame++)
+            {
+                queue.Restore([new PendingItem { Text = "frame" + frame }]);
+                Assert.Same(row, Assert.Single(queue.Items));
+                Assert.Equal("frame" + frame, row.Text);
+            }
+
+            // 15 帧重建都没换实例：任意一帧后点 Toggle/Remove 仍然作用于同一个对象
+            Assert.True(queue.Toggle(row).Immediate);
+            Assert.True(queue.Remove(row));
+            Assert.Empty(queue.Items);
+        }
     }
 }

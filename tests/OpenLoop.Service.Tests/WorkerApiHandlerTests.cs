@@ -139,6 +139,120 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public async Task Pending_send_and_remove_act_on_the_real_queue()
+        {
+            var seen = new List<string>();
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = new WorkerSessionHost((request, ct) =>
+            {
+                lock (seen) seen.Add(request.Text);
+                return gate.Task;
+            });
+            var handler = Handler(host);
+            host.Create(_workspace, "m", "", () => new AppSettings(), "pend0001");
+
+            // 第一项跑着（gate 卡住），第二项排进队列
+            Call(handler, "POST", "/api/sessions/pend0001/messages", """{"tag":"task","text":"first"}""");
+            for (int i = 0; i < 100 && host.Get("pend0001").Pending.Count == 0; i++) await Task.Delay(20);
+            Call(handler, "POST", "/api/sessions/pend0001/messages", """{"tag":"task","text":"queued"}""");
+            for (int i = 0; i < 100 && host.Get("pend0001").Pending.Count == 0; i++) await Task.Delay(20);
+            Assert.Equal("queued", Assert.Single(host.Get("pend0001").Pending));
+
+            // remove：真实删掉这一项（A 队列里不再有）
+            var removed = Call(handler, "POST", "/api/sessions/pend0001/pending", """{"index":0,"action":"remove"}""");
+            Assert.Equal(0, removed.Response.StatusCode); // Json 默认 0 = HTTP 200
+            Assert.Empty(host.Get("pend0001").Pending);
+
+            gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+        }
+
+        [Fact]
+        public async Task Pending_toggle_and_edit_change_the_real_queue()
+        {
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = new WorkerSessionHost((_, _) => gate.Task);
+            var handler = Handler(host);
+            host.Create(_workspace, "m", "", () => new AppSettings(), "togedit01");
+
+            Call(handler, "POST", "/api/sessions/togedit01/messages", """{"tag":"task","text":"first"}""");
+            for (int i = 0; i < 100 && host.Get("togedit01").Pending.Count == 0; i++) await Task.Delay(20);
+            Call(handler, "POST", "/api/sessions/togedit01/messages", """{"tag":"task","text":"second"}""");
+            for (int i = 0; i < 100 && host.Get("togedit01").Pending.Count == 0; i++) await Task.Delay(20);
+
+            // ⚡ toggle：切模式；A 侧立即项会挪到队首
+            var toggled = Call(handler, "POST", "/api/sessions/togedit01/pending", """{"index":0,"action":"toggle"}""");
+            Assert.Equal(0, toggled.Response.StatusCode);
+            var afterToggle = Snapshot(toggled);
+            Assert.True(afterToggle.PendingImmediate[0], "切换后应为「立即」");
+
+            // ✎ edit：改正文，标签保留
+            var edited = Call(handler, "POST", "/api/sessions/togedit01/pending",
+                """{"index":0,"action":"edit","text":"second-edited"}""");
+            Assert.Equal(0, edited.Response.StatusCode);
+            var afterEdit = Snapshot(edited);
+            Assert.Contains("second-edited", afterEdit.Pending);
+            Assert.Contains("task", afterEdit.PendingTag);
+
+            gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+        }
+
+        [Fact]
+        public async Task Pending_send_while_running_cancels_current_turn_and_sends_only_that_item()
+        {
+            var seen = new List<string>();
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = new WorkerSessionHost((request, ct) =>
+            {
+                lock (seen) seen.Add(request.Text);
+                // 第一条跑着时返回一个可取消的长任务；后续「立即发送」的那条立刻完成
+                return request.Text == "first" ? gate.Task : Task.FromResult(new WorkerRunResult { Outcome = "ok" });
+            });
+            var handler = Handler(host);
+            host.Create(_workspace, "m", "", () => new AppSettings(), "send0001");
+
+            Call(handler, "POST", "/api/sessions/send0001/messages", """{"tag":"task","text":"first"}""");
+            for (int i = 0; i < 100 && host.Get("send0001").Pending.Count == 0; i++) await Task.Delay(20);
+            Call(handler, "POST", "/api/sessions/send0001/messages", """{"tag":"task","text":"second"}""");
+            for (int i = 0; i < 100 && host.Get("send0001").Pending.Count == 0; i++) await Task.Delay(20);
+            Assert.Equal("second", Assert.Single(host.Get("send0001").Pending));
+
+            // ✈：send action 应把这一项从队列摘出，硬停当前轮，停稳后单独发出
+            var sent = Call(handler, "POST", "/api/sessions/send0001/pending", """{"index":0,"action":"send"}""");
+            Assert.Equal(0, sent.Response.StatusCode);
+            Assert.Empty(host.Get("send0001").Pending);
+
+            // 让被硬停的第一轮收尾，停稳后第二项应被单独发出
+            gate.SetResult(new WorkerRunResult { Outcome = "stopped", FinalAnswer = "stopped" });
+            for (int i = 0; i < 100 && !seen.Contains("second"); i++) await Task.Delay(20);
+            lock (seen) Assert.Contains("second", seen);
+        }
+
+        [Fact]
+        public async Task Pending_send_still_fires_when_the_displaced_turn_ends_in_error()
+        {
+            var seen = new List<string>();
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = new WorkerSessionHost((request, ct) =>
+            {
+                lock (seen) seen.Add(request.Text);
+                return request.Text == "first" ? gate.Task : Task.FromResult(new WorkerRunResult { Outcome = "ok" });
+            });
+            var handler = Handler(host);
+            host.Create(_workspace, "m", "", () => new AppSettings(), "senderr01");
+
+            Call(handler, "POST", "/api/sessions/senderr01/messages", """{"tag":"task","text":"first"}""");
+            for (int i = 0; i < 100 && host.Get("senderr01").Pending.Count == 0; i++) await Task.Delay(20);
+            Call(handler, "POST", "/api/sessions/senderr01/messages", """{"tag":"task","text":"second"}""");
+            for (int i = 0; i < 100 && host.Get("senderr01").Pending.Count == 0; i++) await Task.Delay(20);
+
+            Call(handler, "POST", "/api/sessions/senderr01/pending", """{"index":0,"action":"send"}""");
+            // 被顶替的那轮以 error 收尾（额度/接口错误）——用户点的这条仍必须发出
+            gate.SetResult(new WorkerRunResult { Outcome = "error", ErrorMessage = "boom" });
+            for (int i = 0; i < 100 && !seen.Contains("second"); i++) await Task.Delay(20);
+            lock (seen) Assert.Contains("second", seen);
+        }
+
+        [Fact]
         public async Task Interrupt_can_be_retracted_through_the_api()
         {
             WorkerRunRequest seen = null;
@@ -171,6 +285,27 @@ namespace OpenLoop.Service.Tests
 
             Assert.Equal(404, Call(handler, "GET", "/api/sessions/nope").Response.StatusCode);
             Assert.Equal(404, Call(handler, "GET", "/api/sessions/nope", null, "since=0").Response.StatusCode);
+        }
+
+        [Fact]
+        public void Get_existing_session_with_current_revision_returns_304_not_404()
+        {
+            // 2026-12-09 用户反馈：会话正常运行时每 3 秒弹一次「Worker 上找不到这个会话」。
+            // 根因：GetIfChanged 对「版本未变」返回 (null,false)，旧 handler 先判 snapshot==null 就回 404，
+            // 壳误判会话消失。这里钉住：已存在的会话带当前 revision 轮询必须回 304。
+            var host = new WorkerSessionHost((_, _) => Task.FromResult(new WorkerRunResult { Outcome = "ok" }));
+            var handler = Handler(host);
+            var created = Call(handler, "POST", "/api/sessions",
+                $$"""{"id":"since001","workspace":"{{_workspace}}","model":"m","effort":""}""");
+            long revision = Snapshot(created).Revision;
+
+            var unchanged = Call(handler, "GET", "/api/sessions/since001", null, "since=" + revision);
+            Assert.Equal(304, unchanged.Response.StatusCode);
+            Assert.Empty(unchanged.Response.Buffer);
+
+            // 版本落后则正常回整份快照（Json 默认 status=0 由 HTTP 层当 200，这里只验形状）
+            var changed = Call(handler, "GET", "/api/sessions/since001", null, "since=" + (revision - 1));
+            Assert.Equal("since001", Snapshot(changed).Id);
         }
 
         [Fact]

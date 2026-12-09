@@ -604,8 +604,12 @@ namespace OpenLoop.App
             _switchSecurityReview.Height = 22;
             _switchSecurityReview.Margin = new Padding(0, 9, 8, 0);
 
-            _securityReviewFlow.Controls.Add(_switchSecurityReview);
             ConfigureHint(_lblSecurityReviewHint, Localization.T("SecurityReviewHint"));
+            _lblSecurityReviewHint.Height = 40;
+            _lblSecurityReviewHint.Margin = new Padding(0, 7, 0, 0);
+            _securityReviewFlow.Controls.Add(_switchSecurityReview);
+            _securityReviewFlow.Controls.Add(_lblSecurityReviewHint);
+            _securityReviewFlow.Layout += OnSecurityReviewFlowLayout;
 
             _general.Controls.Add(_lblLanguage, 0, 0);
             _general.Controls.Add(_cboLanguage, 1, 0);
@@ -627,10 +631,9 @@ namespace OpenLoop.App
             // 安全（许可 / 审批 / 访问 / 回顾，四个开关一组，按包含关系排列）
             _security.Dock = DockStyle.Fill;
             _security.ColumnCount = 2;
-            _security.RowCount = 6;
+            _security.RowCount = 5;
             _security.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _security.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _security.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -645,9 +648,7 @@ namespace OpenLoop.App
             _security.Controls.Add(_outsideWriteFlow, 1, 2);
             _security.Controls.Add(_lblSecurityReview, 0, 3);
             _security.Controls.Add(_securityReviewFlow, 1, 3);
-            _security.Controls.Add(_lblSecurityReviewHint, 0, 4);
-            _security.SetColumnSpan(_lblSecurityReviewHint, 2);
-            _security.Controls.Add(_lblSecurityNote, 0, 5);
+            _security.Controls.Add(_lblSecurityNote, 0, 4);
             _security.SetColumnSpan(_lblSecurityNote, 2);
             _pageSecurity.Controls.Add(_security);
 
@@ -702,8 +703,8 @@ namespace OpenLoop.App
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 84F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 84F));
-            // 第 7 行放统计区：固定高（与 _statsBox 两行高度一致），窗口不够高时由页签滚动，不把统计区压没
-            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 140F));
+            // 第 7 行放统计区：固定高（统计标题 + 文本区两行，标题行 34、文本区余量），窗口不够高时由页签滚动，不把统计区压没
+            _tools.RowStyles.Add(new RowStyle(SizeType.Absolute, 120F));
             _tools.Padding = new Padding(8, 8, 8, 8);
 
             ConfigureLabel(_lblWebFetch, "WebFetch");
@@ -744,14 +745,13 @@ namespace OpenLoop.App
             _toolOutputCompressFlow.Controls.Add(_switchToolOutputCompress);
             ConfigureHint(_lblToolOutputCompressHint, Localization.T("ToolOutputCompressHint"), 8F);
 
-            // token 节省统计（常设探针展示）：标题 + 刷新按钮独占一行、左对齐（与上方开关同一缩进，不贴右）；
+            // token 节省统计（常设探针展示）：标题 + 会话下拉 + 按钮同一行（下拉选会话、按钮刷新/清除），
             // 统计文本占满下一行，只读框可滚动
             _statsBox.Dock = DockStyle.Fill;
             _statsBox.ColumnCount = 2;
-            _statsBox.RowCount = 3;
+            _statsBox.RowCount = 2;
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _statsBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             _statsBox.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             _statsBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _statsBox.Margin = new Padding(0);
@@ -782,10 +782,14 @@ namespace OpenLoop.App
             _statsButtons.Controls.Add(_btnRefreshStats);
             _statsButtons.Controls.Add(_btnClearStats);
 
-            _cboStatsSession.Dock = DockStyle.Fill;
+            // 会话下拉与按钮排同一行：固定宽（FlowLayoutPanel 里 Dock=Fill 会缩成 0），标题长了靠下拉自己的截断
+            _cboStatsSession.Width = 220;
+            _cboStatsSession.Height = 30;
             _cboStatsSession.Radius = 8;
-            _cboStatsSession.Margin = new Padding(0, 2, 0, 2);
+            _cboStatsSession.Margin = new Padding(8, 2, 0, 0);
+            _cboStatsSession.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _cboStatsSession.SelectedValueChanged += OnStatsSessionChanged;
+            _statsButtons.Controls.Add(_cboStatsSession);
 
             _txtTokenStats.Dock = DockStyle.Fill;
             _txtTokenStats.Multiline = true;
@@ -799,9 +803,7 @@ namespace OpenLoop.App
 
             _statsBox.Controls.Add(_lblStatsTitle, 0, 0);
             _statsBox.Controls.Add(_statsButtons, 1, 0);
-            _statsBox.Controls.Add(_cboStatsSession, 0, 1);
-            _statsBox.SetColumnSpan(_cboStatsSession, 2);
-            _statsBox.Controls.Add(_txtTokenStats, 0, 2);
+            _statsBox.Controls.Add(_txtTokenStats, 0, 1);
             _statsBox.SetColumnSpan(_txtTokenStats, 2);
 
             _tools.Controls.Add(_lblWebFetch, 0, 0);
