@@ -2743,10 +2743,14 @@ namespace OpenLoop.App
                 !string.IsNullOrWhiteSpace(snapshot.Turns?.LastOrDefault()?.Assistant),
                 string.Equals(snapshot.Outcome, "error", StringComparison.OrdinalIgnoreCase));
 
-            // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）
+            // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）。
+            // 必须用 <= 而非 ==：pending 操作（删除/切立即）的回包与 250ms 轮询快照会乱序到达，
+            // 若一个更旧的快照（revision 更小）后到，用 == 挡不住，它会用操作前的 Pending
+            // 覆盖本机已更新的状态 → 删掉的又恢复、还因 Restore 按位置复用叠加成两条、
+            // 切蓝的立即项回弹成灰色（2026-12-09 用户反馈）。与 LoopView 的 <= 同一口径。
             if (snapshot.Revision > 0)
             {
-                if (snapshot.Revision == _snapshotRevision) return;
+                if (snapshot.Revision <= _snapshotRevision) return;
                 _snapshotRevision = snapshot.Revision;
             }
 
@@ -2802,7 +2806,10 @@ namespace OpenLoop.App
             // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
             var turns = snapshot.Turns
                 .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
-            var local = Session.Book.Turns.Where(t => t.User != null).ToList();
+            // 本地与快照同一口径：SuppressUi 轮（安全回顾/回调）映射成 User=null 但 Notice=true，
+            // 快照里它 User 非空会被 turns 计入；local 若不把 Notice 轮算进去，每帧快照都会
+            // 把紧跟其后的那条用户轮当「未追加」重复补一条（安全回顾轮后输入显示两次）。
+            var local = Session.Book.Turns.Where(t => t.User != null || t.Notice).ToList();
             while (local.Count < turns.Count)
             {
                 var remote = turns[local.Count];

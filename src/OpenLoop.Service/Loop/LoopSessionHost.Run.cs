@@ -983,7 +983,8 @@ namespace OpenLoop.Service.Loop
                 session.LastCheckpointAt = DateTime.UtcNow;
                 workspace = session.Workspace;
                 id = session.Id;
-                steps = session.Steps;
+                // 步数取「已完成轮」与「正在跑的这轮」的较大者：中途快照也让列表显示真实进度（与 Worker 同口径）
+                steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0);
                 entries = session.Turns.Select(t => new ChatEntry
                 {
                     User = t.User,

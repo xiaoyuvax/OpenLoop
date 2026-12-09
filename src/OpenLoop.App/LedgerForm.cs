@@ -1560,6 +1560,7 @@ async function assist(r) {
             sb.AppendLine("   同一文件（或同一函数、同一配置项）的条目必须放同一组；每组一个协作会话，prompt 写清负责的 finding id、");
             sb.AppendLine("   允许改的文件/目录、处理完调 MarkFinding 回写；起完调 CollabMonitor，你自己不再动手，只做协调与最终核对。");
             sb.AppendLine("   没有 CollabStart 工具就按单会话顺序处理，不要假装分组。");
+            sb.AppendLine("   若协作因模型故障中途停掉、监测循环丢失，待模型恢复后用 CollabMonitor(resume=true) 从落盘的协作关系恢复原会话接着盯，不要重起一套。");
             return sb.ToString();
         }
 

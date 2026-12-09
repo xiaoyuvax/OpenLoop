@@ -24,7 +24,7 @@ namespace OpenLoop.Service.Tests
                 return "ok";
             }
 
-            public string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds) => "ok";
+            public string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds, bool resume = false) => "ok";
             public string ReadSession(string initiatorId, string sessionId, int offset, int step, int count,
                 int steps, string query) => "ok";
         }

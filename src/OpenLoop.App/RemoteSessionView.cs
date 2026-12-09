@@ -216,7 +216,10 @@ namespace OpenLoop.App.Remote
             bool structure = false;
             var turns = (snapshot.Turns ?? [])
                 .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
-            var local = Host.Book.Turns.Where(t => t.User != null).ToList();
+            // 本地与快照同一口径：SuppressUi 轮（安全回顾/回调）映射成 User=null 但 Notice=true，
+            // 快照里它 User 非空会被 turns 计入；local 若不把 Notice 轮算进去，每帧快照都会
+            // 把紧跟其后的那条用户轮当「未追加」重复补一条（安全回顾轮后输入显示两次）。
+            var local = Host.Book.Turns.Where(t => t.User != null || t.Notice).ToList();
             while (local.Count < turns.Count)
             {
                 var remote = turns[local.Count];

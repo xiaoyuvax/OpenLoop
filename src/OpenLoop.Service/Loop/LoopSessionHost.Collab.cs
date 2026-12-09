@@ -100,7 +100,7 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>登记监测：之后按设置的间隔把各会话状态作为仿用户消息插进发起方队列，全部收尾后自动停。</summary>
-        public string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds)
+        public string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds, bool resume = false)
         {
             if (string.IsNullOrWhiteSpace(initiatorId)) return "缺少发起方会话 id";
 
@@ -109,20 +109,34 @@ namespace OpenLoop.Service.Loop
                 if (!_sessions.TryGetValue(initiatorId, out initiator)) return "找不到发起方会话：" + initiatorId;
 
             var ids = (sessionIds ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
+            string recovered = "";
             if (ids.Count == 0)
+            {
                 lock (_lock)
                     ids = _collabParent
                         .Where(p => string.Equals(p.Value, initiatorId, StringComparison.OrdinalIgnoreCase))
                         .Select(p => p.Key).ToList();
+                // 监测循环因会话全部异常终止而收工（或会话重建）后内存表是空的：
+                // resume=true 时从落盘的协作衍生关系恢复上批会话 id，再按 id 查回会话接着盯。
+                if (ids.Count == 0 && resume)
+                    ids = SessionLineage.Derived(initiatorId)
+                        .Where(l => string.Equals(l.Purpose, SessionLineage.Collab, StringComparison.OrdinalIgnoreCase))
+                        .Select(l => l.Id)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                if (ids.Count > 0 && resume) recovered = "（含落盘恢复的会话）";
+            }
 
-            if (ids.Count == 0) return "没有可监测的协作会话：先用 CollabStart 启动，或用 sessions 指定 id";
+            if (ids.Count == 0) return "没有可监测的协作会话：先用 CollabStart 启动，或用 sessions 指定 id；恢复旧协作传 resume=true";
 
-            var watch = new CollabWatch { Initiator = initiatorId, Workspace = initiator.Workspace, Sessions = ids };
+            var watch = new CollabWatch { Initiator = initiatorId, Workspace = initiator.Workspace, Sessions = ids, Resumed = resume };
+            // 恢复时保留上一批的签名，避免刚接手就把同一条「已结束」再报一遍；自动识别到进展仍会汇报。
+            if (resume) watch.Signature = CollabSidecar.Load(initiator.Workspace, initiatorId)?.Signature ?? "";
             CollabSidecar.Save(watch);
             StartCollabLoop(watch);
 
             int seconds = PollSeconds(initiatorId);
-            return $"已开始监测 {ids.Count} 个会话（每 {seconds} 秒检查一次，有进展才汇报；全部结束后自动停）："
+            return $"已开始监测 {ids.Count} 个会话{recovered}（每 {seconds} 秒检查一次，有进展才汇报；全部结束后自动停）："
                    + string.Join("、", ids);
         }
 
@@ -333,6 +347,8 @@ namespace OpenLoop.Service.Loop
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return null;
                 var s = snapshot(session);
                 var last = session.Turns.LastOrDefault();
+                // session.Steps 只在轮次收尾时写回：跑的这轮按 turn.Steps 报真实进度
+                if (last != null) s.Steps = CollabStatus.EffectiveSteps(s.Steps, last.Steps);
                 if (last != null)
                     s.Turns =
                     [
@@ -424,8 +440,9 @@ namespace OpenLoop.Service.Loop
                     if (_collabWatches.TryGetValue(watch.Initiator, out var watched) && ReferenceEquals(watched, watch))
                         _collabWatches.Remove(watch.Initiator);
                 }
-                // 全部收尾后不留档案：下次重建会话不会把已经结束的协作又捞起来
-                if (Get(watch.Initiator) == null || !watch.Sessions.Any(sid => Get(sid)?.State == Running))
+                // resume 接手的监测收工时保留 sidecar：会话可能还会被重新拉起再续跑，
+                // 正常收工才删（新会话重建时不必把已结束的旧协作又捞起来）。
+                if (!watch.Resumed && (Get(watch.Initiator) == null || !watch.Sessions.Any(sid => Get(sid)?.State == Running)))
                     CollabSidecar.Delete(watch.Workspace, watch.Initiator);
                 cts.Dispose();
             }

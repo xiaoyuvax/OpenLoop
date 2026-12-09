@@ -1019,7 +1019,7 @@ namespace OpenLoop.App
         /// <summary>点了「让 AI 帮我配置」时记下当前页；非空表示关掉设置页后由 MainForm 起一个 Loop 会话。</summary>
         public string AiConfigPage { get; private set; }
 
-        /// <summary>工具页统计会话下拉：列出所有打开的会话（Worker + Loop，不论是否在跑），Tag 为工作区；默认选中当前会话。</summary>
+        /// <summary>工具页统计会话下拉：只列当前标签栏/平铺视图里可见的会话（Worker + Loop，不论是否在跑），Tag 为工作区；默认选中当前工作区的第一个会话。</summary>
         private void FillStatsSessions()
         {
             _cboStatsSession.Items.Clear();
@@ -1037,9 +1037,10 @@ namespace OpenLoop.App
                     selected = i;
                 i++;
             }
-            if (selected < 0)
-                _cboStatsSession.Items.Insert(0, new AntdUI.SelectItem(_workspace) { Tag = _workspace });
-            _cboStatsSession.SelectedIndex = selected < 0 ? 0 : selected;
+            // 没有可见会话或没匹配到当前工作区时不插入兜底项：下拉只放会话，空着就空着
+            // （统计默认工作区仍是 _statsWorkspace，刷新/清除照常可用）
+            if (selected < 0 && _cboStatsSession.Items.Count > 0) selected = 0;
+            _cboStatsSession.SelectedIndex = selected;
         }
 
         private void OnStatsSessionChanged(object sender, EventArgs e)

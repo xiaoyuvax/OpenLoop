@@ -8,6 +8,7 @@ using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
 using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Storage;
+using OpenLoop.Service.Worker;
 using Session = OpenLoop.Service.Sessions.HostSession<OpenLoop.Service.Loop.LoopTurn>;
 using PendingSend = OpenLoop.Service.Sessions.PendingSend;
 using Prompt = OpenLoop.Service.Sessions.HostPrompt;
@@ -695,7 +696,8 @@ namespace OpenLoop.Service.Loop
             Outcome = session.Outcome,
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
-            Steps = session.Steps,
+            // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表与详情在跑时也显示真实进度
+            Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             StartedAt = session.StartedAt,
             Live = true,
             Waiting = session.Background.Count,

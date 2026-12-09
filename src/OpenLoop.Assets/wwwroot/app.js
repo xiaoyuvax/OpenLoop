@@ -2296,7 +2296,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
     } catch (e) { message.error(t('读取技能失败：') + e.message); }
   };
   useEffect(() => { if (tab === 'skills') loadSkills(skillScope); }, [tab, skillScope]);
-  // 工具页统计：下拉列出所有打开的会话（Worker + Loop，不论是否在跑），默认选中当前会话。
+  // 工具页统计：下拉只列当前标签栏可见的会话（Worker + Loop，不论是否在跑），当前工作区排最前默认选中；没有可见会话时留空
   const statOptions = statSessions.filter(s => s.workspace);
   const selectedStatWs = statOptions[statIndex]?.workspace || workspace;
   const loadStatSessions = async () => {
@@ -2308,10 +2308,9 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
       const rows = [];
       (workers || []).forEach(s => { if (tabs.includes(s.id)) rows.push({ title: s.title || s.id, workspace: s.workspace }); });
       (loops || []).forEach(s => { if (tabs.includes('loop:' + s.id)) rows.push({ title: (s.title || s.id) + ' · ' + s.id, workspace: s.workspace }); });
-      // 当前工作区排最前并默认选中；当前工作区不在可见会话里时补一个当前工作区项（统计按工作区算，不能没有默认值）
+      // 当前工作区排最前并默认选中；没有可见会话时下拉留空（统计默认仍按当前工作区查，selectedStatWs 会回退到 workspace）
       const cur = rows.findIndex(s => s.workspace === currentWs);
       if (cur > 0) rows.unshift(rows.splice(cur, 1)[0]);
-      if (!rows.some(s => s.workspace === currentWs)) rows.unshift({ title: currentWs || t('（空工作区）'), workspace: currentWs });
       setStatSessions(rows);
       setStatIndex(0);
     } catch { /* 拉不到会话清单就用当前工作区 */ }

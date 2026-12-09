@@ -167,6 +167,32 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public async Task Pending_actions_bump_revision_so_stale_polls_cannot_restore_queue()
+        {
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = new WorkerSessionHost((_, _) => gate.Task);
+            var handler = Handler(host);
+            host.Create(_workspace, "m", "", () => new AppSettings(), "rev00001");
+
+            Call(handler, "POST", "/api/sessions/rev00001/messages", """{"tag":"task","text":"first"}""");
+            for (int i = 0; i < 100 && host.Get("rev00001").Pending.Count == 0; i++) await Task.Delay(20);
+            Call(handler, "POST", "/api/sessions/rev00001/messages", """{"tag":"task","text":"second"}""");
+            for (int i = 0; i < 100 && host.Get("rev00001").Pending.Count == 0; i++) await Task.Delay(20);
+
+            // 每个 pending 操作的回包 revision 必须严格递增：壳端据此丢弃乱序到达的旧轮询快照，
+            // 否则「删掉的又恢复 / 切蓝的回弹灰色」（2026-12-09 用户反馈）。
+            long before = host.Get("rev00001").Revision;
+            var toggled = Snapshot(Call(handler, "POST", "/api/sessions/rev00001/pending", """{"index":0,"action":"toggle"}"""));
+            Assert.True(toggled.Revision > before, $"toggle 未推进 revision: {before} -> {toggled.Revision}");
+
+            before = toggled.Revision;
+            var removed = Snapshot(Call(handler, "POST", "/api/sessions/rev00001/pending", """{"index":0,"action":"remove"}"""));
+            Assert.True(removed.Revision > before, $"remove 未推进 revision: {before} -> {removed.Revision}");
+
+            gate.SetResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "done" });
+        }
+
+        [Fact]
         public async Task Pending_toggle_and_edit_change_the_real_queue()
         {
             var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);

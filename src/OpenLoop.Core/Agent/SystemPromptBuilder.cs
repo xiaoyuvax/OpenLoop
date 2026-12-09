@@ -123,6 +123,7 @@ namespace OpenLoop.Core.Agent
             sb.AppendLine("- 一旦启动协作，你就不再自己动手：只做分解、监测与协调，通过 CollabMonitor 把会话 id 交给后台监测。");
             sb.AppendLine("- 监测汇报会作为仿用户消息进入你的队列（界面上用特殊底色标出）；有异常就 ReadSession 读它的轮次，或用 Puppet 留言直接问它。");
             sb.AppendLine("- 全部会话正常结束或不可恢复地异常中止后监测自动停止；你的最终答复要交代每段的结果与遗留问题。");
+            sb.AppendLine("- 若协作因模型故障（额度/429/断连）中途停掉、监测循环已丢失，待模型恢复后用 CollabMonitor(resume=true) 从落盘的协作关系恢复原会话 id 接着盯；不必重起一套协作会话。");
             sb.AppendLine();
             return sb.ToString();
         }

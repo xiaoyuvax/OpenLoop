@@ -3069,13 +3069,20 @@ namespace OpenLoop.App
         };
 
         /// <summary>按 lineage 把给定会话的全部衍生会话（多层）展开成同一个列表；未知的保留原样。
-        /// activeOnly 时只收正在跑的会话（仍遍历子孙，免得漏掉活动会话）。</summary>
+        /// activeOnly 只过滤沿 lineage 展开的衍生会话；作为种子的会话（主控/直接成员）无条件保留，
+        /// 否则主控没在跑时会被滤掉，既进不了协作视图也无法置顶。</summary>
         private List<object> ExpandLineage(IEnumerable<object> owners, bool activeOnly = false)
         {
             var result = new List<object>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var queue = new Queue<object>();
-            foreach (var owner in owners) queue.Enqueue(owner);
+            foreach (var owner in owners)
+            {
+                queue.Enqueue(owner);
+                string seedId = IdOf(owner);
+                if (seedId != null) seeds.Add(seedId);
+            }
             while (queue.Count > 0)
             {
                 var owner = queue.Dequeue();
@@ -3086,7 +3093,7 @@ namespace OpenLoop.App
                     continue;
                 }
                 if (!seen.Add(id)) continue;
-                if (!activeOnly || IsActiveOwner(owner)) result.Add(owner);
+                if (!activeOnly || seeds.Contains(id) || IsActiveOwner(owner)) result.Add(owner);
                 foreach (var link in SessionLineage.Derived(id))
                 {
                     if (string.IsNullOrWhiteSpace(link.Id) || seen.Contains(link.Id)) continue;

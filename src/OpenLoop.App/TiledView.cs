@@ -1171,6 +1171,9 @@ namespace OpenLoop.App
             var item = tile.Item;
             var kind = SessionVisuals.KindOf(item.Owner, item.Pinned);
             Color status = SessionVisuals.TileBack(kind);
+            // 置顶（固定到首位）是位置标记，不是运行状态：运行中/协作/等待这些状态本来没有状态色，
+            // 固定项就只剩「排在首位」看不到任何高亮（2026-12-09 协作页主控固定后没有高亮）。
+            if (status.A == 0 && item.Pinned) status = SessionVisuals.TileBack(SessionVisualKind.Pinned);
             Color state = status.A != 0 ? status
                 : ReferenceEquals(_dragTarget, tile) ? UiStyle.Accent
                 : Color.Transparent;

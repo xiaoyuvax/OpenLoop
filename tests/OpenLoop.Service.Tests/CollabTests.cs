@@ -68,6 +68,45 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Effective_steps_sees_the_running_turn()
+        {
+            // 会话收尾才写 Steps：正在跑的一轮只看 session.Steps 会一直是 0，签名不动 → 监测再不出声
+            var before = new WorkerSessionSnapshot { Id = "a", State = WorkerSessionHost.Running, Steps = 0 };
+            var after = new WorkerSessionSnapshot { Id = "a", State = WorkerSessionHost.Running, Steps = 0 };
+            before.Steps = CollabStatus.EffectiveSteps(before.Steps, 0);
+            after.Steps = CollabStatus.EffectiveSteps(after.Steps, 7);
+            Assert.Equal(7, after.Steps);
+            Assert.NotEqual(CollabStatus.Signature([before]), CollabStatus.Signature([after]));
+        }
+
+        [Fact]
+        public void Resume_restores_session_ids_from_lineage()
+        {
+            // 会话重建/监测循环丢失后内存表为空：resume=true 应从落盘的 collab 衍生关系恢复
+            string source = "init-resume";
+            SessionLineage.Link(new SessionLink
+            {
+                Id = "peer-a", SourceId = source, Workspace = _chats, Purpose = SessionLineage.Collab
+            });
+            SessionLineage.Link(new SessionLink
+            {
+                Id = "peer-b", SourceId = source, Workspace = _chats, Purpose = SessionLineage.Collab
+            });
+
+            var restored = SessionLineage.Derived(source)
+                .Where(l => l.Purpose == SessionLineage.Collab)
+                .Select(l => l.Id).ToList();
+            Assert.Contains("peer-a", restored);
+            Assert.Contains("peer-b", restored);
+
+            var watch = new CollabWatch { Initiator = source, Workspace = _chats, Sessions = restored, Resumed = true };
+            CollabSidecar.Save(watch);
+            var loaded = CollabSidecar.Load(_chats, source);
+            Assert.True(loaded.Resumed);
+            Assert.Equal(["peer-a", "peer-b"], loaded.Sessions.OrderBy(s => s).ToList());
+        }
+
+        [Fact]
         public void Failed_turn_reports_the_error_text()
         {
             var snapshot = new WorkerSessionSnapshot

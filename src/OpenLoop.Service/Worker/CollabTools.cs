@@ -29,7 +29,8 @@ namespace OpenLoop.Service.Worker
         string StartCollab(string initiatorId, IReadOnlyList<CollabTask> tasks);
 
         /// <summary>登记监测：之后按设置里的轮询间隔把各会话状态作为仿用户输入插进发起方的队列。</summary>
-        string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds);
+        /// <param name="resume">省略 sessions 时从落盘的协作衍生关系恢复上批会话（会话重启、监测循环丢失后用）。</param>
+        string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds, bool resume = false);
 
         /// <summary>读某个会话的轮次（含当前状态）；不给 id 时列发起方工作区的会话。</summary>
         string ReadSession(string initiatorId, string sessionId, int offset, int step, int count, int steps, string query);
@@ -86,6 +87,13 @@ namespace OpenLoop.Service.Worker
             => string.Join("|", (snapshots ?? []).Select(s =>
                 s == null ? "-" : $"{s.Id}:{s.State}:{s.Turns?.Count ?? 0}:{s.Steps}"));
 
+        /// <summary>
+        /// 监测里该报的步数：会话的 Steps 只在轮次收尾时写回，正在跑的这一轮按 turn.Steps 算，
+        /// 否则一轮跑几十步签名都不变，汇报就再也不出现了（F-协作轮询失效）。
+        /// </summary>
+        public static int EffectiveSteps(int sessionSteps, int turnSteps)
+            => Math.Max(sessionSteps, turnSteps);
+
         private static string LastLine(string text)
         {
             var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -114,6 +122,9 @@ namespace OpenLoop.Service.Worker
         public string Signature { get; set; } = "";
 
         public DateTime StartedAt { get; set; } = DateTime.UtcNow;
+
+        /// <summary>由 CollabMonitor(resume=true) 接手的监测：收工时保留 sidecar，供下次会话重建或额度恢复后再接。</summary>
+        public bool Resumed { get; set; }
     }
 
     public static class CollabSidecar
@@ -476,9 +487,11 @@ namespace OpenLoop.Service.Worker
         public string Name => "CollabMonitor";
         public string Description =>
             "开始监测协作会话：之后每隔一段时间，各会话的状态会作为一条仿用户消息进入你的输入队列，由你处理。" +
-            "会话全部正常结束或不可恢复地异常中止后监测自动停止。省略 sessions 表示盯本会话启动的全部协作会话。";
+            "会话全部正常结束或不可恢复地异常中止后监测自动停止。省略 sessions 表示盯本会话启动的全部协作会话；" +
+            "上批协作因模型故障中断、监测循环已丢失时传 resume=true，从落盘的协作关系恢复原会话 id 再盯（需会话还没删）。";
         public string ParamsSchema =>
-            "sessions: string 或 string[] 可选（要监测的会话 id；省略=本会话启动的全部协作会话）";
+            "sessions: string 或 string[] 可选（要监测的会话 id；省略=本会话启动的全部协作会话）; " +
+            "resume: bool 可选（默认 false；true=没有 sessions 时从落盘的协作关系恢复上批会话，会话重启/循环丢失后用）";
         public bool IsReadOnly => false;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -486,7 +499,7 @@ namespace OpenLoop.Service.Worker
             try
             {
                 return Task.FromResult(AgentToolResult.Success(
-                    _host.MonitorCollab(_initiatorId, args.StrList("sessions"))));
+                    _host.MonitorCollab(_initiatorId, args.StrList("sessions"), args.Bool("resume", false))));
             }
             catch (Exception ex)
             {

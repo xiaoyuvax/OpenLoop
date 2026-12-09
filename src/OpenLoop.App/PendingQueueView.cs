@@ -257,21 +257,14 @@ namespace OpenLoop.App
                 var now = RowIconButton(UiIcons.Bolt, item.Immediate
                     ? Localization.T("立即：插到下一步（当前轮在下一个 step 前收尾）")
                     : Localization.T("等本轮：等这一轮返回（Ctrl+Enter 发送）"), primary: item.Immediate);
-                now.Click += (_, _) =>
-                {
-                    if (_queue?.Toggle(item) == null) return;
-                    Sync();
-                    ImmediateRequested?.Invoke(item);
-                };
+                now.Click += (_, _) => ImmediateRequested?.Invoke(item);
                 actions.Controls.Add(now);
             }
             remove.Click += (_, _) =>
             {
-                // 先让宿主按 item 取到 A 队列的 index（本机 Remove 之后 IndexOfQueued 就拿不到了）；
-                // 宿主要靠这个 index 调 A 的 /pending 删除，否则下一帧快照会把行补回来（2026-12-09）。
+                // A/I 的 Pending 是唯一真相源：本机不乐观删除，只发事件让宿主调 /pending；
+                // 界面等 A 回包的快照镜像更新（本机先删会和回包/轮询快照打架→恢复、重复）。
                 Removed?.Invoke(item);
-                if (_queue?.Remove(item) != true) return;
-                Sync();
             };
             actions.Controls.Add(remove);
 

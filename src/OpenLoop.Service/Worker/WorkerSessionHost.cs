@@ -1812,7 +1812,8 @@ namespace OpenLoop.Service.Worker
             ContextLimit = session.ContextLimit > 0
                 ? session.ContextLimit
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
-            Steps = session.Steps,
+            // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表徽标与详情页在跑时也显示真实进度
+            Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             ActivationVersion = session.ActivationVersion,
             FeatureCount = session.FeatureCount,
             RuleCount = session.RuleCount,
