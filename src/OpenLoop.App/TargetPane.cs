@@ -27,12 +27,21 @@ namespace OpenLoop.App
         /// <summary>文件夹目标（TCF 文件夹管理器）：树形呈现，增删改经 Folder* 动作直接落盘。</summary>
         internal const string FolderKind = "folder";
 
+        /// <summary>
+        /// Bot 会话历史目标（仅 Bot 形态）：左栏列出本工作区的 Bot 会话，点开只读看轮次。
+        /// 数据由**宿主**读（.openloop 受 WorkspaceScope 保护，agent 工具读不到），不经 agent。
+        /// </summary>
+        internal const string BotSessionsKind = "botsessions";
+
         /// <summary>正文编辑器：text=只读文本；svg=文本 + 实时预览；html=文本 + 已保存版本预览；gltf=覆盖层 JSON + 3D 预览；tree=文件夹树。</summary>
         internal const string EditorText = "text";
         internal const string EditorSvg = "svg";
         internal const string EditorHtml = "html";
         internal const string EditorGltf = "gltf";
         internal const string EditorTree = "tree";
+
+        /// <summary>单列列表（Bot 会话历史）：复用 TreeView 容器，隐藏展开箭头。</summary>
+        internal const string EditorList = "list";
 
         /// <summary>prompt | agents | …（以后：svg / gltf / web）。</summary>
         internal string Kind { get; init; }
@@ -63,6 +72,9 @@ namespace OpenLoop.App
 
         /// <summary>文件夹目标：正文区是树，不是文本缓冲。</summary>
         internal bool Folder => string.Equals(Kind, FolderKind, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Bot 会话历史目标：正文区是单列列表（复用树容器），只读。</summary>
+        internal bool BotSessions => string.Equals(Kind, BotSessionsKind, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>主体是 md 文本（系统提示词 / AGENTS.md / .md 文件）：可切 MarkdownTextBox 渲染视图。</summary>
         internal bool IsMarkdown
@@ -204,6 +216,26 @@ namespace OpenLoop.App
 
         private static bool IsGltf(string path)
             => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".gltf" or ".glb";
+
+        /// <summary>
+        /// Bot 会话历史目标（§14.3）：只读列表。Path 存工作区根（列表要从它下面的
+        /// .openloop/chats 读），数据由壳读——agent 的工具碰不到 .openloop。
+        /// </summary>
+        internal static TargetSpec BotSessionsSpec(string workspace)
+        {
+            string full = System.IO.Path.GetFullPath((workspace ?? "").Trim());
+            string name = System.IO.Path.GetFileName(full.TrimEnd(
+                System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+            return new()
+            {
+                Kind = BotSessionsKind,
+                Title = Localization.T("Bot 历史") + (string.IsNullOrEmpty(name) ? "" : " · " + name),
+                Path = full,
+                Editor = EditorList,
+                Persistent = false,   // 只读：没有保存这一步
+                Workspace = workspace
+            };
+        }
 
         /// <summary>
         /// 判定包类型时只读一次文件内容（html 要看有没有相对引用）。
@@ -428,6 +460,7 @@ namespace OpenLoop.App
                 : LanguageDetector.StringToLanguage(spec.CodeLanguage);
             if (web) EnsurePreview();
             if (spec?.Folder == true) EnsureTree();
+            if (spec?.BotSessions == true) EnsureBotList();
             _bannerBar.Visible = spec != null && !_bannerHidden;
             // 不能读 _banner.Visible 判断：Bind 时面板还在折叠的 SplitContainer 里，Visible 读到的是有效可见性 false
             ShowBanner();
@@ -435,6 +468,7 @@ namespace OpenLoop.App
             _expanded = true;
             Watch();
             if (spec?.Folder == true) RefreshTree();
+            else if (spec?.BotSessions == true) RefreshBotList();
             else
             {
                 LoadFromDisk(register: true);
@@ -479,6 +513,12 @@ namespace OpenLoop.App
             if (_spec.Folder)
             {
                 _banner.Text = Localization.T("TargetBannerFolder");
+                FitBanner();
+                return;
+            }
+            if (_spec.BotSessions)
+            {
+                _banner.Text = Localization.T("Bot 历史是运行记录，只读；点一条在下面看轮次。");
                 FitBanner();
                 return;
             }
@@ -704,9 +744,21 @@ namespace OpenLoop.App
             bool preview = _spec?.Web == true && !_showSource;
             bool renderMd = _spec?.IsMarkdown == true && _markdownRendered && !_actual && !preview;
             bool tree = _spec?.Folder == true;
+            bool list = _spec?.BotSessions == true;
             _text.Visible = !preview && !renderMd && !tree;
             if (_preview != null) _preview.Visible = preview;
             if (_tree != null) _tree.Visible = tree;
+            // Bot 历史：列表（Top，固定高度）与只读正文（Fill）上下两段
+            if (_botList != null)
+            {
+                _botList.Visible = list;
+                if (list)
+                {
+                    _botList.Dock = DockStyle.Top;
+                    _botList.Height = Dip(220);
+                }
+            }
+            if (list) _text.Visible = true;
             EnsureMarkdownView(renderMd);
             if (renderMd) RenderMarkdown(Buffer);
             else DestroyMarkdownView();
@@ -1261,6 +1313,13 @@ namespace OpenLoop.App
             if (_spec == null) return "";
             // 面板收起时不给提示：设计 §2.1「面板一关就自然消失」，别让每条消息都白付这份成本
             if (!_expanded) return "";
+            // Bot 历史是只读运行记录：不能落进「唯一编辑目标是这个文件」那套话术，
+            // 否则模型会去调文本动作（会被拒），还会以为自己该改历史。
+            if (_spec.BotSessions)
+                return OpenLoop.Core.Agent.HostPrompt.TargetLead
+                       + "用户正看着左栏「" + Title + "」面板，它是本工作区 Bot 的**历史运行记录**（只读）。\n"
+                       + "不要修改这些历史，也不要对它们调用任何编辑动作；用户问起时按下面列出的轮次回答即可。\n"
+                       + "路径：" + Path + "\n";
             string buffer = Buffer;
             bool folder = _spec.Folder;
             var sb = new StringBuilder();

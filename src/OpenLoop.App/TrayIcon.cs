@@ -1,0 +1,126 @@
+using System.Drawing;
+
+namespace OpenLoop.App
+{
+    /// <summary>
+    /// 托盘图标（docs/DESIGN-BOT-MODE.md §2.7）：正式壳与 Bot 壳共用。
+    ///
+    /// 行为约定：
+    /// - 关窗（X / Alt+F4 / 任务栏）= 隐藏，不是退出；退出走主菜单或托盘右键「退出」；
+    /// - 双击显示并激活主窗口；
+    /// - 图标加状态点：空闲 / 运行中 / 失败；
+    /// - 首次隐藏弹一次气泡提示（每进程一次，别反复打扰）。
+    /// </summary>
+    internal sealed class TrayIcon : IDisposable
+    {
+        private readonly NotifyIcon _icon;
+        private readonly Icon _base;
+        private readonly Icon _running;
+        private readonly Icon _failed;
+        private bool _hiddenHintShown;
+        private bool _disposed;
+
+        /// <param name="botMode">Bot 壳：菜单里没有「新建会话」。</param>
+        /// <param name="title">托盘提示（正式壳 = OpenLoop，Bot = OpenLoop Bot &lt;名字&gt;）。</param>
+        public TrayIcon(bool botMode, string title, Action show, Action exit,
+            Action newSession = null, Action rescanSkills = null, Action openWorkspace = null,
+            Action openLogs = null)
+        {
+            _base = LoadBaseIcon();
+            _running = LoadBaseIcon();
+            _failed = LoadBaseIcon();
+
+            string tip = string.IsNullOrWhiteSpace(title) ? "OpenLoop" : title;
+            _icon = new NotifyIcon
+            {
+                Icon = _base,
+                Text = Clip(tip),
+                Visible = true,
+                ContextMenuStrip = BuildMenu(botMode, show, exit, newSession, rescanSkills, openWorkspace, openLogs)
+            };
+            _icon.DoubleClick += (_, _) => show?.Invoke();
+        }
+
+        private ContextMenuStrip BuildMenu(bool botMode, Action show, Action exit, Action newSession,
+            Action rescanSkills, Action openWorkspace, Action openLogs)
+        {
+            var menu = new ContextMenuStrip();
+            menu.Items.Add(new ToolStripMenuItem(Localization.T("显示主窗口"), null, (_, _) => show?.Invoke()));
+            if (!botMode && newSession != null)
+                menu.Items.Add(new ToolStripMenuItem(Localization.T("MenuNewSession"), null, (_, _) => newSession()));
+            if (botMode && rescanSkills != null)
+                menu.Items.Add(new ToolStripMenuItem(Localization.T("重扫技能"), null, (_, _) => rescanSkills()));
+            if (openWorkspace != null)
+                menu.Items.Add(new ToolStripMenuItem(Localization.T("打开工作区目录"), null, (_, _) => openWorkspace()));
+            if (openLogs != null)
+                menu.Items.Add(new ToolStripMenuItem(Localization.T("日志目录"), null, (_, _) => openLogs()));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem(Localization.T("MenuExit"), null, (_, _) => exit?.Invoke()));
+            return menu;
+        }
+
+        /// <summary>按会话状态更新托盘提示与图标（空闲 / 运行中 / 失败）。</summary>
+        public void UpdateState(string state, bool failed, string title)
+        {
+            if (_disposed) return;
+            string suffix = failed ? Localization.T("失败")
+                : string.Equals(state, "running", StringComparison.OrdinalIgnoreCase) ? Localization.T("运行中")
+                : "";
+            string tip = string.IsNullOrWhiteSpace(title) ? "OpenLoop" : title;
+            if (suffix.Length > 0) tip += " · " + suffix;
+            _icon.Text = Clip(tip);
+            _icon.Icon = failed ? _failed : string.Equals(state, "running", StringComparison.OrdinalIgnoreCase) ? _running : _base;
+        }
+
+        /// <summary>首次隐藏提示一次：让用户知道窗口只是收起来了、怎么退。</summary>
+        public void HintHidden()
+        {
+            if (_disposed || _hiddenHintShown) return;
+            _hiddenHintShown = true;
+            try
+            {
+                _icon.ShowBalloonTip(3000, _icon.Text,
+                    Localization.T("已缩到托盘：双击图标显示窗口，右键菜单可退出。"),
+                    ToolTipIcon.Info);
+            }
+            catch
+            {
+                // 托盘气泡在某些会话（无通知中心）下不支持：忽略
+            }
+        }
+
+        private static Icon LoadBaseIcon()
+        {
+            try
+            {
+                var stream = typeof(TrayIcon).Assembly
+                    .GetManifestResourceStream("OpenLoop.App.app.ico");
+                if (stream != null) return new Icon(stream);
+            }
+            catch
+            {
+            }
+            return SystemIcons.Application;
+        }
+
+        /// <summary>NotifyIcon.Text 上限 63 字符，超了会抛。</summary>
+        private static string Clip(string text)
+            => string.IsNullOrEmpty(text) ? "OpenLoop" : text.Length <= 63 ? text : text[..60] + "…";
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try
+            {
+                // 先隐藏再 Dispose：否则托盘里会留下一个点不动的幽灵图标
+                _icon.Visible = false;
+                _icon.ContextMenuStrip?.Dispose();
+                _icon.Dispose();
+            }
+            catch
+            {
+            }
+        }
+    }
+}

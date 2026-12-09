@@ -100,9 +100,10 @@ namespace OpenLoop.Service.Web
             return (true, await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct));
         }
 
-        public async Task<WorkerSessionSnapshot> CreateAsync(string id, string workspace, string model, string effort, CancellationToken ct = default)
+        public async Task<WorkerSessionSnapshot> CreateAsync(string id, string workspace, string model, string effort,
+            CancellationToken ct = default, string mode = null)
             => await PostAsync("/api/sessions",
-                new { id, workspace, model, effort }, ct);
+                new { id, workspace, model, effort, mode }, ct);
 
         /// <summary>
         /// ReadSession 的按轮窗口（F-419423b0）：A 侧渲染好这几轮的文本直接返回，

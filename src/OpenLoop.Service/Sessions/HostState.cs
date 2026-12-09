@@ -32,6 +32,18 @@ namespace OpenLoop.Service.Sessions
         /// </summary>
         public int TitleAttempts { get; set; }
 
+        /// <summary>
+        /// 本会话**生效的**设置：调用方传的通常是「全局」那份，这里按会话工作区叠上工作区覆盖层
+        /// （&lt;workspace&gt;/.openloop/settings.json）。Bot 换模型因此不会污染全局默认模型。
+        /// </summary>
+        public AppSettings EffectiveSettings()
+        {
+            var global = Settings?.Invoke();
+            if (string.IsNullOrWhiteSpace(Workspace)) return global ?? new AppSettings();
+            var overlay = Config.WorkspaceSettings.Load(Workspace);
+            return overlay == null ? global ?? new AppSettings() : overlay.Apply(global);
+        }
+
         public Func<AppSettings> Settings { get; init; }
         public DateTime CreatedAt { get; } = DateTime.UtcNow;
 

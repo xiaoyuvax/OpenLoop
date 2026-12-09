@@ -1,0 +1,73 @@
+using OpenLoop.Service.Storage;
+using Xunit;
+
+namespace OpenLoop.Service.Tests;
+
+/// <summary>
+/// 对话文件的内存缓存有上限（按最久未用淘汰）：开过的会话不再永久驻留整份文本。
+/// 淘汰只影响缓存，重读仍走文件、内容一致；删除会话要顺手把缓存那份也扔掉。
+/// </summary>
+/// <remarks>与其它改静态 <see cref="ChatHistory.Root"/> 的用例进同一集合串行跑。</remarks>
+[Collection("chat-index")]
+public sealed class ChatHistoryReadCacheTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "openloop-read-cache", Guid.NewGuid().ToString("N"));
+    private readonly long _limit = ChatHistory.ReadCacheLimit;
+
+    public ChatHistoryReadCacheTests()
+    {
+        Directory.CreateDirectory(_root);
+        ChatHistory.Root = _root;
+    }
+
+    public void Dispose()
+    {
+        ChatHistory.Root = null;
+        ChatHistory.ReadCacheLimit = _limit;
+        try { Directory.Delete(_root, true); } catch { }
+    }
+
+    private string Write(string id, int chars)
+    {
+        string workspace = Path.Combine(_root, "ws-" + id);
+        Directory.CreateDirectory(workspace);
+        ChatHistory.Write(workspace, id, [new ChatEntry { User = "q", Assistant = new string('x', chars), Steps = 1 }]);
+        return ChatHistory.PathFor(workspace, id);
+    }
+
+    [Fact]
+    public void Cache_stays_under_the_limit_and_reloads_evicted_files()
+    {
+        string a = Write("A-a", 60_000);
+        string b = Write("A-b", 60_000);
+        string c = Write("A-c", 60_000);
+        ChatHistory.ReadCacheLimit = new FileInfo(a).Length * 2;   // 只放得下两份
+
+        ChatHistory.ReadEntries(a);
+        ChatHistory.ReadEntries(b);
+        ChatHistory.ReadEntries(c);
+
+        Assert.True(ChatHistory.IsCached(c));
+        Assert.False(ChatHistory.IsCached(a));   // 最久未用的被淘汰
+        Assert.True(ChatHistory.ReadCacheStats.Bytes <= ChatHistory.ReadCacheLimit);
+
+        // 淘汰不等于丢数据：重读走文件，内容与原来一致
+        Assert.Equal(new string('x', 60_000), Assert.Single(ChatHistory.ReadEntries(a)).Assistant);
+    }
+
+    [Fact]
+    public void Delete_drops_the_cached_copy()
+    {
+        string workspace = Path.Combine(_root, "ws-del");
+        Directory.CreateDirectory(workspace);
+        ChatHistory.Write(workspace, "A-del", [new ChatEntry { User = "q", Assistant = "a", Steps = 1 }]);
+        string path = ChatHistory.PathFor(workspace, "A-del");
+        ChatHistory.ReadEntries(path);
+        Assert.True(ChatHistory.IsCached(path));
+
+        ChatHistory.Delete(workspace, "A-del");
+
+        Assert.False(ChatHistory.IsCached(path));
+    }
+}

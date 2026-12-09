@@ -55,6 +55,9 @@ namespace OpenLoop.Core.Store
         /// <summary>一轮 WebFetch 的抓取次数上限：查外部资料密集的任务（库源码、文档比对）8 次很快用满。</summary>
         public const string WebFetches = "limit.web_fetches";
 
+        /// <summary>Puppet 端口池大小（从 9090 起）：正式壳 + 一批 Bot 同时在场时用得上。</summary>
+        public const string PuppetPorts = "limit.puppet_ports";
+
         public const int DefaultWebFetches = 8;
 
         /// <summary>运行中多久没有思维链/工具输出就标成「睡眠」（秒）：用户据此发现可能卡住的会话。</summary>

@@ -3457,8 +3457,8 @@
   <data name="源码 {0} 低于运行版本 {1}：" xml:space="preserve">
     <value>源码 {0} 低于运行版本 {1}：</value>
   </data>
-  <data name="无法连接 Loop（I）：" xml:space="preserve">
-    <value>无法连接 Loop（I）：</value>
+  <data name="获取迭代计划失败：" xml:space="preserve">
+    <value>获取迭代计划失败：</value>
   </data>
   <data name="等待" xml:space="preserve">
     <value>等待</value>

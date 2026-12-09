@@ -3454,8 +3454,8 @@ Cancel = do not {1}</value>
   <data name="源码 {0} 低于运行版本 {1}：" xml:space="preserve">
     <value>Source {0} is older than running version {1}: </value>
   </data>
-  <data name="无法连接 Loop（I）：" xml:space="preserve">
-    <value>Cannot reach Loop (I): </value>
+  <data name="获取迭代计划失败：" xml:space="preserve">
+    <value>Failed to get iteration plan: </value>
   </data>
   <data name="等待" xml:space="preserve">
     <value>Waiting</value>

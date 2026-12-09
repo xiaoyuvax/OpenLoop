@@ -91,11 +91,39 @@ namespace OpenLoop.App
         /// <summary>Loop 侧的同一个道理：3 秒一次的 Loop 会话同步若每次 new，会反复丢弃连接池。</summary>
         private LoopApiClient _loopClient = null;
 
-        public MainForm()
-        {
+        /// <summary>Bot 模式（OpenBot）：工作区、名字；只这一种会话，界面裁掉多会话入口。</summary>
+        internal bool BotMode { get; private set; }
+        internal string BotWorkspace { get; private set; }
+        internal string BotName { get; private set; }
 
-            SurveyStore.Changed += OnSurveyStoreChanged;
-            SurveyStore.Answered += OnSurveyAnswered;
+        /// <summary>托盘图标（docs/DESIGN-BOT-MODE.md §2.7）：关窗=隐藏，退出走菜单/托盘右键。</summary>
+        private TrayIcon _tray;
+        private bool _exitRequested;
+
+        /// <summary>Bot 自愈接点（§5.2）：Bot 壳挂上后在每次快照里观察状态，判停滞/发呆/连续失败。</summary>
+        internal Action<string, int, bool, bool> SessionObserved { get; set; }
+
+        /// <summary>用户动了会话（发消息/停止）：自愈的连续计数清零。</summary>
+        internal Action UserActed { get; set; }
+
+        /// <summary>当前 Bot 会话 id（看门狗据此判断观察的是哪个会话）。</summary>
+        internal string BotSessionId => BotMode ? _sessions.FirstOrDefault()?.Id : null;
+
+        /// <summary>给 Bot 会话插一条宿主提示（自愈提示走这条，不进用户消息）。</summary>
+        internal void ShowBotNotice(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var session = _sessions.FirstOrDefault();
+            session?.View?.PostNotice(text);
+        }
+
+        public MainForm(bool botMode = false, string botWorkspace = null, string botName = null)
+        {
+            BotMode = botMode;
+            BotWorkspace = botWorkspace ?? "";
+            BotName = botName ?? "";
+
+            SurveyStore.Changed += OnSurveyStoreChanged;            SurveyStore.Answered += OnSurveyAnswered;
             InitializeComponent();
             DoubleBuffered = true;   // 拖动缩放时整窗重画走后台缓冲，少一层闪烁
             Icon = UiIcons.App;
@@ -109,6 +137,15 @@ namespace OpenLoop.App
                 _maxBoundsTimer.Stop();
                 if (WindowState == FormWindowState.Normal) ApplyMaximizedBounds();
             };
+            // 托盘：两种形态共享（关窗=隐藏，退出走菜单/托盘右键）
+            _tray = new TrayIcon(BotMode,
+                BotMode ? "OpenLoop Bot " + (string.IsNullOrWhiteSpace(BotName) ? "" : BotName) : "OpenLoop",
+                show: ShowFromTray,
+                exit: RequestExit,
+                newSession: BotMode ? null : () => OpenNewSessionTab(""),
+                rescanSkills: BotMode ? RescanSkills : null,
+                openWorkspace: OpenCurrentWorkspaceFolder,
+                openLogs: OpenLogsFolder);
             FormClosed += (_, _) =>
             {
                 Application.RemoveMessageFilter(_tabHoverFilter);
@@ -1157,6 +1194,16 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(_settings.Workspace))
                 _settings.Workspace = TryGetDevRepoWorkspace() ?? Directory.GetCurrentDirectory();
             await OpenCodeHub.RefreshAsync();
+
+            // Bot 模式：只建一个 Bot 会话并浮出成单窗口（不摆总览/标签栏、不恢复上次标签）
+            if (BotMode)
+            {
+                await OpenBotSessionAsync();
+                RestoreWindowBounds();
+                _ = RefreshCatalogAsync();
+                return;
+            }
+
             _tabs.SelectTab(_overviewPage);
             RestoreSessions();
             RestoreTabs();
@@ -1564,7 +1611,7 @@ namespace OpenLoop.App
             }
             catch (Exception ex)
             {
-                return Localization.T("无法连接 Loop（I）：") + ex.Message;
+                return Localization.T("获取迭代计划失败：") + ex.Message;
             }
 
             var plan = planned?.Plan ?? [];
@@ -1875,11 +1922,51 @@ namespace OpenLoop.App
             _overview.RefreshSessions(_sessions, _settings.Projects);
             // 表格视图开着且在前台（或已拖出成独立窗口）就一起刷：它列的是全局会话，状态与模型随时变
             if (_grid != null && GridShowing) _grid.RefreshRows();
+            UpdateTrayState();
+        }
+
+        /// <summary>托盘状态点（空闲/运行中/失败）：挂在已有的 3 秒刷新节拍上，不新开定时器。</summary>
+        private void UpdateTrayState()
+        {
+            if (_tray == null || IsDisposed) return;
+            var session = BotMode
+                ? _sessions.FirstOrDefault()
+                : _sessions.FirstOrDefault(s => s.State == SessionState.Running) ?? _sessions.FirstOrDefault();
+            bool failed = session?.Failed ?? false;
+            string state = session?.State == SessionState.Running ? "running" : "idle";
+            _tray.UpdateState(state, failed, session?.Title ?? BotName);
         }
 
         /// <summary>表格视图是否正在显示：在标签栏前台，或已拖出成独立窗口（两种情况都要跑定时刷新）。</summary>
         private bool GridShowing => _grid != null && _gridPage != null
             && (_floatingWindows.ContainsKey(_grid) || _tabs.SelectedTab == _gridPage);
+
+        /// <summary>
+        /// Bot 模式启动：建一个**新** Bot 会话并浮出成单窗口。
+        /// 不继承上次的会话（每次启动都是新的一次运行，§5.1），旧会话留在工作区的 .openloop/chats 里。
+        /// </summary>
+        private async Task OpenBotSessionAsync()
+        {
+            try
+            {
+                // 工作区固定为启动路径；不写进全局 Projects（Bot 的工作区不是用户项目）
+                string workspace = Paths.Normalize(BotWorkspace);
+                var session = CreateSession(workspace, title: BotName, botMode: true);
+                // Bot 自愈观察点（§5.2）：会话视图收到快照就喂给看门狗
+                if (session.View != null) session.View.SessionObserved = SessionObserved;
+                await Worker.CreateAsync(session.Id, workspace, _settings.Model ?? "", _settings.ReasoningEffort ?? "",
+                    default, "bot");
+                ShowSession(session);
+                FloatTabWindow(session.Page);
+                Text = "OpenBot · " + BotName;
+                AppLog.Info($"Bot 会话已建立：{session.Id}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("建立 Bot 会话失败", ex);
+                AppNotify.Show(this, "OpenBot", "建立会话失败：" + ex.Message, error: true);
+            }
+        }
 
         private void OnFormShown(object sender, EventArgs e)
         {
@@ -1909,13 +1996,23 @@ namespace OpenLoop.App
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
-            // 用户主动关窗（顶栏 X / 菜单退出 / Alt+F4 / 任务栏）必须二次确认；
-            // 迭代与主题切换走 Application.Exit()，CloseReason 为 ApplicationExitCall，不在此拦，免得自动重启被卡住。
-            if (e.CloseReason == CloseReason.UserClosing && MessageBox.Show(this,
+            // 顶栏 X / Alt+F4 / 任务栏关闭 = 缩到托盘，不是退出（docs/DESIGN-BOT-MODE.md §2.7）：
+            // 长期后台跑的壳/ Bot 被随手关掉就断了；真正退出走主菜单或托盘右键「退出」。
+            // 迭代与主题切换走 Application.Exit()（ApplicationExitCall），不在此拦，免得自动重启被卡住。
+            if (e.CloseReason == CloseReason.UserClosing && !_exitRequested)
+            {
+                e.Cancel = true;
+                Hide();
+                _tray?.HintHidden();
+                return;
+            }
+            // 菜单/托盘「退出」仍要二次确认（用户拍板：退出必须显式且可撤）
+            if (_exitRequested && e.CloseReason == CloseReason.UserClosing && MessageBox.Show(this,
                     Localization.T("ConfirmExit"), Localization.T("ConfirmExitTitle"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
+                _exitRequested = false;
                 e.Cancel = true;
                 return;
             }
@@ -1940,6 +2037,65 @@ namespace OpenLoop.App
             _workerClient?.Dispose();
             _loopClient?.Dispose();
             PuppetHost.Stop();
+            // 托盘最后收：Dispose 前先隐藏，否则图标残留在通知区（点不动也删不掉）
+            _tray?.Dispose();
+            _tray = null;
+        }
+
+        /// <summary>托盘「显示主窗口」/ 双击：从隐藏态恢复并激活。</summary>
+        private void ShowFromTray()
+        {
+            if (IsDisposed) return;
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+        }
+
+        /// <summary>托盘「退出」与主菜单「退出」都走这里：标记后关闭窗体（关窗流程负责收摊）。</summary>
+        private void RequestExit()
+        {
+            if (IsDisposed) return;
+            _exitRequested = true;
+            ShowFromTray();
+            Close();
+        }
+
+        /// <summary>托盘「重扫技能」（Bot 形态）：让 A 重新扫一遍 .openloop/skills。</summary>
+        private void RescanSkills()
+        {
+            string workspace = BotMode ? BotWorkspace : _settings.Workspace;
+            if (string.IsNullOrWhiteSpace(workspace)) return;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var payload = global::OpenLoop.Service.Loop.LocalActivation.Sync(workspace);
+                    AppLog.Info($"重扫技能：激活 {payload?.Skills?.Count ?? 0} 个 · {workspace}");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("重扫技能失败：" + ex.Message);
+                }
+            });
+        }
+
+        private void OpenCurrentWorkspaceFolder()
+        {
+            string workspace = BotMode ? BotWorkspace : (_sessions.FirstOrDefault()?.Workspace ?? _settings.Workspace);
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(workspace) { UseShellExecute = true }); }
+            catch (Exception ex) { AppLog.Warn("打开工作区目录失败：" + ex.Message); }
+        }
+
+        private void OpenLogsFolder()
+        {
+            string logs = Path.Combine(global::OpenLoop.Service.Runtime.AppPaths.DataRoot, "logs");
+            try
+            {
+                Directory.CreateDirectory(logs);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(logs) { UseShellExecute = true });
+            }
+            catch (Exception ex) { AppLog.Warn("打开日志目录失败：" + ex.Message); }
         }
 
         private async Task RefreshCatalogAsync()
@@ -1959,7 +2115,7 @@ namespace OpenLoop.App
 
         private Session CreateSession(string workspace, string sessionId = null, string title = null,
             DateTime? startedAt = null, DateTime? lastActiveAt = null, int steps = 0, bool titleManual = false,
-            bool cold = false, bool isSideWork = false)
+            bool cold = false, bool isSideWork = false, bool botMode = false)
         {
             workspace = Paths.Normalize(workspace);
             //同一目录的不同写法（盘符大小写、斜杠、尾分隔符）算同一个项目：复用既有写法，不再新增一条
@@ -1989,7 +2145,10 @@ namespace OpenLoop.App
                 Steps = steps,
                 ManualTitle = titleManual,
                 ColdHistory = cold,
-                IsSideWork = isSideWork
+                IsSideWork = isSideWork,
+                Mode = botMode
+                    ? global::OpenLoop.Service.Sessions.SessionModes.Bot
+                    : global::OpenLoop.Service.Sessions.SessionModes.Worker
             };
             session.CustomTitle = title;
             // 旁路会话：标题由 Title getter 统一拼「旁路 ·」前缀，这里存原始内容（去掉已带的前缀，避免恢复时重复拼）
@@ -3029,9 +3188,9 @@ namespace OpenLoop.App
                 return;
             }
 
-            // 先收走其它会话页（CloseTab 只摘页面，会话与视图继续活着），再挂平铺页
+            // 先收走其它会话页（CloseTab 只摘页面，会话与视图继续活着；这些会话马上要进平铺，别释放视图），再挂平铺页
             foreach (var other in _tabs.Pages.ToList())
-                if (other.Tag is Session or LoopView or PuppetView or NewSessionView) CloseTab(other);
+                if (other.Tag is Session or LoopView or PuppetView or NewSessionView) CloseTab(other, releaseView: false);
 
             OpenTiledPage(Localization.T("平铺视图"), items);
         }
@@ -3183,9 +3342,9 @@ namespace OpenLoop.App
             // 主控固定到首位：协作视图里它永远排第一并带专属高亮（与普通平铺视图同一个「固定」语义）
             var pinnedItem = items.FirstOrDefault(i => ReferenceEquals(i.Owner, initiator));
             if (pinnedItem != null) pinnedItem.Pinned = true;
-            // 收进平铺的会话不再占标签页（CloseTab 只摘页面，会话与视图继续活着）
+            // 收进平铺的会话不再占标签页（CloseTab 只摘页面，视图马上要在方块里显示，不能释放）
             foreach (var item in items)
-                if (item.Page.Parent != null) CloseTab(item.Page);
+                if (item.Page.Parent != null) CloseTab(item.Page, releaseView: false);
             OpenTiledPage(Localization.T("协作：") + items[0].Page.Text, items, collab: true);
         }
 
@@ -3577,7 +3736,7 @@ namespace OpenLoop.App
             }
         }
 
-        private void CloseTab(AntdUI.TabPage page)
+        private void CloseTab(AntdUI.TabPage page, bool releaseView = true)
         {
             // 关平铺视图 = 把里面的会话还原成普通标签页
             if (page.Tag is TiledView tiled)
@@ -3614,11 +3773,32 @@ namespace OpenLoop.App
             {
                 // 会话页关掉就释放 WebView2（页面重开时由 ShowBrowser 重建）
                 session.View?.CloseBrowserPage();
+                if (releaseView) ReleaseSessionView(session);
             }
 
             if (selected) _tabs.SelectTab(_overviewPage);
             RefreshOverview();
             SaveOpenTabs();
+        }
+
+        /// <summary>
+        /// 会话页关掉了：把视图与轮次从内存里放下（重开时 <see cref="EnsureView"/> 按对话文件重建）。
+        /// 只在会话确实停手时做——运行中、旁路在跑、等回调、还在平铺视图里显示、正在往平铺里搬的，
+        /// 视图与 Book 都得留着，否则会打断这一轮或让方块变空。
+        /// </summary>
+        private void ReleaseSessionView(Session session)
+        {
+            if (session?.View is not { } view) return;
+            if (session.State == SessionState.Running || view.AnyBusy || view.SideBusy) return;
+            if (session.Waiting > 0 || session.CollabWaiting > 0) return;
+            if (InTiled(session)) return;
+            if (view.HasDraft) return;   // 没发出去的草稿/附件会随视图一起丢，留着这一份视图
+
+            session.ReleasedTurns = session.Book.Turns.Count;
+            session.View = null;
+            session.Page?.Controls.Remove(view);
+            view.Dispose();
+            session.Book.Clear();
         }
 
         private bool OnClosingPage(object sender, AntdUI.ClosingPageEventArgs e)
@@ -4421,11 +4601,15 @@ namespace OpenLoop.App
             [
                 new AntdUI.ContextMenuStripItem(Localization.T("MenuNewSession"))
                 {
-                    ID = "new", IconSvg = UiIcons.Of(UiIcons.Plus, UiStyle.Text)
+                    ID = "new", IconSvg = UiIcons.Of(UiIcons.Plus, UiStyle.Text),
+                    // Bot 形态：只有一个会话，没有「新建」
+                    Enabled = !BotMode
                 },
                 new AntdUI.ContextMenuStripItem(Localization.T("MenuSessionList"))
                 {
-                    ID = "list", IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text)
+                    ID = "list", IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Text),
+                    // Bot 形态：没有多会话总览（历史走 /tcf bot，§14.3）
+                    Enabled = !BotMode
                 },
                 new AntdUI.ContextMenuStripItem(Localization.T("MenuNotifications"))
                 {
@@ -4434,7 +4618,9 @@ namespace OpenLoop.App
                 new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("MenuLoop"))
                 {
-                    ID = "loop", IconSvg = UiIcons.Of(UiIcons.Loop, UiStyle.Text)
+                    ID = "loop", IconSvg = UiIcons.Of(UiIcons.Loop, UiStyle.Text),
+                    // Bot 形态：没有 I，也就没有 Loop 会话
+                    Enabled = !BotMode
                 },
                 new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("MenuTheme"))
@@ -4490,7 +4676,7 @@ namespace OpenLoop.App
                     case "settings": OpenSettings(); break;
                     case "improve": ImproveCurrentPage(); break;
                     case "about": ShowAbout(); break;
-                    case "exit": Close(); break;
+                    case "exit": RequestExit(); break;
                 }
             }
             finally

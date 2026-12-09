@@ -122,6 +122,10 @@ namespace OpenLoop.App
         public const string Loop =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 3a7 7 0 100 14 7 7 0 000-14zm0 4a3 3 0 110 6 3 3 0 010-6z'/></svg>";
 
+        /// <summary>Bot 标识：机器人（第三种会话类型，与 Worker 的状态点、Loop 的同心圆都不同）。</summary>
+        public const string Bot =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M11 2h2v2h2.5A3.5 3.5 0 0119 7.5V9h1a1 1 0 011 1v5a1 1 0 01-1 1h-1v1.5a3.5 3.5 0 01-3.5 3.5h-7A3.5 3.5 0 015 17.5V16H4a1 1 0 01-1-1v-5a1 1 0 011-1h1V7.5A3.5 3.5 0 018.5 4H11zM8.5 6A1.5 1.5 0 007 7.5v10A1.5 1.5 0 008.5 19h7a1.5 1.5 0 001.5-1.5v-10A1.5 1.5 0 0015.5 6zM9 10h2v2H9zm4 0h2v2h-2zM9.5 14h5v1.5h-5z'/></svg>";
+
         /// <summary>协作视图：发起方与协作会话共用的图标（协作期间替换会话状态图标）。</summary>
         public const string Collab =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M8 11a3 3 0 110-6 3 3 0 010 6zm8 0a3 3 0 110-6 3 3 0 010 6zM2 20c0-3 2.7-5 6-5s6 2 6 5v1H2zm12.5-5c3 0 5.5 1.8 5.5 4.6V21h-5v-1c0-1.9-.7-3.6-1.9-4.8.5-.1.9-.2 1.4-.2z'/></svg>";

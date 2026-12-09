@@ -364,6 +364,17 @@ namespace OpenLoop.Service.Config
             }
         }
 
+        /// <summary>
+        /// 某个工作区**生效的**设置：全局 + 工作区覆盖层（<c>&lt;workspace&gt;/.openloop/settings.json</c>）。
+        /// 没有覆盖层就与 <see cref="Load"/> 等价。只读，不建目录。
+        /// </summary>
+        public static AppSettings For(string workspace)
+        {
+            var global = Load();
+            var overlay = WorkspaceSettings.Load(workspace);
+            return overlay == null ? global : overlay.Apply(global);
+        }
+
         private static AppSettings Migrate(AppSettings settings)
         {
             settings.Providers ??= [];

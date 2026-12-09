@@ -291,7 +291,7 @@ namespace OpenLoop.Service.Worker
 
             // 网页/API 新建时没带模型：最近用过的第一条，与下拉置顶一致
             if (string.IsNullOrWhiteSpace(session.Model))
-                session.Model = OpenLoop.Service.Models.ModelCatalog.DefaultModel(session.Settings());
+                session.Model = OpenLoop.Service.Models.ModelCatalog.DefaultModel(session.EffectiveSettings());
 
             session.ModelChanged = entries.Any(e => !string.IsNullOrWhiteSpace(e?.Model)
                 && !string.Equals(e.Model, session.Model, StringComparison.OrdinalIgnoreCase));
@@ -299,7 +299,7 @@ namespace OpenLoop.Service.Worker
             // 上下文上限存进会话：快照（每 250ms 一次）只读字段，不再按模型去查设置与上限表
             try
             {
-                session.ContextLimit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.Settings());
+                session.ContextLimit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings());
             }
             catch (Exception ex)
             {
@@ -543,7 +543,7 @@ namespace OpenLoop.Service.Worker
                 if (history.Count < 2) return new() { Error = "上下文太短，没有可压缩的部分。" };
 
                 int before = AgentContext.EstimateTokens(history);
-                var settings = session.Settings();
+                var settings = session.EffectiveSettings();
                 var policy = FeatureCatalog.PolicyOf(session.Workspace);
                 List<LlmMessage> compacted;
                 try
@@ -897,14 +897,14 @@ namespace OpenLoop.Service.Worker
             bool progressStatus = false;
             var request = new WorkerRunRequest
             {
-                Settings = session.Settings(),
+                Settings = session.EffectiveSettings(),
                 Workspace = session.Workspace,
                 Model = session.Model,
                 Effort = session.Effort,
                 SessionId = session.Id,
                 // Bot 会话：没有协作、没有会话互读（工具连名字都不出现），提示词另加角色附录
                 Mode = session.Mode,
-                Collab = !Sessions.SessionModes.IsBot(session.Mode) && session.Settings().EnableCollab
+                Collab = !Sessions.SessionModes.IsBot(session.Mode) && session.EffectiveSettings().EnableCollab
                     ? this : null,
                 SessionReader = Sessions.SessionModes.IsBot(session.Mode) ? null : this,
                 // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮）
@@ -1199,7 +1199,7 @@ namespace OpenLoop.Service.Worker
                         });
                     turn.Timeline = turn.TimelineRun?.Render() ?? turn.Timeline;
                     if (turn.TimelineRun != null) turn.TimelineRun.FeedAnswerTail(turn.Assistant);
-                    turn.Phases = PhasesOf(turn, RunTimeline.StyleOf(session.Settings().StreamStyle));
+                    turn.Phases = PhasesOf(turn, RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle));
 
                     session.Steps = result.Steps;
                     session.Outcome = result.Outcome;
@@ -1576,8 +1576,8 @@ namespace OpenLoop.Service.Worker
                     ToolLines = t.ToolLines,
                     Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                     // 写盘时的分段档位：SlimForStorage 据此判 step-tools 档的 Timeline 能否重建（null=旧文件）
-                    StreamStyle = RunTimeline.StyleOf(session.Settings().StreamStyle).ToString(),
-                    Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle))
+                    StreamStyle = RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle).ToString(),
+                    Phases = PhasesOf(t, RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle))
                         .Select(p => new ChatPhaseEntry
                         {
                             Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
@@ -1644,7 +1644,7 @@ namespace OpenLoop.Service.Worker
                 workspace = session.Workspace;
                 id = session.Id;
                 model = session.Model;
-                settings = session.Settings();
+                settings = session.EffectiveSettings();
                 // 一次收尾只记一次：记满会让一波 429 窗口烧掉整个会话的预算，之后每轮都直接放弃
                 if (useModel) session.TitleAttempts = attempts + 1;
             }
@@ -1681,7 +1681,7 @@ namespace OpenLoop.Service.Worker
 
         private ApprovalDecision Approve(Session session, ApprovalRequest request, CancellationToken ct)
         {
-            var settings = session.Settings();
+            var settings = session.EffectiveSettings();
             var (outside, sensitive) = WorkspacePermissions.Get(session.Workspace);
             if (settings.AutoApprove) return ApprovalDecision.AllowOnce;
             if (request.Kind == ApprovalKind.OutsideWorkspace && (outside || settings.AllowOutsideWorkspace))
@@ -1808,7 +1808,7 @@ namespace OpenLoop.Service.Worker
             ContextTokens = session.ContextTokens,
             ContextLimit = session.ContextLimit > 0
                 ? session.ContextLimit
-                : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.Settings()),
+                : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             Steps = session.Steps,
             ActivationVersion = session.ActivationVersion,
             FeatureCount = session.FeatureCount,
@@ -1829,7 +1829,7 @@ namespace OpenLoop.Service.Worker
                 Reasoning = t.Reasoning,
                 ToolLines = t.ToolLines,
                 Timeline = t.TimelineRun?.Render() ?? t.Timeline,
-                Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle)),
+                Phases = PhasesOf(t, RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle)),
                 Steps = t.Steps,
                 Ms = t.Ms,
                 Streaming = t.Streaming,

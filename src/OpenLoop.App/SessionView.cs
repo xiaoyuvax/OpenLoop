@@ -559,6 +559,9 @@ namespace OpenLoop.App
             set => _txtInput.Text = value;
         }
 
+        /// <summary>输入框里还有没发出去的内容（草稿 / 附件）：释放视图会丢掉它们，宿主据此跳过回收。</summary>
+        internal bool HasDraft => _txtInput.Text.Length > 0 || _attachments.Count > 0;
+
         /// <summary>
         /// 宿主把新建会话页收集的附件带进会话（与附件按钮/拖放同一套上限与去重）；
         /// 返回是否有文件因超过上限被丢弃。
@@ -827,6 +830,7 @@ namespace OpenLoop.App
                 spec = kind is TargetSpec.FileKind or TargetSpec.FolderKind
                     ? TargetSpec.FromPath(workspace, path, ApproveOutside)
                     : kind == TargetSpec.GlobalAgentsKind ? TargetSpec.GlobalAgents()
+                    : kind == TargetSpec.BotSessionsKind ? TargetSpec.BotSessionsSpec(workspace)
                     : kind == TargetSpec.AgentsKind ? TargetSpec.Agents(workspace) : TargetSpec.Prompt(workspace);
             }
             catch (Exception ex)
@@ -1454,6 +1458,16 @@ namespace OpenLoop.App
                 return (false, Localization.T("SessionQueueUpdated"));
             }
 
+            // /tcf bot（仅 Bot 形态）：左栏看本工作区的 Bot 历史（§14.3）。
+            // 它是 TCF 目标（Kind=botsessions），由宿主设施读 .openloop/chats，不经 agent；纯只读。
+            if (IsBotSession && IsCommand(text, "/tcf")
+                && string.Equals(text["/tcf".Length..].Trim(), "bot", StringComparison.OrdinalIgnoreCase))
+            {
+                OpenTarget(TargetSpec.BotSessionsKind);
+                _txtInput.Clear();
+                return (true, Localization.T("SessionTargetOpened"));
+            }
+
             // /tcf [路径]：不带路径 = 工作区文件夹；写法不要求精确（plan.md、docs/plan.md、/docs/plan.md 都行），
             // 命中文件夹开文件夹管理器，命中文件按扩展名选编辑器（svg / html / gltf 带预览）
             if (TargetFileCommand(text, out string targetPath, out string targetRequest))
@@ -1548,6 +1562,15 @@ namespace OpenLoop.App
         /// <summary>识别 /btw、/fork；返回 true 表示这条输入已被命令消费。</summary>
         private bool TryRunCommand(string text)
         {
+            // Bot 形态（§3.2）：会派生别的会话或拉起 Loop 的命令一律不执行。
+            // 命令表里也把它们去掉（见 AvailableCommands），这里再兜一道，防止手敲绕过去。
+            if (IsBotSession && IsBotForbiddenCommand(text))
+            {
+                Notify(Localization.T("Bot 模式不支持这个命令"),
+                    Localization.T("Bot 只有一个固定会话，不能派生别的会话或拉起 Loop。"), error: true);
+                return true;
+            }
+
             if (IsCommand(text, "/btw"))
             {
                 string request = text[4..].Trim();
@@ -2132,9 +2155,19 @@ namespace OpenLoop.App
         {
             try
             {
-                var settings = _settings();
-                apply(settings);
-                settings.Save();
+                // Bot 会话：运行参数写工作区覆盖层（&lt;workspace&gt;/.openloop/settings.json），
+                // 不写全局——否则 Bot 里换个模型就把正式 OpenLoop 的默认模型改掉了（§4.4）。
+                if (Session != null && OpenLoop.Service.Sessions.SessionModes.IsBot(Session.Mode))
+                {
+                    var settings = AppSettings.Load();   // 以全局为底，改完只把结果抄进覆盖层
+                    apply(settings);
+                    WorkspaceSettings.Capture(settings).Save(Session.Workspace);
+                    return;
+                }
+
+                var global = _settings();
+                apply(global);
+                global.Save();
             }
             catch (Exception ex)
             {
@@ -2597,9 +2630,48 @@ namespace OpenLoop.App
         }
 
         /// <summary>把 A 的快照映射到本地对话：新轮次建 turn，已有的更新正文/工具行/思考区。</summary>
+        /// <summary>Bot 自愈观察钩子（§5.2）：MainForm 在 Bot 模式下转发给看门狗。</summary>
+        internal Action<string, int, bool, bool> SessionObserved { get; set; }
+
+        /// <summary>本会话是不是 Bot 会话（<c>mode=bot</c>）：命令集与提示词按它裁（§3.2）。</summary>
+        internal bool IsBotSession => Session != null
+            && OpenLoop.Service.Sessions.SessionModes.IsBot(Session.Mode);
+
+        /// <summary>Bot 形态禁用的命令：都会派生别的会话或拉起 Loop（§3.2）。</summary>
+        private static readonly HashSet<string> BotForbiddenCommands = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "/btw", "/complain", "/fork", "/new", "/report"
+        };
+
+        private static bool IsBotForbiddenCommand(string text)
+        {
+            string head = (text ?? "").Trim().Split(' ', '\t', '\n')[0];
+            return BotForbiddenCommands.Contains(head);
+        }
+
+        /// <summary>本会话可见的命令表：Bot 形态去掉派生类命令（候选浮层也用它），并入 /tcf bot 历史入口。</summary>
+        internal (string Command, string Description)[] AvailableCommands
+        {
+            get
+            {
+                if (!IsBotSession) return Commands;
+                return Commands
+                    .Where(c => !BotForbiddenCommands.Contains(c.Command))
+                    .Append(("/tcf bot", Localization.T("看本工作区的 Bot 历史（只读）")))
+                    .ToArray();
+            }
+        }
+
         private void ApplySnapshot(WorkerSessionSnapshot snapshot)
         {
             if (snapshot == null) return;
+            // Bot 自愈（§5.2）：Bot 壳挂上后由这里观察状态，判停滞/发呆/连续失败。
+            // 放在 revision 去重之前：即使版本没变，看门狗的停滞计时也要按真实时间推进。
+            SessionObserved?.Invoke(snapshot.State,
+                snapshot.Turns?.LastOrDefault()?.Steps ?? 0,
+                !string.IsNullOrWhiteSpace(snapshot.Turns?.LastOrDefault()?.Assistant),
+                string.Equals(snapshot.Outcome, "error", StringComparison.OrdinalIgnoreCase));
+
             // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）
             if (snapshot.Revision > 0)
             {

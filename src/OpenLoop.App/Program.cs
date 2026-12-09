@@ -30,6 +30,19 @@ namespace OpenLoop.App
                 ShellUpdate.Restart(args);
                 return;
             }
+            // Bot 模式的体检：--bot-init 做完就退出，不开窗口（docs/DESIGN-BOT-MODE.md §12.3）
+            if (OpenLoop.Service.Shell.BotInit.IsRequested(args))
+            {
+                OpenLoop.Service.Shell.BotInit.Run(
+                    BotShell.ResolveWorkspace(args), OpenLoop.Service.Shell.BotInit.IsPortable(args));
+                return;
+            }
+            // Bot 模式：单会话窗口 + 只拉 A（docs/DESIGN-BOT-MODE.md）
+            if (BotShell.IsRequested(args))
+            {
+                BotShell.Run(args);
+                return;
+            }
 
             // 正式壳单实例（F-5b062a6b 同源问题）：壳是唯一的 Supervisor，两个壳会各拉起一套 A/I、
             // 抢同一批端口与 runtime 文件。helper 分支在上面已返回，只有正式壳会走到这里持锁。
@@ -99,6 +112,9 @@ namespace OpenLoop.App
             var store = new VersionStore();
             // 只换壳的交接：公开本进程 pid，留在旧壳下的 A/I 认领后改守护这里，重启前后的会话不断
             ShellHandoff.PublishShell();
+            // 在场壳清单：A/I 父壳退出时据此改守护在场的另一个壳（正式壳 + Bot 共用同一个 A，§2.5）
+            ShellRegistry.Register("shell", "", "OpenLoop", "");
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { ShellRegistry.Unregister(); } catch { } };
             using var supervisor = new Supervisor(message => AppLog.Info(message), store,
                 alert: (title, text) => HealthAlert(title, text));
             supervisor.PruneArchives();

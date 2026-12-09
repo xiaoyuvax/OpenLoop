@@ -56,7 +56,8 @@ namespace OpenLoop.App
                 sb.AppendLine();
                 sb.Append("- ").Append(session.Title).Append(" · ").Append(session.Id)
                     .Append(" · ").Append(LoopCollabHost.StateText(session.State)).Append(" · ")
-                    .Append(session.Book.Turns.Count).Append(" 轮 · ").Append(session.Workspace);
+                    .Append(session.Book.Turns.Count > 0 ? session.Book.Turns.Count : session.ReleasedTurns)
+                    .Append(" 轮 · ").Append(session.Workspace);
                 // 异常结束的会话在清单里就要能看到原因，不必再逐条读轮次
                 var last = session.Book.Turns.LastOrDefault();
                 if (session.State == SessionState.Interrupted
@@ -68,7 +69,13 @@ namespace OpenLoop.App
 
         internal static string Describe(Session session, int offset, int step, int count, int steps, string query)
             => SessionQuery.Render(session.Title, LoopCollabHost.StateText(session.State),
-                TurnsOf(session.Book.Turns), offset, step, count, steps, query);
+                TurnsOf(TurnsOf(session)), offset, step, count, steps, query);
+
+        /// <summary>关闭过标签页的会话轮次已从内存里放下：按对话文件重读一份（只给查阅工具用）。</summary>
+        private static IReadOnlyList<ChatTurn> TurnsOf(Session session)
+            => session.Book.Turns.Count > 0 || session.ReleasedTurns == 0
+                ? session.Book.Turns
+                : ChatStore.Load(session.Workspace, session.Id);
 
         /// <summary>壳里的一轮投影成查阅工具的通用形状（与 Worker/Loop 宿主同一套渲染）。</summary>
         internal static IReadOnlyList<SessionTurnText> TurnsOf(IEnumerable<ChatTurn> turns)

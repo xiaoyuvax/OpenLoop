@@ -70,6 +70,8 @@ namespace OpenLoop.App
         /// <summary>图标模板与本色：Worker 用状态点，旁路 / Puppet 用列表，Loop 用 Loop 形，协作另有图标。</summary>
         private static (string Template, Color Color) ShapeOf(object owner) => owner switch
         {
+            // Bot 会话：机器人图标（第三种会话类型，与 Worker 的状态点、Loop 的同心圆都不同）
+            Session s when s.IsBot => (UiIcons.Bot, StateInk(s.State, s.IsSideWork)),
             Session s when s.IsSideWork => (UiIcons.List, UiStyle.Puppet),
             Session s => (UiIcons.DotShape, StateInk(s.State, s.IsSideWork)),
             LoopView => (UiIcons.Loop, UiStyle.Loop),
@@ -97,8 +99,14 @@ namespace OpenLoop.App
 
         /// <summary>冷会话（表格里只拿到行字段）的图标入口。</summary>
         public static string Icon(SessionVisualKind kind, SessionState state, bool isLoop, bool sideWork, int phase)
+            => Icon(kind, state, isLoop, sideWork, phase, isBot: false);
+
+        /// <summary>同上，带 Bot 标记（表格里的冷 Bot 会话也要机器人图标）。</summary>
+        public static string Icon(SessionVisualKind kind, SessionState state, bool isLoop, bool sideWork,
+            int phase, bool isBot)
         {
-            var (template, color) = isLoop ? (UiIcons.Loop, UiStyle.Loop)
+            var (template, color) = isBot ? (UiIcons.Bot, StateInk(state, sideWork))
+                : isLoop ? (UiIcons.Loop, UiStyle.Loop)
                 : sideWork ? (UiIcons.List, UiStyle.Puppet)
                 : (UiIcons.DotShape, StateInk(state, sideWork));
             return Icon(kind, null, template, color, phase);

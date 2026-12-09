@@ -4,13 +4,21 @@ using Xunit;
 
 namespace OpenLoop.Service.Tests
 {
+    /// <summary>
+    /// 模型上下文上限的查表与覆盖逻辑。
+    /// 与写 "context-learned.json" 的用例串行：LearnedContextLimit 的 StoreDir / _loaded 是进程级静态，
+    /// 并行跑时别的用例会把缓存换成它自己的目录，本类就会读到脏数据（既有 flaky）。
+    /// </summary>
+    [Collection("learned-context")]
     public class ModelContextTests
     {
         // 学到的上限会落盘：测试指到临时目录，别把用例的假模型 id 写进用户运行态。
-        static ModelContextTests()
+        // 每个用例前都重置：只用静态构造不够——并行时别的用例可能在这之后又换过目录。
+        public ModelContextTests()
         {
             OpenLoop.Core.Agent.LearnedContextLimit.StoreDir =
                 Path.Combine(Path.GetTempPath(), "openloop-learned-tests");
+            OpenLoop.Core.Agent.LearnedContextLimit.Reset();
         }
         [Fact]
         public void KnownTableFillsModelsWithoutProviderMetadata()

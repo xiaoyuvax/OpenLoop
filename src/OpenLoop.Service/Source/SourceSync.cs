@@ -326,7 +326,7 @@ namespace OpenLoop.Service.Source
             if (!ComponentCatalog.SameUrl(origin, OpenLoopUrl)) return (true, origin);
             if (!verify) return (true, origin);
 
-            var dry = await GitAsync(["-C", root, "push", "--dry-run", "origin", "HEAD"], ct, TimeSpan.FromSeconds(30));
+            var dry = await GitAsync(["-C", root, "push", "--dry-run", "origin", "HEAD"], ct, TimeSpan.FromSeconds(8));
             if (dry.Ok) return (true, origin);
             string why = FirstLine(dry.Error);
             return (false, $"origin 指向官方仓库 {origin}，非作者没有推送权限（{why}）");
@@ -354,7 +354,8 @@ namespace OpenLoop.Service.Source
 
             // 只 fetch：工作树里可能有 Loop 的改动，绝不 reset/checkout。
             // fetch 失败不改变本地判定：二进制照常运行，拉不动的说明留给迭代窗口。
-            await GitAsync(["-C", root, "fetch", "--depth", "1", "origin"], ct, TimeSpan.FromMinutes(2));
+            // 短超时：这是「上游有新源码」的提示，GitHub 拉不动时快速失败，不能拖垮本地迭代计划。
+            await GitAsync(["-C", root, "fetch", "--depth", "1", "origin"], ct, TimeSpan.FromSeconds(8));
             return null;
         }
 

@@ -15,7 +15,8 @@ namespace OpenLoop.App
 
     /// <summary>
     /// 一个并行会话：拥有自己的对话、工作目录和 Loop 状态。
-    /// 关闭标签页只是移除页面，会话与视图继续存活（任务不会被停止）。
+    /// 关闭标签页只是移除页面，会话继续存活（任务不会被停止）；页面关掉后视图与轮次会从内存里放下
+    /// （<see cref="MainForm"/> 的 ReleaseSessionView），重开时按对话文件重建。
     /// </summary>
     internal sealed class Session
     {
@@ -64,6 +65,9 @@ namespace OpenLoop.App
         public AntdUI.TabPage Page { get; set; }
         public SessionView View { get; set; }
 
+        /// <summary>视图释放时记下的轮数：Book 已清空，会话清单（ReadSession）仍要显示规模。</summary>
+        public int ReleasedTurns { get; set; }
+
         /// <summary>
         /// 全文搜索命中的子行（只在内存，不落盘）：会话列表按它挂树形子行；
         /// 由 <see cref="SessionSearchIndex"/> 在后台算好后填进来，搜索词变空时清掉。
@@ -86,6 +90,12 @@ namespace OpenLoop.App
 
         /// <summary>[Loop] 页的行：标题按 Loop 规格带前缀。</summary>
         public bool IsLoop { get; init; }
+
+        /// <summary>Bot 会话（OpenBot）：界面用机器人图标区分，普通壳里只读。</summary>
+        public bool IsBot => string.Equals(Mode, global::OpenLoop.Service.Sessions.SessionModes.Bot, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>会话类型（worker | bot）：从快照读回来，决定图标与只读。</summary>
+        public string Mode { get; set; } = global::OpenLoop.Service.Sessions.SessionModes.Worker;
 
         /// <summary>旁路会话（/btw 跑完落成的一份历史）：标题带「旁路 ·」前缀，会话列表用旁路图标；只在用户点开时才成标签页。</summary>
         public bool IsSideWork { get; init; }

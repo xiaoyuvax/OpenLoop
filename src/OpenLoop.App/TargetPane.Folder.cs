@@ -166,7 +166,11 @@ namespace OpenLoop.App
             menu.Items.Add(Menu(Localization.T("TargetFolderOpenFile"), selected != null && !folder, () => FileOpenRequested?.Invoke(selected)));
             menu.Items.Add(Menu(Localization.T("TargetFolderReveal"), true, () => Reveal(selected ?? _spec.Path)));
             menu.Items.Add(Menu(Localization.T("Refresh"), true, RefreshTree));
-            menu.Closed += (_, _) => menu.Dispose();
+            menu.Closed += (_, _) =>
+            {
+                if (IsDisposed || !IsHandleCreated) menu.Dispose();
+                else BeginInvoke(new Action(menu.Dispose));
+            };
             menu.Show(_tree, at);
         }
 

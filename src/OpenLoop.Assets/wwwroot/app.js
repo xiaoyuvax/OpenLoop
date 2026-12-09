@@ -3296,6 +3296,26 @@ function App() {
     if (data?.workspace) localStorage.setItem('openloop.workspace', data.workspace);
   };
 
+  // Bot 形态（docs/DESIGN-BOT-MODE.md §5.4）：只有一个会话，不显示会话列表与标签栏。
+  // 直接渲染第一条（Bot 会话），历史由桌面壳的 /tcf bot 提供，Web 侧不放派生入口。
+  const botMode = !!caps?.bot;
+  const botSession = botMode
+    ? sessions.find(s => s.workspace === (caps?.botWorkspace || s.workspace)) || sessions[0]
+    : null;
+
+  useEffect(() => {
+    if (!botMode || !botSession?.id || snapshot?.id === botSession.id) return;
+    // Bot 单会话页：进来就把那一条的完整快照拉下来（不走 tabs / activeKey）
+    let alive = true;
+    (async () => {
+      try {
+        const data = await api('/api/sessions/' + encodeURIComponent(botSession.id));
+        if (alive && data) setSnapshot(data);
+      } catch { /* 稍后轮询会补上 */ }
+    })();
+    return () => { alive = false; };
+  }, [botMode, botSession?.id, snapshot?.id]);
+
   useEffect(() => {
     if (!activeId) return;
     const base = activeBase;
@@ -3496,14 +3516,24 @@ function App() {
     };
   };
 
-  const tabItems = caps?.worker
-    ? [{ key: 'overview', label: tabLabel(t('会话')), closable: false }, ...tabs.map(sessionTab)]
-    : [];
-  if (caps?.loop) tabItems.push({ key: 'loop', label: 'Harness', closable: false });
+  const tabItems = botMode
+    ? []
+    : caps?.worker
+      ? [{ key: 'overview', label: tabLabel(t('会话')), closable: false }, ...tabs.map(sessionTab)]
+      : [];
+  if (!botMode && caps?.loop) tabItems.push({ key: 'loop', label: 'Harness', closable: false });
 
   let page;
   if (caps == null) page = h('div', { style: { padding: 40, textAlign: 'center' } }, h(Muted, null, status || t('正在连接…')));
-  else if (activeKey === 'overview') {
+  else if (botMode) {
+    // Bot 单会话页：直接渲染那一条（没有标签栏、没有会话列表、没有新建/删除）
+    page = h(SessionPage, {
+      snapshot, models, recent, images, shot, setShot, reloadModels, caps,
+      activeId: botSession?.id || '',
+      base: '/api/sessions', role: 'worker',
+      onModel: (m, e) => botSession?.id && post(`/api/sessions/${botSession.id}/model`, { model: m, effort: e })
+    });
+  } else if (activeKey === 'overview') {
     page = h(OverviewPage, {
       sessions, project, setProject, onOpen: openSession,
       onNew: () => { setNewWorkspace(project || caps?.workspace || ''); setNewOpen(true); },
@@ -3531,7 +3561,8 @@ function App() {
   },
     h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', background: '#f5f6f7' } },
       h(TopBar, { menu, onSettings: () => setSettingsOpen(true), onNotifications: () => setNotifOpen(true) }),
-      h('div', { style: { flex: 'none', background: '#fff', padding: '0 12px' } },
+      // Bot 形态不显示标签栏（只有一个会话，§5.4）
+      botMode ? null : h('div', { style: { flex: 'none', background: '#fff', padding: '0 12px' } },
         h(Tabs, {
           type: 'editable-card', size: 'small', hideAdd: true,
           activeKey, items: tabItems,

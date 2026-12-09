@@ -70,8 +70,19 @@ namespace OpenLoop.Service.Host
                         Say($"[{role}] 壳已重启，改守护新壳 pid {next}");
                         // 发现文件可能被顺延端口存活的假实例覆盖过：改守护时重写自己的登记（F-5b062a6b）
                         try { host.Reannounce(); } catch { }
+                        return next;
                     }
-                    return next;
+
+                    // 多个壳共用同一个 A（正式壳 + 若干 Bot）：拉起自己的壳退出了，但别的壳还在用我，
+                    // 就改守护那个壳而不是跟着死（§2.5）。找不到别的活壳才退出。
+                    int other = OpenLoop.Service.Shell.ShellRegistry.FindLiveShell("shell");
+                    if (other > 0)
+                    {
+                        Say($"[{role}] 拉起我的壳已退出，改守护在场的另一个壳 pid {other}");
+                        try { host.Reannounce(); } catch { }
+                        return other;
+                    }
+                    return 0;
                 })
                 : null;
             if (parent > 0) Console.WriteLine($"[{role}] 守护父进程 {parent}");

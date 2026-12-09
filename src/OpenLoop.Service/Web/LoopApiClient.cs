@@ -160,10 +160,10 @@ namespace OpenLoop.Service.Web
             return all;
         }
 
-        /// <summary>迭代由 I 主控：先要计划（会写版本号），确认后再启动。</summary>
+        /// <summary>迭代由 I 主控：先要计划（会写版本号），确认后再启动。计划里串了 git 探测，用长超时客户端。</summary>
         public async Task<IterationPlanResult> IterationPlanAsync(string workspace, CancellationToken ct = default)
             => await SendAsync<IterationPlanResult>(HttpMethod.Get,
-                "/api/loop/iteration/plan?workspace=" + Uri.EscapeDataString(workspace ?? ""), null, ct).ConfigureAwait(false);
+                "/api/loop/iteration/plan?workspace=" + Uri.EscapeDataString(workspace ?? ""), null, ct, useLong: true).ConfigureAwait(false);
 
         public async Task<IterationState> StartIterationAsync(
             string workspace, bool shell = true, string publishMode = null, CancellationToken ct = default,
@@ -254,7 +254,8 @@ namespace OpenLoop.Service.Web
         private Task<T> PostAsync<T>(string path, object body, CancellationToken ct) where T : class
             => SendAsync<T>(HttpMethod.Post, path, body, ct);
 
-        private async Task<T> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken ct)
+        private async Task<T> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken ct,
+            bool useLong = false)
             where T : class
         {
             for (int attempt = 0; ; attempt++)
@@ -263,7 +264,7 @@ namespace OpenLoop.Service.Web
                 {
                     using var request = new HttpRequestMessage(method, path);
                     if (body != null) request.Content = JsonContent.Create(body, options: BusProtocol.Json);
-                    using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+                    using var response = await (useLong ? _long : _http).SendAsync(request, ct).ConfigureAwait(false);
                     if (!response.IsSuccessStatusCode)
                     {
                         string detail = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);

@@ -19,7 +19,43 @@ namespace OpenLoop.App
         public const string EndpointVariable = "OPENLOOP_PUPPET_ENDPOINT";
         public const string InstanceName = "MainForm";
         public const string ProductName = "OpenLoop";
-        private static readonly int[] Ports = [9090, 9091, 9092, 9093, 9094, 9095, 9096, 9097, 9098, 9099];
+
+        /// <summary>
+        /// Puppet 端口池：从 9090 起找第一个空闲的。数量按账本 <c>limit.puppet_ports</c> 走（默认 100），
+        /// 支持「正式壳 + 一批 Bot」同时在场；全占则告警降级，不阻断启动。
+        /// </summary>
+        private static int[] Ports
+        {
+            get
+            {
+                var ports = new int[PortCount()];
+                for (int i = 0; i < ports.Length; i++) ports[i] = 9090 + i;
+                return ports;
+            }
+        }
+
+        /// <summary>
+        /// 端口池大小：读 OpenLoop 自身工作区账本的 <c>limit.puppet_ports</c>（可演进），
+        /// 读不到用 100。下限 10（原来的固定数量），上限 500 防止手滑写成天文数字。
+        /// </summary>
+        private static int PortCount()
+        {
+            try
+            {
+                string workspace = OpenLoop.Service.Source.LoopScope.SourceRoot;
+                if (string.IsNullOrWhiteSpace(workspace)) return 100;
+                var ledger = OpenLoop.Core.Store.Ledger.Open(workspace);
+                int value = OpenLoop.Core.Store.FeatureCatalog.ValueOf(
+                    ledger.Current,
+                    ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
+                    OpenLoop.Core.Store.FeatureCatalog.PuppetPorts, 100);
+                return Math.Clamp(value, 10, 500);
+            }
+            catch
+            {
+                return 100;
+            }
+        }
 
         private static PuppetWebServer _server;
         private static System.Threading.Timer _keySync;

@@ -20,6 +20,11 @@ namespace OpenLoop.Shell
 
             // 更新过的版本记在 current.json：先看它，再看随包 backends/（与 Windows 壳一致）
             var store = new VersionStore();
+
+            // Bot 无头形态（docs/DESIGN-BOT-MODE.md §5.4）：只起 A，不开 I；界面走 A 的 /?key=
+            if (IsBotRequested(args))
+                return RunBotHeadless(args, store);
+
             string aPath = Resolve(args, "--a", "OPENLOOP_A_PATH", BusRoles.A, store);
             string iPath = Resolve(args, "--i", "OPENLOOP_I_PATH", BusRoles.I, store);            if (aPath == null || iPath == null)
             {
@@ -92,6 +97,91 @@ namespace OpenLoop.Shell
         {
             string name = "OpenLoop." + role.ToUpperInvariant();
             return OperatingSystem.IsWindows() ? name + ".exe" : name;
+        }
+
+        private static bool IsBotRequested(string[] args)
+            => args != null && args.Any(a =>
+                string.Equals(a, "-BotMode", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, "--bot", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, "--bot-mode", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Bot 无头形态：只起 A（不起 I），工作区 = 启动路径，界面在浏览器里（A 的 wwwroot，
+        /// /api/capabilities 返回 bot=true，前端走单会话页）。
+        /// </summary>
+        private static int RunBotHeadless(string[] args, VersionStore store)
+        {
+            string workspace = Directory.GetCurrentDirectory();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--workspace", StringComparison.OrdinalIgnoreCase))
+                    workspace = Path.GetFullPath(args[i + 1]);
+            }
+
+            // 同一工作区第二个 Bot：全套进程都拒绝（与 Bot 壳同一口径，§7.1）
+            var lease = OpenLoop.Service.Shell.WorkspaceLease.Acquire(
+                workspace, OpenLoop.Service.Shell.WorkspaceLease.Bot,
+                Path.GetFileName(workspace.TrimEnd(Path.DirectorySeparatorChar)), out string holder);
+            if (lease == null)
+            {
+                Console.Error.WriteLine("该工作区已有 Bot 在跑：" + (holder ?? "(拿不到租约)"));
+                return 3;
+            }
+
+            try
+            {
+                string aPath = Resolve(args, "--a", "OPENLOOP_A_PATH", BusRoles.A, store);
+                if (aPath == null)
+                {
+                    Console.Error.WriteLine("找不到 A 可执行文件（--a / OPENLOOP_A_PATH / backends/）。");
+                    return 2;
+                }
+
+                using var supervisor = new Supervisor
+                {
+                    // A 据此在 /api/capabilities 里回报 bot=true（Web 单会话页）
+                    ExtraArgs = ["--bot-workspace", workspace, "--bot-name",
+                        Path.GetFileName(workspace.TrimEnd(Path.DirectorySeparatorChar))]
+                };
+                var infoA = supervisor.Ensure(BusRoles.A, aPath);
+                supervisor.StartHealthWatch([BusRoles.A]);
+                if (infoA == null)
+                {
+                    Console.Error.WriteLine("[OpenBot] A 未就绪，看上面的日志");
+                    return 1;
+                }
+
+                string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
+                Console.WriteLine($"[OpenBot] A {infoA.Bus}");
+                Console.WriteLine($"[OpenBot] 界面 http://{infoA.Bus}/?key={key}");
+                Console.WriteLine($"[OpenBot] 工作区 {workspace}");
+                Console.WriteLine("[OpenBot] Ctrl+C / SIGTERM 退出");
+
+                var stop = new ManualResetEventSlim();
+                Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => { supervisor.StopAll(); ReleaseLease(workspace); };
+                using var sigterm = OperatingSystem.IsWindows()
+                    ? null
+                    : System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                        System.Runtime.InteropServices.PosixSignal.SIGTERM, context =>
+                        {
+                            context.Cancel = true;
+                            stop.Set();
+                        });
+
+                stop.Wait();
+                ReleaseLease(workspace);
+                return 0;
+            }
+            finally
+            {
+                ReleaseLease(workspace);
+            }
+        }
+
+        private static void ReleaseLease(string workspace)
+        {
+            try { OpenLoop.Service.Shell.WorkspaceLease.Release(workspace); } catch { }
         }
     }
 }

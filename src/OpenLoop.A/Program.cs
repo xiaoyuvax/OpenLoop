@@ -15,6 +15,10 @@ namespace OpenLoop.A
             LogRole.Use("a");
             if (EvalRun.Wants(args)) return EvalRun.Execute(args);
 
+            // Bot 壳拉起 A 时带 --bot-workspace：Web 单会话页据此裁界面（§5.4）。
+            // 只影响 /api/capabilities 的返回，不影响会话行为（会话按自己的 mode 走）。
+            BotRuntime.Parse(args);
+
             using var loop = new LoopApiClient();
             using var proxy = new LoopProxyHandler(KeyFile.ReadOrCreate(AppPaths.BusKeyPath));
             var sessions = new WorkerSessionHost(loop: loop);

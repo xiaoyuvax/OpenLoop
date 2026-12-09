@@ -16,6 +16,12 @@ namespace OpenLoop.Shell.Common
     {
         private readonly Dictionary<string, Process> _children = new();
         private readonly Dictionary<string, string> _exePaths = new();
+
+        /// <summary>
+        /// 自己 Spawn 的子进程（退出时**要**收掉）。不在集合里的就是 Adopt 来的——别人拉起的 A，
+        /// 我们只是借用，退出时只解除监护、不 shutdown（否则关一个 Bot 会把正式壳的 A 掐掉，§2.5）。
+        /// </summary>
+        private readonly HashSet<string> _owned = new();
         private readonly HashSet<string> _updating = new();
         private readonly RestartGuard _guard = new(3, TimeSpan.FromMinutes(1));
         private readonly RestartGuard _probeGuard = new(3, TimeSpan.FromMinutes(2));
@@ -100,6 +106,12 @@ namespace OpenLoop.Shell.Common
             RuntimeInfo.RemoveStale(AppPaths.RuntimeFile(role));
             return Spawn(role, exePath, wait ?? TimeSpan.FromSeconds(15));
         }
+
+        /// <summary>
+        /// 子进程的额外启动参数（Bot 壳用它给 A 传 <c>--bot-workspace</c>）。
+        /// 只在 spawn 时生效；Adopt 已有实例时忽略（那个 A 是别人拉起的，形态由它自己定）。
+        /// </summary>
+        public IReadOnlyList<string> ExtraArgs { get; set; } = [];
 
         /// <summary>
         /// 启动后持续探活 A/I 的 bus：进程还在但 bus 卡死/端口异常也算不健康。
@@ -212,8 +224,19 @@ namespace OpenLoop.Shell.Common
                 return;
             }
 
+            // 只停自己拉起的：Adopt 来的 A 是别人的（正式壳/另一个 Bot 在用），
+            // shutdown 它等于把别人的 Worker 一并带走（§2.5）。
             List<KeyValuePair<string, Process>> snapshot;
-            lock (_lock) snapshot = _children.ToList();
+            lock (_lock) snapshot = _children.Where(p => _owned.Contains(p.Key)).ToList();
+
+            List<string> adopted;
+            lock (_lock)
+            {
+                adopted = _children.Where(p => !_owned.Contains(p.Key)).Select(p => p.Key).ToList();
+                foreach (string role in adopted) _children.Remove(role);
+            }
+            if (adopted.Count > 0)
+                Log($"[shell] 这些是别的壳拉起的，保持运行：{string.Join("、", adopted)}");
 
             string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             foreach (var (role, process) in snapshot)
@@ -267,6 +290,7 @@ namespace OpenLoop.Shell.Common
                 {
                     _children[role] = process;
                     _started[role] = process.StartTime.ToUniversalTime();
+                    _owned.Remove(role);   // Adopt 来的：不是自己拉起的，退出时不停它
                 }
                 Log($"[shell] {role} 已接手（pid {info.Pid}）");
             }
@@ -344,6 +368,8 @@ namespace OpenLoop.Shell.Common
             startInfo.ArgumentList.Add(Environment.ProcessId.ToString());
             startInfo.ArgumentList.Add("--version-dir");
             startInfo.ArgumentList.Add(Path.GetDirectoryName(Path.GetFullPath(exePath)) ?? "");
+            foreach (string extra in ExtraArgs ?? [])
+                if (!string.IsNullOrWhiteSpace(extra)) startInfo.ArgumentList.Add(extra);
 
             // A/I 的 exe 在 <安装根>\worker 或 versions\<角色>\ 下，自己推不出源码根；
             // 由壳把这一份源码根传下去，避免它们算成 <exe 目录>\src\openloop
@@ -364,7 +390,11 @@ namespace OpenLoop.Shell.Common
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
-            lock (_lock) _children[role] = process;
+            lock (_lock)
+            {
+                _children[role] = process;
+                _owned.Add(role);      // 自己拉起的：退出时收掉
+            }
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) => OnExited(role, process, exePath);
 

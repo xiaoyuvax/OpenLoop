@@ -210,13 +210,17 @@ namespace OpenLoop.Service.Storage
             if (string.IsNullOrWhiteSpace(path)) return [];
             lock (ReadGate)
             {
-                if (ReadCache.TryGetValue(path, out var cached)) return cached;
+                if (ReadCache.TryGetValue(path, out var cached))
+                {
+                    TouchLocked(path);
+                    return cached;
+                }
             }
             var entries = ReadEntriesUncached(path);
-            lock (ReadGate)
-            {
-                ReadCache[path] = entries;
-            }
+            long weight = 0;
+            try { weight = new FileInfo(path).Length; }
+            catch { weight = entries.Count * 4096L; }   // 量不到大小就按条目数估，别让大文件绕过上限
+            lock (ReadGate) PutLocked(path, entries, weight);
             return entries;
         }
 
@@ -301,15 +305,59 @@ namespace OpenLoop.Service.Storage
         /// <summary>同一进程内的写盘串行：中途快照与收尾保存可能同时在跑，别互相顶掉临时文件。</summary>
         private static void InvalidateReadCache(string path)
         {
-            lock (ReadGate)
-            {
-                ReadCache.Remove(path);
-            }
+            lock (ReadGate) DropLocked(path);
         }
 
-        /// <summary>ReadEntries 的进程内缓存：同一份对话文件（几十 MB）一个读进程内只解析一次；写盘/删除时失效。</summary>
+        /// <summary>
+        /// ReadEntries 的进程内缓存：同一份对话文件（几十 MB）一个读进程内只解析一次，写盘/删除时失效。
+        /// 上限按最久未用淘汰：开过的会话不再永久驻留（几十份会话把同一份文本留在内存里，
+        /// 实测 chats 913 MB 时壳私有内存 835 MB）。
+        /// </summary>
         private static readonly object ReadGate = new();
         private static readonly Dictionary<string, List<ChatEntry>> ReadCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, long> ReadCacheWeight = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly LinkedList<string> ReadCacheOrder = new();
+        private static long ReadCacheBytes;
+
+        /// <summary>缓存上限（按对话文件字节估算）：留几份大会话的空间，再多就淘汰最久未用的。</summary>
+        internal static long ReadCacheLimit { get; set; } = 64L * 1024 * 1024;
+
+        internal static (int Count, long Bytes) ReadCacheStats => (ReadCache.Count, ReadCacheBytes);
+
+        /// <summary>诊断用：这份对话文件是否还在缓存里。</summary>
+        internal static bool IsCached(string path)
+        {
+            lock (ReadGate) return ReadCache.ContainsKey(path);
+        }
+
+        private static void TouchLocked(string path)
+        {
+            ReadCacheOrder.Remove(path);
+            ReadCacheOrder.AddLast(path);
+        }
+
+        /// <summary>最久未用的先淘汰；刚放进去的那一份永远留着（单份超过上限也不反复重解析同一个大文件）。</summary>
+        private static void PutLocked(string path, List<ChatEntry> entries, long weight)
+        {
+            if (ReadCache.ContainsKey(path))
+            {
+                TouchLocked(path);   // 并发读同一份：另一条线已经放好了，别重复记账
+                return;
+            }
+            ReadCache[path] = entries;
+            ReadCacheWeight[path] = weight;
+            ReadCacheOrder.AddLast(path);
+            ReadCacheBytes += weight;
+            while (ReadCacheBytes > ReadCacheLimit && ReadCacheOrder.Count > 1)
+                DropLocked(ReadCacheOrder.First!.Value);
+        }
+
+        private static void DropLocked(string path)
+        {
+            ReadCacheOrder.Remove(path);
+            if (!ReadCache.Remove(path)) return;
+            if (ReadCacheWeight.Remove(path, out long weight)) ReadCacheBytes -= weight;
+        }
 
         private static readonly object WriteGate = new();
 
@@ -387,6 +435,7 @@ namespace OpenLoop.Service.Storage
                 {
                     string path = PathFor(workspace, kind, root);
                     if (File.Exists(path)) File.Delete(path);
+                    InvalidateReadCache(path);
                     lock (ExistsGate) ExistsCache.Remove(path);
                     if (!string.IsNullOrWhiteSpace(kind)) Forget(kind);
                 }

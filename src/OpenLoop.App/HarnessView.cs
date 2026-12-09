@@ -27,6 +27,10 @@ namespace OpenLoop.App
             InitializeComponent();
         }
 
+        /// <summary>Bot 形态（§5.6）：没有 I，演进/回滚/评测/账本入口一律不出现，只留直配编辑。</summary>
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool BotMode { get; set; }
+
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool EvolveEnabled => _btnEvolve.Enabled;
 
@@ -136,6 +140,24 @@ namespace OpenLoop.App
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
+            // Bot 形态（§5.6）：没有 I，演进/回滚/评测/考核题/账本全都不该出现；
+            // 只留直配编辑（AGENTS.md、系统提示词、技能启停、Harness 配置）。
+            if (BotMode)
+            {
+                _lblTasks.Visible = false;
+                _btnDrafts.Visible = false;
+                _btnReport.Visible = false;
+                _btnEvolve.Visible = false;
+                _btnRollback.Visible = false;
+                _btnRule.Visible = false;
+                _lblCandidate.Visible = false;
+                _btnTriage.Visible = false;
+                _btnSourceFindings.Visible = false;
+                _btnPrompt.Visible = _btnAgents.Visible = _btnWorkspaceConfig.Visible = true;
+                _sepLedger.Visible = false;
+                return;
+            }
+
             _lblTasks.Visible = eval;
             _btnDrafts.Visible = eval;
             _btnReport.Visible = eval;

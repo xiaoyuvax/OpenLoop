@@ -40,9 +40,13 @@ namespace OpenLoop.Service.Web
             if (method == "GET" && parts.Length == 2 && parts[1] == "capabilities")
             {
                 string workspace = AppSettings.Load()?.Workspace ?? "";
+                // Bot 专用的 A：Web 页显示单会话形态（§5.4）。botSession 留空表示「按工作区取最新 Bot 会话」
                 return Json(req, new
                 {
                     worker = true, loop = true, workspace,
+                    bot = Worker.BotRuntime.Active,
+                    botWorkspace = Worker.BotRuntime.Workspace ?? "",
+                    botName = Worker.BotRuntime.Name ?? "",
                     browserIdle = LoopAppLayout.IdleMinutes(workspace)
                 });
             }
