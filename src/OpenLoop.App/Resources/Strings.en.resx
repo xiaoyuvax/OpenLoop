@@ -3186,6 +3186,9 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetFolderMore" xml:space="preserve">
     <value>(more…)</value>
   </data>
+  <data name="TargetFolderMoreTip" xml:space="preserve">
+    <value>This level has more than 500 entries and is truncated; ask the agent to list a specific path to see further.</value>
+  </data>
   <data name="OK" xml:space="preserve">
     <value>OK</value>
   </data>

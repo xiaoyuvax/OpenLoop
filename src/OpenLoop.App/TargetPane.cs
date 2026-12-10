@@ -690,17 +690,26 @@ namespace OpenLoop.App
                       | NotifyFilters.FileName | NotifyFilters.CreationTime,
                 EnableRaisingEvents = true
             };
-            FileSystemEventHandler touch = (_, _) =>
+            // 文件夹目标整树监听：RefreshTree 跑 git status 会写 .git/index，
+            // 不过滤 .git 目录就是「git 写索引 → watcher 触发 → 再跑 git」的自激闪烁。
+            void Touch(string path)
             {
                 if (IsDisposed || _debounce == null) return;
+                if (folder && path != null)
+                {
+                    string p = path.Replace('\\', '/');
+                    if (p.Contains("/.git/") || p.EndsWith("/.git", StringComparison.Ordinal)) return;
+                }
                 try { BeginInvoke(new Action(() => { if (_debounce != null) { _debounce.Stop(); _debounce.Start(); } })); }
                 catch (InvalidOperationException) { }
-            };
+            }
+            FileSystemEventHandler touch = (_, e) => Touch(e?.FullPath);
             _watcher.Changed += touch;
             _watcher.Created += touch;
             _watcher.Deleted += touch;
-            _watcher.Renamed += (_, _) => touch(null, null);
-            _watcher.Error += (_, _) => touch(null, null);
+            _watcher.Renamed += (_, e) => Touch(e?.FullPath);
+            // Error 没有路径（缓冲溢出/内部错误）：路径未知，不按 .git 过滤，直接触发刷新
+            _watcher.Error += (_, e) => Touch(null);
         }
 
         private void OnModeChanged(object sender, AntdUI.IntEventArgs e)
@@ -1041,7 +1050,7 @@ namespace OpenLoop.App
             if (_spec == null || IsDisposed) return Missing();
             if (_spec.Folder)
             {
-                RefreshTree();
+                RefreshTree(forceGit: true);
                 Touch();
                 return OperationResult.Success("已刷新文件夹树",
                     new Dictionary<string, object> { ["state"] = StateObject() });

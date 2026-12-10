@@ -1,12 +1,17 @@
 namespace OpenLoop.Service.Storage
 {
-    /// <summary>关系图上的一个会话节点：只带画图要用的信息（标题、角色、工作区、最后活动时间）。</summary>
+    /// <summary>关系图上的一个会话节点：只带画图要用的信息（标题、角色、工作区、状态、模型、总步数、最后活动时间）。</summary>
     public sealed class LineageNode
     {
         public string Id { get; init; } = "";
         public string Role { get; init; } = "";          // worker | loop
         public string Workspace { get; init; } = "";
         public string Title { get; init; } = "";
+        /// <summary>展示状态（小写机器词：running | waiting | done | interrupted | idle），画图时再转成界面文案与颜色。</summary>
+        public string State { get; init; } = "";
+        public string Model { get; init; } = "";
+        /// <summary>全会话累计步数（各轮工具步数之和）：不是最后一轮的步数。</summary>
+        public int Steps { get; init; }
         public DateTime ActiveAt { get; init; }
     }
 

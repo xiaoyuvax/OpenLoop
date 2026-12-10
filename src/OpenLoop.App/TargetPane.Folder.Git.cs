@@ -33,7 +33,35 @@ namespace OpenLoop.App
 
         public static FolderGitStatus Empty { get; } = new();
 
-        public static FolderGitStatus Load(string root)
+        /// <summary>git 状态加载节流：watcher 每 400ms 就可能触发一次树重建，每次都跑 4 个 git 进程太贵；
+        /// 同一根目录在窗口期内复用上一次快照（用户手动刷新走 force=true）。</summary>
+        private static readonly TimeSpan GitThrottleMs = TimeSpan.FromSeconds(3);
+        private static readonly object GitLock = new();
+        private static string _cacheRoot = "";
+        private static DateTime _cacheAtUtc = DateTime.MinValue;
+        private static FolderGitStatus _cache;
+
+        public static FolderGitStatus Load(string root, bool force = false)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return new FolderGitStatus();
+            lock (GitLock)
+            {
+                if (!force && string.Equals(_cacheRoot, root, StringComparison.OrdinalIgnoreCase)
+                    && DateTime.UtcNow - _cacheAtUtc < GitThrottleMs
+                    && _cache != null)
+                    return _cache;
+            }
+            var result = Build(root);
+            lock (GitLock)
+            {
+                _cacheRoot = root;
+                _cacheAtUtc = DateTime.UtcNow;
+                _cache = result;
+            }
+            return result;
+        }
+
+        private static FolderGitStatus Build(string root)
         {
             var result = new FolderGitStatus();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return result;

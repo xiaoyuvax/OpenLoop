@@ -442,7 +442,8 @@ namespace OpenLoop.App
                     Waiting = session.Waiting,
                     CollabWaiting = session.CollabWaiting,
                     Failed = session.Failed,
-                    Steps = session.Steps,
+                    // 步数 = 全会话累计（与详情页同一口径）；会话历史还没载入时退回索引里的最后一轮步数
+                    Steps = session.Book.Turns.Count > 0 ? MainForm.TotalSteps(session.Book) : session.Steps,
                     ContextTokens = session.View?.ContextTokens ?? 0,
                     ContextLimit = session.View?.ContextLimitUsed ?? 0,
                     LastActiveAt = session.LastActiveAt,
@@ -473,7 +474,8 @@ namespace OpenLoop.App
                     Waiting = view?.Waiting ?? 0,
                     CollabWaiting = view?.CollabWaiting ?? 0,
                     Failed = view?.DisplayState == SessionState.Interrupted,
-                    Steps = loop.Steps,
+                    // 全会话累计步数（与详情页同一口径）；没有活视图时退回索引里的最后一轮步数
+                    Steps = view?.TotalSteps ?? loop.Steps,
                     ContextTokens = view?.ContextTokens ?? 0,
                     ContextLimit = view?.ContextLimitUsed ?? 0,
                     LastActiveAt = loop.UpdatedAt.LocalDateTime,

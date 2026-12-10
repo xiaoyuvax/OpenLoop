@@ -463,40 +463,55 @@ namespace OpenLoop.Service.Loop
                     }
                 }
 
-                // 安全回顾评估（锁外）：与 Worker 侧同一套，回顾轮自己不会再触发（防无限循环）
-                FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
-
-                // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
-                // 这一轮只落兜底标题，下一次成功轮再正常生成
-                MaybeAutoTitle(session,
-                    useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
-
-                // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
-                OpenLoop.Service.Web.SessionBoard.RoundEnded(
-                    AgentIdentity.IdForLoop(session.Id, session.Workspace), result.Outcome, result.ErrorMessage);
-
-                // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
-                if (!startedNext)
-                    OpenLoop.Service.Web.SessionBoard.Finished(
-                        AgentIdentity.IdForLoop(session.Id, session.Workspace));
-
-                // 免费额度耗尽（provider.free-limit）：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
-                // 只认免费额度耗尽这一种（不是任意 quota）：其他额度失败（402/余额不足）不换节点，
-                // 模型必须是 opencode 免费模型（FreeLimitRecovery 内部再判）。
-                // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
-                // 必须排在 Persist 之前：提示是这一轮唯一的结论，只留在内存里重启后就没了。
-                if (result.Outcome == "error"
-                    && ServerNotice.IsFreeLimit(result.ErrorMessage)
-                    && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
+                // 免费额度耗尽必须在其它收尾之前：标题、留言板、安全回顾任一处抛异常都会把自愈整段吞掉，
+                // 而这里只有一圈未观察的 Task，抛了不留痕迹（2026-12-10：I-46f2e3f0 连续两轮 429，
+                // 日志里有「Loop 轮执行失败」却没有一条「免费额度判定」，判定/自愈根本没跑到）。
+                try
                 {
-                    FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
-                        t => Send(id, "task", t, noticeKind: "host"),
-                        notice: t => NoteHost(session, t));
+                    if (result.Outcome == "error"
+                        && ServerNotice.IsFreeLimit(result.ErrorMessage)
+                        && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
+                    {
+                        FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
+                            t => Send(id, "task", t, noticeKind: "host"),
+                            notice: t => NoteHost(session, t));
+                    }
+
+                    // 失败轮一律留一条判定痕迹（与 Worker 侧同口径）：三个触发条件任一不成立也能看出原因，只观察
+                    FreeLimitRecovery.Trace("Loop", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("免费额度自愈入口失败：" + ex.Message);
                 }
 
-                // 失败轮一律留一条判定痕迹（与 Worker 侧同口径）：三个触发条件任一不成立也能看出原因，只观察
-                FreeLimitRecovery.Trace("Loop", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
+                // 收尾里的旁支（安全回顾 / 兜底标题 / 留言板）任何一处抛异常都会让后面的 Persist 与
+                // RaiseChanged 一起断掉，会话在壳里就永远停在「运行中」——这里只有一圈未观察的 Task。
+                try
+                {
+                    // 安全回顾评估（锁外）：与 Worker 侧同一套，回顾轮自己不会再触发（防无限循环）
+                    FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
 
+                    // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
+                    // 这一轮只落兜底标题，下一次成功轮再正常生成
+                    MaybeAutoTitle(session,
+                        useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
+
+                    // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
+                    OpenLoop.Service.Web.SessionBoard.RoundEnded(
+                        AgentIdentity.IdForLoop(session.Id, session.Workspace), result.Outcome, result.ErrorMessage);
+
+                    // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
+                    if (!startedNext)
+                        OpenLoop.Service.Web.SessionBoard.Finished(
+                            AgentIdentity.IdForLoop(session.Id, session.Workspace));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("Loop 轮后处理失败：" + ex.Message);
+                }
+
+                // 免费额度自愈已在本轮收尾最前面处理（见上）
                 RaiseChanged(id);
                 Persist(session);
 

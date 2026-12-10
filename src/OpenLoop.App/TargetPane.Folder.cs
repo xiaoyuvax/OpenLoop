@@ -36,6 +36,7 @@ namespace OpenLoop.App
                 ShowLines = false,
                 ShowRootLines = false,
                 FullRowSelect = true,
+                ShowNodeToolTips = true,
                 ItemHeight = Dip(24),
                 ImageList = _treeIcons,
                 BackColor = UiStyle.Surface,
@@ -51,13 +52,14 @@ namespace OpenLoop.App
             Controls.SetChildIndex(_tree, 0);
         }
 
-        /// <summary>重建树：保留已展开的目录，watcher 每 400ms 的刷新不会把树弹回去。</summary>
-        internal void RefreshTree()
+        /// <summary>重建树：保留已展开的目录，watcher 每 400ms 的刷新不会把树弹回去。
+        /// forceGit=true 强制重跑 git 状态（用户显式刷新/改动后），否则 3 秒内复用快照避免自激。</summary>
+        internal void RefreshTree(bool forceGit = false)
         {
             if (_tree == null || _spec?.Folder != true || IsDisposed) return;
             string root = _spec.Path;
             var expanded = ExpandedPaths();
-            _git = FolderGitStatus.Load(root);
+            _git = FolderGitStatus.Load(root, forceGit);
             _tree.BeginUpdate();
             try
             {
@@ -143,7 +145,11 @@ namespace OpenLoop.App
         }
 
         private void AddMore(TreeNode parent)
-            => parent.Nodes.Add(new TreeNode(Localization.T("TargetFolderMore")) { Tag = null, ForeColor = UiStyle.Muted });
+        {
+            var more = new TreeNode(Localization.T("TargetFolderMore")) { Tag = null, ForeColor = UiStyle.Muted };
+            more.ToolTipText = Localization.T("TargetFolderMoreTip");
+            parent.Nodes.Add(more);
+        }
 
         private void OnTreeBeforeExpand(object sender, TreeViewCancelEventArgs e)
         {
@@ -196,7 +202,7 @@ namespace OpenLoop.App
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Menu(Localization.T("TargetFolderOpenFile"), selected != null && !folder, () => FileOpenRequested?.Invoke(selected)));
             menu.Items.Add(Menu(Localization.T("TargetFolderReveal"), true, () => Reveal(selected ?? _spec.Path)));
-            menu.Items.Add(Menu(Localization.T("Refresh"), true, RefreshTree));
+            menu.Items.Add(Menu(Localization.T("Refresh"), true, () => RefreshTree(forceGit: true)));
             menu.Closed += (_, _) =>
             {
                 if (IsDisposed || !IsHandleCreated) menu.Dispose();
@@ -275,7 +281,7 @@ namespace OpenLoop.App
 
         private void Report(OperationResult result)
         {
-            if (result?.Ok != false) { RefreshTree(); return; }
+            if (result?.Ok != false) { RefreshTree(forceGit: true); return; }
             MessageBox.Show(FindForm(), result.Message, Localization.T("保存失败"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 

@@ -88,6 +88,9 @@ namespace OpenLoop.Service.Loop
         public int ContextLimit { get; set; }
         public int Steps { get; set; }
 
+        /// <summary>全会话累计步数（各轮工具步数之和，回调轮不算）：表格视图的「步数」列用它，与详情页同一口径。</summary>
+        public int TotalSteps { get; set; }
+
         /// <summary>本轮已跑的秒数（不在跑时 0）：「工作中…」指示行据此显示「N 步 · M 分钟」。</summary>
         public int RoundSeconds { get; set; }
 
@@ -732,6 +735,7 @@ namespace OpenLoop.Service.Loop
                 : ModelCatalog.ContextLimit(session.Model, session.Settings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表与详情在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
+            TotalSteps = TotalStepsOf(session),
             RoundSeconds = session.RoundSeconds,
             StartedAt = session.StartedAt,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
@@ -743,6 +747,15 @@ namespace OpenLoop.Service.Loop
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
         };
+
+        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与壳侧详情页/表格视图同一口径）。</summary>
+        private static int TotalStepsOf(Session session)
+        {
+            int steps = 0;
+            foreach (var turn in session.Turns)
+                if (!string.IsNullOrEmpty(turn.User) && !turn.SuppressUi) steps += turn.Steps;
+            return steps;
+        }
 
         private LoopSessionSnapshot snapshot(Session session)
         {
@@ -785,6 +798,7 @@ namespace OpenLoop.Service.Loop
                 : ModelCatalog.ContextLimit(session.Model, session.Settings()),
             // 与 brief() 同口径：跑的这轮按 turn.Steps 报，否则列表/详情在跑时显示 0 步
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
+            TotalSteps = TotalStepsOf(session),
             StartedAt = session.StartedAt,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Live = true,

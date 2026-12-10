@@ -330,6 +330,18 @@ namespace OpenLoop.App
 
         internal IReadOnlyList<ChatTurn> Turns => _book.Turns;
 
+        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与详情页口径一致）。</summary>
+        internal int TotalSteps
+        {
+            get
+            {
+                int steps = 0;
+                foreach (var turn in _book.Turns)
+                    if (turn.User != null) steps += turn.ToolStepCount;
+                return steps;
+            }
+        }
+
         /// <summary>平铺视图只读最新一轮用；与会话的 Session.Book 同形。</summary>
         internal ChatTurnBook Book => _book;
 

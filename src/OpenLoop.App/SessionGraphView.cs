@@ -132,7 +132,8 @@ namespace OpenLoop.App
             var text = new StringBuilder();
             foreach (var node in graph.Nodes)
                 text.Append(node.Id).Append('\u0001').Append(node.Role).Append('\u0001')
-                    .Append(node.Title).Append('\u0002');
+                    .Append(node.Title).Append('\u0001').Append(node.State).Append('\u0001')
+                    .Append(node.Model).Append('\u0001').Append(node.Steps).Append('\u0002');
             foreach (var edge in graph.Edges)
                 text.Append(edge.From).Append('>').Append(edge.To).Append('=').Append(edge.Purpose).Append('\u0002');
             text.Append(graph.Dropped);
@@ -169,6 +170,12 @@ namespace OpenLoop.App
                 FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip,
                 Trimming = StringTrimming.EllipsisCharacter
             };
+            /// <summary>标题折行：限两行，超出部分末行省略号（LineLimit 保证第三行不会溢到标识行上）。</summary>
+            private static readonly StringFormat Wrapped = new()
+            {
+                FormatFlags = StringFormatFlags.LineLimit,
+                Trimming = StringTrimming.EllipsisCharacter
+            };
             private static readonly StringFormat CenteredText = new()
             {
                 Alignment = StringAlignment.Center,
@@ -179,6 +186,7 @@ namespace OpenLoop.App
 
             private readonly Font _titleFont;
             private readonly Font _idFont;
+            private readonly Font _metaFont;
             private readonly Font _purposeFont;
             private readonly Bitmap _measureSurface = new(1, 1);
             private readonly Graphics _measure;
@@ -206,8 +214,9 @@ namespace OpenLoop.App
                          | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
                 BackColor = UiStyle.Page;
                 string family = SystemFonts.MessageBoxFont?.Name ?? "Microsoft YaHei UI";
-                _titleFont = new Font(family, 10.5F);
-                _idFont = new Font(family, 8.5F);
+                _titleFont = new Font(family, 9.5F);
+                _idFont = new Font(family, 8F);
+                _metaFont = new Font(family, 8F);
                 _purposeFont = new Font(family, 8F);
                 _measure = Graphics.FromImage(_measureSurface);
             }
@@ -231,15 +240,19 @@ namespace OpenLoop.App
                 foreach (var place in _layout.Nodes)
                 {
                     _meta.TryGetValue(place.Id, out var node);
-                    string title = TitleOf(place.Id, node?.Title);
+                    var parts = MeasureParts(node);
                     bool isLoop = string.Equals(node?.Role, "loop", StringComparison.OrdinalIgnoreCase);
                     var visual = new Visual
                     {
                         Place = place,
-                        Title = title,
+                        Title = parts.Title,
                         Id = place.Id,
-                        TitleSize = MeasureText(title, _titleFont),
-                        IdSize = MeasureText(place.Id, _idFont),
+                        TitleSize = parts.TitleSize,
+                        IdSize = parts.IdSize,
+                        MetaSize = parts.MetaSize,
+                        MetaText = parts.MetaText,
+                        StateText = parts.StateText,
+                        StateColor = parts.StateColor,
                         Color = Ink(Palette[Math.Abs(place.Branch) % Palette.Length]),
                         IsLoop = isLoop
                     };
@@ -419,19 +432,35 @@ namespace OpenLoop.App
                     }
                 }
 
-                float pad = Dip(14F);
-                float gap = Dip(5F);
-                float total = visual.TitleSize.Height + visual.IdSize.Height + gap;
+                float gap = Dip(2F);
+                float blockGap = Dip(4F);
+                float total = visual.TitleSize.Height + gap + visual.IdSize.Height + blockGap + visual.MetaSize.Height;
                 float top = rect.Y + (rect.Height - total) / 2;
                 float textLeft = rect.X + Dip(24F);
-                var titleRect = new RectangleF(textLeft, top, rect.Right - textLeft - Dip(4F), visual.TitleSize.Height);
+                float textWidth = Math.Max(1F, rect.Right - textLeft - Dip(8F));
+
+                var titleRect = new RectangleF(textLeft, top, textWidth, visual.TitleSize.Height);
                 var idRect = new RectangleF(textLeft, top + visual.TitleSize.Height + gap,
-                    rect.Right - textLeft - Dip(4F), visual.IdSize.Height);
+                    textWidth, visual.IdSize.Height);
+                var metaRect = new RectangleF(textLeft,
+                    top + visual.TitleSize.Height + gap + visual.IdSize.Height + blockGap,
+                    textWidth, visual.MetaSize.Height);
 
                 using (var titleBrush = new SolidBrush(UiStyle.Text))
-                    graphics.DrawString(visual.Title, _titleFont, titleBrush, titleRect, LeftText);
+                    graphics.DrawString(visual.Title, _titleFont, titleBrush, titleRect, Wrapped);
                 using (var idBrush = new SolidBrush(UiStyle.Muted))
                     graphics.DrawString(visual.Id, _idFont, idBrush, idRect, LeftText);
+
+                using (var stateBrush = new SolidBrush(visual.StateColor))
+                    graphics.DrawString(visual.StateText, _metaFont, stateBrush, metaRect, LeftText);
+                if (visual.MetaText.Length > 0)
+                {
+                    float left = metaRect.X + MeasureText(visual.StateText, _metaFont).Width + Dip(8F);
+                    var metaOnly = new RectangleF(left, metaRect.Y,
+                        Math.Max(1F, metaRect.Right - left), metaRect.Height);
+                    using (var metaBrush = new SolidBrush(UiStyle.Muted))
+                        graphics.DrawString(visual.MetaText, _metaFont, metaBrush, metaOnly, LeftText);
+                }
             }
 
             private void DrawEdge(Graphics graphics, Visual from, Visual to, string purpose)
@@ -520,16 +549,66 @@ namespace OpenLoop.App
 
             private LineageSize Measure(LineageNode node)
             {
-                string title = TitleOf(node?.Id, node?.Title);
-                var titleSize = MeasureText(title, _titleFont);
-                var idSize = string.IsNullOrEmpty(node?.Id) ? SizeF.Empty : MeasureText(node.Id, _idFont);
+                var parts = MeasureParts(node);
                 // 左侧会话类型徽标占位：徽标直径 + 徽标到文本的间隙，文本区从徽标右侧开始。
-                float badge = Dip(10F);
+                float badge = Dip(12F);
                 float textLeft = badge + Dip(14F);
-                float width = Math.Max(Math.Max(titleSize.Width, idSize.Width) + textLeft + Dip(10F), Dip(160F));
-                float height = titleSize.Height + idSize.Height + Dip(22F);
+                float width = Math.Max(
+                    Math.Max(parts.TitleSize.Width, Math.Max(parts.IdSize.Width, parts.MetaSize.Width)) + textLeft + Dip(10F),
+                    Dip(180F));
+                float height = parts.TitleSize.Height + Dip(2F) + parts.IdSize.Height + Dip(4F)
+                    + parts.MetaSize.Height + Dip(20F);
                 return new LineageSize(width, height);
             }
+
+            private Parts MeasureParts(LineageNode node)
+            {
+                string title = TitleOf(node?.Id, node?.Title);
+                var titleSize = MeasureWrapped(title, _titleFont, Dip(200F));
+                var idSize = string.IsNullOrEmpty(node?.Id) ? SizeF.Empty : MeasureText(node.Id, _idFont);
+                var (stateText, stateColor) = StateOf(node);
+                string metaText = MetaText(node);
+                var metaSize = MeasureText(stateText + (metaText.Length > 0 ? "  ·  " + metaText : ""), _metaFont);
+                metaSize = new SizeF(Math.Min(metaSize.Width, Dip(240F)), metaSize.Height);
+                return new Parts(title, titleSize, idSize, metaSize, metaText, stateText, stateColor);
+            }
+
+            /// <summary>标题最多折两行（超出末行省略号）：行高按字体高度封顶，量出来多高画多高。</summary>
+            private SizeF MeasureWrapped(string text, Font font, float width)
+            {
+                if (string.IsNullOrEmpty(text)) return SizeF.Empty;
+                try
+                {
+                    var size = _measure.MeasureString(text, font, new SizeF(width, font.Height * 2F), Wrapped);
+                    return new SizeF(Math.Min(size.Width, width), Math.Min(size.Height, font.Height * 2F));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("关系图标题折行量尺失败：" + ex.Message);
+                    return new SizeF(Math.Min(text.Length * font.Size, width), font.Height);
+                }
+            }
+
+            /// <summary>卡片第三行：模型名 · 会话累计步数（没有的部分不占位）。</summary>
+            private static string MetaText(LineageNode node)
+            {
+                string model = (node?.Model ?? "").Trim();
+                var parts = new List<string>(2);
+                if (model.Length > 0) parts.Add(model);
+                if (node != null && node.Steps > 0) parts.Add(node.Steps + " " + Localization.T("Steps"));
+                return string.Join(" · ", parts);
+            }
+
+            /// <summary>状态机器词 → 界面文案 + 状态色（与表格/标签页同一套说法与配色）。</summary>
+            private static (string Text, Color Ink) StateOf(LineageNode node)
+                => (node?.State ?? "").Trim().ToLowerInvariant() switch
+                {
+                    "running" => (Localization.T("运行中"), UiStyle.Accent),
+                    "waiting" => (Localization.T("等待回调"), UiStyle.Wait),
+                    "done" => (Localization.T("已结束"), UiStyle.Success),
+                    "interrupted" => (Localization.T("已中断"), UiStyle.Error),
+                    _ => (Localization.T("空闲"), UiStyle.Muted)
+                };
 
             private SizeF MeasureText(string text, Font font)
             {
@@ -553,7 +632,8 @@ namespace OpenLoop.App
             {
                 string text = (title ?? "").Trim();
                 if (text.Length == 0) text = id ?? "";
-                if (text.Length > 28) text = text[..28] + "…";
+                // 折两行已经能放下完整标题；超长标题只设个上限，避免量尺被极端字符串拖垮。
+                if (text.Length > 80) text = text[..80] + "…";
                 return text;
             }
 
@@ -618,10 +698,18 @@ namespace OpenLoop.App
                 public string Id;
                 public SizeF TitleSize;
                 public SizeF IdSize;
+                public SizeF MetaSize;
+                public string MetaText;
+                public string StateText;
+                public Color StateColor;
                 public Color Color;
                 /// <summary>会话类型徽标：worker = 实心圆点，loop = 同心圆环（与标签栏/平铺的图标一致）。</summary>
                 public bool IsLoop;
             }
+
+            /// <summary>一个节点的量尺结果：标题（最多两行）、标识、状态与模型/步数行。</summary>
+            private sealed record Parts(string Title, SizeF TitleSize, SizeF IdSize, SizeF MetaSize,
+                string MetaText, string StateText, Color StateColor);
 
             protected override void Dispose(bool disposing)
             {
@@ -631,6 +719,7 @@ namespace OpenLoop.App
                     _measureSurface.Dispose();
                     _titleFont.Dispose();
                     _idFont.Dispose();
+                    _metaFont.Dispose();
                     _purposeFont.Dispose();
                 }
                 base.Dispose(disposing);

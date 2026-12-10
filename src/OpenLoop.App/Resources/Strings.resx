@@ -3192,6 +3192,9 @@
   <data name="TargetFolderMore" xml:space="preserve">
     <value>（还有更多…）</value>
   </data>
+  <data name="TargetFolderMoreTip" xml:space="preserve">
+    <value>这一层的子项超过 500 个，已截断显示；再往下看用树旁边的搜索或让 agent 列具体路径。</value>
+  </data>
   <data name="OK" xml:space="preserve">
     <value>确定</value>
   </data>

@@ -3243,6 +3243,10 @@ namespace OpenLoop.App
                     Role = "worker",
                     Workspace = session.Workspace ?? "",
                     Title = session.Title ?? "",
+                    State = StateToken(session.DisplayState),
+                    Model = session.View?.Model ?? "",
+                    // 与表格/平铺同一口径：Book 已释放（只剩落盘步数）时用会话上的累计值，别显示 0
+                    Steps = session.Book.Turns.Count > 0 ? TotalSteps(session.Book) : session.Steps,
                     ActiveAt = session.LastActiveAt.ToUniversalTime()
                 });
             }
@@ -3259,10 +3263,33 @@ namespace OpenLoop.App
                     Role = "loop",
                     Workspace = loop.Workspace,
                     Title = loop.Title ?? view?.Title ?? "",
+                    State = view != null ? StateToken(view.DisplayState) : "",
+                    Model = view?.Model ?? "",
+                    Steps = view?.TotalSteps ?? loop.Steps,
                     ActiveAt = loop.UpdatedAt.UtcDateTime
                 });
             }
             return SessionLineageGraph.Build(nodes, SessionLineage.All());
+        }
+
+        /// <summary>关系图节点上的状态词：小写机器词，画图时再转成界面文案与颜色。</summary>
+        private static string StateToken(SessionState state) => state switch
+        {
+            SessionState.Running => "running",
+            SessionState.Waiting => "waiting",
+            SessionState.Done => "done",
+            SessionState.Interrupted => "interrupted",
+            _ => "idle"
+        };
+
+        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与详情页同一口径），不是最后一轮的步数。</summary>
+        internal static int TotalSteps(ChatTurnBook book)
+        {
+            if (book == null) return 0;
+            int steps = 0;
+            foreach (var turn in book.Turns)
+                if (turn.User != null) steps += turn.ToolStepCount;
+            return steps;
         }
 
         /// <summary>关系图里点了节点：把那条会话的标签页摆到前台（没开过标签页的按工作区建出来）。</summary>

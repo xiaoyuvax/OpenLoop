@@ -991,7 +991,7 @@ namespace OpenLoop.App
                     effort = session.View?.Effort ?? "";
                     tokens = session.View?.ContextTokens ?? 0;
                     limit = session.View?.ContextLimitUsed ?? 0;
-                    steps = session.Steps;
+                    steps = session.Book?.Turns.Count > 0 ? MainForm.TotalSteps(session.Book) : session.Steps;
                     break;
                 case LoopView loop:
                     id = loop.SessionId;
@@ -1000,6 +1000,7 @@ namespace OpenLoop.App
                     effort = loop.Effort ?? "";
                     tokens = loop.ContextTokens;
                     limit = loop.ContextLimitUsed;
+                    steps = loop.TotalSteps;
                     break;
             }
 

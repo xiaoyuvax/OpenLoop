@@ -100,6 +100,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>最后一轮的步数：会话列表靠它显示步数，不必拉全文。</summary>
         public int Steps { get; set; }
 
+        /// <summary>全会话累计步数（各轮工具步数之和，回调轮不算）：表格视图的「步数」列用它，与详情页同一口径。</summary>
+        public int TotalSteps { get; set; }
+
         /// <summary>本轮已跑的秒数（不在跑时 0）：「工作中…」指示行据此显示「N 步 · M 分钟」。</summary>
         public int RoundSeconds { get; set; }
 
@@ -400,6 +403,7 @@ namespace OpenLoop.Service.Worker
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Steps = session.Steps,
+            TotalSteps = TotalStepsOf(session),
             RoundSeconds = session.RoundSeconds,
             Live = true,
             Waiting = session.Background.Count,
@@ -409,6 +413,15 @@ namespace OpenLoop.Service.Worker
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
         };
+
+        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与壳侧详情页/表格视图同一口径）。</summary>
+        private static int TotalStepsOf(Session session)
+        {
+            int steps = 0;
+            foreach (var turn in session.Turns)
+                if (!string.IsNullOrEmpty(turn.User) && !turn.SuppressUi) steps += turn.Steps;
+            return steps;
+        }
 
         public WorkerSessionSnapshot Get(string id)
         {
@@ -1288,40 +1301,54 @@ namespace OpenLoop.Service.Worker
                     }
                 }
 
-                // 安全回顾评估（锁外）：本轮动过手就发一轮回顾；回顾轮自己不会再触发（防无限循环）
-                FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
-
-                // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
-                // 这一轮只落兜底标题，下一次成功轮再正常生成
-                MaybeAutoTitle(session,
-                    useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
-
-                // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
-                OpenLoop.Service.Web.SessionBoard.RoundEnded(
-                    AgentIdentity.IdFor("A", session.Id), result.Outcome, result.ErrorMessage);
-
-                // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
-                if (!startedNext)
-                    OpenLoop.Service.Web.SessionBoard.Finished(AgentIdentity.IdFor("A", session.Id));
-
-                // 失败轮一律留一条判定痕迹：三个触发条件任一不成立也能看出原因，不必再靠猜（只观察，不改变触发）
-                FreeLimitRecovery.Trace("Worker", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
-
-                // 免费额度耗尽（provider.free-limit）：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
-                // 只认免费额度耗尽这一种（不是任意 quota）：其他额度失败（402/余额不足）不换节点，
-                // 模型必须是 opencode 免费模型（FreeLimitRecovery 内部再判）。
-                // 提示走 NoteHost：只落一条宿主提示行，不新开一轮——新开的轮次照样撞同一堵墙。
-                // 必须排在 Persist 之前：提示是这一轮唯一的结论，只留在内存里重启后就没了。
-                if (result.Outcome == "error"
-                    && ServerNotice.IsFreeLimit(result.ErrorMessage)
-                    && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
+                // 免费额度耗尽必须在其它收尾之前：标题、留言板、安全回顾任一处抛异常都会把自愈整段吞掉，
+                // 而这里只有一圈未观察的 Task，抛了不留痕迹（与 Loop 侧同口径，2026-12-10）。
+                try
                 {
-                    // 自愈发的「继续」是宿主生成的消息：界面上按宿主提示显示，不当成用户自己敲的
-                    FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
-                        text => Send(id, "task", text, noticeKind: "host"),
-                        notice: text => NoteHost(id, text));
+                    if (result.Outcome == "error"
+                        && ServerNotice.IsFreeLimit(result.ErrorMessage)
+                        && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
+                    {
+                        // 自愈发的「继续」是宿主生成的消息：界面上按宿主提示显示，不当成用户自己敲的
+                        FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
+                            text => Send(id, "task", text, noticeKind: "host"),
+                            notice: text => NoteHost(id, text));
+                    }
+
+                    // 失败轮一律留一条判定痕迹：三个触发条件任一不成立也能看出原因，不必再靠猜（只观察，不改变触发）
+                    FreeLimitRecovery.Trace("Worker", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("免费额度自愈入口失败：" + ex.Message);
                 }
 
+                // 收尾里的旁支（安全回顾 / 兜底标题 / 留言板）任何一处抛异常都会让后面的 Persist 与
+                // RaiseChanged 一起断掉，会话在壳里就永远停在「运行中」——这里只有一圈未观察的 Task。
+                try
+                {
+                    // 安全回顾评估（锁外）：本轮动过手就发一轮回顾；回顾轮自己不会再触发（防无限循环）
+                    FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
+
+                    // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
+                    // 这一轮只落兜底标题，下一次成功轮再正常生成
+                    MaybeAutoTitle(session,
+                        useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
+
+                    // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
+                    OpenLoop.Service.Web.SessionBoard.RoundEnded(
+                        AgentIdentity.IdFor("A", session.Id), result.Outcome, result.ErrorMessage);
+
+                    // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
+                    if (!startedNext)
+                        OpenLoop.Service.Web.SessionBoard.Finished(AgentIdentity.IdFor("A", session.Id));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("Worker 轮后处理失败：" + ex.Message);
+                }
+
+                // 免费额度自愈已在本轮收尾最前面处理（见上）
                 RaiseChanged(id);
                 Persist(session);
 
@@ -1858,6 +1885,7 @@ namespace OpenLoop.Service.Worker
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表徽标与详情页在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
+            TotalSteps = TotalStepsOf(session),
             RoundSeconds = session.RoundSeconds,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             ActivationVersion = session.ActivationVersion,
