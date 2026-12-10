@@ -18,7 +18,12 @@ namespace OpenLoop.App
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null)) components.Dispose();
+            if (disposing)
+            {
+                if (components != null) components.Dispose();
+                _treeIcons?.Dispose();
+                _treeFolderFont?.Dispose();
+            }
             base.Dispose(disposing);
         }
 

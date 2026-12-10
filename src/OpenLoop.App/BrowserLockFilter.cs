@@ -58,10 +58,15 @@ namespace OpenLoop.App
                 {
                     IntPtr web = view.WebHandle;
                     if (web == IntPtr.Zero) continue;
-                    // 鼠标可能发给 Chromium 的独立窗口，用当前指针位置兜底；键盘只按窗口树判断
-                    if (m.HWnd == web || IsChild(web, m.HWnd)
-                        || (mouse && view.WebScreenRect.Contains(Cursor.Position)))
-                        return true;   // 吞掉：锁定时用户点不到、敲不进网页
+                    // 消息确实发给网页窗口：锁定时吞掉（句柄判断与页面可见与否无关）
+                    if (m.HWnd == web || IsChild(web, m.HWnd))
+                        return true;
+                    // 按屏幕坐标兜底只适用于网页真的摆在屏幕上的时候。网页页被收起/切走后
+                    // WebView2 句柄和矩形都还在、锁定集合也没清，若继续按坐标吞，
+                    // 会把详情页 / harness 页同位置的点击一起吃掉。
+                    if (mouse && (view.Visible || view.IsUndocked)
+                        && view.WebScreenRect.Contains(Cursor.Position))
+                        return true;
                 }
             }
             return false;

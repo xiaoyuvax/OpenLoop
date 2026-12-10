@@ -536,8 +536,7 @@ namespace OpenLoop.App
 
         private void OnSearchChanged(object sender, EventArgs e)
         {
-            // 输入只做标题筛选（便宜）；全文检索必须点搜索按钮，见 OnFullTextClick
-            _btnClear.Visible = _txtSearch.Text?.Length > 0;
+            // 输入只做标题筛选（便宜）；全文检索必须点搜索按钮，见 OnFullTextClick。X 由 ApplyFullTextButton 按全文状态控制
             _searchDelay.Stop();
             _searchDelay.Start();
         }
@@ -547,12 +546,12 @@ namespace OpenLoop.App
 
         private void OnClearSearch(object sender, EventArgs e) => ClearSearch();
 
-        /// <summary>按钮二态：执行过全文检索是强调色，否则灰色；文案放 tooltip，与表格视图同一套。</summary>
+        /// <summary>按钮二态：执行过全文检索是强调色，否则灰色；文案放 tooltip，与表格视图同一套。X 只在全文搜索执行过后出现。</summary>
         private void ApplyFullTextButton()
         {
             SearchRows.StyleButton(_btnFullText, _fullText);
             _tips.SetToolTip(_btnFullText, SearchRows.ButtonHint(_fullText));
-            _btnClear.Visible = _txtSearch.Text?.Length > 0;
+            _btnClear.Visible = _fullText;
         }
 
         private void OnAddProject(object sender, EventArgs e) => NewSessionRequested?.Invoke("");

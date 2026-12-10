@@ -51,6 +51,18 @@ public sealed class FindingTests : IDisposable
     }
 
     [Fact]
+    public void Append_uses_distinct_prefix_per_kind()
+    {
+        string plain = FindingsLog.Append(_root, "普通问题");
+        string regression = FindingsLog.Append(_root, "换版后确认", regression: true);
+        string security = FindingsLog.Append(_root, "安全项", security: FindingTriage.SecurityHigh);
+
+        Assert.StartsWith("F-", plain);
+        Assert.StartsWith("V-", regression);
+        Assert.StartsWith("S-", security);
+    }
+
+    [Fact]
     public void Triage_status_is_append_only_and_removes_from_open()
     {
         string id = FindingsLog.Append(_root, "观察");

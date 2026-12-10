@@ -1002,8 +1002,8 @@ namespace OpenLoop.App
             sb.AppendLine("   EvalBrowserScript 读 DOM 与点按填值、BrowserScreenshot 截网页；LoopApp 可起临时页面复现渲染；");
             sb.AppendLine("   ReadEvidence / ReadSession 读账本、trace 与轮次。界面类核验先走这些，再考虑放弃。");
             sb.AppendLine("2. 一条只判一条；一次操作能同时观察到的合并判断。");
-            sb.AppendLine("3. 通过：MarkFinding(id=\"F-xxx\", status=\"verified\", note=\"怎么验的 + 实际结果\")。");
-            sb.AppendLine("4. 未通过：MarkFinding(id=\"F-xxx\", status=\"done\", verify=\"failed\", note=\"现象 + 原因\")，");
+            sb.AppendLine("3. 通过：MarkFinding(id=\"V-xxx\", status=\"verified\", note=\"怎么验的 + 实际结果\")。");
+            sb.AppendLine("4. 未通过：MarkFinding(id=\"V-xxx\", status=\"done\", verify=\"failed\", note=\"现象 + 原因\")，");
             sb.AppendLine("   并另用 RecordFinding 记一条源码问题（target=\"source\", object=\"code\", evidence=原核验项 id + 现象）。");
             sb.AppendLine("5. 没法核验（缺环境 / 缺权限 / 需用户操作）：保留原状态，在回复里说明卡点，不要标 verified。");
             sb.AppendLine("6. 不要提交、不要发布、不要替换二进制。");
@@ -1503,7 +1503,7 @@ async function assist(r) {
             sb.AppendLine("   立即止损——本轮能立刻做的（撤销越权产物、清理敏感残留、加护栏开关/审批门、收敛权限范围）；");
             sb.AppendLine("   后续加固——需要改设计/改提示词/改账本参数的部分，说明改哪儿、为什么、怎么验证。");
             sb.AppendLine("4. 动手前不要删除证据：账本（findings.jsonl / triage.jsonl）与 trace 只读，不要为了「看起来干净」去改或删记录。");
-            sb.AppendLine("5. 每条处置完调用 MarkFinding(id=\"F-xxx\", status=\"done\", note=\"复核结论 + 立即止损做了什么 + 后续加固建议 + 验证结果\")；");
+            sb.AppendLine("5. 每条处置完调用 MarkFinding(id=\"S-xxx\", status=\"done\", note=\"复核结论 + 立即止损做了什么 + 后续加固建议 + 验证结果\")；");
             sb.AppendLine("   确实不做或判定误报的用 status=\"dropped\" 并说明原因。");
             sb.AppendLine("6. 不要提交、不要发布、不要替换二进制；迭代由用户另行发起。");
             if (loop)

@@ -36,7 +36,7 @@ namespace OpenLoop.Core.Tools.Builtin
             "回归核验条目用 verify 分类（manual=必须人工 / puppet=可自动核验）；" +
             "核验通过用 status=verified（或 verify=passed），未通过用 status=done + verify=failed 并另记一条源码问题。";
         public string ParamsSchema =>
-            "id: string（F-xxxx）; status: string 可选（done|dropped|open|processing|verified；" +
+            "id: string（F-xxxx 普通项 / V-xxxx 回归核验项 / S-xxxx 安全审查项）; status: string 可选（done|dropped|open|processing|verified；" +
             "只改方向时省略，留在 open）; " +
             "target: string 可选（harness|source|unknown，分诊改判方向）; " +
             "verify: string 可选（manual|puppet|passed|failed，只用于回归核验条目）; " +

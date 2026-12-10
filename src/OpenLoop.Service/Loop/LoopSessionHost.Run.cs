@@ -400,11 +400,9 @@ namespace OpenLoop.Service.Loop
                     turn.Assistant = result.Outcome switch
                     {
                         "error" => FailedText(result.ErrorMessage),
-                        // 被打断的轮次保留已经流出来的正文，否则用户前面看到的输出会凭空消失
-                        "stopped" when string.IsNullOrWhiteSpace(result.FinalAnswer) || ServerNotice.IsNotice(result.FinalAnswer)
-                            => string.IsNullOrWhiteSpace(turn.Assistant)
-                                ? (turn.Superseded ? "" : ServerNotice.Stopped)
-                                : turn.Assistant,
+                        // 被打断的轮次保留已经流出来的正文，否则用户前面看到的输出会凭空消失；
+                        // 护栏柔性收尾的说明（含原因与已执行步骤）必须原样留下——它是用户判断要不要继续的唯一依据
+                        "stopped" => ServerNotice.StoppedAnswer(result.FinalAnswer, turn.Assistant, turn.Superseded),
                         _ => result.FinalAnswer ?? turn.Assistant
                     };
                     turn.Failed = result.Outcome == "error";
@@ -874,7 +872,13 @@ namespace OpenLoop.Service.Loop
                     : "ok";
 
                 trace.Message("assistant", answer);
-                trace.Finish(outcome, answer, run.ChatCost, run.Guards, request.StopSource?.Invoke());
+                // 谁打断的：护栏收尾不是用户停的（与 Worker 侧 StopSourceOf 同口径——那里是 request ?? run.StoppedByGuard，
+                // 这里反过来问 request：request 只在有软打断/即时项时才说得出「谁停的」，护栏收尾要按 guard 记，
+                // 否则复盘时所有上游故障都被记成「用户停的」，看不出真因）
+                trace.Finish(outcome, answer, run.ChatCost, run.Guards,
+                    outcome != "stopped" ? null
+                        : run.StoppedByGuard ? "guard"
+                        : request.StopSource?.Invoke() ?? "user-stop");
 
                 result.Outcome = outcome;
                 result.Steps = run.Steps.Count;

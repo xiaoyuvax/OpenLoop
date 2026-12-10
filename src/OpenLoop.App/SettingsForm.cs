@@ -117,14 +117,29 @@ namespace OpenLoop.App
 
         private bool _savedFull, _savedAuto, _savedOutside;
 
-        /// <summary>安全回顾解说宽度跟随开关所在行：FlowLayoutPanel 不替子控件拉伸，得自己算（同 DetailRows.Fit）。</summary>
+        /// <summary>
+        /// 安全回顾解说宽度跟随开关所在行、高度跟随文案行数：FlowLayoutPanel 不替子控件拉伸，
+        /// 得自己算宽并按宽量高（同 DetailRows.Fit / HarnessView.FitWrapped），否则折行文字被裁掉。
+        /// </summary>
         private void OnSecurityReviewFlowLayout(object sender, LayoutEventArgs e)
         {
             if (_securityReviewFlow.IsDisposed) return;
             int width = _securityReviewFlow.ClientSize.Width - _switchSecurityReview.Width
                         - _switchSecurityReview.Margin.Horizontal - _lblSecurityReviewHint.Margin.Horizontal;
-            if (width > 0 && _lblSecurityReviewHint.Width != width)
-                _lblSecurityReviewHint.Width = width;
+            if (width <= 0) return;
+            _lblSecurityReviewHint.MaximumSize = new Size(width, 0);
+            if (_lblSecurityReviewHint.Width != width) _lblSecurityReviewHint.Width = width;
+            int height = TextRenderer.MeasureText(_lblSecurityReviewHint.Text, _lblSecurityReviewHint.Font,
+                new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height;
+            height = Math.Max(18, height + 2);
+            if (_lblSecurityReviewHint.Height != height) _lblSecurityReviewHint.Height = height;
+            // 解说所在行原本固定高，折到多行时仍会把末尾裁掉：不够高就撑开（只增不减，兼容高 DPI 下已放大的行）
+            if (_security.RowStyles.Count > 3)
+            {
+                float needed = height + _lblSecurityReviewHint.Margin.Top + 4;
+                if (_security.RowStyles[3].Height < needed)
+                    _security.RowStyles[3].Height = needed;
+            }
         }
 
         /// <summary>用户手动拨动开关时记下意图（被禁用的开关是联动值，不记）；随后按意图重算显示。</summary>

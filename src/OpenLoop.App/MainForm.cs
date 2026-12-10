@@ -396,8 +396,6 @@ namespace OpenLoop.App
             return OperationResult.Success("已打开问题账本");
         }
 
-        public OperationResult ShowDefinitions() => OnActive(v => v.ShowDefinitions(), "已打开定义");
-
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int NewSessionModelOptionCount => NewPageView?.ModelOptionCount ?? 0;
 
@@ -1923,7 +1921,12 @@ namespace OpenLoop.App
         {
             _overview.RefreshSessions(_sessions, _settings.Projects);
             // 表格视图开着且在前台（或已拖出成独立窗口）就一起刷：它列的是全局会话，状态与模型随时变
-            if (_grid != null && GridShowing) _grid.RefreshRows();
+            if (_grid != null && GridShowing)
+            {
+                _grid.RefreshRows();
+                // 表格里还有运行中行（它们的标签页可能在平铺页里，页签不刷图标）却没节拍在跑：这里兜底拉起
+                if (_grid.HasRunningRow() && !_tabPulse.Enabled) _tabPulse.Start();
+            }
             UpdateTrayState();
         }
 
@@ -3113,8 +3116,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「会话总览视图」：建视图时正在跑的会话（Worker + Loop）一张表，之后新活跃的自动加入，
-        /// 停下的保留直到「关闭所有非活动会话」；含没开过标签页的会话，单例复用。
+        /// 「会话总览视图」：Worker + Loop 一张表，行严格对齐标签栏——普通标签页、平铺/协作视图里的方块、
+        /// 已拖出成独立窗口的那一份都算「开着」；标签页关掉对应行立刻消失（判据 <see cref="IsOpenOnTabStrip"/>）。
+        /// 没开过标签页的会话不列（要它出现在表里就先给它标签页）。单例复用。
         /// 与「会话」页（按工作区分组、只列当前项目）无关，独立成页。
         /// </summary>
         public OperationResult OpenSessionGrid()
@@ -3127,7 +3131,7 @@ namespace OpenLoop.App
                 _grid.Settings = () => _settings;
                 _grid.LiveLoop = (workspace, sessionId) =>
                     _loops.TryGetValue(LoopKey(workspace, sessionId), out var live) ? live.View : null;
-                _grid.IsActive = IsActiveOwner;
+                _grid.IsOpen = IsOpenOnTabStrip;
                 _grid.IsPinned = IsPinnedSession;
                 _grid.Relation = RelationText;
                 _grid.OpenRequested += ShowSession;
@@ -3222,6 +3226,33 @@ namespace OpenLoop.App
             OpenTiledPage(Localization.T("平铺视图"), items);
         }
 
+        /// <summary>
+        /// 会话是否还挂在标签栏上（表格视图的行严格按它出）：
+        /// 普通标签页、任何平铺/协作视图里的方块（含整页拖出成独立窗口的那种）、已拖出成独立窗口的那一份。
+        /// 只看 <c>_tabs.Pages</c> 会漏掉后两类，反过来只看平铺会漏掉普通页签。
+        /// </summary>
+        private bool IsOpenOnTabStrip(object owner) => owner switch
+        {
+            Session session => session.Page != null && _tabs.Pages.Contains(session.Page)
+                               || _floatingWindows.ContainsKey(session)
+                               || InAnyTiled(session),
+            LoopView loop => _loops.Values.Any(entry => ReferenceEquals(entry.View, loop)
+                                                         && (_tabs.Pages.Contains(entry.Page)
+                                                             || _floatingWindows.ContainsKey(loop)))
+                             || InAnyTiled(loop),
+            // Loop 只有小账本条目、本壳里还没开过页时没有标签页可挂：不列它
+            _ => false
+        };
+
+        /// <summary>
+        /// 会话是否在任意平铺/协作视图里：平铺页可能还在标签栏，也可能整页拖出成独立窗口
+        /// （那时它已不在 <c>_tabs.Pages</c> 里，但方块仍摆着）。
+        /// </summary>
+        private bool InAnyTiled(object owner)
+            => TiledOwners().Contains(owner)
+               || _floatingWindows.Keys.OfType<TiledView>()
+                   .Any(v => v.Items.Any(i => ReferenceEquals(i.Owner, owner)));
+
         /// <summary>已纳入任意平铺视图（含协作平铺页）的会话 owner 集合，供「是否已平铺」判断。</summary>
         private HashSet<object> TiledOwners()
         {
@@ -3285,7 +3316,7 @@ namespace OpenLoop.App
             if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,
                     StringComparison.OrdinalIgnoreCase)) return Localization.T("分叉自") + src;
             if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Complain,
-                    StringComparison.OrdinalIgnoreCase)) return Localization.T("引用自") + src;
+                    StringComparison.OrdinalIgnoreCase)) return Localization.T("发起自") + src;
             return "";
         }
 
@@ -3399,6 +3430,9 @@ namespace OpenLoop.App
             view.GhostShow += ShowDragGhost;
             view.GhostHide += HideDragGhost;
             view.Dissolved += () => OnTiledDissolved(view);
+            // 方块增删（X 关方块、拖出回标签页、拖入）：表格视图的行跟着标签栏走，立刻对齐一次
+            // （只在它显示着时刷：没显示时切到前台由 SetActive 刷，别为一次「全部关闭」刷十几遍）
+            view.ContentChanged += () => { if (GridShowing) _grid.RefreshRows(); };
             // 方块标题右键：按角色让会话重新起标题 / 把这一块摘回普通标签页
             view.RetitleRequested += item =>
             {
@@ -4351,10 +4385,12 @@ namespace OpenLoop.App
         private void OnSelectedTabChanged(object sender, AntdUI.IntEventArgs e)
         {
             var selected = _tabs.SelectedTab;
+            // 独立窗口的会话没有标签页：按标签选中态算会是 false，一被主窗体切页就重新挂起
+            // （FloatTabWindow 刚 SetActive(true) 紧接 SelectTab(总览) 就踩中），chatflow 停更。
             foreach (var session in _sessions)
-                session.View?.SetActive(session.Page == selected);
+                session.View?.SetActive(_floatingWindows.ContainsKey(session) || session.Page == selected);
             foreach (var loop in _loops.Values)
-                loop.View.SetActive(loop.Page == selected);
+                loop.View.SetActive(_floatingWindows.ContainsKey(loop.View) || loop.Page == selected);
             // 平铺页：不在前台时方块控件全撤（后台不渲染），切回来再按当前内容建一次
             foreach (var page in _tabs.Pages.ToList())
             {
@@ -4547,6 +4583,12 @@ namespace OpenLoop.App
                 if (!IsRunningTab(page)) continue;
                 any = true;
                 UpdateTabIcon(page);
+            }
+            // 表格视图状态列图标与 Tab 页同一套 SessionVisuals 与节拍：运行中才跟着呼吸
+            if (_grid != null && GridShowing && _grid.HasRunningRow())
+            {
+                any = true;
+                _grid.TickPulse(_tabPulsePhase);
             }
             // 平铺方块没有标签页：页面被收走后没人再刷它的图标，方块头会停在开始那一刻
             // 平铺页不在前台时方块控件都不存在（SetActive 撤掉了），不必刷

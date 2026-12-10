@@ -32,7 +32,8 @@ namespace OpenLoop.Service.OpenUI
 
             string endpoint = PuppetBridge.ShellEndpoint;
             if (string.IsNullOrWhiteSpace(endpoint))
-                throw new InvalidOperationException("桌面壳未运行（找不到 %APPDATA%\\OpenLoop\\puppet.endpoint）");
+                throw new InvalidOperationException(
+                    "桌面壳未运行（%APPDATA%\\OpenLoop\\puppet.endpoint 与在场壳清单 runtime\\shells.json 里都没有活壳）");
             string key = PuppetBridge.Key;
             if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("读不到 Puppet key 文件");
 

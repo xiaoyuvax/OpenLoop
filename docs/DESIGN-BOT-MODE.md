@@ -163,6 +163,14 @@ Puppet 是调试与监控基础设施，Bot 默认启（`--no-puppet` 才关）�
      自己那条，A/I 按 `--parent` 的 pid 精确取自己那个壳的 endpoint。
    - `WebPuppet.ShellCredential` 枚举 `OpenLoop.*.json` 取第一个活的 pid（`WebPuppet.cs:190-206`），
      多壳时可能连错。改为按 pid 精确匹配（A 知道自己的 parent pid）。
+
+   > 实现（已落地）：`ShellRegistry.Register/Heartbeat` 里带 `puppetEndpoint`，两个壳各自周期心跳；
+   > `PuppetBridge.ShellEndpoint` 按「自己（壳）或父壳 pid → `puppet.endpoint`（且必须属于活壳）→
+   > `ShellRegistry.LiveEndpoint()` → 文件里那份」取；`PublishShellEndpoint` 按壳种类让位
+   > （正式壳可接管 Bot 壳留下的，Bot 壳不抢活壳的），`ClearShellEndpoint` 只在文件里仍是自己的端点时才删，
+   > `HandOverShellEndpoint` 在别人把文件让空时把活壳的端点补回去——**退出时不删别人的、也不留空文件**。
+   > 早先的坑：Bot 壳退出走 `PuppetHost.Stop → SaveShellEndpoint(null)` 直接把正式壳的发现文件删了，
+   > 于是正式壳还在、9090 还在听、key 还能用，但 `puppet.endpoint` 消失，所有 `target=shell` 全部报「壳未运行」。
 3. **实例名**：正式壳 `MainForm` 不变；Bot 壳用 `Bot-<name>`（`PuppetHost.InstanceName` 改为可配），
    避免多个 `MainForm` 互相遮蔽。
 4. **ProductName** 区分：`OpenLoop` / `OpenLoop Bot <name>`，便于 agent 侧识别。

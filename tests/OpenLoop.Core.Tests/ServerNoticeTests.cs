@@ -139,5 +139,31 @@ namespace OpenLoop.Core.Tests
             Assert.True(ServerNotice.TryParseRetryHint("执行失败：x" + hint, out TimeSpan wait));
             Assert.Equal(seconds, wait.TotalSeconds, 0);
         }
+
+        /// <summary>
+        /// 停止轮的正文口径：护栏收尾的说明带着原因与已执行步骤，不能被换成「（已停止）」——
+        /// 2026-12-09 实测上游网关连续 8 次连接失败后，用户只看到一条「无用户干预、无报错地停了」。
+        /// </summary>
+        [Fact]
+        public void Guard_stop_answer_survives_the_stopped_turn()
+        {
+            string answer = ServerNotice.GuardStopped + "上游网关连续返回流式错误，重发后仍未恢复（网关连续 8 次连接失败…）。";
+
+            Assert.Equal(answer, ServerNotice.StoppedAnswer(answer, streamed: null, superseded: false));
+            // 软打断（「立即」插队）也不该把它吞成空正文
+            Assert.Equal(answer, ServerNotice.StoppedAnswer(answer, streamed: null, superseded: true));
+        }
+
+        /// <summary>纯状态提示仍然保留已经流出来的正文；两者都没有才补一句「（已停止）」，被顶替的轮次留空。</summary>
+        [Theory]
+        [InlineData("", "已跑一半的正文", false, "已跑一半的正文")]
+        [InlineData(ServerNotice.Stopped, "已跑一半的正文", false, "已跑一半的正文")]
+        [InlineData("", "", false, ServerNotice.Stopped)]
+        [InlineData("", "", true, "")]
+        [InlineData(null, null, false, ServerNotice.Stopped)]
+        [InlineData("模型自己的收尾正文", "", false, "模型自己的收尾正文")]
+        public void Stopped_answer_keeps_streamed_text_and_falls_back_to_a_notice(
+            string finalAnswer, string streamed, bool superseded, string expected)
+            => Assert.Equal(expected, ServerNotice.StoppedAnswer(finalAnswer, streamed, superseded));
     }
 }

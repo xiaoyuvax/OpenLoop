@@ -113,7 +113,7 @@ namespace OpenLoop.Service.Sessions
         /// <summary>宿主安全通知的序号（每发一条 +1）：界面拿它判断有没有新通知要弹。</summary>
         public int SecurityNoticeSeq { get; set; }
 
-        /// <summary>最近一条安全通知正文（「已存档 F-xxx…到账本安全审查栏处置」）；Seq 为 0 时无意义。</summary>
+        /// <summary>最近一条安全通知正文（「已存档 S-xxx…到账本安全审查栏处置」）；Seq 为 0 时无意义。</summary>
         public string SecurityNotice { get; set; }
 
         /// <summary>运行中已经多久没有真实输出（秒）；不在跑时为 0。</summary>

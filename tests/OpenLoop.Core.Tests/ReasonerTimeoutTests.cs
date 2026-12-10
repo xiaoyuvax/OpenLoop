@@ -114,6 +114,37 @@ public sealed class ReasonerTimeoutTests
     }
 
     [Fact]
+    public async Task Connect_failure_is_retried_past_the_transient_limit()
+    {
+        // 连接层失败（根本没连上）不设上限：VPN 换节点/网关重启时等一会儿就回来，
+        // 按 TransientRetryLimit 放弃会把一次网络抖动变成「无报错停轮」
+        // （2026-12-10 实测：ConnMan 0 点切回本地节点，teamorouter 两分多钟不可达，网关连续 8 次连接失败后整轮判停）。
+        // 这里连一个没人监听的端口，只验证「超过 8 次仍在重试」，靠取消令牌收尾。
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();   // 端口随即空闲：连接会立刻被拒绝
+
+        var progress = new List<OpenAiCompatibleReasoner.ReasonerProgress>();
+        // TransientRetryLimit=1：旧口径会在第 1 次连接失败后立刻抛 UpstreamStreamFailureException（整轮判停）
+        var reasoner = new OpenAiCompatibleReasoner($"http://127.0.0.1:{port}", "test-model", "key")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(1),
+            TransientRetryLimit = 1
+        };
+        reasoner.OnProgress = p => { lock (progress) progress.Add(p); };
+
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var ex = await Record.ExceptionAsync(() => reasoner.CompleteAsync(
+            [new LlmMessage("user", "hi")], guard.Token));
+
+        // 取消而非 UpstreamStreamFailure：连接层失败不该被重试上限判死
+        Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        lock (progress)
+            Assert.Contains(progress, p => p.Attempt >= 2);
+    }
+
+    [Fact]
     public void Degenerate_markup_repetition_is_detected()
     {
         var junk = new StringBuilder();

@@ -181,7 +181,7 @@ namespace OpenLoop.App
             // 在场壳清单：本壳退出时，被它拉起的 A 要能改守护正式壳（§2.5）
             ShellRegistry.Register("bot", workspace, identity.Name, "");
             using var shellBeat = new System.Threading.Timer(
-                _ => ShellRegistry.Heartbeat(), null,
+                _ => ShellRegistry.Heartbeat(kind: "bot", workspace: workspace, name: identity.Name), null,
                 TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
 
             using var form = new MainForm(botMode: true, botWorkspace: workspace, botName: identity.Name);

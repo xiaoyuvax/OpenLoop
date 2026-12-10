@@ -36,6 +36,35 @@ namespace OpenLoop.App
             _tips.SetToolTip(_btnRepo, Localization.T("AboutRepoHint"));
             SyncRollback();
             LoadReadme();
+            Shown += (_, _) =>
+            {
+                // Fit() 在建 markdown 时 Handle 还是 0：ApplyMargins 会早退。窗口真显示后再补一次，
+                // 否则初次进入 Readme 页左缘贴边、滚动后 RichTextBox 重排才恢复。
+                CenterRepoButton();
+                ApplyReadmeMargins();
+            };
+            _tabs.SelectedIndexChanged += (_, _) =>
+            {
+                if (_tabs.SelectedIndex == 1) ApplyReadmeMargins();
+            };
+        }
+
+        private void ApplyReadmeMargins()
+        {
+            foreach (Control c in _readmeHost.Controls)
+            {
+                if (c is not MarkdownTextBox markdown || !markdown.IsHandleCreated) continue;
+                Padding m = UiRichText.MarkdownMargin(markdown.DeviceDpi);
+                // EM_SETRECT 只改格式化矩形，不会重排已经渲染的文字：SetMarkdown 在构造函数里
+                // （无句柄、Readme 页未显示）完成，首屏按默认矩形折行 → 左缘缺字，滚动后才重排恢复。
+                // 关开 WordWrap 强制整段按新矩形重排；切换会重置格式化矩形，故两次都设留白，保证最终矩形带边距。
+                bool wrap = markdown.WordWrap;
+                UiRichText.ApplyMargins(markdown, m.Left, m.Top, m.Right, m.Bottom);
+                markdown.WordWrap = !wrap;
+                UiRichText.ApplyMargins(markdown, m.Left, m.Top, m.Right, m.Bottom);
+                markdown.WordWrap = wrap;
+                UiRichText.ApplyMargins(markdown, m.Left, m.Top, m.Right, m.Bottom);
+            }
         }
 
         /// <summary>
@@ -204,19 +233,17 @@ namespace OpenLoop.App
                 markdown.SetMarkdown(File.ReadAllText(readme, Encoding.UTF8));
                 // 深色主题：把库硬编码的浅灰代码底换成主题色（与文件预览、聊天区同一处修法）
                 ChatFlow.ChatMarkdown.RecolorCodeChip(markdown, UiStyle.Surface);
-                // MarkdownTextBox 没有 padding 概念，EM_SETRECT 缩一圈留白；Resize 后格式化矩形会重置，延迟合并重设
-                void Fit()
-                {
-                    Padding m = UiRichText.MarkdownMargin(markdown.DeviceDpi);
-                    UiRichText.ApplyMargins(markdown, m.Left, m.Top, m.Right, m.Bottom);
-                }
+                // MarkdownTextBox 没有 padding 概念，EM_SETRECT 缩一圈留白；Resize 后格式化矩形会重置，延迟合并重设。
+                // 统一走 ApplyReadmeMargins：它关开 WordWrap 强制重排，避免首屏左缘错位。
                 var delay = new System.Windows.Forms.Timer { Interval = 120 };
-                delay.Tick += (_, _) => { delay.Stop(); Fit(); };
+                delay.Tick += (_, _) => { delay.Stop(); ApplyReadmeMargins(); };
                 _readmeHost.Resize += (_, _) => { delay.Stop(); delay.Start(); };
                 markdown.Resize += (_, _) => { delay.Stop(); delay.Start(); };
                 _readmeHost.Disposed += (_, _) => delay.Dispose();
-                Fit();
+                // 先入宿主再排版：未挂到窗体时 Handle=0，EM_SETRECT 会早退；
+                // 首屏文字因此按默认矩形折行/贴边，滚动才重排。入宿主后由 Shown / 切页 / Resize 重设留白。
                 _readmeHost.Controls.Add(markdown);
+                ApplyReadmeMargins();
             }
             catch (Exception ex)
             {

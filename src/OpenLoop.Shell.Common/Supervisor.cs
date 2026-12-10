@@ -40,7 +40,11 @@ namespace OpenLoop.Shell.Common
 
         private readonly Action<string, string> _alert;
         private readonly HashSet<string> _alerted = new();
-        private IDisposable _watch;
+        /// <summary>
+        /// 探活循环的取消源。不能把 Task 当 IDisposable 存着——它没跑完就 Dispose 会抛
+        /// InvalidOperationException（壳退出收摊时 exit.log 里两次都是这条）。
+        /// </summary>
+        private CancellationTokenSource _watchCts;
 
         public Supervisor(Action<string> log = null, VersionStore store = null, string runDir = null,
             Action<string, string> alert = null)
@@ -121,15 +125,24 @@ namespace OpenLoop.Shell.Common
         public void StartHealthWatch(IEnumerable<string> roles = null)
         {
             var watch = roles?.ToArray() ?? new[] { BusRoles.A, BusRoles.I };
-            _watch = Task.Run(async () =>
+            var cts = new CancellationTokenSource();
+            _watchCts = cts;
+            _ = Task.Run(async () =>
             {
-                while (!_stopping)
+                while (!_stopping && !cts.IsCancellationRequested)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(8), cts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
                     if (_stopping) return;
                     foreach (string role in watch)
                     {
-                        if (_stopping) return;
+                        if (_stopping || cts.IsCancellationRequested) return;
                         CheckHealth(role);
                     }
                 }
@@ -214,7 +227,9 @@ namespace OpenLoop.Shell.Common
         public void StopAll()
         {
             _stopping = true;
-            _watch?.Dispose();
+            try { _watchCts?.Cancel(); } catch { }
+            _watchCts?.Dispose();
+            _watchCts = null;
 
             // 只换壳：旧壳退出前写过交接标记，A/I 留在原地等新壳接手（新壳启动时发布 pid，它们改守护它）
             if (ShellHandoff.IsOwnedByCurrent())

@@ -605,7 +605,9 @@ namespace OpenLoop.App
             _switchSecurityReview.Margin = new Padding(0, 9, 8, 0);
 
             ConfigureHint(_lblSecurityReviewHint, Localization.T("SecurityReviewHint"));
-            _lblSecurityReviewHint.Height = 40;
+            // FlowLayoutPanel 里子控件 Dock=Fill 会让 Width/Height 赋值失效，长文案被裁掉；
+            // 改回 None，由 OnSecurityReviewFlowLayout 按行宽量出真实高度（同 HarnessView.FitWrapped）
+            _lblSecurityReviewHint.Dock = DockStyle.None;
             _lblSecurityReviewHint.Margin = new Padding(0, 7, 0, 0);
             _securityReviewFlow.Controls.Add(_switchSecurityReview);
             _securityReviewFlow.Controls.Add(_lblSecurityReviewHint);

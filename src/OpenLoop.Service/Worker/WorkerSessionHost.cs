@@ -359,6 +359,14 @@ namespace OpenLoop.Service.Worker
             return rows;
         }
 
+        /// <summary>快照里的后台任务：真实后台命令 + 正在跑的协作监测（内部项，界面不显示进程/日志）。</summary>
+        private List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasksOf(Session session)
+        {
+            var tasks = session.Background.Select(c => c.View()).ToList();
+            tasks.AddRange(CollabBackgroundOf(session.Id));
+            return tasks;
+        }
+
         /// <summary>列表轮询用的轻量投影：只带状态，不带轮次正文。</summary>
         private WorkerSessionSnapshot brief(Session session) => new()
         {
@@ -379,7 +387,7 @@ namespace OpenLoop.Service.Worker
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
-            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
@@ -1180,11 +1188,9 @@ namespace OpenLoop.Service.Worker
                     turn.Assistant = result.Outcome switch
                     {
                         "error" => FailedText(result.ErrorMessage),
-                        // 被打断的轮次保留已经流出来的正文，否则用户前面看到的输出会凭空消失
-                        "stopped" when string.IsNullOrWhiteSpace(result.FinalAnswer) || ServerNotice.IsNotice(result.FinalAnswer)
-                            => string.IsNullOrWhiteSpace(turn.Assistant)
-                                ? (turn.Superseded ? "" : ServerNotice.Stopped)
-                                : turn.Assistant,
+                        // 被打断的轮次保留已经流出来的正文，否则用户前面看到的输出会凭空消失；
+                        // 护栏柔性收尾的说明（含原因与已执行步骤）必须原样留下——它是用户判断要不要继续的唯一依据
+                        "stopped" => ServerNotice.StoppedAnswer(result.FinalAnswer, turn.Assistant, turn.Superseded),
                         _ => result.FinalAnswer ?? turn.Assistant
                     };
                     turn.Failed = result.Outcome == "error";
@@ -1820,7 +1826,7 @@ namespace OpenLoop.Service.Worker
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
-            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
             Turns = session.Turns.Select(t => new WorkerTurn

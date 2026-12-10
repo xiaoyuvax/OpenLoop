@@ -952,6 +952,53 @@ namespace OpenLoop.Service.Tests
             }
         }
 
+        /// <summary>
+        /// 护栏柔性收尾的说明必须留在轮次正文里（不为空、也没被换成「（已停止）」）：
+        /// 2026-12-09 实测上游网关连续 8 次连接失败后，会话看起来像「无用户干预、无报错地停了」，
+        /// 用户只能凭这条说明判断要不要「继续」或换模型。
+        /// </summary>
+        [Fact]
+        public async Task Guard_stop_turn_keeps_the_explanation_in_the_answer()
+        {
+            string answer = ServerNotice.GuardStopped + "上游网关连续返回流式错误，重发后仍未恢复（网关连续 8 次连接失败…）。";
+            var host = NewHost((request, ct) => Task.FromResult(new WorkerRunResult
+            {
+                Outcome = "stopped",
+                StoppedByGuard = true,
+                FinalAnswer = answer
+            }));
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "查一下账本");
+            await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Interrupted);
+
+            var turn = Assert.Single(host.Get(session.Id).Turns);
+            Assert.Equal(answer, turn.Assistant);
+            Assert.False(turn.Failed);
+        }
+
+        /// <summary>被「立即」顶替的轮次仍然留空：下一轮紧接着就是那条新消息，空白是刻意的。</summary>
+        [Fact]
+        public async Task Superseded_turn_stays_blank_without_an_explanation()
+        {
+            var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = NewHost((request, ct) => gate.Task.WaitAsync(ct));
+            var session = NewSession(host);
+
+            host.Send(session.Id, "task", "first");
+            await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Running);
+            host.Send(session.Id, "task", "now", immediate: true);
+
+            gate.SetResult(new WorkerRunResult { Outcome = "stopped" });
+            // 被顶替那一轮收尾后紧接着跑「now」（runner 已放行，马上也收尾）：等两轮都落定再断言
+            await WaitAsync(() => host.Get(session.Id).Turns.Count >= 2
+                                  && host.Get(session.Id).State != WorkerSessionHost.Running);
+
+            var turn = host.Get(session.Id).Turns[0];
+            Assert.True(turn.Superseded);
+            Assert.Equal("", turn.Assistant);
+        }
+
         [Fact]
         public void A_crashed_blank_turn_reads_back_with_an_actionable_notice()
         {

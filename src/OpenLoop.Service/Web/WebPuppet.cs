@@ -187,6 +187,10 @@ namespace OpenLoop.Service.Web
             if (!Directory.Exists(dir))
                 throw new InvalidOperationException("桌面壳未运行（没有 Puppet B 面发现文件）");
 
+            // 多壳共存（正式壳 + Bot）时发现文件也是每个壳一份：先认自己父壳那个，
+            // 「第一个活的」在多个壳同时在场时可能连到别人的壳上
+            int parent = PuppetBridge.ParentShellPid;
+            var found = new List<(int Pid, string Endpoint, string Key)>();
             foreach (string file in Directory.EnumerateFiles(dir, "OpenLoop.*.json"))
             {
                 try
@@ -197,13 +201,17 @@ namespace OpenLoop.Service.Web
                     if (pid <= 0 || !IsLive(pid)) continue;   // 退出的壳留下的旧文件：端点可能已归别人
                     string endpoint = Str(root, "endpoint");
                     string key = Str(root, "key");
-                    if (endpoint.Length > 0 && key.Length > 0) return (endpoint, key);
+                    if (endpoint.Length > 0 && key.Length > 0) found.Add((pid, endpoint, key));
                 }
                 catch (Exception)
                 {
                     // 壳正在重写这个文件：换下一个
                 }
             }
+
+            var mine = found.FirstOrDefault(f => parent > 0 && f.Pid == parent);
+            if (!string.IsNullOrEmpty(mine.Key)) return (mine.Endpoint, mine.Key);
+            if (found.Count > 0) return (found[0].Endpoint, found[0].Key);
             throw new InvalidOperationException("桌面壳未运行（没有存活的 Puppet B 面发现文件）");
         }
 

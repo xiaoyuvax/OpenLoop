@@ -28,7 +28,9 @@ public sealed class RegressionTests : IDisposable
 
         Assert.True(result.Ok, result.Error);
         var finding = Assert.Single(FindingsLog.Read(_root));
+        Assert.StartsWith("V-", finding.Id);
         Assert.True(finding.Regression);
+        Assert.Contains("V-", result.Data);
         Assert.Equal(FindingTriage.Unknown, finding.Target);
         Assert.Empty(FindingTriage.OpenFindings(_root));
         Assert.Empty(FindingTriage.OpenEntries(_root));

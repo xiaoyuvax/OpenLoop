@@ -344,6 +344,19 @@ namespace OpenLoop.Service.Worker
                     : 0;
         }
 
+        /// <summary>
+        /// 发起方正在跑的协作监测：进侧栏「后台」页的任务列表（内部工具，没有进程/日志）。
+        /// 监测循环结束会从 _collabWatches 移除，下一帧快照自然不再带它。
+        /// </summary>
+        private List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> CollabBackgroundOf(string initiatorId)
+        {
+            if (string.IsNullOrWhiteSpace(initiatorId)) return [];
+            lock (_lock)
+                return _collabWatches.TryGetValue(initiatorId, out var watch)
+                    ? [watch.BackgroundView()]
+                    : [];
+        }
+
         private void StartCollabLoop(CollabWatch watch)
         {
             var cts = new CancellationTokenSource();

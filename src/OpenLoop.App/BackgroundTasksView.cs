@@ -129,20 +129,24 @@ namespace OpenLoop.App
                 TimedOut = task?.TimedOut == true
             };
             var status = Line("", pad + Dip(22), Dip(4), Dip(24), task?.TimedOut == true ? UiStyle.Error : UiStyle.Text);
-            var command = Line(task?.Label ?? "", pad, Dip(30), Dip(36), UiStyle.Text);
+            var command = Line(Localization.T(task?.Label ?? ""), pad, Dip(30), Dip(36), UiStyle.Text);
             command.TextAlign = ContentAlignment.TopLeft;
-            var log = Line(task?.LogPath ?? "", pad, Dip(70), Dip(20), UiStyle.Accent);
-            log.Cursor = Cursors.Hand;
-            log.Click += (_, _) =>
-            {
-                string path = task?.LogPath;
-                if (!string.IsNullOrWhiteSpace(path)) OpenLog?.Invoke(path);
-            };
             panel.Controls.Add(spinner);
             panel.Controls.Add(status);
             panel.Controls.Add(command);
-            panel.Controls.Add(log);
-            panel.ContextMenuStrip = RowMenu(task);
+            // 内部工具（协作监测）没有日志路径，也不给「强制结束」：没进程可杀，点了只会报错
+            if (task?.Internal != true)
+            {
+                var log = Line(task?.LogPath ?? "", pad, Dip(70), Dip(20), UiStyle.Accent);
+                log.Cursor = Cursors.Hand;
+                log.Click += (_, _) =>
+                {
+                    string path = task?.LogPath;
+                    if (!string.IsNullOrWhiteSpace(path)) OpenLog?.Invoke(path);
+                };
+                panel.Controls.Add(log);
+                panel.ContextMenuStrip = RowMenu(task);
+            }
             _flow.Controls.Add(panel);
             return new Row { Panel = panel, Status = status, Spinner = spinner, Task = task };
         }

@@ -91,14 +91,13 @@ namespace OpenLoop.App
             _lblSub.Padding = new Padding(0);
 
             // Logo 下方：跳转项目仓库（origin 优先，官方地址兜底）
-            _btnRepo.Dock = DockStyle.Top;
+            _btnRepo.Dock = DockStyle.None;
             _btnRepo.IconSvg = UiIcons.Of(UiIcons.External, UiStyle.Accent);
             _btnRepo.Text = Localization.T("AboutRepo");
             _btnRepo.Ghost = true;
             _btnRepo.Radius = 8;
             _btnRepo.AutoSize = true;
             _btnRepo.MinimumSize = new Size(150, 30);
-            _btnRepo.Margin = new Padding(0, 14, 0, 0);
             _btnRepo.Click += OnOpenRepo;
 
             _right.Dock = DockStyle.Fill;
@@ -156,6 +155,9 @@ namespace OpenLoop.App
             _side.Controls.Add(_lblSub);
             _side.Controls.Add(_lblTitle);
             _side.Controls.Add(_picLogo);
+            // Dock.Top + AutoSize 下按钮宽度随文本/字号变；每次布局后按当前宽度在左栏里真正居中，
+            // 并保证与副标题之间留有 16px 垂直间距（DPI/字体缩放都稳）
+            _side.Layout += (_, _) => CenterRepoButton();
 
             // 版本页签：文本占满，下方退回与状态
             _tabVersions.Controls.Add(_txtVersions);
@@ -186,6 +188,17 @@ namespace OpenLoop.App
             Controls.Add(_root);
             ResumeLayout(false);
             PerformLayout();
+        }
+
+        /// <summary>GitHub 按钮在左栏水平居中，并与副标题保持 16 DIP 垂直间距。</summary>
+        internal void CenterRepoButton()
+        {
+            int left = (_side.ClientSize.Width - _btnRepo.Width) / 2;
+            int gap = (int)Math.Round(16 * DeviceDpi / 96.0);
+            int top = _lblSub.Bottom + gap;
+            // 只在真的变了才设：否则在 Layout 事件里改 Location 会再触发一次布局。
+            if (_btnRepo.Left != left) _btnRepo.Left = left;
+            if (_btnRepo.Top != top) _btnRepo.Top = top;
         }
 
         /// <summary>取 ico 里最大的帧（OpenLoop.ico 带 256×256 PNG 帧）；失败退回原始 Icon，界面不空。</summary>

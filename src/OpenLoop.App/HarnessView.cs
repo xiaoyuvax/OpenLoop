@@ -1,6 +1,5 @@
 ﻿using System.ComponentModel;
 using System.Text;
-using System.Text.Json;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Loop;
 using OpenLoop.Core.Store;
@@ -405,79 +404,6 @@ namespace OpenLoop.App
                 page => AssistRequested?.Invoke(page), onClosed: () => Reload());
         }
 
-        private void OnShowDefinitions(object sender, EventArgs e)
-        {
-            string workspace = Workspace;
-            if (!Directory.Exists(workspace))
-            {
-                Notify(Localization.T("PickWorkspace"), Localization.T("WorkspaceMissing") + workspace, error: true);
-                return;
-            }
-
-            try
-            {
-                var ledger = Ledger.Open(workspace);
-                var current = ledger.Current;
-                if (current == null)
-                {
-                    Notify(Localization.T("HarnessNoActivation"), Localization.T("HarnessNoActivationBody"), error: true);
-                    return;
-                }
-
-                var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
-                var active = current.Features.Select(r => r?.Id).Where(id => id != null).ToHashSet(StringComparer.Ordinal);
-                var sb = new StringBuilder();
-                sb.AppendLine(string.Format(Localization.T("HarnessCurrentHeader"), current.Version, current.At, current.By));
-                if (!string.IsNullOrWhiteSpace(current.Note)) sb.AppendLine(current.Note);
-                sb.AppendLine();
-                sb.AppendLine(string.Format(Localization.T("HarnessEnabled"), current.Features.Count));
-                foreach (string kind in ObjectKinds.Append("other"))
-                {
-                    var group = current.Features
-                        .Where(r => r?.Id != null
-                            && (features.TryGetValue(r.Id, out var f) ? f.Kind : "other")
-                            == (kind == "other" ? "other" : kind))
-                        .ToList();
-                    if (group.Count == 0) continue;
-                    sb.AppendLine();
-                    sb.AppendLine($"## {ObjectName(kind)}（{group.Count}）");
-                    foreach (var reference in group)
-                    {
-                        features.TryGetValue(reference.Id, out var feature);
-                        sb.AppendLine();
-                        sb.AppendLine($"[{feature?.Kind ?? "?"}] {reference.Id}");
-                        if (!string.IsNullOrWhiteSpace(feature?.Problem))
-                            sb.AppendLine("  " + Localization.T("HarnessProblemLabel") + feature.Problem);
-                        string payload = PayloadText(feature);
-                        if (!string.IsNullOrWhiteSpace(payload))
-                            sb.AppendLine("  " + Localization.T("HarnessContentLabel") + payload);
-                        if (reference.Params is { Count: > 0 })
-                            sb.AppendLine("  " + Localization.T("HarnessParamsLabel") + string.Join(", ",
-                                reference.Params.Select(p => $"{p.Key}={p.Value}")));
-                    }
-                }
-
-                var dormant = features.Values
-                    .Where(f => !active.Contains(f.Id))
-                    .OrderBy(f => f.Id, StringComparer.Ordinal)
-                    .ToList();
-                if (dormant.Count > 0)
-                {
-                    sb.AppendLine();
-                    sb.AppendLine(string.Format(Localization.T("HarnessDormant"), dormant.Count));
-                    foreach (var feature in dormant)
-                        sb.AppendLine($"[{feature.Kind}] {feature.Id}");
-                }
-
-                ShowText(Localization.T("HarnessDefsTitle"), sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error(Localization.T("HarnessReadFeaturesFailed"), ex);
-                Notify(Localization.T("HarnessReadFailed"), ex.Message, error: true);
-            }
-        }
-
         private void OnShowTasks(object sender, EventArgs e)
         {
             string workspace = Workspace;
@@ -537,24 +463,6 @@ namespace OpenLoop.App
                 if (kind != null && counts.ContainsKey(kind)) counts[kind]++;
             }
             return string.Join(" · ", ObjectKinds.Select(k => $"{ObjectName(k)} {counts[k]}"));
-        }
-
-        private static string PayloadText(FeatureRecord feature)
-        {
-            if (feature == null) return "";
-            try
-            {
-                var payload = feature.Payload;
-                if (payload.ValueKind == JsonValueKind.String) return payload.GetString() ?? "";
-                if (payload.ValueKind == JsonValueKind.Undefined || payload.ValueKind == JsonValueKind.Null) return "";
-                if (payload.ValueKind == JsonValueKind.Object)
-                    return string.Join(", ", payload.EnumerateObject().Select(p => $"{p.Name}={p.Value}"));
-                return payload.ToString();
-            }
-            catch
-            {
-                return "";
-            }
         }
 
         private void ShowText(string title, string text)

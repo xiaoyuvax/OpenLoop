@@ -1,23 +1,20 @@
 using System.Diagnostics;
 using System.Drawing;
+using OpenLoop.Core.OpenCode;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Storage;
 
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 活跃会话总览：建视图时正在跑的会话（Worker + Loop）一张表，之后新活跃的会话自动加入，
-    /// 停下仍保留，直到用户点「关闭所有非活动会话」。与「会话」页（按工作区分组）无关，独立成页；
+    /// 会话总览（Worker + Loop）一张表：**只列还挂在标签栏上的会话**——普通标签页、平铺/协作视图里的方块
+    /// （方块本身就摆在平铺页里）、已拖出成独立窗口的那一份，判据由宿主经 <see cref="IsOpen"/> 注入。
+    /// 标签页关掉，对应行随之消失（关闭标签 → 宿主刷新 → 行没了）。与「会话」页（按工作区分组）无关，独立成页；
     /// 状态 / 活动时间 / 步数 / 模型服务商 / 模型可排序，行末三个操作按钮。
     /// </summary>
     internal sealed class SessionGrid : UserControl
     {
         private readonly List<Row> _rows = [];
-        /// <summary>
-        /// 本视图跟踪的会话 id（sticky）：建视图时活跃的全部收进来，之后每次刷新把新活跃的补进来，
-        /// 停下不移除，只有「关闭所有非活动会话」显式清理。Worker 用 session.Id，Loop 用 "loop:" + sessionId。
-        /// </summary>
-        private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>勾选状态按行 id 记住：每次刷新都会重建 Row 对象，不记住就会把勾选丢掉。</summary>
         private readonly HashSet<string> _checked = new(StringComparer.Ordinal);
         private readonly Dictionary<string, (string Model, string Provider)> _modelCache = new(StringComparer.OrdinalIgnoreCase);
@@ -40,11 +37,13 @@ namespace OpenLoop.App
         private readonly AntdUI.ColumnCheck _colCheck;
         private readonly AntdUI.Column _colState;
         private readonly AntdUI.Column _colTitle;
+        private readonly AntdUI.Column _colId;
         private readonly AntdUI.Column _colRelation;
         private readonly AntdUI.Column _colProvider;
         private readonly AntdUI.Column _colModel;
         private readonly AntdUI.Column _colActive;
         private readonly AntdUI.Column _colSteps;
+        private readonly AntdUI.Column _colContext;
         private readonly AntdUI.Column _colActions;
 
         private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 250 };
@@ -65,6 +64,8 @@ namespace OpenLoop.App
         /// <summary>RefreshRows 重入保护：SyncChoice 改下拉会触发 SelectedValueChanged，回调进来会无限重排。</summary>
         private bool _refreshing;
         private readonly List<(string Id, long Sig, int Hits)> _shown = [];
+        /// <summary>状态列呼吸相位：与 Tab 页图标同一节拍（MainForm.OnTabPulseTick 每 100ms 推一次）。</summary>
+        private int _pulsePhase;
 
         public SessionGrid()
         {
@@ -81,11 +82,13 @@ namespace OpenLoop.App
             _colCheck = new AntdUI.ColumnCheck("Selected");
             _colState = new AntdUI.Column("State", Localization.T("ColState"));
             _colTitle = new AntdUI.Column("Title", Localization.T("ColSession"));
+            _colId = new AntdUI.Column("Id", Localization.T("SessionId"));
             _colRelation = new AntdUI.Column("Relation", Localization.T("关系"));
             _colProvider = new AntdUI.Column("Provider", Localization.T("模型服务商"));
             _colModel = new AntdUI.Column("Model", Localization.T("模型"));
             _colActive = new AntdUI.Column("ActiveText", Localization.T("ColStarted"));
             _colSteps = new AntdUI.Column("StepsText", Localization.T("ColSteps"));
+            _colContext = new AntdUI.Column("ContextText", Localization.T("上下文"));
             _colActions = new AntdUI.Column("Actions", Localization.T("操作"));
 
             SuspendLayout();
@@ -101,12 +104,12 @@ namespace OpenLoop.App
             ResumeLayout(false);
         }
 
-        /// <summary>全文搜索按钮的二态（两处列表同一套绘制与文案）。</summary>
+        /// <summary>全文搜索按钮的二态（两处列表同一套绘制与文案）；X 只在全文搜索执行过后出现。</summary>
         private void ApplyFullTextButton()
         {
             SearchRows.StyleButton(_btnFullText, _fullText);
             _tipsSearch.SetToolTip(_btnFullText, SearchRows.ButtonHint(_fullText));
-            if (_btnClear != null) _btnClear.Visible = _txtSearch.Text?.Length > 0;
+            if (_btnClear != null) _btnClear.Visible = _fullText;
         }
 
         /// <summary>
@@ -179,10 +182,9 @@ namespace OpenLoop.App
             _txtSearch.Radius = 8;
             _txtSearch.PlaceholderText = Localization.T("SearchSessions");
             _txtSearch.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
-            // 输入只做标题筛选；全文检索点右侧那颗按钮才跑一次
+            // 输入只做标题筛选；全文检索点右侧那颗按钮才跑一次。X 由 ApplyFullTextButton 按全文状态控制
             _txtSearch.TextChanged += (_, _) =>
             {
-                if (_btnClear != null) _btnClear.Visible = _txtSearch.Text?.Length > 0;
                 _searchDelay.Stop();
                 _searchDelay.Start();
             };
@@ -264,14 +266,16 @@ namespace OpenLoop.App
             _colCheck.SetFixed();
             _colCheck.SetRender(value => value is true, value => value);
             _colState.MinWidth = "92";
-            _colTitle.MinWidth = "240";
+            _colTitle.MinWidth = "200";
             _colTitle.MaxWidth = "1200";
+            _colId.MinWidth = "108";
             _colRelation.MinWidth = "160";
             _colRelation.Ellipsis = true;
             _colProvider.MinWidth = "110";
             _colModel.MinWidth = "180";
             _colActive.MinWidth = "130";
             _colSteps.MinWidth = "70";
+            _colContext.MinWidth = "84";
             _colActions.MinWidth = "112";
             // 可排序：状态 / 活动时间 / 步数 / 模型服务商 / 模型（勾选、会话、操作三列不给排序箭头）
             _colState.SetSortOrder(true);
@@ -283,11 +287,13 @@ namespace OpenLoop.App
             _table.Columns.Add(_colCheck);
             _table.Columns.Add(_colState);
             _table.Columns.Add(_colTitle);
+            _table.Columns.Add(_colId);
             _table.Columns.Add(_colRelation);
             _table.Columns.Add(_colProvider);
             _table.Columns.Add(_colModel);
             _table.Columns.Add(_colActive);
             _table.Columns.Add(_colSteps);
+            _table.Columns.Add(_colContext);
             _table.Columns.Add(_colActions);
 
             Controls.Add(_table);
@@ -298,8 +304,11 @@ namespace OpenLoop.App
         internal Func<IReadOnlyList<LoopRef>> Loops;
         internal Func<AppSettings> Settings;
         internal Func<string, string, LoopView> LiveLoop;
-        /// <summary>会话是否正在跑（与标签页 closenactive 同一套判据）；null 时按行状态兜底。</summary>
-        internal Func<object, bool> IsActive;
+        /// <summary>
+        /// 会话是否还挂在标签栏上（普通标签页 / 平铺与协作视图里的方块 / 已拖出成独立窗口）：
+        /// 表格视图只列它认的会话，标签页关掉行就消失。参数是 Row 的 Owner（Session 或 LoopView/LoopRef）。
+        /// </summary>
+        internal Func<object, bool> IsOpen;
         /// <summary>会话在平铺视图里是否置顶（表格行据此与平铺高亮同色）；按会话 id 查。</summary>
         internal Func<string, bool> IsPinned;
         /// <summary>会话的 lineage 关系附注（协作主控 / 协作参与 / 旁路 / 分叉 / 引用），按原始会话 id 查。</summary>
@@ -315,21 +324,30 @@ namespace OpenLoop.App
         {
             if (_ready) return;
             _ready = true;
-            _colState.Render = (_, row, _) => row is SearchRow hit ? SearchRows.Field(hit) : Badge(row as Row);
+            _colState.Render = (_, row, _) => row is SearchRow hit ? SearchRows.Field(hit) : StateCell(row as Row, _pulsePhase);
             _colTitle.Render = (_, row, _) => row is SearchRow hit ? SearchRows.Title(hit) : TitleCell(row as Row);
             // 会话行按 SearchRows（全文搜索命中）展开子行；展开/折叠状态由控件自己记
             _colTitle.SetTree(nameof(Row.SearchRows));
+            _colId.Render = (_, row, _) => (row as Row)?.IdText ?? "";
             _colRelation.Render = (_, row, _) => (row as Row)?.Relation ?? "";
             _colActive.Render = (_, row, _) => (row as Row)?.ActiveText ?? "";
             _colSteps.Render = (_, row, _) => (row as Row)?.StepsText ?? "";
+            _colContext.Render = (_, row, _) => (row as Row)?.ContextText ?? "—";
             _colActions.Render = (_, row, _) => ActionCells(row as Row);
             FillBuys();
             ApplyFullTextButton();
             RefreshRows();
         }
 
-        /// <summary>页切到前台才走定时刷新：后台页不耗 UI 线程（状态变化另有 MainForm 推送刷新）。</summary>
-        internal void SetActive(bool active) => _refresh.Enabled = active;
+        /// <summary>
+        /// 页切到前台才走定时刷新：后台页不耗 UI 线程（状态变化另有 MainForm 推送刷新）。
+        /// 切到前台先立刻刷一次：标签页/方块在前台期间关掉的会话，不能等下一拍才消失。
+        /// </summary>
+        internal void SetActive(bool active)
+        {
+            _refresh.Enabled = active;
+            if (active) RefreshRows();
+        }
 
         private static Color Blend(Color color, double ratio)
             => Color.FromArgb(
@@ -408,9 +426,10 @@ namespace OpenLoop.App
             var rows = new List<Row>();
             var settings = Settings?.Invoke();
 
+            // 行 = 标签栏上还开着的会话（标签页 / 平铺方块 / 独立窗口）：关掉标签页行就随之消失
             foreach (var session in Sessions?.Invoke() ?? [])
             {
-                if (session == null) continue;
+                if (session == null || !IsOpenOwner(session)) continue;
                 var row = new Row
                 {
                     Owner = session,
@@ -424,20 +443,24 @@ namespace OpenLoop.App
                     CollabWaiting = session.CollabWaiting,
                     Failed = session.Failed,
                     Steps = session.Steps,
+                    ContextTokens = session.View?.ContextTokens ?? 0,
+                    ContextLimit = session.View?.ContextLimitUsed ?? 0,
                     LastActiveAt = session.LastActiveAt,
                     Live = session,
+                    IsBot = session.IsBot,
+                    IsSideWork = session.IsSideWork,
                     Pinned = IsPinned?.Invoke(session.Id) ?? false,
                     Relation = Relation?.Invoke(session.Id) ?? "",
                     Selected = _checked.Contains(session.Id)
                 };
-                Track(row, session);
-                if (_tracked.Contains(row.Id)) rows.Add(row);
+                rows.Add(row);
             }
 
             foreach (var loop in Loops?.Invoke() ?? [])
             {
                 if (loop == null || string.IsNullOrWhiteSpace(loop.Workspace)) continue;
                 var view = LiveLoop?.Invoke(loop.Workspace, loop.SessionId);
+                if (!IsOpenOwner(view ?? (object)loop)) continue;
                 var row = new Row
                 {
                     Owner = loop,
@@ -451,14 +474,15 @@ namespace OpenLoop.App
                     CollabWaiting = view?.CollabWaiting ?? 0,
                     Failed = view?.DisplayState == SessionState.Interrupted,
                     Steps = loop.Steps,
+                    ContextTokens = view?.ContextTokens ?? 0,
+                    ContextLimit = view?.ContextLimitUsed ?? 0,
                     LastActiveAt = loop.UpdatedAt.LocalDateTime,
                     LiveLoopView = view,
                     Pinned = IsPinned?.Invoke("loop:" + loop.SessionId) ?? false,
                     Relation = Relation?.Invoke(loop.SessionId) ?? "",
                     Selected = _checked.Contains("loop:" + loop.SessionId)
                 };
-                Track(row, view ?? (object)loop);
-                if (_tracked.Contains(row.Id)) rows.Add(row);
+                rows.Add(row);
             }
 
             bool adding = false;
@@ -598,39 +622,23 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 会话首次进入本视图的判定：视图打开那一刻就在跑，或之后任一刷新发现它在跑（含首次刷新），
-        /// 都记进 _tracked；已记下的不再改动（停下也保留）。
+        /// 行是否该留在表里：宿主注入的「还挂在标签栏上」判据（标签页 / 平铺方块 / 独立窗口）。
+        /// 没注入时退回旧口径（按行状态判运行中），别让控件自己猜。
         /// </summary>
-        private void Track(Row row, object owner)
-        {
-            if (_tracked.Contains(row.Id)) return;
-            bool active = IsActive?.Invoke(owner) ?? row.State == SessionState.Running;
-            if (active) _tracked.Add(row.Id);
-        }
+        private bool IsOpenOwner(object owner)
+            => IsOpen?.Invoke(owner) ?? (owner is Session s && s.State == SessionState.Running);
 
-        /// <summary>「关闭所有非活动会话」：从跟踪集里清掉当前没在跑的（判据与标签页 closenactive 一致）。</summary>
+        /// <summary>
+        /// 「关闭所有非活动会话」之后调用：标签页/方块已由宿主关掉，行随刷新自然消失；
+        /// 这里只把勾选里已不存在的行清掉（勾选按 id 记住，残留会让计数假高）。
+        /// </summary>
         internal void RemoveInactive()
         {
-            foreach (var id in _tracked.ToList())
-                if (!IsActiveOwnerId(id)) _tracked.Remove(id);
-            _checked.RemoveWhere(id => !_tracked.Contains(id));
             RefreshRows();
+            var live = new HashSet<string>(_rows.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
+            if (_checked.RemoveWhere(id => !live.Contains(id)) > 0) RefreshRows();
         }
 
-        private bool IsActiveOwnerId(string id)
-        {
-            if (IsActive == null) return false;
-            foreach (var session in Sessions?.Invoke() ?? [])
-                if (session != null && session.Id == id && IsActive(session)) return true;
-            foreach (var loop in Loops?.Invoke() ?? [])
-            {
-                if (loop == null || "loop:" + loop.SessionId != id) continue;
-                var live = LiveLoop?.Invoke(loop.Workspace, loop.SessionId);
-                object owner = live != null ? live : loop;
-                if (IsActive(owner)) return true;
-            }
-            return false;
-        }
 
         private void FillModelsAsync()
         {
@@ -638,13 +646,15 @@ namespace OpenLoop.App
             var targets = new List<(string Id, string Workspace, string Kind)>();
             foreach (var session in Sessions?.Invoke() ?? [])
             {
-                if (session == null || _modelCache.ContainsKey(session.Id) || _modelMiss.Contains(session.Id)) continue;
+                if (session == null || !IsOpenOwner(session)) continue;
+                if (_modelCache.ContainsKey(session.Id) || _modelMiss.Contains(session.Id)) continue;
                 if (session.View != null && !string.IsNullOrWhiteSpace(session.View.Model)) continue;
                 targets.Add((session.Id, session.Workspace ?? "", session.Id));
             }
             foreach (var loop in Loops?.Invoke() ?? [])
             {
                 string id = "loop:" + loop.SessionId;
+                if (!IsOpenOwner(LiveLoop?.Invoke(loop.Workspace, loop.SessionId) ?? (object)loop)) continue;
                 if (_modelCache.ContainsKey(id) || _modelMiss.Contains(id)) continue;
                 if (LiveLoop?.Invoke(loop.Workspace, loop.SessionId)?.Model is { Length: > 0 }) continue;
                 targets.Add((id, loop.Workspace ?? "", loop.SessionId));
@@ -695,7 +705,13 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(model)) return "";
             try
             {
-                if (OpenLoop.Service.Models.OpenCodeHub.IsModel(model)) return "opencode";
+                if (OpenCodeHub.IsModel(model))
+                    // opencode 模型 id 形如 opencode/<modelID>@<providerID>：真实服务商在 @ 后缀里
+                    // （agent2api / teamorouter / openrouter …）。硬编码成 "opencode" 会把它们全吞掉，
+                    // 表格视图因此永远看不到 agent2api；解析不到才回退虚拟提供商名。
+                    return OpenCodeModelId.TryParse(model, out var reference) && reference.ProviderID.Length > 0
+                        ? reference.ProviderID
+                        : "opencode";
                 return settings?.ProviderFor(model)?.Name ?? "";
             }
             catch
@@ -766,6 +782,28 @@ namespace OpenLoop.App
             return back.A == 0 ? null : new AntdUI.Table.CellStyleInfo { BackColor = back };
         }
 
+        /// <summary>
+        /// 状态列：文本徽标 + 与 Tab 页签同款的会话类型/动态图标（Worker 状态点、Loop 同心圆、
+        /// Bot 机器人、旁路列表；运行中/协作呼吸、等待时钟、睡眠 zzZ、停止红点、结束绿点）。
+        /// </summary>
+        private static AntdUI.ICell StateCell(Row row, int phase)
+        {
+            if (row == null) return new AntdUI.CellBadge(AntdUI.TState.Default);
+            var badge = Badge(row);
+            string icon = SessionVisuals.Icon(row.VisualKind, row.State, row.Series == "loop",
+                row.Live?.IsSideWork ?? row.IsSideWork, phase, isBot: row.Live?.IsBot ?? row.IsBot);
+            return new AntdUI.CellButton("state", badge.Text ?? "")
+            {
+                IconSvg = icon,
+                IconGap = 4,
+                Type = AntdUI.TTypeMini.Default,
+                Ghost = true,
+                BorderWidth = 0,
+                Radius = 6,
+                Fore = UiStyle.Text
+            };
+        }
+
         private static AntdUI.CellBadge Badge(Row row)
         {
             if (row == null) return new AntdUI.CellBadge(AntdUI.TState.Default);
@@ -787,15 +825,8 @@ namespace OpenLoop.App
 
         private static AntdUI.CellButton TitleCell(Row row)
         {
-            string icon = row == null
-                ? UiIcons.Of(UiIcons.List, UiStyle.Muted)
-                : row.Owner is Session or LoopView
-                    ? SessionVisuals.Icon(row.Owner, row.Pinned, 0)
-                    : SessionVisuals.Icon(row.VisualKind, row.State, row.Series == "loop",
-                        row.Live?.IsSideWork == true, 0);
             return new AntdUI.CellButton("title", row?.Title ?? "")
             {
-                IconSvg = icon,
                 IconGap = 6,
                 Fore = row?.Series == "loop" ? UiStyle.Loop : UiStyle.Text,
                 Type = AntdUI.TTypeMini.Default,
@@ -804,6 +835,16 @@ namespace OpenLoop.App
                 Radius = 8
             };
         }
+
+        /// <summary>状态列呼吸由 MainForm 的 100ms 节拍推：只重渲染表格，不重建行（保住勾选、折叠与排序）。</summary>
+        internal void TickPulse(int phase)
+        {
+            if (_refreshing || phase == _pulsePhase) return;
+            _pulsePhase = phase;
+            _table.Refresh();
+        }
+
+        internal bool HasRunningRow() => _rows.Any(r => SessionVisuals.IsRunning(r.Owner));
 
         private static AntdUI.ICell[] ActionCells(Row row)
         {
@@ -898,6 +939,8 @@ namespace OpenLoop.App
             public string Id { get; set; } = "";
             public string Workspace { get; set; } = "";
             public string Title { get; set; } = "";
+            /// <summary>会话 id 列：Loop 行带 loop: 前缀（内部唯一 id 的显示口径）。</summary>
+            public string IdText => Id;
             public string Relation { get; set; } = "";
             public string Series { get; set; } = "worker";
             public SessionState State { get; set; } = SessionState.Idle;
@@ -911,6 +954,8 @@ namespace OpenLoop.App
             public bool Selected { get; set; }
             public Session Live;
             public LoopView LiveLoopView;
+            public bool IsBot;
+            public bool IsSideWork;
 
             /// <summary>全文搜索命中的子行（挂在标题列的树形子行上）：空/不搜索时没有子行。</summary>
             public List<object> SearchRows { get; set; }
@@ -919,11 +964,17 @@ namespace OpenLoop.App
 
             public string ActiveText => LastActiveAt.ToString("MM-dd HH:mm");
             public string StepsText => Steps <= 0 ? "—" : Steps.ToString();
+            /// <summary>上下文占用百分比：活视图有 token 快照才算，冷会话无数据显「—」。</summary>
+            public string ContextText => ContextTokens > 0 && ContextLimit > 0
+                ? $"{Math.Clamp(ContextTokens * 100.0 / ContextLimit, 0, 999):0}%"
+                : "—";
+            public int ContextTokens { get; set; }
+            public int ContextLimit { get; set; }
             // Provider / Model 必须是属性：AntdUI 取列值走 TypeDescriptor，字段读不到（会渲染成空白）
             public string Model { get; set; } = "";
             public string Provider { get; set; } = "";
             /// <summary>搜索只匹配表里看得见的文字（标题、服务商、模型、状态、步数、活动时间）。</summary>
-            public string SearchText => string.Join(" ", Title, Relation, Provider, Model, StateText, StepsText, ActiveText);
+            public string SearchText => string.Join(" ", Id, Title, Relation, Provider, Model, StateText, StepsText, ActiveText);
 
             public string StateText => Sleeping ? Localization.T("睡眠") : State switch
             {
@@ -945,6 +996,8 @@ namespace OpenLoop.App
                     hash = hash * 31 + (Failed ? 1 : 0);
                     hash = hash * 31 + (Pinned ? 1 : 0);
                     hash = hash * 31 + Steps;
+                    hash = hash * 31 + ContextTokens;
+                    hash = hash * 31 + ContextLimit;
                     hash = hash * 31 + LastActiveAt.Ticks;
                     hash = hash * 31 + Title.GetHashCode();
                     hash = hash * 31 + Relation.GetHashCode();

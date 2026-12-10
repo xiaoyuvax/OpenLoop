@@ -242,7 +242,8 @@ namespace OpenLoop.Service.Web
             }
 
             if (lastTarget == null)
-                return AgentToolResult.Failure($"找不到 target={target} 的 Puppet 端点（壳未写发现文件 / 对端未启动）");
+                return AgentToolResult.Failure(
+                    $"找不到 target={target} 的 Puppet 端点（桌面壳未运行：puppet.endpoint 与 runtime\\shells.json 里都没有活壳 / 对端未启动）");
             return AgentToolResult.Failure($"Puppet 接口调用失败（{lastTarget}）：{lastError?.Message}");
         }
 

@@ -97,7 +97,7 @@
 - **启动后先验 Puppet 再干活**：9090 常被 VeniceMan 占用、会自动后移到 9091+，逐个探测 9090-9099 找监听端口，用 `%APPDATA%\OpenLoop\puppet.key` 里的 key 调 `zcurl registry`（GET /agent/registry），返回 200 才算可用；没有监听端口说明启动失败，看 `/agent/logs`（`?name=OpenLoop`）或进程日志，不要靠界面肉眼判断。
 - 调用时用 `export ZCURL_KEY=$(cat "$APPDATA/OpenLoop/puppet.key")`（或 `--key`）传入。**不要**把 key 复制进工作区、文档或提交。
 - **多 agent 并发共用同一个 Puppet（常态）**：Agent 侧直接用 `Puppet` 工具——宿主已代报身份、响应自动附 `peers`/`chat`，`say` 带 `to` 即定向投递，不要手写身份参数。只有裸 zcurl 脚本才按 `GET /agent/docs` 带 `agentId`/`agentPurpose`/`agentOp`/`agentWaitEst` 与 `agentDone`；写操作先 `POST /agent/lock/acquire` 再显式 release，读操作不锁（`get`/`state`/`logs`/`CaptureAction`）。换 key 安全（同伴能读到新 key），危险的是重启进程——先 `GET /agent/book` 确认没有同伴。
-- **A/I 自己的 Puppet**：A（19180）/I（19181）在 bus 端口上同时挂 `/agent/*`；内部 Agent 用 `Puppet` 工具 `target=self` 直调进程内 Hub（`ProcessWebRequest`，不经端口/网络），对端用 `target=a|i` 走 Puppet 接口。壳的地址写在 `%APPDATA%\OpenLoop\puppet.endpoint`，`target=shell` 探测。Web 页只是半个 Puppet（实例 `WebUi`：页面状态 + 截图挂钩，截图需页面勾选）。
+- **A/I 自己的 Puppet**：A（19180）/I（19181）在 bus 端口上同时挂 `/agent/*`；内部 Agent 用 `Puppet` 工具 `target=self` 直调进程内 Hub（`ProcessWebRequest`，不经端口/网络），对端用 `target=a|i` 走 Puppet 接口。壳的地址按「自己那条清单记录 → `%APPDATA%\OpenLoop\puppet.endpoint`（且必须属于活壳）→ 在场壳清单 `runtime\shells.json` 里任一活壳」取（`PuppetBridge.ShellEndpoint`）：`puppet.endpoint` 只有一份，正式壳与 Bot 壳会互相覆盖、退出时互相删，单看它会指到已退出的壳或凭空消失；`target=shell` 探测同理。Web 页只是半个 Puppet（实例 `WebUi`：页面状态 + 截图挂钩，截图需页面勾选）。
 - `POST /agent/invoke?instance=MainForm&method=<名>`，body 为参数数组；路径参数用正斜杠（反斜杠会被 JSON 转义吞掉）。
 - `GET /agent/get?instance=MainForm&path=<属性>`；`POST /agent/set` body 为 `{"path":..,"value":..}`。
 - 复杂对象判空看 `type` 不看 `value`：`value:null` + 真实 `type` = 有值；`type:null` 才是空。

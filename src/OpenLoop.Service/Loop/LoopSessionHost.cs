@@ -682,6 +682,14 @@ namespace OpenLoop.Service.Loop
             return phases;
         }
 
+        /// <summary>快照里的后台任务：真实后台命令 + 正在跑的协作监测（内部项，界面不显示进程/日志）。</summary>
+        private List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasksOf(Session session)
+        {
+            var tasks = session.Background.Select(c => c.View()).ToList();
+            tasks.AddRange(CollabBackgroundOf(session.Id));
+            return tasks;
+        }
+
         private LoopSessionSnapshot brief(Session session) => new()
         {
             Id = session.Id,
@@ -702,7 +710,7 @@ namespace OpenLoop.Service.Loop
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
-            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
@@ -751,7 +759,7 @@ namespace OpenLoop.Service.Loop
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
-            BackgroundTasks = session.Background.Select(c => c.View()).ToList(),
+            BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id),

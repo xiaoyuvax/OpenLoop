@@ -18,11 +18,15 @@ namespace OpenLoop.App
 
         private TreeView _tree;
         private Font _treeFolderFont;
+        private ImageList _treeIcons;
+        private FolderGitStatus _git;
 
         private void EnsureTree()
         {
             if (_tree != null) return;
             _treeFolderFont = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
+            _treeIcons = GitImage.Create(Dip(16));
+            _git = FolderGitStatus.Empty;
             _tree = new TreeView
             {
                 Name = "targetTree",
@@ -33,6 +37,7 @@ namespace OpenLoop.App
                 ShowRootLines = false,
                 FullRowSelect = true,
                 ItemHeight = Dip(24),
+                ImageList = _treeIcons,
                 BackColor = UiStyle.Surface,
                 ForeColor = UiStyle.Text,
                 Font = new Font("Microsoft YaHei UI", 9F),
@@ -52,13 +57,14 @@ namespace OpenLoop.App
             if (_tree == null || _spec?.Folder != true || IsDisposed) return;
             string root = _spec.Path;
             var expanded = ExpandedPaths();
+            _git = FolderGitStatus.Load(root);
             _tree.BeginUpdate();
             try
             {
                 _tree.Nodes.Clear();
                 if (Directory.Exists(root))
                 {
-                    var node = new TreeNode(_spec.Title) { Tag = root, NodeFont = _treeFolderFont };
+                    var node = MakeNode(root, _spec.Title, true);
                     _tree.Nodes.Add(node);
                     BuildChildren(node, expanded);
                     node.Expand();
@@ -87,6 +93,22 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>造节点并按当前 git 快照贴上图标；标签页随主题切换时会重建整个控件，这里只按当前主题画。</summary>
+        private TreeNode MakeNode(string fullPath, string text, bool folder)
+        {
+            var node = new TreeNode(text) { Tag = fullPath, NodeFont = folder ? _treeFolderFont : null };
+            ApplyGitIcon(node, fullPath, folder);
+            return node;
+        }
+
+        private void ApplyGitIcon(TreeNode node, string fullPath, bool folder)
+        {
+            if (_tree?.ImageList == null) return;
+            int image = GitImage.Index(_git.State(fullPath), folder);
+            node.ImageIndex = image;
+            node.SelectedImageIndex = image;
+        }
+
         /// <param name="expanded">要展开的目录（刷新前记下的）；null = 只填一层。</param>
         private void BuildChildren(TreeNode parent, HashSet<string> expanded)
         {
@@ -98,7 +120,7 @@ namespace OpenLoop.App
                              .OrderBy(x => IOPath.GetFileName(x), StringComparer.OrdinalIgnoreCase))
                 {
                     if (added++ >= ChildLimit) { AddMore(parent); break; }
-                    var node = new TreeNode(IOPath.GetFileName(sub)) { Tag = sub, NodeFont = _treeFolderFont };
+                    var node = MakeNode(sub, IOPath.GetFileName(sub), true);
                     node.Nodes.Add(new TreeNode("…") { Tag = null, ForeColor = UiStyle.Muted });
                     parent.Nodes.Add(node);
                     if (expanded != null && expanded.Contains(sub))
@@ -111,7 +133,7 @@ namespace OpenLoop.App
                              .OrderBy(x => IOPath.GetFileName(x), StringComparer.OrdinalIgnoreCase))
                 {
                     if (added++ >= ChildLimit) { AddMore(parent); break; }
-                    parent.Nodes.Add(new TreeNode(IOPath.GetFileName(file)) { Tag = file });
+                    parent.Nodes.Add(MakeNode(file, IOPath.GetFileName(file), false));
                 }
             }
             catch (Exception)
@@ -125,7 +147,8 @@ namespace OpenLoop.App
 
         private void OnTreeBeforeExpand(object sender, TreeViewCancelEventArgs e)
         {
-            // 占位节点（Tag=null）代表「还没枚举过」，展开时才读盘
+            // 占位节点（Tag=null）代表「还没枚举过」，展开时才读盘。
+            // 状态快照在 RefreshTree 里从仓库根一次性加载（含 --untracked-files=all），这里不再重建。
             if (e.Node?.Nodes.Count == 1 && e.Node.Nodes[0].Tag == null)
             {
                 e.Node.Nodes.Clear();
@@ -151,12 +174,20 @@ namespace OpenLoop.App
 
         private void ShowTreeMenu(Point at)
         {
-            string selected = _tree.SelectedNode?.Tag as string;
+            var node = _tree.GetNodeAt(at);
+            if (node != null) _tree.SelectedNode = node;
+            string selected = node?.Tag as string;
             bool folder = selected != null && Directory.Exists(selected);
             bool isRoot = selected != null && string.Equals(selected, _spec.Path, StringComparison.OrdinalIgnoreCase);
             string dir = folder ? selected : selected == null ? _spec.Path : IOPath.GetDirectoryName(selected);
 
             var menu = new ContextMenuStrip { Font = _tree.Font };
+            if (_git != null && !ReferenceEquals(_git, FolderGitStatus.Empty) && selected != null)
+            {
+                string status = GitStatusText(_git.State(selected));
+                if (status.Length > 0) menu.Items.Add(new ToolStripMenuItem(status) { Enabled = false });
+                if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+            }
             menu.Items.Add(Menu(Localization.T("TargetFolderNewFolder"), dir != null, () => NewEntry(dir, true)));
             menu.Items.Add(Menu(Localization.T("TargetFolderNewFile"), dir != null, () => NewEntry(dir, false)));
             menu.Items.Add(new ToolStripSeparator());
@@ -172,6 +203,34 @@ namespace OpenLoop.App
                 else BeginInvoke(new Action(menu.Dispose));
             };
             menu.Show(_tree, at);
+        }
+
+        private static string GitStatusText(FolderGitState state)
+        {
+            if (Localization.IsEnglish) return state switch
+            {
+                FolderGitState.Tracked => "Tracked",
+                FolderGitState.Untracked => "Untracked",
+                FolderGitState.Ignored => "Ignored (.gitignore)",
+                FolderGitState.Modified => "Modified",
+                FolderGitState.Added => "Added (staged)",
+                FolderGitState.Deleted => "Deleted",
+                FolderGitState.Renamed => "Renamed",
+                FolderGitState.Conflict => "Conflict",
+                _ => ""
+            };
+            return state switch
+            {
+                FolderGitState.Tracked => "已跟踪",
+                FolderGitState.Untracked => "未跟踪",
+                FolderGitState.Ignored => "已忽略（gitignore）",
+                FolderGitState.Modified => "已修改",
+                FolderGitState.Added => "新增（待提交）",
+                FolderGitState.Deleted => "已删除",
+                FolderGitState.Renamed => "已重命名",
+                FolderGitState.Conflict => "冲突",
+                _ => ""
+            };
         }
 
         private static ToolStripMenuItem Menu(string text, bool enabled, Action action)

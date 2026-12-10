@@ -31,6 +31,7 @@ public sealed class SecurityReviewTests : IDisposable
 
         Assert.True(result.Ok, result.Error);
         var finding = Assert.Single(FindingsLog.Read(_root));
+        Assert.StartsWith("S-", finding.Id);
         Assert.Equal(FindingTriage.SecurityHigh, finding.Security);
         // 安全审查项单列一栏：不参与 harness/source 分诊
         Assert.Equal(FindingTriage.Security, finding.Target);

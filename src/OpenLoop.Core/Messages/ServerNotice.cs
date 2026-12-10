@@ -26,6 +26,23 @@ namespace OpenLoop.Core.Messages
                    || text.StartsWith(Interrupted, StringComparison.Ordinal)
                    || text.StartsWith(GuardStopped, StringComparison.Ordinal));
 
+        /// <summary>
+        /// 停止轮次给人看的正文（Worker / Loop 两侧共用这一份口径）。
+        /// 护栏柔性收尾的说明带着原因与已执行步骤，是用户判断「要不要继续、要不要换模型」的唯一依据，
+        /// 不能像「（已停止）」那样被换成一句状态——2026-12-09 实测：上游网关连续 8 次连接失败的说明
+        /// 被收尾逻辑换成「（已停止）」，用户只看到「无用户干预、无报错地停了」。
+        /// 纯状态提示（「（已停止）」这类）仍然保留已经流出来的正文，两者都没有才补一句祝「（已停止）」。
+        /// </summary>
+        public static string StoppedAnswer(string finalAnswer, string streamed = null, bool superseded = false)
+        {
+            string kept = streamed ?? "";
+            if (!string.IsNullOrEmpty(finalAnswer) && finalAnswer.TrimStart().StartsWith(GuardStopped, StringComparison.Ordinal))
+                return finalAnswer;
+            if (string.IsNullOrWhiteSpace(finalAnswer) || IsNotice(finalAnswer))
+                return string.IsNullOrWhiteSpace(kept) ? (superseded ? "" : Stopped) : kept;
+            return finalAnswer;
+        }
+
         /// <summary>额度/限流类失败的常见信号：各家没有统一错误码，只能靠错误文本启发式。</summary>
         private static readonly string[] QuotaSignals =
         [

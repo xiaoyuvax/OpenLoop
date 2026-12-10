@@ -74,6 +74,7 @@ const EN = {
   "协作 ": "Collaborating ",
   "后台": "Background",
   "没有后台命令": "No background commands",
+  "协作监测": "Collab monitor",
   "运行中": "Running",
   "已超时仍在运行": "Timed out, still running",
   "复制日志路径": "Copy log path",
@@ -1787,7 +1788,8 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     !(snapshot?.backgroundTasks || []).length
       ? h(Muted, null, t('没有后台命令'))
       : (snapshot.backgroundTasks || []).map((b, i) => {
-        const menu = {
+        const internal = !!b.internal;
+        const menu = internal ? null : {
           items: [{ key: 'kill', label: t('强制结束'), danger: true }],
           onClick: ({ key }) => {
             if (key !== 'kill' || !activeId) return;
@@ -1796,21 +1798,23 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
               .catch(e => message.error(t('强制结束失败：') + e.message));
           }
         };
-        return h(Dropdown, { key: (b.pid || 0) + '-' + i, trigger: ['contextMenu'], menu },
-          h('div', { style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 } },
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-              h('span', { className: 'ol-spin', style: b.timedOut ? { borderColor: '#ff4d4f', borderTopColor: 'transparent' } : undefined }),
-              h('span', { style: { color: b.timedOut ? '#ff4d4f' : '#faad14', fontWeight: 600 } },
-                (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)),
-              h(Muted, null, 'PID ' + (b.pid || '—'))),
-            h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label || '—'),
-            h('div', {
-              title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
-              onClick: () => {
-                navigator.clipboard?.writeText(b.logPath || '');
-                message.success(t('已复制日志路径'));
-              }
-            }, b.logPath || '—')));
+        const row = h('div', { style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            h('span', { className: 'ol-spin', style: b.timedOut ? { borderColor: '#ff4d4f', borderTopColor: 'transparent' } : undefined }),
+            h('span', { style: { color: b.timedOut ? '#ff4d4f' : '#faad14', fontWeight: 600 } },
+              (b.timedOut ? t('已超时仍在运行') : t('运行中')) + ' · ' + elapsedText(b)),
+            internal ? null : h(Muted, null, 'PID ' + (b.pid || '—'))),
+          h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label ? t(b.label) : '—'),
+          internal ? null : h('div', {
+            title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
+            onClick: () => {
+              navigator.clipboard?.writeText(b.logPath || '');
+              message.success(t('已复制日志路径'));
+            }
+          }, b.logPath || '—'));
+        return menu
+          ? h(Dropdown, { key: (b.pid || 0) + '-' + i, trigger: ['contextMenu'], menu }, row)
+          : h('div', { key: 'i-' + i }, row);
       }),
     h(Muted, null, t('这些命令由宿主盯着：结束或超时会把结果送回本会话。')));
 

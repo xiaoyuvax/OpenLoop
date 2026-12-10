@@ -134,7 +134,7 @@
 
             _selMode.Width = 420;
             _selMode.Height = 32;
-            _selMode.Margin = new Padding(8, 4, 0, 0);
+            _selMode.Margin = new Padding(0, 4, 0, 0);
             _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeFramework"))
                 { Tag = global::OpenLoop.Service.Source.Iteration.FrameworkMode });
             _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeSelfContained"))

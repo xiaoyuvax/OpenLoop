@@ -220,5 +220,8 @@ namespace OpenLoop.Core.Tools.Builtin
         public int TimeoutSeconds { get; set; }
         public long ElapsedMs { get; set; }
         public string LogPath { get; set; }
+
+        /// <summary>内部工具（如协作监测）：没有进程/日志路径，界面只显示进度，不给「强制结束」。</summary>
+        public bool Internal { get; set; }
     }
 }

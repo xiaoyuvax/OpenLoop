@@ -1,6 +1,7 @@
 using System.Text;
 using Puppet.Core.Hub;
 using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Shell;
 
 namespace OpenLoop.Service.Web
 {
@@ -18,22 +19,64 @@ namespace OpenLoop.Service.Web
         /// <summary>本进程角色：a / i / shell。</summary>
         public static string SelfRole { get; set; }
 
+        /// <summary>
+        /// A/I 的父壳 pid（<c>HeadlessHost</c> 从 <c>--parent</c> 填，改守护后跟着更新）。
+        /// 多壳共存（正式壳 + Bot）时靠它精确取「自己那个壳」的端点，不看谁最后写了发现文件。
+        /// </summary>
+        public static int ParentShellPid { get; set; }
+
+        /// <summary>壳进程自己的监听地址（<c>PuppetHost.Start</c> 填）：本进程找壳时直接用它，不看发现文件。</summary>
+        public static string LocalShellEndpoint { get; set; }
+
         /// <summary>壳写入的 Puppet 监听地址（A/I 探测壳用）。</summary>
         public static string ShellEndpointFile => Path.Combine(AppPaths.DataRoot, "puppet.endpoint");
 
+        /// <summary>
+        /// 当前壳的 Puppet 端点。多壳共存时 <c>puppet.endpoint</c> 只有一份、谁最后启动谁写、
+        /// 谁退出谁删，因此按以下顺序取：
+        /// 1. 自己父壳的端点（A/I 有 <see cref="ParentShellPid"/>，按 pid 精确取，不受别的壳覆盖）；
+        /// 2. 发现文件里的端点（且它确实属于某个活壳，别连到已经退出的那个）；
+        /// 3. 在场壳清单里任意活壳的端点（发现文件被误删时的兜底）。
+        /// </summary>
         public static string ShellEndpoint
         {
             get
             {
-                try
+                // 壳自己的进程：端点就是自己的监听地址，别让别人的发现文件把自己指走
+                if (SelfRole == "shell")
                 {
-                    string path = ShellEndpointFile;
-                    return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+                    if (!string.IsNullOrWhiteSpace(LocalShellEndpoint)) return LocalShellEndpoint;
+                    string own = ShellRegistry.PuppetEndpointOf(Environment.ProcessId);
+                    if (!string.IsNullOrWhiteSpace(own)) return own;
                 }
-                catch (Exception)
+
+                if (ParentShellPid > 0)
                 {
-                    return null;
+                    string mine = ShellRegistry.PuppetEndpointOf(ParentShellPid);
+                    if (!string.IsNullOrWhiteSpace(mine)) return mine;
                 }
+
+                string file = ReadEndpointFile();
+                if (!string.IsNullOrWhiteSpace(file)
+                    && (ParentShellPid <= 0 || ShellRegistry.IsLiveEndpoint(file)))
+                    return file;
+
+                // 清单里找不到（清单被清空/过期）时，发现文件里那份仍可能是活的：宁可照它试，
+                // 也不要直接报「壳未运行」——探活失败会带着端点出现在错误信息里。
+                return ShellRegistry.LiveEndpoint() ?? file;
+            }
+        }
+
+        private static string ReadEndpointFile()
+        {
+            try
+            {
+                string path = ShellEndpointFile;
+                return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
@@ -51,13 +94,80 @@ namespace OpenLoop.Service.Web
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(ShellEndpointFile));
-                if (string.IsNullOrWhiteSpace(endpoint)) File.Delete(ShellEndpointFile);
-                else File.WriteAllText(ShellEndpointFile, endpoint, new UTF8Encoding(false));
+                string path = ShellEndpointFile;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                if (string.IsNullOrWhiteSpace(endpoint))
+                {
+                    File.Delete(path);
+                    return;
+                }
+                // 多壳同时写：先写临时文件再替换，避免读到写了一半的端点
+                string temp = path + "." + Environment.ProcessId + ".tmp";
+                File.WriteAllText(temp, endpoint.Trim(), new UTF8Encoding(false));
+                File.Move(temp, path, overwrite: true);
             }
             catch (Exception)
             {
                 // 探测文件写失败只影响 A/I 主动探测壳，不影响壳自身服务
+            }
+        }
+
+        /// <summary>
+        /// 发布自己的端点（壳启动与心跳节拍都走这里）。文件只有一份，按在场壳的优先级让：
+        /// 正式壳可以接管 Bot 壳留下的（外部工具读这份文件找的就是正式壳），两个正式壳之间先到先得；
+        /// Bot 壳一律不抢活壳的端点。文件没有或指向已经退出的壳时才写。
+        /// </summary>
+        public static void PublishShellEndpoint(string endpoint, string kind = null)
+        {
+            if (string.IsNullOrWhiteSpace(endpoint)) return;
+            bool bot = string.Equals(kind, "bot", StringComparison.OrdinalIgnoreCase);
+            string current = ReadEndpointFile();
+            if (!string.IsNullOrWhiteSpace(current))
+            {
+                if (string.Equals(current, endpoint.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+                string owner = ShellRegistry.KindOfEndpoint(current);
+                if (owner != null && (bot || string.Equals(owner, "shell", StringComparison.OrdinalIgnoreCase)))
+                    return;
+            }
+            SaveShellEndpoint(endpoint);
+        }
+
+        /// <summary>退出时把发现文件让给还活着的壳（只有文件已经空了才写，别覆盖别人正在用的）。</summary>
+        public static void HandOverShellEndpoint(int exceptPid)
+        {
+            try
+            {
+                if (File.Exists(ShellEndpointFile)) return;
+                string other = ShellRegistry.LiveEndpoint("shell", exceptPid) ?? ShellRegistry.LiveEndpoint(null, exceptPid);
+                if (!string.IsNullOrWhiteSpace(other)) SaveShellEndpoint(other);
+            }
+            catch (Exception)
+            {
+                // 交给在场壳清单的兜底路径
+            }
+        }
+
+        /// <summary>
+        /// 退出时摘掉自己的发现：多个壳共用一份文件，文件里的端点已经被别人换成它自己时**不能删**，
+        /// 否则那个还活着的壳跟着一起从 A/I 眼里消失（Bot 壳退出把正式壳的端点删掉就是这条路）。
+        /// </summary>
+        public static void ClearShellEndpoint(string endpoint)
+        {
+            // 不知道自己端点是什么（Puppet 没起来）就什么都不做：这时文件里那份一定是别人的
+            if (string.IsNullOrWhiteSpace(endpoint)) return;
+            try
+            {
+                string path = ShellEndpointFile;
+                if (!File.Exists(path)) return;
+                string current = File.ReadAllText(path).Trim();
+                if (!string.IsNullOrWhiteSpace(current)
+                    && !string.Equals(current, endpoint.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return;
+                File.Delete(path);
+            }
+            catch (Exception)
+            {
+                // 同上：清理失败只留下一份过期端点，由在场壳清单兜底
             }
         }
     }

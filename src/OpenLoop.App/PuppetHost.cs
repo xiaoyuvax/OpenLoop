@@ -59,6 +59,7 @@ namespace OpenLoop.App
 
         private static PuppetWebServer _server;
         private static System.Threading.Timer _keySync;
+        private static System.Threading.Timer _shellBeat;
         private static readonly object KeyFileLock = new();
         private static string _writtenKey;
 
@@ -79,7 +80,7 @@ namespace OpenLoop.App
                 int port = Array.Find(Ports, IsFree);
                 if (port == 0)
                 {
-                    AppLog.Warn("Puppet 未启动：9090-9099 均被占用");
+                    AppLog.Warn($"Puppet 未启动：{Ports[0]}-{Ports[^1]} 均被占用");
                     return;
                 }
                 endpoint = $"127.0.0.1:{port}";
@@ -103,9 +104,32 @@ namespace OpenLoop.App
                 // 内部 Agent（Loop/旁路）直调本进程 Puppet 用同一 Hub；A/I 靠发现文件走 HTTP 探测壳
                 OpenLoop.Service.Web.PuppetBridge.LocalHub = _server.Hub;
                 OpenLoop.Service.Web.PuppetBridge.SelfRole = "shell";
-                OpenLoop.Service.Web.PuppetBridge.SaveShellEndpoint(endpoint);
+                OpenLoop.Service.Web.PuppetBridge.LocalShellEndpoint = endpoint;
+                // 端点写两份：发现文件（单份、会被别的壳覆盖）+ 在场壳清单里自己的那条（按 pid 精确取，
+                // 多壳共存时不互相踩，§2.5 / §2.6）。发现文件已经有活壳的就别抢，外面那个照样能用。
+                // 先登记清单再发布端点：发布时要用清单判断「文件里那份是不是活壳的」。
+                OpenLoop.Service.Shell.ShellRegistry.Register(
+                    form.BotMode ? "bot" : "shell",
+                    form.BotMode ? form.BotWorkspace : "",
+                    form.BotMode ? form.BotName : "OpenLoop",
+                    endpoint);
+                OpenLoop.Service.Web.PuppetBridge.PublishShellEndpoint(
+                    endpoint, form.BotMode ? "bot" : "shell");
                 // 同伴可能调用 /agent/key/refresh 换 key：把运行中的 key 持续同步到文件，保证别人读到的永远可用
                 _keySync = new System.Threading.Timer(_ => SyncKeyFile(), null, 2000, 2000);
+                // 在场清单心跳：不刷的话 30 分钟后自己那条被当死条目清掉，别的壳/A/I 就找不到这个壳
+                // （正式壳原先只在启动时登记一次，Bot 壳退出清理时正是把它一并清掉的那条路）
+                _shellBeat = new System.Threading.Timer(_ =>
+                {
+                    OpenLoop.Service.Shell.ShellRegistry.Heartbeat(
+                        Endpoint,
+                        form.BotMode ? "bot" : "shell",
+                        form.BotMode ? form.BotWorkspace : "",
+                        form.BotMode ? form.BotName : "OpenLoop");
+                    // 发现文件被别的壳退出时删掉、或指向已经退出的壳：顺手补回来（有活的就不抢）
+                    OpenLoop.Service.Web.PuppetBridge.PublishShellEndpoint(
+                        Endpoint, form.BotMode ? "bot" : "shell");
+                }, null, 5000, 30000);
                 AppLog.Info($"Puppet A/B 面已启动：{endpoint}（实例 {InstanceName}，key 见 {KeyPath}）");
             }
             catch (Exception ex)
@@ -203,8 +227,17 @@ namespace OpenLoop.App
             {
                 _keySync?.Dispose();
                 _keySync = null;
+                _shellBeat?.Dispose();
+                _shellBeat = null;
+                string mine = Endpoint;
                 OpenLoop.Service.Web.PuppetBridge.LocalHub = null;
-                OpenLoop.Service.Web.PuppetBridge.SaveShellEndpoint(null);
+                OpenLoop.Service.Web.PuppetBridge.LocalShellEndpoint = null;
+                // 先摘自己那条（让 HandOver 只看得到别的壳），再处理发现文件
+                OpenLoop.Service.Shell.ShellRegistry.Unregister();
+                // 只摘自己的发现：文件里已经是别人的端点时不能删（否则那个活着的壳跟着一起失踪）
+                OpenLoop.Service.Web.PuppetBridge.ClearShellEndpoint(mine);
+                // 文件被删掉了、还有别的活壳：把它的端点补回文件（A/I 与外部工具都读这一份）
+                OpenLoop.Service.Web.PuppetBridge.HandOverShellEndpoint(Environment.ProcessId);
                 PuppetRegistry.Unregister(InstanceName);
                 _server?.Stop();
                 _server = null;

@@ -55,10 +55,13 @@ namespace OpenLoop.Service.Host
             host.ShutdownRequested += stop.Set;
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
 
+            // 自己那个壳的 pid：多壳共存（正式壳 + Bot）时按它精确取端点，不看谁最后写了发现文件
+            OpenLoop.Service.Web.PuppetBridge.ParentShellPid = parent;
             using var watch = parent > 0
                 ? ParentWatch.Start(parent, () =>
                 {
                     Say($"[{role}] 父进程 {parent} 已退出，随之退出");
+                    OpenLoop.Service.Web.PuppetBridge.ParentShellPid = 0;
                     host.Dispose();
                     Environment.Exit(0);
                 }, () =>
@@ -69,6 +72,7 @@ namespace OpenLoop.Service.Host
                     {
                         Say($"[{role}] 壳已重启，改守护新壳 pid {next}");
                         // 发现文件可能被顺延端口存活的假实例覆盖过：改守护时重写自己的登记（F-5b062a6b）
+                        OpenLoop.Service.Web.PuppetBridge.ParentShellPid = next;
                         try { host.Reannounce(); } catch { }
                         return next;
                     }
@@ -79,9 +83,11 @@ namespace OpenLoop.Service.Host
                     if (other > 0)
                     {
                         Say($"[{role}] 拉起我的壳已退出，改守护在场的另一个壳 pid {other}");
+                        OpenLoop.Service.Web.PuppetBridge.ParentShellPid = other;
                         try { host.Reannounce(); } catch { }
                         return other;
                     }
+                    OpenLoop.Service.Web.PuppetBridge.ParentShellPid = 0;
                     return 0;
                 })
                 : null;

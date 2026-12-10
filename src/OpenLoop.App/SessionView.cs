@@ -1,7 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
 using ChatFlow;
 using OpenLoop.App.Remote;
 using OpenLoop.Core.Agent;
@@ -226,7 +225,7 @@ namespace OpenLoop.App
                 _client?.Dispose();
                 _loopClient?.Dispose();
             };
-            _tips.SetToolTip(_lblDef, Localization.T("点击查看特征与规则"));
+            _tips.SetToolTip(_lblDef, Localization.T("点击打开Harness配置"));
             _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
             _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
             _tips.SetToolTip(_lblTasks, Localization.T("点击查看考核题"));
@@ -543,8 +542,6 @@ namespace OpenLoop.App
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool EvolveEnabled => _btnEvolve.Enabled;
-
-        public void ShowDefinitions() => OnShowDefinitions(null, EventArgs.Empty);
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool OnlyFreeModels
@@ -3190,69 +3187,6 @@ namespace OpenLoop.App
             }
         }
 
-        private void OnShowDefinitions(object sender, EventArgs e)
-        {
-            string workspace = Session.Workspace.Trim();
-            if (!Directory.Exists(workspace))
-            {
-                Notify(Localization.T("请选择工作目录"), Localization.T("工作目录不存在：") + workspace, error: true);
-                return;
-            }
-
-            try
-            {
-                var ledger = Ledger.Open(workspace);
-                var current = ledger.Current;
-                if (current == null)
-                {
-                    Notify(Localization.T("暂无激活集"), Localization.T("先运行一次，账本初始化后再看。"), error: true);
-                    return;
-                }
-
-                var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
-                var active = current.Features.Select(r => r?.Id).Where(id => id != null).ToHashSet(StringComparer.Ordinal);
-                var sb = new StringBuilder();
-                sb.AppendLine($"当前版本 v{current.Version} · {current.At} · {current.By}");
-                if (!string.IsNullOrWhiteSpace(current.Note)) sb.AppendLine(current.Note);
-                sb.AppendLine();
-                sb.AppendLine(string.Format(Localization.T("ActiveSetEnabled"), current.Features.Count));
-                foreach (var reference in current.Features)
-                {
-                    if (reference?.Id == null) continue;
-                    features.TryGetValue(reference.Id, out var feature);
-                    sb.AppendLine();
-                    sb.AppendLine($"[{feature?.Kind ?? "?"}] {reference.Id}");
-                    if (!string.IsNullOrWhiteSpace(feature?.Problem))
-                        sb.AppendLine("  " + Localization.T("FeatureProblem") + feature.Problem);
-                    string payload = PayloadText(feature);
-                    if (!string.IsNullOrWhiteSpace(payload))
-                        sb.AppendLine("  " + Localization.T("FeaturePayload") + payload);
-                    if (reference.Params is { Count: > 0 })
-                        sb.AppendLine("  " + Localization.T("FeatureParams") + string.Join(", ",
-                            reference.Params.Select(p => $"{p.Key}={p.Value}")));
-                }
-
-                var dormant = features.Values
-                    .Where(f => !active.Contains(f.Id))
-                    .OrderBy(f => f.Id, StringComparer.Ordinal)
-                    .ToList();
-                if (dormant.Count > 0)
-                {
-                    sb.AppendLine();
-                    sb.AppendLine(string.Format(Localization.T("ActiveSetDormant"), dormant.Count));
-                    foreach (var feature in dormant)
-                        sb.AppendLine($"[{feature.Kind}] {feature.Id}");
-                }
-
-                ShowText(Localization.T("FeaturesTitle"), sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("读取特征失败", ex);
-                Notify(Localization.T("读取失败"), ex.Message, error: true);
-            }
-        }
-
         private void OnShowTasks(object sender, EventArgs e)
         {
             string workspace = Session.Workspace.Trim();
@@ -3283,24 +3217,6 @@ namespace OpenLoop.App
             {
                 AppLog.Error("读取考核题失败", ex);
                 Notify(Localization.T("读取失败"), ex.Message, error: true);
-            }
-        }
-
-        private static string PayloadText(FeatureRecord feature)
-        {
-            if (feature == null) return "";
-            try
-            {
-                var payload = feature.Payload;
-                if (payload.ValueKind == JsonValueKind.String) return payload.GetString() ?? "";
-                if (payload.ValueKind == JsonValueKind.Undefined || payload.ValueKind == JsonValueKind.Null) return "";
-                if (payload.ValueKind == JsonValueKind.Object)
-                    return string.Join(", ", payload.EnumerateObject().Select(p => $"{p.Name}={p.Value}"));
-                return payload.ToString();
-            }
-            catch
-            {
-                return "";
             }
         }
 

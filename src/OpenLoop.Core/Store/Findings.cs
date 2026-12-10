@@ -119,7 +119,11 @@ namespace OpenLoop.Core.Store
             if (string.IsNullOrWhiteSpace(summary))
                 throw new ArgumentException("发现摘要不能为空", nameof(summary));
 
-            string id = "F-" + Guid.NewGuid().ToString("N")[..8];
+            // 前缀区分三类，避免账本里混在一起：F=普通 findings、V=回归核查项、S=安全回顾项。
+            // 读取端靠 Regression / Security 字段判类型，不认前缀，旧记录里 F- 开头的核查/安全项照常可用。
+            string kindPrefix = !string.IsNullOrWhiteSpace(security) ? "S-"
+                : regression ? "V-" : "F-";
+            string id = kindPrefix + Guid.NewGuid().ToString("N")[..8];
             string line = JsonSerializer.Serialize(new
             {
                 id,

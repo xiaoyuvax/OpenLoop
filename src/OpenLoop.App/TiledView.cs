@@ -47,6 +47,9 @@ namespace OpenLoop.App
         /// <summary>拖动中悬停的目标方块：外框画高亮（null = 不画）。</summary>
         private TileBox _dragTarget;
 
+        /// <summary>方块增删（X 关方块、拖出去、加入）：宿主据此刷新表格视图等按标签栏列会话的地方。</summary>
+        internal event Action ContentChanged;
+
         /// <summary>方块被拖到视图外：server 判断是否落在标签头区，是则脱离。</summary>
         internal event Action<TiledItem, Point> DetachRequested;
 
@@ -139,6 +142,7 @@ namespace OpenLoop.App
             _items.Clear();
             _items.AddRange(items);
             Rebuild();
+            ContentChanged?.Invoke();
         }
 
         /// <summary>拖入一个普通标签页：追加成方块（同一会话已在平铺里就不重复收）。</summary>
@@ -160,6 +164,7 @@ namespace OpenLoop.App
                 Icon = () => page.IconSvg
             };
             _items.Add(item);
+            ContentChanged?.Invoke();
             // 平铺页不在前台：只记下这个会话，切回来时一起建
             if (!_active) return;
             HoldRender();
@@ -193,6 +198,7 @@ namespace OpenLoop.App
                 if (IsHandleCreated) BeginInvoke(new Action(() => Dissolved?.Invoke()));
                 else Dissolved?.Invoke();
             }
+            ContentChanged?.Invoke();
         }
 
         /// <summary>按 _items 重排（换位后不重建方块：重建会重新解析每一轮的 markdown）。

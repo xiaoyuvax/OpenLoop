@@ -365,26 +365,14 @@
   <data name="GeneralNote" xml:space="preserve">
     <value>主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。</value>
   </data>
-  <data name="HarnessContentLabel" xml:space="preserve">
-    <value>内容：</value>
-  </data>
   <data name="HarnessCurrentHeader" xml:space="preserve">
     <value>当前版本 v{0} · {1} · {2}</value>
-  </data>
-  <data name="HarnessDefsTitle" xml:space="preserve">
-    <value>特征与规则</value>
   </data>
   <data name="HarnessDefUninitialized" xml:space="preserve">
     <value>—（首次运行后初始化）</value>
   </data>
   <data name="HarnessDirLabel" xml:space="preserve">
     <value>目录：</value>
-  </data>
-  <data name="HarnessDormant" xml:space="preserve">
-    <value>未启用（{0}）</value>
-  </data>
-  <data name="HarnessEnabled" xml:space="preserve">
-    <value>已启用（{0}）</value>
   </data>
   <data name="HarnessHint" xml:space="preserve">
     <value>Harness 只改当前工作区的五类可演进对象（Prompt / Skill / Rule / Limit / Guard），其它工作区不受影响；提示词与 AGENTS.md 用 /sysprompt、/agentsmd 让模型改；演进按考核题 A/B，更好才采纳。</value>
@@ -416,32 +404,14 @@
   <data name="HarnessNeedEndpointAndModel" xml:space="preserve">
     <value>先在设置里填写接口地址与模型。</value>
   </data>
-  <data name="HarnessNoActivation" xml:space="preserve">
-    <value>暂无激活集</value>
-  </data>
-  <data name="HarnessNoActivationBaseline" xml:space="preserve">
-    <value>没有激活版本，未试跑基线。</value>
-  </data>
-  <data name="HarnessNoActivationBody" xml:space="preserve">
-    <value>先运行一次，账本初始化后再看。</value>
-  </data>
   <data name="HarnessNoEndpointBaseline" xml:space="preserve">
     <value>缺少接口配置，未试跑基线。</value>
-  </data>
-  <data name="HarnessParamsLabel" xml:space="preserve">
-    <value>参数：</value>
-  </data>
-  <data name="HarnessProblemLabel" xml:space="preserve">
-    <value>问题：</value>
   </data>
   <data name="HarnessPromptLabel" xml:space="preserve">
     <value>提示：</value>
   </data>
   <data name="HarnessReadFailed" xml:space="preserve">
     <value>读取失败</value>
-  </data>
-  <data name="HarnessReadFeaturesFailed" xml:space="preserve">
-    <value>读取特征失败</value>
   </data>
   <data name="HarnessReadTasksFailed" xml:space="preserve">
     <value>读取考核题失败</value>
@@ -462,7 +432,7 @@
     <value>考核题</value>
   </data>
   <data name="HarnessTipDef" xml:space="preserve">
-    <value>点击查看特征与规则</value>
+    <value>点击打开 Harness 配置</value>
   </data>
   <data name="HarnessTipTasks" xml:space="preserve">
     <value>点击查看考核题</value>
@@ -2259,8 +2229,8 @@
   <data name="（点击在资源管理器中打开）" xml:space="preserve">
     <value>（点击在资源管理器中打开）</value>
   </data>
-  <data name="点击查看特征与规则" xml:space="preserve">
-    <value>点击查看特征与规则</value>
+  <data name="点击打开Harness配置" xml:space="preserve">
+    <value>点击打开 Harness 配置</value>
   </data>
   <data name="点击查看考核题" xml:space="preserve">
     <value>点击查看考核题</value>
@@ -2360,12 +2330,6 @@
   </data>
   <data name="执行失败" xml:space="preserve">
     <value>执行失败</value>
-  </data>
-  <data name="先运行一次，账本初始化后再看。" xml:space="preserve">
-    <value>先运行一次，账本初始化后再看。</value>
-  </data>
-  <data name="暂无激活集" xml:space="preserve">
-    <value>暂无激活集</value>
   </data>
   <data name="读取失败" xml:space="preserve">
     <value>读取失败</value>
@@ -2915,12 +2879,6 @@
   <data name="/sysprompt &lt;要求&gt;：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）" xml:space="preserve">
     <value>/sysprompt &lt;要求&gt;：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）</value>
   </data>
-  <data name="ActiveSetDormant" xml:space="preserve">
-    <value>未启用（{0}）</value>
-  </data>
-  <data name="ActiveSetEnabled" xml:space="preserve">
-    <value>已启用（{0}）</value>
-  </data>
   <data name="AttachmentFallback" xml:space="preserve">
     <value>📎 附件</value>
   </data>
@@ -2954,18 +2912,6 @@
   </data>
   <data name="EvalTasksTitle" xml:space="preserve">
     <value>考核题</value>
-  </data>
-  <data name="FeatureParams" xml:space="preserve">
-    <value>参数：</value>
-  </data>
-  <data name="FeaturePayload" xml:space="preserve">
-    <value>内容：</value>
-  </data>
-  <data name="FeatureProblem" xml:space="preserve">
-    <value>问题：</value>
-  </data>
-  <data name="FeaturesTitle" xml:space="preserve">
-    <value>特征与规则</value>
   </data>
   <data name="Harness 方案" xml:space="preserve">
     <value>Harness</value>
@@ -3556,6 +3502,9 @@
   <data name="重置为未分诊" xml:space="preserve">
     <value>重置为未分诊</value>
   </data>
+  <data name="协作监测" xml:space="preserve">
+    <value>协作监测</value>
+  </data>
   <data name="强制结束" xml:space="preserve">
     <value>强制结束</value>
   </data>
@@ -3663,8 +3612,8 @@
   <data name="分叉自" xml:space="preserve">
     <value>分叉自</value>
   </data>
-  <data name="引用自" xml:space="preserve">
-    <value>引用自</value>
+  <data name="发起自" xml:space="preserve">
+    <value>发起自</value>
   </data>
   <data name="表格视图" xml:space="preserve">
     <value>表格视图</value>

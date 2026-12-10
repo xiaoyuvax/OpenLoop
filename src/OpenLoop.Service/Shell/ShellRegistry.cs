@@ -48,13 +48,30 @@ namespace OpenLoop.Service.Shell
             });
         }
 
-        /// <summary>刷新自己的心跳/端点（定期调用；端点可能在启动后才知道）。</summary>
-        public static void Heartbeat(string puppetEndpoint = null)
+        /// <summary>
+        /// 刷新自己的心跳/端点（定期调用；端点可能在启动后才知道）。
+        /// 自己那条被当成死条目清掉过（别的壳清理、时钟跳变、测试写过清单）就补回来：
+        /// 只刷不补的话，壳跑着跑着从清单里消失，A/I 与别的壳都再也找不到它。
+        /// </summary>
+        public static void Heartbeat(string puppetEndpoint = null, string kind = null,
+            string workspace = null, string name = null)
         {
             Mutate(list =>
             {
                 var mine = list.FirstOrDefault(e => e.Pid == Environment.ProcessId);
-                if (mine == null) return list;
+                if (mine == null)
+                {
+                    if (string.IsNullOrWhiteSpace(kind)) return list;
+                    mine = new Entry
+                    {
+                        Pid = Environment.ProcessId,
+                        Kind = kind.Trim().ToLowerInvariant(),
+                        Workspace = workspace ?? "",
+                        Name = name ?? "",
+                        Machine = Environment.MachineName
+                    };
+                    list.Add(mine);
+                }
                 mine.At = DateTimeOffset.Now.ToString("O");
                 if (!string.IsNullOrWhiteSpace(puppetEndpoint)) mine.PuppetEndpoint = puppetEndpoint;
                 return list;
@@ -103,6 +120,63 @@ namespace OpenLoop.Service.Shell
             try
             {
                 return Read().FirstOrDefault(e => e.Pid == pid)?.PuppetEndpoint;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>这个端点是不是某个活壳的（<c>puppet.endpoint</c> 里可能留着已经退出的壳）。</summary>
+        public static bool IsLiveEndpoint(string endpoint)
+        {
+            if (string.IsNullOrWhiteSpace(endpoint)) return false;
+            try
+            {
+                return Read().Any(e => !string.IsNullOrWhiteSpace(e.PuppetEndpoint)
+                    && string.Equals(e.PuppetEndpoint.Trim(), endpoint.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>这个端点属于哪个在场壳（kind：shell / bot）；没有活壳登记它时返回 null。</summary>
+        public static string KindOfEndpoint(string endpoint)
+        {
+            if (string.IsNullOrWhiteSpace(endpoint)) return null;
+            try
+            {
+                return Read()
+                    .FirstOrDefault(e => !string.IsNullOrWhiteSpace(e.PuppetEndpoint)
+                        && string.Equals(e.PuppetEndpoint.Trim(), endpoint.Trim(), StringComparison.OrdinalIgnoreCase))
+                    ?.Kind;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 在场壳清单里第一个还活着、且登记了 Puppet 端点的壳（多壳共存时 <c>puppet.endpoint</c> 只有一份，
+        /// 会被互相覆盖；发现文件不在或被误删时靠它兜底）。没有可用条目返回 null。
+        /// 默认只认正式壳（kind=shell）：Bot 壳（<see cref="BotShell"/>）也往这份清单登记，
+        /// 取端点兜底时把 Bot 壳算进来，会把 A/I 的 Puppet 请求引到 Bot 壳上。
+        /// <paramref name="exclude"/> 排除自己（壳退出时要把发现文件让给还活着的别的壳）。
+        /// </summary>
+        public static string LiveEndpoint(string preferKind = "shell", int exclude = 0)
+        {
+            try
+            {
+                var live = Read()
+                    .Where(e => e.Pid != exclude && !string.IsNullOrWhiteSpace(e.PuppetEndpoint))
+                    .ToList();
+                var preferred = string.IsNullOrWhiteSpace(preferKind)
+                    ? null
+                    : live.FirstOrDefault(e => string.Equals(e.Kind, preferKind, StringComparison.OrdinalIgnoreCase));
+                return (preferred ?? live.FirstOrDefault())?.PuppetEndpoint;
             }
             catch
             {

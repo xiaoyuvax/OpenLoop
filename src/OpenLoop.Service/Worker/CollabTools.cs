@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Tools;
+using OpenLoop.Core.Tools.Builtin;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Storage;
 
@@ -125,6 +126,17 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>由 CollabMonitor(resume=true) 接手的监测：收工时保留 sidecar，供下次会话重建或额度恢复后再接。</summary>
         public bool Resumed { get; set; }
+
+        /// <summary>
+        /// 正在跑的协作监测在侧栏「后台」页的投影。内部工具有任务显示、没有进程/日志，
+        /// 界面据此标「协作监测」且不提供「强制结束」。监测循环结束即不再进快照，条目自动消失。
+        /// </summary>
+        public BackgroundTaskView BackgroundView() => new()
+        {
+            Label = "协作监测",
+            StartedAtMs = new DateTimeOffset(StartedAt.Kind == DateTimeKind.Utc ? StartedAt : StartedAt.ToUniversalTime()).ToUnixTimeMilliseconds(),
+            Internal = true
+        };
     }
 
     public static class CollabSidecar

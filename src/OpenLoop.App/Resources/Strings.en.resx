@@ -362,26 +362,14 @@ Allow?</value>
   <data name="GeneralNote" xml:space="preserve">
     <value>Theme and language apply after restarting OpenLoop; auto evolve and auto iterate apply immediately.</value>
   </data>
-  <data name="HarnessContentLabel" xml:space="preserve">
-    <value>Content: </value>
-  </data>
   <data name="HarnessCurrentHeader" xml:space="preserve">
     <value>Current version v{0} · {1} · {2}</value>
-  </data>
-  <data name="HarnessDefsTitle" xml:space="preserve">
-    <value>Features and rules</value>
   </data>
   <data name="HarnessDefUninitialized" xml:space="preserve">
     <value>— (initialized after the first run)</value>
   </data>
   <data name="HarnessDirLabel" xml:space="preserve">
     <value>Directory: </value>
-  </data>
-  <data name="HarnessDormant" xml:space="preserve">
-    <value>Not enabled ({0})</value>
-  </data>
-  <data name="HarnessEnabled" xml:space="preserve">
-    <value>Enabled ({0})</value>
   </data>
   <data name="HarnessHint" xml:space="preserve">
     <value>Harness changes only this workspace's five evolvable object kinds (Prompt / Skill / Rule / Limit / Guard); other workspaces are unaffected. Edit the system prompt and AGENTS.md through /sysprompt and /agentsmd by talking to the model. A candidate is adopted only when its A/B eval is better.</value>
@@ -413,32 +401,14 @@ Allow?</value>
   <data name="HarnessNeedEndpointAndModel" xml:space="preserve">
     <value>Set the base URL and model in Settings first.</value>
   </data>
-  <data name="HarnessNoActivation" xml:space="preserve">
-    <value>No activation set</value>
-  </data>
-  <data name="HarnessNoActivationBaseline" xml:space="preserve">
-    <value>No activation version; the baseline was not run.</value>
-  </data>
-  <data name="HarnessNoActivationBody" xml:space="preserve">
-    <value>Run once so the ledger initializes, then look again.</value>
-  </data>
   <data name="HarnessNoEndpointBaseline" xml:space="preserve">
     <value>Missing endpoint configuration; the baseline was not run.</value>
-  </data>
-  <data name="HarnessParamsLabel" xml:space="preserve">
-    <value>Params: </value>
-  </data>
-  <data name="HarnessProblemLabel" xml:space="preserve">
-    <value>Problem: </value>
   </data>
   <data name="HarnessPromptLabel" xml:space="preserve">
     <value>Prompt: </value>
   </data>
   <data name="HarnessReadFailed" xml:space="preserve">
     <value>Read failed</value>
-  </data>
-  <data name="HarnessReadFeaturesFailed" xml:space="preserve">
-    <value>Failed to read features</value>
   </data>
   <data name="HarnessReadTasksFailed" xml:space="preserve">
     <value>Failed to read eval tasks</value>
@@ -459,7 +429,7 @@ Allow?</value>
     <value>Eval tasks</value>
   </data>
   <data name="HarnessTipDef" xml:space="preserve">
-    <value>Click to view features and rules</value>
+    <value>Click to open Harness config</value>
   </data>
   <data name="HarnessTipTasks" xml:space="preserve">
     <value>Click to view eval tasks</value>
@@ -2256,8 +2226,8 @@ Click Unlock above to use it yourself</value>
   <data name="（点击在资源管理器中打开）" xml:space="preserve">
     <value> (click to open in Explorer)</value>
   </data>
-  <data name="点击查看特征与规则" xml:space="preserve">
-    <value>Click to view features and rules</value>
+  <data name="点击打开Harness配置" xml:space="preserve">
+    <value>Click to open Harness config</value>
   </data>
   <data name="点击查看考核题" xml:space="preserve">
     <value>Click to view tasks</value>
@@ -2357,12 +2327,6 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="执行失败" xml:space="preserve">
     <value>Run failed</value>
-  </data>
-  <data name="先运行一次，账本初始化后再看。" xml:space="preserve">
-    <value>Run once; come back after the ledger initializes.</value>
-  </data>
-  <data name="暂无激活集" xml:space="preserve">
-    <value>No activation set yet</value>
   </data>
   <data name="读取失败" xml:space="preserve">
     <value>Read failed</value>
@@ -2912,12 +2876,6 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name="/sysprompt &lt;要求&gt;：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）" xml:space="preserve">
     <value>/sysprompt &lt;request&gt;: change the system prompt template from a side session (no request = open the editor)</value>
   </data>
-  <data name="ActiveSetDormant" xml:space="preserve">
-    <value>Not enabled ({0})</value>
-  </data>
-  <data name="ActiveSetEnabled" xml:space="preserve">
-    <value>Enabled ({0})</value>
-  </data>
   <data name="AttachmentFallback" xml:space="preserve">
     <value>📎 attachment</value>
   </data>
@@ -2951,18 +2909,6 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   </data>
   <data name="EvalTasksTitle" xml:space="preserve">
     <value>Eval tasks</value>
-  </data>
-  <data name="FeatureParams" xml:space="preserve">
-    <value>Params: </value>
-  </data>
-  <data name="FeaturePayload" xml:space="preserve">
-    <value>Content: </value>
-  </data>
-  <data name="FeatureProblem" xml:space="preserve">
-    <value>Problem: </value>
-  </data>
-  <data name="FeaturesTitle" xml:space="preserve">
-    <value>Features and rules</value>
   </data>
   <data name="Harness 方案" xml:space="preserve">
     <value>Harness</value>
@@ -3553,6 +3499,9 @@ Cancel = do not {1}</value>
   <data name="重置为未分诊" xml:space="preserve">
     <value>Reset to untriaged</value>
   </data>
+  <data name="协作监测" xml:space="preserve">
+    <value>Collab monitor</value>
+  </data>
   <data name="强制结束" xml:space="preserve">
     <value>Force terminate</value>
   </data>
@@ -3660,8 +3609,8 @@ Running sessions and Loop rounds will be stopped.</value>
   <data name="分叉自" xml:space="preserve">
     <value>Forked from </value>
   </data>
-  <data name="引用自" xml:space="preserve">
-    <value>Referred from </value>
+  <data name="发起自" xml:space="preserve">
+    <value>Started from </value>
   </data>
   <data name="表格视图" xml:space="preserve">
     <value>Table View</value>

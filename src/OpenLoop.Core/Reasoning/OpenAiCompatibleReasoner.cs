@@ -324,6 +324,8 @@ namespace OpenLoop.Core.Reasoning
         {
             int transientAttempt = 0;
             int paramRetried = 0;
+            // 连接层失败的次数单独计数：它不设上限（见下面的 catch），只用于退避节奏与进度文案
+            int connectAttempt = 0;
             Report("等待模型响应…", 0, TimeSpan.Zero);
             while (true)
             {
@@ -344,11 +346,14 @@ namespace OpenLoop.Core.Reasoning
                 }
                 catch (Exception ex) when (IsTransient(ex))
                 {
-                    transientAttempt++;
-                    if (TransientExhausted(transientAttempt))
-                        throw new UpstreamStreamFailureException(
-                            $"网关连续 {transientAttempt} 次连接失败（{TransientReason(ex)}），已停止重试。");
-                    await RetryLaterAsync(transientAttempt, TransientReason(ex), ct);
+                    // 连接层失败（拒绝连接/DNS 没通/连接被重置/超时）不设上限：VPN 换节点、网关重启
+                    // 这类「根本没连上」的故障等一会儿就会回来，按 TransientRetryLimit 放弃等于把一次
+                    // 网络抖动变成停轮（2026-12-10 实测：ConnMan 在 0 点切回本地节点，teamorouter 有
+                    // 两分多钟不可达，网关连续 8 次连接失败，整轮被判停）。与 OpenCode 通道的
+                    // RetryConnectAsync 同一口径：只有取消令牌与用户「停止」能收尾。
+                    // 有响应但报错的（5xx/429）仍按 TransientRetryLimit 撞顶——那才可能是「这一轮本身不行」。
+                    connectAttempt++;
+                    await RetryLaterAsync(connectAttempt, TransientReason(ex), ct);
                     continue;
                 }
 

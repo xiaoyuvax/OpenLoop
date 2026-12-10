@@ -75,7 +75,7 @@ namespace OpenLoop.App
             _lblDef.ForeColor = UiStyle.Muted;
             _lblDef.Margin = new Padding(0, 0, 0, 8);
             _lblDef.Cursor = Cursors.Hand;
-            _lblDef.Click += OnShowDefinitions;
+            _lblDef.Click += OnWorkspaceConfig;
 
             _lblTasks.AutoSize = false;
             _lblTasks.TextMultiLine = true;
