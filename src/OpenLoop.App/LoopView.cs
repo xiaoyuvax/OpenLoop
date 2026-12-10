@@ -2175,6 +2175,7 @@ namespace OpenLoop.App
                 {
                     Title = session.Title,
                     Id = session.Id,
+                    Workspace = session.Workspace,
                     Turns = session.Book.Turns.Count,
                     State = session.State
                 });
@@ -2186,6 +2187,7 @@ namespace OpenLoop.App
                 {
                     Title = peer.Title,
                     Id = peer.SessionId,
+                    Workspace = peer.Workspace,
                     Turns = peer.Turns.Count,
                     State = peer.State
                 });

@@ -126,6 +126,51 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void Last_turn_assistant_is_never_truncated()
+        {
+            string longText = string.Join("", Enumerable.Repeat("判断", 300));   // 600 字 > 500 截断线
+            var turns = new List<SessionTurnText>
+            {
+                new() { User = "u1", Assistant = "短回复" },
+                new() { User = "u2", Assistant = longText }
+            };
+            string text = SessionQuery.Render("T", "已结束", turns, 0, 0, 50, 0, null);
+            Assert.Contains(longText, text);            // 最后一轮回复给全文
+            Assert.DoesNotContain("回复未完", text);    // 且不带可续读提示
+        }
+
+        [Fact]
+        public void Earlier_long_assistant_is_truncated_with_resume_hint()
+        {
+            string longText = string.Join("", Enumerable.Repeat("判断", 300));
+            var turns = new List<SessionTurnText>
+            {
+                new() { User = "u1", Assistant = longText },
+                new() { User = "u2", Assistant = "短回复" }
+            };
+            string text = SessionQuery.Render("T", "已结束", turns, 0, 0, 50, 0, null);
+            Assert.DoesNotContain(longText, text);
+            Assert.Contains("回复未完", text);          // 早期长回复截断并给续读提示
+            Assert.Contains("offset=该轮号", text);
+        }
+
+        [Fact]
+        public void Search_offset_out_of_range_explains_hit_index_semantics()
+        {
+            var turns = Turns(3)
+                .Select((t, i) => new SessionTurnText
+                {
+                    User = i == 1 ? "needle 在中间" : t.User,
+                    Tools = t.Tools,
+                    Assistant = t.Assistant
+                })
+                .ToList();
+            string text = SessionQuery.Render("T", "已结束", turns, 9, 0, 50, 0, "needle");
+            Assert.Contains("offset=9 超出范围", text);
+            Assert.Contains("命中序号", text);          // 明说检索模式下 offset 是命中序号不是轮号
+        }
+
+        [Fact]
         public void Hits_carry_turn_step_and_the_matched_word()
         {
             var turn = new SessionTurnText

@@ -3715,6 +3715,9 @@ Running sessions and Loop rounds will be stopped.</value>
   <data name="每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放" xml:space="preserve">
     <value>One color per lineage · drag to rearrange · wheel to zoom</value>
   </data>
+  <data name="关系图类型图例" xml:space="preserve">
+    <value>Solid dot = Worker · Concentric rings = Loop</value>
+  </data>
   <data name="没有可画的会话" xml:space="preserve">
     <value>No sessions to draw (only open or running ones appear here)</value>
   </data>

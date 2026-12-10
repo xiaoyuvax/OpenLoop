@@ -262,6 +262,34 @@ namespace OpenLoop.Service.Tests
             Assert.True(second.Single(p => p.Role == "a").Update);
         }
 
+        [Fact]
+        public void Decide_cold_start_rebuilds_when_published_source_changed()
+        {
+            var harness = new PlanHarness();
+            // 壳没有基准（state 缺席 = 冷启动），二进制号 = 声明号，但发布时的源码 vs 当前工作树变了
+            harness.Binary["shell"] = "0.1.0";
+            harness.PublishedChanged["shell"] = true;
+
+            var plans = harness.Plan();
+
+            Assert.True(plans.Single(p => p.Role == "shell").Update);
+            Assert.Equal("0.1.1", plans.Single(p => p.Role == "shell").Target);
+            Assert.Equal("0.1.1", harness.Declared["shell"]);   // 版本号被自动 +1
+        }
+
+        [Fact]
+        public void Decide_cold_start_ignores_nodes_without_publish_record()
+        {
+            var harness = new PlanHarness();
+            // 壳冷启动、二进制号=声明号、且没有「上次发布源码」记录（PublishedChanged 缺省 = false）
+            harness.Binary["shell"] = "0.1.0";
+
+            var plans = harness.Plan();
+
+            Assert.False(plans.Single(p => p.Role == "shell").Update);
+            Assert.Empty(harness.Written);
+        }
+
         /// <summary>把 Decide 接到内存里的节点图上：不碰磁盘，但保留「用上游本轮目标版本算指纹」的语义。</summary>
         private sealed class PlanHarness
         {
@@ -281,6 +309,8 @@ namespace OpenLoop.Service.Tests
             public readonly Dictionary<string, NodeState> Pending = new(StringComparer.OrdinalIgnoreCase);
             /// <summary>运行中的二进制自己报的版本；没有条目的节点（库/外部组件）当作读不到。</summary>
             public readonly Dictionary<string, string> Binary = new(StringComparer.OrdinalIgnoreCase);
+            /// <summary>模拟「上次发布时的源码 vs 当前工作树」判据：true = 源码动过。</summary>
+            public readonly Dictionary<string, bool> PublishedChanged = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, NodeState> State;
 
             private static VersionNode[] Graph() =>
@@ -320,7 +350,8 @@ namespace OpenLoop.Service.Tests
                         Written[node.Id] = version;
                     },
                     (node, state) => Pending[node.Id] = state,
-                    node => Binary.TryGetValue(node.Id, out var binary) ? binary : null);
+                    node => Binary.TryGetValue(node.Id, out var binary) ? binary : null,
+                    node => PublishedChanged.TryGetValue(node.Id, out var changed) && changed);
             }
 
             public void Promote() => State = new Dictionary<string, NodeState>(Pending, StringComparer.OrdinalIgnoreCase);

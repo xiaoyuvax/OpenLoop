@@ -129,7 +129,9 @@ namespace OpenLoop.Service.Source
                 scan.Fingerprint,
                 (node, version) => VersionBump.WriteVersion(node.Id, null, version),
                 (node, nodeState) => pending[node.Id] = nodeState,
-                node => RunningBinaryVersion(node.Id, shellExe));
+                node => RunningBinaryVersion(node.Id, shellExe),
+                // 冷启动节点（壳）补源码内容判据：上次发布的源码树 vs 当前工作树
+                node => node.Id == "shell" && PublishedSourceChanged(node, "shell"));
 
             VersionState.SavePending(pending);
             await AnnotateForksAsync(plans, ct);
@@ -158,7 +160,8 @@ namespace OpenLoop.Service.Source
             Func<VersionNode, IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>, NodeFingerprint> fingerprintOf,
             Action<VersionNode, string> write,
             Action<VersionNode, NodeState> record = null,
-            Func<VersionNode, string> binaryOf = null)
+            Func<VersionNode, string> binaryOf = null,
+            Func<VersionNode, bool> publishedChangedOf = null)
         {
             var plans = new List<RolePlan>();
             var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -193,6 +196,14 @@ namespace OpenLoop.Service.Source
                                || !SourceSync.SameVersion(previous.Version, declared);
                 }
 
+                // 冷启动（state 缺席）的节点只看「运行二进制号 vs 声明号」，源码改了但没升号时
+                // 永远判「没变」，迭代窗口无内容可迭代（F-7f6eb519）。对这类节点补一条源码内容判据：
+                // 当前 SourceDir 的 git 条目集合与「上次发布时 PinSource 记录的那份源码树」对比，
+                // 条目变了就说明源码动过，按污染处理（会走 VersionBump：声明号没升就在当前号上 +1）。
+                // 没有发布登记（current.json / source-ref.txt 缺失）的节点退回原逻辑，只信声明号。
+                if (!polluted && !known && publishedChangedOf?.Invoke(node) == true)
+                    polluted = true;
+
                 string target = declared;
                 if (polluted)
                 {
@@ -221,6 +232,52 @@ namespace OpenLoop.Service.Source
             }
 
             return plans;
+        }
+
+        /// <summary>
+        /// 冷启动判据（state 缺席的节点）：把「正在跑的那份二进制发布时的源码树」与「当前工作树
+        /// 对应 SourceDir 的条目集合」对比，变了说明源码动过。发布时的源码树由 <see cref="Iteration.PinSource"/>
+        /// 留在版本目录的 source-ref.txt 里（tree 行）；没有发布登记（没迭代过 / current.json 缺失 /
+        /// 目录被清）时返回 false，退回只看声明号。库与外部组件没有自己的二进制，不传此判据。
+        /// </summary>
+        internal static bool PublishedSourceChanged(
+            VersionNode node, string role, VersionStore store = null, VersionScan scan = null)
+        {
+            try
+            {
+                if (node == null) return false;
+                store ??= new VersionStore();
+                var current = store.Current(role);
+                if (string.IsNullOrWhiteSpace(current?.Dir) || !Directory.Exists(current.Dir)) return false;
+
+                string refFile = Path.Combine(current.Dir, "source-ref.txt");
+                if (!File.Exists(refFile)) return false;
+                string publishedTree = null;
+                foreach (string line in File.ReadAllLines(refFile))
+                {
+                    if (line.StartsWith("tree ", StringComparison.Ordinal))
+                    {
+                        publishedTree = line["tree ".Length..].Trim();
+                        break;
+                    }
+                }
+                if (string.IsNullOrWhiteSpace(publishedTree)) return false;
+
+                string repo = SourceSync.SourceRoot;
+                scan ??= new VersionScan();
+                var after = scan.SourceEntries(node);
+                if (after.Count == 0) return false;
+
+                var before = OpenLoop.Core.Safety.Snapshots.ListTree(repo, publishedTree, node.SourceDir ?? "");
+                if (before.Count != after.Count) return true;
+                var map = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var (sha, path) in before) map.Add(sha + " " + path);
+                return after.Any(e => !map.Contains(e.Sha + " " + e.Path));
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>

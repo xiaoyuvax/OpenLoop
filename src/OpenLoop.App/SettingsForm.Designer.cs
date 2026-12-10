@@ -575,6 +575,10 @@ namespace OpenLoop.App
             // 主色实底（非 Ghost 浅色）保证浅色主题下按钮不会被当成没有（2026-12-10 用户反馈）
             _btnRetryPush.Type = AntdUI.TTypeMini.Primary;
             _btnRetryPush.Radius = 8;
+            // 固定尺寸：TableLayoutPanel 对初始隐藏的控件不分配尺寸，Visible=true 后不重布局会保持 0×0 画不出来
+            //（2026-12-10 实测 Width=0/Height=0，用户看不到按钮就是这个）
+            _btnRetryPush.Width = 112;
+            _btnRetryPush.Height = 32;
             _btnRetryPush.Enabled = false;
             _btnRetryPush.Visible = false;
             _btnRetryPush.Margin = new Padding(0, 6, 8, 0);
@@ -644,6 +648,10 @@ namespace OpenLoop.App
             _securityReviewFlow.Controls.Add(_switchSecurityReview);
             _securityReviewFlow.Controls.Add(_lblSecurityReviewHint);
             _securityReviewFlow.Layout += OnSecurityReviewFlowLayout;
+            // 行高重算不能只靠 Layout：FlowLayoutPanel 在子控件尺寸固定、WrapContents=false 时，
+            // 自身宽度变化（1→实际列宽）不会再触发 Layout，首次布局量出的巨大行高（250% 下实测 2599px）会永久残留。
+            // SizeChanged 在列宽分配时必然触发，用它兜底重算。
+            _securityReviewFlow.SizeChanged += OnSecurityReviewFlowSizeChanged;
 
             _general.Controls.Add(_lblLanguage, 0, 0);
             _general.Controls.Add(_cboLanguage, 1, 0);

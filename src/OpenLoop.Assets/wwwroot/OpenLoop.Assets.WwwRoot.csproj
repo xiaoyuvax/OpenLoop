@@ -7,7 +7,7 @@
     <LangVersion>13</LangVersion>
     <RootNamespace>OpenLoop.Assets</RootNamespace>
     <AssemblyName>OpenLoop.Assets.WwwRoot</AssemblyName>
-    <Version>0.1.14</Version>
+    <Version>0.1.15</Version>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 

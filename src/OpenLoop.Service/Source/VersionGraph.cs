@@ -225,6 +225,14 @@ namespace OpenLoop.Service.Source
             return tree;
         }
 
+        /// <summary>当前工作树里节点 SourceDir 下的条目集合（blob sha + 相对路径），给冷启动判据用。</summary>
+        internal List<(string Sha, string Path)> SourceEntries(VersionNode node)
+        {
+            string repo = RepoTree(node.RepoRoot);
+            if (repo == null) return [];
+            return Snapshots.ListTree(node.RepoRoot, repo, node.WholeRepo ? "" : node.SourceDir);
+        }
+
         /// <summary>根目录的构建配置（CPM、全局 props、SDK 约束）：改了同样会改变产物。</summary>
         private static string BuildConfig()
         {

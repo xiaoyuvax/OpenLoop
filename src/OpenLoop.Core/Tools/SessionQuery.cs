@@ -80,7 +80,8 @@ namespace OpenLoop.Core.Tools
 
             var sb = new StringBuilder();
             sb.AppendLine($"会话「{title}」第 {start}-{end - 1} 轮（共 {turns.Count} 轮，{state}）：");
-            for (int i = start; i < end; i++) Append(sb, i, turns[i - 1], firstStep, stepLimit);
+            for (int i = start; i < end; i++)
+                Append(sb, i, turns[i - 1], firstStep, stepLimit, isLast: i == end - 1);
             if (end <= turns.Count)
                 sb.Append("（还有 ").Append(turns.Count - end + 1).Append(" 轮，继续读请设 offset=").Append(end).Append('）');
             return sb.ToString().TrimEnd();
@@ -162,7 +163,8 @@ namespace OpenLoop.Core.Tools
 
             int from = offset > 0 ? offset : 1;
             if (from > hits.Count)
-                return $"会话「{title}」全文检索「{query}」共命中 {hits.Count} 轮，offset={from} 超出范围。";
+                return $"会话「{title}」全文检索「{query}」共命中 {hits.Count} 轮，offset={from} 超出范围。" +
+                    "（检索模式下 offset 是命中序号，不是轮号；要读第 N 轮请去掉 query 用 offset=N 定位）";
             int take = Math.Min(count, hits.Count - from + 1);
             int occurrences = hits.Sum(i => Occurrences(turns[i]));
 
@@ -173,10 +175,13 @@ namespace OpenLoop.Core.Tools
             if (from - 1 + take < hits.Count)
                 sb.Append("（还有 ").Append(hits.Count - (from - 1 + take))
                   .Append(" 条命中，继续读请设 offset=").Append(from + take).Append('）');
+            else
+                sb.Append("（offset 在检索模式下是命中序号，不是轮号；要读第 N 轮请去掉 query 用 offset=N 定位）");
             return sb.ToString().TrimEnd();
         }
 
-        private static void Append(StringBuilder sb, int number, SessionTurnText turn, int firstStep, int stepLimit)
+        private static void Append(StringBuilder sb, int number, SessionTurnText turn, int firstStep, int stepLimit,
+            bool isLast = false)
         {
             sb.Append(number).Append(". 用户：").AppendLine(Cut(turn.User, 300));
             if (!string.IsNullOrWhiteSpace(turn.Tools))
@@ -198,7 +203,15 @@ namespace OpenLoop.Core.Tools
                     sb.Append('）').AppendLine();
                 }
             }
-            sb.Append("   回复：").AppendLine(Cut(turn.Assistant, 500));
+            sb.Append("   回复：").AppendLine(AssistantText(turn, isLast));
+        }
+
+        /// <summary>回复正文：最后一轮给全文（判断结论正是用户常点名要的），其余轮次截断并带可续读提示。</summary>
+        private static string AssistantText(SessionTurnText turn, bool isLast)
+        {
+            string text = turn.Assistant ?? "";
+            if (isLast || text.Length <= 500) return text;
+            return Cut(text, 500) + "…（回复未完，继续读：去掉 query、offset=该轮号、count=1 可得完整正文）";
         }
 
         private static string Cut(string text, int max)

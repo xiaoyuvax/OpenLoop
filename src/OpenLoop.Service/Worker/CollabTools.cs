@@ -553,8 +553,8 @@ namespace OpenLoop.Service.Worker
                 string text = _host.ReadSession(_initiatorId, args.Str("session"),
                     args.Int("offset", 0), args.Int("step", 1), args.Int("count", 0),
                     args.Int("steps", SessionQuery.DefaultSteps), args.Str("query"));
-                const int max = 12000;
-                if (text != null && text.Length > max) text = text[..max] + "\n…（已截断：缩小 count 或按 offset 分段读）";
+                // 不在这里截断：宿主会把大输出收编到 .openloop/tmp/cache/ 并回填提示，
+                // 需要全文时按回填的缓存路径用 ReadFile offset 续读（与 WebFetch 同一套机制）。
                 return Task.FromResult(AgentToolResult.Success(text ?? ""));
             }
             catch (Exception ex)

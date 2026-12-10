@@ -1,5 +1,6 @@
 using System.Text;
 using OpenLoop.Core.Tools;
+using OpenLoop.Service.Storage;
 
 namespace OpenLoop.App
 {
@@ -52,7 +53,8 @@ namespace OpenLoop.App
                 if (string.IsNullOrWhiteSpace(target?.Title) || !HasToken(text, "@" + target.Title)) continue;
                 sb.AppendLine().Append("- 「").Append(target.Title).Append("」 · ").Append(target.Id)
                   .Append(" · ").Append(LoopCollabHost.StateText(target.State))
-                  .Append(" · ").Append(target.Turns).Append(Localization.T(" 轮"));
+                  .Append(" · ").Append(target.Turns).Append(Localization.T(" 轮"))
+                  .Append(" · 对话文件：").Append(ChatHistory.PathFor(target.Workspace, target.Id));
             }
             if (sb.Length == 0) return "";
             return Localization.T("参考：用户 @ 引用了同工作区会话（内容没有复制进来，需要时用 ReadSession 工具按轮查阅）：")
@@ -82,6 +84,7 @@ namespace OpenLoop.App
     {
         public string Title { get; init; }
         public string Id { get; init; }
+        public string Workspace { get; init; }
         public int Turns { get; init; }
         public SessionState State { get; init; }
     }

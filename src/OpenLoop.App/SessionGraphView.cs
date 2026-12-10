@@ -48,7 +48,8 @@ namespace OpenLoop.App
                 Font = new Font("Segoe UI", 8.5F),
                 ForeColor = UiStyle.Muted,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Text = Localization.T("每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放"),
+                Text = Localization.T("每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放") + "   ·   "
+                    + Localization.T("关系图类型图例"),
                 Margin = new Padding(0)
             };
             _btnFit = new AntdUI.Button
@@ -231,6 +232,7 @@ namespace OpenLoop.App
                 {
                     _meta.TryGetValue(place.Id, out var node);
                     string title = TitleOf(place.Id, node?.Title);
+                    bool isLoop = string.Equals(node?.Role, "loop", StringComparison.OrdinalIgnoreCase);
                     var visual = new Visual
                     {
                         Place = place,
@@ -238,7 +240,8 @@ namespace OpenLoop.App
                         Id = place.Id,
                         TitleSize = MeasureText(title, _titleFont),
                         IdSize = MeasureText(place.Id, _idFont),
-                        Color = Ink(Palette[Math.Abs(place.Branch) % Palette.Length])
+                        Color = Ink(Palette[Math.Abs(place.Branch) % Palette.Length]),
+                        IsLoop = isLoop
                     };
                     _visuals.Add(visual);
                     _byId[place.Id] = visual;
@@ -391,13 +394,39 @@ namespace OpenLoop.App
                     using (var pen = new Pen(visual.Color, Math.Max(1F, Dip(1.4F)) / _scale)) graphics.DrawPath(pen, body);
                 }
 
+                // 会话类型徽标：worker = 实心圆点，loop = 同心圆环（与标签栏图标一致）。
+                // 颜色用关系色（Loop 本就是紫，Worker 即所在 lineage 色），深色主题下关系色已提亮。
+                float badgeR = Dip(5F);
+                float badgeX = rect.X + Dip(12F);
+                float badgeY = rect.Y + rect.Height / 2;
+                using (var badgeBrush = new SolidBrush(visual.Color))
+                {
+                    if (visual.IsLoop)
+                    {
+                        // 同心圆环：外环 + 内环，中间留空（复刻 UiIcons.Loop 的形状）。
+                        using (var pen = new Pen(visual.Color, Math.Max(1F, Dip(1.6F)) / _scale))
+                        {
+                            graphics.DrawEllipse(pen, badgeX - badgeR, badgeY - badgeR,
+                                badgeR * 2, badgeR * 2);
+                            graphics.DrawEllipse(pen, badgeX - badgeR * 0.55F, badgeY - badgeR * 0.55F,
+                                badgeR * 1.1F, badgeR * 1.1F);
+                        }
+                    }
+                    else
+                    {
+                        graphics.FillEllipse(badgeBrush, badgeX - badgeR, badgeY - badgeR,
+                            badgeR * 2, badgeR * 2);
+                    }
+                }
+
                 float pad = Dip(14F);
                 float gap = Dip(5F);
                 float total = visual.TitleSize.Height + visual.IdSize.Height + gap;
                 float top = rect.Y + (rect.Height - total) / 2;
-                var titleRect = new RectangleF(rect.X + pad, top, rect.Width - pad * 2, visual.TitleSize.Height);
-                var idRect = new RectangleF(rect.X + pad, top + visual.TitleSize.Height + gap,
-                    rect.Width - pad * 2, visual.IdSize.Height);
+                float textLeft = rect.X + Dip(24F);
+                var titleRect = new RectangleF(textLeft, top, rect.Right - textLeft - Dip(4F), visual.TitleSize.Height);
+                var idRect = new RectangleF(textLeft, top + visual.TitleSize.Height + gap,
+                    rect.Right - textLeft - Dip(4F), visual.IdSize.Height);
 
                 using (var titleBrush = new SolidBrush(UiStyle.Text))
                     graphics.DrawString(visual.Title, _titleFont, titleBrush, titleRect, LeftText);
@@ -494,7 +523,10 @@ namespace OpenLoop.App
                 string title = TitleOf(node?.Id, node?.Title);
                 var titleSize = MeasureText(title, _titleFont);
                 var idSize = string.IsNullOrEmpty(node?.Id) ? SizeF.Empty : MeasureText(node.Id, _idFont);
-                float width = Math.Max(Math.Max(titleSize.Width, idSize.Width) + Dip(30F), Dip(150F));
+                // 左侧会话类型徽标占位：徽标直径 + 徽标到文本的间隙，文本区从徽标右侧开始。
+                float badge = Dip(10F);
+                float textLeft = badge + Dip(14F);
+                float width = Math.Max(Math.Max(titleSize.Width, idSize.Width) + textLeft + Dip(10F), Dip(160F));
                 float height = titleSize.Height + idSize.Height + Dip(22F);
                 return new LineageSize(width, height);
             }
@@ -587,6 +619,8 @@ namespace OpenLoop.App
                 public SizeF TitleSize;
                 public SizeF IdSize;
                 public Color Color;
+                /// <summary>会话类型徽标：worker = 实心圆点，loop = 同心圆环（与标签栏/平铺的图标一致）。</summary>
+                public bool IsLoop;
             }
 
             protected override void Dispose(bool disposing)

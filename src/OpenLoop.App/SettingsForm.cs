@@ -123,6 +123,13 @@ namespace OpenLoop.App
         /// 得自己算宽并按宽量高（同 DetailRows.Fit / HarnessView.FitWrapped），否则折行文字被裁掉。
         /// </summary>
         private void OnSecurityReviewFlowLayout(object sender, LayoutEventArgs e)
+            => RecomputeSecurityReviewRow();
+
+        /// <summary>flow 尺寸变化（含首次列宽从 1 分到实际宽度）时兜底重算行高：Layout 事件在子控件尺寸固定时不触发。</summary>
+        private void OnSecurityReviewFlowSizeChanged(object sender, EventArgs e)
+            => RecomputeSecurityReviewRow();
+
+        private void RecomputeSecurityReviewRow()
         {
             if (_securityReviewFlow.IsDisposed) return;
             int width = _securityReviewFlow.ClientSize.Width - _switchSecurityReview.Width
@@ -140,6 +147,8 @@ namespace OpenLoop.App
             {
                 float needed = height + _lblSecurityReviewHint.Margin.Top + 4;
                 needed = Math.Max(needed, _switchSecurityReview.Height + _switchSecurityReview.Margin.Vertical + 4);
+                // 首次布局宽度未分定时（列宽=1px 之类）量出的高度会远超实际折行，别让它把行高撑到把标题挤出页外
+                if (needed > 600) return;
                 if (Math.Abs(_security.RowStyles[3].Height - needed) >= 1)
                     _security.RowStyles[3].Height = needed;
             }
@@ -1105,6 +1114,8 @@ namespace OpenLoop.App
             if (_tabs.SelectedTab == _pageLedger) EnsureLedgerScanned();
             // 迭代页懒加载：切到这一页才问一次未推送状态（避免每次打开设置都跑 git）
             if (_tabs.SelectedTab == _pageIterate) _ = RefreshUnpushedAsync();
+            // 安全页：强制重算安全回顾行的行高（WidthChanged 一般已触发，切页再兜底一次）
+            if (_tabs.SelectedTab == _pageSecurity) _security.PerformLayout();
             // 模型/插件页都列内置通道：打开就重新探一次（opencode 可能在壳起来之后才启动）
             if (_tabs.SelectedTab == _pageModels || _tabs.SelectedTab == _pagePlugins)
             {
@@ -1144,7 +1155,10 @@ namespace OpenLoop.App
             bool hasPending = pending.Count > 0 && !_pushBusy;
             _btnRetryPush.Enabled = hasPending;
             // 按钮平时隐藏、有未推送提交才出现：禁用灰按钮不再占位迷惑（2026-12-10 用户反馈）
+            bool wasVisible = _btnRetryPush.Visible;
             _btnRetryPush.Visible = hasPending;
+            // 初始隐藏的控件在 TableLayoutPanel 里没尺寸，Visible 变 true 后不强制布局会保持 0×0（2026-12-10 实测）
+            if (hasPending && !wasVisible) _iterate.PerformLayout();
             var lines = new List<string>();
             foreach (var repo in unpushed?.Repos ?? [])
             {
