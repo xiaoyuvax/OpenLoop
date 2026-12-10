@@ -796,6 +796,7 @@ namespace OpenLoop.App
             {
                 IconSvg = icon,
                 IconGap = 4,
+                Tooltip = row.Tip,
                 Type = AntdUI.TTypeMini.Default,
                 Ghost = true,
                 BorderWidth = 0,
@@ -941,6 +942,8 @@ namespace OpenLoop.App
             public string Title { get; set; } = "";
             /// <summary>会话 id 列：Loop 行带 loop: 前缀（内部唯一 id 的显示口径）。</summary>
             public string IdText => Id;
+            /// <summary>悬停图标/标题时显示的会话 id：去掉 Loop 行的 loop: 前缀，与留言板身份一致。</summary>
+            public string Tip => Id.StartsWith("loop:", StringComparison.Ordinal) ? Id[5..] : Id;
             public string Relation { get; set; } = "";
             public string Series { get; set; } = "worker";
             public SessionState State { get; set; } = SessionState.Idle;

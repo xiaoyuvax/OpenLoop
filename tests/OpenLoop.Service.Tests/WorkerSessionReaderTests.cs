@@ -161,6 +161,29 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Bare_id_resolves_session_whose_id_keeps_the_board_prefix()
+        {
+            // 2026-12-10 实测：Loop 会话拿到的源会话 id 是板身份（A-59f5f8d5），宿主导航后先 Bare 成 59f5f8d5
+            // 再进这里，而 A 的会话 id 仍带 A- 前缀 —— 直接比字符串永远不命中，ReadSession 报「没有找到会话」。
+            var source = new FakeSource();
+            source.Rows.Add(new WorkerSessionSnapshot
+            {
+                Id = "A-w-prefix", Workspace = _workspace, Title = "旁路",
+                State = WorkerSessionHost.Idle, Live = true
+            });
+            source.Full["A-w-prefix"] = new WorkerSessionSnapshot
+            {
+                Id = "A-w-prefix", Workspace = _workspace, Title = "旁路", Live = true,
+                Turns = [new WorkerTurn { User = "列一下当前目录" }]
+            };
+
+            var reader = new WorkerSessionReader(source);
+
+            Assert.NotNull(reader.Read("w-prefix", _ => true, 0, 1, 0, 10, null));
+            Assert.NotNull(reader.Read("A-w-prefix", _ => true, 0, 1, 0, 10, null));
+        }
+
+        [Fact]
         public void Rows_merge_index_entries_a_does_not_know()
         {
             ChatHistory.Write(_workspace, "w-index", [new ChatEntry { User = "历史会话" }]);

@@ -4,7 +4,7 @@
 const { createElement: h, useEffect, useMemo, useRef, useState } = React;
 const {
   ConfigProvider, Dropdown, Tabs, Button, Input, Select, Space, Typography, Tag,
-  Progress, Modal, Switch, Segmented, Tooltip, Empty, Popconfirm, Table, theme, message
+  Progress, Modal, Switch, Segmented, Tooltip, Empty, Popconfirm, Table, Checkbox, theme, message
 } = antd;
 const { Text } = Typography;
 // 界面语言：settings.language（"" 跟随系统；只有系统语言是英文才显示英文，与 WinForms 一致）。
@@ -44,12 +44,24 @@ const TPL = {
   '{s} 秒': '{s} s',
   '可清理 {n} 条 · 回收 {size} · 账本共 {total}': '{n} cleanable · frees {size} · ledger {total}',
   '彻底删除 {n} 条标记删除（dropped）的账本条目，回收约 {size}？删的是 findings.jsonl 与 triage.jsonl 的原文，不可恢复。': 'Permanently delete {n} dropped ledger entry/entries, freeing about {size}? The originals in findings.jsonl and triage.jsonl are removed and cannot be restored.',
-  '已清理 {n} 条，回收 {size}': 'Removed {n} entry/entries, freed {size}'
+  '已清理 {n} 条，回收 {size}': 'Removed {n} entry/entries, freed {size}',
+  '共 {n} 类 · 合计 {size} · {files} 个文件': '{n} categories · {size} total · {files} files',
+  '删除选中的 {n} 个类目（约 {size}）？对应 .openloop/tmp 下的目录会整目录删除，不可恢复。': 'Delete the {n} selected categories (~{size})? Their folders under .openloop/tmp are deleted recursively; this cannot be undone.',
+  '已清理 {n} 个类目，回收 {size}': 'Removed {n} categories, freed {size}'
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
   for (const k in vars) s = s.split('{' + k + '}').join(String(vars[k]));
   return s;
+}
+
+// 字节数的展示（设置页账本、会话详情「清理临时产物」同一套）
+function bytesText(n) {
+  const bytes = Number(n) || 0;
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+  return (bytes / 1073741824).toFixed(2) + ' GB';
 }
 
 const EN = {
@@ -478,8 +490,20 @@ const EN = {
   "清理账本": "Clean ledger",
   "正在扫描账本…": "Scanning the ledger…",
   "没有标记删除的条目，无需清理": "No dropped entries; nothing to clean up",
+  "切到本页时自动扫描": "Scans automatically when this tab opens",
+  "工作区「{ws}」没有标记删除的条目，无需清理": "Workspace \"{ws}\" has no dropped entries; nothing to clean up",
+  "工作区「{ws}」还没有账本（没有 .openloop\\loop），先跑一次会话或写一条 finding": "Workspace \"{ws}\" has no ledger yet (no .openloop\\loop); run a session or record a finding first",
   "扫描账本失败：": "Cannot scan the ledger: ",
   "清理账本失败：": "Cannot clean the ledger: ",
+  "清理临时产物": "Clean temp artifacts",
+  "清理选中": "Remove selected",
+  "请先勾选要清理的类目": "Pick at least one category first",
+  "扫描中…": "Scanning…",
+  "没有临时产物（.openloop/tmp 为空或不存在）": "No temp artifacts (.openloop/tmp is empty or missing)",
+  "扫描临时产物失败：": "Failed to scan temp artifacts: ",
+  "清理失败": "Cleanup failed",
+  "清理失败：": "Cleanup failed: ",
+  "部分类目未清理：": "Some categories were not removed: ",
   "问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。": "Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing.",
   "这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。": "Cleaning here removes the dropped lines entirely, so the ledger files actually shrink; this cannot be undone.",
 };
@@ -533,12 +557,14 @@ const stateDot = state => ({
 // 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令或协作会话在等回调（waiting/collab>0）时换成「等待」图标：
 // 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令/协作会话，与这一轮状态无关）。
 // 运行中长时间没有真实输出（sleeping）：换 zzZ，橙色系、比等待更重一档，提醒用户查看（宿主随后会断开并继续）。
-const Dot = ({ state, waiting, collab, sleeping }) => {
+const Dot = ({ state, waiting, collab, sleeping, tip }) => {
   const n = Number(waiting) || 0;
   const c = Number(collab) || 0;
+  // tip：会话 id，悬停图标时一并显示（状态说明保留在前）
+  const withTip = text => [text, tip].filter(Boolean).join('\n');
   if (sleeping && n === 0 && c === 0) {
     return h('span', {
-      title: t('长时间没有输出，宿主将自动断开并继续'),
+      title: withTip(t('长时间没有输出，宿主将自动断开并继续')),
       style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 12, height: 12, marginRight: 6, flex: 'none' }
     },
       h('svg', { width: 12, height: 12, viewBox: '0 0 24 24' },
@@ -549,7 +575,7 @@ const Dot = ({ state, waiting, collab, sleeping }) => {
   }
   return n > 0 || c > 0
     ? h('span', {
-        title: n > 0 ? tf('后台 {n} 条命令在跑', { n }) : tf('协作 {n} 个会话在跑', { n: c }),
+        title: withTip(n > 0 ? tf('后台 {n} 条命令在跑', { n }) : tf('协作 {n} 个会话在跑', { n: c })),
         style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 10, height: 10, marginRight: 6, flex: 'none' }
       },
         h('svg', { width: 10, height: 10, viewBox: '0 0 24 24' },
@@ -557,6 +583,7 @@ const Dot = ({ state, waiting, collab, sleeping }) => {
           h('path', { d: 'M12 6v7l5 3', fill: 'none', stroke: stateDot(state), strokeWidth: 3, strokeLinecap: 'round' })))
     : h('span', {
         className: state === 'running' ? 'ol-dot-running' : undefined,
+        title: tip,
         style: {
           display: 'inline-block', width: 8, height: 8, borderRadius: 4,
           background: stateDot(state), marginRight: 6, flex: 'none'
@@ -737,7 +764,7 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
-                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping }),
+                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
@@ -982,6 +1009,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const loop = role === 'loop';
   const [text, setText] = useState('');
   const [editingIndex, setEditingIndex] = useState(null);   // 正在编辑的排队项下标；null=普通发送态
+  const [holdingIndex, setHoldingIndex] = useState(null);   // 点了编辑、等冻结回包：这一行先不给 ✈
   const [sessionTip, setSessionTip] = useState('');          // 详情页会话 ID 点击复制后的强制 tooltip 文案
   const sessionTipTimer = useRef(null);
   const [model, setModel] = useState('');
@@ -993,6 +1021,10 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const [puppetSheet, setPuppetSheet] = useState(null);   // Puppet Action 清单：null=未读，{error} 或壳的 manifest
   const [puppetOpen, setPuppetOpen] = useState(false);    // Puppet 页签默认不存在：/puppet 打开过才有，闲置收回
   const [puppetFilter, setPuppetFilter] = useState('');
+  const [tempOpen, setTempOpen] = useState(false);         // 详情页「清理临时产物」弹窗
+  const [tempPlan, setTempPlan] = useState(null);          // 盘点结果：类目 + 合计
+  const [tempSel, setTempSel] = useState(() => new Set());  // 勾选的类目名
+  const [tempBusy, setTempBusy] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selTurns, setSelTurns] = useState([]);        // 逐轮选择：勾选的轮次下标（selectMode 开启时出现）
   const [files, setFiles] = useState([]);
@@ -1002,6 +1034,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const answerRef = useRef(null);
   const inputRef = useRef(null);   // 输入框实例：进入编辑态时聚焦并把光标放到末尾
   const editOriginal = useRef(null); // 进入编辑态时的原文本：保存前核对下标是否仍指向同一条
+  const editHold = useRef(null);     // 服务端已冻结的那一条：{base,index,text}，退出编辑时按它解冻
   const prevRun = useRef(null);   // 上一次快照的会话 id 与是否运行中：用来识别「本轮刚正常收尾」
   const fileInput = useRef(null);
 
@@ -1215,8 +1248,16 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     setImageModel(imageChoices[0]?.value || '');
   }, [imageChoices]);
 
-  // 切会话时退出编辑态：下标属于原会话的队列，带到新会话会改错条目
-  useEffect(() => { setEditingIndex(null); editOriginal.current = null; }, [activeId]);
+  // 切会话时退出编辑态：下标属于原会话的队列，带到新会话会改错条目；
+  // 原会话那条的冻结也要解掉，否则它一直停在服务端队列里不再续发（与 WinForms 的 ReleaseEdit 同口径）
+  useEffect(() => {
+    setEditingIndex(null);
+    editOriginal.current = null;
+    releaseEdit();
+  }, [activeId]);
+
+  // 页面卸载（切标签 / 关页）：同样解冻，别让那条一直停在服务端队列里发不出去
+  useEffect(() => () => releaseEdit(), []);
 
   const running = snapshot?.state === 'running';
   const value = text.trim();
@@ -1314,27 +1355,39 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     } catch (e) { message.error(t('删除失败：') + e.message); }
   };
 
+  // 取消编辑：解除服务端冻结（hold），否则这条排队项一直发不出去
+  const releaseEdit = () => {
+    const held = editHold.current;
+    editHold.current = null;
+    if (!held) return;
+    post(`${held.base}/pending`, { index: held.index, action: 'release', text: held.text }).catch(() => {});
+  };
+
   const send = async (immediate = true) => {
     if (!activeId) return;
     // 正在编辑排队项：这一下只保存，不发送（与 WinForms 的「保存」按钮同一语义）
     if (editingIndex != null) {
       const idx = editingIndex;
-      const current = (snapshot?.pending || [])[idx];
       const original = editOriginal.current;
+      const expected = editHold.current?.text ?? original;
       setEditingIndex(null);
       editOriginal.current = null;
-      if (current !== original) {
-        message.warning(t('这条排队项已变化或已被发出，未保存'));
-        setText('');
-        return;
-      }
+      editHold.current = null;
+      // 冻结 + expected 都在服务端核对：对不上说明队列已变化（被发出 / 前移），不保存；
+      // 清空后保存 = 撤回，同样带 expected，避免下标移了位删错条目
       if (!value) {
-        await act('pending', { index: idx, action: 'remove' }, t('已撤回'));
+        await act('pending', { index: idx, action: 'edit', text: '', expected }, t('已撤回'));
       } else {
         try {
-          await post(`${base}/${activeId}/pending`, { index: idx, action: 'edit', text: value });
+          await post(`${base}/${activeId}/pending`, { index: idx, action: 'edit', text: value, expected });
           message.success(t('已保存'));
-        } catch (e) { setEditingIndex(idx); editOriginal.current = original; message.error(t('保存失败：') + e.message); }
+        } catch (e) {
+          setEditingIndex(idx);
+          editOriginal.current = original;
+          // 保存失败（条目已变化/已发出）：新条目没被冻结，把原来那条解冻
+          post(`${base}/${activeId}/pending`, { index: idx, action: 'release', text: expected }).catch(() => {});
+          message.error(t('保存失败：') + e.message);
+        }
       }
       setText('');
       return;
@@ -1402,8 +1455,55 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     catch (e) { message.error(t('失败：') + e.message); }
   };
 
-  const beginEdit = (i, item) => {
-    if (editingIndex != null && editingIndex !== i) return message.warning(t('请先保存正在编辑的排队项'));
+  // 详情页「清理临时产物」：盘点本会话工作区 .openloop\tmp 的各类目占用，勾选后整目录删除
+  const loadTemp = async () => {
+    if (!activeId) return;
+    try {
+      const r = await api(`${base}/${activeId}/temp-artifacts`);
+      setTempPlan(r || null);
+      // 删除不可恢复，与 WinForms 清理窗同一口径：默认全不勾，由用户自己选
+      setTempSel(new Set());
+    } catch (e) { message.error(t('扫描临时产物失败：') + e.message); }
+  };
+  const openTemp = () => { setTempOpen(true); loadTemp(); };
+  const toggleTemp = name => setTempSel(prev => {
+    const next = new Set(prev);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    return next;
+  });
+  const cleanTemp = async () => {
+    const names = Array.from(tempSel);
+    if (!names.length) return message.warning(t('请先勾选要清理的类目'));
+    const picked = ((tempPlan && tempPlan.categories) || []).filter(c => tempSel.has(c.name));
+    const bytes = picked.reduce((sum, c) => sum + (c.bytes || 0), 0);
+    if (!window.confirm(tf('删除选中的 {n} 个类目（约 {size}）？对应 .openloop/tmp 下的目录会整目录删除，不可恢复。',
+      { n: names.length, size: bytesText(bytes) }))) return;
+    setTempBusy(true);
+    try {
+      const r = await post(`${base}/${activeId}/temp-clean`, { categories: names });
+      if (!r?.ok) { message.error(t('清理失败')); return; }
+      message.success(tf('已清理 {n} 个类目，回收 {size}', { n: r.removed, size: bytesText(r.freedBytes) }));
+      if ((r.failed || []).length) message.warning(t('部分类目未清理：') + r.failed.join('；'));
+      await loadTemp();
+    } catch (e) { message.error(t('清理失败：') + e.message); }
+    finally { setTempBusy(false); }
+  };
+
+  // 编辑排队项：先让服务端冻结这一条（hold），确认成功才把文本放回输入框——
+  // 否则点「编辑」的瞬间它可能正好被发出（2026-12-10 用户反馈，与 WinForms 同一口径）
+  const beginEdit = async (i, item) => {
+    if (editingIndex != null || editHold.current) return message.warning(t('请先保存正在编辑的排队项'));
+    const hold = { base: `${base}/${activeId}`, index: i, text: item };
+    editHold.current = hold;
+    setHoldingIndex(i);   // 冻结回包到之前就先收掉 ✈：中间态下按下去发的是旧正文
+    try {
+      await post(`${hold.base}/pending`, { index: i, action: 'hold', text: item });
+    } catch (e) {
+      editHold.current = null;
+      setHoldingIndex(null);
+      return message.warning(t('这条排队项已变化或已被发出，未保存'));
+    }
+    setHoldingIndex(null);
     setEditingIndex(i);
     editOriginal.current = item;
     setText(item);
@@ -1431,7 +1531,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
     }
   },
-    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping }),
+    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping, tip: snapshot?.id }),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
     snapshot?.sleeping
@@ -1541,7 +1641,10 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
           return h('div', { key: i, className: 'ol-pending-row' + (auto ? ' ol-pending-auto' : '') },
             auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
             h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
-            h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
+            // 正在编辑（或正在冻结）的这条不给 ✈：按下去发的是编辑前的旧正文（与 WinForms 同一口径）
+            editingIndex === i || holdingIndex === i
+              ? h('span', { title: t('编辑中：保存或取消后才能发送'), style: { color: '#bfbfbf' } }, '✈')
+              : h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
             // 自动插入项自带「立即」语义，不给模式切换 / 编辑，与 WinForms 一致只留 ✈/✕
             ...(auto ? [] : [
               h(Button, {
@@ -1557,7 +1660,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
             h(Button, {
               size: 'small', type: 'link', title: t('撤回'),
               onClick: () => {
-                if (editingIndex === i) { setEditingIndex(null); editOriginal.current = null; setText(''); }
+                if (editingIndex === i) { setEditingIndex(null); editOriginal.current = null; editHold.current = null; setText(''); }
                 act('pending', { index: i, action: 'remove' });
               }
             }, '✕'))
@@ -1646,6 +1749,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         if (editingIndex != null && e.key === 'Escape') {
           e.preventDefault();
           setEditingIndex(null); editOriginal.current = null; setText('');
+          releaseEdit();
           return;
         }
         // 与 WinForms 一致：Enter 即时发送（运行中=打断本轮），Ctrl+Enter 排队等本轮返回，Shift+Enter 软换行；输入法组字中的 Enter 不算
@@ -1738,7 +1842,34 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
       h(Muted, null, t('轮次')), h('div', null, rounds + ' · ' + stepTotal + t(' 步'))
     ] : []),
     h(Muted, null, t('成本')), h('div', null, snapshot?.cost != null ? snapshot.cost.toFixed(4) : '—'),
-    h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'));
+    h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'),
+    // 与本工作区 .openloop/tmp 的类目占用：按类目勾选清理（只动工作区内）
+    h(Button, { size: 'small', onClick: openTemp }, t('清理临时产物')),
+    h(Modal, {
+      open: tempOpen, title: t('清理临时产物'), footer: null, width: 520,
+      onCancel: () => setTempOpen(false), destroyOnClose: true
+    },
+      h('div', { style: { display: 'grid', gap: 10 } },
+        h(Muted, null, !tempPlan ? t('扫描中…')
+          : ((tempPlan.categories || []).length
+            ? tf('共 {n} 类 · 合计 {size} · {files} 个文件',
+              { n: tempPlan.categories.length, size: bytesText(tempPlan.totalBytes), files: tempPlan.totalFiles })
+            : t('没有临时产物（.openloop/tmp 为空或不存在）'))),
+        ((tempPlan && tempPlan.categories) || []).map(c =>
+          h('label', { key: c.name, style: { display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' } },
+            h(Checkbox, { checked: tempSel.has(c.name), onChange: () => toggleTemp(c.name) }),
+            h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.name),
+            h(Muted, null, bytesText(c.bytes) + ' · ' + c.files))),
+        h('div', { style: { display: 'flex', gap: 8 } },
+          h(Button, {
+            size: 'small',
+            onClick: () => {
+              const all = (tempPlan && tempPlan.categories) || [];
+              setTempSel(prev => prev.size >= all.length
+                ? new Set() : new Set(all.map(c => c.name)));
+            }
+          }, t('全选')),
+          h(Button, { size: 'small', type: 'primary', loading: tempBusy, onClick: cleanTemp }, t('清理选中'))))));
   const puppetAll = ((puppetSheet && puppetSheet.actions) || []).map(a => {
     const params = (a.parameters || []).slice()
       .sort((x, y) => (x.required ? 0 : 1) - (y.required ? 0 : 1));
@@ -2171,7 +2302,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
               key: s.id, className: 'ol-item', style: { padding: '4px 8px' },
               title: s.workspace || '', onClick: () => onOpen && onOpen(s.id)
             },
-              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping }),
+              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id }),
               h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 (s.title || s.model || s.id)
                 + (s.waiting > 0 ? tf(' · 后台 {n}', { n: s.waiting }) : '')
@@ -2371,26 +2502,24 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
   }, [tab]);
 
   // 账本页懒加载：切到这一页才扫 dropped 条目与占用（账本大时不必在打开设置时读）
-  const bytesText = n => {
-    const bytes = Number(n) || 0;
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-    if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
-    return (bytes / 1073741824).toFixed(2) + ' GB';
-  };
   const [ledgerView, setLedgerView] = useState(null);
   const [ledgerBusy, setLedgerBusy] = useState(false);
+  // 这一页扫哪个工作区的账本由页内下拉决定，默认当前工作区（设置窗从哪个会话打开就是哪个）
+  const [ledgerWs, setLedgerWs] = useState('');
+  const ledgerWorkspace = ledgerWs || workspace;
   const loadLedger = async () => {
     setLedgerBusy(true);
     try {
-      const r = await api(`/api/settings/ledger?workspace=${encodeURIComponent(workspace)}`);
+      const r = await api(`/api/settings/ledger?workspace=${encodeURIComponent(ledgerWorkspace)}`);
       setLedgerView(r || { rows: [], count: 0 });
     } catch (e) {
       setLedgerView(null);
       message.error(t('扫描账本失败：') + e.message);
     } finally { setLedgerBusy(false); }
   };
-  useEffect(() => { if (tab === 'ledger') loadLedger(); }, [tab]);
+  useEffect(() => { if (tab === 'ledger') loadLedger(); }, [tab, ledgerWorkspace]);
+  // 账本页也要工作区候选：借工具页那份会话清单（面板内已有加载逻辑）
+  useEffect(() => { if (tab === 'ledger') loadStatSessions(); }, [tab]);
 
   // 清理账本：删的是 findings.jsonl / triage.jsonl 原文，不可恢复，先确认
   const cleanLedger = async () => {
@@ -2401,7 +2530,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
       { n: count, size: bytesText(view.freeBytes) }))) return;
     setLedgerBusy(true);
     try {
-      const r = await post('/api/settings/ledger/clean', { workspace });
+      const r = await post('/api/settings/ledger/clean', { workspace: ledgerWorkspace });
       if (!r?.ok) { message.error(r?.error || t('清理账本失败')); return; }
       message.success(tf('已清理 {n} 条，回收 {size}', { n: r.removed, size: bytesText(r.freedBytes) }));
       await loadLedger();
@@ -2720,14 +2849,41 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
       + t('全部会话结束或不可恢复地中止后自动停止。暂不支持跨工作区协作。'))
   ];
 
-  // 账本页：清理账本（彻底删 dropped 条目），懒加载
+  // 工作区可读名：取文件夹名，重名时退回完整路径（与 Core 的 WorkspaceNames 同一口径）
+  const ledgerWsLabel = ws => {
+    if (!ws) return '';
+    const leaf = of => of.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || of;
+    const name = leaf(ws);
+    const same = statOptions.filter(s => leaf(s.workspace || '') === name).length;
+    return same > 1 ? ws : name;
+  };
+
+  // 账本页：清理账本（彻底删 dropped 条目），懒加载；扫哪个工作区由页内下拉显式选
   const ledgerPage = (() => {
     const view = ledgerView;
     const rows = view?.rows || [];
+    const label = ledgerWsLabel(ledgerWorkspace);
+    // 候选：当前 + 可见会话的工作区，去重
+    const wsOptions = [];
+    const addWs = ws => { if (ws && !wsOptions.some(o => o.value === ws)) wsOptions.push({ value: ws, label: ledgerWsLabel(ws) }); };
+    addWs(ledgerWorkspace);
+    statOptions.forEach(s => addWs(s.workspace));
+    addWs(currentWs);
+    const emptyText = ledgerBusy ? t('正在扫描账本…')
+      : view == null ? t('切到本页时自动扫描')
+        : view.hasLedger === false ? tf('工作区「{ws}」还没有账本（没有 .openloop\\loop），先跑一次会话或写一条 finding', { ws: label })
+          : rows.length === 0 ? tf('工作区「{ws}」没有标记删除的条目，无需清理', { ws: label })
+            : '';
     return [
+      h(SettingRow, { key: 'ws', label: t('工作区'), compact: true },
+        h(Select, {
+          value: ledgerWorkspace, style: { maxWidth: 320 },
+          onChange: v => setLedgerWs(v),
+          options: wsOptions
+        })),
       h(SettingRow, { key: 'root', label: t('账本目录') },
         h(Muted, { style: { display: 'block', wordBreak: 'break-all' } },
-          view?.dir || workspace || '')),
+          view?.dir || '')),
       h(SettingRow, { key: 'actions', label: '' },
         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
           h(Button, { disabled: ledgerBusy, onClick: loadLedger }, t('重新扫描')),
@@ -2735,17 +2891,16 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
             danger: true, loading: ledgerBusy, disabled: !rows.length, onClick: cleanLedger
           }, t('清理账本')),
           ledgerBusy ? h(Muted, null, t('正在扫描账本…'))
-            : view == null ? null
-              : rows.length === 0 ? h(Muted, null, t('没有标记删除的条目，无需清理'))
-                : h(Muted, null, tf('可清理 {n} 条 · 回收 {size} · 账本共 {total}',
-                  { n: rows.length, size: bytesText(view.freeBytes), total: bytesText(view.totalBytes) })))),
+            : rows.length === 0 ? null
+              : h(Muted, null, tf('可清理 {n} 条 · 回收 {size} · 账本共 {total}', {
+                n: rows.length, size: bytesText(view.freeBytes), total: bytesText(view.totalBytes)
+              }) + ' · ' + label))),
       h('div', {
         className: 'ol-scroll',
         style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
       },
         !rows.length
-          ? h(Muted, { style: { display: 'block', padding: 8 } },
-            ledgerBusy ? t('正在扫描账本…') : t('没有标记删除的条目，无需清理'))
+          ? h(Muted, { style: { display: 'block', padding: 8, wordBreak: 'break-all' } }, emptyText)
           : rows.map(row => h('div', {
             key: row.id,
             style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
@@ -2872,6 +3027,13 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
               : t('插件提供商当前不可用（服务未就绪），可以先停用'))
             : providerStatus)
         ])),
+    provider?.builtin && provider.kind === 'opencode'
+      ? h(SwitchRow, {
+        key: 'native-shell', label: t('禁用原生Shell'), checked: draft.disableNativeShell !== false,
+        onChange: v => patch({ disableNativeShell: v }),
+        hint: t('内置通道的会话不提供运行时自带的 shell 工具，命令只走宿主 Shell（超时/后台/输出上限受控）；关掉后原生 shell 按审批执行。')
+      })
+      : null,
     h(SettingRow, { key: 'models', label: t('模型') },
       h('div', null,
         provider?.builtin ? null : h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },

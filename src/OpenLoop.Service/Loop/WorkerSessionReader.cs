@@ -7,6 +7,7 @@ using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Web;
 using OpenLoop.Service.Worker;
+using AgentIdentity = OpenLoop.Core.Agent.AgentIdentity;
 
 namespace OpenLoop.Service.Loop
 {
@@ -181,9 +182,15 @@ namespace OpenLoop.Service.Loop
             if (string.IsNullOrWhiteSpace(title)) return null;
 
             var rows = Rows();
-            var match = rows.FirstOrDefault(s => string.Equals(s.Id, title, StringComparison.OrdinalIgnoreCase))
+            // 查的写法与行上的 id 都归一到裸短 id 再比：调用方（LoopSessionHost）已经把 A-xxxx 剥成 59f5f8d5，
+            // 而 A 的会话 id 本身带 A- 前缀，直接比字符串永远不命中（宿主把「源会话 id：A-59f5f8d5」交给模型，
+            // 模型照抄却报「没有找到会话」）。
+            string key = AgentIdentity.Bare(title);
+            if (key.Length == 0) return null;   // 只写了板前缀（"A-"）：空 key 会被 StartsWith 命中第一个会话
+            static string Bare(string id) => AgentIdentity.Bare(id ?? "");
+            var match = rows.FirstOrDefault(s => string.Equals(Bare(s.Id), key, StringComparison.OrdinalIgnoreCase))
                         ?? rows.FirstOrDefault(s =>
-                            s.Id.StartsWith(title, StringComparison.OrdinalIgnoreCase))
+                            Bare(s.Id).StartsWith(key, StringComparison.OrdinalIgnoreCase))
                         ?? rows.FirstOrDefault(s => string.Equals(s.Title, title, StringComparison.OrdinalIgnoreCase))
                         ?? rows.FirstOrDefault(s => !string.IsNullOrEmpty(s.Title)
                             && s.Title.Contains(title, StringComparison.OrdinalIgnoreCase));

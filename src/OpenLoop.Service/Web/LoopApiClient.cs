@@ -114,6 +114,18 @@ namespace OpenLoop.Service.Web
         public async Task<GitStatusResult> GitStatusAsync(CancellationToken ct = default)
             => await SendAsync<GitStatusResult>(HttpMethod.Get, "/api/loop/git/status", null, ct).ConfigureAwait(false);
 
+        /// <summary>哪些仓库有「本地已提交、远端没收到」的提交（补推送按钮的启用依据）。</summary>
+        public async Task<GitUnpushedResult> GitUnpushedAsync(CancellationToken ct = default)
+            => await SendAsync<GitUnpushedResult>(HttpMethod.Get, "/api/loop/git/unpushed", null, ct).ConfigureAwait(false);
+
+        /// <summary>补推送：只推已提交的仓库，不提交新改动。</summary>
+        public async Task<GitCommitResult> GitPushOnlyAsync(
+            IEnumerable<string> repos, CancellationToken ct = default)
+            => await PostAsync<GitCommitResult>("/api/loop/git/push", new
+            {
+                repos = repos?.ToList() ?? []
+            }, ct).ConfigureAwait(false);
+
         public async Task<GitCommitResult> GitCommitAsync(
             IEnumerable<string> repos, string message, bool push,
             IReadOnlyDictionary<string, string> tokens, bool force = false, CancellationToken ct = default)
@@ -382,10 +394,10 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/defer", new { text, tag }, ct);
 
-        /// <summary>操作排队项：action=send（立即发这一条）/ now（插到队首）/ toggle（切模式）/ edit（改正文）/ 其它（移除）。</summary>
+        /// <summary>操作排队项：action=send（立即发这一条）/ now（插到队首）/ toggle（切模式）/ edit（改正文）/ hold/release（编辑冻结）/ 其它（移除）。</summary>
         public async Task<LoopSessionSnapshot> SessionPendingAsync(string id, int index, string action = "remove",
-            string text = null, CancellationToken ct = default)
-            => await SessionPostAsync(SessionPath(id) + "/pending", new { index, action, text }, ct);
+            string text = null, string expected = null, CancellationToken ct = default)
+            => await SessionPostAsync(SessionPath(id) + "/pending", new { index, action, text, expected }, ct);
 
         public async Task<LoopSessionSnapshot> SessionStopAsync(string id, CancellationToken ct = default)
             => await SessionPostAsync(SessionPath(id) + "/stop", new { }, ct);

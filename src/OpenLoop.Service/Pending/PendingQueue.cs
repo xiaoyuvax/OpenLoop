@@ -85,32 +85,35 @@ namespace OpenLoop.Service.Pending
 
         /// <summary>
         /// 启动时把上次残留的条目放回来（不逐条触发 Changed）。
-        /// 运行中 A/I 快照会反复调它：必须按位置复用已有 PendingItem 实例，只覆写字段。
-        /// 队列栏每一行的按钮闭包捕获的是实例引用，Toggle/Remove/编辑都靠引用相等定位；
-        /// 若每次 Clear + new，按钮握着的旧实例立刻失效，四个操作全部静默失灵。
+        /// 运行中 A/I 快照会反复调它。队列栏每行的按钮靠「实例引用」定位（IndexOfQueued / PendingQueue.Toggle
+        /// 都是引用相等），所以这里必须尽量复用旧实例，只覆写字段，否则按钮点了没反应——
+        /// 但也不能按位置复用：A/I 的 toggle 会把条目挪到队首、remove 会让后面的项前移，
+        /// 按位置复用会让同一实例承载别的内容，按钮落到错的项上（2026-12-10 用户反复反馈）。
+        /// 所以按「文本 + 自动标记」按序匹配复用，位置变了也能对上。
         /// </summary>
         public void Restore(IEnumerable<PendingItem> items, bool paused = false)
         {
             var list = items?.Where(i => !string.IsNullOrWhiteSpace(i?.Text) || (i?.Attachments?.Count ?? 0) > 0).ToList()
                 ?? [];
-            var reuse = new List<PendingItem>(_items);
+            var pool = new List<PendingItem>(_items);
             _items.Clear();
             _held.Clear();
-            for (int i = 0; i < list.Count; i++)
+            foreach (var fresh in list)
             {
-                var fresh = list[i];
-                if (i < reuse.Count)
+                PendingItem slot = pool.FirstOrDefault(o => o.Auto == fresh.Auto
+                    && string.Equals(o.Text, fresh.Text, StringComparison.Ordinal));
+                if (slot != null)
                 {
-                    var slot = reuse[i];
+                    pool.Remove(slot);
                     slot.Text = fresh.Text;
                     slot.Tag = fresh.Tag ?? "task";
                     slot.Mode = fresh.Mode;
                     slot.Attachments.Clear();
                     slot.Attachments.AddRange(fresh.Attachments);
                     slot.Auto = fresh.Auto;
-                    _items.Add(slot);
                 }
-                else _items.Add(fresh);
+                else slot = fresh;
+                _items.Add(slot);
             }
             _paused = paused;
         }
@@ -129,6 +132,9 @@ namespace OpenLoop.Service.Pending
             if (item == null) return;
             _held.Add(item);
         }
+
+        /// <summary>这一条是不是正在被编辑（冻结中）：队列栏据此不给它「立即发送」。</summary>
+        public bool IsHeld(PendingItem item) => item != null && _held.Contains(item);
 
         /// <summary>编辑结束（保存）：重新入列可发。</summary>
         public void Release(PendingItem item)

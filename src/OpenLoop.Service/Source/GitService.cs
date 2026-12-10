@@ -77,6 +77,31 @@ namespace OpenLoop.Service.Source
         public List<GitRepoResult> Repos { get; set; } = [];
     }
 
+    /// <summary>补推送请求：只推已提交但未推送成功的仓库，不提交新改动。</summary>
+    public sealed class GitPushRequest
+    {
+        public List<string> Repos { get; set; } = [];
+    }
+
+    public sealed class GitUnpushedRepo
+    {
+        public string Id { get; set; }
+        public int Ahead { get; set; }
+
+        /// <summary>0 表示没数出来（rev-list 失败按已推送处理，原因进 Error）。</summary>
+        public string Error { get; set; }
+
+        /// <summary>推不出去（没有 origin 等）：补推送按钮要灰掉并说明原因。</summary>
+        public bool PushBlocked { get; set; }
+
+        public string PushNote { get; set; } = "";
+    }
+
+    public sealed class GitUnpushedResult
+    {
+        public List<GitUnpushedRepo> Repos { get; set; } = [];
+    }
+
     /// <summary>
     /// 人工触发的提交/推送：只认白名单里的仓库，只提交预览里列出的文件（token 校验），
     /// 不 force、不 rebase、不自动 push。
@@ -104,6 +129,105 @@ namespace OpenLoop.Service.Source
                 ? "选定仓库与文件后提交；token 来自这份清单，清单变了会被拒绝"
                 : "工作树干净";
             return result;
+        }
+
+        /// <summary>
+        /// 有没有「本地已提交、远端还没收到」的仓库（推送失败后工作树干净，Status 看不到，只能比提交历史）。
+        /// rev-list @{u}..HEAD 数的是「上游没有的提交」：上游存在且落后时 &gt; 0；没有上游（没推过/没有 origin）按 0 处理，
+        /// 推不出去的原因单独给（界面灰按钮要说明）。
+        /// </summary>
+        public static GitUnpushedResult Unpushed()
+        {
+            var result = new GitUnpushedResult();
+            foreach (var (id, root) in Repos())
+            {
+                var repo = new GitUnpushedRepo { Id = id };
+                var upstream = Git(root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+                if (upstream.Ok && upstream.Output.Trim().Length > 0)
+                {
+                    var ahead = Git(root, ["rev-list", "--count", "@{u}..HEAD"]);
+                    repo.Ahead = ahead.Ok && int.TryParse(ahead.Output.Trim(), out int count) ? count : 0;
+                    if (!ahead.Ok) repo.Error = FirstLine(ahead.Error);
+                }
+                else
+                {
+                    repo.Error = "读不到上游分支（没推过或没有 origin）";
+                }
+
+                string origin = Git(root, ["remote", "get-url", "origin"]).Output.Trim();
+                if (origin.Length == 0)
+                {
+                    repo.PushBlocked = true;
+                    repo.PushNote = "没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去";
+                }
+                result.Repos.Add(repo);
+            }
+            return result;
+        }
+
+        /// <summary>补推送：只推已提交但未推送成功的仓库，不提交新改动；逐远端报结果。</summary>
+        public static GitCommitResult PushOnly(GitPushRequest request)
+        {
+            var result = new GitCommitResult();
+            var selected = (request?.Repos ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (selected.Count == 0)
+                selected = Repos().Select(r => r.Id).ToList();
+            if (selected.Count == 0)
+            {
+                result.Repos.Add(new GitRepoResult { Ok = false, Error = "没有可推送的仓库" });
+                return result;
+            }
+
+            foreach (string id in selected)
+            {
+                var repo = Repos().FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+                if (repo.Root == null)
+                {
+                    result.Repos.Add(new GitRepoResult { Id = id, Ok = false, Error = "不在白名单里" });
+                    continue;
+                }
+                result.Repos.Add(PushOne(id, repo.Root));
+            }
+            return result;
+        }
+
+        /// <summary>推一个仓库的已有提交（不 add、不 commit）；浅仓库先补全历史。</summary>
+        private static GitRepoResult PushOne(string id, string root)
+        {
+            var outcome = new GitRepoResult { Id = id };
+
+            // 浅克隆推给不接受浅历史的远端（Gitee）会被拒：先把历史补全
+            var shallow = Git(root, ["rev-parse", "--is-shallow-repository"]);
+            if (shallow.Ok && shallow.Output.Trim() == "true")
+                Git(root, ["fetch", "--unshallow", "origin"], TimeSpan.FromMinutes(5));
+
+            // 先 origin（GitHub），再按清单顺序推镜像（Gitee）；一个失败不挡下一个，最后一起报。
+            string origin = Git(root, ["remote", "get-url", "origin"]).Output.Trim();
+            var targets = SourceSync.PushTargets(id, origin);
+            if (targets.Count == 0)
+            {
+                outcome.Ok = false;
+                outcome.Error = "没有可推送的远端";
+                return outcome;
+            }
+
+            var failures = new List<string>();
+            foreach (string target in targets)
+            {
+                var push = Git(root, ["push", target, "HEAD"], TimeSpan.FromMinutes(2));
+                outcome.Pushes.Add(new GitPushOutcome
+                {
+                    Target = target,
+                    Mirror = outcome.Pushes.Count > 0,
+                    Ok = push.Ok,
+                    Error = push.Ok ? null : FirstLine(push.Error)
+                });
+                if (!push.Ok) failures.Add($"{target}：{FirstLine(push.Error)}");
+            }
+            outcome.Ok = failures.Count == 0;
+            if (!outcome.Ok)
+                outcome.Error = "推送失败（" + string.Join("；", failures) + "）" + ForkHint(id, root);
+            return outcome;
         }
 
         public static GitCommitResult Commit(GitCommitRequest request, bool lastRunFailed)

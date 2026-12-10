@@ -373,6 +373,9 @@ namespace OpenLoop.App
             _text.LeftPadding = Dip(16);   // 与聊天区同宽的 gutter（ChatFlowControl.FoldGutterWidth）
             _text.IndentBackColor = UiStyle.Page;
             _text.ServiceLinesColor = UiStyle.Border;
+            // Segmented 在工具条的 AutoSize 列里 Dock=Fill 量不到内容宽，列会塌到 3px（点不到也看不见）：
+            // 给最小宽度兜底，让「预览 / 源码」两页切换按钮始终可点。
+            _segMode.MinimumSize = new System.Drawing.Size(Dip(150), Dip(28));
             _idle = new System.Windows.Forms.Timer { Interval = 15000 };
             _idle.Tick += (_, _) => OnIdleTick();
             _idle.Start();

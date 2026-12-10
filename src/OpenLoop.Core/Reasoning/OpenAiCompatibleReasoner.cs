@@ -39,9 +39,9 @@ namespace OpenLoop.Core.Reasoning
         public int StreamStallLimit { get; set; } = 3;
 
         /// <summary>
-        /// 连接层失败 / 5xx / 429 的连续重试上限（&lt;=0 表示沿用旧行为：一直重试到取消）。
-        /// 网关持续故障时无限退避会让界面永远停在「工作中」，撞顶后抛
-        /// <see cref="UpstreamStreamFailureException"/> 交宿主按柔性收尾处理。
+        /// 5xx 的连续重试上限（&lt;=0 表示一直重试到取消）。连接层失败与 429 瞬时限流不计它的额度
+        /// （那两类等一会儿就会回来）；网关持续 5xx 时无限退避会让界面永远停在「工作中」，
+        /// 撞顶后抛 <see cref="UpstreamStreamFailureException"/> 交宿主按柔性收尾处理。
         /// </summary>
         public int TransientRetryLimit { get; set; } = 8;
 
@@ -311,9 +311,9 @@ namespace OpenLoop.Core.Reasoning
 
         /// <summary>
         /// 发送与失败重试策略：
-        /// 429 瞬时限流、5xx / 网络异常 / 连接中断 / 超时 → 指数退避（1s 起步、封顶 30s）重试，
-        /// 连续 <see cref="TransientRetryLimit"/> 次仍失败则抛 <see cref="UpstreamStreamFailureException"/>
-        /// 交宿主柔性收尾（&lt;=0 表示不设上限，退到旧行为：只有取消令牌能中断）；
+        /// 429 瞬时限流、连接层失败（网络异常 / 拒绝连接 / 超时）→ 指数退避，不设上限，只有取消令牌能中断；
+        /// 5xx → 指数退避（1s 起步、封顶 30s）重试，连续 <see cref="TransientRetryLimit"/> 次仍失败则抛
+        /// <see cref="UpstreamStreamFailureException"/> 交宿主柔性收尾（&lt;=0 表示不设上限）；
         /// 免费额度耗尽（provider.free-limit）与 401/402/403 鉴权/额度 → 立即失败，不重试（前者交给 ConnMan 换节点）；
         /// 其余 4xx（参数/请求构造类）→ 同一请求最多重试 1 次（循环里内容变了计数自然刷新）。
         /// 正文阶段的断流由 <see cref="StreamAsync"/> 自己整轮重发（含 onRestart 通知宿主清屏）。
@@ -324,6 +324,8 @@ namespace OpenLoop.Core.Reasoning
         {
             int transientAttempt = 0;
             int paramRetried = 0;
+            // 429 瞬时限流的重试次数单独计数：它不设上限（见下面的 429 分支），只用于退避节奏
+            int rateAttempt = 0;
             // 连接层失败的次数单独计数：它不设上限（见下面的 catch），只用于退避节奏与进度文案
             int connectAttempt = 0;
             Report("等待模型响应…", 0, TimeSpan.Zero);
@@ -386,12 +388,22 @@ namespace OpenLoop.Core.Reasoning
                     case StatusClass.ParamRetry when paramRetried++ > 0:
                         throw ApiError(code, phrase, body);
                 }
+                if (code == 429)
+                {
+                    // 瞬时限流（模型并发打满 / 上游排队）：上游还活着，只是要我们等，与连接层同一口径不设上限，
+                    // 只有取消令牌与用户「停止」能收尾（2026-12-10 实测：teamorouter 持续 429，撞
+                    // TransientRetryLimit=8 后整轮判停，用户只看到「列一下当前目录」没做，回了句「已停止重试」）。
+                    // 退避走 RetryBackoff（5s 起、封顶 5 分钟），别用 1s→30s 的短节奏反复打上游。
+                    rateAttempt++;
+                    await RetryLaterAsync(rateAttempt, $"接口限流（429）：{ErrorBriefWithType(body)}", ct,
+                        RetryBackoff.Next(rateAttempt - 1));
+                    continue;
+                }
                 transientAttempt++;
                 if (TransientExhausted(transientAttempt))
                     throw new UpstreamStreamFailureException(
                         $"网关连续 {transientAttempt} 次返回 HTTP {code}，已停止重试。");
-                await RetryLaterAsync(transientAttempt,
-                    code == 429 ? $"接口限流（429）：{ErrorBriefWithType(body)}" : $"HTTP {code}", ct);
+                await RetryLaterAsync(transientAttempt, $"HTTP {code}", ct);
             }
         }
 
@@ -424,9 +436,9 @@ namespace OpenLoop.Core.Reasoning
             => TransientRetryLimit > 0 && attempt >= TransientRetryLimit;
 
         /// <summary>重试前先报进度，再按指数退避等待；等待期间每秒刷新剩余秒数。只有取消令牌能中断。</summary>
-        private async Task RetryLaterAsync(int attempt, string reason, CancellationToken ct)
+        private async Task RetryLaterAsync(int attempt, string reason, CancellationToken ct, TimeSpan? delay = null)
         {
-            var deadline = DateTime.UtcNow.AddMilliseconds(BackoffDelayMs(attempt));
+            var deadline = DateTime.UtcNow + (delay ?? TimeSpan.FromMilliseconds(BackoffDelayMs(attempt)));
             while (true)
             {
                 TimeSpan left = deadline - DateTime.UtcNow;

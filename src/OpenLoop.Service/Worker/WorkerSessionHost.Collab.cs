@@ -134,8 +134,12 @@ namespace OpenLoop.Service.Worker
                 .ToList();
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(rows);
 
-            var match = rows.FirstOrDefault(s => string.Equals(s.Id, sessionId, StringComparison.OrdinalIgnoreCase))
-                        ?? rows.FirstOrDefault(s => s.Id.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase))
+            // 板身份与裸短 id 都归一再比：会话 id 现在自带 A- 前缀，调用方写 A-xxxx 或 xxxx 都要命中。
+            static string Bare(string sid) => AgentIdentity.Bare(sid ?? "");
+            string key = Bare(sessionId);
+            if (key.Length == 0) return Listing(rows);   // 只写了板前缀（"A-"）：空 key 会被 StartsWith 命中第一个会话
+            var match = rows.FirstOrDefault(s => string.Equals(Bare(s.Id), key, StringComparison.OrdinalIgnoreCase))
+                        ?? rows.FirstOrDefault(s => Bare(s.Id).StartsWith(key, StringComparison.OrdinalIgnoreCase))
                         ?? rows.FirstOrDefault(s => string.Equals(s.Title, sessionId, StringComparison.OrdinalIgnoreCase))
                         ?? rows.FirstOrDefault(s => !string.IsNullOrEmpty(s.Title)
                             && s.Title.Contains(sessionId, StringComparison.OrdinalIgnoreCase));
@@ -277,6 +281,7 @@ namespace OpenLoop.Service.Worker
                         Assistant = turn.Assistant,
                         Reasoning = turn.Reasoning,
                         ToolLines = turn.ToolLines,
+                        ToolDetails = turn.ToolDetails?.ToList() ?? [],
                         Timeline = turn.Timeline,
                         Phases = turn.Phases?.ToList() ?? [],
                         Steps = turn.Steps,

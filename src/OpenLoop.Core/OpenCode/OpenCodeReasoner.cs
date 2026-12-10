@@ -31,8 +31,8 @@ namespace OpenLoop.Core.OpenCode
         private int _probeSteps;
 
         public OpenCodeReasoner(OpenCodeClient client, OpenCodeModelRef model, string workspace = null,
-            ApprovalHandler approve = null, bool keepTools = false)
-            : this(OpenCodeModelId.Format(model), workspace, approve, keepTools)
+            ApprovalHandler approve = null, bool keepTools = false, bool allowNativeShell = false)
+            : this(OpenCodeModelId.Format(model), workspace, approve, keepTools, allowNativeShell)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
             _model = model;
@@ -44,18 +44,20 @@ namespace OpenLoop.Core.OpenCode
         /// </summary>
         public OpenCodeReasoner(
             Func<CancellationToken, Task<(OpenCodeClient Client, OpenCodeModelRef Model)>> resolve,
-            string modelId, string workspace = null, ApprovalHandler approve = null, Func<bool> keepTools = null)
-            : this(modelId, workspace, approve, false)
+            string modelId, string workspace = null, ApprovalHandler approve = null, Func<bool> keepTools = null,
+            bool allowNativeShell = false)
+            : this(modelId, workspace, approve, false, allowNativeShell)
         {
             _resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
             _keepToolsNow = keepTools;
         }
 
-        private OpenCodeReasoner(string modelId, string workspace, ApprovalHandler approve, bool keepTools)
+        private OpenCodeReasoner(string modelId, string workspace, ApprovalHandler approve, bool keepTools,
+            bool allowNativeShell)
         {
             _modelId = modelId?.Trim() ?? "";
             _workspace = string.IsNullOrWhiteSpace(workspace) ? Environment.CurrentDirectory : workspace;
-            _decide = OpenCodePermissions.Decider(_workspace, approve);
+            _decide = OpenCodePermissions.Decider(_workspace, approve, allowNativeShell);
             _keepTools = keepTools;
             int learned = OpenCodeStallBudget.IdleSeconds(modelId);
             if (learned > 0) _idleSeconds = Math.Min(_idleSeconds, learned);

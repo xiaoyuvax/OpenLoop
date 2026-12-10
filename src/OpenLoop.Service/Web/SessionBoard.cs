@@ -27,6 +27,13 @@ namespace OpenLoop.Service.Web
         private static readonly Dictionary<string, string> HostOf = new(StringComparer.Ordinal);
 
         /// <summary>
+        /// 会话 id → 登记时的用途（角色 + 工作区）：Created/Opening 写一次，之后 Working/Finished
+        /// 这类只带 step 的心跳把它补回去。没有它时，进程重启后第一条心跳若是工具步骤，
+        /// 板上条目就以空 purpose 建出来，同工作区判断与私信投递从此认不出这个会话（F-7fcf16b0）。
+        /// </summary>
+        private static readonly Dictionary<string, string> PurposeOf = new(StringComparer.Ordinal);
+
+        /// <summary>
         /// 状态消息的保活节拍：会话还开着就每分钟刷一次时间戳（内容不变），
         /// 空闲超过保留期（<see cref="AgentBook.Retention"/>）的会话才自然过期。
         /// 模型不用自己广播状态，也不需要自己续期。
@@ -147,8 +154,13 @@ namespace OpenLoop.Service.Web
             string step = Clip(line.Trim(), 200);
             _ = Task.Run(() =>
             {
-                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, step, waitEst = RunningWaitSeconds }, agentId, out string host))
-                    AgentBook.Heartbeat(agentId, null, null, RunningWaitSeconds, "openloop", step: step);
+                // 带上登记时的用途：进程重启后工具步骤可能是这个会话的第一条心跳，
+                // 不带 purpose 会在板上建出空工作区的条目（F-7fcf16b0）
+                string purpose;
+                lock (Gate) PurposeOf.TryGetValue(agentId, out purpose);
+                if (!remote || !PostAny("/agent/book/heartbeat",
+                        new { id = agentId, purpose, step, waitEst = RunningWaitSeconds }, agentId, out string host))
+                    AgentBook.Heartbeat(agentId, purpose, null, RunningWaitSeconds, "openloop", step: step);
                 else
                     lock (Gate) HostOf[agentId] = host;
             });
@@ -176,8 +188,11 @@ namespace OpenLoop.Service.Web
             if (string.IsNullOrWhiteSpace(agentId)) return;
             _ = Task.Run(() =>
             {
-                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, waitEst = 0 }, agentId, out string host))
-                    AgentBook.Heartbeat(agentId, null, null, 0, "openloop");
+                // 同上：收尾心跳也可能是重启后第一条，带上登记的用途
+                string purpose;
+                lock (Gate) PurposeOf.TryGetValue(agentId, out purpose);
+                if (!remote || !PostAny("/agent/book/heartbeat", new { id = agentId, purpose, waitEst = 0 }, agentId, out string host))
+                    AgentBook.Heartbeat(agentId, purpose, null, 0, "openloop");
                 else
                     lock (Gate) HostOf[agentId] = host;
             });
@@ -302,6 +317,9 @@ namespace OpenLoop.Service.Web
 
         private static void Send(string agentId, string purpose, string op, string status, bool reset, bool remote, int waitEst)
         {
+            // 登记过用途就记下来：之后只带 step 的心跳（Working/Finished）靠它补回 purpose
+            if (!string.IsNullOrWhiteSpace(purpose))
+                lock (Gate) PurposeOf[agentId] = purpose;
             _ = Task.Run(() =>
             {
                 if (!remote || !PostAny("/agent/book/heartbeat",
@@ -317,6 +335,8 @@ namespace OpenLoop.Service.Web
 
         private static void Leave(string agentId, string farewell, bool remote)
         {
+            // 会话走了：用途也不再需要，清掉免得表无限长（id 不会复用）
+            lock (Gate) PurposeOf.Remove(agentId);
             if (!remote)
             {
                 AgentBook.Leave(agentId, farewell);

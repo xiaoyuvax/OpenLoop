@@ -145,7 +145,7 @@
 ## 连接失败重试
 
 - 轮内连接层失败（拒绝连接、DNS 失败、连接被重置；状态码 408/502/503（`OpenCodeHttpException`，503 即 opencode 自己重启的 `service_starting`）；OpenCode 报的 `provider.transport`/`ECONNRESET` 文本也算，判据 `OpenCodeReasoner.IsConnectFailure`）不判这一轮失败：按 `RetryBackoff.Next`（前三次 5 秒，之后指数退避封顶 5 分钟）重试到连上为止，界面状态显示「连接失败，N 秒后重试」；`Stop`/软打断才收尾。500/504（语义模糊，可能这一轮本身不行）只重试 2 次就报错（`IsLimitedRetry`）；其余 HTTP 状态错误与上游报错照旧直接抛。
-- **429 瞬时限流按 5xx 同样处理：指数退避、无限重试**（模型并发打满 `model_concurrency_rate_limit_exceeded` / `at capacity` / `overloaded`，等一会儿上游就有容量）。OpenAI 兼容通道在 `ClassifyStatus(429, body)` 判 `Transient`；OpenCode 通道由 `OpenCodeReasoner.IsRateLimited`（429 或限流文案）并入 `RetryConnectAsync`。**唯一例外是免费额度耗尽**（`ServerNotice.IsFreeLimit`：`provider.free-limit` / `free usage limit` / `免费额度`）：这一类重试只会一直撞墙，直接抛给宿主走 ConnMan 换节点（`FreeLimitRecovery`）。401/402/403 鉴权额度仍不重试。
+- **429 瞬时限流：指数退避、无限重试**（模型并发打满 `model_concurrency_rate_limit_exceeded` / `at capacity` / `overloaded`，等一会儿上游就有容量）。OpenAI 兼容通道在 `ClassifyStatus(429, body)` 判 `Transient`，并在 `SendWithRetryAsync` 里单独计数走 `RetryBackoff`（5s 起、封顶 5 分钟），不吃 5xx 的 `TransientRetryLimit` 额度——它和连接层失败同属「等一会儿就回来」；OpenCode 通道由 `OpenCodeReasoner.IsRateLimited`（429 或限流文案）并入 `RetryConnectAsync`。**唯一例外是免费额度耗尽**（`ServerNotice.IsFreeLimit`：`provider.free-limit` / `free usage limit` / `免费额度`）：这一类重试只会一直撞墙，直接抛给宿主走 ConnMan 换节点（`FreeLimitRecovery`）。401/402/403 鉴权额度仍不重试。
 - OpenAI 兼容通道把上游错误塞进 **200 的 SSE 帧**（`choices` 为空 + `error`，例如 AMD 中转的「Trae 嵌套流式事件无效」）：`OpenAiCompatibleReasoner` 抛 `StreamErrorFrameException`，与停滞同计 `StreamStallLimit` 次重发；额度/鉴权类（`ServerNotice.LooksQuota` 且不是限流）不重发、原样交给宿主；**瞬时限流类不占停滞额度**（`LooksRateLimited` 命中就重置计数重发，否则「连续 3 次」会在上游持续满载时把整轮判死）。重发用尽抛 `UpstreamStreamFailureException`，`AgentSteps` 按柔性收尾（`GuardStopText.Upstream`，带已执行步骤）交回用户，不再把整轮判失败——那种一轮可能已跑了一两百步。
 
 ## 静默自愈（计时型）

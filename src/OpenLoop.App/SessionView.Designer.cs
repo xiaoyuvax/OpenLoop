@@ -50,6 +50,7 @@ namespace OpenLoop.App
         private AntdUI.Label _lblDSecurityReview;
         private AntdUI.Switch _switchDSecurityReview;
         private TableLayoutPanel _permRowSecurityReview;
+        private AntdUI.Button _btnTempCleanup;
         private AntdUI.Label _lblDef;
         private AntdUI.Label _lblTasks;
         private AntdUI.Label _lblTrace;
@@ -147,6 +148,7 @@ namespace OpenLoop.App
             _lblDSecurityReview = new AntdUI.Label();
             _switchDSecurityReview = new AntdUI.Switch();
             _permRowSecurityReview = new TableLayoutPanel();
+            _btnTempCleanup = new AntdUI.Button();
             _lblDef = new AntdUI.Label();
             _lblTasks = new AntdUI.Label();
             _lblTrace = new AntdUI.Label();
@@ -600,6 +602,17 @@ namespace OpenLoop.App
             _permBox.Controls.Add(_permRowSensitive);
             _permBox.Controls.Add(_permRowSecurityReview);
 
+            // 「清理临时产物」：本会话工作区 .openloop\tmp 的盘点与清理（只动工作区内），
+            // 放在审批开关下方，点开独立的非模态清理窗。
+            _btnTempCleanup.Name = "btnTempCleanup";
+            _btnTempCleanup.Text = Localization.T("CleanTempArtifacts");
+            _btnTempCleanup.Radius = 8;
+            _btnTempCleanup.Height = 34;
+            _btnTempCleanup.Width = 236;
+            _btnTempCleanup.IconSvg = UiIcons.Of(UiIcons.Trash, UiStyle.Text);
+            _btnTempCleanup.Margin = new Padding(0, 12, 0, 0);
+            _btnTempCleanup.Click += OnCleanTempArtifacts;
+
             _btnPendingSurveys.Text = Localization.T("待答 0");
             _btnPendingSurveys.Type = AntdUI.TTypeMini.Primary;
             _btnPendingSurveys.Ghost = true;
@@ -657,6 +670,7 @@ namespace OpenLoop.App
             _detailFlow.Controls.Add(_detailGrid);
             // 审批豁免是全局设置、不是动作按钮：放在按钮组下方，单独一组
             _detailFlow.Controls.Add(_permBox);
+            _detailFlow.Controls.Add(_btnTempCleanup);
 
             _sideHost.Controls.Add(_loopFlow);
             _sideHost.Controls.Add(_detailFlow);

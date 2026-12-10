@@ -108,6 +108,7 @@ namespace OpenLoop.App
                     ReasoningText = t.ReasoningText,
                     ToolTraceText = t.ToolTraceText,
                     ToolCallLines = t.ToolCallLines,
+                    ToolDetails = t.ToolDetails?.ToList() ?? [],
                     TimelineText = t.TimelineText,
                     ToolStepCount = t.ToolStepCount,
                     ToolTotalMs = t.ToolTotalMs
@@ -354,6 +355,7 @@ namespace OpenLoop.App
                         turn.ToolCallLines = string.IsNullOrEmpty(turn.ToolCallLines)
                             ? line
                             : turn.ToolCallLines + "\n" + line;
+                        turn.AddToolDetail(step.DetailLine);
                         turn.ToolTraceText = turn.ToolCallLines;
                         lock (timeline) timeline.Tool(line);
                         lock (timeline) turn.TimelineText = timeline.Render();
@@ -389,6 +391,7 @@ namespace OpenLoop.App
                         turn.ToolCallLines = string.IsNullOrEmpty(turn.ToolCallLines)
                             ? line
                             : turn.ToolCallLines + "\n" + line;
+                        turn.AddToolDetail(step.DetailLine);
                         turn.ToolTraceText = turn.ToolCallLines;
                         lock (timeline) timeline.Tool(line);
                         lock (timeline) turn.TimelineText = timeline.Render();

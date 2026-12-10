@@ -146,40 +146,69 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void Restore_updates_reused_fields_and_keeps_extra_new_items()
+        public void Restore_matches_by_content_so_reordered_items_keep_their_instances()
+        {
+            var queue = new PendingQueue();
+            var a = queue.Add("A");
+            var b = queue.Add("B");
+
+            // A/I 的 toggle 会把条目挪到队首：位置变了，但内容还是那两条。
+            // 必须按内容复用实例，否则 slot0 被改写成 B 的内容，按钮落到错的项上（2026-12-10）。
+            queue.Restore([
+                new PendingItem { Text = "B", Mode = PendingMode.NextStep },
+                new PendingItem { Text = "A", Mode = PendingMode.AfterTurn }
+            ]);
+
+            Assert.Same(b, queue.Items[0]);
+            Assert.Same(a, queue.Items[1]);
+            Assert.True(b.Immediate);
+            Assert.False(a.Immediate);
+            // 行按钮握着的实例仍在队列里，Toggle/Remove 按引用查找有效
+            Assert.False(queue.Toggle(b).Immediate);
+            Assert.True(queue.Remove(a));
+            Assert.Single(queue.Items);
+        }
+
+        [Fact]
+        public void Restore_replaces_items_whose_content_changed_and_drops_removed_ones()
         {
             var queue = new PendingQueue();
             var only = queue.Add("old");
 
+            // 内容是新建的、与旧的完全不同的队列：旧实例不该被按位置硬塞进新内容
             queue.Restore([
                 new PendingItem { Text = "new", Tag = "correction", Mode = PendingMode.NextStep, Auto = true, Attachments = ["a.png"] },
                 new PendingItem { Text = "extra" }
             ]);
 
-            Assert.Same(only, queue.Items[0]);
-            Assert.Equal("new", only.Text);
-            Assert.Equal("correction", only.Tag);
-            Assert.True(only.Immediate);
-            Assert.True(only.Auto);
-            Assert.Equal("a.png", Assert.Single(only.Attachments));
+            Assert.NotSame(only, queue.Items[0]);   // 内容变了 = 新条目，旧实例作废
+            Assert.Equal("new", queue.Items[0].Text);
+            Assert.Equal("correction", queue.Items[0].Tag);
+            Assert.True(queue.Items[0].Immediate);
+            Assert.True(queue.Items[0].Auto);
+            Assert.Equal("a.png", Assert.Single(queue.Items[0].Attachments));
             Assert.Equal("extra", queue.Items[1].Text);
             Assert.Equal(2, queue.Count);
+
+            // 被删掉的项不再出现在队列里：旧实例自然失效
+            queue.Restore([]);
+            Assert.Empty(queue.Items);
+            Assert.False(queue.Remove(only));
         }
 
         [Fact]
         public void RepeatedRestore_across_frames_keeps_row_item_reference_usable()
         {
             var queue = new PendingQueue();
-            var row = queue.Add("frame0");
+            var row = queue.Add("steady");
 
-            // 运行中 A/I 每帧快照都会 Restore 一份全新建的 PendingItem。
-            // 行按钮在建行时捕获的是实例引用，靠引用相等去 Toggle/Remove；
-            // 每一帧都必须复用同一个实例、就地更新字段，否则按钮点了无效（2026-12-09）。
-            for (int frame = 1; frame <= 15; frame++)
+            // 运行中 A/I 每帧快照都会 Restore 一份全新建的 PendingItem，内容不变。
+            // 按钮靠引用相等定位：每一帧都必须复用同一个实例（按内容匹配），否则点了无效（2026-12-09）。
+            for (int frame = 0; frame < 15; frame++)
             {
-                queue.Restore([new PendingItem { Text = "frame" + frame }]);
+                queue.Restore([new PendingItem { Text = "steady" }]);
                 Assert.Same(row, Assert.Single(queue.Items));
-                Assert.Equal("frame" + frame, row.Text);
+                Assert.Equal("steady", row.Text);
             }
 
             // 15 帧重建都没换实例：任意一帧后点 Toggle/Remove 仍然作用于同一个对象

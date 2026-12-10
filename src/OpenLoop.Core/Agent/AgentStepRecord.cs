@@ -9,6 +9,10 @@ namespace OpenLoop.Core.Agent
         public int Index { get; init; }
         public string Tool { get; init; }
         public string ArgsSummary { get; init; }
+
+        /// <summary>完整参数原文（浮层查看用）：值不省略、保留换行；摘要走 <see cref="ArgsSummary"/>。</summary>
+        public string ArgsDetail { get; init; }
+
         public string ArgsFull { get; init; }
         public bool Ok { get; init; }
         public string Summary { get; init; }
@@ -45,6 +49,24 @@ namespace OpenLoop.Core.Agent
                 if (name.Length > 1 && char.IsLower(name[0]))
                     name = char.ToUpperInvariant(name[0]) + name[1..];
                 // 原生调用（OpenCode 侧执行）与 OpenLoop 自己的工具同形同名，前面加一个 > 区分
+                string line = " >> " + (native ? "> " : "") + name + "[" + args + "]";
+                if (DurationMs > 0) line += " · " + DurationText;
+                return Ok ? line : line + " · 失败";
+            }
+        }
+
+        /// <summary>浮层/图标用的完整调用文本：`工具[完整参数] · 耗时`，参数不省略（只受 <see cref="AgentLoop.DetailMaxChars"/> 限制）。</summary>
+        public string DetailLine
+        {
+            get
+            {
+                string tool = Tool ?? "";
+                bool native = tool.StartsWith("native:", StringComparison.Ordinal);
+                string name = native ? tool["native:".Length..] : tool;
+                string args = native ? ArgsFull ?? "" : ArgsDetail;
+                if (string.IsNullOrEmpty(args) && !native) args = ArgsSummary ?? "";
+                if (name.Length > 1 && char.IsLower(name[0]))
+                    name = char.ToUpperInvariant(name[0]) + name[1..];
                 string line = " >> " + (native ? "> " : "") + name + "[" + args + "]";
                 if (DurationMs > 0) line += " · " + DurationText;
                 return Ok ? line : line + " · 失败";

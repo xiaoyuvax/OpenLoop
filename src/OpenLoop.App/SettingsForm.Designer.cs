@@ -91,6 +91,8 @@ namespace OpenLoop.App
         private FlowLayoutPanel _autoVerifyFlow;
         private AntdUI.Switch _switchAutoVerify;
         private AntdUI.Label _lblAutoVerifyHint;
+        private AntdUI.Button _btnRetryPush;
+        private AntdUI.Input _txtPushStatus;
         private AntdUI.Label _lblGeneralNote;
         private AntdUI.Label _lblSecurityNote;
     private AntdUI.Label _lblOutsideWrite;
@@ -118,6 +120,8 @@ namespace OpenLoop.App
         private FlowLayoutPanel _providerActions;
         private AntdUI.Button _btnFetch;
         private AntdUI.Button _btnTest;
+        private AntdUI.Label _lblNativeShell;
+        private AntdUI.Switch _switchDisableNativeShell;
         private AntdUI.Button _btnShowKey;
         private AntdUI.Label _lblStatus;
         private AntdUI.Label _lblModels;
@@ -255,6 +259,8 @@ namespace OpenLoop.App
             _autoVerifyFlow = new FlowLayoutPanel();
             _switchAutoVerify = new AntdUI.Switch();
             _lblAutoVerifyHint = new AntdUI.Label();
+            _btnRetryPush = new AntdUI.Button();
+            _txtPushStatus = new AntdUI.Input();
             _lblGeneralNote = new AntdUI.Label();
             _lblSecurityNote = new AntdUI.Label();
             _lblOutsideWrite = new AntdUI.Label();
@@ -295,6 +301,8 @@ namespace OpenLoop.App
             _providerActions = new FlowLayoutPanel();
             _btnFetch = new AntdUI.Button();
             _btnTest = new AntdUI.Button();
+            _lblNativeShell = new AntdUI.Label();
+            _switchDisableNativeShell = new AntdUI.Switch();
             _btnShowKey = new AntdUI.Button();
             _lblStatus = new AntdUI.Label();
             _lblModels = new AntdUI.Label();
@@ -560,6 +568,22 @@ namespace OpenLoop.App
 
             _autoVerifyFlow.Controls.Add(_switchAutoVerify);
 
+            // 补推送：迭代推送失败后本地已有提交、工作树干净，「提交并推送」永久灰掉，这里补一个重试入口
+            _btnRetryPush.Text = Localization.T("IterRetryPush");
+            _btnRetryPush.Ghost = true;
+            _btnRetryPush.Radius = 8;
+            _btnRetryPush.Enabled = false;
+            _btnRetryPush.Margin = new Padding(0, 6, 8, 0);
+            _btnRetryPush.Click += OnRetryPush;
+
+            _txtPushStatus.Dock = DockStyle.Fill;
+            _txtPushStatus.Multiline = true;
+            _txtPushStatus.ReadOnly = true;
+            _txtPushStatus.BorderWidth = 1;
+            _txtPushStatus.Radius = 8;
+            _txtPushStatus.Font = new Font("Consolas", 9F);
+            _txtPushStatus.Margin = new Padding(0, 6, 0, 0);
+
             _lblGeneralNote.AutoSize = false;
             _lblGeneralNote.Dock = DockStyle.Fill;
             _lblGeneralNote.Text = Localization.T("GeneralNote");
@@ -654,10 +678,10 @@ namespace OpenLoop.App
             _security.SetColumnSpan(_lblSecurityNote, 2);
             _pageSecurity.Controls.Add(_security);
 
-            // 迭代：自动演进（改行为版本）与自动迭代（改程序版本）
+            // 迭代：自动演进（改行为版本）与自动迭代（改程序版本），外加补推送一行
             _iterate.Dock = DockStyle.Fill;
             _iterate.ColumnCount = 2;
-            _iterate.RowCount = 7;
+            _iterate.RowCount = 9;
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
@@ -666,6 +690,8 @@ namespace OpenLoop.App
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 110F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _iterate.Padding = new Padding(8, 8, 8, 8);
 
@@ -685,6 +711,10 @@ namespace OpenLoop.App
             _iterate.Controls.Add(_autoVerifyFlow, 1, 4);
             _iterate.Controls.Add(_lblAutoVerifyHint, 0, 5);
             _iterate.SetColumnSpan(_lblAutoVerifyHint, 2);
+            _iterate.Controls.Add(_btnRetryPush, 0, 6);
+            _iterate.SetColumnSpan(_btnRetryPush, 2);
+            _iterate.Controls.Add(_txtPushStatus, 0, 7);
+            _iterate.SetColumnSpan(_txtPushStatus, 2);
             _pageIterate.Controls.Add(_iterate);
 
             // 工具：一行一个控件，说明文字折行排在控件下方（与 Web 设置页同一顺序与分组）
@@ -918,8 +948,21 @@ namespace OpenLoop.App
             _btnTest.Margin = new Padding(0);
             _btnTest.Click += OnTestProvider;
 
+            // 「禁用原生Shell」只对内置通道（OpenCode）有意义：非内置行整组隐藏
+            _lblNativeShell.AutoSize = true;
+            _lblNativeShell.Text = Localization.T("DisableNativeShell");
+            _lblNativeShell.Font = new Font("Segoe UI", 8.5F);
+            _lblNativeShell.ForeColor = UiStyle.Muted;
+            _lblNativeShell.Margin = new Padding(12, 10, 4, 0);
+            _switchDisableNativeShell.Width = 44;
+            _switchDisableNativeShell.Height = 22;
+            _switchDisableNativeShell.Margin = new Padding(0, 9, 8, 0);
+            _tips.SetToolTip(_switchDisableNativeShell, Localization.T("DisableNativeShellHint"));
+
             _providerActions.Controls.Add(_btnFetch);
             _providerActions.Controls.Add(_btnTest);
+            _providerActions.Controls.Add(_lblNativeShell);
+            _providerActions.Controls.Add(_switchDisableNativeShell);
 
             _lblStatus.AutoSize = true;
             _lblStatus.Font = new Font("Segoe UI", 8.5F);

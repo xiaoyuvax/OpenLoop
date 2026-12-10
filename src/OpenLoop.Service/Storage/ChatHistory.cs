@@ -13,6 +13,8 @@ namespace OpenLoop.Service.Storage
         public string Reasoning { get; set; }
         public string ToolLines { get; set; }
 
+        /// <summary>与 ToolLines 逐条对应的完整调用文本（参数不省略）；旧文件没有该字段。</summary>
+        public List<string> ToolDetails { get; set; }
         /// <summary>思维与工具调用按时间顺序穿插后的文本；旧文件没有该字段，读出来为 null。</summary>
         public string Timeline { get; set; }
 

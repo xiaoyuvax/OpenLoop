@@ -91,6 +91,7 @@ namespace OpenLoop.App
             _switchCollabReuse.Checked = _source.CollabReuseContext;
             _switchOutsideWrite.Checked = _source.AllowOutsideWorkspace;
             _switchSecurityReview.Checked = _source.SecurityReview;
+            _switchDisableNativeShell.Checked = _source.DisableNativeShell;
             _filling = false;
 
             FillStatsSessions();
@@ -276,6 +277,10 @@ namespace OpenLoop.App
                                 ? Localization.T("ProviderBuiltInHint")
                                 : Localization.T("ProviderCustomHint");
                 _lblStatus.Text = "";
+                // 「禁用原生Shell」只对内置通道（OpenCode）有意义：其它提供商整组隐藏
+                bool nativeShell = builtin && string.Equals(provider.Kind, "opencode", StringComparison.OrdinalIgnoreCase);
+                _lblNativeShell.Visible = nativeShell;
+                _switchDisableNativeShell.Visible = nativeShell;
                 _btnRemoveProvider.Enabled = has && !plugin && !builtin;
                 _btnAddModel.Enabled = has && !builtin;
                 _btnRemoveModel.Enabled = has && !builtin;
@@ -982,6 +987,7 @@ namespace OpenLoop.App
                 AllowOutsideWorkspace = _switchOutsideWrite.Checked,
                 AllowSensitiveActions = _source.AllowSensitiveActions,
                 SecurityReview = _switchSecurityReview.Checked,
+                DisableNativeShell = _switchDisableNativeShell.Checked,
                 UseAgentsMd = _switchAgents.Checked,
                 ReadFileBoost = _switchReadFileBoost.Checked,
                 ToolOutputCompress = _switchToolOutputCompress.Checked,
@@ -1095,12 +1101,111 @@ namespace OpenLoop.App
             if (_tabs.SelectedTab == _pageTools) OnRefreshStats(sender, e);
             // 账本页懒加载：切到这一页才扫 dropped 条目与占用（大盘账本不必在打开设置时读）
             if (_tabs.SelectedTab == _pageLedger) EnsureLedgerScanned();
+            // 迭代页懒加载：切到这一页才问一次未推送状态（避免每次打开设置都跑 git）
+            if (_tabs.SelectedTab == _pageIterate) _ = RefreshUnpushedAsync();
             // 模型/插件页都列内置通道：打开就重新探一次（opencode 可能在壳起来之后才启动）
             if (_tabs.SelectedTab == _pageModels || _tabs.SelectedTab == _pagePlugins)
             {
                 _ = OpenCodeHub.RefreshAsync();
                 if (_tabs.SelectedTab == _pagePlugins) _ = LoadPluginsAsync();
             }
+        }
+
+        private bool _pushBusy;
+
+        /// <summary>
+        /// 补推送：迭代推送失败后本地已有提交、工作树干净，提交按钮永久灰掉，这里按提交历史重试推送。
+        /// 有未推送提交才 enable；推完刷新按钮与状态框。
+        /// </summary>
+        private async Task RefreshUnpushedAsync()
+        {
+            if (_pushBusy) return;
+            try
+            {
+                var unpushed = await Loop.GitUnpushedAsync();
+                UpdatePushStatus(unpushed);
+            }
+            catch
+            {
+                // I 不可达：按钮保持禁用，状态框说明原因
+                _txtPushStatus.Text = Localization.T("IterRetryPushUnreachable");
+            }
+        }
+
+        private void UpdatePushStatus(OpenLoop.Service.Source.GitUnpushedResult unpushed)
+        {
+            var pending = (unpushed?.Repos ?? [])
+                .Where(r => r.Ahead > 0 && !r.PushBlocked)
+                .Select(r => r.Id)
+                .ToList();
+            var blocked = (unpushed?.Repos ?? []).Where(r => r.PushBlocked).ToList();
+            _btnRetryPush.Enabled = pending.Count > 0 && !_pushBusy;
+            var lines = new List<string>();
+            foreach (var repo in unpushed?.Repos ?? [])
+            {
+                if (repo.Ahead > 0)
+                    lines.Add($"{repo.Id}: {string.Format(Localization.T("IterUnpushedAhead"), repo.Ahead)}");
+                else if (!string.IsNullOrEmpty(repo.Error))
+                    lines.Add($"{repo.Id}: {repo.Error}");
+            }
+            foreach (var repo in blocked)
+                lines.Add($"{repo.Id}: {repo.PushNote}");
+            _txtPushStatus.Text = lines.Count > 0 ? string.Join(Environment.NewLine, lines) : Localization.T("IterUnpushedNone");
+        }
+
+        private async void OnRetryPush(object sender, EventArgs e)
+        {
+            if (_pushBusy) return;
+            _pushBusy = true;
+            _btnRetryPush.Enabled = false;
+            try
+            {
+                var unpushed = await Loop.GitUnpushedAsync();
+                var pending = (unpushed?.Repos ?? [])
+                    .Where(r => r.Ahead > 0 && !r.PushBlocked)
+                    .Select(r => r.Id)
+                    .ToList();
+                if (pending.Count == 0)
+                {
+                    UpdatePushStatus(unpushed);
+                    return;
+                }
+
+                _txtPushStatus.Text = string.Format(Localization.T("IterRetryPushRunning"), string.Join(", ", pending));
+                // 一个仓库一个请求，推完一个刷一行结果（与迭代窗口提交日志同一节奏）
+                foreach (string id in pending)
+                {
+                    OpenLoop.Service.Source.GitCommitResult one = null;
+                    try { one = await Loop.GitPushOnlyAsync([id]); }
+                    catch (Exception ex) { one = new OpenLoop.Service.Source.GitCommitResult { Repos = [new OpenLoop.Service.Source.GitRepoResult { Id = id, Ok = false, Error = ex.Message }] }; }
+                    var repo = one?.Repos?.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
+                        ?? new OpenLoop.Service.Source.GitRepoResult { Id = id, Ok = false, Error = "没有返回结果" };
+                    string line = repo.Ok
+                        ? $"✓ {id} {Localization.T("IterRetryPushDone")}"
+                        : $"✗ {id} {repo.Error}";
+                    AppendPushStatus(line);
+                    foreach (var item in repo.Pushes)
+                        AppendPushStatus("    " + (item.Ok ? "✓ " : "✗ ")
+                            + (item.Mirror ? Localization.T("IterPushMirror") : Localization.T("IterPushOrigin"))
+                            + " " + (item.Ok ? "" : item.Error));
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendPushStatus(Localization.T("IterRetryPushUnreachable") + " " + ex.Message);
+            }
+            finally
+            {
+                _pushBusy = false;
+                _ = RefreshUnpushedAsync();
+            }
+        }
+
+        private void AppendPushStatus(string line)
+        {
+            _txtPushStatus.Text = _txtPushStatus.Text.Length == 0
+                ? line
+                : _txtPushStatus.Text + Environment.NewLine + line;
         }
 
         private void OnAiConfig(object sender, EventArgs e)

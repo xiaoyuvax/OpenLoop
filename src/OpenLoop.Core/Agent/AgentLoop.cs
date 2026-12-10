@@ -283,6 +283,39 @@ namespace OpenLoop.Core.Agent
             return string.Join(", ", parts);
         }
 
+        /// <summary>浮层查看用的完整参数文本上限（单步）：写文件正文这类超长入参不值得留在内存与对话文件里。</summary>
+        public const int DetailMaxChars = 4000;
+
+        /// <summary>
+        /// 完整参数文本（点开 gutter 图标看原文用）：值不省略、换行原样保留，一条入参一行。
+        /// 与 <see cref="FormatArgsDetailed"/>（摘要，值压到 400 字符）分工不同，别互相替代。
+        /// </summary>
+        internal static string FormatArgsFull(Dictionary<string, object> args)
+        {
+            if (args == null || args.Count == 0) return "";
+            var sb = new StringBuilder();
+            foreach (var kv in args)
+            {
+                if (sb.Length > 0) sb.Append('\n');
+                string value = kv.Value switch
+                {
+                    null => "null",
+                    JsonElement je => je.ValueKind switch
+                    {
+                        JsonValueKind.String => je.GetString() ?? "",
+                        JsonValueKind.Object or JsonValueKind.Array => je.GetRawText(),
+                        _ => je.ToString()
+                    },
+                    string s => s,
+                    System.Collections.IDictionary d => string.Join(", ",
+                        d.Keys.Cast<object>().Select(k => k?.ToString() ?? "")),
+                    _ => kv.Value.ToString()
+                };
+                sb.Append(kv.Key).Append(": ").Append(value);
+            }
+            return Truncate(sb.ToString(), DetailMaxChars);
+        }
+
         private static string MapKeys(IEnumerable<string> keys, int total)
         {
             var names = keys.Where(k => !string.IsNullOrEmpty(k)).Take(5).ToList();

@@ -566,6 +566,24 @@ Allow?</value>
   <data name="IterPushPartial" xml:space="preserve">
     <value>Committed, but some remotes rejected the push (see above)</value>
   </data>
+  <data name="IterRetryPush" xml:space="preserve">
+    <value>Retry push</value>
+  </data>
+  <data name="IterUnpushedAhead" xml:space="preserve">
+    <value>{0} unpushed commit(s)</value>
+  </data>
+  <data name="IterUnpushedNone" xml:space="preserve">
+    <value>All commits are synced to the remotes.</value>
+  </data>
+  <data name="IterRetryPushRunning" xml:space="preserve">
+    <value>Pushing: {0} …</value>
+  </data>
+  <data name="IterRetryPushDone" xml:space="preserve">
+    <value>pushed</value>
+  </data>
+  <data name="IterRetryPushUnreachable" xml:space="preserve">
+    <value>Loop service unreachable; switch to the Iterate tab to retry later.</value>
+  </data>
   <data name="IterPushBlocked" xml:space="preserve">
     <value>Push unavailable (local copy only): </value>
   </data>
@@ -604,6 +622,33 @@ Allow?</value>
   </data>
   <data name="IterRestartShell" xml:space="preserve">
     <value>Restart shell</value>
+  </data>
+  <data name="ShellRestartTitle" xml:space="preserve">
+    <value>OpenLoop · Restarting the shell</value>
+  </data>
+  <data name="ShellRestartWait" xml:space="preserve">
+    <value>Waiting for the current shell to exit…</value>
+  </data>
+  <data name="ShellRestartCopy" xml:space="preserve">
+    <value>Updating shell files…</value>
+  </data>
+  <data name="ShellRestartStart" xml:space="preserve">
+    <value>Starting the new shell…</value>
+  </data>
+  <data name="ShellRestartRestore" xml:space="preserve">
+    <value>Start failed, rolling back…</value>
+  </data>
+  <data name="ShellRestartDone" xml:space="preserve">
+    <value>Shell restarted</value>
+  </data>
+  <data name="ShellRestartFailed" xml:space="preserve">
+    <value>Restart failed: start OpenLoop manually (see logs\iteration-restart.log)</value>
+  </data>
+  <data name="ShellRestartHint" xml:space="preserve">
+    <value>No action needed; this closes when the shell is back</value>
+  </data>
+  <data name="ShellRestartClose" xml:space="preserve">
+    <value>Click to close</value>
   </data>
   <data name="IterRollback" xml:space="preserve">
     <value>Back to previous version</value>
@@ -1129,6 +1174,12 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="Reprobe" xml:space="preserve">
     <value>Re-probe</value>
   </data>
+  <data name="DisableNativeShell" xml:space="preserve">
+    <value>Disable native shell</value>
+  </data>
+  <data name="DisableNativeShellHint" xml:space="preserve">
+    <value>Sessions on the built-in channel (OpenCode) get no runtime shell tool; commands go only through the host Shell (timeouts, background callbacks, output caps). Turn this off to let the native shell run behind approval.</value>
+  </data>
   <data name="ProviderCustomHint" xml:space="preserve">
     <value>Custom provider: add model ids one by one (e.g. gpt-4o-mini). Checked=enabled, unchecked=disabled (left out of model dropdowns).</value>
   </data>
@@ -1430,13 +1481,19 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>Scanning the ledger…</value>
   </data>
   <data name="LedgerScanHint" xml:space="preserve">
-    <value>Scans automatically when this tab opens; nothing to clean up</value>
+    <value>Scans automatically when this tab opens</value>
   </data>
   <data name="LedgerScanFailed" xml:space="preserve">
     <value>Cannot scan the ledger: </value>
   </data>
   <data name="LedgerCleanEmpty" xml:space="preserve">
     <value>No dropped entries; nothing to clean up</value>
+  </data>
+  <data name="LedgerNoLedger" xml:space="preserve">
+    <value>Workspace "{0}" has no ledger yet (no .openloop\loop); run a session or record a finding first</value>
+  </data>
+  <data name="LedgerNoDropped" xml:space="preserve">
+    <value>Workspace "{0}" has no dropped entries; nothing to clean up</value>
   </data>
   <data name="LedgerCleanStatus" xml:space="preserve">
     <value>{0} cleanable · frees {1} · ledger {2}</value>
@@ -2997,6 +3054,12 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="SessionQueueUpdated" xml:space="preserve">
     <value>Queue item updated</value>
   </data>
+  <data name="SessionEditTooLate" xml:space="preserve">
+    <value>Queue item already sent</value>
+  </data>
+  <data name="SessionEditTooLateBody" xml:space="preserve">
+    <value>This item was already sent to the model and can no longer be edited.</value>
+  </data>
   <data name="SessionQueuedAfterTurn" xml:space="preserve">
     <value>Queued; sent after this run ends</value>
   </data>
@@ -3677,5 +3740,33 @@ Running sessions and Loop rounds will be stopped.</value>
   </data>
   <data name="正则无效：{0}" xml:space="preserve">
     <value>Invalid regex: {0}</value>
+  </data>
+  <data name="CleanTempArtifacts" xml:space="preserve">
+    <value>Clean temp artifacts</value>
+  </data>
+  <data name="TempCleanStatus" xml:space="preserve">
+    <value>{0} categories · {1} total · {2} files</value>
+  </data>
+  <data name="TempCleanEmpty" xml:space="preserve">
+    <value>No temp artifacts (.openloop\tmp is empty or missing)</value>
+  </data>
+  <data name="TempCleanFiles" xml:space="preserve">
+    <value>{0} file(s)</value>
+  </data>
+  <data name="TempCleanSelected" xml:space="preserve">
+    <value>Remove selected</value>
+  </data>
+  <data name="TempCleanPick" xml:space="preserve">
+    <value>Pick at least one category first</value>
+  </data>
+  <data name="TempCleanConfirm" xml:space="preserve">
+    <value>Delete the {0} selected categories (~{1})?
+Their folders under .openloop\tmp are deleted recursively; this cannot be undone.</value>
+  </data>
+  <data name="TempCleanDone" xml:space="preserve">
+    <value>Removed {0} categories, freed {1}</value>
+  </data>
+  <data name="TempCleanFailed" xml:space="preserve">
+    <value>These categories could not be removed (close whatever holds the files and retry):</value>
   </data>
 </root>

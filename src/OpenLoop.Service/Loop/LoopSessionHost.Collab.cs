@@ -156,6 +156,8 @@ namespace OpenLoop.Service.Loop
 
             // 板身份（I-xxxx / A-xxxx）、旧 loop- 前缀、裸短 id 都归一成会话 id 再查（F-be9737af / F-4609a2f3）。
             sessionId = AgentIdentity.Bare(sessionId);
+            // 只写了前缀（"A-"）：空串会被 StartsWith 命中第一个会话，按列清单处理
+            if (sessionId.Length == 0) return Listing(peers) + WorkerListing(initiatorId);
 
             // 先按 id / id 前缀查本进程的 Loop 会话（协作会话），再查 Worker 会话——
             // /complain 的来源会话跑在 A，本进程的会话表里根本没有它（F-73bb7db9）。

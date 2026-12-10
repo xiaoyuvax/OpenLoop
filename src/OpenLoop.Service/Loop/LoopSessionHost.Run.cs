@@ -203,7 +203,7 @@ namespace OpenLoop.Service.Loop
                     lock (_lock)
                     {
                         if (session.Interrupt) return "interrupt";
-                        var immediate = session.Pending.FirstOrDefault(p => p.Immediate);
+                        var immediate = session.Pending.FirstOrDefault(p => p.Immediate && !p.Held);
                         if (immediate == null) return "user-stop";
                         return immediate.Auto ? "notice-immediate" : "queue-immediate";
                     }
@@ -334,6 +334,7 @@ namespace OpenLoop.Service.Loop
                         session.ToolsInFlight = 0;
                         string line = step.DisplayLine;
                         turn.ToolLines = string.IsNullOrEmpty(turn.ToolLines) ? line : turn.ToolLines + "\n" + line;
+                        turn.AddToolDetail(step.DetailLine);
                         (turn.TimelineRun ??= new RunTimeline()).Tool(line);
                         // 一批工具收尾：正文区的执行中提示整批清除（并行批次也是一起清）
                         turn.Status = "";
@@ -391,12 +392,14 @@ namespace OpenLoop.Service.Loop
                 {
                     // 安全回顾只统计这一轮的动作：下面的 Start 会为下一轮清空，所以一进来就先摘走
                     securityEvents = TakeSecurityEvents(session);
-                    failedModel = session.Model;
+                    // 用这一轮实际发出去的模型：session.Model 可能在本轮跑动期间被换掉，
+                    // 读它会拿「换后的模型」去判 opencode 免费（实测 2026-12-09：AMD2 上判成不是免费模型，跳过自愈）
+                    failedModel = string.IsNullOrWhiteSpace(turn.Model) ? session.Model : turn.Model;
                     turn.Streaming = false;
                     turn.Status = "";
                     turn.Steps = result.Steps > turn.Steps ? result.Steps : turn.Steps;
                     // 软打断（「立即」插队）不像用户停止：下一轮紧跟着就是那条消息，空正文不补「（已停止）」
-                    turn.Superseded = session.Interrupt || session.Pending.Exists(p => p.Immediate);
+                    turn.Superseded = session.Interrupt || session.Pending.Exists(p => p.Immediate && !p.Held);
                     turn.Assistant = result.Outcome switch
                     {
                         "error" => FailedText(result.ErrorMessage),
@@ -995,6 +998,7 @@ namespace OpenLoop.Service.Loop
                     Assistant = t.Assistant,
                     Reasoning = t.Reasoning,
                     ToolLines = t.ToolLines,
+                    ToolDetails = t.ToolDetails?.ToList() ?? [],
                     Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                     // 写盘时的分段档位：SlimForStorage 据此判 step-tools 档的 Timeline 能否重建（null=旧文件）
                     StreamStyle = RunTimeline.StyleOf(session.Settings().StreamStyle).ToString(),

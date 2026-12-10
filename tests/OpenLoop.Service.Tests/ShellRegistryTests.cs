@@ -104,6 +104,46 @@ public sealed class ShellRegistryTests
     }
 
     [Fact]
+    public void PickEndpoint_prefers_parent_then_live_shell_over_a_dead_file()
+    {
+        // 取值顺序是纯函数（不碰共享的 puppet.endpoint 文件：运行中的壳会不停改写它）。
+        // 现场 F-ddaee96c：Bot 被强杀后文件停在死端口，清单里还有活壳——必须按清单走。
+        Assert.Equal("127.0.0.1:9090",
+            OpenLoop.Service.Web.PuppetBridge.PickEndpoint("127.0.0.1:9092", null, null, null, 0, "127.0.0.1:9090", false));
+        // 父壳端点最优先（按 pid 精确取，不受发现文件影响）
+        Assert.Equal("127.0.0.1:9091",
+            OpenLoop.Service.Web.PuppetBridge.PickEndpoint("127.0.0.1:9092", "127.0.0.1:9091", null, null, 6148,
+                "127.0.0.1:9090", false));
+        // 文件里那份确实是活壳的：照它用
+        Assert.Equal("127.0.0.1:9092",
+            OpenLoop.Service.Web.PuppetBridge.PickEndpoint("127.0.0.1:9092", null, null, null, 0, "127.0.0.1:9090", true));
+        // 壳自己：用自己的监听地址
+        Assert.Equal("127.0.0.1:9093",
+            OpenLoop.Service.Web.PuppetBridge.PickEndpoint("127.0.0.1:9092", null, null, "127.0.0.1:9093", 0,
+                "127.0.0.1:9090", true));
+        // 全都空：退回文件里那份（宁可照它试也别报「壳未运行」）
+        Assert.Equal("127.0.0.1:9097",
+            OpenLoop.Service.Web.PuppetBridge.PickEndpoint("127.0.0.1:9097", null, null, null, 0, null, false));
+        Assert.Null(OpenLoop.Service.Web.PuppetBridge.PickEndpoint(null, null, null, null, 0, null, false));
+    }
+
+    [Fact]
+    public void PickHandOver_replaces_a_dead_endpoint_with_a_live_shell()
+    {
+        // Bot 被强杀后文件停在死端口：让渡要把活壳端点写回去，不能因为「文件存在」就跳过（F-ddaee96c）。
+        Assert.Equal("127.0.0.1:9098",
+            OpenLoop.Service.Web.PuppetBridge.PickHandOver("127.0.0.1:1", false, "127.0.0.1:9098", "127.0.0.1:9099"));
+        // 文件里那份仍是活壳的：不动
+        Assert.Null(OpenLoop.Service.Web.PuppetBridge.PickHandOver("127.0.0.1:9090", true,
+            "127.0.0.1:9098", "127.0.0.1:9099"));
+        // 只有 Bot 壳活着：让给任意活壳
+        Assert.Equal("127.0.0.1:9099",
+            OpenLoop.Service.Web.PuppetBridge.PickHandOver("127.0.0.1:1", false, null, "127.0.0.1:9099"));
+        // 没有别的活壳：什么都不写
+        Assert.Null(OpenLoop.Service.Web.PuppetBridge.PickHandOver("127.0.0.1:1", false, null, null));
+    }
+
+    [Fact]
     public void Register_then_read_contains_this_process()
     {
         ShellRegistry.Register("bot", "/tmp/ws", "测试 Bot", "127.0.0.1:9091");

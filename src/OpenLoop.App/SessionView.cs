@@ -222,8 +222,7 @@ namespace OpenLoop.App
                 ModelCatalog.Changed -= OnCatalogChanged;
                 OpenLoop.Service.Models.OpenCodeHub.Changed -= OnCatalogChanged;
                 _targetPane.Shutdown();
-                _client?.Dispose();
-                _loopClient?.Dispose();
+                ReleaseHeldEditThenDispose();
             };
             _tips.SetToolTip(_lblDef, Localization.T("点击打开Harness配置"));
             _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
@@ -1463,7 +1462,7 @@ namespace OpenLoop.App
             string text = _txtInput.Text.Trim();
 
             // 正在编辑排队项：这一下只把新正文交给 A（空文本按撤回），不发送。
-            // 编辑态只允许本地把条目搁置（Hold），A 端不搁置；保存/撤回后由快照重建镜像。
+            // 编辑态点「编辑」时已同时在 A 端冻结（hold）；保存/撤回后由快照重建镜像。
             if (_editing != null)
             {
                 var editing = _editing;
@@ -1474,7 +1473,7 @@ namespace OpenLoop.App
                 UpdateSendButton();
                 if (index >= 0)
                 {
-                    _ = SubmitEditAsync(index, savedText);
+                    _ = SubmitEditAsync(index, savedText, editing.Text);
                     return (true, Localization.T(savedText.Length == 0 ? "SessionQueueRemoved" : "SessionQueueUpdated"));
                 }
                 // 已被 A 收走（轮后续发/别的入口删掉）：没有可编辑项，保留输入让用户重发
@@ -1994,11 +1993,12 @@ namespace OpenLoop.App
         }
 
         /// <summary>编辑保存/撤回：交给 A 的 pending/edit 端点，空文本按撤回。</summary>
-        private async Task SubmitEditAsync(int index, string text)
+        /// <param name="expected">点「编辑」时那一行的正文：队列在编辑期间被增删后下标会移，对不上时 A 不改错条目。</param>
+        private async Task SubmitEditAsync(int index, string text, string expected = null)
         {
             try
             {
-                var snapshot = await Client.PendingAsync(Session.Id, index, "edit", text);
+                var snapshot = await Client.PendingAsync(Session.Id, index, "edit", text, expected);
                 if (snapshot != null) ApplySnapshot(snapshot);
             }
             catch (Exception ex)
@@ -2006,6 +2006,8 @@ namespace OpenLoop.App
                 AppLog.Warn("保存排队项失败：" + ex.Message);
                 Notify(Localization.T("保存排队项失败"), ex.Message, error: true);
                 _txtInput.Text = text;
+                // 保存没成：把这一条解冻，否则它在 A 的队列里永远不被取走
+                await ReleaseEditAsync(index, expected);
             }
         }
 
@@ -2064,18 +2066,85 @@ namespace OpenLoop.App
             UpdateSendButton();
         }
 
+        private bool _freezingEdit;
+
         /// <summary>把排队文本放回输入框编辑，发送按钮变成「保存」。</summary>
-        private void BeginEdit(PendingItem item)
+        private async void BeginEdit(PendingItem item)
         {
             // 自动插入的宿主消息（协作提示/自愈「继续」）不给编辑：带回输入框会覆盖用户正在敲的内容
-            if (item == null || item.Auto || !_queue.Items.Contains(item)) return;
-            _editing = item;
-            // 编辑期间先搁置：本轮结束也不会被自动发出去，保存后才重新入列
+            if (item == null || item.Auto || !_queue.Items.Contains(item) || _freezingEdit) return;
+            int index = IndexOfQueued(item);
+            if (index < 0) return;
+            // 换一条编辑：先把上一条解冻，否则它会一直停在 A 的队列里不再续发
+            if (_editing != null && !ReferenceEquals(_editing, item)) ReleaseEdit();
+            _freezingEdit = true;
+            // 本地先冻结这一行（✈ 立刻收掉），服务端回包到之前也不给发编辑前的旧正文
             _queue.Hold(item);
-            _txtInput.Text = item.Text;
-            _txtInput.SelectionStart = _txtInput.Text.Length;
-            _txtInput.Focus();
+            _pending.Sync();
+            try
+            {
+                // 先让 A 冻结这一条（轮后/步后都不再取走），确认成功后才打开编辑器；
+                // 否则点「编辑」的瞬间它可能正好被发出（2026-12-10 用户反馈）
+                var snapshot = await Client.PendingAsync(Session.Id, index, "hold", null, item.Text);
+                if (IsDisposed || Session == null) return;
+                if (snapshot == null)
+                {
+                    _queue.Release(item);
+                    _pending.Sync();
+                    Notify(Localization.T("SessionEditTooLate"), Localization.T("SessionEditTooLateBody"), error: true);
+                    return;
+                }
+                ApplySnapshot(snapshot);
+                var target = _queue.Items.FirstOrDefault(i => i.Text == item.Text && !i.Auto);
+                if (target == null) return;
+                _editing = target;
+                _queue.Hold(target);
+                _pending.Sync();   // 冻结立刻生效：这一行的「立即发送」要马上收掉，别让用户按下去发编辑前的旧正文
+                _txtInput.Text = target.Text;
+                _txtInput.SelectionStart = _txtInput.Text.Length;
+                _txtInput.Focus();
+                UpdateSendButton();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("冻结排队项失败：" + ex.Message);
+                _queue.Release(item);
+                _pending.Sync();
+                Notify(Localization.T("排队操作失败"), ex.Message, error: true);
+            }
+            finally { _freezingEdit = false; }
+        }
+
+        /// <summary>退出编辑但没保存（换一条编辑）：解除 A 端的冻结。</summary>
+        private void ReleaseEdit()
+        {
+            var editing = _editing;
+            _editing = null;
             UpdateSendButton();
+            if (editing == null) return;
+            int index = IndexOfQueued(editing);
+            if (index >= 0) _ = ReleaseEditAsync(index, editing.Text);
+        }
+
+        /// <summary>解冻一条排队项：不发 release 的话它会一直停在 A 的队列里不被取走。</summary>
+        private async Task ReleaseEditAsync(int index, string expected)
+        {
+            try { await Client.PendingAsync(Session.Id, index, "release", null, expected); }
+            catch (Exception ex) { AppLog.Warn("解冻排队项失败：" + ex.Message); }
+        }
+
+        /// <summary>关视图前解冻正在编辑的排队项，等释放请求发完再销毁客户端。</summary>
+        private async void ReleaseHeldEditThenDispose()
+        {
+            var editing = _editing;
+            _editing = null;
+            if (editing != null)
+            {
+                int index = IndexOfQueued(editing);
+                if (index >= 0) await ReleaseEditAsync(index, editing.Text);
+            }
+            _client?.Dispose();
+            _loopClient?.Dispose();
         }
 
         /// <summary>
@@ -2839,6 +2908,8 @@ namespace OpenLoop.App
                 var turn = local[i];
                 turn.ReasoningText = remote.Reasoning ?? "";
                 turn.ToolCallLines = remote.ToolLines ?? "";
+                turn.ToolDetails.Clear();
+                if (remote.ToolDetails is { Count: > 0 } remoteDetails) turn.ToolDetails.AddRange(remoteDetails);
                 turn.ToolTraceText = remote.ToolLines ?? "";
                 turn.TimelineText = remote.Timeline ?? "";
                 turn.Phases.Clear();
@@ -3168,6 +3239,18 @@ namespace OpenLoop.App
             {
                 AppLog.Warn("打开工作区失败：" + ex.Message);
             }
+        }
+
+        /// <summary>详情页「清理临时产物」：盘点本会话工作区 .openloop\tmp，打开非模态清理窗。</summary>
+        private void OnCleanTempArtifacts(object sender, EventArgs e)
+        {
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            if (!Directory.Exists(workspace))
+            {
+                Notify(Localization.T("请选择工作目录"), Localization.T("工作目录不存在：") + workspace, error: true);
+                return;
+            }
+            TempCleanupForm.ShowFor(FindForm(), workspace);
         }
 
         private void OnOpenTrace(object sender, EventArgs e)

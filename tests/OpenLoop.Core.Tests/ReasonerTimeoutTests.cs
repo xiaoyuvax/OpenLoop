@@ -164,6 +164,31 @@ public sealed class ReasonerTimeoutTests
 
 
     [Fact]
+    public async Task Persistent_429_is_retried_until_user_cancels()
+    {
+        // 2026-12-10 实测：teamorouter 持续回 429，撞 TransientRetryLimit=8 后整轮判停，
+        // 用户看到「列一下当前目录」只回了「网关连续 8 次返回 HTTP 429，已停止重试」。
+        // 瞬时限流等一会儿上游就有容量，与连接层同一口径：不设上限，只有取消令牌能收尾。
+        using var server = Always500Server.Start(429);
+        var progress = new List<OpenAiCompatibleReasoner.ReasonerProgress>();
+        var reasoner = new OpenAiCompatibleReasoner($"http://127.0.0.1:{server.Port}", "test-model", "key")
+        {
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            TransientRetryLimit = 1
+        };
+        reasoner.OnProgress = p => { lock (progress) progress.Add(p); };
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+
+        var ex = await Record.ExceptionAsync(() => reasoner.StreamAsync(
+            [new LlmMessage("user", "hi")], _ => { }, guard.Token));
+
+        Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        Assert.True(server.Connections >= 2, $"429 不该被重试上限判停，实际连接 {server.Connections} 次");
+        lock (progress)
+            Assert.Contains(progress, p => p.Phase.Contains("接口限流（429）"));
+    }
+
+    [Fact]
     public async Task Degenerate_stream_fails_fast_instead_of_waiting_for_timeout()
     {
         using var server = DegenerateServer.Start();
@@ -440,23 +465,28 @@ public sealed class ReasonerTimeoutTests
         }
     }
 
-    /// <summary>每次都回 500，且先读干净请求体以免 RST 干扰：验证连接层重试上限。</summary>
+    /// <summary>每次都回同一个状态码（默认 500），且先读干净请求体以免 RST 干扰：验证瞬时状态的重试策略。</summary>
     private sealed class Always500Server : IDisposable
     {
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cts = new();
+        private readonly int _status;
         private int _connections;
 
-        private Always500Server(TcpListener listener) => _listener = listener;
+        private Always500Server(TcpListener listener, int status)
+        {
+            _listener = listener;
+            _status = status;
+        }
 
         public int Port { get; private init; }
         public int Connections => Volatile.Read(ref _connections);
 
-        public static Always500Server Start()
+        public static Always500Server Start(int status = 500)
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
-            var server = new Always500Server(listener)
+            var server = new Always500Server(listener, status)
             {
                 Port = ((IPEndPoint)listener.LocalEndpoint).Port
             };
@@ -488,7 +518,8 @@ public sealed class ReasonerTimeoutTests
                                         while (read < length && await reader.ReadAsync(body.AsMemory(read, length - read), server._cts.Token) is int chunk && chunk > 0)
                                             read += chunk;
                                     }
-                                    const string payload = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 24\r\nConnection: close\r\n\r\n{\"error\":\"server error\"}";
+                                    const string payloadBody = "{\"error\":\"server error\"}";
+                                    string payload = $"HTTP/1.1 {server._status} Error\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(payloadBody)}\r\nConnection: close\r\n\r\n{payloadBody}";
                                     await stream.WriteAsync(Encoding.UTF8.GetBytes(payload), server._cts.Token);
                                     await stream.FlushAsync(server._cts.Token);
                                 }

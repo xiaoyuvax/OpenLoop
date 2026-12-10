@@ -148,10 +148,10 @@ namespace OpenLoop.Service.Web
             CancellationToken ct = default)
             => await PostAsync(Path(id) + "/notice", new { text, tag }, ct);
 
-        /// <summary>操作 A 的排队项：action=send（立即发这一条）/ now（插到队首）/ toggle（切模式）/ edit（改正文）/ 其它（移除）。</summary>
+        /// <summary>操作 A 的排队项：action=send（立即发这一条）/ now（插到队首）/ toggle（切模式）/ edit（改正文）/ hold/release（编辑冻结）/ 其它（移除）。</summary>
         public async Task<WorkerSessionSnapshot> PendingAsync(string id, int index, string action = "remove",
-            string text = null, CancellationToken ct = default)
-            => await PostAsync(Path(id) + "/pending", new { index, action, text }, ct);
+            string text = null, string expected = null, CancellationToken ct = default)
+            => await PostAsync(Path(id) + "/pending", new { index, action, text, expected }, ct);
 
         public async Task<WorkerSessionSnapshot> StopAsync(string id, CancellationToken ct = default)
             => await PostAsync(Path(id) + "/stop", new { }, ct);

@@ -97,6 +97,8 @@ namespace OpenLoop.App
                 {
                     AppLog.Warn($"Puppet 启动失败：{endpoint} 不可用");
                     _server = null;
+                    // 没有端点也要登记：A/I 父壳退出时靠这份清单改守护，不看端点
+                    RegisterShell(form, null);
                     return;
                 }
 
@@ -108,11 +110,7 @@ namespace OpenLoop.App
                 // 端点写两份：发现文件（单份、会被别的壳覆盖）+ 在场壳清单里自己的那条（按 pid 精确取，
                 // 多壳共存时不互相踩，§2.5 / §2.6）。发现文件已经有活壳的就别抢，外面那个照样能用。
                 // 先登记清单再发布端点：发布时要用清单判断「文件里那份是不是活壳的」。
-                OpenLoop.Service.Shell.ShellRegistry.Register(
-                    form.BotMode ? "bot" : "shell",
-                    form.BotMode ? form.BotWorkspace : "",
-                    form.BotMode ? form.BotName : "OpenLoop",
-                    endpoint);
+                RegisterShell(form, endpoint);
                 OpenLoop.Service.Web.PuppetBridge.PublishShellEndpoint(
                     endpoint, form.BotMode ? "bot" : "shell");
                 // 同伴可能调用 /agent/key/refresh 换 key：把运行中的 key 持续同步到文件，保证别人读到的永远可用
@@ -121,11 +119,7 @@ namespace OpenLoop.App
                 // （正式壳原先只在启动时登记一次，Bot 壳退出清理时正是把它一并清掉的那条路）
                 _shellBeat = new System.Threading.Timer(_ =>
                 {
-                    OpenLoop.Service.Shell.ShellRegistry.Heartbeat(
-                        Endpoint,
-                        form.BotMode ? "bot" : "shell",
-                        form.BotMode ? form.BotWorkspace : "",
-                        form.BotMode ? form.BotName : "OpenLoop");
+                    RegisterShell(form, Endpoint);
                     // 发现文件被别的壳退出时删掉、或指向已经退出的壳：顺手补回来（有活的就不抢）
                     OpenLoop.Service.Web.PuppetBridge.PublishShellEndpoint(
                         Endpoint, form.BotMode ? "bot" : "shell");
@@ -138,6 +132,18 @@ namespace OpenLoop.App
                 _server = null;
             }
         }
+
+        /// <summary>
+        /// 在场壳清单里登记本进程（正式壳 / Bot 壳共用这一处）：<paramref name="endpoint"/> 为空时
+        /// 只留一条「有壳无端点」的条目——HandOver 与 ParentWatch 用它找活壳，取 Puppet 端点时才需要端点。
+        /// 不受 Bot 语义影响的一步：Bot 没起 Puppet 也要能被 A 认成父壳。
+        /// </summary>
+        private static void RegisterShell(MainForm form, string endpoint)
+            => OpenLoop.Service.Shell.ShellRegistry.Heartbeat(
+                endpoint,
+                form.BotMode ? "bot" : "shell",
+                form.BotMode ? form.BotWorkspace : "",
+                form.BotMode ? form.BotName : "OpenLoop");
 
         /// <summary>环境变量优先（并同步落盘）；否则用已保存的 key；都没有就生成一个。</summary>
         private static string ResolveKey()

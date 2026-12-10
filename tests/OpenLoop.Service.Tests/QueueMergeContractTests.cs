@@ -78,6 +78,64 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public async Task HoldPending_keeps_item_after_turn_ends()
+        {
+            _worker.Create(_workspace, "m", "", Settings, id: "qm-w5");
+            _worker.Send("qm-w5", "task", "先跑一轮");                  // 开轮，runner 阻塞
+            _worker.Send("qm-w5", "task", "正在编辑");                  // 用户点了「编辑」前入队
+            Assert.True(_worker.HoldPending("qm-w5", 0, true, "正在编辑"));
+            // 冻结中的条目不能被「立即发送 / 插队发出」带走（点是编辑前的旧正文）
+            Assert.False(_worker.SendSingle("qm-w5", 0));
+            Assert.False(_worker.SendNow("qm-w5", 0));
+            Assert.Equal("正在编辑", _worker.Get("qm-w5").Pending[0]);
+
+            _release.Set();                                              // 这一轮跑完：未冻结的条目会被续发
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && _worker.Get("qm-w5").State == "running")
+                await Task.Delay(20);
+            // 冻结项不进轮后取批：仍留在队列里，等用户保存或撤回
+            Assert.Equal(new[] { "正在编辑" }, _worker.Get("qm-w5").Pending);
+        }
+
+        [Fact]
+        public async Task Saving_held_item_after_turn_ends_sends_it()
+        {
+            _worker.Create(_workspace, "m", "", Settings, id: "qm-w7");
+            _worker.Send("qm-w7", "task", "先跑一轮");                  // 开轮，runner 阻塞
+            _worker.Send("qm-w7", "task", "编辑中");
+            Assert.True(_worker.HoldPending("qm-w7", 0, true, "编辑中"));
+
+            _release.Set();                                              // 这一轮跑完：冻结项不进轮后取批
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && _worker.Get("qm-w7").State == "running")
+                await Task.Delay(20);
+            Assert.Equal(new[] { "编辑中" }, _worker.Get("qm-w7").Pending);
+
+            // 保存编辑（保存即解冻）：会话已空闲，这条必须被取走，不能一直卡在队列里
+            Assert.True(_worker.EditPending("qm-w7", 0, "改后的", "编辑中"));
+            deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && _worker.Get("qm-w7").Pending.Count > 0)
+                await Task.Delay(20);
+            Assert.Empty(_worker.Get("qm-w7").Pending);
+        }
+
+        [Fact]
+        public void Pending_actions_find_item_by_text_after_index_shift()
+        {
+            _worker.Create(_workspace, "m", "", Settings, id: "qm-w6");
+            _worker.Send("qm-w6", "task", "先跑一轮");
+            _worker.Send("qm-w6", "task", "A");
+            _worker.Send("qm-w6", "task", "B");
+
+            Assert.True(_worker.RemovePending("qm-w6", 0));               // A 撤回：B 前移到 0
+            Assert.True(_worker.HoldPending("qm-w6", 1, true, "B"));      // 旧下标 1：按正文找回
+            Assert.True(_worker.EditPending("qm-w6", 1, "B2", "B"));
+            Assert.Equal(new[] { "B2" }, _worker.Get("qm-w6").Pending);
+            Assert.False(_worker.HoldPending("qm-w6", 0, true, "已经不在了"));
+        }
+
+        [Fact]
         public void Loop_snapshot_projects_immediate_and_tag()
         {
             _loop.Create(_workspace, "m", "", Settings, id: "qm-l1");

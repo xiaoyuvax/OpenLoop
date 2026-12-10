@@ -55,6 +55,40 @@ namespace OpenLoop.App
 
         public int Count => _queue?.Count ?? 0;
 
+        /// <summary>
+        /// 点击时按「建行时的内容」在队列里重新定位当前条目。
+        /// 不能靠实例引用：主机每拍快照 Restore 会按位置复用实例，而 A/I 的 toggle 会把条目挪到队首、
+        /// remove 会让后面的项前移——位置一变，同一个实例就承载了别的内容，引用相等定位会落到错的项或
+        /// 直接找不到（返回 null → 静默无效、连日志都没有；2026-12-09/12-10 用户反复反馈）。
+        /// 文本 + 自动标记 + 序号（同内容重复时区分先后）足以稳定命中用户点的那一行。
+        /// </summary>
+        private PendingItem Locate(PendingItem row, int sameTextOrdinal)
+        {
+            if (_queue == null || row == null) return null;
+            // 引用还在（位置没变）就用它，最常见、零开销
+            if (_queue.Items.Contains(row)) return row;
+            int seen = 0;
+            foreach (var item in _queue.Items)
+            {
+                if (item.Auto != row.Auto || !string.Equals(item.Text, row.Text, StringComparison.Ordinal)) continue;
+                if (seen++ == sameTextOrdinal) return item;
+            }
+            return null;
+        }
+
+        /// <summary>建行时这条在「同文本同来源」的第几个，供 <see cref="Locate"/> 消歧。</summary>
+        private int OrdinalOf(PendingItem item)
+        {
+            if (_queue == null || item == null) return 0;
+            int seen = 0;
+            foreach (var other in _queue.Items)
+            {
+                if (ReferenceEquals(other, item)) return seen;
+                if (other.Auto == item.Auto && string.Equals(other.Text, item.Text, StringComparison.Ordinal)) seen++;
+            }
+            return 0;
+        }
+
         public void Bind(PendingQueue queue)
         {
             _queue = queue;
@@ -118,6 +152,7 @@ namespace OpenLoop.App
                 foreach (var item in _queue.Items)
                     sb.Append(item.Auto ? 'a' : 'u')
                         .Append(item.Immediate ? 'i' : 'w')
+                        .Append(_queue.IsHeld(item) ? 'h' : '-')
                         .Append(item.Attachments.Count).Append(':')
                         .Append(item.Text).Append('\u001F');
             return sb.ToString();
@@ -246,9 +281,17 @@ namespace OpenLoop.App
             var remove = RowIconButton(UiIcons.Trash, Localization.T("删除"));
 
             // ✈ 立即发送：这条立刻发出并打断当前轮（与 ⚡ 模式切换含义不同）；自动插入的也能立刻发
+            int ordinal = OrdinalOf(item);
+            PendingItem Current() => Locate(item, ordinal);
+
             var sendNow = RowIconButton(UiIcons.SendPlane, Localization.T("立即发送：这条消息立刻发出并打断当前轮"));
-            sendNow.Click += (_, _) => SendNowRequested?.Invoke(item);
-            actions.Controls.Add(sendNow);
+            sendNow.Click += (_, _) =>
+            {
+                var target = Current();
+                if (target != null) SendNowRequested?.Invoke(target);
+            };
+            // 正在编辑的那条不给「立即发送」：按下去发的是编辑前的旧正文（2026-12-10 用户反馈）
+            if (_queue?.IsHeld(item) != true) actions.Controls.Add(sendNow);
 
             // 自动插入的已经自带「立即」语义，不给「立即/等本轮」切换，也不给「编辑」：
             // 编辑会把宿主提示整段带回输入框、覆盖用户正在敲的内容（与 agent note 行、Web 一致，只留 ✈/删除）
@@ -257,14 +300,19 @@ namespace OpenLoop.App
                 var now = RowIconButton(UiIcons.Bolt, item.Immediate
                     ? Localization.T("立即：插到下一步（当前轮在下一个 step 前收尾）")
                     : Localization.T("等本轮：等这一轮返回（Ctrl+Enter 发送）"), primary: item.Immediate);
-                now.Click += (_, _) => ImmediateRequested?.Invoke(item);
+                now.Click += (_, _) =>
+                {
+                    var target = Current();
+                    if (target != null) ImmediateRequested?.Invoke(target);
+                };
                 actions.Controls.Add(now);
             }
             remove.Click += (_, _) =>
             {
                 // A/I 的 Pending 是唯一真相源：本机不乐观删除，只发事件让宿主调 /pending；
-                // 界面等 A 回包的快照镜像更新（本机先删会和回包/轮询快照打架→恢复、重复）。
-                Removed?.Invoke(item);
+                // 界面等 A 回包的快照镜像更新。
+                var target = Current();
+                if (target != null) Removed?.Invoke(target);
             };
             actions.Controls.Add(remove);
 
@@ -272,7 +320,11 @@ namespace OpenLoop.App
             if (!item.Auto)
             {
                 var edit = RowIconButton(UiIcons.Edit, Localization.T("编辑"));
-                edit.Click += (_, _) => EditRequested?.Invoke(item);
+                edit.Click += (_, _) =>
+                {
+                    var target = Current();
+                    if (target != null) EditRequested?.Invoke(target);
+                };
                 actions.Controls.Add(edit);
             }
 

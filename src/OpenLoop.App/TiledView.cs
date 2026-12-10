@@ -978,11 +978,12 @@ namespace OpenLoop.App
         /// <summary>「会话信息」tooltip 正文：一行一项，空值跳过，模型按 provider/名称 拆开。</summary>
         private static string InfoText(TiledItem item)
         {
-            string workspace = "", model = "", effort = "";
+            string workspace = "", model = "", effort = "", id = "";
             int tokens = 0, limit = 0, steps = 0;
             switch (item.Owner)
             {
                 case Session session:
+                    id = session.Id;
                     workspace = session.Workspace;
                     model = session.View?.Model ?? "";
                     effort = session.View?.Effort ?? "";
@@ -991,6 +992,7 @@ namespace OpenLoop.App
                     steps = session.Steps;
                     break;
                 case LoopView loop:
+                    id = loop.SessionId;
                     workspace = loop.Workspace;
                     model = loop.Model ?? "";
                     effort = loop.Effort ?? "";
@@ -1007,7 +1009,9 @@ namespace OpenLoop.App
                 name = model[(slash + 1)..];
             }
 
-            var lines = new List<string> { Localization.T("工作区") + "：" + workspace };
+            var lines = new List<string>();
+            if (id.Length > 0) lines.Add(Localization.T("SessionId") + "：" + id);
+            lines.Add(Localization.T("工作区") + "：" + workspace);
             if (provider.Length > 0) lines.Add(Localization.T("提供商") + "：" + provider);
             if (name.Length > 0) lines.Add(Localization.T("模型") + "：" + name);
             lines.Add(Localization.T("强度") + "：" + (effort.Length > 0 ? effort : Localization.T("默认")));

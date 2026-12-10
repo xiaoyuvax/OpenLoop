@@ -170,11 +170,11 @@ namespace OpenLoop.App
         }
 
         /// <summary>队列项操作：toggle/send/remove/edit 统一走 I 的 /pending，回包镜像。</summary>
-        private async Task PendingOpAsync(int index, string action, string text = null)
+        private async Task PendingOpAsync(int index, string action, string text = null, string expected = null)
         {
             try
             {
-                var snapshot = await SessionClient.SessionPendingAsync(_sessionId, index, action, text);
+                var snapshot = await SessionClient.SessionPendingAsync(_sessionId, index, action, text, expected);
                 if (snapshot != null) ApplyLoopSnapshot(snapshot);
             }
             catch (Exception ex)

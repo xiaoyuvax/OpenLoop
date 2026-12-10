@@ -72,6 +72,7 @@
         private AntdUI.Button _btnPush;
         private AntdUI.Button _btnRollback;
         private AntdUI.Button _btnOpenWorkspace;
+        private AntdUI.Button _btnTempCleanup;
         private AntdUI.Label _lblStatus;
         private ToolTip _tips;
 
@@ -152,6 +153,7 @@
             _btnPush = new AntdUI.Button();
             _btnRollback = new AntdUI.Button();
             _btnOpenWorkspace = new AntdUI.Button();
+            _btnTempCleanup = new AntdUI.Button();
             _lblStatus = new AntdUI.Label();
 
             SuspendLayout();
@@ -380,6 +382,7 @@
             _detailFlow.Controls.Add(_btnRollback);
             // 审批豁免是全局设置、不是动作按钮：放在按钮组下方，单独一组
             _detailFlow.Controls.Add(_permBox);
+            _detailFlow.Controls.Add(_btnTempCleanup);
 
             _sideHost.Controls.Add(_detailFlow);
             _sideHost.Controls.Add(_harness);
@@ -600,6 +603,16 @@
             _btnOpenWorkspace.Click += OnOpenWorkspace;
             _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
             _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
+
+            // 「清理临时产物」：本工作区 .openloop\tmp 的盘点与清理（只动工作区内），与 Worker 详情页同一份实现
+            _btnTempCleanup.Name = "btnTempCleanup";
+            _btnTempCleanup.Text = Localization.T("CleanTempArtifacts");
+            _btnTempCleanup.Radius = 8;
+            _btnTempCleanup.Height = 34;
+            _btnTempCleanup.Width = 236;
+            _btnTempCleanup.IconSvg = UiIcons.Of(UiIcons.Trash, UiStyle.Text);
+            _btnTempCleanup.Margin = new Padding(0, 12, 0, 0);
+            _btnTempCleanup.Click += OnCleanTempArtifacts;
 
             _lblStatus.AutoSize = true;
             _lblStatus.Text = "";

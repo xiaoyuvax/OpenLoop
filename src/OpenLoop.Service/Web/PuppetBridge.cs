@@ -34,37 +34,44 @@ namespace OpenLoop.Service.Web
         /// <summary>
         /// 当前壳的 Puppet 端点。多壳共存时 <c>puppet.endpoint</c> 只有一份、谁最后启动谁写、
         /// 谁退出谁删，因此按以下顺序取：
-        /// 1. 自己父壳的端点（A/I 有 <see cref="ParentShellPid"/>，按 pid 精确取，不受别的壳覆盖）；
-        /// 2. 发现文件里的端点（且它确实属于某个活壳，别连到已经退出的那个）；
-        /// 3. 在场壳清单里任意活壳的端点（发现文件被误删时的兜底）。
+        /// 1. 自己就是壳：用自己的监听地址（别让别人的发现文件把自己指走）；
+        /// 2. 自己父壳的端点（A/I 有 <see cref="ParentShellPid"/>，按 pid 精确取，不受别的壳覆盖）；
+        /// 3. 发现文件里的端点（且它确实属于某个活壳，别连到已经退出的那个）；
+        /// 4. 在场壳清单里任意活壳的端点（发现文件指向已退出的壳/被误删时的兜底）；
+        /// 5. 都没有才退回发现文件里那份（宁可照它试，也别报「壳未运行」）。
+        /// 取值顺序是纯函数（<see cref="PickEndpoint"/>）：测试不碰真实的共享文件。
         /// </summary>
         public static string ShellEndpoint
         {
             get
             {
-                // 壳自己的进程：端点就是自己的监听地址，别让别人的发现文件把自己指走
-                if (SelfRole == "shell")
-                {
-                    if (!string.IsNullOrWhiteSpace(LocalShellEndpoint)) return LocalShellEndpoint;
-                    string own = ShellRegistry.PuppetEndpointOf(Environment.ProcessId);
-                    if (!string.IsNullOrWhiteSpace(own)) return own;
-                }
-
-                if (ParentShellPid > 0)
-                {
-                    string mine = ShellRegistry.PuppetEndpointOf(ParentShellPid);
-                    if (!string.IsNullOrWhiteSpace(mine)) return mine;
-                }
-
                 string file = ReadEndpointFile();
-                if (!string.IsNullOrWhiteSpace(file)
-                    && (ParentShellPid <= 0 || ShellRegistry.IsLiveEndpoint(file)))
-                    return file;
-
-                // 清单里找不到（清单被清空/过期）时，发现文件里那份仍可能是活的：宁可照它试，
-                // 也不要直接报「壳未运行」——探活失败会带着端点出现在错误信息里。
-                return ShellRegistry.LiveEndpoint() ?? file;
+                return PickEndpoint(file,
+                    ShellRegistry.PuppetEndpointOf(ParentShellPid),
+                    ShellRegistry.PuppetEndpointOf(Environment.ProcessId),
+                    LocalShellEndpoint,
+                    ParentShellPid,
+                    ShellRegistry.LiveEndpoint(),
+                    ShellRegistry.IsLiveEndpoint(file));
             }
+        }
+
+        /// <summary>
+        /// 取端点的顺序（纯函数，便于单测）：<paramref name="file"/> 是发现文件里的端点，
+        /// 其余是几处可信来源。全部为空才返回 null。
+        /// </summary>
+        internal static string PickEndpoint(string file, string parentEndpoint, string ownEndpoint,
+            string localEndpoint, int parentPid, string liveShellEndpoint, bool fileIsLive)
+        {
+            // 壳自己的进程：端点就是自己的监听地址
+            if (parentPid <= 0 && !string.IsNullOrWhiteSpace(localEndpoint)) return localEndpoint;
+            if (!string.IsNullOrWhiteSpace(ownEndpoint)) return ownEndpoint;
+            if (!string.IsNullOrWhiteSpace(parentEndpoint)) return parentEndpoint;
+            if (!string.IsNullOrWhiteSpace(file) && fileIsLive) return file;
+            // 文件里那份指向已经退出的壳（Bot 被强杀就是这样）：清单里登记的活壳端点更可靠，
+            // 别把 A/I 引到死端口上（F-ddaee96c）。
+            if (!string.IsNullOrWhiteSpace(liveShellEndpoint)) return liveShellEndpoint;
+            return file;
         }
 
         private static string ReadEndpointFile()
@@ -132,13 +139,16 @@ namespace OpenLoop.Service.Web
             SaveShellEndpoint(endpoint);
         }
 
-        /// <summary>退出时把发现文件让给还活着的壳（只有文件已经空了才写，别覆盖别人正在用的）。</summary>
+        /// <summary>
+        /// 退出时把发现文件让给还活着的壳：文件里那份仍是活壳的就别动，指向已经退出的壳才覆盖。
+        /// 只在「文件不存在」时写是不够的——Bot 被强杀时留下的是死端口，A/I 会一直连不上（F-ddaee96c）。
+        /// </summary>
         public static void HandOverShellEndpoint(int exceptPid)
         {
             try
             {
-                if (File.Exists(ShellEndpointFile)) return;
-                string other = ShellRegistry.LiveEndpoint("shell", exceptPid) ?? ShellRegistry.LiveEndpoint(null, exceptPid);
+                string other = PickHandOver(ReadEndpointFile(), ShellRegistry.IsLiveEndpoint(ReadEndpointFile()),
+                    ShellRegistry.LiveEndpoint("shell", exceptPid), ShellRegistry.LiveEndpoint(null, exceptPid));
                 if (!string.IsNullOrWhiteSpace(other)) SaveShellEndpoint(other);
             }
             catch (Exception)
@@ -146,6 +156,15 @@ namespace OpenLoop.Service.Web
                 // 交给在场壳清单的兜底路径
             }
         }
+
+        /// <summary>
+        /// 让渡时该写哪个端点（纯函数）：文件里那份仍是活壳的就返回 null（不动），
+        /// 否则依次取正式壳、任意活壳的端点；都没有也返回 null。
+        /// </summary>
+        internal static string PickHandOver(string current, bool currentIsLive, string shellEndpoint, string anyEndpoint)
+            => !string.IsNullOrWhiteSpace(current) && currentIsLive
+                ? null
+                : !string.IsNullOrWhiteSpace(shellEndpoint) ? shellEndpoint : anyEndpoint;
 
         /// <summary>
         /// 退出时摘掉自己的发现：多个壳共用一份文件，文件里的端点已经被别人换成它自己时**不能删**，

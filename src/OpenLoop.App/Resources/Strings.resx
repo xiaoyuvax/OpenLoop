@@ -569,6 +569,24 @@
   <data name="IterPushPartial" xml:space="preserve">
     <value>已提交，但有远端推送失败（见上方）</value>
   </data>
+  <data name="IterRetryPush" xml:space="preserve">
+    <value>补推送</value>
+  </data>
+  <data name="IterUnpushedAhead" xml:space="preserve">
+    <value>有 {0} 个提交未推送</value>
+  </data>
+  <data name="IterUnpushedNone" xml:space="preserve">
+    <value>所有提交都已同步到远端。</value>
+  </data>
+  <data name="IterRetryPushRunning" xml:space="preserve">
+    <value>正在补推送：{0} …</value>
+  </data>
+  <data name="IterRetryPushDone" xml:space="preserve">
+    <value>推送成功</value>
+  </data>
+  <data name="IterRetryPushUnreachable" xml:space="preserve">
+    <value>Loop 服务不可达，稍后切到迭代页重试。</value>
+  </data>
   <data name="IterNoteNoGit" xml:space="preserve">
     <value>没有找到 git：编译、提交与换版都依赖它。先安装 git 并加进 PATH，重启 OpenLoop 后迭代窗口才可用。</value>
   </data>
@@ -607,6 +625,33 @@
   </data>
   <data name="IterRestartShell" xml:space="preserve">
     <value>重启壳</value>
+  </data>
+  <data name="ShellRestartTitle" xml:space="preserve">
+    <value>OpenLoop · 正在重启界面</value>
+  </data>
+  <data name="ShellRestartWait" xml:space="preserve">
+    <value>等待当前界面退出…</value>
+  </data>
+  <data name="ShellRestartCopy" xml:space="preserve">
+    <value>正在更新界面文件…</value>
+  </data>
+  <data name="ShellRestartStart" xml:space="preserve">
+    <value>正在启动新界面…</value>
+  </data>
+  <data name="ShellRestartRestore" xml:space="preserve">
+    <value>启动失败，正在回滚…</value>
+  </data>
+  <data name="ShellRestartDone" xml:space="preserve">
+    <value>界面已重启</value>
+  </data>
+  <data name="ShellRestartFailed" xml:space="preserve">
+    <value>重启失败：请手动启动 OpenLoop（详见 logs\iteration-restart.log）</value>
+  </data>
+  <data name="ShellRestartHint" xml:space="preserve">
+    <value>无需操作，回到界面后这里会自动关闭</value>
+  </data>
+  <data name="ShellRestartClose" xml:space="preserve">
+    <value>点击关闭</value>
   </data>
   <data name="IterRollback" xml:space="preserve">
     <value>退回上一版本</value>
@@ -1132,6 +1177,12 @@
   <data name="Reprobe" xml:space="preserve">
     <value>重新探测</value>
   </data>
+  <data name="DisableNativeShell" xml:space="preserve">
+    <value>禁用原生Shell</value>
+  </data>
+  <data name="DisableNativeShellHint" xml:space="preserve">
+    <value>内置通道（OpenCode）的会话不提供运行时自带的 shell 工具，命令只走宿主 Shell（有超时、后台回调与输出上限）；关掉后原生 shell 按审批执行。</value>
+  </data>
   <data name="ProviderCustomHint" xml:space="preserve">
     <value>自定义提供商：逐条添加模型 id（例如 gpt-4o-mini）。勾选=启用，取消勾选=停用（不进出模型下拉）。</value>
   </data>
@@ -1433,13 +1484,19 @@
     <value>正在扫描账本…</value>
   </data>
   <data name="LedgerScanHint" xml:space="preserve">
-    <value>切到本页时自动扫描；没有可清理条目</value>
+    <value>切到本页时自动扫描</value>
   </data>
   <data name="LedgerScanFailed" xml:space="preserve">
     <value>扫描账本失败：</value>
   </data>
   <data name="LedgerCleanEmpty" xml:space="preserve">
     <value>没有标记删除的条目，无需清理</value>
+  </data>
+  <data name="LedgerNoLedger" xml:space="preserve">
+    <value>工作区「{0}」还没有账本（没有 .openloop\loop），先跑一次会话或写一条 finding</value>
+  </data>
+  <data name="LedgerNoDropped" xml:space="preserve">
+    <value>工作区「{0}」没有标记删除的条目，无需清理</value>
   </data>
   <data name="LedgerCleanStatus" xml:space="preserve">
     <value>可清理 {0} 条 · 回收 {1} · 账本共 {2}</value>
@@ -3000,6 +3057,12 @@
   <data name="SessionQueueUpdated" xml:space="preserve">
     <value>已更新排队项</value>
   </data>
+  <data name="SessionEditTooLate" xml:space="preserve">
+    <value>排队项已发出</value>
+  </data>
+  <data name="SessionEditTooLateBody" xml:space="preserve">
+    <value>这条已经发给模型，无法再编辑。</value>
+  </data>
   <data name="SessionQueuedAfterTurn" xml:space="preserve">
     <value>已入队，本轮结束后发送</value>
   </data>
@@ -3680,5 +3743,33 @@
   </data>
   <data name="正则无效：{0}" xml:space="preserve">
     <value>正则无效：{0}</value>
+  </data>
+  <data name="CleanTempArtifacts" xml:space="preserve">
+    <value>清理临时产物</value>
+  </data>
+  <data name="TempCleanStatus" xml:space="preserve">
+    <value>共 {0} 类 · 合计 {1} · {2} 个文件</value>
+  </data>
+  <data name="TempCleanEmpty" xml:space="preserve">
+    <value>没有临时产物（.openloop\tmp 为空或不存在）</value>
+  </data>
+  <data name="TempCleanFiles" xml:space="preserve">
+    <value>{0} 个文件</value>
+  </data>
+  <data name="TempCleanSelected" xml:space="preserve">
+    <value>清理选中</value>
+  </data>
+  <data name="TempCleanPick" xml:space="preserve">
+    <value>请先勾选要清理的类目</value>
+  </data>
+  <data name="TempCleanConfirm" xml:space="preserve">
+    <value>删除选中的 {0} 个类目（约 {1}）？
+对应 .openloop\tmp 下的目录会整目录删除，不可恢复。</value>
+  </data>
+  <data name="TempCleanDone" xml:space="preserve">
+    <value>已清理 {0} 个类目，回收 {1}</value>
+  </data>
+  <data name="TempCleanFailed" xml:space="preserve">
+    <value>以下类目未能清理（文件被占用时关掉对应窗口再试）：</value>
   </data>
 </root>

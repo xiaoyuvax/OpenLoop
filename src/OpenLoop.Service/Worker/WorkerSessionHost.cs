@@ -250,6 +250,7 @@ namespace OpenLoop.Service.Worker
                     Superseded = entry.Superseded,
                     Reasoning = entry.Reasoning ?? "",
                     ToolLines = entry.ToolLines ?? "",
+                    ToolDetails = entry.ToolDetails?.ToList() ?? [],
                     Timeline = entry.Timeline ?? "",
                     // 宿主消息的折叠样式随对话落盘：不读回来，重开会话后整条回调就退化成用户自己的消息
                     Notice = entry.Notice,
@@ -526,6 +527,15 @@ namespace OpenLoop.Service.Worker
             return true;
         }
 
+        /// <summary>解冻/改完排队项后的续发：只在正常结束的轮次里补，失败轮按规则等新输入激活。</summary>
+        private protected override void ResumeQueueIfIdle(Session session)
+        {
+            if (session.State != Done || session.Paused || session.Pending.Count == 0) return;
+            var batch = TakeBatch(session.Pending);
+            if (batch.Count > 0) Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel,
+                MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]), batch[0].SuppressUi);
+        }
+
         /// <summary>
         /// 手动压缩上下文（/compact）：把较早的消息换成模型摘要，写进最近一轮的 transcript，
         /// 下一轮起沿用。运行中拒绝；压缩期间置 Compacting 状态（防止并发触发与误判空闲），
@@ -643,6 +653,8 @@ namespace OpenLoop.Service.Worker
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
                 if (index < 0 || index >= session.Pending.Count) return false;
+                // 正在被编辑（冻结）的条目不发：点了 ✈ 发的也是编辑前的旧正文
+                if (session.Pending[index].Held) return false;
 
                 item = session.Pending[index];
                 session.Pending.RemoveAt(index);
@@ -682,6 +694,7 @@ namespace OpenLoop.Service.Worker
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
                 if (index < 0 || index >= session.Pending.Count) return false;
+                if (session.Pending[index].Held) return false;   // 编辑冻结中，不能插队发出
 
                 var item = session.Pending[index];
                 session.Pending.RemoveAt(index);
@@ -948,7 +961,7 @@ namespace OpenLoop.Service.Worker
                     lock (_lock)
                     {
                         if (session.Interrupt) return "interrupt";
-                        var immediate = session.Pending.FirstOrDefault(p => p.Immediate);
+                        var immediate = session.Pending.FirstOrDefault(p => p.Immediate && !p.Held);
                         if (immediate == null) return null;
                         return immediate.Auto ? "notice-immediate" : "queue-immediate";
                     }
@@ -1088,6 +1101,7 @@ namespace OpenLoop.Service.Worker
                         turn.Ms += step.DurationMs;
                         string line = step.DisplayLine;
                         turn.ToolLines = string.IsNullOrEmpty(turn.ToolLines) ? line : turn.ToolLines + "\n" + line;
+                        turn.AddToolDetail(step.DetailLine);
                         (turn.TimelineRun ??= new RunTimeline()).Tool(line);
                         // 一批工具收尾：正文区的执行中提示整批清除（并行批次也是一起清）
                         turn.Status = "";
@@ -1184,7 +1198,7 @@ namespace OpenLoop.Service.Worker
                     turn.Status = "";
                     turn.Steps = result.Steps > turn.Steps ? result.Steps : turn.Steps;
                     // 软打断（「立即」插队）不像用户停止：下一轮紧跟着就是那条消息，空正文不补「（已停止）」
-                    turn.Superseded = session.Interrupt || session.Pending.Exists(p => p.Immediate);
+                    turn.Superseded = session.Interrupt || session.Pending.Exists(p => p.Immediate && !p.Held);
                     turn.Assistant = result.Outcome switch
                     {
                         "error" => FailedText(result.ErrorMessage),
@@ -1217,7 +1231,8 @@ namespace OpenLoop.Service.Worker
                     session.State = result.Outcome is "ok" or "budget" ? Done : Interrupted;
                     session.Revision++;
 
-                    failedModel = session.Model;
+                    // 用这一轮实际发出去的模型（同 Loop 侧）：session.Model 可能在本轮跑动期间被换掉
+                    failedModel = string.IsNullOrWhiteSpace(turn.Model) ? session.Model : turn.Model;
 
                     // 连续失败护栏：同会话同模型连着失败到阈值时只落一条宿主提示建议换模型（F-4fc80a94）；
                     // 成功轮在下面清掉计数。判定与 Worker/Loop 两侧共用 ServerNotice.FailureGate。
@@ -1583,6 +1598,7 @@ namespace OpenLoop.Service.Worker
                     Assistant = t.Assistant,
                     Reasoning = t.Reasoning,
                     ToolLines = t.ToolLines,
+                    ToolDetails = t.ToolDetails?.ToList() ?? [],
                     Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                     // 写盘时的分段档位：SlimForStorage 据此判 step-tools 档的 Timeline 能否重建（null=旧文件）
                     StreamStyle = RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle).ToString(),
@@ -1754,13 +1770,14 @@ namespace OpenLoop.Service.Worker
         private protected override int AskSecurity(Session session, string text, CancellationToken ct)
             => Ask(session, "confirm", SecurityReview.PromptCategory, text, "", "", "", ct);
 
-        /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮。</summary>
+        /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮；编辑中的不取。</summary>
         private static List<PendingSend> TakeBatch(List<PendingSend> pending)
         {
-            if (pending.Count == 0) return new List<PendingSend>();
-            bool immediate = pending[0].Immediate;
-            bool notice = IsNotice(pending[0]);
-            var batch = pending.Where(p => p.Immediate == immediate && IsNotice(p) == notice).ToList();
+            var first = pending.FirstOrDefault(p => !p.Held);
+            if (first == null) return new List<PendingSend>();
+            bool immediate = first.Immediate;
+            bool notice = IsNotice(first);
+            var batch = pending.Where(p => !p.Held && p.Immediate == immediate && IsNotice(p) == notice).ToList();
             foreach (var item in batch) pending.Remove(item);
             return batch;
         }
@@ -1838,6 +1855,7 @@ namespace OpenLoop.Service.Worker
                 Superseded = t.Superseded,
                 Reasoning = t.Reasoning,
                 ToolLines = t.ToolLines,
+                ToolDetails = t.ToolDetails?.ToList() ?? [],
                 Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                 Phases = PhasesOf(t, RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle)),
                 Steps = t.Steps,

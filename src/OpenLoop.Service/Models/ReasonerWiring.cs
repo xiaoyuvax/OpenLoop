@@ -74,6 +74,8 @@ namespace OpenLoop.Service.Models
         {
             Tool = "native:" + tool.Tool,
             ArgsSummary = Truncate(tool.Input, 120),
+            // 原生工具的入参是 JSON 原文：浮层直接原样显示，不做摘要
+            ArgsDetail = tool.Input,
             ArgsFull = tool.Input,
             Ok = tool.Ok,
             Summary = Truncate(string.IsNullOrEmpty(tool.Output) ? tool.Status : tool.Output, 160),

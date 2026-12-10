@@ -189,6 +189,9 @@ namespace OpenLoop.Service.Sessions
         public string Tag { get; init; }
         public bool Immediate { get; set; }
 
+        /// <summary>用户正在队列栏里编辑这一条：不被自动取走（轮后/步后都不发），保存或撤回后才解除。</summary>
+        public bool Held { get; set; }
+
         /// <summary>只给模型看的补充上下文（@ 引用的其他会话），不写进界面上的用户消息。</summary>
         public string Context { get; init; }
 

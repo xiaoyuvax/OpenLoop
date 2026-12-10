@@ -548,6 +548,7 @@ namespace OpenLoop.Core.Agent
                     Index = state.Step,
                     Tool = call.Tool,
                     ArgsSummary = AgentLoop.SummarizeArgs(call.Args),
+                    ArgsDetail = AgentLoop.FormatArgsFull(call.Args),
                     ArgsFull = AgentLoop.FormatArgsDetailed(call.Args),
                     Ok = toolResult.Ok,
                     Summary = AgentLoop.Truncate(toolResult.Ok ? dataOut : errorOut, 160),

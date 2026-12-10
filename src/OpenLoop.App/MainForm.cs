@@ -63,6 +63,7 @@ namespace OpenLoop.App
         /// 所以用消息过滤器直接看鼠标消息，谁也挡不住。
         /// </summary>
         private AntdUI.TabPage _tabHover;
+        private AntdUI.TabPage _tabTipPage;
         private bool _tabHoverDown;
         private bool _tabHoverMoved;
         private Point _tabHoverFrom;
@@ -208,11 +209,18 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(title))
                 return SessionMemoryTool.Listing(_sessions)
                        + (loops.Count > 0 ? "\n\n" + LoopCollabHost.Listing(loops) : "");
+            // 会话 id 现在自带 A-/I- 前缀：查询串与行上的 id 都归一成裸短 id 再比，照抄板身份也能命中。
+            static string Bare(string sid) => AgentIdentity.Bare(sid ?? "");
+            string key = Bare(title);
+            if (key.Length == 0)
+                return SessionMemoryTool.Listing(_sessions)
+                       + (loops.Count > 0 ? "\n\n" + LoopCollabHost.Listing(loops) : "");
             var session = FindByTitle(title)
-                ?? _sessions.FirstOrDefault(s => s.Id.StartsWith(title, StringComparison.OrdinalIgnoreCase));
+                ?? _sessions.FirstOrDefault(s => string.Equals(Bare(s.Id), key, StringComparison.OrdinalIgnoreCase))
+                ?? _sessions.FirstOrDefault(s => Bare(s.Id).StartsWith(key, StringComparison.OrdinalIgnoreCase));
             if (session != null) return SessionMemoryTool.Describe(session, offset, step, count, steps, query);
-            var loop = loops.FirstOrDefault(v => string.Equals(v.SessionId, title, StringComparison.OrdinalIgnoreCase))
-                ?? loops.FirstOrDefault(v => v.SessionId.StartsWith(title, StringComparison.OrdinalIgnoreCase))
+            var loop = loops.FirstOrDefault(v => string.Equals(Bare(v.SessionId), key, StringComparison.OrdinalIgnoreCase))
+                ?? loops.FirstOrDefault(v => Bare(v.SessionId).StartsWith(key, StringComparison.OrdinalIgnoreCase))
                 ?? loops.FirstOrDefault(v => string.Equals(LoopCollabHost.PlainTitle(v), title, StringComparison.OrdinalIgnoreCase));
             return loop == null
                 ? $"没有找到会话：{title}\n" + SessionMemoryTool.Listing(_sessions)
@@ -1813,6 +1821,8 @@ namespace OpenLoop.App
 
         private void SaveWindowBounds()
         {
+            // Bot 形态不写全局设置：窗口几何是正式壳的偏好，Bot 的单会话窗不该改它（§5.5）
+            if (BotMode) return;
             // 最大化时 Bounds 是屏幕尺寸，要存还原后的矩形
             var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             _settings.WindowX = bounds.X;
@@ -2141,9 +2151,14 @@ namespace OpenLoop.App
             bool cold = false, bool isSideWork = false, bool botMode = false)
         {
             workspace = Paths.Normalize(workspace);
-            //同一目录的不同写法（盘符大小写、斜杠、尾分隔符）算同一个项目：复用既有写法，不再新增一条
+            // Bot 会话的工作区不是用户项目：注册进全局 Projects / Workspace 会把正式壳的默认工作区
+            // 改到 Bot 目录上（§5.5 只写工作区 settings.json）。复用已有写法这一步照做，免得同一目录两种写法。
             string existingProject = _settings.Projects.FirstOrDefault(p => Paths.Same(p, workspace));
-            if (existingProject != null)
+            if (botMode)
+            {
+                workspace = existingProject ?? workspace;
+            }
+            else if (existingProject != null)
             {
                 workspace = existingProject;
             }
@@ -2350,6 +2365,8 @@ namespace OpenLoop.App
         private void SaveOpenTabs()
         {
             if (_restoringTabs) return;
+            // Bot 形态：只有一个浮出会话窗、没有标签栏可恢复；写进去会让正式壳下次启动去恢复 Bot 会话（§5.5）
+            if (BotMode) return;
             var tabs = new List<string>();
             foreach (var page in _tabs.Pages)
             {
@@ -2885,6 +2902,7 @@ namespace OpenLoop.App
                 ReasoningText = t.ReasoningText,
                 ToolTraceText = t.ToolTraceText,
                 ToolCallLines = t.ToolCallLines,
+                ToolDetails = t.ToolDetails?.ToList() ?? [],
                 TimelineText = t.TimelineText,
                 ToolStepCount = t.ToolStepCount,
                 ToolTotalMs = t.ToolTotalMs
@@ -3600,6 +3618,7 @@ namespace OpenLoop.App
             if (!_tabHoverDown)
             {
                 if (Control.MouseButtons == MouseButtons.None) EndTabHover();
+                UpdateTabTip(screen);
                 return;
             }
             if (!_tabHoverMoved)
@@ -3623,6 +3642,32 @@ namespace OpenLoop.App
             if (ReferenceEquals(page, _tabHover)) return;
             _tabHover = page;
             InvalidateTabHeader();
+        }
+
+        /// <summary>
+        /// 悬停页签时用 tooltip 显示会话 id：多个会话标题相近时靠它确认是哪一个。
+        /// ToolTip 挂在 Tabs 上——页签内容被页控件盖住，只有页签头会弹。
+        /// </summary>
+        private void UpdateTabTip(Point screen)
+        {
+            var page = IsTabHeaderPoint(screen) ? TabAt(screen) : null;
+            if (ReferenceEquals(page, _tabTipPage)) return;
+            _tabTipPage = page;
+            string id = page?.Tag switch
+            {
+                Session session => session.Id,
+                LoopView loop => loop.SessionId,
+                _ => ""
+            };
+            if (id.Length == 0)
+            {
+                _tips.Hide(_tabs);
+                return;
+            }
+            // 显式 Show：同一控件（Tabs）换页签时 SetToolTip 改文本不会重弹，会把上一个页签的 id 留在屏幕上。
+            // 显式 Show 的 tooltip 不随鼠标离开自动消失，duration 定短一些，别在移开窗口后还挂着。
+            var at = _tabs.PointToClient(screen);
+            _tips.Show(id, _tabs, at.X + Dip(12), at.Y + Dip(18), 4000);
         }
 
         /// <summary>HoveredTabAt 的实现（主窗体构造时把自己的 _tabs 转出来）。</summary>
@@ -4975,6 +5020,24 @@ namespace OpenLoop.App
             string langBefore = _settings.Language;
             _settings = dialog.Result;
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+            // Bot 形态：运行参数只落工作区覆盖层，正式 OpenLoop 的全局设置一个字节都不动（§5.5）
+            if (BotMode && !string.IsNullOrWhiteSpace(BotWorkspace))
+            {
+                string workspace = Paths.Normalize(BotWorkspace);
+                try
+                {
+                    global::OpenLoop.Service.Config.WorkspaceSettings.Capture(_settings).Save(workspace);
+                    ModelCatalog.Set(ModelCatalog.All.ToList());
+                    AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
+                        AntdUI.TAlignFrom.TR, null, 2);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("保存工作区设置失败", ex);
+                    AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 4);
+                }
+                return;
+            }
             bool themeChanged = !string.Equals(
                 string.IsNullOrWhiteSpace(themeBefore) ? "light" : themeBefore,
                 string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme,

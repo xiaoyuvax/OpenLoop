@@ -14,6 +14,25 @@ namespace OpenLoop.Service.Sessions
         public string Reasoning { get; set; } = "";
         public string ToolLines { get; set; } = "";
 
+        /// <summary>
+        /// 与 <see cref="ToolLines"/> 逐条对应的完整调用文本（参数不省略）：点开工具行 gutter 图标看原文用。
+        /// 只留最近 40 条（与界面 ChatTurn.MaxToolDetails 同口径）：它要随每拍快照传给界面，
+        /// 几百步的轮次全量带会把轮询撑爆；界面按末尾对齐匹配，找不到就退回显示行。
+        /// </summary>
+        public List<string> ToolDetails { get; set; } = [];
+
+        /// <summary>追加一条完整调用文本（与 ToolLines 同步调用；超出上限丢最旧的）。</summary>
+        public void AddToolDetail(string detail)
+        {
+            ToolDetails ??= [];
+            ToolDetails.Add(detail ?? "");
+            if (ToolDetails.Count > MaxToolDetails)
+                ToolDetails.RemoveRange(0, ToolDetails.Count - MaxToolDetails);
+        }
+
+        /// <summary>明细保留条数上限：与界面侧 ChatTurn.MaxToolDetails 保持一致。</summary>
+        public const int MaxToolDetails = 40;
+
         /// <summary>思维片段与工具调用按发生顺序穿插后的文本；旧记录为空，界面回退到两段式。</summary>
         public string Timeline { get; set; } = "";
 

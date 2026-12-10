@@ -5,6 +5,17 @@ using OpenLoop.Service.Source;
 
 namespace OpenLoop.Service.Shell
 {
+    /// <summary>helper 当前的阶段：壳用它给自己的等待界面报进度（无界面的壳忽略）。</summary>
+    public enum ShellUpdatePhase
+    {
+        WaitingForExit,
+        Copying,
+        Starting,
+        Restoring,
+        Done,
+        Failed
+    }
+
     /// <summary>
     /// 壳自更新：新壳自己当 helper，不生成也不调用任何脚本。
     /// 旧壳启动「新壳 --apply-shell-update &lt;安装目录&gt; --apply-shell-pid &lt;pid&gt;」后退出；
@@ -30,7 +41,7 @@ namespace OpenLoop.Service.Shell
         /// 同版本重启 helper：等旧壳退出后把新壳拉起来（不复制文件），进到界面才算成功；失败重试几次，全程写 restart 日志。
         /// 旧壳还活着就不启动第二个窗口。
         /// </summary>
-        public static int Restart(string[] args)
+        public static int Restart(string[] args, Action<ShellUpdatePhase> progress = null)
         {
             string install = Arg(args, RestartFlag);
             if (string.IsNullOrWhiteSpace(install)) return 2;
@@ -39,9 +50,11 @@ namespace OpenLoop.Service.Shell
             string workspace = Arg(args, WorkspaceFlag) ?? "";
             install = Path.GetFullPath(install).TrimEnd('\\', '/');
 
+            progress?.Invoke(ShellUpdatePhase.WaitingForExit);
             if (!WaitExit(pid, TimeSpan.FromSeconds(300)))
             {
                 Log("restart skipped: old shell still running " + DateTimeOffset.Now.ToString("O") + " pid=" + pid);
+                progress?.Invoke(ShellUpdatePhase.Failed);
                 return 4;
             }
 
@@ -50,10 +63,12 @@ namespace OpenLoop.Service.Shell
                 TryDelete(IterationRunner.ShellStartedPath);
                 try
                 {
+                    progress?.Invoke(ShellUpdatePhase.Starting);
                     var started = Start(install, workspace, iteration: false);
                     if (WaitStarted(started, StartedTimeout))
                     {
                         Log("restart ok " + DateTimeOffset.Now.ToString("O") + " pid=" + started.Id + " attempt=" + attempt);
+                        progress?.Invoke(ShellUpdatePhase.Done);
                         return 0;
                     }
                     Log("restart attempt failed " + DateTimeOffset.Now.ToString("O") + " pid=" + started.Id
@@ -65,6 +80,7 @@ namespace OpenLoop.Service.Shell
                 }
                 Thread.Sleep(1000);
             }
+            progress?.Invoke(ShellUpdatePhase.Failed);
             return 1;
         }
 
@@ -86,7 +102,7 @@ namespace OpenLoop.Service.Shell
         }
 
         /// <summary>helper 进程入口：处理完就退出；正常壳不会走到这里。</summary>
-        public static int Run(string[] args)
+        public static int Run(string[] args, Action<ShellUpdatePhase> progress = null)
         {
             string install = Arg(args, Flag);
             if (string.IsNullOrWhiteSpace(install)) return 2;
@@ -97,28 +113,34 @@ namespace OpenLoop.Service.Shell
             install = Path.GetFullPath(install).TrimEnd('\\', '/');
             string backup = Path.Combine(AppPaths.VersionsDir, "shell", "rollback-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
 
+            progress?.Invoke(ShellUpdatePhase.WaitingForExit);
             if (!WaitExit(pid, TimeSpan.FromSeconds(300)))
             {
                 // 旧壳还活着就覆盖安装目录只会撞文件锁，留下半新半旧的产物
                 Log("old shell still running, skip update " + DateTimeOffset.Now.ToString("O") + " pid=" + pid);
                 SkipUpdate(install, workspace, pid);
+                progress?.Invoke(ShellUpdatePhase.Failed);
                 return 4;
             }
             try
             {
                 // 复制前立「进行中」标记：中途失败（含旧壳仍占文件锁）时留下明确痕迹，不再静默半新半旧
                 File.WriteAllText(IterationRunner.ShellFailedPath, "shell update in progress");
+                progress?.Invoke(ShellUpdatePhase.Copying);
                 Copy(source, install, backup);
                 TryDelete(IterationRunner.ShellStartedPath);
+                progress?.Invoke(ShellUpdatePhase.Starting);
                 var started = Start(install, workspace);
                 if (WaitStarted(started, StartedTimeout))
                 {
                     TryDelete(IterationRunner.ShellFailedPath);
                     Log("restart ok " + DateTimeOffset.Now.ToString("O") + " pid=" + started.Id);
+                    progress?.Invoke(ShellUpdatePhase.Done);
                     return 0;
                 }
 
                 Log("restart failed " + DateTimeOffset.Now.ToString("O") + " pid=" + started.Id + " code=" + ExitCode(started));
+                progress?.Invoke(ShellUpdatePhase.Restoring);
                 Restore(backup, install);
                 File.WriteAllText(IterationRunner.ShellFailedPath, "new shell failed to start");
                 TryDelete(IterationRunner.ShellStartedPath);
@@ -130,6 +152,7 @@ namespace OpenLoop.Service.Shell
                 Log("restart failed " + DateTimeOffset.Now.ToString("O") + " " + ex.Message);
                 // 半成品必须留痕：安装目录现在可能半新半旧，不还原的话用户看到的「已生效」是假的（F-c8d5af6b）
                 try { File.WriteAllText(IterationRunner.ShellFailedPath, "shell update failed: " + ex.Message); } catch { }
+                progress?.Invoke(ShellUpdatePhase.Restoring);
                 try { Restore(backup, install); } catch { }
                 if (!IsAlive(pid))
                 {

@@ -288,26 +288,75 @@ namespace OpenLoop.Service.Sessions
         }
 
         /// <summary>改写排队项正文（队列栏「编辑」保存）：空文本视为撤回该项。</summary>
-        public bool EditPending(string id, int index, string text)
+        /// <param name="expected">点「编辑」时那一行的正文：对不上说明队列已变化（条目被发出/前移），不改动返回 false。</param>
+        public bool EditPending(string id, int index, string text, string expected = null)
         {
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
-                if (index < 0 || index >= session.Pending.Count) return false;
+                if (!TryLocatePending(session, ref index, expected)) return false;
                 if (string.IsNullOrWhiteSpace(text)) session.Pending.RemoveAt(index);
-                else session.Pending[index] = new PendingSend
+                else
                 {
-                    Text = text.Trim(), Tag = session.Pending[index].Tag, Immediate = session.Pending[index].Immediate,
-                    ImageModel = session.Pending[index].ImageModel, Attachments = session.Pending[index].Attachments,
-                    Context = session.Pending[index].Context, NoticeKind = session.Pending[index].NoticeKind,
-                    Auto = session.Pending[index].Auto, SuppressUi = session.Pending[index].SuppressUi
-                };
+                    session.Pending[index] = new PendingSend
+                    {
+                        Text = text.Trim(), Tag = session.Pending[index].Tag, Immediate = session.Pending[index].Immediate,
+                        ImageModel = session.Pending[index].ImageModel, Attachments = session.Pending[index].Attachments,
+                        Context = session.Pending[index].Context, NoticeKind = session.Pending[index].NoticeKind,
+                        Auto = session.Pending[index].Auto, SuppressUi = session.Pending[index].SuppressUi
+                    };
+                    // 改完这条就算解冻：会话已空闲（轮次结束时冻结项被跳过）就没人再取它，保存后必须续上
+                    ResumeQueueIfIdle(session);
+                }
                 session.UserEpoch++;
                 session.Revision++;
             }
 
             RaiseChanged(id);
             return true;
+        }
+
+        /// <summary>
+        /// 编辑冻结：用户在队列栏点了「编辑」，先把这一条从自动取走（轮后/步后）的范围里摘出来，
+        /// 界面确认冻结成功后才打开输入框——否则点编辑的瞬间它可能正好被发出（2026-12-10 用户反馈）。
+        /// </summary>
+        /// <param name="expected">点「编辑」时那一行的正文：对不上说明队列已变化，不冻结返回 false。</param>
+        public bool HoldPending(string id, int index, bool hold, string expected = null)
+        {
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                if (!TryLocatePending(session, ref index, expected)) return false;
+                session.Pending[index].Held = hold;
+                if (!hold) ResumeQueueIfIdle(session);
+                session.UserEpoch++;
+                session.Revision++;
+            }
+
+            RaiseChanged(id);
+            return true;
+        }
+
+        /// <summary>
+        /// 定位排队项：expected 对不上就说明前面的条目增删让下标移了位，按正文找回；
+        /// 找不到 = 已经被发出/撤回，调用方不动队列。
+        /// </summary>
+        private static bool TryLocatePending(HostSession<TTurn> session, ref int index, string expected)
+        {
+            if (expected == null) return index >= 0 && index < session.Pending.Count;
+            if (index >= 0 && index < session.Pending.Count
+                && string.Equals(session.Pending[index].Text, expected, StringComparison.Ordinal)) return true;
+            index = session.Pending.FindIndex(p => string.Equals(p.Text, expected, StringComparison.Ordinal));
+            return index >= 0;
+        }
+
+        /// <summary>
+        /// 解冻/改完一条排队项后把队列续上：轮次结束时冻结项被取批跳过（见各宿主的 TakeBatch），
+        /// 会话已正常结束就没人再取它——用户保存编辑后这条消息会一直卡在队列里。
+        /// 失败轮按规则不续发队列，所以只在正常结束的轮次里补发。
+        /// </summary>
+        private protected virtual void ResumeQueueIfIdle(HostSession<TTurn> session)
+        {
         }
 
         /// <summary>回答一个等待中的审批/确认：0 = 拒绝，1 = 允许一次，2 = 同类后续都允许。</summary>
@@ -328,8 +377,9 @@ namespace OpenLoop.Service.Sessions
         /// <summary>当前轮该在下一个 step 前收尾吗：显式软停止，或队列里还有「立即」项。</summary>
         private protected bool ShouldStopRun(HostSession<TTurn> session)
         {
-            // 只有「立即」项才算插队：同伴播报这类顺带告知排在队尾、不标 Immediate（F-e5cec5a7）
-            lock (_lock) return session.Interrupt || session.Pending.Exists(p => p.Immediate);
+            // 只有「立即」项才算插队：同伴播报这类顺带告知排在队尾、不标 Immediate（F-e5cec5a7）；
+            // 正在编辑的那条被冻结，不能触发本轮收尾（否则白打断一轮却什么也不发）
+            lock (_lock) return session.Interrupt || session.Pending.Exists(p => p.Immediate && !p.Held);
         }
 
         /// <summary>

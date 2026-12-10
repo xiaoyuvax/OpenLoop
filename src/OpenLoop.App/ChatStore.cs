@@ -183,6 +183,7 @@ namespace OpenLoop.App
                     Superseded = entry.Superseded,
                     ReasoningText = entry.Reasoning ?? "",
                     ToolCallLines = entry.ToolLines ?? "",
+                    ToolDetails = entry.ToolDetails?.ToList() ?? [],
                     ToolTraceText = entry.ToolLines ?? "",
                     TimelineText = entry.Timeline ?? "",
                     ToolStepCount = entry.Steps,
@@ -243,6 +244,7 @@ namespace OpenLoop.App
                 Superseded = x.Turn.Superseded,
                 Reasoning = x.Turn.ReasoningText,
                 ToolLines = x.Turn.ToolCallLines,
+                ToolDetails = x.Turn.ToolDetails?.ToList(),
                 Timeline = x.Turn.TimelineText,
                 Phases = x.Turn.Phases.Select(p => new ChatPhaseEntry
                 {

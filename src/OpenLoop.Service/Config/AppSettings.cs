@@ -315,6 +315,12 @@ namespace OpenLoop.Service.Config
         /// <summary>工具输出压缩（大输出收编 + 按类型抽提）。默认开。</summary>
         public bool ToolOutputCompress { get; set; } = true;
 
+        /// <summary>
+        /// 禁用原生 Shell：内置通道（OpenCode）的会话不提供运行时自带的 shell 工具，
+        /// 命令只走宿主 Shell（超时/后台/输出上限受控）。默认开；关掉后原生 shell 按审批执行。
+        /// </summary>
+        public bool DisableNativeShell { get; set; } = true;
+
         /// <summary>记住的审批（全局）：所有工作区的工作目录外访问都许可；工作区级豁免见 WorkspacePermissions。</summary>
         public bool AllowOutsideWorkspace { get; set; }
 

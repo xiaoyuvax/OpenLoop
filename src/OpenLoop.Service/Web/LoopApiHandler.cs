@@ -212,6 +212,15 @@ namespace OpenLoop.Service.Web
                         return Json(req, GitService.Commit(body, lastRunFailed));
                     }
 
+                    if (method == "GET" && parts.Length == 4 && parts[3] == "unpushed")
+                        return Json(req, GitService.Unpushed());
+
+                    if (method == "POST" && parts.Length == 4 && parts[3] == "push")
+                    {
+                        var body = ReadBody<GitPushRequest>(req);
+                        return Json(req, GitService.PushOnly(body));
+                    }
+
                     return NotFound(req);
                 }
 
@@ -409,6 +418,21 @@ namespace OpenLoop.Service.Web
                 return Json(req, new { ok = true }, 200);
             }
 
+            // 详情页「清理临时产物」：盘点本会话工作区 .openloop\tmp 的各类目占用（只读）
+            if (method == "GET" && parts.Length == 5 && parts[4] == "temp-artifacts")
+            {
+                var current = _sessions.Get(id);
+                if (current == null) return NotFound(req);
+                var plan = OpenLoop.Core.Store.TempArtifacts.Plan(current.Workspace);
+                return Json(req, new
+                {
+                    root = plan.Root,
+                    totalBytes = plan.TotalBytes,
+                    totalFiles = plan.TotalFiles,
+                    categories = plan.Categories.Select(c => new { name = c.Name, bytes = c.Bytes, files = c.Files })
+                });
+            }
+
             if (method != "POST" || parts.Length != 5) return NotFound(req);
 
             switch (parts[4].ToLowerInvariant())
@@ -440,8 +464,12 @@ namespace OpenLoop.Service.Web
                             : string.Equals(body.Action, "toggle", StringComparison.OrdinalIgnoreCase)
                                 ? _sessions.TogglePending(id, body.Index)
                                 : string.Equals(body.Action, "edit", StringComparison.OrdinalIgnoreCase)
-                                    ? _sessions.EditPending(id, body.Index, body.Text)
-                                    : _sessions.RemovePending(id, body.Index);
+                                    ? _sessions.EditPending(id, body.Index, body.Text, body.Expected)
+                                    : string.Equals(body.Action, "hold", StringComparison.OrdinalIgnoreCase)
+                                        ? _sessions.HoldPending(id, body.Index, true, body.Text)
+                                        : string.Equals(body.Action, "release", StringComparison.OrdinalIgnoreCase)
+                                            ? _sessions.HoldPending(id, body.Index, false, body.Text)
+                                            : _sessions.RemovePending(id, body.Index);
                     return ok ? Json(req, _sessions.Get(id)) : NotFound(req);
                 }
                 // 别的会话/壳推进来的自动提示（协作监测汇报、私信、自愈「继续」）：仿用户消息入队
@@ -611,6 +639,22 @@ namespace OpenLoop.Service.Web
                     }
                     return Json(req, new { ok = true });
                 }
+                // 详情页「清理临时产物」：删选中类目（整目录递归），只动工作区 .openloop\tmp
+                case "temp-clean":
+                {
+                    var body = ReadBody<TempCleanRequest>(req);
+                    var current = _sessions.Get(id);
+                    if (body == null || current == null)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var result = OpenLoop.Core.Store.TempArtifacts.Apply(current.Workspace, body.Categories);
+                    return Json(req, new
+                    {
+                        ok = true,
+                        removed = result.RemovedCategories,
+                        freedBytes = result.FreedBytes,
+                        failed = result.Failed
+                    });
+                }
                 case "approval":
                 {
                     var body = ReadBody<ApprovalAnswer>(req);
@@ -755,6 +799,12 @@ namespace OpenLoop.Service.Web
             public string Effort { get; set; }
         }
 
+        /// <summary>「清理临时产物」请求体：勾选的类目名（.openloop\tmp 下的子目录名）。</summary>
+        private sealed class TempCleanRequest
+        {
+            public List<string> Categories { get; set; }
+        }
+
         private sealed class ModelRequest
         {
             public string Model { get; set; }
@@ -789,8 +839,10 @@ namespace OpenLoop.Service.Web
         {
             public int Index { get; set; }
             public string Action { get; set; }
-            /// <summary>action=edit 时的新正文。</summary>
+            /// <summary>action=edit 时的新正文；hold/release 时是「点编辑那一刻那一行的正文」。</summary>
             public string Text { get; set; }
+            /// <summary>action=edit 时点编辑那一刻的正文：对不上说明队列已变化，不改错条目。</summary>
+            public string Expected { get; set; }
         }
 
         private sealed class InterruptRequest

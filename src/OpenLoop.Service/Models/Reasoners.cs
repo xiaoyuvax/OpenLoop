@@ -23,9 +23,13 @@ namespace OpenLoop.Service.Models
                 OpenCodeHub.EnsureFresh();
                 string scope = string.IsNullOrWhiteSpace(workspace) ? settings.Workspace : workspace;
                 int perMinute = settings.CallsPerMinuteFor(model);
+                // 「禁用原生Shell」关掉时连原生工具表一起保留（否则 shell 工具根本不进模型），
+                // 但一次性短问答（keepTools=false，标题之类）仍不保留。
+                bool allowShell = !settings.DisableNativeShell;
                 if (OpenCodeHub.Resolve(model) is { } reference)
                     return new OpenCodeReasoner(OpenCodeHub.RequireClient(), reference, scope, approve,
-                        keepTools: keepTools ?? OpenCodeHub.IsFree(model))
+                        keepTools: keepTools ?? (OpenCodeHub.IsFree(model) || allowShell),
+                        allowNativeShell: allowShell)
                     {
                         CallsPerMinute = perMinute
                     };
@@ -33,7 +37,8 @@ namespace OpenLoop.Service.Models
                 // 目录还没加载好：首轮等就绪再调用，别把 opencode/* 的请求发到别的端点去换一个「模型不存在」。
                 string pendingId = model.Trim();
                 return new OpenCodeReasoner(ct => OpenCodeHub.WaitModelAsync(pendingId, ct), pendingId, scope,
-                    approve, () => keepTools ?? OpenCodeHub.IsFree(pendingId))
+                    approve, () => keepTools ?? (OpenCodeHub.IsFree(pendingId) || allowShell),
+                    allowNativeShell: allowShell)
                 {
                     CallsPerMinute = perMinute
                 };

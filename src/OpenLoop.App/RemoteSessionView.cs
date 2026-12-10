@@ -13,6 +13,9 @@ namespace OpenLoop.App.Remote
         string Assistant { get; }
         string Reasoning { get; }
         string ToolLines { get; }
+
+        /// <summary>与 ToolLines 逐条对应的完整调用文本（参数不省略）；旧会话为空列表。</summary>
+        IReadOnlyList<string> ToolDetails { get; }
         string Timeline { get; }
         int Steps { get; }
         long Ms { get; }
@@ -252,6 +255,8 @@ namespace OpenLoop.App.Remote
                 var turn = local[i];
                 turn.ReasoningText = remote.Reasoning ?? "";
                 turn.ToolCallLines = remote.ToolLines ?? "";
+                turn.ToolDetails.Clear();
+                if (remote.ToolDetails is { Count: > 0 } details) turn.ToolDetails.AddRange(details);
                 turn.ToolTraceText = remote.ToolLines ?? "";
                 turn.TimelineText = remote.Timeline ?? "";
                 turn.Phases.Clear();

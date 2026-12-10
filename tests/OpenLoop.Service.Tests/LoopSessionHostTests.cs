@@ -240,6 +240,39 @@ namespace OpenLoop.Service.Tests
             Assert.Contains("后台回调怎么来的", text);
         }
 
+        [Fact]
+        public void ReadSession_Resolves_Worker_Session_By_Bare_Id_When_Its_Id_Keeps_The_Prefix()
+        {
+            // 2026-12-10 实测：/complain 的反馈里写「源会话 id：A-59f5f8d5」，LoopSessionHost 先 Bare 成 59f5f8d5
+            // 再交给 WorkerSessionReader，而 A 里的会话 id 仍带 A- 前缀 —— 按 id 查直接报「没有找到会话」。
+            var host = new LoopSessionHost
+            {
+                WorkerSessions = new StubWorkerSessions
+                {
+                    Rows = [new WorkerSessionSnapshot
+                    {
+                        Id = "A-w-prefix", Workspace = _workspace, Title = "旁路",
+                        State = WorkerSessionHost.Idle, Live = true
+                    }],
+                    Full = new Dictionary<string, WorkerSessionSnapshot>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["A-w-prefix"] = new WorkerSessionSnapshot
+                        {
+                            Id = "A-w-prefix", Workspace = _workspace, Title = "旁路",
+                            State = WorkerSessionHost.Idle, Live = true,
+                            Turns = [new WorkerTurn { User = "列一下当前目录" }]
+                        }
+                    }
+                }
+            };
+            host.Create(_workspace, "m1", "", Settings, id: "loop-src02");
+
+            string text = host.ReadSession("loop-src02", "A-w-prefix", 0, 1, 0, 10, null);
+
+            Assert.DoesNotContain("没有找到会话", text);
+            Assert.Contains("列一下当前目录", text);
+        }
+
         private sealed class StubWorkerSessions : IWorkerSessionSource
         {
             public IReadOnlyList<WorkerSessionSnapshot> Rows { get; init; } = [];

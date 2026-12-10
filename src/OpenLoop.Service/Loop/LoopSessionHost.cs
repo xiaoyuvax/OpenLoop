@@ -183,6 +183,7 @@ namespace OpenLoop.Service.Loop
                     Notes = entry.Notes ?? [],
                     Reasoning = entry.Reasoning ?? "",
                     ToolLines = entry.ToolLines ?? "",
+                    ToolDetails = entry.ToolDetails?.ToList() ?? [],
                     Timeline = entry.Timeline ?? "",
                     Phases = entry.Phases?.Select(p => new LoopPhase
                     {
@@ -448,6 +449,15 @@ namespace OpenLoop.Service.Loop
             return true;
         }
 
+        /// <summary>解冻/改完排队项后的续发：只在正常结束的轮次里补，失败轮按规则等新输入激活。</summary>
+        private protected override void ResumeQueueIfIdle(Session session)
+        {
+            if (session.State != Done || session.Paused || session.Pending.Count == 0) return;
+            var batch = TakeBatch(session.Pending);
+            if (batch.Count > 0) Start(session, batch[0].Tag, Merge(batch), batch[0].ImageModel,
+                MergeAttachments(batch), MergeContexts(batch), NoticeKindOf(batch[0]), batch[0].SuppressUi);
+        }
+
         /// <summary>
         /// 「立即发送」（只发这一条）：从队列摘出该条；正在跑就软打断 + 硬停，本轮停稳后单独发它。
         /// </summary>
@@ -458,6 +468,8 @@ namespace OpenLoop.Service.Loop
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
                 if (index < 0 || index >= session.Pending.Count) return false;
+                // 正在被编辑（冻结）的条目不发：点了 ✈ 发的也是编辑前的旧正文
+                if (session.Pending[index].Held) return false;
 
                 item = session.Pending[index];
                 session.Pending.RemoveAt(index);
@@ -494,6 +506,7 @@ namespace OpenLoop.Service.Loop
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
                 if (index < 0 || index >= session.Pending.Count) return false;
+                if (session.Pending[index].Held) return false;   // 编辑冻结中，不能插队发出
 
                 var item = session.Pending[index];
                 session.Pending.RemoveAt(index);
@@ -612,13 +625,14 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮。</summary>
+        /// <summary>同一批只取同类消息：宿主消息（Auto / NoticeKind）与用户消息绝不合并进同一轮；编辑中的不取。</summary>
         private static List<PendingSend> TakeBatch(List<PendingSend> pending)
         {
-            if (pending.Count == 0) return [];
-            bool immediate = pending[0].Immediate;
-            bool notice = IsNotice(pending[0]);
-            var batch = pending.Where(p => p.Immediate == immediate && IsNotice(p) == notice).ToList();
+            var first = pending.FirstOrDefault(p => !p.Held);
+            if (first == null) return [];
+            bool immediate = first.Immediate;
+            bool notice = IsNotice(first);
+            var batch = pending.Where(p => !p.Held && p.Immediate == immediate && IsNotice(p) == notice).ToList();
             foreach (var item in batch) pending.Remove(item);
             return batch;
         }
@@ -754,7 +768,8 @@ namespace OpenLoop.Service.Loop
             ContextLimit = session.ContextLimit > 0
                 ? session.ContextLimit
                 : ModelCatalog.ContextLimit(session.Model, session.Settings()),
-            Steps = session.Steps,
+            // 与 brief() 同口径：跑的这轮按 turn.Steps 报，否则列表/详情在跑时显示 0 步
+            Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             StartedAt = session.StartedAt,
             Live = true,
             Waiting = session.Background.Count,
@@ -772,6 +787,7 @@ namespace OpenLoop.Service.Loop
                 Superseded = t.Superseded,
                 Reasoning = t.Reasoning,
                 ToolLines = t.ToolLines,
+                ToolDetails = t.ToolDetails?.ToList() ?? [],
                 Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                 Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle)),
                 Steps = t.Steps,

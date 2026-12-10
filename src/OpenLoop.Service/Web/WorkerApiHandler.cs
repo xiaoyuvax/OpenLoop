@@ -212,6 +212,21 @@ namespace OpenLoop.Service.Web
                 return text == null ? NotFound(req) : Json(req, new { ok = true, id, text }, 200);
             }
 
+            // 详情页「清理临时产物」：盘点本会话工作区 .openloop\tmp 的各类目占用（只读）
+            if (method == "GET" && parts.Length == 4 && parts[3] == "temp-artifacts")
+            {
+                var current = _host.Get(id);
+                if (current == null) return NotFound(req);
+                var plan = OpenLoop.Core.Store.TempArtifacts.Plan(current.Workspace);
+                return Json(req, new
+                {
+                    root = plan.Root,
+                    totalBytes = plan.TotalBytes,
+                    totalFiles = plan.TotalFiles,
+                    categories = plan.Categories.Select(c => new { name = c.Name, bytes = c.Bytes, files = c.Files })
+                });
+            }
+
             if (method != "POST" || parts.Length != 4) return NotFound(req);
 
             switch (parts[3].ToLowerInvariant())
@@ -244,8 +259,12 @@ namespace OpenLoop.Service.Web
                             : string.Equals(body.Action, "toggle", StringComparison.OrdinalIgnoreCase)
                                 ? _host.TogglePending(id, body.Index)
                                 : string.Equals(body.Action, "edit", StringComparison.OrdinalIgnoreCase)
-                                    ? _host.EditPending(id, body.Index, body.Text)
-                                    : _host.RemovePending(id, body.Index);
+                                    ? _host.EditPending(id, body.Index, body.Text, body.Expected)
+                                    : string.Equals(body.Action, "hold", StringComparison.OrdinalIgnoreCase)
+                                        ? _host.HoldPending(id, body.Index, true, body.Text)
+                                        : string.Equals(body.Action, "release", StringComparison.OrdinalIgnoreCase)
+                                            ? _host.HoldPending(id, body.Index, false, body.Text)
+                                            : _host.RemovePending(id, body.Index);
                     return ok ? Json(req, _host.Get(id)) : NotFound(req);
                 }
                 // 别的会话/壳推进来的自动提示（私信、Puppet 动作）：以仿用户消息入队，
@@ -374,6 +393,22 @@ namespace OpenLoop.Service.Web
                     }
                     return Json(req, new { ok = true });
                 }
+                // 详情页「清理临时产物」：删选中类目（整目录递归），只动工作区 .openloop\tmp
+                case "temp-clean":
+                {
+                    var body = ReadBody<TempCleanRequest>(req);
+                    var current = _host.Get(id);
+                    if (body == null || current == null)
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var result = OpenLoop.Core.Store.TempArtifacts.Apply(current.Workspace, body.Categories);
+                    return Json(req, new
+                    {
+                        ok = true,
+                        removed = result.RemovedCategories,
+                        freedBytes = result.FreedBytes,
+                        failed = result.Failed
+                    });
+                }
                 case "approval":
                 {
                     var body = ReadBody<ApprovalAnswer>(req);
@@ -482,6 +517,12 @@ namespace OpenLoop.Service.Web
             public int Limit { get; set; }
         }
 
+        /// <summary>「清理临时产物」请求体：勾选的类目名（.openloop\tmp 下的子目录名）。</summary>
+        private sealed class TempCleanRequest
+        {
+            public List<string> Categories { get; set; }
+        }
+
         private sealed class MessageRequest
         {
             public string Text { get; set; }
@@ -513,8 +554,10 @@ namespace OpenLoop.Service.Web
         {
             public int Index { get; set; }
             public string Action { get; set; }
-            /// <summary>action=edit 时的新正文。</summary>
+            /// <summary>action=edit 时的新正文；hold/release 时是「点编辑那一刻那一行的正文」。</summary>
             public string Text { get; set; }
+            /// <summary>action=edit 时点编辑那一刻的正文：对不上说明队列已变化，不改错条目。</summary>
+            public string Expected { get; set; }
         }
 
         private sealed class InterruptRequest

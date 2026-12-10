@@ -178,11 +178,12 @@ namespace OpenLoop.App
                 _ => WorkspaceLease.Heartbeat(workspace), null,
                 TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
 
-            // 在场壳清单：本壳退出时，被它拉起的 A 要能改守护正式壳（§2.5）
+            // 在场壳清单：A/I 父壳退出时据此改守护另一个壳（§2.5）。心跳带上本进程 Puppet 端点：
+            // 不带端点的那条对 A/I 没用（LiveEndpoint 只认登记了端点的活壳），Bot 退出时也就无从让渡。
             ShellRegistry.Register("bot", workspace, identity.Name, "");
             using var shellBeat = new System.Threading.Timer(
-                _ => ShellRegistry.Heartbeat(kind: "bot", workspace: workspace, name: identity.Name), null,
-                TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+                _ => ShellRegistry.Heartbeat(PuppetHost.Endpoint, "bot", workspace, identity.Name), null,
+                TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30));
 
             using var form = new MainForm(botMode: true, botWorkspace: workspace, botName: identity.Name);
 
