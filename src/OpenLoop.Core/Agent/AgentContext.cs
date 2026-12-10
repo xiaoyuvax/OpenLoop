@@ -119,6 +119,18 @@ namespace OpenLoop.Core.Agent
                 start--;
             }
 
+            // 预算超支回溯：已装下的尾部可能仍超预算（最近几条全是巨型 tool-result 时，
+            // 实测 33k 的尾巴把窗口占满，压缩换掉中间也降不下来，每轮空转打一次模型摘要）。
+            // 超出部分放回 middle 交给摘要，让尾部真正受 token 预算约束；至少留 1 条（否则没有上下文）。
+            if (keepTokens > 0)
+            {
+                while (start > 0 && rest.Count - start > 1 && tokens > keepTokens)
+                {
+                    tokens -= EstimateTokens(rest[start].Content) + 4;
+                    start++;
+                }
+            }
+
             if (start == rest.Count) start = rest.Count - 1;
             while (start > 0 && IsToolResult(rest[start])) start--;
             var tail = rest.Skip(start).ToList();

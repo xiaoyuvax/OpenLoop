@@ -1,17 +1,18 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Text;
-using Microsoft.Msagl.GraphViewerGdi;
-using Msagl = Microsoft.Msagl.Drawing;
-using MsaglPoint = Microsoft.Msagl.Core.Geometry.Point;
+using System.Windows.Forms;
 using OpenLoop.Service.Storage;
 
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 「会话关系图」页：用 MSAGL（微软 automatic-graph-layout）把会话间的衍生关系画成有向图。
-    /// 只画传进来的那些会话（标签栏开着的 ∪ 正在跑的，与列表视图同一口径），边来自 lineage 记录。
-    /// 取数与截断规则在 <see cref="SessionLineageGraph"/>（纯函数、有单测），这里只负责画与跳转。
-    /// 节点位置不落盘：每次打开按图重算布局并适配窗口。
+    /// 「会话关系图」页：把会话间的衍生关系画成从左到右的森林。
+    /// 只画传进来的那些会话（标签栏开着的 ∪ 正在跑的，与表格视图同一口径），边来自 lineage 记录。
+    /// 取数与截断在 <see cref="SessionLineageGraph"/>、排版在 <see cref="SessionLineageLayout"/>（都是纯函数、有单测），
+    /// 这里只负责画、拖动、缩放与跳转。
+    /// 节点位置不落盘：数据变了重排并适配窗口，用户拖过的偏移随这次数据一起清掉。
     /// </summary>
     internal sealed class SessionGraphView : UserControl
     {
@@ -20,13 +21,10 @@ namespace OpenLoop.App
         private readonly AntdUI.Label _lblLegend;
         private readonly AntdUI.Button _btnFit;
         private readonly AntdUI.Button _btnRefresh;
-        private readonly GViewer _viewer;
+        private readonly GraphCanvas _canvas;
 
         /// <summary>上一次画出来的图签名：节点集合/角色/标题/边/截断数没变就不重建（重建会重置用户的缩放与位置）。</summary>
         private string _signature;
-        private bool _fitPending;
-        /// <summary>最近一次点击的时间戳：GViewer 与它的 DrawingPanel 各挂了一份点击，同一次点击别开两次页。</summary>
-        private int _lastClickTick;
         /// <summary>最近一次取数的时间戳：刷新节流用（取数要读 lineage.json）。</summary>
         private int _lastRefreshTick;
 
@@ -50,7 +48,7 @@ namespace OpenLoop.App
                 Font = new Font("Segoe UI", 8.5F),
                 ForeColor = UiStyle.Muted,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Text = LegendText(),
+                Text = Localization.T("每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放"),
                 Margin = new Padding(0)
             };
             _btnFit = new AntdUI.Button
@@ -61,7 +59,6 @@ namespace OpenLoop.App
                 Text = Localization.T("适应窗口"),
                 Margin = new Padding(0, Dip(3), Dip(8), Dip(3))
             };
-            _btnFit.Click += (_, _) => FitGraph();
             _btnRefresh = new AntdUI.Button
             {
                 Dock = DockStyle.Fill,
@@ -71,7 +68,6 @@ namespace OpenLoop.App
                 Text = Localization.T("Refresh"),
                 Margin = new Padding(0, Dip(3), Dip(8), Dip(3))
             };
-            _btnRefresh.Click += (_, _) => { _signature = null; RefreshGraph(force: true); };
             _lblCount = new AntdUI.Label
             {
                 Dock = DockStyle.Fill,
@@ -86,35 +82,12 @@ namespace OpenLoop.App
             _bar.Controls.Add(_btnRefresh, 2, 0);
             _bar.Controls.Add(_lblCount, 3, 0);
 
-            _viewer = new GViewer
-            {
-                Dock = DockStyle.Fill,
-                ToolBarIsVisible = false,
-                NavigationVisible = false,
-                LayoutEditingEnabled = false,
-                SaveButtonVisible = false,
-                SaveAsImageEnabled = false,
-                SaveAsMsaglEnabled = false,
-                SaveGraphButtonVisible = false,
-                SaveInVectorFormatEnabled = false,
-                LayoutAlgorithmSettingsButtonVisible = false,
-                UndoRedoButtonsVisible = false,
-                EdgeInsertButtonVisible = false,
-                // 同步算布局：200 个节点实测 100ms 量级，异步的话赋值后拿不到坐标，适配窗口会算错
-                AsyncLayout = false,
-                OutsideAreaBrush = new SolidBrush(UiStyle.Page)
-            };
-            // 点节点 = 打开那条会话：优先用 GViewer 自己维护的命中对象，取不到再按变换反算坐标
-            _viewer.MouseClick += (_, e) => OnNodeClicked(e.Location);
-            if (_viewer.DrawingPanel is Control panel) panel.MouseClick += (_, e) => OnNodeClicked(e.Location);
-            _viewer.SizeChanged += (_, _) =>
-            {
-                if (!_fitPending) return;
-                _fitPending = false;
-                FitGraph();
-            };
+            _canvas = new GraphCanvas { Dock = DockStyle.Fill };
+            _canvas.OpenRequested += (id, role) => OpenRequested?.Invoke(id, role);
+            _btnFit.Click += (_, _) => _canvas.Fit();
+            _btnRefresh.Click += (_, _) => { _signature = null; RefreshGraph(force: true); };
 
-            Controls.Add(_viewer);
+            Controls.Add(_canvas);
             Controls.Add(_bar);
             ResumeLayout(false);
         }
@@ -125,7 +98,7 @@ namespace OpenLoop.App
         /// <summary>点了某个节点：宿主负责把对应会话页摆到前台。</summary>
         internal event Action<string, string> OpenRequested;
 
-        /// <summary>页不在前台就不重算布局（与表格视图同一套节拍约定）。</summary>
+        /// <summary>页不在前台就不重算（与表格视图同一套节拍约定）。</summary>
         internal void SetActive(bool active)
         {
             if (active) RefreshGraph(force: true);
@@ -133,7 +106,7 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 按当前数据重画。签名（节点集合/角色/标题/边/截断数）没变就不动——
-        /// 重建会重置用户的缩放与节点位置。宿主每次状态刷新都会调它，所以按 1 秒节流：
+        /// 重建会重置用户的缩放与拖动。宿主每次状态刷新都会调它，所以按 1 秒节流：
         /// 取数要读 lineage.json，不值得跟着 3 秒同步和每次状态变化反复读盘。
         /// </summary>
         /// <param name="force">true = 忽略节流（点刷新按钮、切回前台时用）。</param>
@@ -147,7 +120,10 @@ namespace OpenLoop.App
             string signature = Signature(graph);
             if (string.Equals(signature, _signature, StringComparison.Ordinal)) return;
             _signature = signature;
-            Draw(graph);
+            _canvas.Load(graph);
+            _lblCount.Text = graph.Truncated
+                ? string.Format(Localization.T("关系图节点截断"), graph.Nodes.Count, graph.Dropped)
+                : string.Format(Localization.T("关系图节点数"), graph.Nodes.Count);
         }
 
         private static string Signature(LineageGraph graph)
@@ -162,148 +138,469 @@ namespace OpenLoop.App
             return text.ToString();
         }
 
-        private void Draw(LineageGraph model)
-        {
-            var graph = new Msagl.Graph("lineage")
-            {
-                Attr =
-                {
-                    // 从左到右：源会话在左、衍生会话在右，和「衍生」这个方向一致
-                    LayerDirection = Msagl.LayerDirection.LR,
-                    NodeSeparation = 24,
-                    LayerSeparation = 56,
-                    MinNodeWidth = 90,
-                    MinNodeHeight = 34,
-                    BackgroundColor = ToMsagl(UiStyle.Page)
-                }
-            };
-
-            string font = SystemFonts.MessageBoxFont?.Name ?? "Microsoft YaHei UI";
-            foreach (var node in model.Nodes)
-            {
-                var item = graph.AddNode(node.Id);
-                item.UserData = node;
-                item.LabelText = LabelOf(node);
-                item.Label.FontName = font;
-                item.Label.FontSize = 9;
-                item.Attr.Shape = Msagl.Shape.Box;
-                bool loop = string.Equals(node.Role, "loop", StringComparison.OrdinalIgnoreCase);
-                item.Attr.FillColor = loop ? ToMsagl(Color.FromArgb(243, 235, 255)) : ToMsagl(Color.FromArgb(232, 241, 255));
-                item.Attr.Color = loop ? ToMsagl(UiStyle.Loop) : ToMsagl(UiStyle.Accent);
-                item.Attr.LineWidth = 1;
-                item.Attr.Padding = 4;
-            }
-
-            foreach (var edge in model.Edges)
-            {
-                var item = graph.AddEdge(edge.From, edge.To);
-                item.UserData = edge;
-                item.Attr.Color = ToMsagl(UiStyle.Muted);
-                item.Attr.LineWidth = 1;
-                item.Attr.ArrowheadAtTarget = Msagl.ArrowStyle.Normal;
-                string text = PurposeText(edge.Purpose);
-                if (text.Length == 0) continue;
-                item.LabelText = text;
-                item.Label.FontName = font;
-                item.Label.FontSize = 8;
-                item.Label.FontColor = ToMsagl(UiStyle.Muted);
-            }
-
-            _viewer.Graph = graph;
-            // 布局在赋值时同步算完（AsyncLayout=false）：这里可以直接按算好的包围盒适配窗口。
-            // 控件还没有尺寸时 FitGraph 会记下待办，等 SizeChanged 再补。
-            _fitPending = true;
-            FitGraph();
-            _lblCount.Text = model.Truncated
-                ? string.Format(Localization.T("关系图节点截断"), model.Nodes.Count, model.Dropped)
-                : string.Format(Localization.T("关系图节点数"), model.Nodes.Count);
-        }
-
-        private void FitGraph()
-        {
-            if (_viewer.IsDisposed) return;
-            if (_viewer.ClientSize.Width <= 0 || _viewer.ClientSize.Height <= 0)
-            {
-                _fitPending = true;
-                return;
-            }
-            _fitPending = false;
-            try { _viewer.FitGraphBoundingBox(); }
-            catch (Exception ex) { AppLog.Warn("关系图适配窗口失败：" + ex.Message); }
-        }
-
-        private void OnNodeClicked(System.Drawing.Point location)
-        {
-            // GViewer 的 MouseClick 与 DrawingPanel 的 MouseClick 会各来一次：同一次点击只处理一遍
-            int tick = Environment.TickCount;
-            if (tick - _lastClickTick < 200) return;
-            var hit = _viewer.ObjectUnderMouseCursor
-                      ?? _viewer.SelectedObject as Msagl.IViewerObject;
-            var data = hit?.DrawingObject is Msagl.Node node ? node.UserData as LineageNode : null;
-            data ??= HitNode(location);
-            if (data == null) return;
-            _lastClickTick = tick;
-            OpenRequested?.Invoke(data.Id, data.Role);
-        }
-
-        /// <summary>
-        /// 兜底命中：GViewer 的命中对象要靠它自己的鼠标事件维护，没走过 MouseMove 时为空。
-        /// 拿视图变换的逆把点换算回图坐标，再看落在哪个节点的包围盒里。
-        /// </summary>
-        private LineageNode HitNode(System.Drawing.Point location)
-        {
-            var graph = _viewer.Graph;
-            if (graph == null) return null;
-            try
-            {
-                var point = _viewer.Transform.Inverse * new MsaglPoint(location.X, location.Y);
-                foreach (var node in graph.Nodes)
-                    if (node.BoundingBox.Contains(point)) return node.UserData as LineageNode;
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("关系图命中失败：" + ex.Message);
-            }
-            return null;
-        }
-
-        /// <summary>节点两行：标题 + 会话 id（id 是回溯与跳转的唯一依据，标题可能重名）。</summary>
-        private static string LabelOf(LineageNode node)
-        {
-            string title = node.Title ?? "";
-            if (title.Length > 28) title = title[..28] + "…";
-            if (title.Length == 0) title = node.Id;
-            return title + "\n" + node.Id;
-        }
-
-        private static string PurposeText(string purpose) => purpose switch
-        {
-            SessionLineage.Fork => Localization.T("分叉"),
-            SessionLineage.Complain => Localization.T("发起自"),
-            SessionLineage.Transfer => Localization.T("转交"),
-            SessionLineage.Collab => Localization.T("协作"),
-            SessionLineage.New => Localization.T("新建"),
-            SessionLineage.TargetEdit => Localization.T("目标编辑"),
-            SessionLineage.Btw => Localization.T("旁路"),
-            _ => purpose ?? ""
-        };
-
-        private static string LegendText()
-            => Localization.T("Worker 会话") + " · " + Localization.T("Loop 会话") + " · "
-               + Localization.T("箭头指向衍生会话");
-
-        private static Msagl.Color ToMsagl(System.Drawing.Color color) => new(color.R, color.G, color.B);
-
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
-        protected override void Dispose(bool disposing)
+        /// <summary>
+        /// 画布本身：纯 GDI+ 绘制，节点是圆角带窄阴影的卡片。
+        /// 布局坐标即 1:1 像素，缩放平移只动画布变换；点击、拖动都先换算回图坐标再做命中。
+        /// </summary>
+        private sealed class GraphCanvas : Control
         {
-            if (disposing)
+            /// <summary>衍生关系配色（同一条 lineage 同色）：取自 Antd 色板，深浅都够看清边框与淡底。</summary>
+            private static readonly Color[] Palette =
+            [
+                Color.FromArgb(22, 119, 255),
+                Color.FromArgb(114, 46, 209),
+                Color.FromArgb(82, 196, 26),
+                Color.FromArgb(250, 140, 22),
+                Color.FromArgb(19, 194, 194),
+                Color.FromArgb(235, 47, 150),
+                Color.FromArgb(47, 84, 235),
+                Color.FromArgb(212, 136, 6)
+            ];
+
+            private static readonly StringFormat Tight = new(StringFormat.GenericTypographic)
             {
-                if (_viewer.OutsideAreaBrush is IDisposable brush) brush.Dispose();
-                _viewer.Dispose();
+                FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip
+            };
+            private static readonly StringFormat LeftText = new()
+            {
+                FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip,
+                Trimming = StringTrimming.EllipsisCharacter
+            };
+            private static readonly StringFormat CenteredText = new()
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip,
+                Trimming = StringTrimming.EllipsisCharacter
+            };
+
+            private readonly Font _titleFont;
+            private readonly Font _idFont;
+            private readonly Font _purposeFont;
+            private readonly Bitmap _measureSurface = new(1, 1);
+            private readonly Graphics _measure;
+
+            private readonly List<Visual> _visuals = [];
+            private readonly Dictionary<string, Visual> _byId = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, LineageNode> _meta = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, PointF> _offsets = new(StringComparer.OrdinalIgnoreCase);
+
+            private LineageGraph _model = new();
+            private LineageLayout _layout = new();
+            private float _scale = 1F;
+            private PointF _pan;
+            private bool _fitPending;
+
+            private Visual _dragVisual;
+            private PointF _dragStart;
+            private PointF _dragPan;
+            private PointF _dragOffset;
+            private bool _dragged;
+
+            public GraphCanvas()
+            {
+                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint
+                         | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                BackColor = UiStyle.Page;
+                string family = SystemFonts.MessageBoxFont?.Name ?? "Microsoft YaHei UI";
+                _titleFont = new Font(family, 10.5F);
+                _idFont = new Font(family, 8.5F);
+                _purposeFont = new Font(family, 8F);
+                _measure = Graphics.FromImage(_measureSurface);
             }
-            base.Dispose(disposing);
+
+            internal event Action<string, string> OpenRequested;
+
+            internal void Load(LineageGraph graph)
+            {
+                _model = graph ?? new LineageGraph();
+                _visuals.Clear();
+                _byId.Clear();
+                _meta.Clear();
+                _offsets.Clear();
+                _scale = 1F;
+                _pan = PointF.Empty;
+
+                foreach (var node in _model.Nodes)
+                    if (node != null && !string.IsNullOrWhiteSpace(node.Id)) _meta[node.Id] = node;
+
+                _layout = SessionLineageLayout.Build(_model, Measure);
+                foreach (var place in _layout.Nodes)
+                {
+                    _meta.TryGetValue(place.Id, out var node);
+                    string title = TitleOf(place.Id, node?.Title);
+                    var visual = new Visual
+                    {
+                        Place = place,
+                        Title = title,
+                        Id = place.Id,
+                        TitleSize = MeasureText(title, _titleFont),
+                        IdSize = MeasureText(place.Id, _idFont),
+                        Color = Ink(Palette[Math.Abs(place.Branch) % Palette.Length])
+                    };
+                    _visuals.Add(visual);
+                    _byId[place.Id] = visual;
+                }
+
+                _fitPending = true;
+                Fit();
+                Invalidate();
+            }
+
+            internal void Fit()
+            {
+                var content = ContentBounds();
+                if (content.Width <= 0 || content.Height <= 0) return;
+                if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+                {
+                    _fitPending = true;
+                    return;
+                }
+                _fitPending = false;
+                float pad = Dip(18F);
+                float width = Math.Max(1F, ClientSize.Width - pad * 2);
+                float height = Math.Max(1F, ClientSize.Height - pad * 2);
+                double scale = Math.Min(width / content.Width, height / content.Height);
+                _scale = Math.Clamp((float)scale, 0.15F, 1.35F);
+                _pan = new PointF(
+                    (ClientSize.Width - content.Width * _scale) / 2 - content.X * _scale,
+                    (ClientSize.Height - content.Height * _scale) / 2 - content.Y * _scale);
+                Invalidate();
+            }
+
+            protected override void OnSizeChanged(EventArgs e)
+            {
+                base.OnSizeChanged(e);
+                if (_fitPending) Fit();
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var graphics = e.Graphics;
+                graphics.Clear(UiStyle.Page);
+                if (_layout.IsEmpty)
+                {
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var brush = new SolidBrush(UiStyle.Muted))
+                        graphics.DrawString(Localization.T("没有可画的会话"), _idFont, brush,
+                            new RectangleF(0, 0, ClientSize.Width, ClientSize.Height), CenteredText);
+                    return;
+                }
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                graphics.ScaleTransform(_scale, _scale);
+                graphics.TranslateTransform(_pan.X, _pan.Y);
+
+                foreach (var edge in _model.Edges)
+                {
+                    if (edge == null) continue;
+                    if (!_byId.TryGetValue(edge.From ?? "", out var from)) continue;
+                    if (!_byId.TryGetValue(edge.To ?? "", out var to)) continue;
+                    DrawEdge(graphics, from, to, edge.Purpose);
+                }
+                foreach (var visual in _visuals) DrawNode(graphics, visual);
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                Focus();
+                _dragStart = e.Location;
+                _dragPan = _pan;
+                _dragVisual = HitTest(e.Location);
+                _dragOffset = _dragVisual != null && _offsets.TryGetValue(_dragVisual.Id, out var offset)
+                    ? offset
+                    : PointF.Empty;
+                _dragged = false;
+                Capture = true;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (!Capture || e.Button == MouseButtons.None)
+                {
+                    Cursor = HitTest(e.Location) != null ? Cursors.Hand : Cursors.Default;
+                    return;
+                }
+                float dx = e.X - _dragStart.X;
+                float dy = e.Y - _dragStart.Y;
+                if (!_dragged && Math.Abs(dx) + Math.Abs(dy) < Dip(4F)) return;
+                _dragged = true;
+                if (_dragVisual != null)
+                {
+                    _offsets[_dragVisual.Id] = new PointF(_dragOffset.X + dx / _scale, _dragOffset.Y + dy / _scale);
+                }
+                else
+                {
+                    _pan = new PointF(_dragPan.X + dx, _dragPan.Y + dy);
+                }
+                Invalidate();
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (Capture) Capture = false;
+                // 双击时第二次抬起 e.Clicks=2：只认第一次，别连开两次会话页
+                if (!_dragged && e.Clicks <= 1 && _dragVisual != null)
+                {
+                    string role = _meta.TryGetValue(_dragVisual.Id, out var node) ? node?.Role ?? "" : "";
+                    OpenRequested?.Invoke(_dragVisual.Id, role);
+                }
+                _dragVisual = null;
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                if (_layout.IsEmpty) return;
+                float next = Math.Clamp(_scale * (e.Delta > 0 ? 1.12F : 1F / 1.12F), 0.15F, 4F);
+                if (Math.Abs(next - _scale) < 0.0001F) return;
+                var anchor = ToGraph(new PointF(e.X, e.Y));
+                _scale = next;
+                _pan = new PointF(e.X - anchor.X * _scale, e.Y - anchor.Y * _scale);
+                Invalidate();
+            }
+
+            protected override void OnMouseDoubleClick(MouseEventArgs e)
+            {
+                base.OnMouseDoubleClick(e);
+                if (HitTest(e.Location) == null) Fit();
+            }
+
+            private void DrawNode(Graphics graphics, Visual visual)
+            {
+                var rect = NodeRect(visual);
+                float radius = Dip(10F);
+                float drop = Dip(2.5F);
+
+                // 窄阴影：两层几乎重合的圆角矩形，外层更淡，像卡片贴着页面而不是浮起来的重投影。
+                using (var soft = RoundedPath(rect, radius, drop * 0.5F, drop + Dip(1.5F)))
+                using (var brush = new SolidBrush(Color.FromArgb(12, 0, 0, 0)))
+                    graphics.FillPath(brush, soft);
+                using (var tight = RoundedPath(rect, radius, drop * 0.35F, drop * 0.7F))
+                using (var brush = new SolidBrush(Color.FromArgb(22, 0, 0, 0)))
+                    graphics.FillPath(brush, tight);
+
+                using (var body = RoundedPath(rect, radius, 0F, 0F))
+                {
+                    using (var fill = new SolidBrush(Tint(visual.Color))) graphics.FillPath(fill, body);
+                    using (var pen = new Pen(visual.Color, Math.Max(1F, Dip(1.4F)) / _scale)) graphics.DrawPath(pen, body);
+                }
+
+                float pad = Dip(14F);
+                float gap = Dip(5F);
+                float total = visual.TitleSize.Height + visual.IdSize.Height + gap;
+                float top = rect.Y + (rect.Height - total) / 2;
+                var titleRect = new RectangleF(rect.X + pad, top, rect.Width - pad * 2, visual.TitleSize.Height);
+                var idRect = new RectangleF(rect.X + pad, top + visual.TitleSize.Height + gap,
+                    rect.Width - pad * 2, visual.IdSize.Height);
+
+                using (var titleBrush = new SolidBrush(UiStyle.Text))
+                    graphics.DrawString(visual.Title, _titleFont, titleBrush, titleRect, LeftText);
+                using (var idBrush = new SolidBrush(UiStyle.Muted))
+                    graphics.DrawString(visual.Id, _idFont, idBrush, idRect, LeftText);
+            }
+
+            private void DrawEdge(Graphics graphics, Visual from, Visual to, string purpose)
+            {
+                var a = NodeRect(from);
+                var b = NodeRect(to);
+                var start = new PointF(a.Right, a.Y + a.Height / 2);
+                var end = new PointF(b.Left, b.Y + b.Height / 2);
+                float bend = Math.Max(Dip(26F), Math.Abs(end.X - start.X) * 0.42F);
+                var first = new PointF(start.X + bend, start.Y);
+                var second = new PointF(end.X - bend, end.Y);
+
+                using (var path = new GraphicsPath())
+                {
+                    path.AddBezier(start, first, second, end);
+                    using (var pen = new Pen(Color.FromArgb(135, to.Color), Math.Max(1F, Dip(1.3F)) / _scale)
+                           { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                        graphics.DrawPath(pen, path);
+                }
+                DrawArrow(graphics, to.Color, second, end);
+
+                string text = PurposeText(purpose);
+                if (text.Length == 0) return;
+                float length = Distance(start, end);
+                if (length * _scale < Dip(96F)) return;
+                var middle = BezierPoint(start, first, second, end, 0.5F);
+                var textSize = MeasureText(text, _purposeFont);
+                var chip = new RectangleF(middle.X - textSize.Width / 2 - Dip(4F),
+                    middle.Y - textSize.Height / 2 - Dip(1F), textSize.Width + Dip(8F), textSize.Height + Dip(2F));
+                using (var background = new SolidBrush(Color.FromArgb(226, UiStyle.Page)))
+                    graphics.FillRectangle(background, chip);
+                using (var brush = new SolidBrush(UiStyle.Muted))
+                    graphics.DrawString(text, _purposeFont, brush, chip, CenteredText);
+            }
+
+            /// <summary>箭头画在曲线末端（子节点左侧）：尺寸按屏幕像素算，缩放时不会变形。</summary>
+            private void DrawArrow(Graphics graphics, Color color, PointF from, PointF tip)
+            {
+                float dx = tip.X - from.X;
+                float dy = tip.Y - from.Y;
+                float length = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (length < 0.001F) return;
+                float unitX = dx / length;
+                float unitY = dy / length;
+                float arrow = Dip(9F) / _scale;
+                float half = arrow * 0.45F;
+                var back = new PointF(tip.X - unitX * arrow, tip.Y - unitY * arrow);
+                var wing = new PointF(back.X - unitY * half, back.Y + unitX * half);
+                var other = new PointF(back.X + unitY * half, back.Y - unitX * half);
+                using (var brush = new SolidBrush(color))
+                    graphics.FillPolygon(brush, [tip, wing, other]);
+            }
+
+            private Visual HitTest(Point location)
+            {
+                if (_layout.IsEmpty) return null;
+                var point = ToGraph(location);
+                for (int i = _visuals.Count - 1; i >= 0; i--)
+                {
+                    if (!NodeRect(_visuals[i]).Contains(new PointF(point.X, point.Y))) continue;
+                    return _visuals[i];
+                }
+                return null;
+            }
+
+            private RectangleF NodeRect(Visual visual)
+            {
+                var place = visual.Place;
+                _offsets.TryGetValue(visual.Id, out var offset);
+                return new RectangleF((float)place.X + offset.X, (float)place.Y + offset.Y,
+                    (float)place.Width, (float)place.Height);
+            }
+
+            private RectangleF ContentBounds()
+            {
+                RectangleF bounds = RectangleF.Empty;
+                bool any = false;
+                foreach (var visual in _visuals)
+                {
+                    var rect = NodeRect(visual);
+                    bounds = any ? RectangleF.Union(bounds, rect) : rect;
+                    any = true;
+                }
+                return any ? bounds : RectangleF.Empty;
+            }
+
+            private LineageSize Measure(LineageNode node)
+            {
+                string title = TitleOf(node?.Id, node?.Title);
+                var titleSize = MeasureText(title, _titleFont);
+                var idSize = string.IsNullOrEmpty(node?.Id) ? SizeF.Empty : MeasureText(node.Id, _idFont);
+                float width = Math.Max(Math.Max(titleSize.Width, idSize.Width) + Dip(30F), Dip(150F));
+                float height = titleSize.Height + idSize.Height + Dip(22F);
+                return new LineageSize(width, height);
+            }
+
+            private SizeF MeasureText(string text, Font font)
+            {
+                if (string.IsNullOrEmpty(text)) return SizeF.Empty;
+                try { return _measure.MeasureString(text, font, PointF.Empty, Tight); }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("关系图文本量尺失败：" + ex.Message);
+                    return new SizeF(text.Length * font.Size, font.Height);
+                }
+            }
+
+            private PointF ToGraph(PointF screen)
+                => new((screen.X - _pan.X) / _scale, (screen.Y - _pan.Y) / _scale);
+
+            private PointF ToGraph(Point screen) => ToGraph(new PointF(screen.X, screen.Y));
+
+            private float Dip(float value) => value * DeviceDpi / 96F;
+
+            private static string TitleOf(string id, string title)
+            {
+                string text = (title ?? "").Trim();
+                if (text.Length == 0) text = id ?? "";
+                if (text.Length > 28) text = text[..28] + "…";
+                return text;
+            }
+
+            /// <summary>卡片底：在主题底色上叠 12% 关系色（浅色主题下与白底同色，深色主题跟随暗底）。</summary>
+            private static Color Tint(Color color) => Blend(UiStyle.Surface, color, 12);
+
+            /// <summary>深色主题下关系色提亮一档，否则边框与连线在暗底上发闷。</summary>
+            private static Color Ink(Color color)
+                => UiStyle.Theme == AppTheme.Dark ? Blend(color, Color.White, 25) : color;
+
+            private static Color Blend(Color baseColor, Color accent, int percent)
+                => Color.FromArgb(255,
+                    (baseColor.R * (100 - percent) + accent.R * percent) / 100,
+                    (baseColor.G * (100 - percent) + accent.G * percent) / 100,
+                    (baseColor.B * (100 - percent) + accent.B * percent) / 100);
+
+            private static GraphicsPath RoundedPath(RectangleF rect, float radius, float dx, float dy)
+            {
+                var box = new RectangleF(rect.X + dx, rect.Y + dy, rect.Width, rect.Height);
+                float diameter = Math.Min(Math.Max(2F, radius * 2), Math.Min(box.Width, box.Height));
+                var path = new GraphicsPath();
+                path.AddArc(box.X, box.Y, diameter, diameter, 180, 90);
+                path.AddArc(box.Right - diameter, box.Y, diameter, diameter, 270, 90);
+                path.AddArc(box.Right - diameter, box.Bottom - diameter, diameter, diameter, 0, 90);
+                path.AddArc(box.X, box.Bottom - diameter, diameter, diameter, 90, 90);
+                path.CloseFigure();
+                return path;
+            }
+
+            private static float Distance(PointF a, PointF b)
+            {
+                float dx = b.X - a.X;
+                float dy = b.Y - a.Y;
+                return (float)Math.Sqrt(dx * dx + dy * dy);
+            }
+
+            private static PointF BezierPoint(PointF p0, PointF p1, PointF p2, PointF p3, float t)
+            {
+                float u = 1F - t;
+                float a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+                return new PointF(
+                    a * p0.X + b * p1.X + c * p2.X + d * p3.X,
+                    a * p0.Y + b * p1.Y + c * p2.Y + d * p3.Y);
+            }
+
+            private static string PurposeText(string purpose) => purpose switch
+            {
+                SessionLineage.Fork => Localization.T("分叉"),
+                SessionLineage.Complain => Localization.T("发起自"),
+                SessionLineage.Transfer => Localization.T("转交"),
+                SessionLineage.Collab => Localization.T("协作"),
+                SessionLineage.New => Localization.T("新建"),
+                SessionLineage.TargetEdit => Localization.T("目标编辑"),
+                SessionLineage.Btw => Localization.T("旁路"),
+                _ => purpose ?? ""
+            };
+
+            private sealed class Visual
+            {
+                public LineagePlacement Place;
+                public string Title;
+                public string Id;
+                public SizeF TitleSize;
+                public SizeF IdSize;
+                public Color Color;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    _measure.Dispose();
+                    _measureSurface.Dispose();
+                    _titleFont.Dispose();
+                    _idFont.Dispose();
+                    _purposeFont.Dispose();
+                }
+                base.Dispose(disposing);
+            }
         }
     }
 }

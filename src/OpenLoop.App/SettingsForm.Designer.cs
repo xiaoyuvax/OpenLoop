@@ -342,6 +342,7 @@ namespace OpenLoop.App
             _footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _footer.Margin = new Padding(0);
 
+            _tabs.Name = "settingsTabs";   // 供 Puppet 测试面按名定位（AntdUI 页签无默认 Name，TestSurface 按文本会撞上别的 Tabs/按钮）
             _tabs.Dock = DockStyle.Fill;
             _tabs.Type = AntdUI.TabType.Card;   // 卡片型页签：页头有边框与底色区分，可切换性可见（与设置页、Harness 页同一套外观）
             _tabs.Margin = new Padding(0);

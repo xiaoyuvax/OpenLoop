@@ -86,10 +86,15 @@ namespace OpenLoop.Core.Agent
 
             // 尾部（最近几条）自己就超过阈值时，压缩只会把中间换成「摘要的摘要」、长度不再下降；
             // 没有这道闸，RunAsync 会一直重入本步，每圈打一次模型，永不结束。
-            // 比较基准必须与 compressed 同源（本地估算）：before 可能是上游实测值，估算恒小于实测，
-            // 拿估算去比实测会把这道闸废掉（永远判定「压下来了」→ 压缩无效时无限重入打模型）。
+            // 比较基准必须与 before 同源：before 可能是上游实测值（usage.prompt_tokens），
+            // 本地估算对代码/工具结果严重偏低，拿估算去比实测会把这道闸废掉
+            // （实测 33.7k 的窗口空转压缩：估算压后 < 估算压前恒成立，每轮都重入打摘要）。
+            // 压缩后没有上游实测可用，只能用本地估算——但同一批消息内估算与实测成比例，
+            // 相对比较就能分辨「真压下来了」与「空转」。要求压后 < 压前 × 0.8（至少压掉 20%）
+            // 才允许重入；空转（压后 ≈ 压前，如 33.7k→33.7k）直接 Pass。
+            int estimatedBefore = AgentContext.EstimateTokens(state.Messages);
             if (compressed == null
-                || AgentContext.EstimateTokens(compressed) >= AgentContext.EstimateTokens(state.Messages))
+                || AgentContext.EstimateTokens(compressed) >= estimatedBefore * 0.8)
                 return AgentStepResult.Pass;
 
             state.Result.Guards.Compressions++;

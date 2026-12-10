@@ -90,6 +90,29 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(7, middle.Count);
         }
 
+        [Fact]
+        public void SplitBacksOffOversizedTailBackIntoMiddle()
+        {
+            // 实测场景：最近几条是巨型 tool-result（如轮 14 压缩后仍留 33k 尾巴），
+            // 只按条数回溯会全部装进尾部，窗口被占满、压缩再也降不下去、每轮空转打摘要。
+            // 预算超支时把尾部前面超出的部分放回 middle，让压缩真能把尾巴降下来。
+            var messages = new List<LlmMessage>
+            {
+                new("user", "old-a"),
+                new("assistant", "tool-call: {\"tool\":\"old\"}"),
+                new("user", "tool-result: " + new string('話', 600)), // ~600 token
+                new("assistant", "tool-call: {\"tool\":\"recent\"}"),
+                new("user", "tool-result: " + new string('話', 600)), // ~600 token，预算 500 时超支
+            };
+
+            var (_, middle, tail) = AgentContext.SplitForCompression(messages, 4, 500);
+
+            // 超预算的那条放回 middle；尾部至少留 1 条
+            Assert.Contains(tail, m => AgentContext.IsToolResult(m));
+            Assert.Contains(middle, m => AgentContext.IsToolResult(m));
+            Assert.Equal(2, tail.Count); // 最后一次配对 (call+result) 留下
+        }
+
         [Theory]
         [InlineData("模型接口返回 400：This model's maximum context length is 131072 tokens")]
         [InlineData("provider.context_length_exceeded：Input is too long for requested model")]

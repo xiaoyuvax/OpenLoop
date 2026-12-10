@@ -266,13 +266,14 @@ namespace OpenLoop.App.Remote
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
                 if (added.User != null)
                     added.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(added.UserText).Host;
-                // 位置 = 前面 ri 个远端轮（已匹配的取本体下标 +1，缺的上一轮刚插入）序列的结尾。
-                // 顺序插入：每个插入的轮立刻进本体，下一轮的 pos 自然把它算进去。
+                // 位置 = 远端前面最后一个轮在本体里的位置之后（插入的轮也已回填进 matched，
+                // 下一轮自然算进去；顺序插入保证前 ri 个轮都已在本体里）
                 int pos = 0;
-                for (int k = 0; k < ri; k++)
-                    if (matched[k] != null) pos = Host.Book.IndexOf(matched[k]) + 1;
-                    else pos++;   // 上一轮刚插入的那条：本体里就在前一轮之后
+                for (int k = 0; k < ri; k++) pos = Host.Book.IndexOf(matched[k]) + 1;
                 Host.Book.InsertTurn(pos, added);
+                // 回填匹配表：下面的映射循环按它取这一轮的本地对象（local 是插入前的快照，装不下新轮，
+                // 按位置取会越界；修剪过的轮 local 里也还留着，位置同样对不上）
+                matched[ri] = added;
                 if (!string.IsNullOrEmpty(remote.Checkpoint)) Host.RememberCheckpoint(added, remote.Checkpoint);
                 structure = true;
             }
@@ -280,7 +281,7 @@ namespace OpenLoop.App.Remote
             for (int i = 0; i < turns.Count; i++)
             {
                 var remote = turns[i];
-                var turn = local[i];
+                var turn = matched[i];
                 turn.ReasoningText = remote.Reasoning ?? "";
                 turn.ToolCallLines = remote.ToolLines ?? "";
                 turn.ToolDetails.Clear();

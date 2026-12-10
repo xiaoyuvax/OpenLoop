@@ -3718,6 +3718,12 @@
   <data name="箭头指向衍生会话" xml:space="preserve">
     <value>箭头指向衍生会话</value>
   </data>
+  <data name="每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放" xml:space="preserve">
+    <value>每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放</value>
+  </data>
+  <data name="没有可画的会话" xml:space="preserve">
+    <value>没有可画的会话（打开或运行中的会话才出现在这里）</value>
+  </data>
   <data name="关系图节点数" xml:space="preserve">
     <value>{0} 个会话</value>
   </data>

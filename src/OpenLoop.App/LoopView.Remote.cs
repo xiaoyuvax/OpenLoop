@@ -79,22 +79,32 @@ namespace OpenLoop.App
         private async Task EnqueueViaIAsync(string text, string tag, bool immediate,
             IReadOnlyList<string> files, string noticeKind)
         {
+            LoopSessionSnapshot snapshot = null;
             try
             {
-                var snapshot = await PostEnsuringSessionAsync(() => SessionClient.SessionSendAsync(_sessionId, tag ?? "task", text,
+                snapshot = await PostEnsuringSessionAsync(() => SessionClient.SessionSendAsync(_sessionId, tag ?? "task", text,
                     CancellationToken.None, immediate: immediate, imageModel: _imageModel, paths: files,
                     context: MentionPicker.Context(text, MentionTargets(), SessionView.MentionTurns(_workspace)),
                     noticeKind: noticeKind));
-                if (snapshot != null) ApplyLoopSnapshot(snapshot);
-                else Notify(Localization.T("Loop 不可用"),
-                    Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
-                    error: true);
             }
             catch (Exception ex)
             {
                 AppLog.Warn("排队到 I 失败：" + ex.Message);
                 Notify(Localization.T("排队失败"), ex.Message, error: true);
                 if (_txtInput.Text.Trim().Length == 0) _txtInput.Text = text;
+                return;
+            }
+            if (snapshot != null)
+            {
+                // 消息已成功入队：镜像失败只是视图没跟上，别弹「排队失败」误导、也别把正文放回输入框（会重复发送）
+                try { ApplyLoopSnapshot(snapshot); }
+                catch (Exception ex) { AppLog.Warn("排队后镜像快照失败：" + ex.Message); }
+            }
+            else
+            {
+                Notify(Localization.T("Loop 不可用"),
+                    Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
+                    error: true);
             }
         }
 
@@ -115,23 +125,29 @@ namespace OpenLoop.App
         /// <summary>外部投递（协作/私信/自愈继续）：走 I 的 /notice 入队，回包镜像。</summary>
         private async Task NoticeViaIAsync(string text, string tag)
         {
+            LoopSessionSnapshot snapshot = null;
             try
             {
-                var snapshot = await PostEnsuringSessionAsync(
+                snapshot = await PostEnsuringSessionAsync(
                     () => SessionClient.SessionNoticeAsync(_sessionId, text, tag));
-                if (snapshot != null) ApplyLoopSnapshot(snapshot);
-                else
-                {
-                    AppLog.Warn("投递提示到 I 失败：I 上没有这个会话且登记失败：" + _sessionId);
-                    Notify(Localization.T("Loop 不可用"),
-                        Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
-                        error: true);
-                }
             }
             catch (Exception ex)
             {
                 AppLog.Warn("投递提示到 I 失败：" + ex.Message);
                 Notify(Localization.T("投递失败"), ex.Message, error: true);
+                return;
+            }
+            if (snapshot != null)
+            {
+                try { ApplyLoopSnapshot(snapshot); }
+                catch (Exception ex) { AppLog.Warn("投递后镜像快照失败：" + ex.Message); }
+            }
+            else
+            {
+                AppLog.Warn("投递提示到 I 失败：I 上没有这个会话且登记失败：" + _sessionId);
+                Notify(Localization.T("Loop 不可用"),
+                    Localization.T("I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。"),
+                    error: true);
             }
         }
 

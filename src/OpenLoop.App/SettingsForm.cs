@@ -134,11 +134,13 @@ namespace OpenLoop.App
                 new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height;
             height = Math.Max(18, height + 2);
             if (_lblSecurityReviewHint.Height != height) _lblSecurityReviewHint.Height = height;
-            // 解说所在行原本固定高，折到多行时仍会把末尾裁掉：不够高就撑开（只增不减，兼容高 DPI 下已放大的行）
+            // 解说所在行原本固定高，折到多行时仍会把末尾裁掉：按当前宽度量出的高度重设（可增可减）。
+            // 只增不减会让首次布局在窄宽度下量出的巨大高度永久留下，整行高到把标题挤出页外（250% 下实测 2599px）。
             if (_security.RowStyles.Count > 3)
             {
                 float needed = height + _lblSecurityReviewHint.Margin.Top + 4;
-                if (_security.RowStyles[3].Height < needed)
+                needed = Math.Max(needed, _switchSecurityReview.Height + _switchSecurityReview.Margin.Vertical + 4);
+                if (Math.Abs(_security.RowStyles[3].Height - needed) >= 1)
                     _security.RowStyles[3].Height = needed;
             }
         }
