@@ -239,6 +239,25 @@ namespace OpenLoop.Core.Tests
             Assert.Equal("发布完成", result.FinalAnswer);
         }
 
+        [Fact]
+        public async Task StepHint_FiresOncePerInterval_AndNeverWhenOff()
+        {
+            var context = new AgentRunContext { Policy = new AgentPolicy { StepHintEvery = 40 } };
+            var step = new StepHintStep();
+
+            var state = new AgentState([], "hi") { Step = 40 };
+            await step.RunAsync(state, context, CancellationToken.None);
+            Assert.Equal(80, state.StepHintAt);          // 到点提醒一次，下一次推到 40 步之后
+
+            await step.RunAsync(state, context, CancellationToken.None);
+            Assert.Equal(80, state.StepHintAt);          // 同一个步数不重复提醒
+
+            var off = new AgentRunContext { Policy = new AgentPolicy { StepHintEvery = 0 } };
+            var disabled = new AgentState([], "hi") { Step = 40 };
+            await new StepHintStep().RunAsync(disabled, off, CancellationToken.None);
+            Assert.Equal(0, disabled.StepHintAt);        // 0 = 关闭
+        }
+
         private sealed class DelegateStep : IAgentStep
         {
             private readonly Func<AgentState, AgentRunContext, AgentStepResult> _run;

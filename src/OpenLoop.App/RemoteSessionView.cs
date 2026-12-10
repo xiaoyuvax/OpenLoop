@@ -133,6 +133,9 @@ namespace OpenLoop.App.Remote
         /// <summary>限流状态（等待中 / 已跳过 / 剩余配额）：把末尾指示行换成「限流中…」并带悬停说明。</summary>
         void OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds);
 
+        /// <summary>本轮已完成的步数：超阈值时在「工作中…」行右侧出「让他收尾」按钮。</summary>
+        void OnStepProgress(int steps);
+
         /// <summary>宿主登记了一条安全审查告知（中低等级结论）：弹一次通知，并留档到通知记录。</summary>
         void OnSecurityNotice(string text);
     }
@@ -181,10 +184,13 @@ namespace OpenLoop.App.Remote
         public bool ApplySnapshot(IRemoteSnapshot snapshot)
         {
             if (snapshot == null) return false;
-            // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）
+            // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）。
+            // 用 <= 而非 ==：pending 操作（删除/切立即）的回包与轮询快照会乱序到达，
+            // revision 更小的旧快照用 == 挡不住，会把操作前的队列镜像回来
+            // → 删掉的恢复、切蓝的回弹（与 SessionView.ApplySnapshot 同一口径，2026-12-10）。
             if (snapshot.Revision > 0)
             {
-                if (snapshot.Revision == Host.LastRevision) return false;
+                if (snapshot.Revision <= Host.LastRevision) return false;
                 Host.LastRevision = snapshot.Revision;
             }
 
@@ -203,6 +209,7 @@ namespace OpenLoop.App.Remote
 
             Host.OnThrottleState(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
                 snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds);
+            Host.OnStepProgress(snapshot.Turns?.LastOrDefault()?.Steps ?? 0);
 
             // 安全审查结论：中低等级只告知（不打断轮次），机制同限流——首帧对齐序号，之后序号变大就弹一次
             if (!_securityPrimed)
@@ -223,13 +230,27 @@ namespace OpenLoop.App.Remote
             // 快照里它 User 非空会被 turns 计入；local 若不把 Notice 轮算进去，每帧快照都会
             // 把紧跟其后的那条用户轮当「未追加」重复补一条（安全回顾轮后输入显示两次）。
             var local = Host.Book.Turns.Where(t => t.User != null || t.Notice).ToList();
-            while (local.Count < turns.Count)
+
+            // 按「用户正文锚点」对齐（RemoteTurnAligner，与远端一一对应）：此前按条数位置对齐，
+            // 本地镜像一旦比远端多/少一轮就整体错位、后续远端轮次被永久跳过
+            // → 会话在壳里整段丢失（F-2cccc087）。本地多出的轮以远端为准修剪。
+            var (matched, stale) = RemoteTurnAligner.Plan(
+                local, turns.Select(t => t.User).ToList());
+            if (stale.Count > 0)
             {
-                var remote = turns[local.Count];
+                foreach (var turn in stale) _rawAnswers.Remove(turn);
+                Host.Book.RemoveTurns(stale);
+                structure = true;
+            }
+            // 缺的轮按远端位置插入：修剪后本地可比轮的相对顺序与远端一致（锚点扫描保证），
+            // 第 ri 轮缺 = 插到「远端前 ri 个里已匹配的本地轮」之后的那个位置。
+            for (int ri = 0; ri < turns.Count; ri++)
+            {
+                if (matched[ri] != null) { matched[ri].RemoteIndex = ri; continue; }
+                var remote = turns[ri];
+                // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），正文照常渲染
                 var added = new ChatTurn
                 {
-                    // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），
-                    // 模型对回调的回应（正文/工具步骤）照常显示
                     User = string.IsNullOrEmpty(remote.User) || remote.SuppressUi
                         ? null : new ChatMessage("user", remote.User),
                     Assistant = new ChatMessage("assistant", remote.Assistant ?? ""),
@@ -237,14 +258,21 @@ namespace OpenLoop.App.Remote
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
                     Notice = remote.Notice,
                     NoticeKind = remote.NoticeKind ?? "",
-                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList()
+                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
+                    // 跨帧身份：下一帧按它回位（SuppressUi 轮没有正文锚点）
+                    RemoteIndex = ri
                 };
                 added.ThinkingExpanded = Settings()?.ThinkingExpandedByDefault ?? false;
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
                 if (added.User != null)
                     added.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(added.UserText).Host;
-                Host.Book.AddTurn(added);
-                local.Add(added);
+                // 位置 = 前面 ri 个远端轮（已匹配的取本体下标 +1，缺的上一轮刚插入）序列的结尾。
+                // 顺序插入：每个插入的轮立刻进本体，下一轮的 pos 自然把它算进去。
+                int pos = 0;
+                for (int k = 0; k < ri; k++)
+                    if (matched[k] != null) pos = Host.Book.IndexOf(matched[k]) + 1;
+                    else pos++;   // 上一轮刚插入的那条：本体里就在前一轮之后
+                Host.Book.InsertTurn(pos, added);
                 if (!string.IsNullOrEmpty(remote.Checkpoint)) Host.RememberCheckpoint(added, remote.Checkpoint);
                 structure = true;
             }
@@ -299,6 +327,10 @@ namespace OpenLoop.App.Remote
             Host.UpdateContext(snapshot.ContextTokens);
             return structure;
         }
+
+        /// <summary>轮次对齐锚点：用户正文相同即视为同一轮（Notice 轮的 UserText 也是宿主提示正文）。</summary>
+        private static bool SameTurnText(ChatTurn turn, IRemoteTurn remote)
+            => string.Equals(turn.UserText, remote.User, StringComparison.Ordinal);
 
         /// <summary>等这一轮跑完：流式期间把快照并进界面，返回最后一帧（两侧视图的轮询循环共用这一份）。</summary>
         public async Task<IRemoteSnapshot> AwaitRunAsync(IRemoteSnapshot snapshot, CancellationToken ct)

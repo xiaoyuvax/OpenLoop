@@ -68,6 +68,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>本会话工作区的账本 limit.browser_idle（分钟）：Web 侧页闲置回收按当前会话工作区取值，不能用默认工作区。</summary>
         public int BrowserIdleMinutes { get; set; } = 30;
 
+        /// <summary>本会话工作区的账本 limit.steps_hint：「让他收尾」按钮的出现阈值（0 = 关闭），与模型步数提示同源。</summary>
+        public int StepsHint { get; set; } = OpenLoop.Core.Store.FeatureCatalog.DefaultStepsHint;
+
         /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
         public int Waiting { get; set; }
 
@@ -90,6 +93,9 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>当前模型的上下文窗口；和 ContextTokens 一起供界面算占比。</summary>
         public int ContextLimit { get; set; }
+
+        /// <summary>最近一次真实输出（活动时间列，与 WinForms 表格同义）；冷会话退回索引里的最后更新时间。</summary>
+        public DateTimeOffset LastActiveAt { get; set; }
 
         /// <summary>最后一轮的步数：会话列表靠它显示步数，不必拉全文。</summary>
         public int Steps { get; set; }
@@ -350,7 +356,9 @@ namespace OpenLoop.Service.Worker
                         Workspace = entry.Workspace,
                         State = Idle,
                         Title = entry.Title,
-                        Steps = entry.Steps
+                        Steps = entry.Steps,
+                        // 冷会话只在索引里：活动时间按索引的最后更新时间
+                        LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(entry.UpdatedAt, DateTimeKind.Utc))
                     });                }
             }
             catch (Exception ex)
@@ -384,6 +392,10 @@ namespace OpenLoop.Service.Worker
             Outcome = session.Outcome,
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
+            ContextLimit = session.ContextLimit > 0
+                ? session.ContextLimit
+                : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
+            LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Steps = session.Steps,
             Live = true,
             Waiting = session.Background.Count,
@@ -1287,6 +1299,9 @@ namespace OpenLoop.Service.Worker
                 if (!startedNext)
                     OpenLoop.Service.Web.SessionBoard.Finished(AgentIdentity.IdFor("A", session.Id));
 
+                // 失败轮一律留一条判定痕迹：三个触发条件任一不成立也能看出原因，不必再靠猜（只观察，不改变触发）
+                FreeLimitRecovery.Trace("Worker", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
+
                 // 免费额度耗尽（provider.free-limit）：让 ConnMan 换节点，就绪后由它回调这里给原会话发「继续」。
                 // 只认免费额度耗尽这一种（不是任意 quota）：其他额度失败（402/余额不足）不换节点，
                 // 模型必须是 opencode 免费模型（FreeLimitRecovery 内部再判）。
@@ -1818,6 +1833,7 @@ namespace OpenLoop.Service.Worker
             Mode = session.Mode,
             Workspace = session.Workspace,
             BrowserIdleMinutes = LoopAppLayout.IdleMinutes(session.Workspace),
+            StepsHint = OpenLoop.Core.Store.FeatureCatalog.StepsHintOf(session.Workspace),
             Model = session.Model,
             Effort = session.Effort,
             ActiveModel = active?.Model ?? "",
@@ -1837,6 +1853,7 @@ namespace OpenLoop.Service.Worker
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表徽标与详情页在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
+            LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             ActivationVersion = session.ActivationVersion,
             FeatureCount = session.FeatureCount,
             RuleCount = session.RuleCount,

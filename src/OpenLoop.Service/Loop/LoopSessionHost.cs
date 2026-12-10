@@ -64,6 +64,9 @@ namespace OpenLoop.Service.Loop
         /// <summary>本会话工作区的账本 limit.browser_idle（分钟）：Web 侧页闲置回收按当前会话工作区取值，不能用默认工作区。</summary>
         public int BrowserIdleMinutes { get; set; } = 30;
 
+        /// <summary>本会话工作区的账本 limit.steps_hint：「让他收尾」按钮的出现阈值（0 = 关闭），与模型步数提示同源。</summary>
+        public int StepsHint { get; set; } = OpenLoop.Core.Store.FeatureCatalog.DefaultStepsHint;
+
         /// <summary>还在等回调的后台命令数：会话空闲时界面据此显示「等待回调」图标。</summary>
         public int Waiting { get; set; }
 
@@ -87,6 +90,9 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>会话开始时间（首次登账那一刻，从 loops.json 读回）；详情页显示「开始」。</summary>
         public DateTimeOffset StartedAt { get; set; }
+
+        /// <summary>最近一次真实输出的时刻：表格视图「活动时间」列（与 WinForms 同义）。</summary>
+        public DateTimeOffset LastActiveAt { get; set; }
         public string Parent { get; set; }
 
         /// <summary>
@@ -718,9 +724,13 @@ namespace OpenLoop.Service.Loop
             Outcome = session.Outcome,
             Cost = session.Cost,
             ContextTokens = session.ContextTokens,
+            ContextLimit = session.ContextLimit > 0
+                ? session.ContextLimit
+                : ModelCatalog.ContextLimit(session.Model, session.Settings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表与详情在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             StartedAt = session.StartedAt,
+            LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
@@ -751,6 +761,7 @@ namespace OpenLoop.Service.Loop
             Id = session.Id,
             Workspace = session.Workspace,
             BrowserIdleMinutes = LoopAppLayout.IdleMinutes(session.Workspace),
+            StepsHint = FeatureCatalog.StepsHintOf(session.Workspace),
             Model = session.Model,
             Effort = session.Effort,
             ActiveModel = active?.Model ?? "",
@@ -771,6 +782,7 @@ namespace OpenLoop.Service.Loop
             // 与 brief() 同口径：跑的这轮按 turn.Steps 报，否则列表/详情在跑时显示 0 步
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             StartedAt = session.StartedAt,
+            LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),

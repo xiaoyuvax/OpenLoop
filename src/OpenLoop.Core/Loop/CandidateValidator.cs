@@ -109,6 +109,9 @@ namespace OpenLoop.Core.Loop
                     case FeatureCatalog.FlashInterval:
                         CheckNumber(problems, reference, feature, "value", 300, 5000);
                         break;
+                    case FeatureCatalog.StepsHint:
+                        CheckNumber(problems, reference, feature, "value", 0, 500);
+                        break;
                     case FeatureCatalog.CheckpointInterval:
                         CheckNumber(problems, reference, feature, "value", 5, 600);
                         break;
@@ -161,6 +164,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.OutputTokenRatio or FeatureCatalog.MentionTurns
                 or FeatureCatalog.FlashInterval or FeatureCatalog.BrowserIdle or FeatureCatalog.CheckpointInterval
                 or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel or FeatureCatalog.SilenceSleep
+                or FeatureCatalog.StepsHint
                 => ["value"],
             _ => ["enabled"]
         };

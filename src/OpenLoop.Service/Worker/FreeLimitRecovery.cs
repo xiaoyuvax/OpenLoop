@@ -40,6 +40,20 @@ namespace OpenLoop.Service.Worker
         /// <summary>连续自动恢复上限：两次都换不回可用节点，先收手，等用户再发消息重新计数。</summary>
         internal const int MaxAutoAttempts = 2;
 
+        /// <summary>
+        /// 失败轮收尾无条件留痕：三个触发条件（outcome=error / 免费额度文案 / 工作区开关）任一不成立就静默，
+        /// 事后只能靠猜为什么没通知 ConnMan（2026-12-10：a/i/shell 三侧日志里一条「免费额度恢复」都没有）。
+        /// 只观察，不改变是否触发。
+        /// </summary>
+        internal static void Trace(string role, string sessionId, string workspace, string outcome, string error, string model)
+        {
+            bool freeLimit = OpenLoop.Core.Messages.ServerNotice.IsFreeLimit(error);
+            bool policy = OpenLoop.Core.Store.FeatureCatalog.PolicyOf(workspace).FreeLimitRecovery;
+            string first = (error ?? "").Replace("\r", "").Split('\n')[0];
+            AppLog.Info($"免费额度判定：{role} 会话 {sessionId} outcome={outcome} 免费额度={freeLimit} 开关={policy} "
+                        + $"模型={(string.IsNullOrWhiteSpace(model) ? "(空)" : model)} 错误={first}");
+        }
+
         private enum WaitResult { Ready, Retry, Cancelled, Exhausted }
 
         /// <summary>

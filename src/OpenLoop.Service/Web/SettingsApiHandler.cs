@@ -730,13 +730,16 @@ namespace OpenLoop.Service.Web
             public string Workspace { get; set; }
         }
 
-        /// <summary>设置页「账本」页：可清理条目与磁盘占用（懒加载，切到那页才调）。</summary>
+        /// <summary>
+        /// 设置页「账本」页：盘点全部已知工作区的可清理条目与磁盘占用（懒加载，切到那页才调）。
+        /// 传了 workspace 就只扫那一个；不传扫全部已知工作区——单看某一个是「明明删过却显示没有」的来源。
+        /// </summary>
         private static bool LedgerPlan(WebRequest req)
         {
-            string workspace = LedgerWorkspace(Query(req, "workspace"));
+            var workspaces = LedgerWorkspaces(Query(req, "workspace"));
             try
             {
-                var plan = OpenLoop.Core.Store.LedgerCleanup.Plan(workspace);
+                var plan = OpenLoop.Core.Store.LedgerCleanup.PlanMany(workspaces);
                 return Json(req, new
                 {
                     count = plan.Count,
@@ -744,11 +747,13 @@ namespace OpenLoop.Service.Web
                     totalBytes = plan.TotalBytes,
                     findingsBytes = plan.FindingsBytes,
                     triageBytes = plan.TriageBytes,
-                    dir = OpenLoop.Core.Store.FindingsLog.DirectoryPath(workspace),
-                    hasLedger = Directory.Exists(OpenLoop.Core.Store.FindingsLog.DirectoryPath(workspace)),
-                    workspace,
+                    scanned = workspaces.Count,
+                    withLedger = workspaces.Count(
+                        ws => Directory.Exists(OpenLoop.Core.Store.FindingsLog.DirectoryPath(ws))),
                     rows = plan.Items.Select(item => new
                     {
+                        workspace = item.Workspace,
+                        name = OpenLoop.Core.Store.WorkspaceNames.NameOf(item.Workspace, workspaces),
                         id = item.Id,
                         at = item.At,
                         summary = item.Summary,
@@ -762,14 +767,20 @@ namespace OpenLoop.Service.Web
             }
         }
 
-        /// <summary>设置页「账本」页：彻底删除 dropped 条目（界面先确认过）。</summary>
+        /// <summary>设置页「账本」页：彻底删除 dropped 条目（界面先确认过），按条目所属工作区分组执行。</summary>
         private static bool CleanLedger(WebRequest req)
         {
             var body = ReadBody<TokenStatsClearRequest>(req);
-            string workspace = LedgerWorkspace(body?.Workspace);
+            var workspaces = LedgerWorkspaces(body?.Workspace);
             try
             {
-                var result = OpenLoop.Core.Store.LedgerCleanup.Apply(workspace);
+                var plan = OpenLoop.Core.Store.LedgerCleanup.PlanMany(workspaces);
+                var targets = plan.Items
+                    .Select(item => item.Workspace)
+                    .Where(ws => !string.IsNullOrWhiteSpace(ws))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var result = OpenLoop.Core.Store.LedgerCleanup.ApplyMany(targets);
                 return Json(req, new { ok = true, removed = result.Removed, freedBytes = result.FreedBytes });
             }
             catch (Exception ex)
@@ -778,10 +789,33 @@ namespace OpenLoop.Service.Web
             }
         }
 
-        private static string LedgerWorkspace(string workspace)
-            => string.IsNullOrWhiteSpace(workspace)
-                ? OpenLoop.Service.Source.LoopScope.SourceRoot
-                : workspace;
+        /// <summary>账本盘点的候选工作区：指定了就用那一个，否则当前 + 已知项目 + OpenLoop 自身（去重）。</summary>
+        private static List<string> LedgerWorkspaces(string workspace)
+        {
+            var list = new List<string>();
+            void Add(string ws)
+            {
+                if (string.IsNullOrWhiteSpace(ws)) return;
+                string full;
+                try { full = Path.GetFullPath(ws.Trim()).TrimEnd('\\', '/'); }
+                catch { full = ws.Trim().TrimEnd('\\', '/'); }
+                if (full.Length == 0) return;
+                if (list.Any(x => string.Equals(x, full, StringComparison.OrdinalIgnoreCase))) return;
+                list.Add(full);
+            }
+
+            if (!string.IsNullOrWhiteSpace(workspace))
+            {
+                Add(workspace);
+                return list;
+            }
+
+            var settings = AppSettings.Load();
+            foreach (string project in settings?.Projects ?? []) Add(project);
+            Add(settings?.Workspace);
+            Add(OpenLoop.Service.Source.LoopScope.SourceRoot);
+            return list;
+        }
 
         private sealed class ExtensionRequest
         {

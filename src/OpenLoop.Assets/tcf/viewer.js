@@ -49,12 +49,34 @@
     const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#eef0f2');
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.4);
     sun.position.set(3, 5, 4);
     scene.add(sun);
+    // 金属 / 玻璃材质没有环境贴图就是一片平色：从六个明暗不同的自发光面
+    // 生成 PMREM 环境，让 metallic 表面有镜面反射结构（无外部资源，纯代码）。
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      const box = new THREE.BoxGeometry(2, 2, 2);
+      const mats = [
+        new THREE.MeshBasicMaterial({ color: 0x222228 }),
+        new THREE.MeshBasicMaterial({ color: 0xccccdd }),
+        new THREE.MeshBasicMaterial({ color: 0x8a8a9a }),
+        new THREE.MeshBasicMaterial({ color: 0x111115 }),
+        new THREE.MeshBasicMaterial({ color: 0xffffff }),
+        new THREE.MeshBasicMaterial({ color: 0x33333a }),
+      ];
+      envScene.add(new THREE.Mesh(box, mats));
+      scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+    } catch (e) {
+      console.warn('envmap 生成失败，沿用无环境贴图：' + (e && e.message));
+    }
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 10000);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true;

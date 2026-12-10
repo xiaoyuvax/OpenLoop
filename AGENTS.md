@@ -167,6 +167,7 @@
 
 ## UI 规则
 
+- **每个面向用户的 WinForms 窗体都有「改进此页」入口**：窗体里带 `_btnImprove` 图标按钮（`_tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"))`），所有 Tab 页的页头右键菜单至少有「改进此页」一项（`AntdUI.ContextMenuStripItem`，`ID="improve"`，对象取被右击的那一页、拿不到才退回当前页）；点击统一走宿主 `MainForm.OpenImproveSession`，区域描述照邻近实体的 `OnImprovePage` 写法，不要各写一套。没有页概念的装饰/瞬时窗口（`TabDragGhost`、`ShellRestartBanner`）除外。
 - Worker（`WorkerSessionHost`）与 Loop、旁路的会话展示保持一致：流式正文一律用 `AgentToolCallParser.CutToolCallText` 截掉协议片段（不只判「整段以 marker 开头」，否则协议原文会先闪现再被收尾清掉），不要各写一份判据。
 - 工具闪现区（`ChatFlow`）：没有正文、也没有正在执行的工具行时，按节拍把思维链**尾部半行**（`ChatFlowControl.TailHalfLine`，按真实排版宽度截到半行宽）刷进正文 FCTB，让用户看到模型还在动；正文出来或工具有行就立刻让位，回合结束清空。节拍取账本 `limit.flash_interval`（毫秒，300–5000，默认 500，`SessionView.FlashIntervalMs` 读、`ChatFlowControl.FlashInterval` 注入），Worker / Loop / 旁路三处绑定时都要设。
 - 仓库采用 AntdUI（2.4.15）；`AntdUI.xml` 是 API 事实来源，不猜属性。

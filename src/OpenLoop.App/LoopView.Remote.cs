@@ -30,8 +30,6 @@ namespace OpenLoop.App
 
         // ===== 方案 B：本机 _queue 只是 I 侧 Pending 的镜像（唯一真相源在 I）=====
 
-        /// <summary>镜像项的引用表：PendingQueueView 的删除事件里本机项已被摘走，靠它按引用找回 I 队列里的 index。</summary>
-        private readonly List<OpenLoop.Service.Pending.PendingItem> _mirrorItems = [];
         private bool _mirrorFromSnapshot;
 
         /// <summary>
@@ -41,52 +39,20 @@ namespace OpenLoop.App
         private void MirrorPending(Remote.IRemoteSnapshot snapshot)
         {
             if (snapshot == null) return;
-            var texts = snapshot.Pending ?? [];
-            var immediate = snapshot.PendingImmediate ?? [];
-            var tags = snapshot.PendingTag ?? [];
-            var auto = snapshot.PendingAuto ?? [];
-            var notice = snapshot.PendingNotice ?? [];
+            // 与 SessionView 同一套镜像（PendingOps.Restore）：I 的 Pending 是唯一真相源，
+            // 本机只渲染；编辑项按正文找回新引用，已被 I 收走就退出编辑态。
             string editingText = _editing?.Text;
-
             _mirrorFromSnapshot = true;
             try
             {
-                var mirrored = new List<OpenLoop.Service.Pending.PendingItem>(texts.Count);
-                for (int i = 0; i < texts.Count; i++)
-                {
-                    bool isAuto = (i < auto.Count && auto[i])
-                        || (i < notice.Count && !string.IsNullOrWhiteSpace(notice[i]));
-                    mirrored.Add(new OpenLoop.Service.Pending.PendingItem
-                    {
-                        Text = texts[i] ?? "",
-                        Tag = i < tags.Count && !string.IsNullOrWhiteSpace(tags[i]) ? tags[i] : "task",
-                        Mode = i < immediate.Count && immediate[i]
-                            ? OpenLoop.Service.Pending.PendingMode.NextStep
-                            : OpenLoop.Service.Pending.PendingMode.AfterTurn,
-                        Auto = isAuto
-                    });
-                }
-                _queue.Restore(mirrored);
-                _mirrorItems.Clear();
-                _mirrorItems.AddRange(mirrored);
-
-                // 镜像重建冲掉了编辑项的引用：正文还在就重新指向新项，否则退出编辑态。
+                var editing = PendingOps.Restore(_queue, _pending,
+                    snapshot.Pending, snapshot.PendingImmediate, snapshot.PendingTag,
+                    snapshot.PendingAuto, snapshot.PendingNotice, editingText);
                 if (editingText != null)
                 {
-                    var same = mirrored.FirstOrDefault(i => i.Text == editingText && !i.Auto);
-                    if (same != null)
-                    {
-                        _editing = same;
-                        _queue.Hold(same);
-                    }
-                    else
-                    {
-                        _editing = null;
-                        UpdateSendButton();
-                    }
+                    if (editing != null) _editing = editing;
+                    else { _editing = null; UpdateSendButton(); }
                 }
-                // 所有 Pending（含自动提示）已在 _queue 统一渲染，不再另走 agent-note 行。
-                _pending.SetAgentNotes([]);
             }
             finally
             {
@@ -107,7 +73,7 @@ namespace OpenLoop.App
         }
 
         private int IndexOfQueued(OpenLoop.Service.Pending.PendingItem item)
-            => item == null ? -1 : _mirrorItems.IndexOf(item);
+            => PendingOps.IndexOf(_queue, item);
 
         /// <summary>运行中提交/入队：交给 I 的 /messages 入 Pending（唯一真相源），回包镜像；壳不再本机入队/打断。</summary>
         private async Task EnqueueViaIAsync(string text, string tag, bool immediate,
@@ -255,8 +221,16 @@ namespace OpenLoop.App
         {
             // 只在真的卡在限流等待里才换标签：等待一结束（请求已经发出）就回「工作中…」。
             bool active = waiting;
+            _throttleActive = active;
             _chat.SetThinkingThrottle(active,
                 active ? ThrottleStatus.Hint(waiting, perMinute, remaining, skipSeconds) : null);
+        }
+
+        /// <summary>步数进度：超阈值时在「工作中…」行右侧出「让他收尾」按钮（阈值读本工作区账本）。</summary>
+        void IRemoteViewHost.OnStepProgress(int steps)
+        {
+            int hint = SessionView.StepsHintThreshold(_workspace);
+            _chat.SetThinkingAction(hint > 0 && steps >= hint);
         }
 
         /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在问题账本「安全审查」栏。</summary>

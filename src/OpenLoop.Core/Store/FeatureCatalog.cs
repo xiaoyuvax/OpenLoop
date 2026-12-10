@@ -43,9 +43,13 @@ namespace OpenLoop.Core.Store
         /// <summary>工具闪现区节拍（毫秒）：没有正文、也没有工具行时，思维链尾部半行多久刷一次。</summary>
         public const string FlashInterval = "limit.flash_interval";
 
+        /// <summary>步数提示间隔：每跑到这个步数就提醒模型一次「已用 N 步」，同时是壳里「让他收尾」按钮的出现阈值；0 = 关闭。</summary>
+        public const string StepsHint = "limit.steps_hint";
+
         public const int DefaultMentionTurns = 6;
         public const int DefaultBrowserIdleMinutes = 30;
         public const int DefaultFlashInterval = 500;
+        public const int DefaultStepsHint = 40;
 
         /// <summary>中途快照的节流间隔（秒）：整轮跑很久时按它落一次盘，崩溃最多丢这一段进度。</summary>
         public const string CheckpointInterval = "limit.checkpoint_interval";
@@ -207,6 +211,12 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = StepsHint, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "模型看不到自己已经跑了多少步，长任务里会一路只读侦察、空转上百步；用户也没有「让它收尾」的入口。",
+                Payload = J(new { value = DefaultStepsHint })
+            },
+            new FeatureRecord
+            {
                 Id = CheckpointInterval, Kind = "limit", Source = "user", CreatedAt = Now(),
                 Problem = "一轮跑十几二十分钟却只在收尾落盘：进程崩了就整段丢失。快照太频繁又白写几十 MB 的对话文件。",
                 Payload = J(new { value = DefaultCheckpointSeconds })
@@ -279,6 +289,7 @@ namespace OpenLoop.Core.Store
                 Ref(MentionTurns, ("value", DefaultMentionTurns)),
                 Ref(BrowserIdle, ("value", DefaultBrowserIdleMinutes)),
                 Ref(FlashInterval, ("value", DefaultFlashInterval)),
+                Ref(StepsHint, ("value", DefaultStepsHint)),
                 Ref(CheckpointInterval, ("value", DefaultCheckpointSeconds)),
                 Ref(WebFetches, ("value", DefaultWebFetches)),
                 Ref(SilenceSleep, ("value", DefaultSilenceSleepSeconds)),
@@ -354,6 +365,9 @@ namespace OpenLoop.Core.Store
                     case MaxSteps:
                         policy.MaxSteps = Number(reference, feature, "value", policy.MaxSteps);
                         break;
+                    case StepsHint:
+                        policy.StepHintEvery = Number(reference, feature, "value", policy.StepHintEvery);
+                        break;
                     case ToolResultLimit:
                         policy.ToolResultLimit = Number(reference, feature, "value", policy.ToolResultLimit);
                         break;
@@ -402,6 +416,24 @@ namespace OpenLoop.Core.Store
             catch
             {
                 return new AgentPolicy();
+            }
+        }
+
+        /// <summary>步数提示间隔（0 = 关闭）：读工作区账本 limit.steps_hint，读不到用默认（只读，不建目录）。</summary>
+        public static int StepsHintOf(string workspace)
+        {
+            int fallback = DefaultStepsHint;
+            if (string.IsNullOrWhiteSpace(workspace)) return fallback;
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                return Math.Clamp(ValueOf(ledger.Current,
+                    ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
+                    StepsHint, fallback), 0, 500);
+            }
+            catch
+            {
+                return fallback;
             }
         }
 

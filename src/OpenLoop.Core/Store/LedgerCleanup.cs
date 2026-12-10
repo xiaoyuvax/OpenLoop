@@ -7,6 +7,8 @@ namespace OpenLoop.Core.Store
     /// <summary>一条可清理的账本条目（问题账本里已标记删除 = dropped）。</summary>
     public sealed class LedgerCleanupItem
     {
+        /// <summary>条目属于哪个工作区（跨工作区盘点时用来分组清理）。</summary>
+        public string Workspace { get; init; }
         public string Id { get; init; }
         public string At { get; init; }
         public string Summary { get; init; }
@@ -58,6 +60,53 @@ namespace OpenLoop.Core.Store
         {
             if (string.IsNullOrWhiteSpace(workspace))
                 throw new ArgumentException("工作区不能为空", nameof(workspace));
+            return PlanMany([workspace], workspace);
+        }
+
+        /// <summary>
+        /// 跨工作区盘点：依次读每个工作区的两本账，合成一份清单（条目带 Workspace，用来分组清理）。
+        /// 只读，不建目录；某个工作区读失败不影响其它工作区。
+        /// </summary>
+        public static LedgerCleanupPlan PlanMany(IEnumerable<string> workspaces, string primary = null)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var items = new List<LedgerCleanupItem>();
+            long findingsBytes = 0, triageBytes = 0, findingsFree = 0, triageFree = 0;
+
+            foreach (string workspace in workspaces ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(workspace)) continue;
+                string full;
+                try { full = Path.GetFullPath(workspace.Trim()).TrimEnd('\\', '/'); }
+                catch { full = workspace.Trim().TrimEnd('\\', '/'); }
+                if (full.Length == 0 || !seen.Add(full)) continue;
+
+                LedgerCleanupPlan plan;
+                try { plan = PlanSingle(full); }
+                catch (IOException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+
+                items.AddRange(plan.Items);
+                findingsBytes += plan.FindingsBytes;
+                triageBytes += plan.TriageBytes;
+                findingsFree += plan.FindingsFreeBytes;
+                triageFree += plan.TriageFreeBytes;
+            }
+
+            items.Sort((a, b) => string.Compare(b.At ?? "", a.At ?? "", StringComparison.Ordinal));
+            return new LedgerCleanupPlan
+            {
+                Items = items,
+                FindingsBytes = findingsBytes,
+                TriageBytes = triageBytes,
+                FindingsFreeBytes = findingsFree,
+                TriageFreeBytes = triageFree
+            };
+        }
+
+        /// <summary>单个工作区的盘点。</summary>
+        private static LedgerCleanupPlan PlanSingle(string workspace)
+        {
 
             string findingsText = ReadText(FindingsLog.FilePath(workspace));
             string triageText = ReadText(FindingTriage.FilePath(workspace));
@@ -88,6 +137,7 @@ namespace OpenLoop.Core.Store
                 triageFree += triage;
                 items.Add(new LedgerCleanupItem
                 {
+                    Workspace = workspace,
                     Id = record.Id,
                     At = record.At,
                     Summary = record.Summary,
@@ -149,6 +199,29 @@ namespace OpenLoop.Core.Store
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 跨工作区真删：按条目所属工作区分组，逐个工作区重写账本，返回合计删除条数与回收字节。
+        /// </summary>
+        public static LedgerCleanupResult ApplyMany(IEnumerable<string> workspaces)
+        {
+            int removed = 0;
+            long freed = 0;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string workspace in workspaces ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(workspace)) continue;
+                string full;
+                try { full = Path.GetFullPath(workspace.Trim()).TrimEnd('\\', '/'); }
+                catch { full = workspace.Trim().TrimEnd('\\', '/'); }
+                if (full.Length == 0 || !seen.Add(full)) continue;
+
+                var result = Apply(full);
+                removed += result.Removed;
+                freed += result.FreedBytes;
+            }
+            return new LedgerCleanupResult { Removed = removed, FreedBytes = freed };
         }
 
         /// <summary>把 path 里 drop 命中的行去掉；文件没命中就不动。返回实际回收的字节。</summary>

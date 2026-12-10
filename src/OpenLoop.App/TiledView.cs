@@ -400,6 +400,8 @@ namespace OpenLoop.App
             // （延后一轮：别在方块自己的事件派发里把方块拆了）
             chat.LinkClicked += (_, e) => FromTile(item, v => v.OpenLinkFromTile(e), l => l.OpenLinkFromTile(e));
             chat.TableAppClicked += (_, e) => FromTile(item, v => v.OpenTableFromTile(e), l => l.OpenTableFromTile(e));
+            // 「工作中…」胶囊的右键菜单（催促 / 让他收尾）：菜单要弹在用户眼前，先挂回标签页再交给真实视图
+            chat.ThinkingMenuRequested += (_, _) => FromTile(item, v => v.ShowThinkingMenu(), l => l.ShowThinkingMenu());
 
             // 队列栏（进入队列时弹出的「上拉框」）+ 单行输入框，都贴底
             var popup = new PendingQueueView { Dock = DockStyle.Bottom };

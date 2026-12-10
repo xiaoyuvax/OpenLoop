@@ -437,6 +437,9 @@ namespace OpenLoop.App
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.TableAppClicked += OnChatTableAppClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;
+            _chat.ThinkingActionClicked += (_, _) => SendThinking(SessionView.ThinkingFinishText);
+            _chat.ThinkingMenuRequested += OnChatThinkingMenu;
+            _chat.SetThinkingActionText(Localization.T("让他收尾"));
             // 工具栏「操作」下拉与右键菜单的「操作」子菜单共用同一组动作
             _chat.SelectionActions = [new ChatSelectionAction("copy", Localization.T("复制")), new ChatSelectionAction("worker", Localization.T("转给 worker")), new ChatSelectionAction("delete", Localization.T("删除"))];
             _chat.SelectionActionRequested += (_, e) => RunSelectionAction(e.Key);
@@ -1156,10 +1159,48 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>本会话当前是否卡在本地限流等待里（右键菜单据此追加跳过限流）。</summary>
+        private bool _throttleActive;
+
+        private void SendThinking(string text) => _ = EnqueueViaIAsync(text, "task", true, null, null);
+
         /// <summary>点「限流中…」标签：弹出跳过本地限流的菜单（5 / 10 / 30 分钟）。</summary>
         private void OnChatThrottleClicked(object sender, EventArgs e)
         {
             var menu = new ContextMenuStrip { ShowImageMargin = false };
+            FillSkipThrottle(menu);
+            ShowMenu(menu, null);
+        }
+
+        /// <summary>「工作中…」胶囊右键：「催促 / 让他收尾」常设，限流时再追加跳过限流。</summary>
+        private void OnChatThinkingMenu(object sender, EventArgs e)
+        {
+            var images = new List<Image>();
+            var menu = new ContextMenuStrip();
+            Add(menu, images, Localization.T("催促一下"), false, SessionView.ThinkingHurryText);
+            Add(menu, images, Localization.T("让他收尾"), true, SessionView.ThinkingFinishText);
+            if (_throttleActive)
+            {
+                menu.Items.Add(new ToolStripSeparator());
+                FillSkipThrottle(menu);
+            }
+            ShowMenu(menu, images);
+
+            void Add(ContextMenuStrip target, List<Image> keep, string label, bool done, string text)
+            {
+                var image = ChatFlow.ChatThinkingIcons.Render(done, 16);
+                keep.Add(image);
+                var item = new ToolStripMenuItem(label, image);
+                item.Click += (_, _) => SendThinking(text);
+                target.Items.Add(item);
+            }
+        }
+
+        /// <summary>平铺方块里右键胶囊：挂回标签页后由真实视图弹同一份菜单。</summary>
+        internal void ShowThinkingMenu() => OnChatThinkingMenu(this, EventArgs.Empty);
+
+        private void FillSkipThrottle(ContextMenuStrip menu)
+        {
             foreach (int minutes in new[] { 5, 10, 30 })
             {
                 var item = new ToolStripMenuItem(string.Format(Localization.T("跳过限流 {0} 分钟"), minutes));
@@ -1177,10 +1218,24 @@ namespace OpenLoop.App
                 };
                 menu.Items.Add(item);
             }
+        }
+
+        /// <summary>菜单收起后延后销毁（Closed 里同步 Dispose 会碰 ModalMenuFilter 的句柄）。</summary>
+        private void ShowMenu(ContextMenuStrip menu, List<Image> images)
+        {
             menu.Closed += (_, _) =>
             {
-                if (IsDisposed || !IsHandleCreated) menu.Dispose();
-                else BeginInvoke(new Action(menu.Dispose));
+                if (IsDisposed || !IsHandleCreated)
+                {
+                    menu.Dispose();
+                    if (images != null) foreach (var image in images) image.Dispose();
+                    return;
+                }
+                BeginInvoke(new Action(() =>
+                {
+                    menu.Dispose();
+                    if (images != null) foreach (var image in images) image.Dispose();
+                }));
             };
             menu.Show(_chat, _chat.PointToClient(Cursor.Position));
         }
@@ -2736,7 +2791,7 @@ namespace OpenLoop.App
             finally { _freezingEdit = false; }
         }
 
-        /// <summary>编辑保存/撤回：交给 I 的 pending/edit 端点，空文本按撤回；失败时解冻，别让它卡在队列里。</summary>
+        /// <summary>编辑保存/撤回：交给 I 的 pending/edit 端点，空文本按撤回；失败走 PendingOps 的统一善后（与 SessionView 同一套）。</summary>
         private async Task SubmitEditAsync(int index, string text, string expected)
         {
             try
@@ -2747,9 +2802,9 @@ namespace OpenLoop.App
             catch (Exception ex)
             {
                 AppLog.Warn("保存排队项失败：" + ex.Message);
-                Notify(Localization.T("保存排队项失败"), ex.Message, error: true);
-                _txtInput.Text = text;
-                await PendingOpAsync(index, "release", null, expected);
+                await PendingOps.EditSaveFailed(index, text, expected, ex.Message,
+                    saved => _txtInput.Text = saved, Notify,
+                    (i, action, exp) => SessionClient.SessionPendingAsync(_sessionId, i, action, null, exp));
             }
         }
 

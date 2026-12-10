@@ -89,6 +89,7 @@ namespace OpenLoop.Core.Agent
         [
             new ToolDispatchStep(),
             new ProgressGuardStep(),
+            new StepHintStep(),
             new ToolBudgetStep(),
             new ResponseGuardStep(),
             new StopStep(),

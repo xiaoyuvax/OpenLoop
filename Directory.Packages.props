@@ -12,6 +12,8 @@
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <!-- 会话关系图（MSAGL）：微软的图布局 + WinForms 查看器控件 -->
+    <PackageVersion Include="Microsoft.Msagl.GraphViewerGDI" Version="1.1.7" />
   </ItemGroup>
 
 </Project>

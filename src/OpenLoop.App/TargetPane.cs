@@ -450,7 +450,9 @@ namespace OpenLoop.App
             bool web = spec?.Web == true;
             _segMode.Items[0].Text = Localization.T(web ? "TargetTabPreview" : "TargetTabTemplate");
             _segMode.Items[1].Text = Localization.T(web ? "TargetTabSource" : "TargetTabActual");
-            _segMode.Visible = spec != null && (web || spec.Actual != null);
+            // web 目标（svg / html / gltf）的页切换改用工具栏图标按钮（_btnView），
+            // 不用分段控件——Segmented 在工具条 AutoSize 列里会被挤塌（实测 3px，点不到也看不见）。
+            _segMode.Visible = spec != null && !web && spec.Actual != null;
             _actual = false;
             _showSource = false;
             _markdownRendered = false;
@@ -767,11 +769,25 @@ namespace OpenLoop.App
             else DestroyMarkdownView();
             if (preview) RefreshPreview();
             else ShowBanner();
-            // 按钮可见性：只有 md 目标（且不在「实际」页）才显示切换
-            bool showToggle = _spec?.IsMarkdown == true && !_actual && !preview && !IsDisposed;
-            _btnView.Visible = showToggle;
-            _btnView.IconSvg = UiIcons.Of(_markdownRendered ? UiIcons.Edit : UiIcons.Eye, UiStyle.Text);
-            _tips.SetToolTip(_btnView, Localization.T(_markdownRendered ? "TargetTipViewSource" : "TargetTipViewMarkdown"));
+            // 视图切换按钮：md 目标 = Markdown 渲染 / 源码；web 目标（svg / html / gltf）= 预览 / 覆盖层源码。
+            // prompt / agents 的「模板 / 实际」仍走分段控件 _segMode。
+            if (_spec?.IsMarkdown == true)
+            {
+                bool showToggle = !_actual && !preview && !IsDisposed;
+                _btnView.Visible = showToggle;
+                _btnView.IconSvg = UiIcons.Of(_markdownRendered ? UiIcons.Edit : UiIcons.Eye, UiStyle.Text);
+                _tips.SetToolTip(_btnView, Localization.T(_markdownRendered ? "TargetTipViewSource" : "TargetTipViewMarkdown"));
+            }
+            else if (_spec?.Web == true)
+            {
+                _btnView.Visible = !IsDisposed;
+                _btnView.IconSvg = UiIcons.Of(_showSource ? UiIcons.Eye : UiIcons.Edit, UiStyle.Text);
+                _tips.SetToolTip(_btnView, Localization.T(_showSource ? "TargetTipViewPreview" : "TargetTipEditPreview"));
+            }
+            else
+            {
+                _btnView.Visible = false;
+            }
             // 预览在面板刚展开时容器可能还没尺寸（Bind 早于布局完成）：延后一拍补一次
             if (preview && _preview != null && !_preview.Ready)
                 BeginInvoke(new Action(() => { if (!IsDisposed && _preview is { Visible: true }) RefreshPreview(); }));
@@ -779,8 +795,20 @@ namespace OpenLoop.App
 
         private void OnToggleView(object sender, EventArgs e)
         {
-            if (_spec?.IsMarkdown != true || _actual) return;
-            _markdownRendered = !_markdownRendered;
+            if (IsDisposed) return;
+            if (_spec?.IsMarkdown == true)
+            {
+                if (_actual) return;
+                _markdownRendered = !_markdownRendered;
+            }
+            else if (_spec?.Web == true)
+            {
+                _showSource = !_showSource;
+            }
+            else
+            {
+                return;
+            }
             Touch();
             ApplyView();
         }
@@ -1087,7 +1115,6 @@ namespace OpenLoop.App
             if (_spec.Web != true) return Fail("该目标没有预览页（只有 svg / html / gltf 有）");
             if (!_expanded) return Fail("目标面板已收起：先展开再截图");
             _showSource = false;
-            _segMode.SelectIndex = 0;
             ApplyView();
             if (_preview == null) EnsurePreview();
             if (_preview == null) return Fail("预览页尚未创建");

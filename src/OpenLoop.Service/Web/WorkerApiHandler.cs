@@ -159,6 +159,31 @@ namespace OpenLoop.Service.Web
                 });
             }
 
+            // Web 壳「会话」页右键 → 关系视图：前端按当前标签栏与运行态给出可见会话，
+            // 后端只补 lineage 边并复用 SessionLineageGraph 的截断/去重（与 WinForms 同一份规则）。
+            if (method == "POST" && parts.Length == 2 && parts[1] == "lineage")
+            {
+                var body = ReadBody<LineageRequest>(req);
+                if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                var nodes = (body.Nodes ?? []).Where(n => n != null && !string.IsNullOrWhiteSpace(n.Id))
+                    .Select(n => new LineageNode
+                    {
+                        Id = n.Id, Role = n.Role ?? "", Workspace = n.Workspace ?? "",
+                        Title = n.Title ?? "", ActiveAt = n.ActiveAt
+                    });
+                var graph = SessionLineageGraph.Build(nodes, SessionLineage.All());
+                return Json(req, new
+                {
+                    nodes = graph.Nodes.Select(n => new
+                    {
+                        id = n.Id, role = n.Role, workspace = n.Workspace,
+                        title = n.Title, activeAt = n.ActiveAt
+                    }),
+                    edges = graph.Edges.Select(e => new { from = e.From, to = e.To, purpose = e.Purpose }),
+                    dropped = graph.Dropped
+                });
+            }
+
             // 别的路径一律不认（/api/loop/* 由反代处理器接走），交给后面的处理器
             if (parts.Length < 2 || parts[1] != "sessions") return false;
 
@@ -492,6 +517,21 @@ namespace OpenLoop.Service.Web
             {
                 AppLog.Warn("记最近模型失败：" + ex.Message);
             }
+        }
+
+        /// <summary>关系视图请求体：前端算好的可见会话（标签栏开着的 ∪ 正在跑的）。</summary>
+        private sealed class LineageRequest
+        {
+            public List<LineageNodeRequest> Nodes { get; set; }
+        }
+
+        private sealed class LineageNodeRequest
+        {
+            public string Id { get; set; }
+            public string Role { get; set; }
+            public string Workspace { get; set; }
+            public string Title { get; set; }
+            public DateTime ActiveAt { get; set; }
         }
 
         private sealed class SessionsRequest

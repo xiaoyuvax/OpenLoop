@@ -94,4 +94,65 @@ public sealed class LedgerCleanupTests : IDisposable
         Assert.Equal(0, LedgerCleanup.Apply(empty).Removed);
         Assert.False(Directory.Exists(Path.Combine(empty, ".openloop")));
     }
+
+    [Fact]
+    public void PlanMany_collects_dropped_from_every_workspace_and_tags_them()
+    {
+        string a = Path.Combine(_root, "ws-a");
+        string b = Path.Combine(_root, "ws-b");
+        string droppedA = FindingsLog.Append(a, "A 删掉的");
+        string droppedB = FindingsLog.Append(b, "B 删掉的");
+        string keptB = FindingsLog.Append(b, "B 留着的");
+        FindingTriage.Append(a, droppedA, FindingTriage.Dropped, note: "用户删除", by: "user");
+        FindingTriage.Append(b, droppedB, FindingTriage.Dropped, note: "用户删除", by: "user");
+        FindingTriage.Append(b, keptB, FindingTriage.Done, note: "修好");
+
+        var plan = LedgerCleanup.PlanMany([a, b, a]);
+
+        Assert.Equal(2, plan.Count);
+        Assert.Equal(droppedB, plan.Items[0].Id);   // 按 at 倒序，后写的那条在前
+        Assert.Contains(plan.Items, item => item.Id == droppedA && item.Workspace == a);
+        Assert.Contains(plan.Items, item => item.Id == droppedB && item.Workspace == b);
+        Assert.DoesNotContain(plan.Items, item => item.Id == keptB);
+    }
+
+    [Fact]
+    public void PlanMany_skips_unreadable_workspaces_and_keeps_the_rest()
+    {
+        string good = Path.Combine(_root, "good");
+        string dropped = FindingsLog.Append(good, "删掉的观察");
+        FindingTriage.Append(good, dropped, FindingTriage.Dropped, note: "用户删除", by: "user");
+
+        // 不存在的目录、空字符串都不该让整次盘点失败
+        var plan = LedgerCleanup.PlanMany([Path.Combine(_root, "missing"), "", good]);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(dropped, item.Id);
+        Assert.Equal(good, item.Workspace);
+        Assert.False(Directory.Exists(Path.Combine(_root, "missing", ".openloop")));
+    }
+
+    [Fact]
+    public void ApplyMany_cleans_each_workspace_and_reports_totals()
+    {
+        string a = Path.Combine(_root, "ws-a");
+        string b = Path.Combine(_root, "ws-b");
+        string droppedA = FindingsLog.Append(a, "A 删掉的");
+        string droppedB = FindingsLog.Append(b, "B 删掉的");
+        string keptB = FindingsLog.Append(b, "B 留着的");
+        FindingTriage.Append(a, droppedA, FindingTriage.Dropped, note: "用户删除", by: "user");
+        FindingTriage.Append(b, droppedB, FindingTriage.Dropped, note: "用户删除", by: "user");
+        FindingTriage.Append(b, keptB, FindingTriage.Done, note: "修好");
+
+        var result = LedgerCleanup.ApplyMany([a, b]);
+
+        Assert.Equal(2, result.Removed);
+        Assert.True(result.FreedBytes > 0);
+        Assert.Empty(FindingsLog.Read(a));
+        var remaining = Assert.Single(FindingsLog.Read(b));
+        Assert.Equal(keptB, remaining.Id);
+        Assert.Equal(FindingTriage.Done, FindingTriage.StatusOf(b, keptB));
+        Assert.Empty(LedgerCleanup.PlanMany([a, b]).Items);
+        Assert.Equal(0, LedgerCleanup.ApplyMany([a, b]).Removed);
+    }
 }

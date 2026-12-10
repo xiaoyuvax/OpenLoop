@@ -493,6 +493,9 @@ namespace OpenLoop.Service.Loop
                         notice: t => NoteHost(session, t));
                 }
 
+                // 失败轮一律留一条判定痕迹（与 Worker 侧同口径）：三个触发条件任一不成立也能看出原因，只观察
+                FreeLimitRecovery.Trace("Loop", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
+
                 RaiseChanged(id);
                 Persist(session);
 

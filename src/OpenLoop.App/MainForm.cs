@@ -44,6 +44,9 @@ namespace OpenLoop.App
         /// <summary>「会话总览视图」页（Worker + Loop 全部会话的全局表格，按需创建）。</summary>
         private AntdUI.TabPage _gridPage;
         private SessionGrid _grid;
+        /// <summary>「会话关系图」页（MSAGL 画的衍生关系，按需创建）。</summary>
+        private AntdUI.TabPage _graphPage;
+        private SessionGraphView _graph;
 
         /// <summary>标签拖进平铺视图的进行态：MouseDown 记住按下的页与落点，MouseUp 落在平铺视图内容区就收进来。</summary>
         private AntdUI.TabPage _tabDragDown;
@@ -1937,6 +1940,8 @@ namespace OpenLoop.App
                 // 表格里还有运行中行（它们的标签页可能在平铺页里，页签不刷图标）却没节拍在跑：这里兜底拉起
                 if (_grid.HasRunningRow() && !_tabPulse.Enabled) _tabPulse.Start();
             }
+            // 关系图同理：前台才重算（签名没变时控件自己会跳过）
+            if (_graph != null && GraphShowing) _graph.RefreshGraph();
             UpdateTrayState();
         }
 
@@ -1955,6 +1960,10 @@ namespace OpenLoop.App
         /// <summary>表格视图是否正在显示：在标签栏前台，或已拖出成独立窗口（两种情况都要跑定时刷新）。</summary>
         private bool GridShowing => _grid != null && _gridPage != null
             && (_floatingWindows.ContainsKey(_grid) || _tabs.SelectedTab == _gridPage);
+
+        /// <summary>关系图是否正在显示（同一口径：标签栏前台或独立窗口）。</summary>
+        private bool GraphShowing => _graph != null && _graphPage != null
+            && (_floatingWindows.ContainsKey(_graph) || _tabs.SelectedTab == _graphPage);
 
         /// <summary>
         /// Bot 模式启动：建一个**新** Bot 会话并浮出成单窗口。
@@ -3182,6 +3191,100 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 「会话关系图」：把标签栏开着的会话 ∪ 正在跑的会话按 lineage 画成有向图（源会话在左、衍生会话在右）。
+        /// 与「表格视图」同一口径——关掉标签页又停手的会话不画；点节点打开对应会话。单例复用。
+        /// </summary>
+        public OperationResult OpenSessionGraph()
+        {
+            if (_graphPage == null || _graph == null)
+            {
+                _graph = new SessionGraphView { Dock = DockStyle.Fill };
+                _graph.Source = BuildLineageGraph;
+                _graph.OpenRequested += (id, role) => OpenFromGraph(id, role);
+                _graphPage = new AntdUI.TabPage
+                {
+                    Text = Localization.T("关系视图"),
+                    IconSvg = UiIcons.Of(UiIcons.Collab, UiStyle.Accent),
+                    ReadOnly = false,
+                    Tag = _graph,
+                    Dock = DockStyle.Fill
+                };
+                _graphPage.Controls.Add(_graph);
+                _tabs.Pages.Add(_graphPage);
+            }
+            else
+            {
+                _graph.RefreshGraph(force: true);
+            }
+            // 关系图已拖出成独立窗口：把那个窗口拉到前面
+            if (_floatingWindows.TryGetValue(_graph, out var graphForm) && !graphForm.IsDisposed)
+            {
+                graphForm.Activate();
+                return OperationResult.Success("关系视图已在独立窗口");
+            }
+            _tabs.SelectTab(_graphPage);
+            return OperationResult.Success("已打开关系视图");
+        }
+
+        /// <summary>
+        /// 关系图的数据：节点 = 标签栏开着的会话（标签页 / 平铺方块 / 独立窗口）∪ 正在跑的会话；
+        /// 边 = lineage 里两端都在节点集里的记录。截断与去重都在 <see cref="SessionLineageGraph"/>。
+        /// </summary>
+        private LineageGraph BuildLineageGraph()
+        {
+            var nodes = new List<LineageNode>();
+            foreach (var session in _sessions)
+            {
+                if (session == null) continue;
+                if (!IsOpenOnTabStrip(session) && !IsActiveOwner(session)) continue;
+                nodes.Add(new LineageNode
+                {
+                    Id = session.Id,
+                    Role = "worker",
+                    Workspace = session.Workspace ?? "",
+                    Title = session.Title ?? "",
+                    ActiveAt = session.LastActiveAt.ToUniversalTime()
+                });
+            }
+            foreach (var loop in LoopIndex.List())
+            {
+                if (loop == null || string.IsNullOrWhiteSpace(loop.Workspace)) continue;
+                var view = _loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var live)
+                    ? live.View
+                    : null;
+                if (!IsOpenOnTabStrip(view ?? (object)loop) && !IsActiveOwner(view)) continue;
+                nodes.Add(new LineageNode
+                {
+                    Id = loop.SessionId,
+                    Role = "loop",
+                    Workspace = loop.Workspace,
+                    Title = loop.Title ?? view?.Title ?? "",
+                    ActiveAt = loop.UpdatedAt.UtcDateTime
+                });
+            }
+            return SessionLineageGraph.Build(nodes, SessionLineage.All());
+        }
+
+        /// <summary>关系图里点了节点：把那条会话的标签页摆到前台（没开过标签页的按工作区建出来）。</summary>
+        private void OpenFromGraph(string id, string role)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            if (string.Equals(role, "loop", StringComparison.OrdinalIgnoreCase))
+            {
+                var edge = SessionLineage.Get(id);
+                string workspace = edge?.Workspace;
+                if (string.IsNullOrWhiteSpace(workspace)
+                    && _loops.Values.Any(entry => string.Equals(entry.View.SessionId, id, StringComparison.OrdinalIgnoreCase)))
+                    workspace = _loops.Values.First(entry =>
+                        string.Equals(entry.View.SessionId, id, StringComparison.OrdinalIgnoreCase)).View.Workspace;
+                EnsureLoop(workspace, select: true, sessionId: id);
+                return;
+            }
+            var session = _sessions.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (session != null) ShowSession(session);
+        }
+
+        /// <summary>
         /// 「平铺视图」：把还没进任何平铺视图的会话收进一个页面按 n×m 铺开，其它标签页关掉（会话不停）。
         /// 已在别的平铺视图（协作视图等）里的会话不再收，多个平铺页可以并存；已有通用平铺页就只把新会话补进去。
         /// </summary>
@@ -3735,6 +3838,7 @@ namespace OpenLoop.App
                 TiledView tiled => tiled,
                 PuppetView puppet => puppet,
                 SessionGrid grid => grid,
+                SessionGraphView lineage => lineage,
                 _ => null
             };
             if (view == null || _floatingWindows.ContainsKey(owner)) return;
@@ -3776,6 +3880,7 @@ namespace OpenLoop.App
                 case TiledView t: t.SetActive(true); break;
                 case PuppetView p: break;   // Puppet 视图按 Visible 自行刷新，浮出后窗口可见即继续刷新
                 case SessionGrid g: g.SetActive(true); break;
+                case SessionGraphView g: g.SetActive(true); break;
             }
             form.Show();
             if (wasSelected) _tabs.SelectTab(_overviewPage);
@@ -3794,6 +3899,7 @@ namespace OpenLoop.App
                 TiledView t => t.Page,
                 PuppetView p => _puppets.FirstOrDefault(x => x.Value.View == p).Value.Page,
                 SessionGrid => _gridPage,
+                SessionGraphView => _graphPage,
                 _ => null
             };
             if (page != null && !page.IsDisposed)
@@ -3805,6 +3911,7 @@ namespace OpenLoop.App
                     TiledView t => t,
                     PuppetView p => p,
                     SessionGrid g => g,
+                    SessionGraphView g => g,
                     _ => null
                 };
                 if (view != null)
@@ -3824,6 +3931,7 @@ namespace OpenLoop.App
                     case TiledView t: t.SetActive(active); break;
                     case PuppetView p: break;
                     case SessionGrid g: g.SetActive(active); break;
+                    case SessionGraphView g: g.SetActive(active); break;
                 }
             }
             form.Dispose();
@@ -3872,6 +3980,13 @@ namespace OpenLoop.App
             {
                 _gridPage = null;
                 _grid = null;
+                page.Dispose();
+            }
+            // 关系图页同理：关掉即弃，重开按当时的会话重建
+            if (page == _graphPage)
+            {
+                _graphPage = null;
+                _graph = null;
                 page.Dispose();
             }
             // LoopView 不需要收场：关标签只移除页面（_loops 里保留条目），Loop 轮继续跑，重开时复用同一个视图
@@ -3949,7 +4064,7 @@ namespace OpenLoop.App
             if (_tabDragDown == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
             if (_tabDragDown == _overviewPage
-                || _tabDragDown.Tag is not (Session or LoopView or TiledView or PuppetView or SessionGrid)) return;
+                || _tabDragDown.Tag is not (Session or LoopView or TiledView or PuppetView or SessionGrid or SessionGraphView)) return;
             if (!_tabDragActive)
             {
                 _tabDragActive = true;
@@ -4068,7 +4183,7 @@ namespace OpenLoop.App
             OnTabTiledDragEnd();
             if (page == null || e.Button != MouseButtons.Left) return;
             if (Math.Abs(e.X - _tabDragFrom.X) < 4 && Math.Abs(e.Y - _tabDragFrom.Y) < 4) return;
-            if (page == _overviewPage || page.Tag is not (Session or LoopView or TiledView or PuppetView or SessionGrid)) return;
+            if (page == _overviewPage || page.Tag is not (Session or LoopView or TiledView or PuppetView or SessionGrid or SessionGraphView)) return;
 
             // AntdUI 还要在这次 MouseUp 里做 DragOrder 内部重排：别在它处理集合时同步改
             // Pages（IndexOf 会拿到 -1），把摘页/脱离都留到消息循环下一轮。
@@ -4140,12 +4255,14 @@ namespace OpenLoop.App
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
                 // 全局会话总览（Worker + Loop 全部会话一张表）：独立页，不动「会话」页本身
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图")) { ID = "grid" });
+                // 会话关系图（lineage 衍生关系，MSAGL 画）：同样只画开着的/在跑的会话
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图")) { ID = "graph" });
             }
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
             if (items.Count > 0)
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
-            if (!global && page.Tag is not SessionGrid)
+            if (!global && page.Tag is not (SessionGrid or SessionGraphView))
             {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("重命名")) { ID = "rename" });
                 // 「与主窗口分离」与「重命名」同属针对当前页的动作，放在一起（会话/Loop/平铺页才分离）。
@@ -4154,9 +4271,9 @@ namespace OpenLoop.App
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("与主窗口分离")) { ID = "detach" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
-            else if (page.Tag is SessionGrid)
+            else if (page.Tag is SessionGrid or SessionGraphView)
             {
-                // 表格视图标题固定（不给重命名），但可以拖出成独立窗口：这页信息量大，常要单独摆一块屏
+                // 表格视图 / 关系视图标题固定（不给重命名），但可以拖出成独立窗口：信息量大，常要单独摆一块屏
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("与主窗口分离")) { ID = "detach" });
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             }
@@ -4192,6 +4309,7 @@ namespace OpenLoop.App
                     break;
                 case "tile": OpenTiledView(); break;
                 case "grid": OpenSessionGrid(); break;
+                case "graph": OpenSessionGraph(); break;
                 case "addtile": AddToTiled(target); break;
                 case "collabview": OpenCollabFromLineage(CollabRootId(target.Tag)); break;
                 case "right": CloseRange(target, 1); break;
@@ -4297,7 +4415,7 @@ namespace OpenLoop.App
 
         private void RenameTab(AntdUI.TabPage page)
         {
-            if (page?.Tag is SessionGrid) return;   // 总览页标题固定，不给重命名
+            if (page?.Tag is SessionGrid or SessionGraphView) return;   // 总览页/关系图标题固定，不给重命名
             var session = page.Tag as Session;
             var loop = page.Tag as LoopView;
             // 「让AI总结」只对有对话内容的 Worker / Loop 会话有意义；总览页等保持原来的纯输入框。
@@ -4449,6 +4567,7 @@ namespace OpenLoop.App
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
             // 表格视图只在「头条或独立窗口」时跑定时刷新
             if (_grid != null) _grid.SetActive(GridShowing);
+            if (_graph != null) _graph.SetActive(GraphShowing);
             RefreshOverview();
             SaveOpenTabs();
         }

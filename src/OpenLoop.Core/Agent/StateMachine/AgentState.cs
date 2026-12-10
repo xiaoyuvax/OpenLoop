@@ -29,6 +29,9 @@ namespace OpenLoop.Core.Agent
         /// <summary>当前是第几轮模型调用（从 0 开始，InferenceStep 进入时 +1）。</summary>
         public int Step { get; set; }
 
+        /// <summary>下一次「已用 N 步」提示的步数：到点提醒一次后按间隔往后推。</summary>
+        public int StepHintAt { get; set; }
+
         public int MaxSteps { get; set; } = new AgentPolicy().MaxSteps;
 
         /// <summary>MaxSteps ≤ 0 表示不设上限；到限判断只走这一处。</summary>

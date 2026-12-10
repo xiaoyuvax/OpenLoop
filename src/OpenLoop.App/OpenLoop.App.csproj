@@ -72,6 +72,8 @@
     <PackageReference Include="CDS.Markdown.Lite" />
     <!-- 右侧栏内嵌浏览器 -->
     <PackageReference Include="Microsoft.Web.WebView2" />
+    <!-- 会话关系图：MSAGL 图布局 + GDI 查看器（会话间衍生关系） -->
+    <PackageReference Include="Microsoft.Msagl.GraphViewerGDI" />
   </ItemGroup>
 
 </Project>

@@ -1489,11 +1489,14 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="LedgerCleanEmpty" xml:space="preserve">
     <value>No dropped entries; nothing to clean up</value>
   </data>
-  <data name="LedgerNoLedger" xml:space="preserve">
-    <value>Workspace "{0}" has no ledger yet (no .openloop\loop); run a session or record a finding first</value>
-  </data>
   <data name="LedgerNoDropped" xml:space="preserve">
-    <value>Workspace "{0}" has no dropped entries; nothing to clean up</value>
+    <value>All known workspace ledgers were scanned; nothing is marked dropped</value>
+  </data>
+  <data name="LedgerAllWorkspaces" xml:space="preserve">
+    <value>Scans every known workspace (cleanable entries are listed with their workspace below)</value>
+  </data>
+  <data name="LedgerScannedWorkspaces" xml:space="preserve">
+    <value>Scanned {0} workspace(s); {1} have a ledger</value>
   </data>
   <data name="LedgerCleanStatus" xml:space="preserve">
     <value>{0} cleanable · frees {1} · ledger {2}</value>
@@ -3222,6 +3225,13 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetTipViewSource" xml:space="preserve">
     <value>Switch to the FCTB source view (editable)</value>
   </data>
+  <data name="TargetTipViewPreview" xml:space="preserve">
+    <value>Switch to live preview view (svg / html / gltf targets)</value>
+  </data>
+  <data name="TargetTipEditPreview" xml:space="preserve">
+    <value>Switch to overlay JSON source editing view (node TRS/visibility, materials, camera, background)</value>
+  </data>
+
   <data name="TargetTipClean" xml:space="preserve">
     <value>No changes</value>
   </data>
@@ -3499,6 +3509,12 @@ Cancel = do not {1}</value>
   <data name="跳过限流失败" xml:space="preserve">
     <value>Failed to bypass throttle</value>
   </data>
+  <data name="让他收尾" xml:space="preserve">
+    <value>Wrap it up</value>
+  </data>
+  <data name="催促一下" xml:space="preserve">
+    <value>Ask for progress</value>
+  </data>
   <data name="总结标题" xml:space="preserve">
     <value>Summarize title</value>
   </data>
@@ -3671,6 +3687,36 @@ Running sessions and Loop rounds will be stopped.</value>
   </data>
   <data name="分叉自" xml:space="preserve">
     <value>Forked from </value>
+  </data>
+  <data name="关系视图" xml:space="preserve">
+    <value>Relation Graph</value>
+  </data>
+  <data name="适应窗口" xml:space="preserve">
+    <value>Fit</value>
+  </data>
+  <data name="分叉" xml:space="preserve">
+    <value>Fork</value>
+  </data>
+  <data name="转交" xml:space="preserve">
+    <value>Transfer</value>
+  </data>
+  <data name="协作" xml:space="preserve">
+    <value>Collab</value>
+  </data>
+  <data name="新建" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="目标编辑" xml:space="preserve">
+    <value>Target edit</value>
+  </data>
+  <data name="箭头指向衍生会话" xml:space="preserve">
+    <value>Arrow points to the derived session</value>
+  </data>
+  <data name="关系图节点数" xml:space="preserve">
+    <value>{0} sessions</value>
+  </data>
+  <data name="关系图节点截断" xml:space="preserve">
+    <value>{0} sessions ({1} older ones not drawn)</value>
   </data>
   <data name="发起自" xml:space="preserve">
     <value>Started from </value>

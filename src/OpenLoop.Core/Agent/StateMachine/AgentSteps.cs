@@ -811,6 +811,27 @@ namespace OpenLoop.Core.Agent
         }
     }
 
+    /// <summary>
+    /// 步数自省：每跑到 <see cref="AgentPolicy.StepHintEvery"/> 步提醒一次模型「已用 N 步」。
+    /// 模型看不到自己花了多少步，长任务里会一路只读侦察、空转到用户催；提醒带的是新信息，不是重复上下文。
+    /// </summary>
+    internal sealed class StepHintStep : IAgentStep
+    {
+        public string Name => "step-hint";
+
+        public Task<AgentStepResult> RunAsync(AgentState state, AgentRunContext context, CancellationToken ct)
+        {
+            int every = context.Policy.StepHintEvery;
+            if (every <= 0 || state.Step < every || state.Step < state.StepHintAt)
+                return Task.FromResult(AgentStepResult.Pass);
+
+            state.StepHintAt = state.Step + every;
+            string note = $"（系统提示）已用 {state.Step} 步。若现在已经能回答就直接收尾；" +
+                          "若还差具体某条信息，说明是哪一条、为什么必须拿到。";
+            return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user", note)));
+        }
+    }
+
     internal sealed class ToolBudgetStep : IAgentStep
     {
         public string Name => "budget";

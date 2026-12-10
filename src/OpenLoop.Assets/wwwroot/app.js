@@ -47,7 +47,8 @@ const TPL = {
   '已清理 {n} 条，回收 {size}': 'Removed {n} entry/entries, freed {size}',
   '共 {n} 类 · 合计 {size} · {files} 个文件': '{n} categories · {size} total · {files} files',
   '删除选中的 {n} 个类目（约 {size}）？对应 .openloop/tmp 下的目录会整目录删除，不可恢复。': 'Delete the {n} selected categories (~{size})? Their folders under .openloop/tmp are deleted recursively; this cannot be undone.',
-  '已清理 {n} 个类目，回收 {size}': 'Removed {n} categories, freed {size}'
+  '已清理 {n} 个类目，回收 {size}': 'Removed {n} categories, freed {size}',
+  '{n} / {total} 个会话': '{n} / {total} sessions'
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
@@ -450,6 +451,8 @@ const EN = {
   "关于": "About",
   "没有运行中的会话": "No running sessions",
   "限流中…": "Throttled…",
+  "让他收尾": "Wrap it up",
+  "催促一下": "Nudge it",
   "正在等待配额释放…": "Waiting for a quota slot…",
   "点击可跳过限流 5 / 10 / 30 分钟（可能触发上游限流）": "Click to bypass the throttle for 5 / 10 / 30 minutes (may trigger upstream rate limiting)",
   "会话列表还没加载完": "The session list is still loading",
@@ -458,6 +461,28 @@ const EN = {
   "所有活动会话": "All active sessions",
   "所有非活动会话": "All inactive sessions",
   "所有 Worker 会话": "All Worker sessions",
+  "所有 Loop 会话": "All Loop sessions",
+  "平铺视图": "Tiled view",
+  "表格视图": "Table view",
+  "加入平铺视图": "Add to tiled view",
+  "没有打开的会话": "No open sessions",
+  "关系": "Relation",
+  "活动时间": "Last active",
+  "模型服务商": "Model provider",
+  "步数": "Steps",
+  "操作": "Actions",
+  "前往会话": "Go to session",
+  "全部状态": "All states",
+  "全部角色": "All roles",
+  "全部服务商": "All providers",
+  "Worker 会话": "Worker sessions",
+  "空闲": "Idle",
+  "已结束": "Done",
+  "已中断": "Interrupted",
+  "已撤回": "Retracted",
+  "协作主控": "Collab lead",
+  "协作参与": "Collab member",
+  "平铺输入框：Enter=本步后发送，Ctrl+Enter=本轮后发送": "Tile composer: Enter=send after this step, Ctrl+Enter=send after this turn",
   "正在连接…": "Connecting…",
   "创建": "Create",
   "工作目录（绝对路径）": "Working directory (absolute path)",
@@ -491,8 +516,10 @@ const EN = {
   "正在扫描账本…": "Scanning the ledger…",
   "没有标记删除的条目，无需清理": "No dropped entries; nothing to clean up",
   "切到本页时自动扫描": "Scans automatically when this tab opens",
-  "工作区「{ws}」没有标记删除的条目，无需清理": "Workspace \"{ws}\" has no dropped entries; nothing to clean up",
-  "工作区「{ws}」还没有账本（没有 .openloop\\loop），先跑一次会话或写一条 finding": "Workspace \"{ws}\" has no ledger yet (no .openloop\\loop); run a session or record a finding first",
+  "扫描范围": "Scan scope",
+  "全部已知工作区": "All known workspaces",
+  "全部已知工作区 · 已扫 {n} 个 · {m} 个有账本": "All known workspaces · {n} scanned · {m} with a ledger",
+  "已扫 {n} 个工作区（{m} 个有账本），没有标记删除的条目": "Scanned {n} workspace(s), {m} with a ledger: no dropped entries",
   "扫描账本失败：": "Cannot scan the ledger: ",
   "清理账本失败：": "Cannot clean the ledger: ",
   "清理临时产物": "Clean temp artifacts",
@@ -780,6 +807,327 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 h(Muted, null, s.workspace || '—'))))))));
 }
 
+// ---------------- 表格视图 / 平铺视图（与 WinForms 的 SessionGrid / TiledView 同一口径） ----------------
+
+// 状态列文字：睡眠 > 后台/协作等待 > 会话状态（与 SessionGrid.Badge 同一优先级）
+const rowStateText = row => row.sleeping ? t('睡眠')
+  : row.waiting > 0 ? (row.state === 'running' ? t('运行中 · 后台 ') : t('等待 ')) + row.waiting
+    : row.collabWaiting > 0 ? (row.state === 'running' ? t('运行中 · 协作 ') : t('协作 ')) + row.collabWaiting
+      : stateText(row.state);
+
+function stateText(state) {
+  return state === 'running' ? t('运行中') : state === 'waiting' ? t('等待回调')
+    : state === 'done' ? t('已结束') : state === 'interrupted' ? t('已中断') : t('空闲');
+}
+
+// 状态排序次序：运行中 → 睡眠 → 等待 → 空闲 → 已结束 → 已中断（与 SessionGrid.StateRank 一致）
+const stateRank = row => row.sleeping ? 1 : ({ running: 0, waiting: 2, idle: 3, done: 4, interrupted: 5 }[row.state] ?? 6);
+const contextPct = row => row.contextLimit > 0 && row.contextTokens != null
+  ? Math.min(999, Math.round(row.contextTokens * 100 / row.contextLimit)) : 0;
+
+function GridPage({ rows, onOpen, onStop, onWorkspace }) {
+  const [q, setQ] = useState('');
+  const [state, setState] = useState('');
+  const [series, setSeries] = useState('');
+  const [provider, setProvider] = useState('');
+  const [model, setModel] = useState('');
+  const providers = useMemo(() => [...new Set(rows.map(r => r.provider).filter(Boolean))].sort(), [rows]);
+  const models = useMemo(() => [...new Set(rows.map(r => r.model).filter(Boolean))].sort(), [rows]);
+  const shown = useMemo(() => {
+    const key = q.trim().toLowerCase();
+    return rows.filter(r =>
+      (!state || r.stateKey === state)
+      && (!series || r.series === series)
+      && (!provider || r.provider === provider)
+      && (!model || r.model === model)
+      && (!key || [r.id, r.title, r.relation, r.provider, r.model, r.workspace]
+        .join(' ').toLowerCase().includes(key)));
+  }, [rows, q, state, series, provider, model]);
+
+  // 行 = 标签栏上开着的会话（标签页 / 平铺视图里的方块）：关掉标签页行就随之消失。
+  // WinForms 的勾选列只记选择、没有批量动作，这里不摆一颗无效复选框。
+  const columns = [
+    {
+      title: t('状态'), key: 'state', width: 150,
+      sorter: (a, b) => stateRank(a) - stateRank(b),
+      render: (_, r) => h('span', { style: { display: 'inline-flex', alignItems: 'center' } },
+        h(Dot, { state: r.state, waiting: r.waiting, collab: r.collabWaiting, sleeping: r.sleeping, tip: r.id }),
+        rowStateText(r))
+    },
+    {
+      title: t('会话'), dataIndex: 'title', ellipsis: true,
+      render: (v, r) => h(Button, {
+        type: 'link', size: 'small', title: v,
+        style: { padding: 0, color: r.series === 'loop' ? '#722ed1' : undefined },
+        onClick: e => { e.stopPropagation(); onOpen(r.key); }
+      }, v)
+    },
+    { title: t('会话 ID'), dataIndex: 'id', width: 130, ellipsis: true },
+    { title: t('关系'), dataIndex: 'relation', width: 150, ellipsis: true, render: v => v || '—' },
+    {
+      title: t('模型服务商'), dataIndex: 'provider', width: 120, ellipsis: true,
+      sorter: (a, b) => String(a.provider).localeCompare(String(b.provider), undefined, { sensitivity: 'base' }),
+      render: v => v || '—'
+    },
+    {
+      title: t('模型'), dataIndex: 'model', width: 180, ellipsis: true,
+      sorter: (a, b) => String(a.model).localeCompare(String(b.model), undefined, { sensitivity: 'base' }),
+      render: v => v || '—'
+    },
+    {
+      // 与 WinForms SessionGrid 的「活动时间」列同一口径：MM-dd HH:mm，按真实时刻排序
+      title: t('活动时间'), dataIndex: 'lastActiveAt', width: 120, ellipsis: true,
+      sorter: (a, b) => String(a.lastActiveAt || '').localeCompare(String(b.lastActiveAt || '')),
+      render: v => {
+        if (!v) return '—';
+        const d = new Date(v);
+        if (isNaN(d)) return '—';
+        const p = n => String(n).padStart(2, '0');
+        return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+      }
+    },
+    { title: t('步数'), dataIndex: 'steps', width: 80, sorter: (a, b) => a.steps - b.steps, render: v => v > 0 ? v : '—' },
+    {
+      title: t('上下文'), key: 'context', width: 90,
+      sorter: (a, b) => contextPct(a) - contextPct(b),
+      render: (_, r) => r.contextLimit > 0 && r.contextTokens != null ? contextPct(r) + '%' : '—'
+    },
+    {
+      title: t('操作'), key: 'actions', width: 120,
+      render: (_, r) => h(Space, { size: 2 },
+        h(Button, {
+          size: 'small', type: 'text', title: t('打开工作区'),
+          onClick: e => { e.stopPropagation(); onWorkspace(r); }
+        }, '📂'),
+        h(Button, {
+          size: 'small', type: 'text', title: t('停止'), disabled: r.state !== 'running',
+          onClick: e => { e.stopPropagation(); onStop(r); }
+        }, '⏹'),
+        h(Button, {
+          size: 'small', type: 'text', title: t('前往会话'),
+          onClick: e => { e.stopPropagation(); onOpen(r.key); }
+        }, '→'))
+    }
+  ];
+
+  return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', padding: 12, gap: 8, minHeight: 0 } },
+    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+      h(Input, {
+        value: q, onChange: e => setQ(e.target.value), allowClear: true,
+        placeholder: t('搜索会话'), style: { width: 280 }
+      }),
+      h(Select, {
+        value: state, onChange: setState, style: { width: 132 },
+        options: [{ value: '', label: t('全部状态') }, ...[['run', t('运行中')], ['sleep', t('睡眠')],
+          ['wait', t('等待回调')], ['idle', t('空闲')], ['done', t('已结束')], ['fail', t('已中断')]]
+          .map(([value, label]) => ({ value, label }))]
+      }),
+      h(Select, {
+        value: series, onChange: setSeries, style: { width: 132 },
+        options: [{ value: '', label: t('全部角色') }, { value: 'worker', label: t('Worker 会话') },
+          { value: 'loop', label: t('Loop 会话') }]
+      }),
+      h(Select, {
+        value: provider, onChange: setProvider, style: { width: 148 },
+        options: [{ value: '', label: t('全部服务商') }, ...providers.map(p => ({ value: p, label: p }))]
+      }),
+      h(Select, {
+        value: model, onChange: setModel, style: { width: 176 }, showSearch: true, optionFilterProp: 'label',
+        options: [{ value: '', label: t('全部模型') }, ...models.map(m => ({ value: m, label: m }))]
+      }),
+      h('div', { style: { flex: 1 } }),
+      h(Muted, null, tf('{n} / {total} 个会话', { n: shown.length, total: rows.length }))),
+    h('div', { style: { flex: 1, minHeight: 0 } },
+      h(Table, {
+        size: 'small', bordered: false, pagination: false, rowKey: 'key',
+        columns, dataSource: shown, scroll: { x: 1100 },
+        locale: { emptyText: t('没有打开的会话') },
+        onRow: r => ({ onClick: () => onOpen(r.key) })
+      })));
+}
+
+// 平铺视图里的一个方块：标题行 + 最新一轮正文 + 排队栏 + 单行输入框，与 WinForms TiledView 的方块同构。
+// 数据按自己的节拍轮询（带 revision，未变化时服务端回 304），不依赖当前激活的会话。
+function Tile({ row, drafts, onClose, onOpen }) {
+  const base = row.loop ? '/api/loop/sessions' : '/api/sessions';
+  const [snap, setSnap] = useState(null);
+  const revision = useRef(null);
+  const [text, setTextState] = useState(() => drafts.current[row.key] || '');
+  const [editIndex, setEditIndex] = useState(null);
+  const hold = useRef(null);   // 正在编辑的那条：{ index, text }，退出编辑时按它解冻
+  const setText = value => { setTextState(value); drafts.current[row.key] = value; };
+
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const r = await apiSince(base + '/' + row.id, revision.current);
+        if (alive && r.changed && r.data) { revision.current = r.data.revision ?? 0; setSnap(r.data); }
+      } catch { /* 会话已删或宿主正在重启：下一拍再试 */ }
+      if (alive) setTimeout(tick, 1500);
+    };
+    tick();
+    return () => { alive = false; };
+  }, [base, row.id]);
+
+  const refresh = async () => {
+    try {
+      const data = await api(base + '/' + row.id);
+      if (data) { revision.current = data.revision ?? 0; setSnap(data); }
+    } catch { /* 忽略瞬时失败 */ }
+  };
+
+  const queueAct = async (index, action) => {
+    try { await post(base + '/' + row.id + '/pending', { index, action }); await refresh(); }
+    catch (e) { message.error(t('失败：') + e.message); }
+  };
+
+  // 编辑排队项：先冻结这一条，确认成功才放回输入框（与主输入框同一口径）
+  const beginEdit = async (index, item) => {
+    if (editIndex != null) return message.warning(t('请先保存正在编辑的排队项'));
+    try { await post(base + '/' + row.id + '/pending', { index, action: 'hold', text: item }); }
+    catch { return message.warning(t('这条排队项已变化或已被发出，未保存')); }
+    hold.current = { index, text: item };
+    setEditIndex(index);
+    setText(item);
+  };
+
+  const cancelEdit = () => {
+    const held = hold.current;
+    hold.current = null;
+    setEditIndex(null);
+    setText('');
+    if (held) post(base + '/' + row.id + '/pending', { index: held.index, action: 'release', text: held.text }).catch(() => {});
+  };
+
+  const send = async immediate => {
+    const value = text.trim();
+    if (editIndex != null) {
+      const held = hold.current;
+      setEditIndex(null);
+      hold.current = null;
+      try {
+        await post(base + '/' + row.id + '/pending',
+          { index: held.index, action: 'edit', text: value, expected: held.text });
+        message.success(value ? t('已保存') : t('已撤回'));
+      } catch (e) {
+        setEditIndex(held.index);
+        hold.current = held;
+        message.error(t('保存失败：') + e.message);
+      }
+      setText('');
+      return;
+    }
+    if (!value) return;
+    try {
+      await post(base + '/' + row.id + '/messages', { text: value, tag: 'task', immediate, attachments: [] });
+      setText('');
+      if (row.state === 'running') message.success(immediate ? t('已插队，本轮收尾后立刻发送') : t('已入队，本轮结束后发送'));
+    } catch (e) { message.error(t('发送失败：') + e.message); }
+  };
+
+  const running = (snap?.state || row.state) === 'running';
+  const turns = snap?.turns || [];
+  const turn = turns[turns.length - 1];
+
+  return h('div', {
+    style: {
+      display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
+      background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8
+    }
+  },
+    h('div', {
+      style: {
+        height: 34, flex: 'none', display: 'flex', alignItems: 'center', gap: 6,
+        padding: '0 4px 0 10px', background: '#fafafa', borderBottom: '1px solid #f0f0f0'
+      }
+    },
+      h(Dot, {
+        state: snap?.state || row.state, waiting: snap?.waiting ?? row.waiting,
+        collab: snap?.collabWaiting ?? row.collabWaiting, sleeping: snap?.sleeping ?? row.sleeping, tip: row.id
+      }),
+      h('span', {
+        title: row.title + '（' + row.workspace + '）',
+        onClick: () => onOpen(row.key),
+        style: {
+          flex: 1, minWidth: 0, fontWeight: 600, cursor: 'pointer',
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          color: row.series === 'loop' ? '#722ed1' : undefined
+        }
+      }, row.title),
+      h(Button, { size: 'small', type: 'text', title: t('关闭'), onClick: () => onClose(row.key) }, '✕')),
+    h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '8px 10px' } },
+      turn ? h(Turn, { turn, stepsHint: 0 })
+        : h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })),
+    (snap?.pending || []).length
+      ? h('div', { className: 'ol-pending' },
+          h(Muted, { style: { flex: 'none' } }, t('排队')),
+          (snap.pending || []).map((item, i) => {
+            const auto = (snap.pendingAuto || [])[i] === true || !!((snap.pendingNotice || [])[i] || '').trim();
+            const immediate = (snap.pendingImmediate || [])[i] === true;
+            return h('div', { key: i, className: 'ol-pending-row' + (auto ? ' ol-pending-auto' : '') },
+              auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
+              h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
+              editIndex === i
+                ? h('span', { title: t('编辑中：保存或取消后才能发送'), style: { color: '#bfbfbf' } }, '✈')
+                : h(Button, {
+                    size: 'small', type: 'link',
+                    title: t('立即发送：这条消息立刻发出并打断当前轮'),
+                    onClick: () => queueAct(i, 'send')
+                  }, '✈'),
+              ...(auto ? [] : [
+                h(Button, {
+                  size: 'small', type: 'link',
+                  title: immediate ? t('立即：插到下一步（当前轮在下一个 step 前收尾）') : t('等本轮：等这一轮返回（Ctrl+Enter 发送）'),
+                  onClick: () => queueAct(i, 'toggle')
+                }, immediate ? '⚡' : '⏰'),
+                h(Button, {
+                  size: 'small', type: 'link', title: t('编辑排队项：把文本放回输入框，保存后更新'),
+                  onClick: () => beginEdit(i, item)
+                }, '✎')
+              ]),
+              h(Button, {
+                size: 'small', type: 'link', title: t('撤回'),
+                onClick: () => { if (editIndex === i) cancelEdit(); else queueAct(i, 'remove'); }
+              }, '✕'));
+          }))
+      : null,
+    h('div', { style: { flex: 'none', padding: 6, borderTop: '1px solid #f0f0f0' } },
+      h(Input, {
+        value: text, size: 'small',
+        placeholder: editIndex != null
+          ? t('编辑排队项：Enter 保存，Esc 取消，清空后 Enter 撤回')
+          : t('平铺输入框：Enter=本步后发送，Ctrl+Enter=本轮后发送'),
+        onChange: e => setText(e.target.value),
+        onPressEnter: e => {
+          if (e.shiftKey) return;
+          e.preventDefault();
+          send(!e.ctrlKey);
+        },
+        onKeyDown: e => {
+          if (e.key !== 'Escape' || editIndex == null) return;
+          e.preventDefault();
+          cancelEdit();
+        }
+      })));
+}
+
+function TiledPage({ rows, drafts, onClose, onOpen }) {
+  if (!rows.length) {
+    return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+      h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('没有打开的会话') }));
+  }
+  return h('div', { style: { height: '100%', minHeight: 0, padding: 8, background: '#f5f6f7' } },
+    h('div', {
+      style: {
+        height: '100%', display: 'grid', gap: 8, minHeight: 0,
+        gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))',
+        gridAutoRows: 'minmax(240px, 1fr)', overflow: 'auto'
+      }
+    },
+      rows.map(row => h(Tile, { key: row.key, row, drafts, onClose, onOpen }))));
+}
+
 // ---------------- 会话页 ----------------
 
 // 宿主声明的首句（与 WinForms ChatFlow 同一套锚点）：预算/上限、空正文/拦截、停止/中断、压缩进度。
@@ -878,7 +1226,25 @@ function renderBodyText(text) {
     : h('span', { key: 'txt' + i }, p.text));
 }
 
-function Turn({ turn, bodyRef, throttle, onSkip }) {
+// 「让他收尾」图标（与 WinForms 的 ChatThinkingIcons 同一造型）：机器人头像 + 右上角徽章（红环叉 / 橙叹号）。
+function botIcon(done) {
+  return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', style: { display: 'block' } },
+    h('rect', { x: 9.4, y: 3.8, width: 1.4, height: 4.6, rx: 0.7, fill: '#1677ff' }),
+    h('circle', { cx: 10.1, cy: 2.9, r: 1.35, fill: '#1677ff' }),
+    h('rect', { x: 2.6, y: 8, width: 15, height: 12.6, rx: 4, fill: '#1677ff' }),
+    h('circle', { cx: 7, cy: 12.2, r: 1.3, fill: '#fff' }),
+    h('circle', { cx: 13.2, cy: 12.2, r: 1.3, fill: '#fff' }),
+    h('rect', { x: 6.4, y: 14.4, width: 7.4, height: 4.6, rx: 1.3, fill: '#fff' }),
+    h('circle', { cx: 19.4, cy: 5.6, r: 4.8, fill: '#fff' }),
+    done
+      ? h('circle', { cx: 19.4, cy: 5.6, r: 3.5, fill: 'none', stroke: '#e5484d', strokeWidth: 1.7 })
+      : h('rect', { x: 18.5, y: 2.9, width: 1.8, height: 3.3, rx: 0.9, fill: '#c2410c' }),
+    done
+      ? h('line', { x1: 17.1, y1: 7.9, x2: 21.7, y2: 3.3, stroke: '#e5484d', strokeWidth: 1.7, strokeLinecap: 'round' })
+      : h('circle', { cx: 19.4, cy: 7.9, r: 1, fill: '#c2410c' }));
+}
+
+function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
@@ -973,24 +1339,37 @@ function Turn({ turn, bodyRef, throttle, onSkip }) {
     (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },
         h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
         h('pre', null, host)) : null,
-    (!turn.notice && host) ? h('details', { className: 'ol-details ol-notice' },
-        h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
-        h('pre', null, host)) : null,
     // 回调轮（suppressUi）：用户行不显示——回调全文已回挂到发起轮的 Notes 里
     (!turn.notice && userBody && !hideUser) ? h('div', { className: 'ol-msg ol-msg-user' },
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
     (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice && !hideUser ? ' ol-msg-next' : '') },
       answerBlock,
-      turn.streaming ? (throttle
-        ? h(Dropdown, {
-            trigger: ['click'],
-            menu: {
-              items: [5, 10, 30].map(m => ({ key: String(m), label: tf('跳过限流 {n} 分钟', { n: m }) })),
-              onClick: ({ key }) => onSkip && onSkip(Number(key))
+      turn.streaming ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+        // 胶囊右键（限流时单击也开）：催促 / 让他收尾，限流再追加跳过限流；与 WinForms 同一套菜单
+        h(Dropdown, {
+          trigger: throttle ? ['click', 'contextMenu'] : ['contextMenu'],
+          menu: {
+            items: [
+              { key: 'hurry', label: t('催促一下'), icon: botIcon(false) },
+              { key: 'finish', label: t('让他收尾'), icon: botIcon(true) },
+              ...(throttle
+                ? [{ type: 'divider' }, ...[5, 10, 30].map(m => ({ key: 'skip' + m, label: tf('跳过限流 {n} 分钟', { n: m }) }))]
+                : [])
+            ],
+            onClick: ({ key }) => {
+              if (key === 'hurry') onHurry && onHurry();
+              else if (key === 'finish') onFinish && onFinish();
+              else if (key.startsWith('skip')) onSkip && onSkip(Number(key.slice(4)));
             }
-          }, h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…')))
-        : h('div', { className: 'ol-streaming' }, turn.status || t('输出中…'))) : null,
+          }
+        }, throttle
+          ? h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…'))
+          : h('div', { className: 'ol-streaming' }, turn.status || t('输出中…'))),
+        // 步数超阈值才给「让他收尾」入口（宿主按步数判定；阈值读工作区账本 limit.steps_hint，0 = 关闭）
+        stepsHint > 0 && (turn.steps || 0) >= stepsHint && onFinish
+          ? h(Button, { size: 'small', title: t('让他收尾'), style: { padding: '0 6px' }, onClick: () => onFinish() }, botIcon(true))
+          : null) : null,
       // 无 phases 的旧会话退回整轮两块：整轮一个思考折叠区 + 一块原始工具轨迹（分段版思维已含在各段 Thinking 里）
       phased ? null
         : turn.reasoning ? h('details', { className: 'ol-details' },
@@ -1608,7 +1987,17 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
                   skipSeconds: snapshot.throttleSkipSeconds || 0
                 }
               : null,
-            onSkip: minutes => act('throttle', { minutes }, tf('跳过限流 {n} 分钟', { n: minutes }))
+            onSkip: minutes => act('throttle', { minutes }, tf('跳过限流 {n} 分钟', { n: minutes })),
+            // 「让他收尾」：固定请求、立即发送（不跟随输入框；空文本发出去会变成硬停）
+            onFinish: () => act('messages',
+              { text: '请保留已完成的工作，直接给出结论（已完成 / 还缺什么），不要继续侦察。', tag: 'task', immediate: true, attachments: [] },
+              t('已插队，本轮收尾后立刻发送')),
+            // 「催促」：只要一句进度，不打断本轮
+            onHurry: () => act('messages',
+              { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] },
+              t('已插队，本轮收尾后立刻发送')),
+            // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 40）
+            stepsHint: snapshot?.stepsHint ?? 40
           }))),
     (snapshot?.prompts || []).map(p => {
       // 「继续/确认」类问题只要是/否两键；审批类才有「同类都允许」（与 WinForms 的弹框一致）
@@ -2504,22 +2893,17 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
   // 账本页懒加载：切到这一页才扫 dropped 条目与占用（账本大时不必在打开设置时读）
   const [ledgerView, setLedgerView] = useState(null);
   const [ledgerBusy, setLedgerBusy] = useState(false);
-  // 这一页扫哪个工作区的账本由页内下拉决定，默认当前工作区（设置窗从哪个会话打开就是哪个）
-  const [ledgerWs, setLedgerWs] = useState('');
-  const ledgerWorkspace = ledgerWs || workspace;
   const loadLedger = async () => {
     setLedgerBusy(true);
     try {
-      const r = await api(`/api/settings/ledger?workspace=${encodeURIComponent(ledgerWorkspace)}`);
+      const r = await api('/api/settings/ledger');
       setLedgerView(r || { rows: [], count: 0 });
     } catch (e) {
       setLedgerView(null);
       message.error(t('扫描账本失败：') + e.message);
     } finally { setLedgerBusy(false); }
   };
-  useEffect(() => { if (tab === 'ledger') loadLedger(); }, [tab, ledgerWorkspace]);
-  // 账本页也要工作区候选：借工具页那份会话清单（面板内已有加载逻辑）
-  useEffect(() => { if (tab === 'ledger') loadStatSessions(); }, [tab]);
+  useEffect(() => { if (tab === 'ledger') loadLedger(); }, [tab]);
 
   // 清理账本：删的是 findings.jsonl / triage.jsonl 原文，不可恢复，先确认
   const cleanLedger = async () => {
@@ -2530,7 +2914,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
       { n: count, size: bytesText(view.freeBytes) }))) return;
     setLedgerBusy(true);
     try {
-      const r = await post('/api/settings/ledger/clean', { workspace: ledgerWorkspace });
+      const r = await post('/api/settings/ledger/clean', {});
       if (!r?.ok) { message.error(r?.error || t('清理账本失败')); return; }
       message.success(tf('已清理 {n} 条，回收 {size}', { n: r.removed, size: bytesText(r.freedBytes) }));
       await loadLedger();
@@ -2849,41 +3233,20 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
       + t('全部会话结束或不可恢复地中止后自动停止。暂不支持跨工作区协作。'))
   ];
 
-  // 工作区可读名：取文件夹名，重名时退回完整路径（与 Core 的 WorkspaceNames 同一口径）
-  const ledgerWsLabel = ws => {
-    if (!ws) return '';
-    const leaf = of => of.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || of;
-    const name = leaf(ws);
-    const same = statOptions.filter(s => leaf(s.workspace || '') === name).length;
-    return same > 1 ? ws : name;
-  };
-
-  // 账本页：清理账本（彻底删 dropped 条目），懒加载；扫哪个工作区由页内下拉显式选
+  // 账本页：清理账本（彻底删 dropped 条目），懒加载；一次扫全部已知工作区，条目带工作区列
   const ledgerPage = (() => {
     const view = ledgerView;
     const rows = view?.rows || [];
-    const label = ledgerWsLabel(ledgerWorkspace);
-    // 候选：当前 + 可见会话的工作区，去重
-    const wsOptions = [];
-    const addWs = ws => { if (ws && !wsOptions.some(o => o.value === ws)) wsOptions.push({ value: ws, label: ledgerWsLabel(ws) }); };
-    addWs(ledgerWorkspace);
-    statOptions.forEach(s => addWs(s.workspace));
-    addWs(currentWs);
     const emptyText = ledgerBusy ? t('正在扫描账本…')
       : view == null ? t('切到本页时自动扫描')
-        : view.hasLedger === false ? tf('工作区「{ws}」还没有账本（没有 .openloop\\loop），先跑一次会话或写一条 finding', { ws: label })
-          : rows.length === 0 ? tf('工作区「{ws}」没有标记删除的条目，无需清理', { ws: label })
-            : '';
+        : rows.length === 0
+          ? tf('已扫 {n} 个工作区（{m} 个有账本），没有标记删除的条目', { n: view.scanned || 0, m: view.withLedger || 0 })
+          : '';
     return [
-      h(SettingRow, { key: 'ws', label: t('工作区'), compact: true },
-        h(Select, {
-          value: ledgerWorkspace, style: { maxWidth: 320 },
-          onChange: v => setLedgerWs(v),
-          options: wsOptions
-        })),
-      h(SettingRow, { key: 'root', label: t('账本目录') },
+      h(SettingRow, { key: 'root', label: t('扫描范围') },
         h(Muted, { style: { display: 'block', wordBreak: 'break-all' } },
-          view?.dir || '')),
+          view == null ? t('全部已知工作区')
+            : tf('全部已知工作区 · 已扫 {n} 个 · {m} 个有账本', { n: view.scanned || 0, m: view.withLedger || 0 }))),
       h(SettingRow, { key: 'actions', label: '' },
         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
           h(Button, { disabled: ledgerBusy, onClick: loadLedger }, t('重新扫描')),
@@ -2894,7 +3257,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
             : rows.length === 0 ? null
               : h(Muted, null, tf('可清理 {n} 条 · 回收 {size} · 账本共 {total}', {
                 n: rows.length, size: bytesText(view.freeBytes), total: bytesText(view.totalBytes)
-              }) + ' · ' + label))),
+              })))),
       h('div', {
         className: 'ol-scroll',
         style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
@@ -2907,6 +3270,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
           },
             h('div', { style: { minWidth: 0, flex: 1 } },
               h('div', { style: { fontSize: 13 } }, row.id,
+                h(Muted, { style: { marginLeft: 8 } }, row.name || row.workspace || ''),
                 h(Muted, { style: { marginLeft: 8 } }, (row.at || '').replace('T', ' ').slice(0, 16)),
                 h(Muted, { style: { marginLeft: 8 } }, bytesText(row.bytes))),
               h(Muted, { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
@@ -3346,6 +3710,11 @@ function App() {
   const [tabs, setTabs] = useState(() => {
     try { return JSON.parse(localStorage.getItem('openloop.tabs') || '[]'); } catch { return []; }
   });
+  // 表格视图 / 平铺视图是标签栏里的独立页（与 WinForms 同一入口：会话页右键 → 平铺视图 / 表格视图）。
+  // 不进 openloop.tabs：那两个是派生视图，刷新后按当前标签栏重建；平铺方块草稿按会话键存在这里。
+  const [gridOpen, setGridOpen] = useState(false);
+  const [tiledOpen, setTiledOpen] = useState(false);
+  const drafts = useRef({});
   const [activeKey, setActiveKey] = useState('overview');
   const [snapshot, setSnapshot] = useState(null);
   const [project, setProject] = useState(null);
@@ -3409,9 +3778,52 @@ function App() {
 
   // Loop 会话与 Worker 会话同屏但不同端点：标签键带 loop: 前缀，运行态在 I（LoopSessionHost）
   const loopActive = activeKey.startsWith('loop:');
-  const activeId = activeKey !== 'overview' && activeKey !== 'loop'
-    ? (loopActive ? activeKey.slice(5) : activeKey) : null;
+  const specialView = activeKey === 'overview' || activeKey === 'loop' || activeKey === 'grid' || activeKey === 'tiled';
+  const activeId = specialView ? null : (loopActive ? activeKey.slice(5) : activeKey);
   const activeBase = loopActive ? '/api/loop/sessions' : '/api/sessions';
+
+  // 表格视图与平铺视图的数据：行 = 标签栏上还开着的会话（与 WinForms 的 IsOpenOnTabStrip 同一口径）。
+  // 服务商与 WinForms 的 ProviderOf 同源：先看模型目录给的归属，再看 opencode/<模型>@<提供商> 后缀。
+  const providerByModel = useMemo(() => {
+    const map = new Map();
+    for (const m of models || []) if (m.provider) map.set(m.id, m.provider);
+    return map;
+  }, [models]);
+  const providerFor = id => {
+    if (!id) return '';
+    const known = providerByModel.get(id);
+    if (known) return known;
+    const at = id.lastIndexOf('@');
+    if (at > 0) return id.slice(at + 1);
+    const slash = id.indexOf('/');
+    return slash > 0 ? id.slice(0, slash) : '';
+  };
+  const openRows = useMemo(() => {
+    // 协作主控 = 别的协作会话把它记成父会话（与 SessionGrid 的 Relation 同一条可见信息）
+    const masters = new Set();
+    for (const s of [...(sessions || []), ...(loopSessions || [])]) if (s?.parent) masters.add(s.parent);
+    const out = [];
+    for (const key of tabs) {
+      const loop = key.startsWith('loop:');
+      const id = loop ? key.slice(5) : key;
+      const s = (loop ? (loopSessions || []) : (sessions || [])).find(x => x.id === id);
+      if (!s) continue;
+      const state = s.state || 'idle';
+      out.push({
+        key, id, loop, series: loop ? 'loop' : 'worker',
+        title: s.title || id, workspace: s.workspace || '',
+        state, sleeping: !!s.sleeping, waiting: s.waiting || 0, collabWaiting: s.collabWaiting || 0,
+        steps: s.steps || 0, contextTokens: s.contextTokens, contextLimit: s.contextLimit || 0,
+        lastActiveAt: s.lastActiveAt || '',
+        model: s.model || '', provider: providerFor(s.model || ''),
+        relation: masters.has(id) ? t('协作主控') : (s.parent ? t('协作参与') + ' ' + s.parent : ''),
+        stateKey: s.sleeping ? 'sleep'
+          : state === 'running' ? 'run' : state === 'waiting' ? 'wait'
+            : state === 'interrupted' ? 'fail' : state === 'done' ? 'done' : 'idle'
+      });
+    }
+    return out;
+  }, [tabs, sessions, loopSessions, providerByModel]);
 
   useEffect(() => {
     api('/api/settings').then(s => pickLanguage(s?.language)).catch(() => { /* 设置还没就绪就按系统的来 */ });
@@ -3495,6 +3907,32 @@ function App() {
     setSnapshot(data);
     localStorage.setItem('openloop.session', id);
     if (data?.workspace) localStorage.setItem('openloop.workspace', data.workspace);
+  };
+
+  // 标签键 → 打开那条会话（表格视图 / 平铺方块共用同一入口）
+  const openKey = key => openSession(key.startsWith('loop:') ? key.slice(5) : key,
+    key.startsWith('loop:') ? 'loop' : 'worker');
+
+  // 关掉一个标签页（平铺方块右上角 ✕ 与标签页 ✕ 同一语义：只摘页面，不删会话）。
+  // 平铺页里只剩一个方块时解散它（与 TiledView 的 Dissolved 同一口径：单方块平铺页没有意义）。
+  const closeTab = key => {
+    const next = tabs.filter(t => t !== key);
+    setTabs(next);
+    if (tiledOpen && next.length <= 1) {
+      setTiledOpen(false);
+      if (activeKey === 'tiled') setActiveKey('overview');
+    }
+    if (activeKey === key) { setActiveKey('overview'); setSnapshot(null); }
+  };
+
+  // 表格视图的两个行内动作：停止当前轮 / 打开会话工作区（与 WinForms 的 SessionGrid 操作列同源）
+  const stopRow = async row => {
+    try { await post((row.loop ? '/api/loop/sessions' : '/api/sessions') + '/' + row.id + '/stop'); }
+    catch (e) { message.error(t('失败：') + e.message); }
+  };
+  const openWorkspaceRow = async row => {
+    try { await post((row.loop ? '/api/loop/sessions' : '/api/sessions') + '/' + row.id + '/open-workspace'); }
+    catch (e) { message.error(t('失败：') + e.message); }
   };
 
   // Bot 形态（docs/DESIGN-BOT-MODE.md §5.4）：只有一个会话，不显示会话列表与标签栏。
@@ -3637,7 +4075,8 @@ function App() {
   };
 
   // 标签栏右键（与 WinForms 壳同一组动作，同一套分组）：活动 = 正在跑的会话
-  // 一级只有「打开」「关闭」两组，二级去掉开/关字样；Web Tab 只承担切换，没有重命名与平铺视图
+  // 一级只有「打开」「关闭」两组，二级去掉开/关字样；会话页（全局页）另给平铺/表格视图，
+  // 会话页签在已有平铺页时给「加入平铺视图」（与 MainForm.OnTabMouseUp 同一套）。
   const isRunningTab = key => {
     const loop = key.startsWith('loop:');
     const id = loop ? key.slice(5) : key;
@@ -3645,6 +4084,8 @@ function App() {
     return (snapshot && snapshot.id === id && activeKey === key ? snapshot.state : row?.state) === 'running';
   };
   const onTabMenu = key => {
+    if (key === 'tile' || key === 'addtile') { setTiledOpen(true); setActiveKey('tiled'); return; }
+    if (key === 'grid') { setGridOpen(true); setActiveKey('grid'); return; }
     if (key === 'openactive') {
       const running = [
         ...sessions.filter(s => s.state === 'running').map(s => s.id),
@@ -3660,15 +4101,28 @@ function App() {
       if (sessions.length === 0 && loopSessions.length === 0) return message.warning(t('会话列表还没加载完'));
       const keep = tabs.filter(isRunningTab);
       setTabs(keep);
-      if (!keep.includes(activeKey) && activeKey !== 'overview' && activeKey !== 'loop') setActiveKey('overview');
+      if (!keep.includes(activeKey) && !specialView) setActiveKey('overview');
     } else if (key === 'closeworker') {
       const keep = tabs.filter(t => t.startsWith('loop:'));
       setTabs(keep);
-      if (!keep.includes(activeKey) && activeKey !== 'overview' && activeKey !== 'loop') setActiveKey('overview');
+      if (!keep.includes(activeKey) && !specialView) setActiveKey('overview');
+    } else if (key === 'closeloop') {
+      const keep = tabs.filter(t => !t.startsWith('loop:'));
+      setTabs(keep);
+      if (!keep.includes(activeKey) && !specialView) setActiveKey('overview');
     }
   };
   const tabMenu = id => ({
     items: [
+      // 平铺/表格视图：与 WinForms 一样挂在「会话」页（全局页）上，一级项，不进「打开」子菜单
+      ...(!id ? [
+        { key: 'tile', label: t('平铺视图') },
+        { key: 'grid', label: t('表格视图') },
+        { type: 'divider' }
+      ] : []),
+      // 会话页签：已有平铺页才给「加入平铺视图」（没有平铺页时单会话平铺没有意义）
+      ...(id && id !== 'grid' && id !== 'tiled' && tiledOpen
+        ? [{ key: 'addtile', label: t('加入平铺视图') }, { type: 'divider' }] : []),
       {
         key: 'open-group', label: t('打开'),
         children: [{ key: 'openactive', label: t('所有活动会话') }]
@@ -3678,14 +4132,16 @@ function App() {
         children: [
           ...(id ? [{ key: 'close', label: t('当前页面') }, { type: 'divider' }] : []),
           { key: 'closenactive', label: t('所有非活动会话') },
-          { key: 'closeworker', label: t('所有 Worker 会话') }
+          { key: 'closeworker', label: t('所有 Worker 会话') },
+          { key: 'closeloop', label: t('所有 Loop 会话') }
         ]
       }
     ],
     onClick: ({ key }) => {
       if (key === 'close' && id) {
-        setTabs(prev => prev.filter(x => x !== id));
-        if (activeKey === id) { setActiveKey('overview'); setSnapshot(null); }
+        if (id === 'grid') { setGridOpen(false); if (activeKey === 'grid') setActiveKey('overview'); return; }
+        if (id === 'tiled') { setTiledOpen(false); if (activeKey === 'tiled') setActiveKey('overview'); return; }
+        closeTab(id);
         return;
       }
       onTabMenu(key);
@@ -3720,7 +4176,12 @@ function App() {
   const tabItems = botMode
     ? []
     : caps?.worker
-      ? [{ key: 'overview', label: tabLabel(t('会话')), closable: false }, ...tabs.map(sessionTab)]
+      ? [
+          { key: 'overview', label: tabLabel(t('会话')), closable: false },
+          ...tabs.map(sessionTab),
+          ...(tiledOpen ? [{ key: 'tiled', label: tabLabel(t('平铺视图'), 'tiled') }] : []),
+          ...(gridOpen ? [{ key: 'grid', label: tabLabel(t('表格视图'), 'grid') }] : [])
+        ]
       : [];
   if (!botMode && caps?.loop) tabItems.push({ key: 'loop', label: 'Harness', closable: false });
 
@@ -3747,6 +4208,12 @@ function App() {
       defaultWorkspace: caps?.workspace || '', shot, setShot,
       sessions: loopSessions, onOpen: id => openSession(id, 'loop')
     });
+  } else if (activeKey === 'grid') {
+    page = h(GridPage, {
+      rows: openRows, onOpen: openKey, onStop: stopRow, onWorkspace: openWorkspaceRow
+    });
+  } else if (activeKey === 'tiled') {
+    page = h(TiledPage, { rows: openRows, drafts, onClose: closeTab, onOpen: openKey });
   } else {
     page = h(SessionPage, {
       snapshot, models, recent, images, activeId, shot, setShot, reloadModels, caps,
@@ -3769,13 +4236,16 @@ function App() {
           activeKey, items: tabItems,
           onChange: key => {
             setActiveKey(key);
-            if (key === 'overview' || key === 'loop') return;
+            // 平铺/表格视图是派生页（键不是会话 id），切过去就只切页
+            if (key === 'overview' || key === 'loop' || key === 'grid' || key === 'tiled') return;
             openSession(key.startsWith('loop:') ? key.slice(5) : key, key.startsWith('loop:') ? 'loop' : 'worker');
           },
           onEdit: (key, action) => {
             if (action !== 'remove') return;
-            setTabs(prev => prev.filter(t => t !== key));
-            if (activeKey === key) setActiveKey('overview');
+            // 平铺/表格视图是派生页：关掉只摘这一页，不动会话本身（与 WinForms 同一口径）
+            if (key === 'grid') { setGridOpen(false); if (activeKey === 'grid') setActiveKey('overview'); return; }
+            if (key === 'tiled') { setTiledOpen(false); if (activeKey === 'tiled') setActiveKey('overview'); return; }
+            closeTab(key);
           },
           tabBarStyle: { margin: 0 }
         })),

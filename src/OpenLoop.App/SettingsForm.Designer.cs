@@ -570,9 +570,12 @@ namespace OpenLoop.App
 
             // 补推送：迭代推送失败后本地已有提交、工作树干净，「提交并推送」永久灰掉，这里补一个重试入口
             _btnRetryPush.Text = Localization.T("IterRetryPush");
-            _btnRetryPush.Ghost = true;
+            // 补推送是「有未推送提交才出现」的动作：默认不占位，检测到未推送时才显示；
+            // 主色实底（非 Ghost 浅色）保证浅色主题下按钮不会被当成没有（2026-12-10 用户反馈）
+            _btnRetryPush.Type = AntdUI.TTypeMini.Primary;
             _btnRetryPush.Radius = 8;
             _btnRetryPush.Enabled = false;
+            _btnRetryPush.Visible = false;
             _btnRetryPush.Margin = new Padding(0, 6, 8, 0);
             _btnRetryPush.Click += OnRetryPush;
 
@@ -619,6 +622,10 @@ namespace OpenLoop.App
             _outsideWriteFlow.Controls.Add(_lblOutsideWriteHint);
 
             ConfigureLabel(_lblSecurityReview, Localization.T("SecurityReview"));
+            // TableLayoutPanel 的绝对列宽不随 DPI 缩放，250% 下四字标题被裁掉；标题自己量宽，不靠列宽
+            _lblSecurityReview.Dock = DockStyle.None;
+            _lblSecurityReview.AutoSize = true;
+            _lblSecurityReview.Anchor = AnchorStyles.Left;
             _securityReviewFlow.Dock = DockStyle.Fill;
             _securityReviewFlow.FlowDirection = FlowDirection.LeftToRight;
             _securityReviewFlow.WrapContents = false;

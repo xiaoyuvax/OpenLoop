@@ -38,9 +38,14 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>步数上限到顶时每次自动追加的步数；&lt;=0 表示不追加。</summary>
         public int BudgetExtendSteps { get; set; } = 10;
-
         /// <summary>自动追加步数的最多次数；超出后按预算耗尽收尾。</summary>
         public int MaxBudgetExtensions { get; set; } = 3;
+
+        /// <summary>
+        /// 每跑到这么多步就提醒模型一次「已用 N 步」；壳里「让他收尾」按钮也按它出。
+        /// 0 = 关闭。模型自己看不到步数，长任务里会一路只读侦察空转到用户催。
+        /// </summary>
+        public int StepHintEvery { get; set; } = 40;
 
         /// <summary>回填给模型的单条工具结果上限（UTF-8 字节；行数上限固定 2000，对齐 OpenCode 的 tool_output）。</summary>
         public int ToolResultLimit { get; set; } = Tools.ToolText.ModelBytes;

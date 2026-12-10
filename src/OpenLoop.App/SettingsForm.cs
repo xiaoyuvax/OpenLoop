@@ -1139,7 +1139,10 @@ namespace OpenLoop.App
                 .Select(r => r.Id)
                 .ToList();
             var blocked = (unpushed?.Repos ?? []).Where(r => r.PushBlocked).ToList();
-            _btnRetryPush.Enabled = pending.Count > 0 && !_pushBusy;
+            bool hasPending = pending.Count > 0 && !_pushBusy;
+            _btnRetryPush.Enabled = hasPending;
+            // 按钮平时隐藏、有未推送提交才出现：禁用灰按钮不再占位迷惑（2026-12-10 用户反馈）
+            _btnRetryPush.Visible = hasPending;
             var lines = new List<string>();
             foreach (var repo in unpushed?.Repos ?? [])
             {

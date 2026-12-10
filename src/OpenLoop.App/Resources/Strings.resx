@@ -203,6 +203,9 @@
   <data name="ColTime" xml:space="preserve">
     <value>时间</value>
   </data>
+  <data name="ColWorkspace" xml:space="preserve">
+    <value>工作区</value>
+  </data>
   <data name="ColSession" xml:space="preserve">
     <value>会话</value>
   </data>
@@ -1492,11 +1495,14 @@
   <data name="LedgerCleanEmpty" xml:space="preserve">
     <value>没有标记删除的条目，无需清理</value>
   </data>
-  <data name="LedgerNoLedger" xml:space="preserve">
-    <value>工作区「{0}」还没有账本（没有 .openloop\loop），先跑一次会话或写一条 finding</value>
-  </data>
   <data name="LedgerNoDropped" xml:space="preserve">
-    <value>工作区「{0}」没有标记删除的条目，无需清理</value>
+    <value>所有已知工作区的账本都已扫过，没有标记删除（dropped）的条目</value>
+  </data>
+  <data name="LedgerAllWorkspaces" xml:space="preserve">
+    <value>扫描全部已知工作区（可清理条目按工作区列在下面）</value>
+  </data>
+  <data name="LedgerScannedWorkspaces" xml:space="preserve">
+    <value>已扫 {0} 个工作区，其中 {1} 个有账本</value>
   </data>
   <data name="LedgerCleanStatus" xml:space="preserve">
     <value>可清理 {0} 条 · 回收 {1} · 账本共 {2}</value>
@@ -3225,6 +3231,13 @@
   <data name="TargetTipViewSource" xml:space="preserve">
     <value>切换到 FCTB 源码编辑视图（可编辑）</value>
   </data>
+  <data name="TargetTipViewPreview" xml:space="preserve">
+    <value>切换到实时预览视图（svg / html / gltf 目标）</value>
+  </data>
+  <data name="TargetTipEditPreview" xml:space="preserve">
+    <value>切换到覆盖层 JSON 源码编辑视图（节点 TRS/可见性、材质、相机、背景）</value>
+  </data>
+
   <data name="TargetTipClean" xml:space="preserve">
     <value>无改动</value>
   </data>
@@ -3502,6 +3515,12 @@
   <data name="跳过限流失败" xml:space="preserve">
     <value>跳过限流失败</value>
   </data>
+  <data name="让他收尾" xml:space="preserve">
+    <value>让他收尾</value>
+  </data>
+  <data name="催促一下" xml:space="preserve">
+    <value>催促一下</value>
+  </data>
   <data name="总结标题" xml:space="preserve">
     <value>总结标题</value>
   </data>
@@ -3674,6 +3693,36 @@
   </data>
   <data name="分叉自" xml:space="preserve">
     <value>分叉自</value>
+  </data>
+  <data name="关系视图" xml:space="preserve">
+    <value>关系视图</value>
+  </data>
+  <data name="适应窗口" xml:space="preserve">
+    <value>适应窗口</value>
+  </data>
+  <data name="分叉" xml:space="preserve">
+    <value>分叉</value>
+  </data>
+  <data name="转交" xml:space="preserve">
+    <value>转交</value>
+  </data>
+  <data name="协作" xml:space="preserve">
+    <value>协作</value>
+  </data>
+  <data name="新建" xml:space="preserve">
+    <value>新建</value>
+  </data>
+  <data name="目标编辑" xml:space="preserve">
+    <value>目标编辑</value>
+  </data>
+  <data name="箭头指向衍生会话" xml:space="preserve">
+    <value>箭头指向衍生会话</value>
+  </data>
+  <data name="关系图节点数" xml:space="preserve">
+    <value>{0} 个会话</value>
+  </data>
+  <data name="关系图节点截断" xml:space="preserve">
+    <value>{0} 个会话（另有 {1} 个较久未活动，未画出）</value>
   </data>
   <data name="发起自" xml:space="preserve">
     <value>发起自</value>
