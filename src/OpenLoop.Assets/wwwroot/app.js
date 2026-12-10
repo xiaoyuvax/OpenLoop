@@ -1244,7 +1244,7 @@ function botIcon(done) {
       : h('circle', { cx: 19.4, cy: 7.9, r: 1, fill: '#c2410c' }));
 }
 
-function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint }) {
+function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, roundSeconds }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
@@ -1254,6 +1254,11 @@ function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint })
   const userBody = host && user.startsWith(host) ? user.slice(host.length).replace(/^[\r\n]+/, '') : user;
   // 回调轮（suppressUi）：回调全文已回挂发起轮 Notes，用户行不单独显示（模型回应照常）
   const hideUser = turn.suppressUi;
+  // 「工作中…」胶囊的进度（N 步 · M 分钟）：与 WinForms 同一条信息，用户据此判断是不是在空转
+  const progress = turn.streaming
+    ? ((turn.steps || 0) > 0 ? ' · ' + turn.steps + ' 步' : '')
+      + (roundSeconds >= 60 ? ' · ' + Math.floor(roundSeconds / 60) + ' 分钟' : '')
+    : '';
   const noticeLabel = turn.noticeKind === 'mention' ? t('会话私信')
     : turn.noticeKind === 'puppet' ? t('Puppet 动作')
     : turn.noticeKind === 'security' ? t('安全回顾')
@@ -1364,8 +1369,8 @@ function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint })
             }
           }
         }, throttle
-          ? h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…'))
-          : h('div', { className: 'ol-streaming' }, turn.status || t('输出中…'))),
+          ? h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…') + progress)
+          : h('div', { className: 'ol-streaming' }, (turn.status || t('输出中…')) + progress)),
         // 步数超阈值才给「让他收尾」入口（宿主按步数判定；阈值读工作区账本 limit.steps_hint，0 = 关闭）
         stepsHint > 0 && (turn.steps || 0) >= stepsHint && onFinish
           ? h(Button, { size: 'small', title: t('让他收尾'), style: { padding: '0 6px' }, onClick: () => onFinish() }, botIcon(true))
@@ -1997,7 +2002,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
               { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] },
               t('已插队，本轮收尾后立刻发送')),
             // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 40）
-            stepsHint: snapshot?.stepsHint ?? 40
+            stepsHint: snapshot?.stepsHint ?? 40,
+            // 本轮耗时：与 WinForms 同一条信息（胶囊上显示「N 步 · M 分钟」）
+            roundSeconds: snapshot?.roundSeconds || 0
           }))),
     (snapshot?.prompts || []).map(p => {
       // 「继续/确认」类问题只要是/否两键；审批类才有「同类都允许」（与 WinForms 的弹框一致）

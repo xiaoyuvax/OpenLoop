@@ -100,6 +100,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>最后一轮的步数：会话列表靠它显示步数，不必拉全文。</summary>
         public int Steps { get; set; }
 
+        /// <summary>本轮已跑的秒数（不在跑时 0）：「工作中…」指示行据此显示「N 步 · M 分钟」。</summary>
+        public int RoundSeconds { get; set; }
+
         /// <summary>
         /// 本地限流拦下请求的次数（每拦一次 +1）：界面拿它判断有没有新的限流要弹通知。
         /// 只在配置了「次/分」的模型上才会增长。
@@ -397,6 +400,7 @@ namespace OpenLoop.Service.Worker
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Steps = session.Steps,
+            RoundSeconds = session.RoundSeconds,
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
@@ -891,6 +895,7 @@ namespace OpenLoop.Service.Worker
             // 普通轮开跑：上一轮留下的「回顾待跑」标记到此作废，免得把普通轮误当成回顾轮而漏掉回顾
             if (!IsSecurityReviewRound(text)) session.SecurityReviewPending = false;
             session.State = Running;
+            session.RoundStartedAt = DateTime.UtcNow;
             session.Revision++;
             // 中途快照的节流间隔：开轮时从账本读一次（limit.checkpoint_interval），别每步都去读文件
             session.CheckpointEvery = ChatHistory.CheckpointIntervalOf(session.Workspace);
@@ -1853,6 +1858,7 @@ namespace OpenLoop.Service.Worker
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表徽标与详情页在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
+            RoundSeconds = session.RoundSeconds,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             ActivationVersion = session.ActivationVersion,
             FeatureCount = session.FeatureCount,

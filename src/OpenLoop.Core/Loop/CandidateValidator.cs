@@ -125,6 +125,17 @@ namespace OpenLoop.Core.Loop
                         CheckNumber(problems, reference, feature, "after", 60, 7200);
                         CheckNumber(problems, reference, feature, "max", 0, 10);
                         break;
+                    case FeatureCatalog.StaleProbe:
+                        CheckNumber(problems, reference, feature, "max", 2, 50);
+                        break;
+                    case FeatureCatalog.StepCheckpoint:
+                        CheckNumber(problems, reference, feature, "warn", 0, 500);
+                        CheckNumber(problems, reference, feature, "soft", 0, 500);
+                        CheckNumber(problems, reference, feature, "hard", 0, 500);
+                        break;
+                    case FeatureCatalog.RefocusOnFail:
+                        CheckNumber(problems, reference, feature, "max", 0, 10);
+                        break;
                     case FeatureCatalog.MaxParallel:
                         CheckNumber(problems, reference, feature, "value", 1, 32);
                         break;
@@ -155,6 +166,9 @@ namespace OpenLoop.Core.Loop
                 => ["enabled", "max"],
             FeatureCatalog.ConnectRetry => ["enabled", "base", "max"],
             FeatureCatalog.SilenceRecover => ["enabled", "after", "max"],
+            FeatureCatalog.StaleProbe => ["enabled", "max"],
+            FeatureCatalog.StepCheckpoint => ["warn", "soft", "hard"],
+            FeatureCatalog.RefocusOnFail => ["enabled", "max"],
             FeatureCatalog.Poll => ["max", "total"],
             FeatureCatalog.BudgetExtend => ["steps", "max"],
             FeatureCatalog.CompressKeep => ["messages", "tokens"],

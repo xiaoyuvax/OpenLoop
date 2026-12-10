@@ -59,6 +59,20 @@ namespace OpenLoop.Core.Agent
 
         public int ExplorationStreak { get; set; }
         public int ExplorationNudges { get; set; }
+
+        /// <summary>最近几批工具结果的指纹：同一批结果重复出现（换参数读到同样的内容）计为「没有新信息」。</summary>
+        public HashSet<string> SeenResults { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>连续几批没有新信息；拿到新结果就清零。</summary>
+        public int StaleStreak { get; set; }
+        public int StaleNudges { get; set; }
+
+        /// <summary>本步数检查点已提醒过的档位（warn / soft 各一次）。</summary>
+        public bool CheckpointWarned { get; set; }
+        public bool CheckpointSoftNudged { get; set; }
+
+        /// <summary>工具失败后已要求复述目标的次数；每轮上限由策略给出。</summary>
+        public int RefocusNudges { get; set; }
         public int MalformedRetries { get; set; }
         public int PromiseNudges { get; set; }
         public int ClaimNudges { get; set; }

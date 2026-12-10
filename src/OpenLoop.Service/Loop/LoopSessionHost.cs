@@ -88,6 +88,9 @@ namespace OpenLoop.Service.Loop
         public int ContextLimit { get; set; }
         public int Steps { get; set; }
 
+        /// <summary>本轮已跑的秒数（不在跑时 0）：「工作中…」指示行据此显示「N 步 · M 分钟」。</summary>
+        public int RoundSeconds { get; set; }
+
         /// <summary>会话开始时间（首次登账那一刻，从 loops.json 读回）；详情页显示「开始」。</summary>
         public DateTimeOffset StartedAt { get; set; }
 
@@ -729,6 +732,7 @@ namespace OpenLoop.Service.Loop
                 : ModelCatalog.ContextLimit(session.Model, session.Settings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表与详情在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
+            RoundSeconds = session.RoundSeconds,
             StartedAt = session.StartedAt,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Live = true,

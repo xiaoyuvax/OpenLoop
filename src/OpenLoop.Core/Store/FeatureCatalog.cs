@@ -51,6 +51,21 @@ namespace OpenLoop.Core.Store
         public const int DefaultFlashInterval = 500;
         public const int DefaultStepsHint = 40;
 
+        /// <summary>无新信息停滞：连续多少批工具结果与历史重复就算停滞（与写不写代码无关）。</summary>
+        public const string StaleProbe = "guard.stale_probe";
+
+        /// <summary>按总步数的收尾检查点：warn / soft 两档提示，hard 档只收写操作（0 = 关闭该档）。</summary>
+        public const string StepCheckpoint = "guard.step_checkpoint";
+
+        /// <summary>工具调用失败后让模型复述目标再继续（防止「核验对象被偷换」）。</summary>
+        public const string RefocusOnFail = "guard.refocus_on_fail";
+
+        public const int DefaultMaxStaleBatches = 6;
+        public const int DefaultCheckpointWarn = 30;
+        public const int DefaultCheckpointSoft = 60;
+        public const int DefaultCheckpointHard = 90;
+        public const int DefaultMaxRefocusNudges = 3;
+
         /// <summary>中途快照的节流间隔（秒）：整轮跑很久时按它落一次盘，崩溃最多丢这一段进度。</summary>
         public const string CheckpointInterval = "limit.checkpoint_interval";
 
@@ -241,6 +256,29 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = StaleProbe, Kind = "guard", Source = "user", CreatedAt = Now(),
+                Problem = "模型反复读同一份没变的文件或目录，换个 offset 就绕过「完全相同调用」的判据，一路空转到上百步。",
+                Payload = J(new { enabled = true, max = DefaultMaxStaleBatches })
+            },
+            new FeatureRecord
+            {
+                Id = StepCheckpoint, Kind = "guard", Source = "user", CreatedAt = Now(),
+                Problem = "长任务跑到上百步仍不停：模型看不到总步数，旧判据只看「连续只读」，写一次就清零。",
+                Payload = J(new
+                {
+                    warn = DefaultCheckpointWarn,
+                    soft = DefaultCheckpointSoft,
+                    hard = DefaultCheckpointHard
+                })
+            },
+            new FeatureRecord
+            {
+                Id = RefocusOnFail, Kind = "guard", Source = "user", CreatedAt = Now(),
+                Problem = "工具调用失败（例如查会话没找到）后，模型不报告失败而是换一件事继续做，实际核验对象与目标不一致。",
+                Payload = J(new { enabled = true, max = DefaultMaxRefocusNudges })
+            },
+            new FeatureRecord
+            {
                 Id = "rule.read_before_write", Kind = "rule", Source = "user", CreatedAt = Now(),
                 Problem = "不先读现场就写，覆盖掉不知道的内容。",
                 Payload = JsonSerializer.SerializeToElement("写文件前先用 ListDir / ReadFile 看清现场；不确定是否存在或内容时，先读再改。")
@@ -294,6 +332,9 @@ namespace OpenLoop.Core.Store
                 Ref(WebFetches, ("value", DefaultWebFetches)),
                 Ref(SilenceSleep, ("value", DefaultSilenceSleepSeconds)),
                 Ref(SilenceRecover, ("enabled", true), ("after", DefaultSilenceRecoverSeconds), ("max", DefaultMaxSilenceRecoveries)),
+                Ref(StaleProbe, ("enabled", true), ("max", DefaultMaxStaleBatches)),
+                Ref(StepCheckpoint, ("warn", DefaultCheckpointWarn), ("soft", DefaultCheckpointSoft), ("hard", DefaultCheckpointHard)),
+                Ref(RefocusOnFail, ("enabled", true), ("max", DefaultMaxRefocusNudges)),
                 Ref("rule.read_before_write"),
                 Ref("rule.answer_first"),
                 Ref("rule.ask_when_unsure")
@@ -310,7 +351,9 @@ namespace OpenLoop.Core.Store
                 ClaimGuard = false,
                 PromiseGuard = false,
                 ArgRepair = false,
-                MalformedRetry = false
+                MalformedRetry = false,
+                StaleProbe = false,
+                RefocusOnFail = false
             };
             if (activation == null) return policy;
 
@@ -364,6 +407,19 @@ namespace OpenLoop.Core.Store
                         break;
                     case MaxSteps:
                         policy.MaxSteps = Number(reference, feature, "value", policy.MaxSteps);
+                        break;
+                    case StaleProbe:
+                        policy.StaleProbe = Flag(reference, feature, "enabled");
+                        policy.MaxStaleBatches = Number(reference, feature, "max", policy.MaxStaleBatches);
+                        break;
+                    case StepCheckpoint:
+                        policy.StepCheckpointWarn = Number(reference, feature, "warn", policy.StepCheckpointWarn);
+                        policy.StepCheckpointSoft = Number(reference, feature, "soft", policy.StepCheckpointSoft);
+                        policy.StepCheckpointHard = Number(reference, feature, "hard", policy.StepCheckpointHard);
+                        break;
+                    case RefocusOnFail:
+                        policy.RefocusOnFail = Flag(reference, feature, "enabled");
+                        policy.MaxRefocusNudges = Number(reference, feature, "max", policy.MaxRefocusNudges);
                         break;
                     case StepsHint:
                         policy.StepHintEvery = Number(reference, feature, "value", policy.StepHintEvery);

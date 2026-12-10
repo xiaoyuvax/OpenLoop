@@ -243,10 +243,11 @@ namespace OpenLoop.App
         }
 
         /// <summary>步数进度：超阈值时在「工作中…」行右侧出「让他收尾」按钮（阈值读本工作区账本）。</summary>
-        void IRemoteViewHost.OnStepProgress(int steps)
+        void IRemoteViewHost.OnStepProgress(int steps, int seconds)
         {
             int hint = SessionView.StepsHintThreshold(_workspace);
             _chat.SetThinkingAction(hint > 0 && steps >= hint);
+            _chat.SetThinkingProgress(SessionView.ThinkingProgressText(steps, seconds));
         }
 
         /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在问题账本「安全审查」栏。</summary>

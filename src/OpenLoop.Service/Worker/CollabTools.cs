@@ -536,7 +536,8 @@ namespace OpenLoop.Service.Worker
         public string Description =>
             "查阅本工作区的会话：不给 session 时列出会话（id、标题、状态、轮数）；给了就按轮返回用户输入、工具步骤与回复。" +
             "Worker 会话（跑在 A，例如 /complain 的来源会话）与 Loop 会话都能查，Worker 侧优先读 A 内存里的实时轮次，A 不在线退回对话文件。" +
-            "用 offset/count 定位轮次，step/steps 定位每轮的工具步骤（精确到步），query 做全文检索（用户/工具/回复）并告知命中轮数与处数；query 以 re: 开头按 .NET 正则匹配，默认 literal 子串。";
+            "用 offset/count 定位轮次，step/steps 定位每轮的工具步骤（精确到步），query 做全文检索（用户/工具/回复）并告知命中轮数与处数；query 以 re: 开头按 .NET 正则匹配，默认 literal 子串。" +
+            "输出超过单次上限时会被收编到 .openloop/tmp/cache/ 并在返回里给路径：需要全文就用 ReadFile 按该路径 offset 续读（与 WebFetch 同一套机制），不要用 shell 解析 chats/*.json。";
         public string ParamsSchema =>
             "session: string 可选（会话 id、id 前缀或标题；省略=列清单）; " +
             "offset: number 可选（从第几轮开始，1 起；省略=最近的 count 轮；有 query 时按命中条目计）; " +

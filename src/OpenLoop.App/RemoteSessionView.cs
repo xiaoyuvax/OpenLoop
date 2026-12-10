@@ -43,6 +43,9 @@ namespace OpenLoop.App.Remote
         string ActiveModel { get; }
         string ActiveEffort { get; }
         int ActiveContextLimit { get; }
+
+        /// <summary>本轮已跑的秒数（不在跑时 0）：「工作中…」指示行显示「N 步 · M 分钟」。</summary>
+        int RoundSeconds { get; }
         string Outcome { get; }
         decimal? Cost { get; }
         int? ContextTokens { get; }
@@ -133,8 +136,8 @@ namespace OpenLoop.App.Remote
         /// <summary>限流状态（等待中 / 已跳过 / 剩余配额）：把末尾指示行换成「限流中…」并带悬停说明。</summary>
         void OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds);
 
-        /// <summary>本轮已完成的步数：超阈值时在「工作中…」行右侧出「让他收尾」按钮。</summary>
-        void OnStepProgress(int steps);
+        /// <summary>本轮已完成的步数与耗时：超阈值时出「让他收尾」按钮，胶囊带上「N 步 · M 分钟」。</summary>
+        void OnStepProgress(int steps, int seconds);
 
         /// <summary>宿主登记了一条安全审查告知（中低等级结论）：弹一次通知，并留档到通知记录。</summary>
         void OnSecurityNotice(string text);
@@ -209,7 +212,9 @@ namespace OpenLoop.App.Remote
 
             Host.OnThrottleState(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
                 snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds);
-            Host.OnStepProgress(snapshot.Turns?.LastOrDefault()?.Steps ?? 0);
+            bool runningNow = string.Equals(snapshot.State, "running", StringComparison.Ordinal);
+            Host.OnStepProgress(snapshot.Turns?.LastOrDefault()?.Steps ?? 0,
+                runningNow ? snapshot.RoundSeconds : 0);
 
             // 安全审查结论：中低等级只告知（不打断轮次），机制同限流——首帧对齐序号，之后序号变大就弹一次
             if (!_securityPrimed)

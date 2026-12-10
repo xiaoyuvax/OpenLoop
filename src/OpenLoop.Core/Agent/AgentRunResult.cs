@@ -64,6 +64,19 @@ namespace OpenLoop.Core.Agent
         public int UpstreamFailures { get; set; }
 
         /// <summary>Output token budget exhausted (per-task cap); budget-style stop, not a failure.</summary>
+        /// <summary>输出 token 预算耗尽（单任务上限）：预算型停机，不算失败。</summary>
         public int OutputBudgetStops { get; set; }
+
+        /// <summary>结果无新信息（换参数读到同样的内容）：提醒与停机次数。</summary>
+        public int StaleNudges { get; set; }
+        public int StaleStops { get; set; }
+
+        /// <summary>总步数检查点命中次数：软提示 / 收紧提示 / 硬档拒收。</summary>
+        public int CheckpointWarns { get; set; }
+        public int CheckpointSofts { get; set; }
+        public int CheckpointHardStops { get; set; }
+
+        /// <summary>工具失败后要求复述目标的次数。</summary>
+        public int RefocusNudges { get; set; }
     }
 }

@@ -43,6 +43,7 @@ namespace OpenLoop.App.Remote
         public string ActiveModel => _s.ActiveModel ?? "";
         public string ActiveEffort => _s.ActiveEffort ?? "";
         public int ActiveContextLimit => _s.ActiveContextLimit;
+        public int RoundSeconds => _s.RoundSeconds;
         public string Outcome => _s.Outcome;
         public decimal? Cost => _s.Cost;
         public int? ContextTokens => _s.ContextTokens;
@@ -117,6 +118,7 @@ namespace OpenLoop.App.Remote
         public string ActiveModel => _s.ActiveModel ?? "";
         public string ActiveEffort => _s.ActiveEffort ?? "";
         public int ActiveContextLimit => _s.ActiveContextLimit;
+        public int RoundSeconds => _s.RoundSeconds;
         public string Outcome => _s.Outcome;
         public decimal? Cost => _s.Cost;
         public int? ContextTokens => _s.ContextTokens;

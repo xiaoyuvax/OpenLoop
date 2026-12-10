@@ -1967,6 +1967,16 @@ namespace OpenLoop.App
         internal static int StepsHintThreshold(string workspace)
             => FeatureCatalog.StepsHintOf(workspace);
 
+        /// <summary>「工作中…」指示行的进度后缀（N 步 · M 分钟）：ChatFlow 那边的文案本来就是中文，这里不另走资源。</summary>
+        internal static string ThinkingProgressText(int steps, int seconds)
+        {
+            var parts = new List<string>();
+            if (steps > 0) parts.Add(steps + " 步");
+            if (seconds >= 60) parts.Add(seconds / 60 + " 分钟");
+            else if (seconds > 0) parts.Add(seconds + " 秒");
+            return string.Join(" · ", parts);
+        }
+
         private static int LedgerValue(string workspace, string id, int fallback,
             int min = 0, int max = 50)
         {
@@ -2911,8 +2921,11 @@ namespace OpenLoop.App
             // 步数超阈值才给「让他收尾」入口：宿主按步数判定，用户不必自己盯着步数。
             // 用「当前这一轮」的步数，不用会话级 Steps（那是最近完成轮的最大值，新一轮一开始就会误报超阈值）。
             int hintSteps = StepsHintThreshold(Session.Workspace);
-            _chat.SetThinkingAction(hintSteps > 0
-                && (snapshot.Turns.LastOrDefault()?.Steps ?? 0) >= hintSteps);
+            int turnSteps = snapshot.Turns.LastOrDefault()?.Steps ?? 0;
+            _chat.SetThinkingAction(hintSteps > 0 && turnSteps >= hintSteps);
+            // 「工作中…」指示行带进度：步数与本轮耗时（用户据此判断是不是在空转）
+            _chat.SetThinkingProgress(snapshot.State == "running"
+                ? ThinkingProgressText(turnSteps, snapshot.RoundSeconds) : "");
 
             bool structure = false;
             // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，

@@ -21,6 +21,19 @@ namespace OpenLoop.Core.Agent
         public bool ExplorationGuard { get; set; } = true;
         public int MaxExplorationSteps { get; set; } = 30;
 
+        /// <summary>结果指纹去重：连续几批工具调用都没拿到新结果就计为停滞（与写不写代码无关）。</summary>
+        public bool StaleProbe { get; set; } = true;
+        public int MaxStaleBatches { get; set; } = 6;
+
+        /// <summary>按总步数的收尾检查点：软提示 / 二次收紧 / 只收写操作；0 = 关闭该档。</summary>
+        public int StepCheckpointWarn { get; set; } = 30;
+        public int StepCheckpointSoft { get; set; } = 60;
+        public int StepCheckpointHard { get; set; } = 90;
+
+        /// <summary>工具调用失败后让模型复述目标（「核验对象变了」这类跑偏就发生在失败之后）。</summary>
+        public bool RefocusOnFail { get; set; } = true;
+        public int MaxRefocusNudges { get; set; } = 3;
+
         public bool ClaimGuard { get; set; } = true;
         public bool PromiseGuard { get; set; } = true;
 

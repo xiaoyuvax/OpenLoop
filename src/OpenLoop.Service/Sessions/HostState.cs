@@ -136,6 +136,13 @@ namespace OpenLoop.Service.Sessions
         /// <summary>手动 /compact 进行中：防止并发触发；轮询/发送路径可据此提示。</summary>
         public bool Compacting { get; set; }
         public int Steps { get; set; }
+
+        /// <summary>本轮开始的时刻：界面按它显示「已跑 N 分钟」，用户据此判断是不是空转。</summary>
+        public DateTime RoundStartedAt { get; set; } = DateTime.UtcNow;
+
+        /// <summary>本轮已跑的秒数（不在跑时 0）。</summary>
+        public int RoundSeconds => State == "running"
+            ? (int)Math.Max(0, (DateTime.UtcNow - RoundStartedAt).TotalSeconds) : 0;
         public string TraceDirectory { get; set; }
         public string Outcome { get; set; }
         public decimal? Cost { get; set; }

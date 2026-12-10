@@ -375,7 +375,9 @@ namespace OpenLoop.Core.Tests
             int approvals = 0;
             var loop = new AgentLoop(
                 new ToolRegistry([read, write]), reasoner,
-                new AgentPolicy { MaxExplorationSteps = 2 },
+                // FakeTool 每次都回同一句 "ok"：这条用例验的是「写一次就清零」的探索判据，
+                // 结果指纹去重（StaleProbe）会提前判空转，这里显式关掉
+                new AgentPolicy { MaxExplorationSteps = 2, StaleProbe = false },
                 confirmContinue: _ => { approvals++; return true; });
 
             var result = await loop.RunAsync([], "做点事");

@@ -446,6 +446,23 @@ namespace OpenLoop.Core.Agent
                     $"tool-result: {{\"ok\":false,\"error\":\"一次最多并行 {maxParallel} 个工具调用（本轮 {calls.Count} 个）。请拆成 ≤{maxParallel} 个/轮，或改为多轮。\"}}"));
             }
 
+            // 总步数到硬档：只收写操作或最终答复，只读侦察一律拒收（逐条回 tool-result，保持配对）。
+            int hard = context.Policy.StepCheckpointHard;
+            if (hard > 0 && state.Step >= hard
+                && calls.All(c => context.Tools.Find(c.Tool)?.IsReadOnly == true))
+            {
+                state.LastActionWasTools = false;
+                state.ProgressChecked = false;
+                state.Result.Guards.CheckpointHardStops++;
+                string refused = JsonSerializer.Serialize(new
+                {
+                    ok = false,
+                    error = $"已用 {state.Step} 步（硬上限 {hard}）。本轮不再接受只读侦察：直接给出结论，或只做一个写操作。"
+                });
+                return AgentStepResult.Continue(new AppendMessageEffect("user",
+                    string.Join("\n", calls.Select(_ => "tool-result: " + refused))));
+            }
+
             string batchSignature = string.Join("\u0003",
                 calls.Select(c => AgentLoop.SignatureOf(c.Tool, c.Args)));
 
@@ -569,6 +586,16 @@ namespace OpenLoop.Core.Agent
                 resultSignature.Append(result.Ok ? "ok:" : "err:")
                     .Append(result.Ok ? result.Data : result.Error).Append('\u0003');
 
+            // 工具失败是最容易被「换成别的事继续做」的时刻（实测：查会话报「没有找到」后，模型转去核验了另一个对象）
+            if (context.Policy.RefocusOnFail && state.RefocusNudges < context.Policy.MaxRefocusNudges
+                && executed.Any(e => !e.Result.Ok))
+            {
+                state.RefocusNudges++;
+                state.Result.Guards.RefocusNudges++;
+                notes.Add("（系统提示）上一步有工具调用失败。先用一句话写下你现在认为的目标、已确认了什么、还缺哪条信息，然后再继续；" +
+                          "如果目标依赖的东西已经拿不到，就直说并给出结论，不要改去做别的事。");
+            }
+
             bool isRepeat = batchSignature == state.LastSignature;
             bool sameResult = isRepeat && resultSignature.ToString() == state.LastResultSignature;
 
@@ -590,6 +617,20 @@ namespace OpenLoop.Core.Agent
             if (state.RepeatStreak <= 1) state.RepeatNudges = 0;
             state.LastSignature = batchSignature;
             state.LastResultSignature = resultSignature.ToString();
+            // 结果指纹去重：换 offset 重读同一文件、重列同一目录都会拿到同样的结果，
+            // 这类「没有新信息」与 RepeatCallGuard 的「完全相同调用」是两回事（改个参数就绕过了）。
+            if (context.Policy.StaleProbe)
+            {
+                string resultKey = Fingerprint(resultSignature.ToString());
+                if (state.SeenResults.Add(resultKey))
+                {
+                    state.StaleStreak = 0;
+                    state.StaleNudges = 0;
+                }
+                else state.StaleStreak++;
+                // shortcut: 指纹集只保留最近一批（超限清空重建），整轮不封顶会一直长
+                if (state.SeenResults.Count > 400) state.SeenResults.Clear();
+            }
             state.ExplorationStreak = calls.All(c => context.Tools.Find(c.Tool)?.IsReadOnly == true)
                 ? state.ExplorationStreak + 1
                 : 0;
@@ -700,6 +741,18 @@ namespace OpenLoop.Core.Agent
 
             return (toolResult, repairNote);
         }
+
+        /// <summary>结果指纹（FNV-1a 64）：只用来判断「这批结果是不是见过」，不要求抗碰撞。</summary>
+        private static string Fingerprint(string text)
+        {
+            ulong hash = 14695981039346656037UL;
+            foreach (char c in text)
+            {
+                hash ^= c;
+                hash *= 1099511628211UL;
+            }
+            return hash.ToString("x16");
+        }
     }
 
     internal sealed class ProgressGuardStep : IAgentStep
@@ -774,6 +827,31 @@ namespace OpenLoop.Core.Agent
                     new SetGuardedStopEffect()));
             }
 
+            // 无新信息：与「只读连续」不同，写不写代码都算，只要结果反复一样就是空转
+            if (context.Policy.StaleProbe
+                && state.StaleStreak >= Math.Max(2, context.Policy.MaxStaleBatches))
+            {
+                state.ProgressChecked = true;
+                if (state.StaleNudges < 1)
+                {
+                    state.StaleNudges++;
+                    state.Result.Guards.StaleNudges++;
+                    return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                        $"（系统提示）最近 {state.StaleStreak} 批工具调用都没有拿到新信息（同样的结果反复出现）。" +
+                        "先停下来写清：已经确认了什么、还缺哪一条信息；缺的若不影响结论就直接收尾，否则换一个真能拿到它的做法。")));
+                }
+
+                if (state.StaleStreak < Math.Max(4, context.Policy.MaxStaleBatches * 2))
+                    return Task.FromResult(AgentStepResult.Continue());
+
+                state.Result.Guards.StaleStops++;
+                return Task.FromResult(AgentStepResult.Complete(
+                    new SetFinalAnswerEffect(
+                        $"连续 {state.StaleStreak} 批工具调用没有拿到任何新信息，判定为原地空转，已停止。\n\n" +
+                        GuardStopText.Progress(state)),
+                    new SetGuardedStopEffect()));
+            }
+
             if (context.Policy.ExplorationGuard
                 && state.ExplorationStreak >= Math.Max(2, context.Policy.MaxExplorationSteps))
             {
@@ -834,6 +912,40 @@ namespace OpenLoop.Core.Agent
             string note = $"（系统提示）已用 {state.Step} 步。若现在已经能回答就直接收尾；" +
                           "若还差具体某条信息，说明是哪一条、为什么必须拿到。";
             return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user", note)));
+        }
+    }
+
+    /// <summary>
+    /// 总步数检查点：warn 档提醒一次「先说结论或说明缺什么」，soft 档再收紧一次。
+    /// 硬档不在这里——硬档由 ToolDispatchStep 直接拒收只读调用，这里只负责提示。
+    /// </summary>
+    internal sealed class StepCheckpointStep : IAgentStep
+    {
+        public string Name => "checkpoint";
+
+        public Task<AgentStepResult> RunAsync(AgentState state, AgentRunContext context, CancellationToken ct)
+        {
+            int warn = context.Policy.StepCheckpointWarn;
+            if (warn > 0 && !state.CheckpointWarned && state.Step >= warn)
+            {
+                state.CheckpointWarned = true;
+                state.Result.Guards.CheckpointWarns++;
+                return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                    $"（系统提示）已用 {state.Step} 步。先用一句话写下「现在能回答什么、还缺什么」；" +
+                    "缺的不是必需信息就直接收尾。")));
+            }
+
+            int soft = context.Policy.StepCheckpointSoft;
+            if (soft > 0 && !state.CheckpointSoftNudged && state.Step >= soft)
+            {
+                state.CheckpointSoftNudged = true;
+                state.Result.Guards.CheckpointSofts++;
+                return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                    $"（系统提示·强制）已用 {state.Step} 步。剩下的只读侦察只在「缺的那条信息影响结论」时才允许；" +
+                    "否则直接给出结论，并说明哪部分还没做完。")));
+            }
+
+            return Task.FromResult(AgentStepResult.Pass);
         }
     }
 
@@ -925,7 +1037,7 @@ namespace OpenLoop.Core.Agent
                     return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
                         truncated
                             ? "tool-result: {\"ok\":false,\"error\":\"上一条输出在工具调用中途被截断（达到输出上限），参数不完整。请把这次调用拆小、只保留必要参数后重新输出，或先给出已完成部分的结论。\"}"
-                            : "tool-result: {\"ok\":false,\"error\":\"工具调用格式无效，JSON 无法解析。请重新输出一行合法 JSON（可跨行），格式：tool-call: {\\\"tool\\\":\\\"工具名\\\",\\\"args\\\":{...}}。\"}")));
+                            : "tool-result: {\"ok\":false,\"error\":\"工具调用格式无效，JSON 无法解析。若这是 PowerShell 单行 -Command 拼多层引号/转义导致，请改用 WriteFile 把脚本写到 .openloop/tmp/ 下（UTF-8 BOM）再 powershell -NoP -File 执行，读 chats/*.json 用 ReadSession/ReadFile 的缓存路径，不要用 shell 解析。请重新输出一行合法 JSON（可跨行），格式：tool-call: {\\\"tool\\\":\\\"工具名\\\",\\\"args\\\":{...}}。\"}")));
                 }
 
                 // 停机也要留证据：只回一句「请更换模型」，原文一丢就再也查不出模型到底写了什么
@@ -934,6 +1046,7 @@ namespace OpenLoop.Core.Agent
                         (truncated
                             ? $"⚠ 模型连续 {state.MalformedRetries + 1} 次在工具调用中途被截断（达到输出上限），已停止本次执行。请把任务拆小，或换一个输出上限更高的模型。"
                             : $"⚠ 模型连续 {state.MalformedRetries + 1} 次输出无法解析的工具调用（JSON 格式错误，或泄漏原生 tool_calls / DSML 标记），已停止本次执行。请重试或更换模型。")
+                        + PsCommandHint(content)
                         + "\n\n最后一次原始输出（供排查）：\n" + AgentLoop.Truncate(content?.Trim(), 2000)),
                     new SetGuardedStopEffect()));
             }
@@ -1013,5 +1126,22 @@ namespace OpenLoop.Core.Agent
         /// （<see cref="AgentState.SilentRound"/>），不按措辞猜、也不被轮内插入的工具结果带偏。
         /// </summary>
         internal static bool IsSilentRound(AgentState state) => state?.SilentRound == true;
+
+        /// <summary>
+        /// 坏 JSON 重试/停机消息的附加提示：模型在 PowerShell 单行 -Command 里拼多层引号最容易翻车。
+        /// 命中就提示改走「WriteFile 写 .ps1 再 -File 执行」（AGENTS.md 约定），把用户可见的「静默中断」
+        /// 在第一时间纠正掉，而不是等连续 3 次才停机。
+        /// </summary>
+        private static string PsCommandHint(string content)
+        {
+            if (string.IsNullOrEmpty(content)) return "";
+            if (content.Contains("powershell", StringComparison.OrdinalIgnoreCase)
+                && content.Contains("-Command", StringComparison.OrdinalIgnoreCase)
+                && (content.Contains("\\\\\"") || content.Contains("\\\\'") || content.Contains("$env:")))
+                return " 另外：这条坏调用是 PowerShell 单行 -Command 里多层引号/转义导致的。别再用 -Command 拼复杂命令，" +
+                    "改用 WriteFile 把脚本写到 .openloop/tmp/ 下（UTF-8 BOM）再 powershell -NoP -File 执行；" +
+                    "读 chats/*.json 用 ReadSession/ReadFile 的缓存路径，不要用 shell 解析。";
+            return "";
+        }
     }
 }

@@ -37,7 +37,8 @@ namespace OpenLoop.App
         {
             var result = new FolderGitStatus();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return result;
-            if (!string.Equals(Git(root, ["rev-parse", "--is-inside-work-tree"]), "true", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(Git(root, ["rev-parse", "--is-inside-work-tree"]).Trim(),
+                    "true", StringComparison.OrdinalIgnoreCase))
                 return result;
             result._repoRoot = Git(root, ["rev-parse", "--show-toplevel"]).Trim();
             if (result._repoRoot.Length == 0) return result;
@@ -51,6 +52,7 @@ namespace OpenLoop.App
             string key = Key(fullPath);
             if (_states.TryGetValue(key, out var state)) return state;
             if (!Directory.Exists(fullPath)) return FolderGitState.None;
+            if (_repoRoot.Length == 0) return FolderGitState.None;
             if (string.Equals(key, Key(_repoRoot), StringComparison.OrdinalIgnoreCase))
                 return FolderGitState.Tracked;
 

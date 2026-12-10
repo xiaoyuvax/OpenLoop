@@ -258,6 +258,83 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(0, disabled.StepHintAt);        // 0 = 关闭
         }
 
+        [Fact]
+        public async Task StepCheckpoint_FiresEachTierOnce_AndOffWhenZero()
+        {
+            var context = new AgentRunContext
+            {
+                Policy = new AgentPolicy { StepCheckpointWarn = 2, StepCheckpointSoft = 3 }
+            };
+            var step = new StepCheckpointStep();
+            var state = new AgentState([], "hi") { Step = 2 };
+
+            await step.RunAsync(state, context, CancellationToken.None);
+            Assert.True(state.CheckpointWarned);
+            Assert.Equal(1, state.Result.Guards.CheckpointWarns);
+
+            await step.RunAsync(state, context, CancellationToken.None);
+            Assert.Equal(1, state.Result.Guards.CheckpointWarns);   // 同一档只提醒一次
+
+            state.Step = 3;
+            await step.RunAsync(state, context, CancellationToken.None);
+            Assert.Equal(1, state.Result.Guards.CheckpointSofts);
+
+            var off = new AgentRunContext
+            {
+                Policy = new AgentPolicy { StepCheckpointWarn = 0, StepCheckpointSoft = 0 }
+            };
+            var skipped = new AgentState([], "hi") { Step = 50 };
+            var result = await new StepCheckpointStep().RunAsync(skipped, off, CancellationToken.None);
+            Assert.False(result.Applied);                           // 0 = 关闭
+        }
+
+        [Fact]
+        public async Task StaleProbe_Nudges_ThenStops_WhenResultsRepeat()
+        {
+            // 恒返回 "ok"：参数各不相同、拿到的结果却一样（换 offset 重读同一份文件就是这种形态）
+            var tool = new FakeTool();
+            var reasoner = new ScriptedReasoner(
+                Loops.Call("echo", "{\"x\":\"a\"}"),
+                Loops.Call("echo", "{\"x\":\"b\"}"),
+                Loops.Call("echo", "{\"x\":\"c\"}"),
+                Loops.Call("echo", "{\"x\":\"d\"}"),
+                Loops.Call("echo", "{\"x\":\"e\"}"),
+                "结束");
+            var loop = new AgentLoop(new ToolRegistry([tool]), reasoner,
+                new AgentPolicy { StaleProbe = true, MaxStaleBatches = 2, StepHintEvery = 0 });
+
+            var result = await loop.RunAsync([], "做点事");
+
+            Assert.True(result.Guards.StaleNudges >= 1);
+            Assert.Equal(1, result.Guards.StaleStops);
+            Assert.True(result.StoppedByGuard);
+        }
+
+        [Fact]
+        public async Task HardCheckpoint_RefusesReadOnlyCalls()
+        {
+            var tool = new FakeTool { IsReadOnly = true };
+            var reasoner = new ScriptedReasoner(
+                Loops.Call("echo", "{\"x\":\"a\"}"),
+                Loops.Call("echo", "{\"x\":\"b\"}"),
+                "结束");
+            var loop = new AgentLoop(new ToolRegistry([tool]), reasoner,
+                new AgentPolicy
+                {
+                    StepCheckpointWarn = 0,
+                    StepCheckpointSoft = 0,
+                    StepCheckpointHard = 2,
+                    StepHintEvery = 0,
+                    ExplorationGuard = false
+                });
+
+            var result = await loop.RunAsync([], "做点事");
+
+            Assert.Equal(1, tool.Calls);                     // 第 2 步起的只读调用被拒收
+            Assert.True(result.Guards.CheckpointHardStops >= 1);
+            Assert.Equal("结束", result.FinalAnswer);
+        }
+
         private sealed class DelegateStep : IAgentStep
         {
             private readonly Func<AgentState, AgentRunContext, AgentStepResult> _run;

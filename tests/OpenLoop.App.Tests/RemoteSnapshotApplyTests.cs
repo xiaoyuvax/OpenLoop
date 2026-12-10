@@ -88,7 +88,7 @@ namespace OpenLoop.App.Tests
             public void RememberCheckpoint(ChatTurn turn, string checkpoint) { }
             public void OnThrottled(string model, int perMinute, int waitedMs) { }
             public void OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds) { }
-            public void OnStepProgress(int steps) { }
+            public void OnStepProgress(int steps, int seconds) { }
             public void OnSecurityNotice(string text) { }
         }
 
@@ -129,6 +129,7 @@ namespace OpenLoop.App.Tests
             public string ActiveModel => "";
             public string ActiveEffort => "";
             public int ActiveContextLimit => 0;
+            public int RoundSeconds => 0;
             public string Outcome => "ok";
             public decimal? Cost => null;
             public int? ContextTokens => null;

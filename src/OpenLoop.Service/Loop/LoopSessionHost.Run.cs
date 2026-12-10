@@ -139,6 +139,7 @@ namespace OpenLoop.Service.Loop
             };
             session.Turns.Add(turn);
             session.State = Running;
+            session.RoundStartedAt = DateTime.UtcNow;
             session.ThrottleHitThisTurn = false;   // 限流提示只在本轮内保持（F-4923475c，与 Worker 同口径）
             // 普通轮开跑：上一轮留下的「回顾待跑」标记到此作废，免得把普通轮误当成回顾轮而漏掉回顾
             if (!IsSecurityReviewRound(text)) session.SecurityReviewPending = false;
