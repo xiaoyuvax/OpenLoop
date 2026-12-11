@@ -374,8 +374,12 @@ namespace OpenLoop.App
             _text.IndentBackColor = UiStyle.Page;
             _text.ServiceLinesColor = UiStyle.Border;
             // Segmented 在工具条的 AutoSize 列里 Dock=Fill 量不到内容宽，列会塌到 3px（点不到也看不见）：
-            // 给最小宽度兜底，让「预览 / 源码」两页切换按钮始终可点。
-            _segMode.MinimumSize = new System.Drawing.Size(Dip(150), Dip(28));
+            // 只加 MinimumSize 也不够（AutoSize 列量的是 PreferredSize，不吃 MinimumSize），
+            // 改成不自量宽、按两段文案实测宽度给尺寸，列就按这个宽度排（F-16703fcb）。
+            _segMode.AutoSize = false;
+            _segMode.Dock = DockStyle.None;
+            _segMode.Anchor = AnchorStyles.Left;
+            MeasureSeg();
             _idle = new System.Windows.Forms.Timer { Interval = 15000 };
             _idle.Tick += (_, _) => OnIdleTick();
             _idle.Start();
@@ -414,6 +418,29 @@ namespace OpenLoop.App
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
 
+        /// <summary>
+        /// 按两段文案实测宽高排分段控件：Segmented 自量宽在工具条的 AutoSize 列里拿不到内容宽（列塌到 3px），
+        /// 所以关掉 AutoSize、由这里给出尺寸；文案变化（网页 / 模板两套）后要再调一次。
+        /// </summary>
+        private void MeasureSeg()
+        {
+            int w = 0, h = 0;
+            var font = _segMode.Font ?? Font;
+            foreach (var item in _segMode.Items)
+            {
+                var text = item?.Text ?? "";
+                if (text.Length == 0) continue;
+                var size = System.Windows.Forms.TextRenderer.MeasureText(text, font);
+                w += size.Width + Dip(28);   // 每段的左右内边距
+                h = Math.Max(h, size.Height);
+            }
+            // 分段控件自己还有一层内边距与边框，宽度留一点余量；下限 150 DIP 保住两段短文案可点
+            int width = Math.Max(Dip(150), w + Dip(16));
+            int height = Math.Max(Dip(28), h + Dip(10));
+            _segMode.MinimumSize = new System.Drawing.Size(width, height);
+            _segMode.Size = new System.Drawing.Size(width, height);
+        }
+
         internal string Kind => _spec?.Kind ?? "";
         internal string Title => _spec?.Title ?? "";
         internal string Path => _spec?.Path ?? "";
@@ -450,6 +477,8 @@ namespace OpenLoop.App
             bool web = spec?.Web == true;
             _segMode.Items[0].Text = Localization.T(web ? "TargetTabPreview" : "TargetTabTemplate");
             _segMode.Items[1].Text = Localization.T(web ? "TargetTabSource" : "TargetTabActual");
+            // 文案换了宽度也跟着变：重新实测一次（分段控件不自量宽，见 MeasureSeg）
+            MeasureSeg();
             // web 目标（svg / html / gltf）的页切换改用工具栏图标按钮（_btnView），
             // 不用分段控件——Segmented 在工具条 AutoSize 列里会被挤塌（实测 3px，点不到也看不见）。
             _segMode.Visible = spec != null && !web && spec.Actual != null;
@@ -1383,7 +1412,8 @@ namespace OpenLoop.App
                     _ => "这是 html 目标：预览取磁盘已保存版本（同目录 css/js/图只读），保存后才更新；看画面用 TargetShot。"
                 });
             sb.Append("动作（Puppet 工具 target=").Append(target)
-              .AppendLine("、instance=MainForm、action=invoke；第一个参数都传 sessionId）：");
+              .Append("、instance=").Append(PuppetActions.MainInstance)
+              .AppendLine("、action=invoke；第一个参数都传 sessionId）：");
             var actions = PuppetActions.Cached?.Actions
                 .Where(a => a.Name.StartsWith("Target", StringComparison.OrdinalIgnoreCase)).ToList();
             if (actions is { Count: > 0 })
@@ -1391,7 +1421,7 @@ namespace OpenLoop.App
                     sb.Append("- ").Append(action.Name).Append('（').Append(action.ParamText)
                       .Append("）：").AppendLine(action.Desc);
             else
-                sb.AppendLine("- 清单暂未取到：Puppet target=... action=describe instance=MainForm（一般不必，稍后再看）。");
+                sb.AppendLine("- 清单暂未取到：Puppet target=... action=describe instance=" + PuppetActions.MainInstance + "（一般不必，稍后再看）。");
             if (folder)
             {
                 sb.AppendLine("先 TargetFolderList 看现状，改完再列一次核对；左栏的树随磁盘实时刷新，用户看得见每一步。");

@@ -20,6 +20,11 @@
     <EmbeddedResource Include="..\..\OpenLoop.ico" LogicalName="OpenLoop.App.app.ico" />
   </ItemGroup>
 
+  <!-- 壳侧纯逻辑（决策引擎请求形态等）需要单测覆盖：只放测试程序集可见，不出 App 程序集。 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenLoop.App.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Core\OpenLoop.Core.csproj" />
     <ProjectReference Include="..\OpenLoop.Service\OpenLoop.Service.csproj" />

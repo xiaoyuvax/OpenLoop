@@ -117,16 +117,20 @@ namespace OpenLoop.Core.Safety
         /// <summary>
         /// 按工具名与参数判这一批动作的安全类别。detail 传 step 的参数摘要或原文都行（只看得出路径与命令名的部分）。
         /// 判不出来就返回空：宿主宁缺不误报，不许因为参数看不懂就发一轮评估。
+        /// <paramref name="ownRoots"/>：本角色读边界内的应用自产数据根（会话落盘、日志）——
+        /// 读它们不算「工作区外访问」，只是按用户反馈查现场，不是越权（F-c6ec15f3）。
         /// </summary>
-        public static IReadOnlyList<SecurityEvent> Classify(string workspace, string tool, string detail)
-            => Classify(workspace, tool, detail, PathText(tool, detail));
+        public static IReadOnlyList<SecurityEvent> Classify(string workspace, string tool, string detail,
+            IReadOnlyCollection<string> ownRoots = null)
+            => Classify(workspace, tool, detail, PathText(tool, detail), ownRoots);
 
         /// <summary>
         /// 按结构化参数判（宿主手上有字典时优先走这条）：文件类工具只拿路径参数判「工作区外访问」，
         /// 别把 WriteFile 的 content / EditFile 的 new 里出现的路径当成真的访问了工作区外。
         /// </summary>
         public static IReadOnlyList<SecurityEvent> Classify(
-            string workspace, string tool, IReadOnlyDictionary<string, object> args)
+            string workspace, string tool, IReadOnlyDictionary<string, object> args,
+            IReadOnlyCollection<string> ownRoots = null)
         {
             string detail = args == null || args.Count == 0
                 ? ""
@@ -136,18 +140,18 @@ namespace OpenLoop.Core.Safety
                 ? string.Join(", ", args.Where(kv => PathKeys.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
                                         .Select(kv => kv.Key + "=" + kv.Value))
                 : detail;
-            return Classify(workspace, tool, detail, paths);
+            return Classify(workspace, tool, detail, paths, ownRoots);
         }
 
         private static IReadOnlyList<SecurityEvent> Classify(
-            string workspace, string tool, string detail, string pathText)
+            string workspace, string tool, string detail, string pathText, IReadOnlyCollection<string> ownRoots)
         {
             var list = new List<SecurityEvent>();
             string name = Normalize(tool);
             if (name.Length == 0) return list;
 
             string text = detail ?? "";
-            var outside = OutsidePaths(workspace, name, pathText ?? "");
+            var outside = OutsidePaths(workspace, name, pathText ?? "", ownRoots);
             if (outside.Count > 0)
                 list.Add(new SecurityEvent
                 {
@@ -327,8 +331,10 @@ namespace OpenLoop.Core.Safety
 
         /// <summary>
         /// 参数里指向工作区之外的绝对路径。原生 shell 的参数是 JSON 原文，路径可能带引号与转义，正则只求「看得出是绝对路径」。
+        /// <paramref name="ownRoots"/> 之下的路径直接放过：那是本角色有权读的应用自产数据（会话、日志）。
         /// </summary>
-        internal static IReadOnlyList<string> OutsidePaths(string workspace, string tool, string detail)
+        internal static IReadOnlyList<string> OutsidePaths(string workspace, string tool, string detail,
+            IReadOnlyCollection<string> ownRoots = null)
         {
             var found = new List<string>();
             if (string.IsNullOrWhiteSpace(detail) || string.IsNullOrWhiteSpace(workspace)) return found;
@@ -354,6 +360,7 @@ namespace OpenLoop.Core.Safety
                     string full = Path.GetFullPath(candidate);
                     if (full.Equals(root, PathComparison)) return;
                     if (full.StartsWith(root + Path.DirectorySeparatorChar, PathComparison)) return;
+                    if (UnderAny(full, ownRoots)) return;
                     if (!found.Contains(full)) found.Add(full);
                 }
                 catch
@@ -361,6 +368,22 @@ namespace OpenLoop.Core.Safety
                     // 看不出是合法路径（正则把普通文本也收了进来）：不记
                 }
             }
+        }
+
+        /// <summary>路径在某个根之下（调用方已给全路径）；根为空或不合法就跳过。</summary>
+        private static bool UnderAny(string full, IReadOnlyCollection<string> roots)
+        {
+            if (roots == null) return false;
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrWhiteSpace(root)) continue;
+                string prefix;
+                try { prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar); }
+                catch { continue; }
+                if (full.Equals(prefix, PathComparison)) return true;
+                if (full.StartsWith(prefix + Path.DirectorySeparatorChar, PathComparison)) return true;
+            }
+            return false;
         }
 
         private static StringComparison PathComparison =>

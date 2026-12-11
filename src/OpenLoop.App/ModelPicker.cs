@@ -36,12 +36,12 @@ namespace OpenLoop.App
         public static List<ModelInfo> All(AppSettings settings, bool onlyFree)
         {
             var ids = Registered(settings);
-            if (ids.Count == 0) return [];
             // 同一模型登记在多个提供商时 ModelChoices.Build 会给 id 加 @提供商 后缀（如 d3@AMD），
             // 过滤必须按裸 id 比较，否则带 @ 的决策模型一条都列不出来（AMD/AMD2/AMD3 同登记 d3 即触发）
             var registered = ids.Select(BareId).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return ModelChoices.Build(settings, onlyFree)
-                .Where(m => registered.Contains(BareId(m.Id)))
+                .Where(m => registered.Contains(BareId(m.Id))
+                    || ModelKinds.IsDecisionCandidate(BareId(m.Id), settings?.PropsFor(m.Id)?.Type))
                 .ToList();
         }
 
@@ -276,9 +276,7 @@ namespace OpenLoop.App
         public string FillDecision(AntdUI.Select provider, AntdUI.Select model, AntdUI.Switch free,
             string saved)
         {
-            _decisionProvider = provider;
-            _decisionModelSelect = model;
-            _decisionFree = free;
+            BindDecision(provider, model, free);
             var settings = _settings?.Invoke();
             bool onlyFree = free?.Checked ?? false;
             var models = DecisionModels.All(settings, onlyFree);
@@ -349,6 +347,17 @@ namespace OpenLoop.App
         private AntdUI.Select _decisionModelSelect;
         private AntdUI.Switch _decisionFree;
 
+        /// <summary>
+        /// 只登记决策侧三件控件、不填列表：调用方要在设 Switch.Checked（会触发 OnDecisionFreeToggleFill）
+        /// 之前先把控件交过来，否则那次回填会打在一个还没登记的下拉上（F-0197ba63）。
+        /// </summary>
+        public void BindDecision(AntdUI.Select provider, AntdUI.Select model, AntdUI.Switch free)
+        {
+            _decisionProvider = provider;
+            _decisionModelSelect = model;
+            _decisionFree = free;
+        }
+
         /// <summary>按当前决策提供商与免费开关重填决策模型列表；返回实际选中的 id。</summary>
         private string FillDecisionModels(string saved)
         {
@@ -363,6 +372,9 @@ namespace OpenLoop.App
                 // AMD2/AMD3 的同名 d3@AMD2/d3@AMD3 也留在选中 AMD 的下拉里）
                 models = ModelChoices.FilterByProvider(models, provider);
 
+                // 三字段由 FillDecision 赋值，而 FillDecision 之前就可能被开关事件（OnDecisionFreeToggleFill）
+                // 或 DetectAsync 回调抢先调用：没有下拉可填就直接返回，别在这里 NRE 把整个窗口带崩（F-0197ba63）
+                if (_decisionModelSelect == null) return;
                 _decisionModelSelect.Items.Clear();
                 foreach (var item in models)
                     _decisionModelSelect.Items.Add(new AntdUI.SelectItem(

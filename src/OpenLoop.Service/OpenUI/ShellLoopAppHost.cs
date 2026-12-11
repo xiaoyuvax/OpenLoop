@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenLoop.Service.Web;
 
 namespace OpenLoop.Service.OpenUI
 {
@@ -38,7 +39,7 @@ namespace OpenLoop.Service.OpenUI
         public async Task<string> ShotAsync(string owner, CancellationToken ct)
         {
             // 截图是二进制产物：不能走 4000 字符的文本截断（截断后仍是「成功」，图片却打不开）
-            string raw = await ShellPuppet.InvokeAsync("MainForm", "LoopAppShotFor", [_owner], ct, clip: false);
+            string raw = await ShellPuppet.InvokeAsync(PuppetBridge.ShellInstance, "LoopAppShotFor", [_owner], ct, clip: false);
             return SaveArtifact(raw, _imagesDir);
         }
 
@@ -99,6 +100,6 @@ namespace OpenLoop.Service.OpenUI
             => "LoopApp-" + (string.IsNullOrWhiteSpace(owner) ? "unknown" : owner.Trim());
 
         private static Task<string> CallAsync(string method, CancellationToken ct, params object[] args)
-            => ShellPuppet.InvokeAsync("MainForm", method, args, ct);
+            => ShellPuppet.InvokeAsync(PuppetBridge.ShellInstance, method, args, ct);
     }
 }

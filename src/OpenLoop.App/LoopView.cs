@@ -330,6 +330,10 @@ namespace OpenLoop.App
 
         internal IReadOnlyList<ChatTurn> Turns => _book.Turns;
 
+        /// <summary>Book 已被宿主释放（内存压力下降级）：只剩轮数计数，点开会话时重建。</summary>
+        internal bool BookReleased { get; private set; }
+        internal int ReleasedBookTurns { get; private set; }
+
         /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与详情页口径一致）。</summary>
         internal int TotalSteps
         {
@@ -344,6 +348,44 @@ namespace OpenLoop.App
 
         /// <summary>平铺视图只读最新一轮用；与会话的 Session.Book 同形。</summary>
         internal ChatTurnBook Book => _book;
+
+        /// <summary>输入框里还没发出去的内容（含附件与正在编辑的排队项）：关标签时据此决定能不能释放视图。</summary>
+        internal bool HasDraft => _txtInput.Text.Length > 0 || _attachments.Count > 0 || _editing != null;
+
+        /// <summary>
+        /// 内存压力下的降级（Book LRU，宿主调用）：把整份历史从内存里放下，只留轮数计数
+        /// （会话列表/关系图/平铺的步数与轮数不缺）。重开时 <see cref="RestoreBookAsync"/> 按
+        /// chats 文件重建——用户接受「点开历史会话时有加载延迟」。运行中不降级（轮次还在写 _book）。
+        /// </summary>
+        internal void ReleaseBook()
+        {
+            if (BookReleased || _running || _sideBtw.Busy) return;
+            ReleasedBookTurns = _book.Turns.Count;
+            _book.Clear();
+            BookReleased = true;
+        }
+
+        /// <summary>点开已被降级的会话页：按对话文件重建整份历史（与 Initialize 同一条投影路径）。</summary>
+        internal async Task RestoreBookAsync()
+        {
+            if (!BookReleased || IsDisposed) return;
+            BookReleased = false;
+            int turns = ReleasedBookTurns;
+            ReleasedBookTurns = 0;
+            var entries = await Task.Run(() => ChatHistory.Read(_workspace, _sessionId));
+            _book.ReplaceAll(ChatStore.Turns(entries, ChatHistory.PathFor(_workspace, _sessionId)), null);
+            RestoreTurnCheckpoints();
+            if (_book.Turns.Count > 0)
+            {
+                _chat.SuspendRendering = true;
+                try { _book.RaiseChanged(); }
+                finally { if (!IsDisposed) _chat.SuspendRendering = false; }
+                _chat.ScrollToEnd();
+            }
+            // 重建后轮数对不上（期间 I 又写了几轮）：以重建结果为准把账本步数刷一次
+            if (_book.Turns.Count != turns)
+                LoopIndex.Touch(_workspace, _sessionId, _book.Turns.LastOrDefault(t => t.User != null)?.ToolStepCount);
+        }
 
         /// <summary>
         /// 后台线程（协作监测）读轮次用：切回界面线程拍一份快照，避免与界面的增删撞车。

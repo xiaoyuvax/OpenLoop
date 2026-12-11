@@ -27,7 +27,7 @@ TCF 与 LoopApp 不是能力互斥，而是**可见性与启用时机**不同：
 |---|---|---|
 | 定性 | 壳内建宿主控件，对同一数据对象**多轮雕塑性编辑** | agent 即时生成的可视化交互页面（**通常用于一次性任务**） |
 | 数据 | 会话绑定的目标文件（`.openloop/prompts/system.md`、`AGENTS.md`；Loop 直配模式是源码根那份，以后可扩） | `.openloop/tmp/LoopApps/<slug>/` 下的自包含应用 |
-| agent 操作通道 | Puppet：`target=shell`（Worker）/ `self`（Loop），`instance=MainForm`，按 `sessionId` 转发到面板 | 改文件 + `LoopApp(eval/reload)`，页面经 `ui.submit` 回消息 |
+| agent 操作通道 | Puppet：`target=shell`（Worker）/ `self`（Loop），`instance=<壳实例名>`（正式壳 `MainForm` / Bot 壳 `Bot-<name>`，省略取当前壳），按 `sessionId` 转发到面板 | 改文件 + `LoopApp(eval/reload)`，页面经 `ui.submit` 回消息 |
 | agent 如何知道它 | **只有启用提示注入后才知道**；不进提示词、不进常设工具表 | openui 技能常设，agent 随时可用 |
 | 生命周期 | 跟随会话目标模式，关闭=折叠、内容驻留内存直到保存或放弃 | 任务做完收起，闲置销毁 |
 | 典型场景 | 「把这段提示词第 3 节改紧一点，我看着你改」 | 表单收集、看板、向导等一次性交互 |
@@ -63,7 +63,7 @@ agent 从下一次动作返回的 `state.visible`（或直接失败）就能知�
 **壳预填充**：
 
 - 面板打开时，壳把目标文件读进编辑器（缓冲就是编辑器文本，见 §4.1）。
-- 启用提示直接给：`target`、`instance=MainForm`、`sessionId`、绝对路径、
+- 启用提示直接给：`target`、`instance`（壳实例名：正式壳 `MainForm` / Bot 壳 `Bot-<name>`）、`sessionId`、绝对路径、
   候选/正式标记、行数与字符数、动作清单与保存语义。
 - agent 想重建内容（文件被外部改、怀疑不同步）就调 `TargetReload`。
   原设计的「agent 自行填充」不再单列——它就是 Reload 动作。
@@ -86,7 +86,8 @@ TCF 不新增工具。
 ### 3.2 寻址（必须写进实现）
 
 - Worker 会话跑在 A 进程：`target=self` 是 A 的 Hub，那里没有壳实例。
-  TCF 一律 `target=shell`、`instance=MainForm`。
+  TCF 一律 `target=shell`，`instance` 用壳的实例名（正式壳 `MainForm`、Bot 壳 `Bot-<name>`；
+  `Puppet` 工具省略 `instance` 时自动填当前壳那个）。
 - Loop 会话在壳进程内：`target=self`。
 - 一个壳里有多个会话标签，Loop 会话也各有自己的面板（`LoopView`）。
   **所有动作第一个参数 `sessionId`**，从启用提示里拿；缺省 = 当前标签，只用于手工调试

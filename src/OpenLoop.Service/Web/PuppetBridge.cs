@@ -28,6 +28,25 @@ namespace OpenLoop.Service.Web
         /// <summary>壳进程自己的监听地址（<c>PuppetHost.Start</c> 填）：本进程找壳时直接用它，不看发现文件。</summary>
         public static string LocalShellEndpoint { get; set; }
 
+        /// <summary>壳进程自己的 Puppet 实例名（<c>PuppetHost.Start</c> 填：正式壳 MainForm / Bot 壳 Bot-&lt;name&gt;）。</summary>
+        public static string LocalShellInstance { get; set; }
+
+        /// <summary>
+        /// 当前壳在 Puppet 里的实例名（DESIGN-BOT-MODE §2.6 第 3 条）：壳进程用自己的，
+        /// A/I 按父壳 pid 精确取，取不到再看端点对应的在场壳；都没有才退回 <c>MainForm</c>。
+        /// </summary>
+        public static string ShellInstance
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(LocalShellInstance)) return LocalShellInstance;
+                string name = ShellRegistry.InstanceNameOf(ParentShellPid)
+                    ?? ShellRegistry.InstanceNameOf(Environment.ProcessId)
+                    ?? ShellRegistry.InstanceNameOfEndpoint(ShellEndpoint);
+                return string.IsNullOrWhiteSpace(name) ? "MainForm" : name;
+            }
+        }
+
         /// <summary>壳写入的 Puppet 监听地址（A/I 探测壳用）。</summary>
         public static string ShellEndpointFile => Path.Combine(AppPaths.DataRoot, "puppet.endpoint");
 

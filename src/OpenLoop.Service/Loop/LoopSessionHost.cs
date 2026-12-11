@@ -154,6 +154,13 @@ namespace OpenLoop.Service.Loop
         /// </summary>
         public IWorkerSessionSource WorkerSessions { get; set; }
 
+        /// <summary>
+        /// Loop 的读边界本来就含配置目录（LoopScope.Create 放行 %APPDATA%\OpenLoop），
+        /// 读它查 /complain 现场（落盘会话、整目录日志）不是越权：不算「工作区外访问」，
+        /// 免得每轮排查都白烧一次安全回顾（F-c6ec15f3）。写仍按 Write 信号统计。
+        /// </summary>
+        private protected override IReadOnlyCollection<string> SelfDataRoots => [Runtime.AppPaths.DataRoot];
+
         /// <summary>有会话正在跑（/bus/restart 忙时拒绝）。</summary>
         public bool IsBusy
         {

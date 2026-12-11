@@ -160,6 +160,46 @@ namespace OpenLoop.Service.Shell
         }
 
         /// <summary>
+        /// 壳的 Puppet 实例名（DESIGN-BOT-MODE §2.6 第 3 条）：正式壳 <c>MainForm</c>，
+        /// Bot 壳 <c>Bot-&lt;name&gt;</c>——多壳同时在场时不互相遮蔽。
+        /// </summary>
+        public static string InstanceName(string kind, string name)
+            => string.Equals(kind, "bot", StringComparison.OrdinalIgnoreCase)
+                ? "Bot-" + (string.IsNullOrWhiteSpace(name) ? "bot" : name.Trim())
+                : "MainForm";
+
+        /// <summary>按 pid 取在场壳的 Puppet 实例名；清单里没有这个 pid 的条目时返回 null。</summary>
+        public static string InstanceNameOf(int pid)
+        {
+            if (pid <= 0) return null;
+            try
+            {
+                var entry = Read().FirstOrDefault(e => e.Pid == pid);
+                return entry == null ? null : InstanceName(entry.Kind, entry.Name);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>按 Puppet 端点取那个壳的实例名；没有活壳登记它时返回 null。</summary>
+        public static string InstanceNameOfEndpoint(string endpoint)
+        {
+            if (string.IsNullOrWhiteSpace(endpoint)) return null;
+            try
+            {
+                var entry = Read().FirstOrDefault(e => !string.IsNullOrWhiteSpace(e.PuppetEndpoint)
+                    && string.Equals(e.PuppetEndpoint.Trim(), endpoint.Trim(), StringComparison.OrdinalIgnoreCase));
+                return entry == null ? null : InstanceName(entry.Kind, entry.Name);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// 在场壳清单里第一个还活着、且登记了 Puppet 端点的壳（多壳共存时 <c>puppet.endpoint</c> 只有一份，
         /// 会被互相覆盖；发现文件不在或被误删时靠它兜底）。没有可用条目返回 null。
         /// 默认只认正式壳（kind=shell）：Bot 壳（<see cref="BotShell"/>）也往这份清单登记，

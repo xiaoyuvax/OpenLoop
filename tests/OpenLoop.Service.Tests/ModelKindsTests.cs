@@ -65,5 +65,20 @@ namespace OpenLoop.Service.Tests
         [InlineData("")]
         public void Other_names_are_not_suspects(string id)
             => Assert.False(ModelKinds.IsDecisionName(id));
+
+        // 探测拿不到结论时下拉按名字兜底：家族名进候选，显式标 chat 的不进
+        [Theory]
+        [InlineData("jev-1.13-free", null)]
+        [InlineData("jev-1.13-free", "")]
+        [InlineData("Clef", "decision")]
+        public void Known_family_names_are_candidates_unless_marked_chat(string id, string type)
+            => Assert.True(ModelKinds.IsDecisionCandidate(id, type));
+
+        [Theory]
+        [InlineData("jev-1.13-free", "chat")]
+        [InlineData("Clef", "CHAT")]
+        [InlineData("deepseek-v4-flash", "decision")]
+        public void Explicit_chat_or_other_names_are_not_candidates(string id, string type)
+            => Assert.False(ModelKinds.IsDecisionCandidate(id, type));
     }
 }

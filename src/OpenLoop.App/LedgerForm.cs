@@ -83,8 +83,17 @@ namespace OpenLoop.App
                 try { callback?.Invoke(); } catch { /* 调用方自己的刷新逻辑异常不影响关窗 */ }
                 form.Dispose();
             };
-            form.Initialize(workspace, settings, model, effort, notify, initialTab);
-            form.Show(owner);
+            try
+            {
+                form.Initialize(workspace, settings, model, effort, notify, initialTab);
+                form.Show(owner);
+            }
+            catch
+            {
+                // 初始化/显示失败就摘掉登记并销毁半成品：留一个打不开的死实例会让这台工作区之后再打开都静默失效（F-0197ba63）
+                Instances.Remove(Paths.Normalize(workspace));
+                throw;
+            }
         }
 
         /// <summary>切到指定页签（rects 已就绪的实例才可安全调用；新建实例走 Shown 延迟切换）。</summary>
@@ -131,6 +140,9 @@ namespace OpenLoop.App
                     _selDecisionProvider, _selDecisionModel, _decisionFreeSwitch,
                     _settings?.Invoke()?.DecisionModel); })),
                 TaskScheduler.FromCurrentSynchronizationContext());
+            // 先把三件控件登记给 ModelPicker，再设 Checked：Checked 变化会立刻走 OnDecisionFreeToggleFill
+            // → FillDecisionModels，早先那次回填打在一个还没赋值的下拉上，偶发 NRE 让整个窗口打不开（F-0197ba63）
+            _picker.BindDecision(_selDecisionProvider, _selDecisionModel, _decisionFreeSwitch);
             _decisionFreeSwitch.Checked = _settings?.Invoke()?.OnlyFreeModels ?? true;
             _decisionModel = _picker.FillDecision(_selDecisionProvider, _selDecisionModel, _decisionFreeSwitch,
                 _settings?.Invoke()?.DecisionModel);
@@ -257,15 +269,13 @@ namespace OpenLoop.App
             // 三栏按「是否正式分诊过」分：落账时自报的 target 只是初判，要过一次分诊才算分类。
             // 已分诊的条目是终态：done 也留在源码/Harness 栏（除非用户删除），不再回未分诊栏。
             // 回归核验项不是待分诊的问题，只进「人工核验 / Puppet 核验」两栏。
-            var source = entries.Where(e => !e.Finding.Regression && e.Triaged && IsTarget(e, FindingTriage.Source)).ToList();
-            var harness = entries.Where(e => !e.Finding.Regression && e.Triaged && IsTarget(e, FindingTriage.Harness)).ToList();
-            var unknown = entries.Where(e => !e.Finding.Regression && !e.Triaged).ToList();
             // 安全审查项单列一栏：不进 harness / source 分诊，处置流程与源码类相同（起处理会话 + MarkFinding 回写）。
-            // 上面三栏按 Triaged/Target 分，安全项理论上不会落进去，这里再排除一次防改判残留。
+            // 三栏只认普通 finding（F-）：V-/S- 一律不参与，与「启动分诊」同一判据（FindingTriage.IsFinding）。
+            var findings = entries.Where(FindingTriage.IsFinding).ToList();
+            var source = findings.Where(e => e.Triaged && IsTarget(e, FindingTriage.Source)).ToList();
+            var harness = findings.Where(e => e.Triaged && IsTarget(e, FindingTriage.Harness)).ToList();
+            var unknown = findings.Where(e => !e.Triaged).ToList();
             var security = entries.Where(e => !e.Finding.Regression && FindingTriage.IsSecurityEntry(e)).ToList();
-            source = source.Where(e => !FindingTriage.IsSecurityEntry(e)).ToList();
-            harness = harness.Where(e => !FindingTriage.IsSecurityEntry(e)).ToList();
-            unknown = unknown.Where(e => !FindingTriage.IsSecurityEntry(e)).ToList();
 
             // 核验已通过（verified）或未通过已收尾（done）的条目不再排队；未分类的落在人工核验栏并标「待分类」
             var verifyOpen = entries.Where(e => e.Finding.Regression && !IsVerifyClosed(e)).ToList();
@@ -854,16 +864,22 @@ namespace OpenLoop.App
         };
 
         /// <summary>
-        /// 人工核验栏「筛选可Puppet核验项」：对本栏**所有**条目（不看勾选）逐条判 manual / puppet，
+        /// 人工核验栏「筛选可Puppet核验项」：只对用户**勾选**的条目逐条判 manual / puppet，
         /// 判 puppet 的移到「Puppet 核验」栏。已分类的也重判——分类标准变了（Puppet 能力扩展）时要能整体翻新。
         /// </summary>
         private async void OnVerifyClassify(object sender, EventArgs e)
         {
             if (_busy) return;
-            var entries = _verifyManualEntries.ToList();
+            var ids = Checked(_lstVerifyManual);
+            if (ids.Count == 0)
+            {
+                Log("请先勾选要重新筛选的条目（未勾选时不处理）");
+                return;
+            }
+            var entries = _verifyManualEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
             if (entries.Count == 0)
             {
-                Log("人工核验栏没有条目");
+                Log("勾选的条目里没有可筛选的核验项");
                 return;
             }
 
@@ -879,13 +895,13 @@ namespace OpenLoop.App
                 }
                 StartSession(host, "筛选可Puppet核验项 " + DateTime.Now.ToString("HH:mm"),
                     _model, BuildVerifyClassifyPrompt(entries, loop: IsHostWorkspace));
-                Log($"分类会话已打开：{entries.Count} 条（全部条目）；模型 {_model}（回落文本模型）");
+                Log($"分类会话已打开：{entries.Count} 条（勾选条目）；模型 {_model}（回落文本模型）");
                 return;
             }
 
             var settings = _settings?.Invoke();
             _busy = true;
-            Log($"开始筛选：人工核验栏全部 {entries.Count} 条按「能否自动化核验」重判（不看勾选）");
+            Log($"开始筛选：勾选的 {entries.Count} 条按「能否自动化核验」重判（已分类的也重判）");
             try
             {
                 var results = new List<(FindingEntry Entry, string Choice, double? Confidence, string Error)>();
@@ -1246,7 +1262,7 @@ async function assist(r) {
         private static string BuildVerifyClassifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」里点了「筛选可Puppet核验项」：把这批条目全部重新判成「人工核验 / Puppet 核验」两类，逐条判，一条一个调用（已分类的也要重判——判据变了就要能整体翻新）：");
+            sb.AppendLine("用户在「问题账本」里勾选了这些回归核验项并点了「筛选可Puppet核验项」：逐条重新判成「人工核验 / Puppet 核验」两类，一条一个调用（已分类的也要重判——判据变了就要能整体翻新）：");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -1578,16 +1594,23 @@ async function assist(r) {
             }
             if (_busy) return;
             var ids = Checked(_lstUnknown);
-            // 已处理的条目也能分诊：它们在未分诊栏一直堆着，终态应该落进源码/Harness 栏
+            if (ids.Count == 0)
+            {
+                Log("请先勾选要分诊的条目（未勾选时不处理）");
+                return;
+            }
+            // 只分诊用户勾选的条目：已处理的也能分诊（它们在未分诊栏一直堆着，终态应该落进源码/Harness 栏）。
+            // 只取普通 finding（F-）：V- 核验项与 S- 安全项不参与分诊，与「未分诊」栏同一判据。
             var entries = FindingTriage.Entries(_workspace)
                 .Where(entry => entry.Status != FindingTriage.Dropped)
+                .Where(FindingTriage.IsFinding)
                 .Where(entry => !entry.Triaged)
-                .Where(entry => ids.Count == 0 || ids.Contains(entry.Finding.Id))
+                .Where(entry => ids.Contains(entry.Finding.Id))
                 .OrderBy(entry => entry.Finding.Id, StringComparer.Ordinal)
                 .ToList();
             if (entries.Count == 0)
             {
-                Log("没有待分诊的 findings（未分诊栏是空的）");
+                Log("勾选的条目里没有待分诊的 findings（已分诊、V- 核验项与 S- 安全项不参与分诊）");
                 SyncTriageButton();
                 return;
             }
@@ -1746,7 +1769,7 @@ async function assist(r) {
         private static string BuildTriagePrompt(string workspace, IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」里要求分诊这些 findings（还没正式分类，或只是落账时的自报），逐条判方向，一条一个对象：");
+            sb.AppendLine("用户在「问题账本」里勾选了这些 findings 要求分诊（还没正式分类，或只是落账时的自报），逐条判方向，一条一个对象：");
             sb.AppendLine();
             foreach (var entry in entries)
             {

@@ -214,8 +214,15 @@ namespace OpenLoop.Core.Store
         /// <summary>还没被处置的 findings（带有效方向）：分诊与派单按它过滤。回归核验项与安全审查项都不参与 harness/source 分诊。</summary>
         public static IReadOnlyList<FindingEntry> OpenEntries(string workspace)
             => Entries(workspace)
-                .Where(e => !e.Finding.Regression && !IsSecurityEntry(e) && e.Status == Open)
+                .Where(e => IsFinding(e) && e.Status == Open)
                 .ToList();
+
+        /// <summary>
+        /// 普通 finding（F-）：不是回归核验项（V-），也不是安全审查项（S-）。
+        /// 「未分诊」栏与「启动分诊」只处理这一类，两处共用本判据。
+        /// </summary>
+        public static bool IsFinding(FindingEntry entry)
+            => entry != null && !entry.Finding.Regression && !IsSecurityEntry(entry);
 
         /// <summary>这条账本条目是安全审查项（落账带 security 等级，或方向被改判成 security）。</summary>
         public static bool IsSecurityEntry(FindingEntry entry)

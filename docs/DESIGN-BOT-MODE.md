@@ -173,7 +173,11 @@ Puppet 是调试与监控基础设施，Bot 默认启（`--no-puppet` 才关）�
    > 于是正式壳还在、9090 还在听、key 还能用，但 `puppet.endpoint` 消失，所有 `target=shell` 全部报「壳未运行」。
 3. **实例名**：正式壳 `MainForm` 不变；Bot 壳用 `Bot-<name>`（`PuppetHost.InstanceName` 改为可配），
    避免多个 `MainForm` 互相遮蔽。
+   （已落地：`PuppetHost.Start` 按 `BotMode`/`BotName` 定实例名；`ShellRegistry.InstanceName` 是同一套规则，
+   `PuppetBridge.ShellInstance` 按父壳 pid / 端点解析当前壳，`PuppetTool` 省略 instance 时自动填这个名，
+   旧写法 `MainForm` 也映射到当前壳。）
 4. **ProductName** 区分：`OpenLoop` / `OpenLoop Bot <name>`，便于 agent 侧识别。
+   （已落地：`PuppetHost.ProductName` 由启动参数决定，注入 `UseAppAgentWithUiText`。）
 
 ### 2.7 托盘与退出（两种形态共享，已拍板 Q7）
 

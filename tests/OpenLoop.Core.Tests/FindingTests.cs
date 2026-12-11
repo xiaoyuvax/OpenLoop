@@ -63,6 +63,21 @@ public sealed class FindingTests : IDisposable
     }
 
     [Fact]
+    public void Only_plain_findings_take_part_in_triage()
+    {
+        string plain = FindingsLog.Append(_root, "普通问题");
+        FindingsLog.Append(_root, "换版后确认", regression: true);
+        FindingsLog.Append(_root, "安全项", security: FindingTriage.SecurityHigh);
+
+        var entries = FindingTriage.Entries(_root);
+        var finding = Assert.Single(entries, FindingTriage.IsFinding);
+        Assert.Equal(plain, finding.Finding.Id);
+        Assert.Single(entries, e => e.Finding.Regression);
+        Assert.Single(entries, FindingTriage.IsSecurityEntry);
+        Assert.Single(FindingTriage.OpenEntries(_root));
+    }
+
+    [Fact]
     public void Triage_status_is_append_only_and_removes_from_open()
     {
         string id = FindingsLog.Append(_root, "观察");

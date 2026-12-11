@@ -20,7 +20,7 @@ namespace OpenLoop.Core.OpenCode
     /// </summary>
     public sealed record OpenCodeMessage(
         string Text, string Reasoning, IReadOnlyList<string> Tools, IReadOnlyList<OpenCodeNativeTool> NativeTools,
-        string Summary = "", string CompactionStatus = "");
+        string Summary = "", string CompactionStatus = "", string Error = "");
 
     /// <summary>模型在 OpenCode 侧直接调用的原生工具（不属于 OpenLoop 的 step 流）。</summary>
     public sealed record OpenCodeNativeTool(
@@ -321,7 +321,14 @@ namespace OpenLoop.Core.OpenCode
                 if (!string.IsNullOrWhiteSpace(failure.Value))
                     throw new InvalidOperationException(failure.Value);
                 if (string.Equals(snapshot?.Outcome, "failed", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"OpenCode 会话 {sessionID} 以 failed 结束，没有返回错误详情");
+                {
+                    // 事件流没拿到失败详情时，会话里那条 type=idle 消息带着权威的 type/message/status/
+                    // retryAfterMs：用它拼出真正的错误，不要只报「没有返回错误详情」让上游的额度判据落空。
+                    string detail = LastError(await ReadMessagesAsync(sessionID, ct));
+                    throw new InvalidOperationException(detail.Length > 0
+                        ? detail
+                        : $"OpenCode 会话 {sessionID} 以 failed 结束，没有返回错误详情");
+                }
 
                 var messages = await ReadMessagesAsync(sessionID, ct);
                 Collect(messages);
@@ -469,6 +476,15 @@ namespace OpenLoop.Core.OpenCode
             foreach (var message in messages)
                 if (message.Summary.Length > 0) summary = message.Summary;
             return summary;
+        }
+
+        /// <summary>最新一条带错误的消息正文（会话以 failed 结束时用它还原上游的真实错误）。</summary>
+        internal static string LastError(IReadOnlyList<OpenCodeMessage> messages)
+        {
+            string error = "";
+            foreach (var message in messages)
+                if (message.Error.Length > 0) error = message.Error;
+            return error;
         }
 
         private static string LastText(IReadOnlyList<OpenCodeMessage> messages)
@@ -763,6 +779,17 @@ namespace OpenLoop.Core.OpenCode
                 {
                     messages.Add(new OpenCodeMessage("", "", [], [], OpenCodeEndpoint.Str(item, "summary"),
                         OpenCodeEndpoint.Str(item, "status")));
+                    continue;
+                }
+                // type=idle 是上游报「这一轮怎么结束的」的唯一地方：额度耗尽/限流的 type、message、status、
+                // retryAfterMs 全在这里（type=assistant 那条只有空 content + finish=error）。以前直接跳过它，
+                // 失败只剩一句「以 failed 结束，没有返回错误详情」，free-limit 判据永远匹配不上
+                // （2026-12-11 实测：opencode.log 里明明是 AI.Error: Free usage limit reached）。
+                if (type == "idle")
+                {
+                    string detail = DescribeFailure(item);
+                    if (detail.Length > 0)
+                        messages.Add(new OpenCodeMessage("", "", [], [], Error: detail));
                     continue;
                 }
                 if (type != "assistant") continue;

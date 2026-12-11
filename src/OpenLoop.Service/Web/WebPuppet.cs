@@ -170,7 +170,7 @@ namespace OpenLoop.Service.Web
         {
             var (endpoint, key) = ShellCredential();
             string url = (endpoint.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? endpoint : "http://" + endpoint)
-                .TrimEnd('/') + "/appagent/manifest?name=MainForm";
+                .TrimEnd('/') + "/appagent/manifest?name=" + Uri.EscapeDataString(PuppetBridge.ShellInstance);
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
             using var response = Http.Send(request);

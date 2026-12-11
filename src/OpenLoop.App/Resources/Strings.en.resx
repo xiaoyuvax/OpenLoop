@@ -2826,7 +2826,7 @@ Restarting the shell now interrupts them. Continue anyway?</value>
     <value>What went wrong (goes into the new source finding)</value>
   </data>
   <data name="LedgerVerifyManualHint" xml:space="preserve">
-    <value>Points to verify after a change (need a human look). {0} unclassified: use Filter Puppet-verifiable or the context menu.</value>
+    <value>Points to verify after a change (need a human look). {0} unclassified: select rows, then use Filter Puppet-verifiable or the context menu.</value>
   </data>
   <data name="LedgerVerifyManualHintNone" xml:space="preserve">
     <value>Points to verify after a change (need a human look).</value>

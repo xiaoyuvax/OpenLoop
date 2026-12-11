@@ -94,7 +94,7 @@ namespace OpenLoop.Core.Agent
             var sb = new StringBuilder();
             sb.AppendLine("# 进程与 Puppet");
             sb.AppendLine("- A（Worker）、I（Loop）与壳内 Loop 各自带一个 Puppet 服务。用 Puppet 工具 target=self 时走本进程内 ProcessWebRequest（Hub），不经端口、无网络开销。");
-            sb.AppendLine("- 另一个 agent 进程（target=a / i）走 Puppet 接口；WinForms 壳（target=shell，instance=MainForm）也是完整 Puppet：除窗口/会话状态外，还能通过 invoke 操作右侧内嵌浏览器（OpenBrowser / NavigateBrowser / EvalBrowserScript / BrowserScreenshot / SetBrowserInteract / UndockBrowser / DockBrowser）——EvalBrowserScript 走 WebView2 ExecuteScriptAsync 注入，不走 UI 自动化，可用来读页面 DOM、点击、填值；密码与扫码等凭据动作应交由用户本人完成。浏览器按会话隔离：这些动作开/用的是本会话自己的「网页」页（会话 id 由宿主注入；OpenBrowser 会切到本会话的标签页），BrowserState / BrowserUrl 读的也是本会话那一份。");
+            sb.AppendLine("- 另一个 agent 进程（target=a / i）走 Puppet 接口；WinForms 壳（target=shell，instance 用 registry 里的壳实例名：正式壳 MainForm、Bot 壳 Bot-<name>；省略时自动取当前壳）也是完整 Puppet：除窗口/会话状态外，还能通过 invoke 操作右侧内嵌浏览器（OpenBrowser / NavigateBrowser / EvalBrowserScript / BrowserScreenshot / SetBrowserInteract / UndockBrowser / DockBrowser）——EvalBrowserScript 走 WebView2 ExecuteScriptAsync 注入，不走 UI 自动化，可用来读页面 DOM、点击、填值；密码与扫码等凭据动作应交由用户本人完成。浏览器按会话隔离：这些动作开/用的是本会话自己的「网页」页（会话 id 由宿主注入；OpenBrowser 会切到本会话的标签页），BrowserState / BrowserUrl 读的也是本会话那一份。");
             sb.AppendLine("- Web 页面是不完整的 Puppet（实例 WebUi）：只有页面状态与截图挂钩，截图需页面勾选「允许 Puppet 截图」。");
             sb.AppendLine("- 需要了解对端状态或调试跨进程行为时用它；不要用它替代正常业务接口，也不要在任务里无目的地探测。");
             if (!string.IsNullOrWhiteSpace(AgentIdentity.Id))

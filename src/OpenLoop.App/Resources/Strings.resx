@@ -2832,7 +2832,7 @@
     <value>现象或原因（会写进新建的源码问题）</value>
   </data>
   <data name="LedgerVerifyManualHint" xml:space="preserve">
-    <value>改动后待核验的点（需人工观察）。其中 {0} 条未分类，可点「筛选可Puppet核验项」或右键分类。</value>
+    <value>改动后待核验的点（需人工观察）。其中 {0} 条未分类，可勾选后点「筛选可Puppet核验项」或右键分类。</value>
   </data>
   <data name="LedgerVerifyManualHintNone" xml:space="preserve">
     <value>改动后待核验的点（需人工观察）。</value>

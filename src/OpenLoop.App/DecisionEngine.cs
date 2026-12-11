@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OpenLoop.Service.Config;
+using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 using OpenLoop.Service.Models;
 
@@ -15,12 +17,13 @@ namespace OpenLoop.App
     /// 探测结果写进 settings.DecisionModels 与 ModelProps.Type，已明确类型的模型不再重复探测。
     /// 调用走 POST {base}/systemone：一个 state、多个 typed questions、一次往返，
     /// 返回带校准概率的 choice；没有这个端点的提供商不参与决策分诊。
+    /// state 按规范可以是字符串 / 对象 / 数组，各家实现只落其中一部分：统一发对象，必要时回落字符串。
     /// </summary>
     internal static class DecisionEngine
     {
         // 外部提供商走系统代理（VPN 开着时 mihomo 就是唯一出口）；环回地址不在这里请求。
-        // 共享 HttpClient 不设全局超时：清单/探测只要 12 秒，决策调用可以等更久（推理模型），
-        // 用全局上限会让慢的决策调用被探测用的短超时先砍掉。每次调用自己带 CTS。
+        // 共享 HttpClient 不设全局超时：每次调用自己带 CTS（清单 12 秒、探测与决策 30 秒），
+        // 用全局上限会让慢的决策调用被探测用的短超时先砍掉。
         private static readonly HttpClient Http = new()
         {
             Timeout = System.Threading.Timeout.InfiniteTimeSpan
@@ -29,7 +32,11 @@ namespace OpenLoop.App
         /// <summary>单次决策调用（/systemone）的默认超时：超过就当这条无响应，记失败继续下一条。</summary>
         public static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(30);
 
-        private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(12);
+        /// <summary>
+        /// 探测超时与决策调用同一个上限：推理型决策模型对探测请求也要想一想，
+        /// 超时是不落记录的（既不算 decision 也不算 chat），候选就一直缺这一条。
+        /// </summary>
+        private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
 
         private static readonly JsonSerializerOptions Json = new()
         {
@@ -144,6 +151,7 @@ namespace OpenLoop.App
                             changed = true;
                             break;
                         case ProbeKind.NoEndpoint:
+                            AppLog.Warn($"决策模型探测：{provider.Name} 没有 /systemone 端点，跳过该提供商的其余模型（{id}）");
                             goto nextProvider;
                     }
                 }
@@ -157,6 +165,23 @@ namespace OpenLoop.App
                     settings.DecisionModels.Add(id);
                     changed = true;
                 }
+
+            // 已登记的条目若已不在任何提供商/目录里（改过提供商配置、模型下架），从候选里剪掉：
+            // 死条目会让下拉看起来「有登记却选不到」。只剪这份 id 清单，用户的 ModelProps 覆盖保留
+            // （模型重新加回来时还能用）。拿不到任何可用模型（配置刚清空）时不剪，免得清光。
+            var available = ModelChoices.Build(settings, onlyFree: false)
+                .Select(m => DecisionModels.BareId(m.Id))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (available.Count > 0)
+            {
+                int pruned = settings.DecisionModels.RemoveAll(id =>
+                    !available.Contains(DecisionModels.BareId((id ?? "").Trim())));
+                if (pruned > 0)
+                {
+                    AppLog.Warn($"决策模型清单剪掉 {pruned} 条已不可用的登记");
+                    changed = true;
+                }
+            }
             if (changed) settings.Save();
         }
 
@@ -219,37 +244,25 @@ namespace OpenLoop.App
             string baseUrl = provider.BaseUrl?.Trim()?.TrimEnd('/');
             if (string.IsNullOrWhiteSpace(baseUrl)) return ProbeKind.Inconclusive;
 
-            var payload = new
+            var questions = new Dictionary<string, object>
             {
-                model,
-                state = "OpenLoop 决策引擎连通性探测。",
-                questions = new Dictionary<string, object>
+                ["probe"] = new
                 {
-                    ["probe"] = new
-                    {
-                        type = "choice",
-                        instructions = "这条 state 是否在描述一次连通性探测？",
-                        criteria = new Dictionary<string, string> { ["yes"] = "是", ["no"] = "否" }
-                    }
+                    type = "choice",
+                    instructions = "这条 state 是否在描述一次连通性探测？",
+                    criteria = new Dictionary<string, string> { ["yes"] = "是", ["no"] = "否" }
                 }
             };
 
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/systemone")
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(payload, Json), Encoding.UTF8, "application/json")
-                };
-                string key = AppSettings.ResolveKey(provider);
-                if (!string.IsNullOrWhiteSpace(key))
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
                 using var cts = new CancellationTokenSource(ProbeTimeout);
-                using var response = await Http.SendAsync(request, cts.Token);
-                string body = await response.Content.ReadAsStringAsync(cts.Token);
+                var reply = await PostAsync(baseUrl + "/systemone", AppSettings.ResolveKey(provider), model,
+                    questions, "OpenLoop 决策引擎连通性探测。", cts.Token);
 
-                if (response.IsSuccessStatusCode)
+                if (reply.Ok)
                 {
-                    using var doc = JsonDocument.Parse(body);
+                    using var doc = JsonDocument.Parse(reply.Body);
                     if (doc.RootElement.TryGetProperty("answers", out var answers) && answers.ValueKind == JsonValueKind.Object)
                         foreach (var item in answers.EnumerateObject())
                             if (item.Value.ValueKind == JsonValueKind.Object
@@ -259,7 +272,7 @@ namespace OpenLoop.App
                     return ProbeKind.Inconclusive;
                 }
 
-                int code = (int)response.StatusCode;
+                int code = reply.Code;
                 if (code is 404 or 405) return ProbeKind.NoEndpoint;
                 // 400/422 = 该模型不接受 System One 请求（有的提供商返回空 body），明确不是决策模型
                 if (code is 400 or 422) return ProbeKind.Chat;
@@ -289,47 +302,35 @@ namespace OpenLoop.App
             string endpoint = baseUrl?.Trim()?.TrimEnd('/') + "/systemone";
             // 同一模型登记在多个提供商时模型 id 带 @提供商（如 d3@AMD），上游端点只认裸 id，发出前剥掉
             string payloadModel = settings.BareModel(model);
-            var payload = new
+            var questions = new Dictionary<string, object>
             {
-                model = payloadModel,
-                state,
-                questions = new Dictionary<string, object>
+                ["triage"] = new
                 {
-                    ["triage"] = new
+                    type = "choice",
+                    instructions,
+                    criteria = criteria ?? new Dictionary<string, string>
                     {
-                        type = "choice",
-                        instructions,
-                        criteria = criteria ?? new Dictionary<string, string>
-                        {
-                            ["harness"] = "问题出在工作区可演进参数（提示词/技能/规则/限制/护栏），改配置能修",
-                            ["source"] = "问题出在源码（Core/Service/A/I/壳/组件）的缺陷或设计，要改代码",
-                            ["unknown"] = "现有信息不足以判断"
-                        }
+                        ["harness"] = "问题出在工作区可演进参数（提示词/技能/规则/限制/护栏），改配置能修",
+                        ["source"] = "问题出在源码（Core/Service/A/I/壳/组件）的缺陷或设计，要改代码",
+                        ["unknown"] = "现有信息不足以判断"
                     }
                 }
             };
 
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(payload, Json), Encoding.UTF8, "application/json")
-                };
-                if (!string.IsNullOrWhiteSpace(key))
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
                 // 决策调用自带超时（推理模型可能慢，但不该无限等）：与调用方的取消令牌合并，
                 // 超时/取消都抛 OperationCanceledException，由调用方按「这条无响应」记账。
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(limit);
-                using var response = await Http.SendAsync(request, cts.Token);
-                string body = await response.Content.ReadAsStringAsync(cts.Token);
-                if (!response.IsSuccessStatusCode)
-                    throw new InvalidOperationException($"决策接口返回 {(int)response.StatusCode}：{Trim(body)}");
+                var reply = await PostAsync(endpoint, key, payloadModel, questions, state, cts.Token);
+                if (!reply.Ok)
+                    throw new InvalidOperationException($"决策接口返回 {reply.Code}：{Trim(reply.Body)}");
 
-                using var doc = JsonDocument.Parse(body);
+                using var doc = JsonDocument.Parse(reply.Body);
                 if (!doc.RootElement.TryGetProperty("answers", out var answers)
                     || !answers.TryGetProperty("triage", out var triage))
-                    throw new InvalidOperationException("决策接口响应缺少 answers.triage：" + Trim(body));
+                    throw new InvalidOperationException("决策接口响应缺少 answers.triage：" + Trim(reply.Body));
 
                 string choice = triage.TryGetProperty("choice", out var choiceEl) ? choiceEl.GetString() : null;
                 double? confidence = triage.TryGetProperty("confidence", out var confEl)
@@ -341,7 +342,7 @@ namespace OpenLoop.App
                             probabilities[pair.Name] = p;
 
                 if (string.IsNullOrWhiteSpace(choice))
-                    throw new InvalidOperationException("决策接口没有返回 choice：" + Trim(body));
+                    throw new InvalidOperationException("决策接口没有返回 choice：" + Trim(reply.Body));
                 return new DecisionAnswer(choice.Trim(), confidence, probabilities);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -353,6 +354,65 @@ namespace OpenLoop.App
             {
                 throw;   // 调用方接住后回落文本模型并写明原因
             }
+        }
+
+        /// <summary>
+        /// System One 的 state 按规范可以是字符串或 JSON，但各家实现只落其中一部分：
+        /// Jev 原生与 Dcision 部署都接受对象，Dcision 的 object 状态还要求必须是对象
+        /// （100MillionSeek 的网关对字符串直接 400「state must be an object」），部分老实现反过来只认字符串。
+        /// 先按上次学到的形态发，被明确按形态拒掉就换另一种重发一次并记住能过的形态——
+        /// 一次筛选连打上百条，不记住会每条都先打一次失败请求（免费网关还有每分钟请求数上限）。
+        /// </summary>
+        private static async Task<Reply> PostAsync(string endpoint, string key, string model,
+            Dictionary<string, object> questions, string state, CancellationToken ct)
+        {
+            string shapeKey = endpoint + "|" + model;
+            bool asObject = !StateShapes.TryGetValue(shapeKey, out bool learnedObject) || learnedObject;
+            var first = await PostOnceAsync(endpoint, key, model, questions,
+                asObject ? new { text = state } : state, ct);
+            if (!OtherShapeMightWork(first.Code, first.Body, asObject)) return ShapeTagged(first, asObject);
+
+            var second = await PostOnceAsync(endpoint, key, model, questions,
+                asObject ? state : new { text = state }, ct);
+            if (second.Ok) StateShapes[shapeKey] = !asObject;
+            return ShapeTagged(second, !asObject);
+        }
+
+        /// <summary>端点已确认接受的 state 形态（true = 发 {"text": ...} 对象）；没记录就按对象发。</summary>
+        private static readonly ConcurrentDictionary<string, bool> StateShapes = new();
+
+        /// <summary>
+        /// 400/422 且错误指到 state 形态（点名另一种形态，或空 body 语义不明）才换形态重发；
+        /// 与 state 无关的 400（字段校验、问题形态）不重试。
+        /// </summary>
+        internal static bool OtherShapeMightWork(int code, string body, bool sentObject)
+            => code is 400 or 422
+               && (string.IsNullOrEmpty(body)
+                   || (body.Contains("state", StringComparison.OrdinalIgnoreCase)
+                       && body.Contains(sentObject ? "string" : "object", StringComparison.OrdinalIgnoreCase)));
+
+        /// <summary>失败信息标出发的是哪种形态：同样的 400 看起来矛盾的往往是形态问题。</summary>
+        private static Reply ShapeTagged(Reply reply, bool asObject)
+            => reply.Ok ? reply : reply with { Body = $"[state={(asObject ? "object" : "text")}] {reply.Body}" };
+
+        private static async Task<Reply> PostOnceAsync(string endpoint, string key, string model,
+            Dictionary<string, object> questions, object state, CancellationToken ct)
+        {
+            var payload = new { model, state, questions };
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload, Json), Encoding.UTF8, "application/json")
+            };
+            if (!string.IsNullOrWhiteSpace(key))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var response = await Http.SendAsync(request, ct);
+            return new Reply((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+        }
+
+        /// <summary>一次 System One 往返：响应体已读完，响应已释放。</summary>
+        private sealed record Reply(int Code, string Body)
+        {
+            public bool Ok => Code is >= 200 and < 300;
         }
 
         private static string Trim(string text)

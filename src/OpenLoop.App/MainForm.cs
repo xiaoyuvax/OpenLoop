@@ -37,6 +37,10 @@ namespace OpenLoop.App
         private readonly HashSet<string> _collabSeen = new(StringComparer.OrdinalIgnoreCase);
         private LoopView _loopView;
         private readonly Dictionary<string, (LoopView View, AntdUI.TabPage Page)> _loops = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Loop 视图的 Book LRU（F-b67d81b3，方案 A）：最近点开的时间（线程不用精确，Ticks 就够）。
+        /// 存活视图超过上限时把最久没看的空闲视图 Book 降级成轮数计数，点开时再按 chats 文件重建。</summary>
+        private readonly Dictionary<LoopView, long> _loopBookTouch = new();
+        private const int LoopBookLimit = 12;
         private readonly Dictionary<string, (PuppetView View, AntdUI.TabPage Page)> _puppets = new(StringComparer.Ordinal);
         private Session _lastSession;
         private bool _closing;
@@ -138,6 +142,9 @@ namespace OpenLoop.App
             _tabPulse.Tick += OnTabPulseTick;
             _tabHoverFilter = new TabHoverFilter(this);
             Application.AddMessageFilter(_tabHoverFilter);
+            // 页签顺序：新增页、拖动换位之后都按「会话 + 平铺/表格/关系视图固定在最左」重排一次
+            _tabs.ControlAdded += (_, e) => { if (e.Control is AntdUI.TabPage) ScheduleTabOrder(); };
+            _tabs.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) ScheduleTabOrder(); };
             _maxBoundsTimer.Tick += (_, _) =>
             {
                 _maxBoundsTimer.Stop();
@@ -1024,12 +1031,47 @@ namespace OpenLoop.App
             _tabs.Pages.Add(page);
             // 先登记再选中：OnSelectedTabChanged 按 _loops 逐个设激活态，晚登记会让新页漏在暂停态
             _loops[key] = (view, page);
+            TouchLoopBook(view);
+            TrimLoopBooks();
             // 新建页面不主动跳转：/complain 只让它出现在标签栏，用户自己去点
             if (select) _tabs.SelectTab(page);
             _loopView = view;
             _loopPage = page;
             SaveOpenTabs();
             return view;
+        }
+
+        /// <summary>这个 Loop 视图刚被用户看过：Book LRU 的「最近使用」时间。</summary>
+        private void TouchLoopBook(LoopView view)
+        {
+            if (view == null) return;
+            _loopBookTouch[view] = DateTime.Now.Ticks;
+            if (view.BookReleased) _ = view.RestoreBookAsync();
+        }
+
+        /// <summary>Book LRU 超上限：把最久没看的空闲 Loop 视图历史降级成计数（F-b67d81b3 方案 A）。</summary>
+        private void TrimLoopBooks()
+        {
+            List<LoopView> dead = null;
+            foreach (var kv in _loopBookTouch)
+            {
+                // 视图已销毁，或它的条目已不在 _loops（ReleaseLoopView 摘掉了）——LRU 表里一起清掉
+                bool alive = !kv.Key.IsDisposed && _loops.Values.Any(e => ReferenceEquals(e.View, kv.Key));
+                if (!alive) (dead ??= new List<LoopView>()).Add(kv.Key);
+            }
+            if (dead != null) foreach (var v in dead) _loopBookTouch.Remove(v);
+            while (_loopBookTouch.Count > LoopBookLimit)
+            {
+                LoopView oldest = null;
+                long oldestAt = long.MaxValue;
+                foreach (var kv in _loopBookTouch)
+                {
+                    if (kv.Value < oldestAt) { oldestAt = kv.Value; oldest = kv.Key; }
+                }
+                if (oldest == null) break;
+                _loopBookTouch.Remove(oldest);
+                if (!oldest.IsDisposed) oldest.ReleaseBook();
+            }
         }
 
         private static string LoopKey(string workspace, string sessionId)
@@ -2385,7 +2427,8 @@ namespace OpenLoop.App
                 {
                     case Session session: tabs.Add(SavedKey(session)); break;
                     // 空会话页（0 轮）不落盘：Puppet 探针误建的空页不该在重启后再冒出来
-                    case LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace) && loop.Book.Turns.Count > 0:
+                    case LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace)
+                        && (loop.Book.Turns.Count > 0 || loop.ReleasedBookTurns > 0):
                         tabs.Add("l|" + loop.Workspace + "|" + loop.SessionId); break;
                     // 平铺视图页不落盘：里面的会话按普通标签页记，重启后各自摆回来
                     case TiledView tiled:
@@ -2398,7 +2441,7 @@ namespace OpenLoop.App
             {
                 var page when page?.Tag is Session session => SavedKey(session),
                 var page when page?.Tag is LoopView loop && !string.IsNullOrWhiteSpace(loop.Workspace)
-                    && loop.Book.Turns.Count > 0
+                    && (loop.Book.Turns.Count > 0 || loop.ReleasedBookTurns > 0)
                     => "l|" + loop.Workspace + "|" + loop.SessionId,
                 _ => ""
             };
@@ -2414,7 +2457,9 @@ namespace OpenLoop.App
         private static string SavedKey(object owner) => owner switch
         {
             Session session => "w|" + session.Id,
-            LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace) && loop.Book.Turns.Count > 0
+            // Book 被降级（BookReleased）的 Loop 页也在 Tab 上：按轮数计数判断，别当成空会话丢掉恢复记录
+            LoopView loop when !string.IsNullOrWhiteSpace(loop.Workspace)
+                && (loop.Book.Turns.Count > 0 || loop.ReleasedBookTurns > 0)
                 => "l|" + loop.Workspace + "|" + loop.SessionId,
             _ => ""
         };
@@ -2428,8 +2473,12 @@ namespace OpenLoop.App
             try
             {
                 var worker = await Task.Run(ChatStore.BackfillSteps);
+                // 旧登记没迁移的 Loop 会话（loop-xxx → I-xxx 那次换版）先补进 loops.json，否则它们两个索引都没有、
+                // 界面上整批消失（F-a5a7ee95）；只补登记 loops.json，不动对话正文
+                int migrated = await Task.Run(LoopIndex.MigrateOrphans);
+                if (migrated > 0) AppLog.Info("补登记 Loop 会话：" + migrated);
                 int loops = await Task.Run(LoopIndex.BackfillSteps);
-                if (_closing || (worker.Count == 0 && loops == 0)) return;
+                if (_closing || (worker.Count == 0 && loops == 0 && migrated == 0)) return;
                 foreach (var session in _sessions)
                     if (session.Steps == 0 && worker.TryGetValue(session.Id, out int steps))
                         session.Steps = steps;
@@ -2952,7 +3001,9 @@ namespace OpenLoop.App
             if (_loops.TryGetValue(key, out var entry))
             {
                 DetachFromTiled(entry.View);
-                if (_tabs.Pages.Contains(entry.Page)) CloseTab(entry.Page);
+                // releaseView: false —— 下面要自己 Shutdown（会把旁路结果落成会话），
+                // 不能让 CloseTab 先把视图与 _loops 条目放掉
+                if (_tabs.Pages.Contains(entry.Page)) CloseTab(entry.Page, releaseView: false);
                 entry.View.Shutdown();
                 _loops.Remove(key);
                 if (_loopPage == entry.Page) { _loopPage = null; _loopView = null; }
@@ -4018,7 +4069,12 @@ namespace OpenLoop.App
                 _graph = null;
                 page.Dispose();
             }
-            // LoopView 不需要收场：关标签只移除页面（_loops 里保留条目），Loop 轮继续跑，重开时复用同一个视图
+            // Loop 标签关掉：停手且没有草稿的视图与 Book 一起放下（重开时 EnsureLoop 按对话文件重建），
+            // 否则关过的每个 Loop 页都把整份历史留在壳内存里（F-20fb218a：30 个 Loop 视图 = 数百 MB）。
+            // Loop 轮跑在 I，壳只是轮询视图，放掉视图不影响正在跑的会话。
+            if (releaseView && page.Tag is LoopView loop) ReleaseLoopView(loop);
+            if (page.Tag is LoopView) _loopBookTouch.Remove((LoopView)page.Tag);
+
             if (page.Tag is PuppetView puppet)
             {
                 var entry = _puppets.FirstOrDefault(p => p.Value.Page == page);
@@ -4055,6 +4111,30 @@ namespace OpenLoop.App
             session.Page?.Controls.Remove(view);
             view.Dispose();
             session.Book.Clear();
+        }
+
+        /// <summary>
+        /// Loop 页关掉了：把视图与轮次从内存里放下（重开时 <see cref="EnsureLoop"/> 按对话文件重建，
+        /// 标题/步数仍在 loops.json 里）。只在确实停手时做——运行中、旁路在跑、还在平铺视图里显示、
+        /// 正在独立窗口里、输入框有草稿的，视图都得留着，否则会打断这一轮或丢未发送内容。
+        /// 与 <see cref="ReleaseSessionView"/> 同一口径，区别只有 Loop 轮跑在 I：壳放掉视图不影响它继续跑。
+        /// </summary>
+        private void ReleaseLoopView(LoopView view)
+        {
+            if (view == null || view.IsDisposed) return;
+            if (view.Busy) return;
+            if (view.TargetPane is { IsDirty: true }) return;   // 未保存的目标编辑在控件里，丢掉就没了
+            if (view.HasDraft) return;
+            if (InTiled(view)) return;
+            if (_floatingWindows.ContainsKey(view)) return;
+            string key = LoopKey(view.Workspace, view.SessionId);
+            if (!_loops.TryGetValue(key, out var entry)) return;
+
+            _loops.Remove(key);
+            if (_loopView == view) { _loopView = null; _loopPage = null; }
+            entry.Page?.Controls.Remove(view);
+            // 不调 Shutdown：它会给留言板发「会话结束」，而这条 Loop 会话在 I 里还活着，只是壳不再看它
+            view.Dispose();
         }
 
         private bool OnClosingPage(object sender, AntdUI.ClosingPageEventArgs e)
@@ -4281,11 +4361,11 @@ namespace OpenLoop.App
             // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
             if (global)
             {
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图")) { ID = "tile" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图"), "Ctrl+1") { ID = "tile" });
                 // 全局会话总览（Worker + Loop 全部会话一张表）：独立页，不动「会话」页本身
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图")) { ID = "grid" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图"), "Ctrl+2") { ID = "grid" });
                 // 会话关系图（lineage 衍生关系，MSAGL 画）：同样只画开着的/在跑的会话
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图")) { ID = "graph" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图"), "Ctrl+3") { ID = "graph" });
             }
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
@@ -4583,6 +4663,12 @@ namespace OpenLoop.App
                 session.View?.SetActive(_floatingWindows.ContainsKey(session) || session.Page == selected);
             foreach (var loop in _loops.Values)
                 loop.View.SetActive(_floatingWindows.ContainsKey(loop.View) || loop.Page == selected);
+            // 选中的 Loop 页刚被用户看到：Book LRU 记一次最近使用，降级过的当场按磁盘重建
+            if (selected?.Tag is LoopView seenLoop)
+            {
+                TouchLoopBook(seenLoop);
+                TrimLoopBooks();
+            }
             // 平铺页：不在前台时方块控件全撤（后台不渲染），切回来再按当前内容建一次
             foreach (var page in _tabs.Pages.ToList())
             {
@@ -4599,6 +4685,72 @@ namespace OpenLoop.App
             if (_graph != null) _graph.SetActive(GraphShowing);
             RefreshOverview();
             SaveOpenTabs();
+        }
+
+        /// <summary>
+        /// 固定页签槽位：第 0 位永远是「会话」页，其后紧挨着「平铺视图」「表格视图」「关系视图」（载入了才有），
+        /// 其余页签（会话页、Loop 页、协作平铺页、Puppet 页……）只能排在它们右侧，相对顺序保持原样。
+        /// 页签挂上标签栏、拖动换位之后都按这一条重排一次。
+        /// </summary>
+        private void NormalizeTabOrder()
+        {
+            if (_closing || _tabs == null || _overviewPage == null) return;
+            var pages = _tabs.Pages.ToArray();
+            if (pages.Length == 0) return;
+
+            var ordered = new List<AntdUI.TabPage>(pages.Length);
+            if (pages.Contains(_overviewPage)) ordered.Add(_overviewPage);
+            // 通用平铺页（协作平铺页不算：它是普通页，跟着会话走）
+            ordered.AddRange(pages.Where(p => p.Tag is TiledView tiled && !tiled.IsCollab));
+            if (_gridPage != null && pages.Contains(_gridPage)) ordered.Add(_gridPage);
+            if (_graphPage != null && pages.Contains(_graphPage)) ordered.Add(_graphPage);
+            ordered.AddRange(pages.Where(p => !ordered.Contains(p)));
+            if (ordered.SequenceEqual(pages)) return;
+
+            // 只换位置，不增删：InsertAntRemove 不动 Controls（Add/Remove 会重新挂控件）
+            var selected = _tabs.SelectedTab;
+            for (int i = 0; i < ordered.Count; i++)
+                if (_tabs.Pages.IndexOf(ordered[i]) != i) _tabs.Pages.InsertAntRemove(i, ordered[i]);
+            if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
+        }
+
+        /// <summary>排队到本轮消息循环之后再重排（AntdUI 在 MouseUp 里还要自己做 DragOrder 换位，别在它处理集合时同步改）。</summary>
+        private void ScheduleTabOrder()
+        {
+            if (_closing) return;
+            if (IsHandleCreated) BeginInvoke(new Action(NormalizeTabOrder));
+            else NormalizeTabOrder();
+        }
+
+        /// <summary>Ctrl+1：切到「平铺视图」；还没这一页就按菜单同一条路建一个。</summary>
+        private void ActivateTiledView()
+        {
+            var existing = TiledPages().FirstOrDefault(p => !((TiledView)p.Tag).IsCollab);
+            if (existing != null)
+            {
+                if (_tabs.SelectedTab != existing) _tabs.SelectTab(existing);
+                return;
+            }
+            // 通用平铺页整页拖出成独立窗口时不在标签栏里：直接把那个窗口拉到前面
+            foreach (var (owner, form) in _floatingWindows)
+                if (owner is TiledView { IsCollab: false } && !form.IsDisposed)
+                {
+                    form.Activate();
+                    return;
+                }
+            OpenTiledView();
+        }
+
+        /// <summary>Ctrl+1/2/3 = 平铺视图 / 表格视图 / 关系视图。输入框里的 Ctrl+1 不上报，会一路冒泡到这里。</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            switch (keyData)
+            {
+                case Keys.Control | Keys.D1: ActivateTiledView(); return true;
+                case Keys.Control | Keys.D2: OpenSessionGrid(); return true;
+                case Keys.Control | Keys.D3: OpenSessionGraph(); return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private void OnSessionStateChanged(Session session)
@@ -5259,10 +5411,10 @@ namespace OpenLoop.App
             用户在工作区 Harness 配置窗体里点了「让Agent辅助我配置」，现在停在「{page}」页，工作区是 {workspace}。
 
             做法：
-            1. 先读现状：Puppet(target="shell", action=get, instance=MainForm, path=HarnessSummary)，用两三行说明这一页现在有什么、缺什么，不要复述整份清单。
+            1. 先读现状：Puppet(target="shell", action=get, instance={PuppetHost.InstanceName}, path=HarnessSummary)，用两三行说明这一页现在有什么、缺什么，不要复述整份清单。
             2. 一次只问一个必要参数，给出可选项与默认值。用户没说的不要编造。
             3. 用户答复后自己动手改，不要直接编辑 .openloop/ledger.jsonl（账本归 I 写，手改会让激活记录与特征对不上）：
-               - 列表：Puppet(target="shell", action=invoke, instance=MainForm, method=ListHarnessObjects, args=["{workspace}","skill|rule|limit|guard"])。
+               - 列表：Puppet(target="shell", action=invoke, instance={PuppetHost.InstanceName}, method=ListHarnessObjects, args=["{workspace}","skill|rule|limit|guard"])。
                - 改一件：method=SetHarnessObject，args=[工作区, 类, id, 动作, 参数文本]；
                  动作是 enable / disable / params（参数文本形如 "max=2, enabled=true"）/ default（参数回默认值）。
                - 整类回默认：method=ResetHarnessObjects，args=[工作区, 类]。
@@ -5274,10 +5426,10 @@ namespace OpenLoop.App
             用户点了设置页的「让 AI 帮我配置」，现在停在「{page}」页。
 
             做法：
-            1. 先读现状：Puppet(target=self, action=get, instance=MainForm, path=SettingsSummary)，用两三行说明本页现状与缺什么，不要复述整份配置。
+            1. 先读现状：Puppet(target="shell", action=get, instance={PuppetHost.InstanceName}, path=SettingsSummary)，用两三行说明本页现状与缺什么，不要复述整份配置。
             2. 一次只问一个必要参数，给出候选与默认值。用户没说的不要编造，尤其密钥、接口地址、模型 id。
             3. 用户答复后自己动手改，不要直接改 settings.json（运行中的壳不会重新读取）：
-               - 开关与下拉：Puppet(target=self, action=invoke, instance=MainForm, method=SetSetting, args=["字段名","新值"])，字段名用 SettingsSummary 里的名字。
+               - 开关与下拉：Puppet(target="shell", action=invoke, instance={PuppetHost.InstanceName}, method=SetSetting, args=["字段名","新值"])，字段名用 SettingsSummary 里的名字。
                - 提供商与模型：method=ConfigureProvider，args=["名称","接口地址","kind","模型1,模型2","密钥"]；密钥只在用户明确给出时填，没有就传空字符串（表示沿用已保存的）。
                - 「完全许可」「自动审批」「工作区外访问」会放宽安全边界，必须逐项拿到用户明确同意才改。
             4. 改完再读一次 SettingsSummary，把实际生效的值告诉用户。主题与语言要重启 OpenLoop 才生效；模型要用户点设置页的「测试连接」或发一条消息验证。

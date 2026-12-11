@@ -490,7 +490,10 @@ namespace OpenLoop.Service.Loop
                 try
                 {
                     // 安全回顾评估（锁外）：与 Worker 侧同一套，回顾轮自己不会再触发（防无限循环）
-                    FinishSecurity(session, securityEvents, turn.User, result.Outcome, cts.Token);
+                    // 传 None 不传 cts.Token：新一轮 Start 会 session.Cancel?.Dispose()，已释放的 CTS 取 .Token
+                    // 直接抛 ObjectDisposedException，把整段收尾（含额度自愈与判定留痕）一起吞掉
+                    // （2026-12-11 实测：日志只有「Loop 轮后处理失败：The CancellationTokenSource has been disposed.」）
+                    FinishSecurity(session, securityEvents, turn.User, result.Outcome, CancellationToken.None);
 
                     // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
                     // 这一轮只落兜底标题，下一次成功轮再正常生成

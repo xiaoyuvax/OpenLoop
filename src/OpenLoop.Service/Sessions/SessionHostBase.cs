@@ -393,8 +393,8 @@ namespace OpenLoop.Service.Sessions
             try
             {
                 var events = args is IReadOnlyDictionary<string, object> map
-                    ? SecurityReview.Classify(session.Workspace, tool, map)
-                    : SecurityReview.Classify(session.Workspace, tool, ArgsSummary(args));
+                    ? SecurityReview.Classify(session.Workspace, tool, map, SelfDataRoots)
+                    : SecurityReview.Classify(session.Workspace, tool, ArgsSummary(args), SelfDataRoots);
                 if (events.Count == 0) return;
                 lock (_lock) session.SecurityEvents.AddRange(events);
             }
@@ -403,6 +403,12 @@ namespace OpenLoop.Service.Sessions
                 AppLog.Warn("安全动作统计失败：" + ex.Message);
             }
         }
+
+        /// <summary>
+        /// 本角色自产诊断数据的根（会话落盘、日志）：读它们不算「工作区外访问」——按用户反馈查现场要看这些，
+        /// 而且本角色的读边界本来就含配置目录。默认空：Worker 读别的项目的会话仍算越界（F-c6ec15f3）。
+        /// </summary>
+        private protected virtual IReadOnlyCollection<string> SelfDataRoots => Array.Empty<string>();
 
         /// <summary>
         /// 参数摘要：结构化参数拼成「名=值」，拿不到结构就用原文。

@@ -162,4 +162,14 @@ public sealed class ShellRegistryTests
 
         Assert.DoesNotContain(ShellRegistry.Read(), e => e.Pid == Environment.ProcessId);
     }
+
+    [Fact]
+    public void InstanceName_separates_formal_shell_from_bots()
+    {
+        // 多壳同时在场时实例名不能重复（DESIGN-BOT-MODE §2.6 第 3 条）
+        Assert.Equal("MainForm", ShellRegistry.InstanceName("shell", "OpenLoop"));
+        Assert.Equal("MainForm", ShellRegistry.InstanceName(null, null));
+        Assert.Equal("Bot-测试 Bot", ShellRegistry.InstanceName("bot", " 测试 Bot "));
+        Assert.Equal("Bot-bot", ShellRegistry.InstanceName("bot", ""));
+    }
 }

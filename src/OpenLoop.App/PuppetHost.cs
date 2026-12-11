@@ -17,8 +17,15 @@ namespace OpenLoop.App
     {
         public const string KeyVariable = "OPENLOOP_PUPPET_KEY";
         public const string EndpointVariable = "OPENLOOP_PUPPET_ENDPOINT";
-        public const string InstanceName = "MainForm";
-        public const string ProductName = "OpenLoop";
+
+        /// <summary>
+        /// Puppet 实例名（DESIGN-BOT-MODE §2.6 第 3 条）：正式壳 <c>MainForm</c>，Bot 壳 <c>Bot-&lt;name&gt;</c>。
+        /// 在 <see cref="Start"/> 里按启动参数定，避免多壳同时在场时互相遮蔽。
+        /// </summary>
+        public static string InstanceName { get; private set; } = "MainForm";
+
+        /// <summary>B 面 ProductName（§2.6 第 4 条）：正式壳 <c>OpenLoop</c>，Bot 壳 <c>OpenLoop Bot &lt;name&gt;</c>。</summary>
+        public static string ProductName { get; private set; } = "OpenLoop";
 
         /// <summary>
         /// Puppet 端口池：从 9090 起找第一个空闲的。数量按账本 <c>limit.puppet_ports</c> 走（默认 100），
@@ -72,6 +79,14 @@ namespace OpenLoop.App
 
         public static void Start(MainForm form)
         {
+            string botName = (form.BotName ?? "").Trim();
+            InstanceName = form.BotMode
+                ? OpenLoop.Service.Shell.ShellRegistry.InstanceName("bot", botName)
+                : "MainForm";
+            ProductName = form.BotMode
+                ? (botName.Length == 0 ? "OpenLoop Bot" : "OpenLoop Bot " + botName)
+                : "OpenLoop";
+
             string key = ResolveKey();
 
             string endpoint = Environment.GetEnvironmentVariable(EndpointVariable);
@@ -107,6 +122,7 @@ namespace OpenLoop.App
                 OpenLoop.Service.Web.PuppetBridge.LocalHub = _server.Hub;
                 OpenLoop.Service.Web.PuppetBridge.SelfRole = "shell";
                 OpenLoop.Service.Web.PuppetBridge.LocalShellEndpoint = endpoint;
+                OpenLoop.Service.Web.PuppetBridge.LocalShellInstance = InstanceName;
                 // 端点写两份：发现文件（单份、会被别的壳覆盖）+ 在场壳清单里自己的那条（按 pid 精确取，
                 // 多壳共存时不互相踩，§2.5 / §2.6）。发现文件已经有活壳的就别抢，外面那个照样能用。
                 // 先登记清单再发布端点：发布时要用清单判断「文件里那份是不是活壳的」。
@@ -238,6 +254,7 @@ namespace OpenLoop.App
                 string mine = Endpoint;
                 OpenLoop.Service.Web.PuppetBridge.LocalHub = null;
                 OpenLoop.Service.Web.PuppetBridge.LocalShellEndpoint = null;
+                OpenLoop.Service.Web.PuppetBridge.LocalShellInstance = null;
                 // 先摘自己那条（让 HandOver 只看得到别的壳），再处理发现文件
                 OpenLoop.Service.Shell.ShellRegistry.Unregister();
                 // 只摘自己的发现：文件里已经是别人的端点时不能删（否则那个活着的壳跟着一起失踪）

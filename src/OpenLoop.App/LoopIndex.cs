@@ -151,6 +151,69 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 启动兜底（F-a5a7ee95）：12-04 换版把 Loop 会话 id 从 <c>loop-xxx</c> 改成 <c>I-xxx</c>、登记文件从
+        /// index.json 改成 loops.json 时没迁移旧登记，结果 chats 里的旧 Loop 对话两个索引都没有，界面上整批消失。
+        /// 这里按 lineage 反查「衍生会话 → 工作区」把有文件却没登记的补进 loops.json：
+        /// 只补登记、不动正文与时间（活动时间取索引里的，没有就取文件 mtime），已经登记的一律跳过。
+        /// 反查不到工作区的（哈希文件名无从还原）不猜，留给调用方列给用户认领。
+        /// </summary>
+        public static int MigrateOrphans()
+        {
+            var items = List();
+            var seen = items.Select(i => i.SessionId).ToHashSet(StringComparer.Ordinal);
+            var index = OpenLoop.Service.Storage.ChatHistory.Index()
+                .Where(e => e?.Id != null)
+                .GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            int added = 0;
+            foreach (var link in OpenLoop.Service.Storage.SessionLineage.All())
+            {
+                string id = link?.Id?.Trim();
+                string workspace = link?.Workspace?.Trim();
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(workspace)) continue;
+                // 只认 Loop 会话的 id 形状：lineage 里 Worker 会话更多，不能把它们的对话搬进 Loop 账本
+                if (!IsLoopId(id)) continue;
+                if (seen.Contains(id)) continue;
+                if (!OpenLoop.Service.Storage.ChatHistory.Exists(workspace, id)) continue;
+
+                index.TryGetValue(id, out var entry);
+                var updated = entry != null && entry.UpdatedAt != default ? entry.UpdatedAt : MtimeOf(workspace, id);
+                if (updated == default) updated = DateTime.UtcNow;
+                var started = entry != null && entry.CreatedAt != default ? entry.CreatedAt : updated;
+                items.Add(new LoopRef(workspace, new DateTimeOffset(DateTime.SpecifyKind(updated, DateTimeKind.Utc)),
+                    id, entry?.Title, entry?.Steps ?? 0,
+                    new DateTimeOffset(DateTime.SpecifyKind(started, DateTimeKind.Utc))));
+                seen.Add(id);
+                added++;
+            }
+            if (added > 0)
+            {
+                try { Write(items); } catch { return 0; }
+            }
+            return added;
+        }
+
+        /// <summary>Loop 会话 id 的形状：旧版字面量 loop、旧哈希 loop-xxx、新版板身份 I-xxx。</summary>
+        private static bool IsLoopId(string id)
+            => string.Equals(id, LoopRef.LegacyId, StringComparison.OrdinalIgnoreCase)
+               || id.StartsWith("loop-", StringComparison.OrdinalIgnoreCase)
+               || id.StartsWith("I-", StringComparison.Ordinal);
+
+        private static DateTime MtimeOf(string workspace, string id)
+        {
+            try
+            {
+                return File.Exists(OpenLoop.Service.Storage.ChatHistory.PathFor(workspace, id))
+                    ? File.GetLastWriteTimeUtc(OpenLoop.Service.Storage.ChatHistory.PathFor(workspace, id))
+                    : default;
+            }
+            catch
+            {
+                return default;
+            }
+        }
+
         /// <summary>会话在不在小账本里（工作区按路径同义比较）。</summary>
         public static bool Contains(string workspace, string sessionId)
             => List().Any(i => Same(i, workspace, sessionId));

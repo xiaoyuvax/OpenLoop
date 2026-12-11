@@ -394,6 +394,39 @@ public sealed class OpenCodeTests
         Assert.Contains("Free usage limit reached.", ex.Message);
     }
 
+    /// <summary>
+    /// 事件流没给出失败详情时，会话里那条 type=idle 消息带着权威错误（type/message/status/retryAfterMs）。
+    /// 以前 GetMessagesAsync 只收 type=assistant，额度耗尽就退化成「以 failed 结束，没有返回错误详情」，
+    /// ServerNotice.IsFreeLimit 匹配不上，ConnMan 自愈永远不触发（2026-12-11 实测）。
+    /// </summary>
+    [Fact]
+    public async Task Turn_falls_back_to_idle_message_when_event_stream_has_no_failure_detail()
+    {
+        string messages = """
+        {"data":[
+          {"type":"idle","outcome":"failed","error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.","status":429,"retryAfterMs":80948000}},
+          {"type":"assistant","content":[],"finish":"error"}
+        ]}
+        """;
+        var handler = new StubHandler(async request => request.RequestUri.AbsolutePath switch
+        {
+            "/api/event" => Sse(""),
+            "/api/session" => Json("""{"data":{"id":"ses_g"}}"""),
+            "/api/session/ses_g/prompt" => Json("{}"),
+            "/api/session/ses_g" => Json("""{"data":{"time":{"created":1,"idle":2},"outcome":"failed"}}"""),
+            "/api/session/ses_g/message" => Json(messages),
+            _ => Json("{}")
+        });
+        using var client = new OpenCodeClient("http://127.0.0.1:1234", "", handler);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.RunTurnAsync("hi", new OpenCodeModelRef("opencode", "m"), Path.GetTempPath()));
+
+        Assert.StartsWith("provider.free-limit：", ex.Message);
+        Assert.Contains("（HTTP 429）", ex.Message);
+        Assert.True(ServerNotice.IsFreeLimit(ex.Message));
+    }
+
     [Fact]
     public async Task Turn_streams_reasoning_and_text_deltas_of_its_own_session()
     {

@@ -31,6 +31,14 @@ namespace OpenLoop.Service.Models
                 || leaf.StartsWith(family + ".", StringComparison.Ordinal));
         }
 
+        /// <summary>
+        /// 自动探测拿不到结论时的候选判据：名字属已知决策家族，且没被显式标成 chat（那是确认过的结论）。
+        /// 决策模型下拉用它兜底——清单不报类型、探测超时/鉴权失败时，宁可让用户看见再手动排除，也不要静默藏起来。
+        /// </summary>
+        public static bool IsDecisionCandidate(string id, string type)
+            => IsDecisionName(id)
+               && !string.Equals((type ?? "").Trim(), "chat", StringComparison.OrdinalIgnoreCase);
+
         private static List<string> Outputs(JsonElement model)
         {
             var result = new List<string>();

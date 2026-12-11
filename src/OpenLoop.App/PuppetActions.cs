@@ -32,8 +32,8 @@ namespace OpenLoop.App
     /// </summary>
     internal static class PuppetActions
     {
-        /// <summary>B 面绑定的实例名：壳的 MainForm（其余实例是运行期窗口，不多列表）。</summary>
-        public const string MainInstance = "MainForm";
+        /// <summary>B 面绑定的实例名：本壳的 Puppet 实例（正式壳 MainForm / Bot 壳 Bot-&lt;name&gt;）。</summary>
+        public static string MainInstance => PuppetHost.InstanceName;
 
         private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(30);
         private static readonly object Gate = new();
