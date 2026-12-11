@@ -27,8 +27,11 @@ namespace OpenLoop.Service.Loop
         /// <summary>源码拉不下来（克隆/更新失败）：二进制照常运行，窗口只说明。</summary>
         public string SourceUnavailable { get; set; } = "";
 
-        /// <summary>仓库只有本地副本（没有 origin 或 origin 是官方仓库）：推送按钮无效，窗口说明怎么补。</summary>
+        /// <summary>仓库推不出去（没有 origin，或实测被拒）：推送按钮无效，窗口说明怎么补。</summary>
         public string PushBlocked { get; set; } = "";
+
+        /// <summary>推送能力没测出来（计划阶段 push --dry-run 超时）：网络问题，别说成「没有权限」或「只有本地副本」。</summary>
+        public string PushUnverified { get; set; } = "";
     }
 
     /// <summary>一轮迭代的投影（壳只轮询这个）。</summary>
@@ -82,7 +85,10 @@ namespace OpenLoop.Service.Loop
             // 推送能力在这里实测一次（push --dry-run）：作者能推、非作者 403，光看 origin 地址分不出来。
             var environment = await EnvironmentGuide.ProbeAsync(ct);
             var push = await SourceSync.CanPushAsync(SourceSync.SourceRoot, verify: true, ct: ct);
-            if (!push.Ok) environment = environment with { PushBlocked = true, PushDetail = push.Detail };
+            // 超时只说明「没测出来」，不能落到 PushBlocked（那句写成「只有本地副本」，会误导成权限问题）
+            string pushUnverified = "";
+            if (push.TimedOut) pushUnverified = push.Detail;
+            else if (!push.Ok) environment = environment with { PushBlocked = true, PushDetail = push.Detail };
             string summary = await IterationRunner.ChangeSummaryAsync(ct);
             bool upstreamNewer = source?.UpstreamNewer == true;
             if (upstreamNewer) summary = "上游有更新，请先更新源码。\n\n" + summary;
@@ -113,7 +119,8 @@ namespace OpenLoop.Service.Loop
                 SourceUnavailable = source?.State == SourceState.Failed
                     ? source.Detail
                     : environment.SourceUnavailable ? environment.SourceDetail : "",
-                PushBlocked = environment.PushBlocked ? environment.PushDetail : ""
+                PushBlocked = environment.PushBlocked ? environment.PushDetail : "",
+                PushUnverified = pushUnverified
             };
         }
 

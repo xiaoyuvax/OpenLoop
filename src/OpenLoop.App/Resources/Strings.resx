@@ -600,7 +600,10 @@
     <value>源码过旧：</value>
   </data>
   <data name="IterPushBlocked" xml:space="preserve">
-    <value>推送无效（仓库只有本地副本）：</value>
+    <value>推送无效：</value>
+  </data>
+  <data name="IterPushUnverified" xml:space="preserve">
+    <value>推送未验证（没能连上远端）：</value>
   </data>
   <data name="IterPushBlockedRepo" xml:space="preserve">
     <value>推送跳过 {0}：{1}</value>

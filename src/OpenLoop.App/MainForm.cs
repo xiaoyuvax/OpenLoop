@@ -1675,6 +1675,8 @@ namespace OpenLoop.App
                 notes.Add(Localization.T("IterNoteSourceUnavailable") + planned.SourceUnavailable);
             if (!string.IsNullOrWhiteSpace(planned?.PushBlocked))
                 notes.Add(Localization.T("IterPushBlocked") + planned.PushBlocked);
+            if (!string.IsNullOrWhiteSpace(planned?.PushUnverified))
+                notes.Add(Localization.T("IterPushUnverified") + planned.PushUnverified);
             return notes;
         }
 

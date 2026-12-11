@@ -2656,7 +2656,8 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
                 if (r.gitMissing) lines.push(t('没有找到 git：编译、提交与换版都依赖它，先装 git 并加进 PATH。'));
                 if (r.sourceOlder) lines.push(t('源码过旧：') + r.sourceOlder);
                 if (r.sourceUnavailable) lines.push(t('源码拉不下来（二进制照常运行）：') + r.sourceUnavailable);
-                if (r.pushBlocked) lines.push(t('推送无效（仓库只有本地副本）：') + r.pushBlocked);
+                if (r.pushBlocked) lines.push(t('推送无效：') + r.pushBlocked);
+                if (r.pushUnverified) lines.push(t('推送未验证（没能连上远端）：') + r.pushUnverified);
                 for (const p of r.plan || []) lines.push(`${p.role} → ${p.target}${p.update === false ? t('（跳过）') : ''}`);
                 setPlan(lines.join('\n'));
                 setPlanData(r.plan || []);

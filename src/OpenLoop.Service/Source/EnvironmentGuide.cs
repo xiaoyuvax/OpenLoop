@@ -249,7 +249,7 @@ namespace OpenLoop.Service.Source
                 lines.Add("源码仓库拉不下来（" + facts.SourceDetail + "）：二进制照常运行，不要反复重试拉取；" +
                           "迭代相关操作会在窗口里给出同样的说明。");
             if (facts.PushBlocked)
-                lines.Add("当前仓库只有本地副本（" + facts.PushDetail + "）：迭代窗口里的「提交并推送」推不出去，只能本地提交。" +
+                lines.Add("仓库推不出去（" + facts.PushDetail + "）：迭代窗口里的「提交并推送」只会本地提交。" +
                           "提示用户把本地仓库提交到自己的远程仓库（或 fork 后由 Loop 改 components.json 的 url）。");
             return lines;
         }

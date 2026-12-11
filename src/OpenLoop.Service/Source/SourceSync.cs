@@ -316,21 +316,28 @@ namespace OpenLoop.Service.Source
         /// <paramref name="verify"/> = false 只看本地配置（没有 origin 才算「只有本地副本」）；
         /// true 时对官方地址再做一次 <c>push --dry-run</c> 实测——作者能推、非作者会 403，
         /// 光看 origin 地址分辨不出来。只在迭代计划这种显式动作里付这次网络开销。
+        /// 超时是第三种结果：网络没通，推不推得出去根本没测出来，不能当成权限问题。
         /// </summary>
-        public static async Task<(bool Ok, string Detail)> CanPushAsync(
+        public static async Task<(bool Ok, bool TimedOut, string Detail)> CanPushAsync(
             string root, bool verify = false, CancellationToken ct = default)
         {
             string origin = await OriginAsync(root, ct);
             if (origin.Length == 0)
-                return (false, "没有配置远端（origin）");
-            if (!ComponentCatalog.SameUrl(origin, OpenLoopUrl)) return (true, origin);
-            if (!verify) return (true, origin);
+                return (false, false, "没有配置远端（origin）");
+            if (!ComponentCatalog.SameUrl(origin, OpenLoopUrl)) return (true, false, origin);
+            if (!verify) return (true, false, origin);
 
-            var dry = await GitAsync(["-C", root, "push", "--dry-run", "origin", "HEAD"], ct, TimeSpan.FromSeconds(8));
-            if (dry.Ok) return (true, origin);
+            var dry = await GitAsync(["-C", root, "push", "--dry-run", "origin", "HEAD"], ct, TimeSpan.FromSeconds(PushVerifySeconds));
+            if (dry.Ok) return (true, false, origin);
+            if (dry.TimedOut)
+                return (false, true, $"push --dry-run 超过 {PushVerifySeconds} 秒没连上 {origin}，" +
+                    "多半是网络或代理问题——推送权限这次没验证，不代表没有权限");
             string why = FirstLine(dry.Error);
-            return (false, $"origin 指向官方仓库 {origin}，非作者没有推送权限（{why}）");
+            return (false, false, $"origin 指向官方仓库 {origin}，非作者没有推送权限（{why}）");
         }
+
+        /// <summary>计划阶段实测推送能力的超时秒数（说明文字里也用它，别写两份）。</summary>
+        private const int PushVerifySeconds = 8;
 
         /// <summary>克隆或 fetch 一个仓库；失败时返回具体的失败状态，成功返回 null。</summary>
         private static async Task<SourceCheck> SyncAsync(string url, string root, CancellationToken ct)
@@ -543,7 +550,7 @@ namespace OpenLoop.Service.Source
         private static async Task<bool> GitOkAsync(CancellationToken ct)
             => (await GitAsync(["version"], ct, TimeSpan.FromSeconds(20))).Ok;
 
-        private sealed record GitResult(bool Ok, string Out, string Error);
+        private sealed record GitResult(bool Ok, string Out, string Error, bool TimedOut = false);
 
         private static async Task<GitResult> GitAsync(
             string[] args, CancellationToken ct, TimeSpan? timeout = null)
@@ -583,7 +590,7 @@ namespace OpenLoop.Service.Source
             {
                 try { process.Kill(true); } catch { }
                 if (ct.IsCancellationRequested) throw;
-                return new(false, "", "git 超时");
+                return new(false, "", "git 超时", TimedOut: true);
             }
 
             return new(process.ExitCode == 0, await stdout, await stderr);

@@ -585,7 +585,10 @@ Allow?</value>
     <value>Loop service unreachable; switch to the Iterate tab to retry later.</value>
   </data>
   <data name="IterPushBlocked" xml:space="preserve">
-    <value>Push unavailable (local copy only): </value>
+    <value>Push unavailable: </value>
+  </data>
+  <data name="IterPushUnverified" xml:space="preserve">
+    <value>Push not verified (remote unreachable): </value>
   </data>
   <data name="IterNoteNoGit" xml:space="preserve">
     <value>git not found: building, committing and swapping versions all need it. Install git, add it to PATH, restart OpenLoop.</value>
