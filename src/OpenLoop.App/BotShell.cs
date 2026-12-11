@@ -129,6 +129,7 @@ namespace OpenLoop.App
             ApplicationConfiguration.Initialize();
             SelectHitArea.Install();
             BrowserLockFilter.Install();
+            SystemMenuImprove.Install();
 
             var startup = AppSettings.Load();
             Localization.Apply(startup.Language);

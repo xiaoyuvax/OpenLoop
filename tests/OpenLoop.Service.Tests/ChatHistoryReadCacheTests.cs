@@ -70,4 +70,25 @@ public sealed class ChatHistoryReadCacheTests : IDisposable
 
         Assert.False(ChatHistory.IsCached(path));
     }
+
+    [Fact]
+    public void Failed_reads_are_not_cached()
+    {
+        string workspace = Path.Combine(_root, "ws-bad");
+        Directory.CreateDirectory(workspace);
+        ChatHistory.Write(workspace, "A-bad", [new ChatEntry { User = "q", Assistant = "a", Steps = 1 }]);
+        string path = ChatHistory.PathFor(workspace, "A-bad");
+
+        // 文件损坏（被并发写截断等）：解析失败返回空表但不进缓存——
+        // 缓存住空结果会把会话钉成「无历史」，直到下次写盘才解除
+        File.WriteAllText(path, "{ broken json");
+        Assert.Empty(ChatHistory.ReadEntries(path));
+        Assert.False(ChatHistory.IsCached(path));
+
+        // 文件恢复后重读即得真内容
+        ChatHistory.Write(workspace, "A-bad", [new ChatEntry { User = "q2", Assistant = "a2", Steps = 1 }]);
+        var entries = ChatHistory.ReadEntries(path);
+        Assert.Single(entries);
+        Assert.Equal("q2", entries[0].User);
+    }
 }

@@ -96,11 +96,19 @@ namespace OpenLoop.App
         private TextBox _txtLog;
         private System.Windows.Forms.Timer _timer;
 
-        // 回归核验两页（简化布局：提示行 + 列表 + 操作条，不做类型/状态筛选）
+        // 回归核验两页（提示行 + 筛选行 + 列表 + 操作条；筛选仿三栏：搜索 / 状态 / 级别）
         private TableLayoutPanel _pageVerifyManual;
         private TableLayoutPanel _pageVerifyPuppet;
         private AntdUI.Label _lblVerifyManualHint;
         private AntdUI.Label _lblVerifyPuppetHint;
+        private FlowLayoutPanel _filterVerifyManual;
+        private FlowLayoutPanel _filterVerifyPuppet;
+        private AntdUI.Input _txtSearchVerifyManual;
+        private AntdUI.Input _txtSearchVerifyPuppet;
+        private AntdUI.Select _cboStatusVerifyManual;
+        private AntdUI.Select _cboStatusVerifyPuppet;
+        private AntdUI.Select _cboLevelVerifyManual;
+        private AntdUI.Select _cboLevelVerifyPuppet;
         private CheckedListBox _lstVerifyManual;
         private CheckedListBox _lstVerifyPuppet;
         private TableLayoutPanel _barVerifyManual;
@@ -164,6 +172,14 @@ namespace OpenLoop.App
             _pageVerifyPuppet = new TableLayoutPanel();
             _lblVerifyManualHint = new AntdUI.Label();
             _lblVerifyPuppetHint = new AntdUI.Label();
+            _filterVerifyManual = new FlowLayoutPanel();
+            _filterVerifyPuppet = new FlowLayoutPanel();
+            _txtSearchVerifyManual = new AntdUI.Input();
+            _txtSearchVerifyPuppet = new AntdUI.Input();
+            _cboStatusVerifyManual = new AntdUI.Select();
+            _cboStatusVerifyPuppet = new AntdUI.Select();
+            _cboLevelVerifyManual = new AntdUI.Select();
+            _cboLevelVerifyPuppet = new AntdUI.Select();
             _lstVerifyManual = new CheckedListBox();
             _lstVerifyPuppet = new CheckedListBox();
             _barVerifyManual = new TableLayoutPanel();
@@ -732,14 +748,15 @@ namespace OpenLoop.App
             {
                 list.Dock = DockStyle.Fill;
                 list.IntegralHeight = false;
-                // 只有点在勾选框本身才切换；点行文字只选中，避免随手点一下就改了勾选状态
-                list.CheckOnClick = false;
+                // 点行任意位置即切换勾选：默认 false 时要先点一下选中、再点一次才切换
+                list.CheckOnClick = true;
                 // CheckedListBox 只支持 SelectionMode.One（设 MultiExtended 直接抛异常，整个窗体建不起来）；
                 // Shift 连选由 OnItemCheck 按勾选状态做区间勾选，不依赖行多选。
                 list.Font = new Font("Segoe UI", 9F);
                 list.BorderStyle = BorderStyle.FixedSingle;
                 list.Margin = new Padding(0);
                 list.ItemCheck += OnItemCheck;
+                list.MouseDown += OnListMouseDown;
                 list.MouseUp += OnListMouseUp;
             }
 
@@ -1044,7 +1061,7 @@ namespace OpenLoop.App
         /// </summary>
         private void BuildVerifyPages()
         {
-            _btnClassifyVerify.Text = Localization.T("筛选可Puppet核验项");
+            SyncClassifyButton();
             _btnClassifyVerify.Click += OnVerifyClassify;
             _btnManualAssist.Text = Localization.T("让AI辅助我核验");
             _btnManualAssist.Click += OnManualAssist;
@@ -1053,6 +1070,7 @@ namespace OpenLoop.App
 
             // 人工核验页主操作 = 「让AI辅助我核验」；筛选可Puppet核验项退为次级按钮
             BuildVerifyPage(_tabVerifyManual, _pageVerifyManual, _lblVerifyManualHint, _lstVerifyManual,
+                _filterVerifyManual, _txtSearchVerifyManual, _cboStatusVerifyManual, _cboLevelVerifyManual,
                 _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
                 _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
                 _btnVerifyManualRefresh, _btnManualAssist);
@@ -1064,6 +1082,7 @@ namespace OpenLoop.App
             _groupVerifyManualRight.Controls.Add(_btnClassifyVerify);
             _groupVerifyManualRight.Controls.SetChildIndex(_btnClassifyVerify, 1);
             BuildVerifyPage(_tabVerifyPuppet, _pageVerifyPuppet, _lblVerifyPuppetHint, _lstVerifyPuppet,
+                _filterVerifyPuppet, _txtSearchVerifyPuppet, _cboStatusVerifyPuppet, _cboLevelVerifyPuppet,
                 _barVerifyPuppet, _groupVerifyPuppetLeft, _groupVerifyPuppetRight,
                 _btnSelectAllVerifyPuppet, _btnDeleteVerifyPuppet, _btnPassVerifyPuppet,
                 _btnVerifyPuppetRefresh, _btnVerifyStart);
@@ -1071,6 +1090,7 @@ namespace OpenLoop.App
 
         private void BuildVerifyPage(
             AntdUI.TabPage tab, TableLayoutPanel page, AntdUI.Label hint, CheckedListBox list,
+            FlowLayoutPanel filter, AntdUI.Input search, AntdUI.Select status, AntdUI.Select level,
             TableLayoutPanel bar, FlowLayoutPanel left, FlowLayoutPanel right,
             AntdUI.Button selectAll, AntdUI.Button delete, AntdUI.Button pass,
             AntdUI.Button refresh, AntdUI.Button primary)
@@ -1080,9 +1100,10 @@ namespace OpenLoop.App
 
             page.Dock = DockStyle.Fill;
             page.ColumnCount = 1;
-            page.RowCount = 3;
+            page.RowCount = 4;
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             page.Margin = new Padding(0);
@@ -1096,14 +1117,59 @@ namespace OpenLoop.App
             hint.ForeColor = UiStyle.Muted;
             hint.Margin = new Padding(0);
 
+            // 筛选行与三栏同款：搜索 + 状态 + 级别；状态只列核验项实际会出现的两种（通过/未通过已收尾、不在两栏排队）
+            filter.Dock = DockStyle.Fill;
+            filter.FlowDirection = FlowDirection.LeftToRight;
+            filter.WrapContents = false;
+            filter.Margin = new Padding(0);
+
+            search.Size = new Size(260, 30);
+            search.Radius = 8;
+            search.BorderWidth = 1;
+            search.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            search.PlaceholderText = Localization.T("搜索编号 / 摘要 / 证据");
+            search.Margin = new Padding(0, 4, 8, 0);
+            search.Tag = list;
+            search.TextChanged += OnFilterChanged;
+
+            status.Width = 116;
+            status.Height = 30;
+            status.Radius = 8;
+            status.ListAutoWidth = true;
+            status.Margin = new Padding(0, 4, 8, 0);
+            status.Tag = list;
+            status.SelectedValueChanged += OnFilterChanged;
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
+            status.SelectedIndex = 0;
+
+            level.Width = 108;
+            level.Height = 30;
+            level.Radius = 8;
+            level.ListAutoWidth = true;
+            level.Margin = new Padding(0, 4, 8, 0);
+            level.Tag = list;
+            level.SelectedValueChanged += OnFilterChanged;
+            level.Items.Add(new AntdUI.SelectItem(Localization.T("全部级别")) { Tag = "" });
+            level.Items.Add(new AntdUI.SelectItem("high") { Tag = "high" });
+            level.Items.Add(new AntdUI.SelectItem("warn") { Tag = "warn" });
+            level.Items.Add(new AntdUI.SelectItem("info") { Tag = "info" });
+            level.SelectedIndex = 0;
+
+            filter.Controls.Add(search);
+            filter.Controls.Add(status);
+            filter.Controls.Add(level);
+
             list.Dock = DockStyle.Fill;
             list.IntegralHeight = false;
-            // 只有点在勾选框本身才切换；点行文字只选中（与三栏同一口径）
-            list.CheckOnClick = false;
+            // 点行任意位置即切换勾选（与三栏同一口径）
+            list.CheckOnClick = true;
             list.Font = new Font("Segoe UI", 9F);
             list.BorderStyle = BorderStyle.FixedSingle;
             list.Margin = new Padding(0);
             list.ItemCheck += OnItemCheck;
+            list.MouseDown += OnListMouseDown;
             list.MouseUp += OnListMouseUp;
 
             bar.Dock = DockStyle.Fill;
@@ -1167,8 +1233,9 @@ namespace OpenLoop.App
             bar.Controls.Add(right, 2, 0);
 
             page.Controls.Add(hint, 0, 0);
-            page.Controls.Add(list, 0, 1);
-            page.Controls.Add(bar, 0, 2);
+            page.Controls.Add(filter, 0, 1);
+            page.Controls.Add(list, 0, 2);
+            page.Controls.Add(bar, 0, 3);
             tab.Controls.Add(page);
         }
     }

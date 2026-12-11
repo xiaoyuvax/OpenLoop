@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -483,9 +484,91 @@ namespace OpenLoop.Service.Web
         {
             req.Response.Headers.Set("Content-Type", "application/json; charset=utf-8");
             req.Response.Headers.Set("Cache-Control", "no-store");
-            req.Response.Buffer = JsonSerializer.SerializeToUtf8Bytes(value, BusProtocol.Json);
+            req.Response.Buffer = SerializeJson(value);
             if (status != 0) req.Response.StatusCode = status;
             return true;
+        }
+
+        /// <summary>
+        /// 池化序列化（F-ba2e9cab）：大快照（134MB 级）轮询时不再让中间缓冲滞留 LOH。
+        /// SerializeToUtf8Bytes 内部用 ArrayBufferWriter——它租借 ArrayPool 缓冲但不归还，
+        /// 增长过程中 8KB→…→134MB 各级数组全部滞留到 Gen2，是 A 进程 3.3GB 内存的主源。
+        /// 这里换成可归还的 <see cref="PooledBufferWriter"/>：写满自动换更大池缓冲并立即归还旧的，
+        /// 序列化完整体归还，只留 ToArray 的一次目标数组（Wima 的 Response.Buffer 是 byte[] 且
+        /// 消费方 WriteAsync 后即弃，没有流式或归还钩子，目标数组无法避免）。
+        /// </summary>
+        private static byte[] SerializeJson(object value)
+        {
+            var writer = new PooledBufferWriter();
+            try
+            {
+                using (var json = new Utf8JsonWriter(writer))
+                    JsonSerializer.Serialize(json, value, BusProtocol.Json);
+                return writer.ToArrayAndReturn();
+            }
+            catch
+            {
+                writer.Return();
+                throw;
+            }
+        }
+
+        /// <summary>可归还的 IBufferWriter：中间缓冲全部来自 ArrayPool 并在用完即还，不滞留 LOH。</summary>
+        private sealed class PooledBufferWriter : IBufferWriter<byte>
+        {
+            private byte[] _buffer;
+            private int _written;
+
+            public PooledBufferWriter()
+            {
+                _buffer = ArrayPool<byte>.Shared.Rent(4096);
+            }
+
+            public void Advance(int count)
+            {
+                if (count < 0 || _written + count > _buffer.Length)
+                    throw new ArgumentOutOfRangeException(nameof(count));
+                _written += count;
+            }
+
+            public Memory<byte> GetMemory(int sizeHint = 0)
+            {
+                EnsureCapacity(sizeHint);
+                return _buffer.AsMemory(_written);
+            }
+
+            public Span<byte> GetSpan(int sizeHint = 0)
+            {
+                EnsureCapacity(sizeHint);
+                return _buffer.AsSpan(_written);
+            }
+
+            private void EnsureCapacity(int sizeHint)
+            {
+                int needed = _written + Math.Max(sizeHint, 1);
+                if (needed <= _buffer.Length) return;
+                int newSize = Math.Max(_buffer.Length * 2, needed);
+                byte[] bigger = ArrayPool<byte>.Shared.Rent(newSize);
+                _buffer.AsSpan(0, _written).CopyTo(bigger);
+                ArrayPool<byte>.Shared.Return(_buffer);
+                _buffer = bigger;
+            }
+
+            /// <summary>拷贝精确长度的结果并归还全部中间缓冲。</summary>
+            public byte[] ToArrayAndReturn()
+            {
+                byte[] result = _buffer.AsSpan(0, _written).ToArray();
+                Return();
+                return result;
+            }
+
+            /// <summary>归还全部租借缓冲（结果不要了 / 异常路径）。</summary>
+            public void Return()
+            {
+                if (_buffer == null) return;
+                ArrayPool<byte>.Shared.Return(_buffer);
+                _buffer = null;
+            }
         }
 
         private static bool NotFound(WebRequest req)

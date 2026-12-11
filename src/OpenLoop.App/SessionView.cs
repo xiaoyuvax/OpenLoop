@@ -505,6 +505,11 @@ namespace OpenLoop.App
             _ = SendAllPendingAsync();
         }
 
+        /// <summary>被 Stop 暂停的队列（与 Loop 同一份语义：批量「继续」按它决定出不出现）。</summary>
+        internal override bool QueuePaused => _queue.Paused;
+
+        internal override void ResumeQueue() => SendAllPending();
+
         private async Task SendAllPendingAsync()
         {
             try
@@ -1011,21 +1016,25 @@ namespace OpenLoop.App
             return true;
         }
 
-        /// <summary>带要求的这条消息附一次启用提示（面板路径、动作、保存语义）；平时不注入。</summary>
-        private string TargetDirective() => _targetPane.Prompt("shell");
+        /// <summary>面板开着且目标/状态变了才给一次启用提示（面板路径、动作、保存语义）；没变返回空串。</summary>
+        private string TargetDirective() => _targetPane.DirectiveForMessage("shell");
 
         /// <summary>
-        /// 面板开着就给用户消息拼上启用提示（设计 §2.1：面板打开期间拼在每条用户消息前面）。
-        /// 面板收起时 Prompt 返回空串，这里原样返回。已有提示（同一条消息里刚拼过）不重复拼。
+        /// 面板开着、且这条用户消息需要时拼上启用提示（设计 §2.1）。同一条消息只拼一次；
+        /// 目标没变的后续消息不重复拼。<paramref name="directiveSent"/> 只在这次真拼了时为 true，消息发出后据此登记。
         /// </summary>
-        private string WithTargetDirective(string text)
+        private string WithTargetDirective(string text, out bool directiveSent)
         {
+            directiveSent = false;
             if (string.IsNullOrEmpty(text)) return text;
             if (text.StartsWith(OpenLoop.Core.Agent.HostPrompt.TargetLead, StringComparison.Ordinal))
                 return text;
             string directive = TargetDirective();
-            return directive.Length == 0 ? text : directive + "\n\n" + text;
+            if (directive.Length == 0) return text;
+            directiveSent = true;
+            return directive + "\n\n" + text;
         }
+
         private void ApplyLayout()
         {
             if (IsDisposed || Width < Dip(800) || Height < Dip(300)) return;
@@ -1598,7 +1607,7 @@ namespace OpenLoop.App
                 // 运行中提交：直接交给 A，A 把消息放进它自己的 Pending（唯一真相源），
                 // 轮后 TakeBatch 自动续发；壳只读回包镜像，不再本机入队/打断。
                 var pendingFiles = _attachments.ToList();
-                _ = EnqueueViaAAsync(text, _mode, immediate, pendingFiles, null);
+                _ = EnqueueViaAAsync(text, _mode, immediate, pendingFiles, null, fromUser: true);
                 _txtInput.Clear();
                 if (pendingFiles.Count > 0)
                 {
@@ -2032,14 +2041,20 @@ namespace OpenLoop.App
         /// 把回包快照镜像到队列栏。失败时通知用户并把正文留在输入框（附件不丢）。
         /// </summary>
         private async Task EnqueueViaAAsync(string text, string tag, bool immediate,
-            IReadOnlyList<string> attachments, string context)
+            IReadOnlyList<string> attachments, string context, bool fromUser = false)
         {
+            // TCF：排队中的用户消息与直接发送同一口径——目标变了才带一次启用提示；
+            // 发不出去时恢复的是用户正文，不是拼了说明的那一份。
+            string body = text;
+            bool sent = false;
+            if (fromUser) body = WithTargetDirective(text, out sent);
             try
             {
-                var snapshot = await Client.SendAsync(Session.Id, tag ?? "task", text, CancellationToken.None,
+                var snapshot = await Client.SendAsync(Session.Id, tag ?? "task", body, CancellationToken.None,
                     immediate: immediate, imageModel: _imageModel, paths: attachments, context: context);
                 if (snapshot != null)
                 {
+                    if (sent) _targetPane.CommitDirective();
                     ApplySnapshot(snapshot);
                     ChatStore.Save(Session.Workspace, Session.Book.Turns, Session.Id, _model, _effort);
                 }
@@ -2555,6 +2570,7 @@ namespace OpenLoop.App
             if (_running) return;
 
             // 宿主消息与用户消息完全分开：宿主消息不带附件（与 A 侧同一口径）
+            bool directiveSent = false;
             if (notice)
             {
                 attachments = null;
@@ -2563,9 +2579,9 @@ namespace OpenLoop.App
             }
             else
             {
-                // TCF：面板开着时，用户消息一律带上启用提示（设计 §2.1「拼在每条用户消息前面」）。
+                // TCF：面板开着且目标变了时，用户消息带上启用提示（设计 §2.1）。
                 // 只拼用户消息——宿主提示（notice）不拼，否则派单/继续这类系统消息也会被改写。
-                text = WithTargetDirective(text);
+                text = WithTargetDirective(text, out directiveSent);
                 // 用户主动发送（含队列续发/继续）：恢复自动跟随，收尾的 ScrollToAnswerStart 曾把它置 false，
                 // 否则上一轮长回答停在开头、新消息来了页面不动（用户反馈）。
                 // 宿主自动消息（notice）不抢：系统消息不该把用户手动翻阅的位置拽回底部。
@@ -2629,6 +2645,7 @@ namespace OpenLoop.App
                     context: MentionPicker.Context(text, MentionTargets(), MentionTurns(workspace)),
                     noticeKind: notice ? noticeKind ?? "host" : null);
                 if (snapshot == null) throw new InvalidOperationException("Worker 上找不到这个会话");
+                if (directiveSent) _targetPane.CommitDirective();
                 if (attachments is { Count: > 0 })
                 {
                     _attachments.Clear();
@@ -2749,8 +2766,10 @@ namespace OpenLoop.App
                 UpdateContext(snapshot?.ContextTokens);
             }
 
-            // 还有后台命令在跑就不弹「任务完成」：那只是本轮收尾，会话还在等回调（2026-12-01 用户反馈）
-            if (outcome == "ok" && (snapshot?.Waiting ?? Session.Waiting) == 0)
+            // 还有后台命令或协作监测在等回调就不弹「任务完成」：那只是本轮收尾，会话还在等回调
+            // （2026-12-01 后台命令 / 2026-12-11 协作监测用户反馈：30 秒一次的回调轮不再每轮弹）
+            if (outcome == "ok" && (snapshot?.Waiting ?? Session.Waiting) == 0
+                && (snapshot?.CollabWaiting ?? Session.CollabWaiting) == 0)
                 Notify(Localization.T("任务完成"), string.Format(Localization.T("StepsCostLine"), remoteTurn?.Steps ?? 0, snapshot?.Cost?.ToString("0.0000") ?? "—"));
             else if (outcome == "budget")
                 Notify(Localization.T("预算用尽"), Localization.T("本次执行到达步数上限。"), error: true);

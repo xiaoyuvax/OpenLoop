@@ -32,6 +32,9 @@ namespace OpenLoop.App
         private readonly AntdUI.Select _selProvider;
         private readonly AntdUI.Select _selModel;
         private readonly AntdUI.Label _lblCount;
+        /// <summary>批量操作（勾选行后才出现，列宽 0 ↔ 112 跟着切）：打开工作区 / 停止或继续 / 打开 / 关闭。</summary>
+        private readonly AntdUI.Dropdown _btnBatch;
+        private readonly ColumnStyle _batchStyle;
         private readonly AntdUI.Table _table;
         private readonly ToolTip _tipsSearch = new();
         private readonly AntdUI.ColumnCheck _colCheck;
@@ -78,6 +81,8 @@ namespace OpenLoop.App
             _selProvider = new AntdUI.Select();
             _selModel = new AntdUI.Select();
             _lblCount = new AntdUI.Label();
+            _btnBatch = new AntdUI.Dropdown();
+            _batchStyle = new ColumnStyle(SizeType.Absolute, 0F);
             _table = new AntdUI.Table();
             _colCheck = new AntdUI.ColumnCheck("Selected");
             _colState = new AntdUI.Column("State", Localization.T("ColState"));
@@ -165,12 +170,13 @@ namespace OpenLoop.App
         {
             _bar.Dock = DockStyle.Top;
             _bar.Height = Dip(40);
-            _bar.ColumnCount = 8;
+            _bar.ColumnCount = 9;
             _bar.RowCount = 1;
             _bar.ColumnStyles.Clear();
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(38)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(38)));
+            _bar.ColumnStyles.Add(_batchStyle);
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(132)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(116)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(148)));
@@ -205,6 +211,16 @@ namespace OpenLoop.App
             _btnFullText.IconSvg = UiIcons.Of(UiIcons.FullText, UiStyle.Muted);
             _btnFullText.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
             _btnFullText.Click += (_, _) => RunFullText();
+
+            // 批量操作：只有勾选了行才把这一列展开（列宽 0 = 不占位），菜单项按选中行状态现算
+            _btnBatch.Dock = DockStyle.Fill;
+            _btnBatch.Text = Localization.T("批量操作");
+            _btnBatch.Radius = 8;
+            _btnBatch.ListAutoWidth = true;
+            _btnBatch.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
+            _btnBatch.Visible = false;
+            _btnBatch.SelectedValueChanged += OnBatchMenu;
+
             _selState.Dock = DockStyle.Fill;
             _selState.Radius = 8;
             _selState.ListAutoWidth = true;
@@ -238,11 +254,12 @@ namespace OpenLoop.App
             _bar.Controls.Add(_txtSearch, 0, 0);
             _bar.Controls.Add(_btnClear, 1, 0);
             _bar.Controls.Add(_btnFullText, 2, 0);
-            _bar.Controls.Add(_selState, 3, 0);
-            _bar.Controls.Add(_selSeries, 4, 0);
-            _bar.Controls.Add(_selProvider, 5, 0);
-            _bar.Controls.Add(_selModel, 6, 0);
-            _bar.Controls.Add(_lblCount, 7, 0);
+            _bar.Controls.Add(_btnBatch, 3, 0);
+            _bar.Controls.Add(_selState, 4, 0);
+            _bar.Controls.Add(_selSeries, 5, 0);
+            _bar.Controls.Add(_selProvider, 6, 0);
+            _bar.Controls.Add(_selModel, 7, 0);
+            _bar.Controls.Add(_lblCount, 8, 0);
         }
 
         private void BuildTable()
@@ -257,25 +274,34 @@ namespace OpenLoop.App
             _table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
             _table.CellClick += OnCellClick;
             _table.CellButtonClick += OnCellButtonClick;
+            _table.CheckedChanged += (_, _) => SyncBatchSoon();
+            _table.CheckedOverallChanged += (_, _) => SyncBatchSoon();
             _table.SortModeChanged += OnSortModeChanged;
             _table.SetRowStyle += OnRowStyle;
 
             _colTitle.Ellipsis = true;
             _colModel.Ellipsis = true;
+            // 树形列只为全文搜索子行服务：无子行时 AntdUI 仍无条件预留「箭头 + 间距」缩进
+            // （反编译 :14897 ox = gapTree*Depth + (gapTree + TreeButtonSize)）。把 gapTree 归零，
+            // 无子行时缩进只剩 TreeButtonSize（16px×DPI，箭头按钮本身，保留以支持命中行的点击折叠）。
+            _table.GapTree = 0;
             _colCheck.Width = "48";
             _colCheck.SetFixed();
             _colCheck.SetRender(value => value is true, value => value);
-            _colState.MinWidth = "92";
+            // 状态列纯图标：固定窄列（只放图标，宽度不再被状态文字撑开）
+            _colState.MinWidth = "40";
+            _colState.MaxWidth = "48";
             _colTitle.MinWidth = "200";
             _colTitle.MaxWidth = "1200";
-            _colId.MinWidth = "108";
+            _colId.MinWidth = "96";
             _colRelation.MinWidth = "160";
             _colRelation.Ellipsis = true;
             _colProvider.MinWidth = "110";
-            _colModel.MinWidth = "180";
-            _colActive.MinWidth = "130";
+            // 模型列去 @ 后缀后更短：服务商由「模型服务商」列单独承载
+            _colModel.MinWidth = "130";
+            _colActive.MinWidth = "96";
             _colSteps.MinWidth = "70";
-            _colContext.MinWidth = "84";
+            _colContext.MinWidth = "64";
             _colActions.MinWidth = "112";
             // 可排序：状态 / 活动时间 / 步数 / 模型服务商 / 模型（勾选、会话、操作三列不给排序箭头）
             _colState.SetSortOrder(true);
@@ -320,6 +346,9 @@ namespace OpenLoop.App
         /// <summary>全文搜索命中子行：跳到会话里对应的轮与步并高亮关键字（宿主负责切页与滚动）。</summary>
         internal event Action<object, OpenLoop.Core.Tools.SessionHit> HitRequested;
 
+        /// <summary>批量「关闭」：会话的标签页 / 平铺方块 / 独立窗口由宿主分别收掉（会话与任务继续）。</summary>
+        internal event Action<object> CloseRequested;
+
         internal void Initialize()
         {
             if (_ready) return;
@@ -333,6 +362,8 @@ namespace OpenLoop.App
             _colActive.Render = (_, row, _) => (row as Row)?.ActiveText ?? "";
             _colSteps.Render = (_, row, _) => (row as Row)?.StepsText ?? "";
             _colContext.Render = (_, row, _) => (row as Row)?.ContextText ?? "—";
+            // 模型列只显示模型名（去 @provider 后缀）：服务商已由「模型服务商」列承载，避免两列重复
+            _colModel.Render = (_, row, _) => (row as Row)?.ModelShort ?? "";
             _colActions.Render = (_, row, _) => ActionCells(row as Row);
             FillBuys();
             ApplyFullTextButton();
@@ -594,6 +625,8 @@ namespace OpenLoop.App
                     ? Localization.T("搜索会话（当前关键字已按全文检索筛过；输 re: 前缀按正则匹配）")
                     : Localization.T("搜索会话"));
             if (pending.Count > 0) _search.Ensure(pending, PostRefresh);
+            // 行重建过：勾选/运行状态可能变了，批量操作按钮与菜单项跟着重算
+            SyncBatch();
         }
 
         /// <summary>检索输入：活会话在界面线程拍快照，冷会话后台读对话文件（见 SessionSearchIndex.Loader）。</summary>
@@ -785,44 +818,30 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 状态列：文本徽标 + 与 Tab 页签同款的会话类型/动态图标（Worker 状态点、Loop 同心圆、
-        /// Bot 机器人、旁路列表；运行中/协作呼吸、等待时钟、睡眠 zzZ、停止红点、结束绿点）。
+        /// 状态列：纯图标，与 Tab 页签完全同源（<see cref="SessionVisuals.Icon"/>，同一套状态判据）：
+        /// Worker 状态点、Loop 同心圆、Bot 机器人、旁路列表；运行中/协作呼吸、等待回调时钟（橙色）、
+        /// 睡眠 zzZ、停止红点、结束绿点。文字只进 tooltip（「等待回调」「运行中 · 后台 N」等）。
         /// </summary>
         private static AntdUI.ICell StateCell(Row row, int phase)
         {
-            if (row == null) return new AntdUI.CellBadge(AntdUI.TState.Default);
-            var badge = Badge(row);
+            if (row == null) return new AntdUI.CellButton("state", "");
             string icon = SessionVisuals.Icon(row.VisualKind, row.State, row.Series == "loop",
                 row.Live?.IsSideWork ?? row.IsSideWork, phase, isBot: row.Live?.IsBot ?? row.IsBot);
-            return new AntdUI.CellButton("state", badge.Text ?? "")
+            // 文案复用会话页徽标同一批本地化键，不另造新键
+            string text = row.Waiting > 0
+                ? string.Format(Localization.T(row.State == SessionState.Running
+                    ? "运行中 · 后台 {0}" : "等待 {0}"), row.Waiting)
+                : row.Sleeping ? Localization.T("睡眠") : row.StateText;
+            return new AntdUI.CellButton("state", "")
             {
                 IconSvg = icon,
-                IconGap = 4,
-                Tooltip = row.Tip,
+                IconGap = 0,
+                Tooltip = text,
                 Type = AntdUI.TTypeMini.Default,
                 Ghost = true,
                 BorderWidth = 0,
                 Radius = 6,
                 Fore = UiStyle.Text
-            };
-        }
-
-        private static AntdUI.CellBadge Badge(Row row)
-        {
-            if (row == null) return new AntdUI.CellBadge(AntdUI.TState.Default);
-            if (row.Sleeping) return new AntdUI.CellBadge(AntdUI.TState.Warn, Localization.T("睡眠"));
-            if (row.Waiting > 0)
-                return new AntdUI.CellBadge(AntdUI.TState.Warn,
-                    row.State == SessionState.Running
-                        ? string.Format(Localization.T("运行中 · 后台 {0}"), row.Waiting)
-                        : string.Format(Localization.T("等待 {0}"), row.Waiting));
-            return row.State switch
-            {
-                SessionState.Running => new AntdUI.CellBadge(AntdUI.TState.Processing),
-                SessionState.Interrupted => new AntdUI.CellBadge(AntdUI.TState.Error),
-                SessionState.Done => new AntdUI.CellBadge(AntdUI.TState.Success),
-                SessionState.Waiting => new AntdUI.CellBadge(AntdUI.TState.Warn, Localization.T("等待回调")),
-                _ => new AntdUI.CellBadge(AntdUI.TState.Default)
             };
         }
 
@@ -912,7 +931,7 @@ namespace OpenLoop.App
             }
         }
 
-        private void StopRow(Row row)
+        private void StopRow(Row row, bool refresh = true)
         {
             switch (row.Owner)
             {
@@ -921,6 +940,76 @@ namespace OpenLoop.App
                     break;
                 case LoopRef loop:
                     row.LiveLoopView?.Stop();
+                    break;
+            }
+            if (refresh) RefreshRows();
+        }
+
+        /// <summary>批量操作菜单项按当前勾选现算，选完把选中项清掉（下拉标题保持「批量操作」）。</summary>
+        private void OnBatchMenu(object sender, AntdUI.ObjectNEventArgs e)
+        {
+            string key = _btnBatch.SelectedValue as string;
+            _btnBatch.SelectedValue = null;
+            RunBatch(key);
+        }
+
+        /// <summary>
+        /// 勾选变化后刷新「批量操作」：没有勾选就收起这一列；有跑着的给「停止」，否则队列被 Stop 暂停的
+        /// 给「继续」（Worker 与 Loop 同一判据，走 ChatViewBase.QueuePaused）。
+        /// </summary>
+        private void SyncBatch()
+        {
+            var picked = _rows.Where(r => r.Selected).ToList();
+            bool any = picked.Count > 0;
+            if (_btnBatch.Visible != any)
+            {
+                _btnBatch.Visible = any;
+                _batchStyle.Width = any ? Dip(112) : 0F;
+            }
+            if (!any) return;
+
+            bool running = picked.Any(r => r.State == SessionState.Running);
+            bool paused = !running && picked.Any(r => r.LiveView?.QueuePaused == true);
+            _btnBatch.Items.Clear();
+            _btnBatch.Items.Add(new AntdUI.SelectItem(Localization.T("打开工作区")) { Tag = "workspace" });
+            if (running) _btnBatch.Items.Add(new AntdUI.SelectItem(Localization.T("停止")) { Tag = "stop" });
+            else if (paused) _btnBatch.Items.Add(new AntdUI.SelectItem(Localization.T("继续")) { Tag = "resume" });
+            _btnBatch.Items.Add(new AntdUI.SelectItem(Localization.T("打开")) { Tag = "open" });
+            _btnBatch.Items.Add(new AntdUI.SelectItem(Localization.T("关闭")) { Tag = "close" });
+        }
+
+        /// <summary>AntdUI 可能先发勾选事件、后写回行对象：推到消息循环下一轮再读。</summary>
+        private void SyncBatchSoon()
+        {
+            if (IsDisposed) return;
+            try { BeginInvoke(new Action(SyncBatch)); } catch (InvalidOperationException) { }
+        }
+
+        /// <summary>批量操作只作用于勾选的行。「关闭」交宿主按标签页/方块/独立窗口分别处理（会话与任务不停）。</summary>
+        private void RunBatch(string key)
+        {
+            var picked = _rows.Where(r => r.Selected).ToList();
+            if (string.IsNullOrEmpty(key) || picked.Count == 0) return;
+            switch (key)
+            {
+                case "workspace":
+                    foreach (string dir in picked.Select(r => r.Workspace)
+                                 .Where(w => !string.IsNullOrWhiteSpace(w))
+                                 .Distinct(StringComparer.OrdinalIgnoreCase))
+                        OpenWorkspace(dir);
+                    break;
+                case "stop":
+                    foreach (var row in picked)
+                        if (row.State == SessionState.Running) StopRow(row, refresh: false);
+                    break;
+                case "resume":
+                    foreach (var row in picked) row.LiveView?.ResumeQueue();
+                    break;
+                case "open":
+                    foreach (var row in picked) OpenRow(row);
+                    break;
+                case "close":
+                    foreach (var row in picked) CloseRequested?.Invoke(row.Owner);
                     break;
             }
             RefreshRows();
@@ -942,8 +1031,8 @@ namespace OpenLoop.App
             public string Id { get; set; } = "";
             public string Workspace { get; set; } = "";
             public string Title { get; set; } = "";
-            /// <summary>会话 id 列：Loop 行带 loop: 前缀（内部唯一 id 的显示口径）。</summary>
-            public string IdText => Id;
+            /// <summary>会话 id 列：去掉 loop: 前缀（内部唯一 id 的显示口径；A-xxx/I-xxx 前缀本身已能区分会话类型）。</summary>
+            public string IdText => Tip;
             /// <summary>悬停图标/标题时显示的会话 id：去掉 Loop 行的 loop: 前缀，与留言板身份一致。</summary>
             public string Tip => Id.StartsWith("loop:", StringComparison.Ordinal) ? Id[5..] : Id;
             public string Relation { get; set; } = "";
@@ -959,6 +1048,15 @@ namespace OpenLoop.App
             public bool Selected { get; set; }
             public Session Live;
             public LoopView LiveLoopView;
+            /// <summary>活视图（Worker 的 SessionView / Loop 的 LoopView）：停止与继续只在 ChatViewBase 上取，两侧同一套判据。</summary>
+            public ChatViewBase LiveView
+            {
+                get
+                {
+                    ChatViewBase view = Live?.View;
+                    return view ?? LiveLoopView;
+                }
+            }
             public bool IsBot;
             public bool IsSideWork;
 
@@ -978,6 +1076,15 @@ namespace OpenLoop.App
             // Provider / Model 必须是属性：AntdUI 取列值走 TypeDescriptor，字段读不到（会渲染成空白）
             public string Model { get; set; } = "";
             public string Provider { get; set; } = "";
+            /// <summary>模型列显示名：去掉「@服务商」后缀（服务商已有单独列承载），opencode 行只剩模型 id。</summary>
+            public string ModelShort
+            {
+                get
+                {
+                    int at = Model.LastIndexOf('@');
+                    return at > 0 ? Model[..at] : Model;
+                }
+            }
             /// <summary>搜索只匹配表里看得见的文字（标题、服务商、模型、状态、步数、活动时间）。</summary>
             public string SearchText => string.Join(" ", Id, Title, Relation, Provider, Model, StateText, StepsText, ActiveText);
 

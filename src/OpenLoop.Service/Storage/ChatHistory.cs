@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OpenLoop.Core.Agent;
@@ -219,6 +219,9 @@ namespace OpenLoop.Service.Storage
                 }
             }
             var entries = ReadEntriesUncached(path);
+            // 读失败（文件被占、IO 竞争、瞬时锁）不进缓存：缓存住空结果等于把会话钉成
+            // 「无历史」，之后每次打开都命中这条空缓存，直到下次写盘才解除（实测历史会话打开空白）。
+            if (entries == null) return [];
             long weight = 0;
             try { weight = new FileInfo(path).Length; }
             catch { weight = entries.Count * 4096L; }   // 量不到大小就按条目数估，别让大文件绕过上限
@@ -226,6 +229,7 @@ namespace OpenLoop.Service.Storage
             return entries;
         }
 
+        /// <summary>解析失败返回 null（不缓存，下次重读）；文件不存在返回空表（正常状态，可缓存）。</summary>
         private static List<ChatEntry> ReadEntriesUncached(string path)
         {
             try
@@ -237,7 +241,7 @@ namespace OpenLoop.Service.Storage
             }
             catch
             {
-                return [];
+                return null;
             }
         }
 
@@ -461,6 +465,12 @@ namespace OpenLoop.Service.Storage
 
         private const string IndexMutexName = "OpenLoop.chats.index";
 
+        /// <summary>
+        /// 索引锁的等待上限（F-b746bbf2）：原来是 30 秒等不到也照写，两个 A 并发「读-改-写」互相覆盖、
+        /// 会话登记直接丢。改成短等，拿不到锁不再当没有并发，靠写后核验重试兜底。
+        /// </summary>
+        internal static TimeSpan IndexMutexTimeout = TimeSpan.FromSeconds(5);
+
         private static readonly object IndexGate = new();
         private static Mutex _indexMutex;
         private static bool _indexMutexBroken;
@@ -659,27 +669,50 @@ namespace OpenLoop.Service.Storage
                 try
                 {
                     locked = EnterIndexMutex();
-                    // 写路径直接读盘，不用 Index() 的缓存：调用方会在返回的条目上就地改字段，
-                    // 万一写盘失败不能让缓存跟着变脏。
-                    string indexPath = IndexPathFor(root);
-                    var all = change(ReadIndex(indexPath).ToList());
 
-                    Directory.CreateDirectory(root ?? Dir);
-                    string temp = $"{indexPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-                    try
+                    string indexPath = IndexPathFor(root);
+                    // 写前记下 index.json 的 mtime/长度，读盘到替换之间再核一次：期间被别的进程改过
+                    // （另一个 A 拿不到锁不盲写、但自己锁超时后也一样在写）就放弃本次 move、重读重做，
+                    // 最多 3 轮，仍不一致就 Warn 放弃（F-b746bbf2）。
+                    var before = FileStamp(indexPath);
+                    for (int attempt = 0; ; attempt++)
                     {
-                        File.WriteAllText(temp, JsonSerializer.Serialize(all, Json), new UTF8Encoding(false));
-                        File.Move(temp, indexPath, true);
-                        InvalidateIndexCache();
-                    }
-                    finally
-                    {
+                        // 写路径直接读盘，不用 Index() 的缓存：调用方会在返回的条目上就地改字段，
+                        // 万一写盘失败不能让缓存跟着变脏。
+                        var all = change(ReadIndex(indexPath).ToList());
+
+                        Directory.CreateDirectory(root ?? Dir);
+                        string temp = $"{indexPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                         try
                         {
-                            if (File.Exists(temp)) File.Delete(temp);
+                            File.WriteAllText(temp, JsonSerializer.Serialize(all, Json), new UTF8Encoding(false));
+                            // 核验点在替换前一刻：读盘到替换之间别人写过（含「原本不存在、被并发建出」）就重做，
+                            // 不把别人的写入覆盖掉
+                            var preMove = FileStamp(indexPath);
+                            if (preMove != before)
+                            {
+                                if (attempt >= 3)
+                                {
+                                    AppLog.Warn($"会话索引写入期间被其它进程改过（{indexPath}），重试 {attempt} 次仍不一致，放弃本次写入");
+                                    return;
+                                }
+                                before = preMove;
+                                AppLog.Warn($"会话索引写入期间被其它进程改过（{indexPath}），重读重做（第 {attempt + 1} 次）");
+                                continue;
+                            }
+                            File.Move(temp, indexPath, true);
+                            InvalidateIndexCache();
+                            return;
                         }
-                        catch
+                        finally
                         {
+                            try
+                            {
+                                if (File.Exists(temp)) File.Delete(temp);
+                            }
+                            catch
+                            {
+                            }
                         }
                     }
                 }
@@ -694,6 +727,22 @@ namespace OpenLoop.Service.Storage
             }
         }
 
+        /// <summary>index.json 的 mtime + 长度；文件不存在返回 (default, -1)，与「写了 0 字节」区分。</summary>
+        private static (DateTime At, long Length) FileStamp(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists
+                    ? (info.LastWriteTimeUtc, info.Length)
+                    : (default, -1);
+            }
+            catch
+            {
+                return (default, -1);
+            }
+        }
+
         /// <summary>命名互斥锁；拿到返回 true（必须配 <see cref="ExitIndexMutex"/>）。</summary>
         private static bool EnterIndexMutex()
         {
@@ -701,8 +750,9 @@ namespace OpenLoop.Service.Storage
             try
             {
                 _indexMutex ??= new Mutex(false, IndexMutexName);
-                // 等不到（30s）也照写：丢一条比整次落盘失败更糟
-                return _indexMutex.WaitOne(TimeSpan.FromSeconds(30));
+                // 短等拿不到（另一个进程正攥着锁）不再照写：返回 false 时锁内只做
+                // 「读-改-写 + 写后核验重试」，校验兜底并发覆盖（F-b746bbf2）。
+                return _indexMutex.WaitOne(IndexMutexTimeout);
             }
             catch (AbandonedMutexException)
             {

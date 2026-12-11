@@ -374,6 +374,9 @@ namespace OpenLoop.App
             ReleasedBookTurns = 0;
             var entries = await Task.Run(() => ChatHistory.Read(_workspace, _sessionId));
             _book.ReplaceAll(ChatStore.Turns(entries, ChatHistory.PathFor(_workspace, _sessionId)), null);
+            if (_book.Turns.Count == 0 && turns > 0)
+                OpenLoop.Service.Logging.AppLog.Warn(
+                    $"Loop 会话 {_sessionId}（{_workspace}）重建历史为空（降级前 {turns} 轮），对话文件读取失败或为空");
             RestoreTurnCheckpoints();
             if (_book.Turns.Count > 0)
             {
@@ -778,6 +781,28 @@ namespace OpenLoop.App
             StopRemote();
         }
 
+        /// <summary>被 Stop 暂停的队列（与 Worker 同一判据：批量「继续」按它决定出不出现）。</summary>
+        internal override bool QueuePaused => _queue.Paused;
+
+        /// <summary>恢复被 Stop 暂停的队列：交 I 的 /resume（与 Worker 的 A 侧同一语义），回包镜像。</summary>
+        internal override void ResumeQueue() => _ = ResumeQueueAsync();
+
+        private async Task ResumeQueueAsync()
+        {
+            try
+            {
+                var snapshot = await SessionClient.SessionResumeAsync(_sessionId);
+                if (snapshot == null) return;
+                _queue.Paused = false;
+                Remote.ApplySnapshot(new Remote.LoopRemoteSnapshot(snapshot));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("恢复排队失败：" + ex.Message);
+                Notify(Localization.T("恢复排队失败"), ex.Message, error: true);
+            }
+        }
+
         public void Shutdown()
         {
             _userEpoch++;
@@ -880,6 +905,7 @@ namespace OpenLoop.App
             var pendingFiles = (files ?? _attachments).ToList();
             if (text.Length == 0 && pendingFiles.Count == 0) return;
             // 宿主消息与用户消息完全分开：附件绝不跟随宿主消息发出（与 A 侧同一口径）
+            bool directiveSent = false;
             if (notice)
             {
                 pendingFiles.Clear();
@@ -887,8 +913,8 @@ namespace OpenLoop.App
             }
             else
             {
-                // TCF：面板开着时用户消息一律带启用提示（设计 §2.1）；宿主提示不拼
-                text = WithTargetDirective(text);
+                // TCF：面板开着且目标变了时带启用提示；宿主提示不拼
+                text = WithTargetDirective(text, out directiveSent);
                 // 用户主动发送：恢复自动跟随（收尾的 ScrollToAnswerStart 曾把它置 false）；
                 // 宿主自动消息（notice）不抢滚动位置
                 _chat.ScrollToEnd();
@@ -896,12 +922,12 @@ namespace OpenLoop.App
 
             // Loop 的轮次循环只跑在 I（LoopSessionHost），壳只是轮询视图（LoopView.Remote.cs）。
             // 壳内本地运行时已退役：I 不可达时明确报错，不再在壳里跑一份（docs/AUDIT-PARITY.md）。
-            SendRemoteOrLocalAsync(text, fromInput, notice, noticeKind, pendingFiles, fromComposer);
+            SendRemoteOrLocalAsync(text, fromInput, notice, noticeKind, pendingFiles, fromComposer, directiveSent);
         }
 
         /// <summary>远端发送的 async 包装：先 ping（短超时）；I 不可达就明确报错，不回落本地运行时。</summary>
         private async void SendRemoteOrLocalAsync(string text, bool fromInput, bool notice, string noticeKind,
-            List<string> pendingFiles, bool fromComposer)
+            List<string> pendingFiles, bool fromComposer, bool directiveSent)
         {
             if (!await RemoteAvailableAsync())
             {
@@ -925,7 +951,7 @@ namespace OpenLoop.App
             }
             // 方案 B：队列是 I 的镜像、续发由 I 负责；空闲开新轮不需要 immediate 标记（I 空闲分支直接 Start）。
             SendRemoteAsync(notice ? noticeKind ?? "host" : "task", text, pendingFiles.ToList(),
-                fromComposer, immediate: false, noticeKind: notice ? noticeKind : null);
+                fromComposer, immediate: false, noticeKind: notice ? noticeKind : null, directiveSent: directiveSent);
         }
 
         /// <summary>失败轮的正文：只写失败原因，跑了几步看思维链区。</summary>
@@ -1691,20 +1717,23 @@ namespace OpenLoop.App
                 _targetSplit.SplitterDistance = distance;
         }
 
-        /// <summary>带要求的这条消息附一次启用提示（面板路径、动作、保存语义）；平时不注入。</summary>
-        private string TargetDirective() => _targetPane.Prompt("self");
+        /// <summary>面板开着且目标/状态变了才给一次启用提示（面板路径、动作、保存语义）；没变返回空串。</summary>
+        private string TargetDirective() => _targetPane.DirectiveForMessage("self");
 
         /// <summary>
-        /// 面板开着就给用户消息拼上启用提示（设计 §2.1：面板打开期间拼在每条用户消息前面）。
-        /// 面板收起时 Prompt 返回空串，这里原样返回。已有提示不重复拼。
+        /// 面板开着、且这条用户消息需要时拼上启用提示。同一条消息只拼一次；目标没变的后续消息不重复拼。
+        /// <paramref name="directiveSent"/> 只在这次真拼了时为 true，消息发出后据此登记（没发出去下次还能补）。
         /// </summary>
-        private string WithTargetDirective(string text)
+        private string WithTargetDirective(string text, out bool directiveSent)
         {
+            directiveSent = false;
             if (string.IsNullOrEmpty(text)) return text;
             if (text.StartsWith(OpenLoop.Core.Agent.HostPrompt.TargetLead, StringComparison.Ordinal))
                 return text;
             string directive = TargetDirective();
-            return directive.Length == 0 ? text : directive + "\n\n" + text;
+            if (directive.Length == 0) return text;
+            directiveSent = true;
+            return directive + "\n\n" + text;
         }
 
         /// <summary>提交输入框。immediate=true 时运行中会打断本轮，收尾后立刻发这一条（Enter 的语义）。</summary>
@@ -1795,7 +1824,7 @@ namespace OpenLoop.App
                 // 方案 B：运行中直接交给 I 的 /messages 入 Pending（唯一真相源），
                 // 轮后 TakeBatch 自动续发、Immediate 驱动打断；壳只读回包镜像，不再本机入队/打断。
                 var pendingFiles = _attachments.ToList();
-                _ = EnqueueViaIAsync(text, "task", immediate, pendingFiles, null);
+                _ = EnqueueViaIAsync(text, "task", immediate, pendingFiles, null, fromUser: true);
                 _txtInput.Clear();
                 if (pendingFiles.Count > 0)
                 {
@@ -2741,6 +2770,16 @@ namespace OpenLoop.App
                 foreach (var t in _book.Turns) t.ColdLoad = false;
             }
             StateChanged?.Invoke(this);
+        }
+
+        /// <summary>
+        /// I 侧已经不跑而本地视图还挂着「运行中」（跟随外部轮次断线后的残留）时由壳的 3 秒同步复位：
+        /// 不复位的话标签页一直呼吸、列表一直显示运行中（≙ Worker 侧的 stale 复位，同一次改动对齐两侧）。
+        /// </summary>
+        internal void ResetStaleRunning()
+        {
+            if (State != SessionState.Running || Busy) return;
+            SetState(SessionState.Idle);
         }
 
         /// <summary>

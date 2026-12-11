@@ -383,6 +383,21 @@ namespace OpenLoop.Service.Loop
                     result = new WorkerRunResult { Outcome = "error", ErrorMessage = ex.Message, FinalAnswer = ex.Message };
                 }
 
+                // 免费额度自愈：拿到结果的第一个动作，早于任何可能抛异常的收尾（锁内整理、连续失败护栏、
+                // 队列续发、安全回顾、标题、留言板）。这里是一圈未观察的 Task，任何一处抛异常都会把后面的
+                // 自愈整段吞掉、且日志里只留一句「Loop 轮执行失败」（2026-12-10 / 12-11 连续三次实测）。
+                // 判定与触发合一，不依赖后面任何步骤先成功。
+                FreeLimitRecovery.Recover("Loop", id, session.Workspace, result.Outcome, result.ErrorMessage,
+                    string.IsNullOrWhiteSpace(turn.Model) ? session.Model : turn.Model,
+                    () => UserEpochOf(id),
+                    t => Send(id, "task", t, noticeKind: "host"),
+                    t => NoteHost(session, t));
+                // 顶层兜底：从锁内整理到收尾落盘，任何一处抛异常都不能静默——这里是一圈未观察的 Task，
+                // 吞掉之后只剩「会话停在运行中」，日志里连一行原因都没有（2026-12-11：14:21 那轮
+                // 「Loop 轮执行失败」之后既没有判定行也没有后处理失败行，说明死在锁内整理那一段）。
+                // 自愈已在上面跑过，这一层只保证落盘、状态复位与原因留痕。
+                try
+                {
                 string failedModel = null;
                 bool startedNext = false;
                 bool suggestSwitch = false;
@@ -463,28 +478,7 @@ namespace OpenLoop.Service.Loop
                     }
                 }
 
-                // 免费额度耗尽必须在其它收尾之前：标题、留言板、安全回顾任一处抛异常都会把自愈整段吞掉，
-                // 而这里只有一圈未观察的 Task，抛了不留痕迹（2026-12-10：I-46f2e3f0 连续两轮 429，
-                // 日志里有「Loop 轮执行失败」却没有一条「免费额度判定」，判定/自愈根本没跑到）。
-                try
-                {
-                    if (result.Outcome == "error"
-                        && ServerNotice.IsFreeLimit(result.ErrorMessage)
-                        && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
-                    {
-                        FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
-                            t => Send(id, "task", t, noticeKind: "host"),
-                            notice: t => NoteHost(session, t));
-                    }
-
-                    // 失败轮一律留一条判定痕迹（与 Worker 侧同口径）：三个触发条件任一不成立也能看出原因，只观察
-                    FreeLimitRecovery.Trace("Loop", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Warn("免费额度自愈入口失败：" + ex.Message);
-                }
-
+                // 免费额度自愈已在拿到 result 的第一时间处理（见上，早于锁内整理）
                 // 收尾里的旁支（安全回顾 / 兜底标题 / 留言板）任何一处抛异常都会让后面的 Persist 与
                 // RaiseChanged 一起断掉，会话在壳里就永远停在「运行中」——这里只有一圈未观察的 Task。
                 try
@@ -530,6 +524,28 @@ namespace OpenLoop.Service.Loop
                     session.BackgroundWarned = true;
                     EnqueueAuto(session, OpenLoop.Core.OpenCode.NativeBackground.Warning(result.NativeBackground),
                         "host");
+                }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Loop 轮收尾失败", ex);
+                    // 收尾炸了也不能让会话永远停在「运行中」：状态复位 + 落盘无论如何都要走
+                    try
+                    {
+                        lock (_lock)
+                        {
+                            turn.Streaming = false;
+                            turn.Status = "";
+                            session.State = Interrupted;
+                            session.Revision++;
+                        }
+                        RaiseChanged(id);
+                        Persist(session);
+                    }
+                    catch (Exception inner)
+                    {
+                        AppLog.Error("Loop 轮收尾复位失败", inner);
+                    }
                 }
             });
         }

@@ -332,6 +332,36 @@ namespace OpenLoop.Shell.Common
             }
         }
 
+        /// <summary>
+        /// 各角色的约定 bus 端口：与 A/I 的 HeadlessHost.Run 默认端点同源（A 19180 / I 19181）。
+        /// 角色端口必须独占，BusHost 顺延即失败退出，所以约定端口上的活实例就是同角色的真身。
+        /// </summary>
+        private static string ConventionPort(string role)
+            => string.Equals(role, BusRoles.A, StringComparison.OrdinalIgnoreCase)
+                ? "127.0.0.1:19180"
+                : "127.0.0.1:19181";
+
+        /// <summary>
+        /// 探约定端口上有没有活着的同角色实例：有就返回它的登记（/bus/health 回 RuntimeInfo），
+        /// 连不上或不是本角色返回 null。绝不 Kill——它可能是别的壳拉起的（F-b746bbf2）。
+        /// </summary>
+        private RuntimeInfo ProbeConventionPort(string role)
+        {
+            string ep = ConventionPort(role);
+            try
+            {
+                using var client = new BusClient(ep, KeyFile.ReadOrCreate(AppPaths.BusKeyPath));
+                var info = client.HealthAsync().GetAwaiter().GetResult();
+                if (info != null && string.Equals(info.Role, role, StringComparison.OrdinalIgnoreCase))
+                    return info;
+            }
+            catch (Exception ex)
+            {
+                Log($"[shell] {role} 约定端口探活失败（{ep}）：{ex.Message}");
+            }
+            return null;
+        }
+
         private RuntimeInfo SpawnCore(string role, string exePath, TimeSpan wait)
         {
             // 拉起前查重（F-5b062a6b）：同一角色可能已被别的路径拉起（CheckHealth 心跳与 OnExited
@@ -361,6 +391,17 @@ namespace OpenLoop.Shell.Common
                 {
                     Log($"[shell] {role} runtime 里的实例探活失败（pid {existing.Pid}，{existing.Bus}）：{ex.Message}");
                 }
+            }
+
+            // runtime 文件没记到（已死/缺失），但约定端口上可能还占着一个活着的同角色实例——
+            // 那是别处拉起的孤儿/顺延存活实例（F-b746bbf2：12-06 壳崩遗留的 A 占着 19180，壳却再拉一个
+            // 起在 19182）。约定端口被健康实例占着就接管它，不 spawn 第二个；只有端口也空才自己拉。
+            RuntimeInfo occupant = ProbeConventionPort(role);
+            if (occupant != null)
+            {
+                Log($"[shell] {role} 约定端口 {ConventionPort(role)} 上有健康实例（pid {occupant.Pid}，{occupant.Bus}），接管而非重复 spawn");
+                Adopt(role, occupant);
+                return occupant;
             }
 
             if (!File.Exists(exePath))

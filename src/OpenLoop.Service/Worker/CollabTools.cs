@@ -185,12 +185,23 @@ namespace OpenLoop.Service.Worker
             {
                 string path = PathFor(workspace, initiatorId);
                 if (!File.Exists(path)) return null;
-                return JsonSerializer.Deserialize<CollabWatch>(File.ReadAllText(path, Encoding.UTF8), Json);
+                return Sanitize(JsonSerializer.Deserialize<CollabWatch>(File.ReadAllText(path, Encoding.UTF8), Json));
             }
             catch
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// 读回来的清单先摊平：早期版本把整段数组文本当成一个 id 存进 sidecar，
+        /// 监测首轮把假 id 判成「会话已不存在」，于是明明还在跑却报全部结束并收工。
+        /// </summary>
+        private static CollabWatch Sanitize(CollabWatch watch)
+        {
+            if (watch?.Sessions == null) return watch;
+            watch.Sessions = CollabIds.Flatten(watch.Sessions);
+            return watch;
         }
 
         /// <summary>列出某个工作区的全部协作关系（探活接管用）。</summary>
@@ -205,7 +216,7 @@ namespace OpenLoop.Service.Worker
                 {
                     try
                     {
-                        var watch = JsonSerializer.Deserialize<CollabWatch>(File.ReadAllText(file, Encoding.UTF8), Json);
+                        var watch = Sanitize(JsonSerializer.Deserialize<CollabWatch>(File.ReadAllText(file, Encoding.UTF8), Json));
                         if (watch != null && !string.IsNullOrWhiteSpace(watch.Initiator)) list.Add(watch);
                     }
                     catch
@@ -511,12 +522,89 @@ namespace OpenLoop.Service.Worker
             try
             {
                 return Task.FromResult(AgentToolResult.Success(
-                    _host.MonitorCollab(_initiatorId, args.StrList("sessions"), args.Bool("resume", false))));
+                    _host.MonitorCollab(_initiatorId, SessionsOf(args), args.Bool("resume", false))));
             }
             catch (Exception ex)
             {
                 return Task.FromResult(AgentToolResult.Failure("开始监测失败：" + ex.Message));
             }
+        }
+
+        /// <summary>
+        /// sessions 的形状容错：数组（首选）、双编码的 JSON 字符串（模型把数组整体写成字符串，
+        /// 实测侧车里存成单个元素「["I-xxx", …]」）、单个 id、带 sessions 键的对象都收。
+        /// 此前直接用 ToolArgs.StrList，双编码的数组会被当成一个假 id，监测首轮就报「会话已不存在」并收工。
+        /// </summary>
+        internal static List<string> SessionsOf(ToolArgs args)
+        {
+            if (!args.Raw.TryGetValue("sessions", out var raw) || raw == null) return [];
+            var ids = new List<string>();
+            switch (raw)
+            {
+                case JsonElement { ValueKind: JsonValueKind.Array } je:
+                    foreach (var item in je.EnumerateArray())
+                    {
+                        string text = item.ValueKind == JsonValueKind.String ? item.GetString() : item.ToString();
+                        CollabIds.Add(ids, text);
+                    }
+                    break;
+                case JsonElement { ValueKind: JsonValueKind.Object } je when je.TryGetProperty("sessions", out var inner):
+                    CollabIds.Add(ids, inner.ValueKind == JsonValueKind.String ? inner.GetString() : inner.ToString());
+                    break;
+                case JsonElement { ValueKind: JsonValueKind.String } je:
+                    CollabIds.Add(ids, je.GetString());
+                    break;
+                case string s:
+                    CollabIds.Add(ids, s);
+                    break;
+                case IEnumerable<object> items:
+                    foreach (object item in items) CollabIds.Add(ids, item?.ToString());
+                    break;
+                case not null:
+                    CollabIds.Add(ids, raw.ToString());
+                    break;
+            }
+            return CollabIds.Flatten(ids);
+        }
+    }
+
+    /// <summary>
+    /// 协作会话 id 的形状容错：一段文本可能是 id，也可能是一整段 JSON 数组文本
+    /// （模型把数组整体写成字符串，早期版本把它当成单个假 id 存进了 sidecar）。
+    /// </summary>
+    public static class CollabIds
+    {
+        /// <summary>摊平并去重（保持顺序）。</summary>
+        public static List<string> Flatten(IEnumerable<string> raw)
+        {
+            var ids = new List<string>();
+            foreach (string text in raw ?? []) Add(ids, text);
+            return ids.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>能解析成 JSON 数组就摊开，否则当一个 id。</summary>
+        public static void Add(List<string> ids, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            string trimmed = text.Trim();
+            if (trimmed.StartsWith('['))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(trimmed);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in doc.RootElement.EnumerateArray())
+                            Add(ids, item.ValueKind == JsonValueKind.String ? item.GetString() : item.ToString());
+                        return;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // 不是合法 JSON 数组：按普通 id 处理
+                }
+            }
+            ids.Add(trimmed);
         }
     }
 

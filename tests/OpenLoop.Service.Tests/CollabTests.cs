@@ -60,6 +60,21 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Loaded_sidecar_flattens_double_encoded_ids()
+        {
+            // 早期版本把整段数组文本当一个 id 存进 sidecar：读回来要继续盯真会话，不能把假 id 判成「已结束」
+            CollabSidecar.Save(new CollabWatch
+            {
+                Initiator = "init1", Workspace = _chats,
+                Sessions = ["""["I-aaa","I-bbb"]"""]
+            });
+
+            var loaded = CollabSidecar.Load(_chats, "init1");
+
+            Assert.Equal(["I-aaa", "I-bbb"], loaded.Sessions);
+        }
+
+        [Fact]
         public void Signature_changes_with_state()
         {
             var running = new WorkerSessionSnapshot { Id = "a", State = WorkerSessionHost.Running, Steps = 1, Revision = 1 };

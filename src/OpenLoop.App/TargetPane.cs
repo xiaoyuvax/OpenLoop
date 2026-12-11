@@ -360,6 +360,8 @@ namespace OpenLoop.App
         private string _status = Clean;
         private string _lastError = "";
         private bool _diskChanged;
+        private string _directiveKey;        // 已发出去的目标说明对应的目标状态：相同就不再重复拼（见 DirectiveForMessage）
+        private string _directiveTarget;     // 上一条说明对应的目标（Kind|Path）：换了目标时交代「之前那条作废」
         private bool _bom;
         private bool _crlf = true;
         private string _baseline;
@@ -518,6 +520,10 @@ namespace OpenLoop.App
             BringBack();
             Shutdown();
             _expanded = false;
+            // 收起就算说明已失效：下次展开（哪怕还是同一个目标）重新给一次，
+            // 模型才知道面板又打开、现在该对着谁改。见 DirectiveForMessage。
+            _directiveKey = null;
+            _directiveTarget = null;
         }
 
         /// <summary>重新展开：干净就重读磁盘，脏就保留并标记「磁盘已变」。</summary>
@@ -1373,25 +1379,29 @@ namespace OpenLoop.App
         };
 
         /// <summary>
-        /// 启用提示（TCF）：只在用户用 /sysprompt、/agentsmd 带要求发消息时拼一次，
-        /// agent 的操作认知全来自这一块；动作清单从 B 面 manifest 生成，接口一改提示跟着变。
+        /// 启用提示（TCF）：agent 的操作认知全来自这一块（动作清单从 B 面 manifest 生成，接口一改提示跟着变）。
+        /// 同一条消息里只拼一次，由 <see cref="DirectiveForMessage"/> 决定这次要不要给；
+        /// <paramref name="switched"/> 为真时开头交代旧的说明作废，免得模型两条都认。
         /// </summary>
-        internal string Prompt(string target)
+        internal string Prompt(string target, bool switched = false)
         {
             if (_spec == null) return "";
-            // 面板收起时不给提示：设计 §2.1「面板一关就自然消失」，别让每条消息都白付这份成本
+            // 面板收起时不给提示：设计 §2.1「面板一关就自然消失」
             if (!_expanded) return "";
+            var sb = new StringBuilder();
+            sb.Append(OpenLoop.Core.Agent.HostPrompt.TargetLead);
+            if (switched)
+                sb.Append("编辑目标已切换：之前那条目标说明作废，以这一条为准。").AppendLine();
             // Bot 历史是只读运行记录：不能落进「唯一编辑目标是这个文件」那套话术，
             // 否则模型会去调文本动作（会被拒），还会以为自己该改历史。
             if (_spec.BotSessions)
-                return OpenLoop.Core.Agent.HostPrompt.TargetLead
-                       + "用户正看着左栏「" + Title + "」面板，它是本工作区 Bot 的**历史运行记录**（只读）。\n"
-                       + "不要修改这些历史，也不要对它们调用任何编辑动作；用户问起时按下面列出的轮次回答即可。\n"
-                       + "路径：" + Path + "\n";
+                return sb
+                       .Append("用户正看着左栏「" + Title + "」面板，它是本工作区 Bot 的**历史运行记录**（只读）。\n")
+                       .Append("不要修改这些历史，也不要对它们调用任何编辑动作；用户问起时按下面列出的轮次回答即可。\n")
+                       .Append("路径：" + Path + "\n").ToString();
             string buffer = Buffer;
             bool folder = _spec.Folder;
-            var sb = new StringBuilder();
-            sb.Append(OpenLoop.Core.Agent.HostPrompt.TargetLead).Append("用户正看着左栏「").Append(Title)
+            sb.Append("用户正看着左栏「").Append(Title)
               .Append(folder ? "」面板，本会话的编辑目标是这个文件夹：" : "」面板，本会话的唯一编辑目标是这个文件：").AppendLine();
             sb.Append("路径：").AppendLine(Path);
             if (folder)
@@ -1439,6 +1449,35 @@ namespace OpenLoop.App
             }
             return sb.ToString();
         }
+
+        /// <summary>
+        /// 面板开着时拼在用户消息前面的启用提示：同一目标只给一次，目标或改变规则的状态
+        /// （只读页 / 磁盘已变 / 候选包 / 编辑器类型）变了才再给一次；面板关掉重开也算新一次。
+        /// 目标没变时返回空串——说明已经在上下文里，逐条重复只会挤占上下文、还可能让模型分不清哪条在生效。
+        /// </summary>
+        internal string DirectiveForMessage(string target)
+        {
+            if (_spec == null || !_expanded) return "";
+            if (string.Equals(DirectiveKey(), _directiveKey, StringComparison.Ordinal)) return "";
+            return Prompt(target, _directiveTarget != null
+                && !string.Equals(TargetKey(), _directiveTarget, StringComparison.Ordinal));
+        }
+
+        /// <summary>消息真的发出后调用：记住这条说明已经给过。没发出去（断线、配置缺失）就不记，下次补上。</summary>
+        internal void CommitDirective()
+        {
+            if (_spec == null || !_expanded) return;
+            _directiveKey = DirectiveKey();
+            _directiveTarget = TargetKey();
+        }
+
+        /// <summary>目标身份：换目标时要在新说明里交代旧的作废。</summary>
+        private string TargetKey() => string.Join("|", Kind, Path, _session);
+
+        /// <summary>目标身份 + 会改变规则的状态；缓冲行数/字符数不进来（每改一次都变，不能当「目标变了」）。</summary>
+        private string DirectiveKey() => string.Join("|", TargetKey(),
+            _actual ? "actual" : "", _diskChanged ? "changed" : "", Candidate ? "candidate" : "",
+            _spec?.Web == true ? _spec.Editor : "", _spec?.Persistent == true ? "persistent" : "");
 
         private void UpdateSaveButton()
         {

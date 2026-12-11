@@ -1,4 +1,6 @@
 using OpenLoop.Core.Agent;
+using OpenLoop.Core.Messages;
+using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Tools;
 using Xunit;
 
@@ -350,6 +352,44 @@ namespace OpenLoop.Core.Tests
             public Task<AgentStepResult> RunAsync(
                 AgentState state, AgentRunContext context, CancellationToken ct)
                 => Task.FromResult(_run(state, context));
+        }
+        /// <summary>压缩后几乎没降（压后 ≥ 压前 × 0.8）时闸门 Pass，不重入本步、不再打模型。</summary>
+        [Fact]
+        public async Task CompressionStep_Does_Not_Reenter_When_Reduction_Is_Tiny()
+        {
+            // 压前估算约 9.6k token（本地估算）：8 条长散文（不匹配 TypeCompressor，阶段 2 不动它）
+            var messages = Enumerable.Range(0, 8)
+                .Select(_ => new LlmMessage("user", new string('話', 1_200)))
+                .ToList();
+            // 假 reasoner 返回一段几乎一样大的「摘要」：压后 ≈ 压前，必须 Pass 而不是重入再打一次模型
+            var reasoner = new CountingBigSummaryReasoner(new string('話', 9_000));
+            var step = new CompressionStep();
+            var state = new AgentState(messages, "") { LastPromptTokens = 100_000 }; // 实测值超阈值，进入压缩
+            var context = new AgentRunContext
+            {
+                Reasoner = reasoner,
+                ContextLimit = 100_000, // CompressAt 0.8 → 阈值 80k；before=100k 超阈值
+                Policy = new AgentPolicy()
+            };
+
+            var result = await step.RunAsync(state, context, CancellationToken.None);
+
+            // Pass：Applied=false、无效果、没有替换消息，模型只被调了一次（CompressAsync 内），不会每轮重入
+            Assert.False(result.Applied);
+            Assert.Empty(result.Effects);
+            Assert.Equal(1, reasoner.Calls);
+            Assert.Equal(0, state.Result.Guards.Compressions);
+        }
+    }
+
+    internal sealed class CountingBigSummaryReasoner(string summary) : IReasoner
+    {
+        public int Calls { get; private set; }
+
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new CompletionResult { Content = summary });
         }
     }
 }

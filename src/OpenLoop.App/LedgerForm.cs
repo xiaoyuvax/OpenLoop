@@ -26,6 +26,7 @@ namespace OpenLoop.App
         private bool _populated;
         private bool _busy;
         private CancellationTokenSource _triageCts;
+        private CancellationTokenSource _classifyCts;
         private string _signature;
         private readonly List<FindingEntry> _sourceEntries = new();
         private readonly List<FindingEntry> _harnessEntries = new();
@@ -34,6 +35,8 @@ namespace OpenLoop.App
         private readonly List<FindingEntry> _verifyManualEntries = new();
         private readonly List<FindingEntry> _verifyPuppetEntries = new();
         private readonly Dictionary<CheckedListBox, int> _anchor = new();
+        // CheckOnClick=true 时右键点行会被 ListBox 当成选择改变而切换勾选：按右键前记原值，弹菜单前回滚
+        private readonly Dictionary<CheckedListBox, (int Index, bool Checked)> _rightDown = new();
         private bool _bulkCheck;
 
         /// <summary>右键点中的行（详情命令没有勾选时看这一行）；null = 没点到行。</summary>
@@ -416,9 +419,7 @@ namespace OpenLoop.App
 
         private (string Query, string Type, string Status, string Level) FilterOf(CheckedListBox list)
         {
-            // 核验两页没有筛选条：别借用未分诊页的搜索框，否则那边输入会连带过滤核验列表
-            if (ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet))
-                return ("", "", "", "");
+            // 核验两页用自己那一行筛选条（搜索 / 状态 / 级别），不借用未分诊页的搜索框
             var (search, type, status, level) = list == _lstSource
                 ? (_txtSearchSource, _cboTypeSource, _cboStatusSource, _cboLevelSource)
                 : list == _lstHarness
@@ -426,7 +427,11 @@ namespace OpenLoop.App
                     : list == _lstSecurity
                         // 安全栏按等级筛（Finding.Security），不按 object 类型：借用未分诊页的类型框会连带过滤那一栏
                         ? (_txtSearchSecurity, null, _cboStatusSecurity, _cboLevelSecurity)
-                        : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
+                        : list == _lstVerifyManual
+                            ? (_txtSearchVerifyManual, null, _cboStatusVerifyManual, _cboLevelVerifyManual)
+                            : list == _lstVerifyPuppet
+                                ? (_txtSearchVerifyPuppet, null, _cboStatusVerifyPuppet, _cboLevelVerifyPuppet)
+                                : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
             return (search.Text?.Trim() ?? "", Selected(type), Selected(status), Selected(level));
 
             static string Selected(AntdUI.Select select) => select?.SelectedValue as string ?? "";
@@ -521,6 +526,7 @@ namespace OpenLoop.App
         private void OnListMouseUp(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Right || sender is not CheckedListBox list) return;
+            RestoreRightClickCheck(list);
             // 记下右键点中的条目本身（不是行号）：定时刷新会重建列表，行号可能已经换了内容
             int index = list.IndexFromPoint(e.Location);
             _menuEntry = index >= 0 && index < list.Items.Count && list.Items[index] is FindingItem row
@@ -869,6 +875,11 @@ namespace OpenLoop.App
         /// </summary>
         private async void OnVerifyClassify(object sender, EventArgs e)
         {
+            if (_classifyCts != null)
+            {
+                CancelClassify();
+                return;
+            }
             if (_busy) return;
             var ids = Checked(_lstVerifyManual);
             if (ids.Count == 0)
@@ -901,12 +912,17 @@ namespace OpenLoop.App
 
             var settings = _settings?.Invoke();
             _busy = true;
-            Log($"开始筛选：勾选的 {entries.Count} 条按「能否自动化核验」重判（已分类的也重判）");
+            var cts = new CancellationTokenSource();
+            _classifyCts = cts;
+            SyncClassifyButton();
+            Log($"开始筛选：勾选的 {entries.Count} 条按「能否自动化核验」重判（已分类的也重判）"
+                + "（点「停止筛选」可随时取消）");
             try
             {
                 var results = new List<(FindingEntry Entry, string Choice, double? Confidence, string Error)>();
                 foreach (var entry in entries)
                 {
+                    if (cts.IsCancellationRequested) break;
                     string state = string.Join("\n", new[]
                     {
                         $"id: {entry.Finding.Id}",
@@ -918,8 +934,12 @@ namespace OpenLoop.App
                     {
                         var answer = await DecisionEngine.AskAsync(settings, decisionModel, state,
                             "这条待回归核验项该由谁核验？能自动化观察到结果的都判 puppet，只有必须真人主观判断的才判 manual。",
-                            CancellationToken.None, VerifyCriteria);
+                            cts.Token, VerifyCriteria);
                         results.Add((entry, answer.Choice, answer.Confidence, null));
+                    }
+                    catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                    {
+                        break;
                     }
                     catch (Exception ex)
                     {
@@ -927,11 +947,14 @@ namespace OpenLoop.App
                     }
                 }
 
+                bool aborted = cts.IsCancellationRequested;
                 var ok = results.Where(r => r.Error == null).ToList();
                 if (ok.Count == 0)
                 {
-                    Log("决策引擎调用全部失败（" + string.Join("；", results.Select(r => r.Error).Distinct().Take(2))
-                        + "），未分类；可在右键菜单手动分类");
+                    Log(aborted
+                        ? "筛选已停止：还没有判定出任何一条"
+                        : "决策引擎调用全部失败（" + string.Join("；", results.Select(r => r.Error).Distinct().Take(2))
+                          + "），未分类；可在右键菜单手动分类");
                     return;
                 }
                 int moved = 0, kept = 0;
@@ -953,14 +976,34 @@ namespace OpenLoop.App
                     Log($"  {r.Entry.Finding.Id} → {(verify == FindingTriage.VerifyPuppet ? "Puppet 核验" : "人工核验")}：{r.Entry.Finding.Summary}");
                 }
                 Reload();
-                Log($"筛选完成（{decisionModel}）：{ok.Count} 条中 {moved} 条改判"
+                Log($"筛选{(aborted ? "已停止" : "完成")}（{decisionModel}）：{ok.Count} 条中 {moved} 条改判"
                     + (kept > 0 ? $"，{kept} 条判据未变" : "")
-                    + (results.Count > ok.Count ? $"，{results.Count - ok.Count} 条调用失败（保持原状）" : ""));
+                    + (results.Count > ok.Count ? $"，{results.Count - ok.Count} 条调用失败（保持原状）" : "")
+                    + (aborted ? $"，{entries.Count - results.Count} 条未处理" : ""));
             }
             finally
             {
+                if (ReferenceEquals(_classifyCts, cts)) _classifyCts = null;
+                cts.Dispose();
                 _busy = false;
+                SyncClassifyButton();
             }
+        }
+
+        /// <summary>「筛选可Puppet核验项」进行中换成「停止筛选」，再点一次取消本次筛选（已判定的照旧回写）。</summary>
+        private void SyncClassifyButton()
+        {
+            if (IsDisposed) return;
+            _btnClassifyVerify.Text = Localization.T(_classifyCts != null ? "停止筛选" : "筛选可Puppet核验项");
+        }
+
+        private void CancelClassify()
+        {
+            var cts = _classifyCts;
+            if (cts == null) return;
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            Log("已请求停止筛选…");
+            SyncClassifyButton();
         }
 
         /// <summary>Puppet 核验栏「启动核验会话」：起会话逐条自动核验，回写 verified / done+failed。</summary>
@@ -1327,6 +1370,32 @@ async function assist(r) {
             Reload();
         }
 
+        /// <summary>右键点在行上：先记下该行原勾选状态（ListBox 会把右键当成选择改变）。</summary>
+        private void OnListMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right || sender is not CheckedListBox list) return;
+            int index = list.IndexFromPoint(e.Location);
+            bool isChecked = index >= 0 && index < list.Items.Count && list.GetItemChecked(index);
+            _rightDown[list] = (index, isChecked);
+        }
+
+        /// <summary>右键弹菜单前把右键那一次意外切换的勾选恢复回去。</summary>
+        private void RestoreRightClickCheck(CheckedListBox list)
+        {
+            if (!_rightDown.Remove(list, out var saved)) return;
+            if (saved.Index < 0 || saved.Index >= list.Items.Count) return;
+            if (list.GetItemChecked(saved.Index) == saved.Checked) return;
+            _bulkCheck = true;
+            try
+            {
+                list.SetItemChecked(saved.Index, saved.Checked);
+            }
+            finally
+            {
+                _bulkCheck = false;
+            }
+        }
+
         /// <summary>Shift + 点击：把上一次点过的行到当前行的勾选状态一起改掉（连选）。</summary>
         private void OnItemCheck(object sender, ItemCheckEventArgs e)
         {
@@ -1679,6 +1748,7 @@ async function assist(r) {
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             try { _triageCts?.Cancel(); } catch (ObjectDisposedException) { }
+            try { _classifyCts?.Cancel(); } catch (ObjectDisposedException) { }
             base.OnFormClosed(e);
         }
 

@@ -77,6 +77,34 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void SplitKeepsToolCallResultPairsAsAtomicBudgetUnits()
+        {
+            // 巨型 tool-result 配对必须整体计入预算：预算回溯与配对对齐在同一趟里完成，
+            // 不允许「先回退到预算内、再把配对整体拉回窗口」——那会把 33k 尾巴原样留下、每轮空转打摘要。
+            var messages = new List<LlmMessage>
+            {
+                new("system", "sys"),
+                new("user", "old-a"),
+                new("assistant", "tool-call: {\"tool\":\"old\"}"),
+                new("user", "tool-result: " + new string('話', 300)), // ~300 token
+                new("assistant", "tool-call: {\"tool\":\"recent\"}"),
+                new("user", "tool-result: " + new string('話', 600)), // ~600 token，预算 500 时整对超支
+            };
+
+            var (head, middle, tail) = AgentContext.SplitForCompression(messages, 4, 500);
+
+            Assert.Single(head);
+            // 尾部起点在配对头部（tool-call），不是孤立的 tool-result
+            Assert.StartsWith("tool-call:", tail[0].Content, StringComparison.Ordinal);
+            Assert.Equal(2, tail.Count);
+            Assert.Contains(middle, m => AgentContext.IsToolResult(m));
+            // 尾部估算：超预算的最后一个单元可以略超，但整段不得接近全量（33k 尾巴不允许原样留下）
+            int tailTokens = AgentContext.EstimateTokens(tail);
+            Assert.True(tailTokens <= 500 + AgentContext.EstimateTokens(messages[^1].Content) + 4,
+                $"tail tokens {tailTokens} 应 ≤ 预算 + 最后单元");
+        }
+
+        [Fact]
         public void SplitAlwaysKeepsOneMessageEvenIfItBlowsTheBudget()
         {
             var messages = Enumerable.Range(0, 7)

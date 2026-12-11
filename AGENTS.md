@@ -167,7 +167,7 @@
 
 ## UI 规则
 
-- **每个面向用户的 WinForms 窗体都有「改进此页」入口**：窗体里带 `_btnImprove` 图标按钮（`_tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"))`），所有 Tab 页的页头右键菜单至少有「改进此页」一项（`AntdUI.ContextMenuStripItem`，`ID="improve"`，对象取被右击的那一页、拿不到才退回当前页）；点击统一走宿主 `MainForm.OpenImproveSession`，区域描述照邻近实体的 `OnImprovePage` 写法，不要各写一套。没有页概念的装饰/瞬时窗口（`TabDragGhost`、`ShellRestartBanner`）除外。
+- **每个面向用户的 WinForms 窗体都有「改进此页」入口**：窗体里带 `_btnImprove` 图标按钮（`_tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"))`），所有 Tab 页的页头右键菜单至少有「改进此页」一项（`AntdUI.ContextMenuStripItem`，`ID="improve"`，对象取被右击的那一页、拿不到才退回当前页）；点击统一走宿主 `MainForm.OpenImproveSession`，区域描述照邻近实体的 `OnImprovePage` 写法，不要各写一套。没有页概念的装饰/瞬时窗口（`TabDragGhost`、`ShellRestartBanner`）除外。带控制盒的窗体另有系统菜单（标题栏右键 / Alt+Space）的「改进此页」一条：由 `SystemMenuImprove`（`Program` 与 `BotShell` 入口各 `Install()` 一次）按窗体类型/标题统一挂接，新窗体不用再写。
 - Worker（`WorkerSessionHost`）与 Loop、旁路的会话展示保持一致：流式正文一律用 `AgentToolCallParser.CutToolCallText` 截掉协议片段（不只判「整段以 marker 开头」，否则协议原文会先闪现再被收尾清掉），不要各写一份判据。
 - 工具闪现区（`ChatFlow`）：没有正文、也没有正在执行的工具行时，按节拍把思维链**尾部半行**（`ChatFlowControl.TailHalfLine`，按真实排版宽度截到半行宽）刷进正文 FCTB，让用户看到模型还在动；正文出来或工具有行就立刻让位，回合结束清空。节拍取账本 `limit.flash_interval`（毫秒，300–5000，默认 500，`SessionView.FlashIntervalMs` 读、`ChatFlowControl.FlashInterval` 注入），Worker / Loop / 旁路三处绑定时都要设。
 - 仓库采用 AntdUI（2.4.15）；`AntdUI.xml` 是 API 事实来源，不猜属性。
@@ -208,6 +208,7 @@
 - **换版**：`backends\` 放当前版本，`versions\<role>\` 只留当前 + 上一版（壳启动与换版后各清一次）；换版 = 存档 → 覆盖 `backends\`（旧文件先备份）→ 重启，起不来用备份还原。
 - 参与迭代的外部组件在仓库根 `components.json`（url / `mirrors`（origin 之后按顺序推的镜像仓库，如 Gitee）/ 检出目录 / 程序集 / 版本号文件 / `consumers` / `packageId`+`packageVersion`）；清单缺失或漏项按内置官方组件兜底（临时组件不进兜底）。换 fork 只改该组件的 `url`（镜像写该组件的 `mirrors`），由 Loop 代改；主仓库不在清单里，换 fork 时在顶层 `mirrors.openloop` 声明自己的镜像（不写则用内置 Gitee 镜像，且只在 origin 是官方地址时推）；`consumers` 没写对，组件会判成「走包」而不参与迭代。源码拉不到时按 `packageId` 走包（消费方 csproj 按 `-p:OpenLoopPkg_<包id去标点>` 注入条件引用），本轮不参与迭代；`packageVersion` 只是下限，实际取 nuget.org 上 >= 它的最高稳定版，最新版编不过就退回它。没有 `packageId` 是硬失败，留给用户处理。
 - **可迭代资产（openui 技能 / Web 壳 wwwroot / TCF 预览）改动必须同步改 I 侧的指纹**：这三个目录都不是版本节点（没有 `<Version>`），内容指纹分别记在 `src/OpenLoop.I/OpenUiAssets.cs`、`src/OpenLoop.I/WebShellAssets.cs`、`src/OpenLoop.I/TcfAssets.cs` 的 `Hash`；改任一目录后编一次 I，`OpenLoop.I.csproj` 的 `VerifyOpenUiAssetsGate` / `VerifyWebShellAssetsGate` / `VerifyTcfAssetsGate`（`InitialTargets`，同一套算法）会报错并给出新指纹，替换即可（不替换就编译不过，这是硬约束，不靠约定）。指纹放 **I** 而不是壳：Web 壳跨平台部署没有 WinForms 壳，I 每个平台都在；指纹进 I 源码 → I 内容指纹变化 → I patch 升版 → 迭代末尾随 I 发布资产（`openui` 覆盖同步到 `%APPDATA%\OpenLoop\skills\openui`，`tcf` 同步到 `%APPDATA%\OpenLoop\tcf\runtime`，Web 壳 `wwwroot` 随 A/I 一起发布）。既有 openui 应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。无窗口迭代把这批资产改动视作本轮计划内（`IterationRunner.UnexpectedChanges`）。同步步骤本身是二进制里的代码，加它的那一轮仍由旧二进制执行（下一轮才发）；跳过迭代直接跑工作树时需手工同步一次（2026-11-27 反馈：app 里是旧 css）。
+- **`docs/CONFORMANCE.md` 只在 OpenLoop 自身工作区（Loop 的工区）适用，不要带进用户项目工作区的 Worker 会话**：它描述「一个 OpenLoop 实现应满足什么」；改 `.openloop/` 数据契约（账本 / trace / triage / findings / reviews / surveys）、Gate 判据、版本登记或跨实现兼容行为前先读它，改完同步它，代码与文档冲突以代码为准。它的 §2「术语」是本仓库的权威词汇表——出现新术语（对象名、流程名、文件与字段名，如 `triage`、`dispatch`、`regression`）或改变既有术语含义时，按需补进 §2，不要在别处另立叫法。
 - **临时文件一律放 `.openloop/tmp/`**（实际位置见系统提示词「布局与路径」；已 gitignore，可按用途分子目录）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，**禁止写到仓库根、`%TEMP%`、用户目录或其它位置**；要留档的内容写进 docs/ 或代码注释，不要留在临时目录。
 
 ## AGENTS.md 与提示词

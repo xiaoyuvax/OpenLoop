@@ -20,6 +20,7 @@ namespace OpenLoop.Service.Web
         private readonly TimeSpan _timeout;
         private HttpClient _http;
         private HttpClient _long;
+        private readonly object _clientLock = new();
 
         public LoopApiClient(string endpoint = null, string key = null, TimeSpan? timeout = null)
         {
@@ -291,21 +292,29 @@ namespace OpenLoop.Service.Web
                 {
                     // I 重启后可能换了端口：换到新地址再试一次
                 }
+                catch (TaskCanceledException) when (attempt == 0 && !ct.IsCancellationRequested && Rediscover())
+                {
+                    // 连接超时（I 正在被换掉/端口变了）：换到新地址再试一次（F-b746bbf2）
+                }
             }
         }
 
+        /// <summary>I 重启后可能换了端口：重读 runtime/i.json，端点变了就重建 HttpClient，返回是否真的换了。</summary>
         private bool Rediscover()
         {
             string next = Discover();
-            if (string.Equals(next, Endpoint, StringComparison.OrdinalIgnoreCase)) return false;
-            Endpoint = next;
-            var old = _http;
-            var oldLong = _long;
-            _http = NewClient(next);
-            _long = NewClient(next, TimeSpan.FromMinutes(5));
-            old.Dispose();
-            oldLong.Dispose();
-            return true;
+            lock (_clientLock)
+            {
+                if (string.Equals(next, Endpoint, StringComparison.OrdinalIgnoreCase)) return false;
+                Endpoint = next;
+                var old = _http;
+                var oldLong = _long;
+                _http = NewClient(next);
+                _long = NewClient(next, TimeSpan.FromMinutes(5));
+                old.Dispose();
+                oldLong.Dispose();
+                return true;
+            }
         }
 
         private HttpClient NewClient(string endpoint, TimeSpan? timeout = null)

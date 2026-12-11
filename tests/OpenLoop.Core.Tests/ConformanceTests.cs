@@ -4,6 +4,7 @@ using OpenLoop.Core.Safety;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
 using OpenLoop.Core.Tools.Builtin;
+using OpenLoop.Core.Trace;
 using Xunit;
 
 namespace OpenLoop.Core.Tests;
@@ -32,17 +33,26 @@ public sealed class ConformanceTests : IDisposable
     [Fact]
     public async Task T1_Tool_Execution_Writes_File_And_Records_Step()
     {
+        // 端到端：工具真的落盘 + trace 的 steps.jsonl 真的有一行（文档 §6 T1 的两条断言）
+        using var trace = TraceWriter.Start(_root, "conformance", "create hello.txt", "scripted");
         var tools = ToolRegistry.Workspace(Scope);
         var reasoner = new ScriptedReasoner(
             "tool-call: {\"tool\":\"WriteFile\",\"args\":{\"path\":\"hello.txt\",\"content\":\"ok\"}}",
             "done");
-        var loop = new AgentLoop(tools, reasoner);
+        var loop = new AgentLoop(tools, reasoner, onStep: trace.Step);
 
+        trace.Message("user", "create hello.txt");
         var result = await loop.RunAsync([], "create hello.txt");
+        trace.Message("assistant", result.FinalAnswer ?? "");
+        trace.Finish("ok", result.FinalAnswer ?? "");
 
         Assert.Equal("ok", File.ReadAllText(Path.Combine(_root, "hello.txt")));
         Assert.Single(result.Steps);
         Assert.True(result.Steps[0].Ok);
+
+        string stepsFile = Path.Combine(trace.DirectoryPath, "steps.jsonl");
+        Assert.True(File.Exists(stepsFile), "trace 里没有 steps.jsonl");
+        Assert.NotEmpty(File.ReadAllLines(stepsFile));
     }
 
     [Fact]

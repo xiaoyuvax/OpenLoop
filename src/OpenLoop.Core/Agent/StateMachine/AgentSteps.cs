@@ -130,20 +130,28 @@ namespace OpenLoop.Core.Agent
             int changed = 0;
             foreach (var m in messages)
             {
-                if (AgentContext.IsToolResult(m) && TryCompressToolResult(m.Content, out string replaced))
+                if (AgentContext.IsToolResult(m))
                 {
-                    rebuilt.Add(new LlmMessage(m.Role, replaced)
+                    if (TryCompressToolResult(m.Content, out string replaced)
+                        || TryTrimToolResult(m.Content, out replaced))
                     {
-                        Attachments = m.Attachments,
-                        BackgroundLabel = m.BackgroundLabel
-                    });
-                    changed++;
-                    continue;
+                        rebuilt.Add(new LlmMessage(m.Role, replaced)
+                        {
+                            Attachments = m.Attachments,
+                            BackgroundLabel = m.BackgroundLabel
+                        });
+                        changed++;
+                        continue;
+                    }
                 }
                 rebuilt.Add(m);
             }
             return changed == 0 ? null : rebuilt;
         }
+
+        /// <summary>超长 tool-result 正文的兜底截断上限（字符）：类型压不动时的最后防线。
+        /// 对齐 OutputCompressHook 的收编阈值量级，截断后单条不再可能撑爆尾部预算。</summary>
+        private const int MaxToolResultChars = 4096;
 
         /// <summary>拆出 data 正文交给 <see cref="TypeCompressor"/>；压不动返回 false。</summary>
         private static bool TryCompressToolResult(string content, out string replaced)
@@ -172,6 +180,42 @@ namespace OpenLoop.Core.Agent
 
             replaced = prefix + " " + JsonSerializer.Serialize(
                 new { ok = true, data = compressed }, AgentLoop.ToolResultJson);
+            return true;
+        }
+
+        /// <summary>
+        /// 兜底：类型压不动但正文超长的 tool-result，保留头尾 + 省略说明（信封格式不破）。
+        /// 原文可逆性由工具输出压缩（OutputCompressHook）的收编缓存承担；这里只负责把
+        /// 巨型正文压回预算量级，避免「压后 ≈ 压前」空转。
+        /// </summary>
+        private static bool TryTrimToolResult(string content, out string replaced)
+        {
+            replaced = null;
+            const string prefix = "tool-result:";
+            if (content == null || !content.StartsWith(prefix, StringComparison.Ordinal)) return false;
+
+            JsonElement root;
+            try
+            {
+                using var doc = JsonDocument.Parse(content[prefix.Length..].Trim());
+                root = doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (!root.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True) return false;
+            if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String) return false;
+
+            string text = data.GetString();
+            if (string.IsNullOrEmpty(text) || text.Length <= MaxToolResultChars) return false;
+
+            string trimmed = ToolText.HeadTail(text, MaxToolResultChars)
+                + "\n（tool-result 正文过长已截断，保留头尾；完整内容见工具输出压缩的收编缓存，可用 ReadFile 按路径读回）";
+            replaced = prefix + " " + JsonSerializer.Serialize(
+                new { ok = true, data = trimmed }, AgentLoop.ToolResultJson);
             return true;
         }
 

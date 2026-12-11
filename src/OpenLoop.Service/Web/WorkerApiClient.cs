@@ -12,33 +12,36 @@ namespace OpenLoop.Service.Web
     /// </summary>
     public sealed class WorkerApiClient : IDisposable
     {
-        private readonly HttpClient _http;
+        private readonly string _key;
+        private HttpClient _http;
+        private HttpClient _long;
+        private readonly object _clientLock = new();
 
         /// <summary>手动压缩要等一次模型摘要（服务端兜底 120 秒 + 传输余量），不能沿用轮询用的 30 秒超时。</summary>
-        private readonly HttpClient _long;
+        private static readonly TimeSpan LongTimeout = TimeSpan.FromMinutes(5);
 
         public WorkerApiClient(string endpoint = null, string key = null)
         {
+            _key = key ?? KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             Endpoint = string.IsNullOrWhiteSpace(endpoint) ? Discover() : endpoint;
-            string actual = key ?? KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             // loopback：系统代理就是 VPN 自己，走代理会把本地请求发到隧道外
-            _http = Create(TimeSpan.FromSeconds(30), actual);
-            _long = Create(TimeSpan.FromMinutes(5), actual);
+            _http = Create(TimeSpan.FromSeconds(30));
+            _long = Create(LongTimeout);
         }
 
-        private HttpClient Create(TimeSpan timeout, string key)
+        private HttpClient Create(TimeSpan timeout)
         {
             var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
             {
                 BaseAddress = new Uri("http://" + Endpoint),
                 Timeout = timeout
             };
-            if (!string.IsNullOrEmpty(key))
-                http.DefaultRequestHeaders.TryAddWithoutValidation(BusProtocol.KeyHeader, key);
+            if (!string.IsNullOrEmpty(_key))
+                http.DefaultRequestHeaders.TryAddWithoutValidation(BusProtocol.KeyHeader, _key);
             return http;
         }
 
-        public string Endpoint { get; }
+        public string Endpoint { get; private set; }
 
         public static string Discover()
         {
@@ -48,12 +51,77 @@ namespace OpenLoop.Service.Web
                 : "127.0.0.1:19180";
         }
 
+        /// <summary>
+        /// 连接层失败（<see cref="HttpRequestException"/> / 超时）时重读 runtime/a.json，端点变了就重建
+        /// HttpClient 再试一次（F-b746bbf2）：壳重启后 A 可能换端口，只在构造时 Discover 一次会把结果
+        /// 钉死到进程退出（连孤儿 19180 一整天的那个 bug）。
+        /// </summary>
+        private bool Rediscover()
+        {
+            string next = Discover();
+            if (string.Equals(next, Endpoint, StringComparison.OrdinalIgnoreCase)) return false;
+
+            lock (_clientLock)
+            {
+                if (string.Equals(next, Endpoint, StringComparison.OrdinalIgnoreCase)) return false;
+                Endpoint = next;
+                var old = _http;
+                var oldLong = _long;
+                _http = Create(TimeSpan.FromSeconds(30));
+                _long = Create(LongTimeout);
+                old.Dispose();
+                oldLong.Dispose();
+                return true;
+            }
+        }
+
+        /// <summary>发一次请求，连接层失败且端点已变就换新客户端再试一次；端点没变就不吞异常。</summary>
+        private async Task<T> OnceAsync<T>(Func<HttpClient, Task<T>> send, CancellationToken ct)
+        {
+            try
+            {
+                return await send(_http).ConfigureAwait(false);
+            }
+            catch (HttpRequestException) when (Rediscover())
+            {
+                return await send(_http).ConfigureAwait(false);
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested && Rediscover())
+            {
+                return await send(_http).ConfigureAwait(false);
+            }
+        }
+
         public async Task<bool> PingAsync(CancellationToken ct = default)
         {
             try
             {
                 using var response = await _http.GetAsync("/api/capabilities", ct);
                 return response.IsSuccessStatusCode;
+            }
+            catch (HttpRequestException) when (Rediscover())
+            {
+                try
+                {
+                    using var response = await _http.GetAsync("/api/capabilities", ct);
+                    return response.IsSuccessStatusCode;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested && Rediscover())
+            {
+                try
+                {
+                    using var response = await _http.GetAsync("/api/capabilities", ct);
+                    return response.IsSuccessStatusCode;
+                }
+                catch
+                {
+                    return false;
+                }
             }
             catch
             {
@@ -62,29 +130,31 @@ namespace OpenLoop.Service.Web
         }
 
         public async Task<List<WorkerSessionSnapshot>> ListAsync(bool summary = false, CancellationToken ct = default)
-            => await _http.GetFromJsonAsync<List<WorkerSessionSnapshot>>(
-                   summary ? "/api/sessions?summary=1" : "/api/sessions", BusProtocol.Json, ct)
-               ?? [];
+            => await OnceAsync(async client =>
+                   await client.GetFromJsonAsync<List<WorkerSessionSnapshot>>(
+                       summary ? "/api/sessions?summary=1" : "/api/sessions", BusProtocol.Json, ct)
+                   ?? [], ct);
 
         /// <summary>没有这个会话时返回 null（A 用 404 表示）。传输层瞬断重试一次：
         /// 界面每 250ms 轮询一次，不该因为一条 reset 就把还在跑的轮次判成失败。</summary>
         public async Task<WorkerSessionSnapshot> GetAsync(string id, CancellationToken ct = default)
-        {
-            for (int attempt = 0; ; attempt++)
+            => await OnceAsync(async client =>
             {
-                try
+                for (int attempt = 0; ; attempt++)
                 {
-                    using var response = await _http.GetAsync(Path(id), ct);
-                    if (response.StatusCode == HttpStatusCode.NotFound) return null;
-                    response.EnsureSuccessStatusCode();
-                    return await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct);
+                    try
+                    {
+                        using var response = await client.GetAsync(Path(id), ct);
+                        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+                        response.EnsureSuccessStatusCode();
+                        return await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct);
+                    }
+                    catch (HttpRequestException) when (attempt == 0)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+                    }
                 }
-                catch (HttpRequestException) when (attempt == 0)
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
-                }
-            }
-        }
+            }, ct);
 
         /// <summary>
         /// 带版本号的轮询：A 侧版本没变时回 304，这里返回 Changed=false，界面沿用上一帧，
@@ -92,13 +162,14 @@ namespace OpenLoop.Service.Web
         /// </summary>
         public async Task<(bool Changed, WorkerSessionSnapshot Snapshot)> GetIfChangedAsync(
             string id, long since, CancellationToken ct = default)
-        {
-            using var response = await _http.GetAsync(Path(id) + "?since=" + since, ct);
-            if (response.StatusCode == HttpStatusCode.NotModified) return (false, null);
-            if (response.StatusCode == HttpStatusCode.NotFound) return (true, null);
-            response.EnsureSuccessStatusCode();
-            return (true, await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct));
-        }
+            => await OnceAsync(async client =>
+            {
+                using var response = await client.GetAsync(Path(id) + "?since=" + since, ct);
+                if (response.StatusCode == HttpStatusCode.NotModified) return (false, null);
+                if (response.StatusCode == HttpStatusCode.NotFound) return (true, null);
+                response.EnsureSuccessStatusCode();
+                return (true, await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct));
+            }, ct);
 
         public async Task<WorkerSessionSnapshot> CreateAsync(string id, string workspace, string model, string effort,
             CancellationToken ct = default, string mode = null)
@@ -118,12 +189,16 @@ namespace OpenLoop.Service.Web
             };
             if (!string.IsNullOrWhiteSpace(query))
                 parts.Add("query=" + Uri.EscapeDataString(query));
+            string path = Path(id) + "/turns?" + string.Join("&", parts);
 
-            using var response = await _http.GetAsync(Path(id) + "/turns?" + string.Join("&", parts), ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
-            response.EnsureSuccessStatusCode();
-            var body = await response.Content.ReadFromJsonAsync<TurnsText>(BusProtocol.Json, ct);
-            return body?.Text;
+            return await OnceAsync(async client =>
+            {
+                using var response = await client.GetAsync(path, ct);
+                if (response.StatusCode == HttpStatusCode.NotFound) return null;
+                response.EnsureSuccessStatusCode();
+                var body = await response.Content.ReadFromJsonAsync<TurnsText>(BusProtocol.Json, ct);
+                return body?.Text;
+            }, ct);
         }
 
         private sealed class TurnsText
@@ -171,20 +246,23 @@ namespace OpenLoop.Service.Web
 
         /// <summary>手动压缩上下文（/compact）：A 把较早的消息换成摘要，返回压缩后的历史供界面同步。</summary>
         public async Task<WorkerCompactResult> CompactAsync(string id, CancellationToken ct = default)
-        {
-            using var response = await _long.PostAsJsonAsync(Path(id) + "/compact", new { }, BusProtocol.Json, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<WorkerCompactResult>(BusProtocol.Json, ct);
-        }
+            => await OnceAsync(async client =>
+            {
+                using var response = await client.PostAsJsonAsync(Path(id) + "/compact", new { }, BusProtocol.Json, ct);
+                if (response.StatusCode == HttpStatusCode.NotFound) return null;
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<WorkerCompactResult>(BusProtocol.Json, ct);
+            }, ct);
 
         /// <summary>让 A 丢掉这个会话（正在跑的先停）；A 不认识它也算成功。</summary>
         public async Task DeleteAsync(string id, CancellationToken ct = default)
-        {
-            using var response = await _http.DeleteAsync(Path(id), ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return;
-            response.EnsureSuccessStatusCode();
-        }
+            => await OnceAsync(async client =>
+            {
+                using var response = await client.DeleteAsync(Path(id), ct);
+                if (response.StatusCode == HttpStatusCode.NotFound) return true;
+                response.EnsureSuccessStatusCode();
+                return true;
+            }, ct);
 
         public async Task<WorkerSessionSnapshot> ResumeAsync(string id, CancellationToken ct = default)
             => await PostAsync(Path(id) + "/resume", new { }, ct);
@@ -206,12 +284,13 @@ namespace OpenLoop.Service.Web
         private static string Path(string id) => "/api/sessions/" + Uri.EscapeDataString(id ?? "");
 
         private async Task<WorkerSessionSnapshot> PostAsync(string path, object body, CancellationToken ct)
-        {
-            using var response = await _http.PostAsJsonAsync(path, body, BusProtocol.Json, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct);
-        }
+            => await OnceAsync(async client =>
+            {
+                using var response = await client.PostAsJsonAsync(path, body, BusProtocol.Json, ct);
+                if (response.StatusCode == HttpStatusCode.NotFound) return null;
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<WorkerSessionSnapshot>(BusProtocol.Json, ct);
+            }, ct);
 
         public void Dispose()
         {

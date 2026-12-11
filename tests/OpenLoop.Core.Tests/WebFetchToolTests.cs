@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http;
+using System.Text;
 using OpenLoop.Core.Tools;
 using OpenLoop.Core.Tools.Builtin;
 using Xunit;
@@ -64,13 +66,67 @@ namespace OpenLoop.Core.Tests
         [Fact]
         public async Task CapsFetchesPerRun()
         {
-            var tool = new WebFetchTool();
+            var tool = Stubbed(_ => Ok("<p>ok</p>"));
             for (int i = 0; i < 8; i++)
-                await tool.ExecuteAsync(Url("http://127.0.0.1/"), CancellationToken.None);
+            {
+                var r = await tool.ExecuteAsync(Url($"http://example.com/{i}"), CancellationToken.None);
+                Assert.True(r.Ok);
+            }
 
-            var result = await tool.ExecuteAsync(Url("http://127.0.0.1/"), CancellationToken.None);
+            var result = await tool.ExecuteAsync(Url("http://example.com/9"), CancellationToken.None);
             Assert.False(result.Ok);
             Assert.Contains("用满", result.Error);
+        }
+
+        /// <summary>假 HTTP 栈：不走真实网络。两个客户端共用同一 handler，方便按请求注入响应。</summary>
+        private static WebFetchTool Stubbed(Func<HttpRequestMessage, HttpResponseMessage> handle, int maxFetches = 8)
+        {
+            var handler = new StubHandler(request => Task.FromResult(handle(request)));
+            var client = new HttpClient(handler);
+            return new WebFetchTool(null, false, maxFetches, null, null, client, client);
+        }
+
+        private static HttpResponseMessage Ok(string body, string mediaType = "text/html")
+        {
+            var content = new StringContent(body, Encoding.UTF8, mediaType);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        }
+
+        private sealed class StubHandler : HttpMessageHandler
+        {
+            private readonly Func<HttpRequestMessage, Task<HttpResponseMessage>> _handle;
+            public StubHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handle) => _handle = handle;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+                => _handle(request);
+        }
+
+        [Fact]
+        public async Task FailedFetchesDoNotConsumeQuota()
+        {
+            var tool = Stubbed(request => request.RequestUri.AbsolutePath == "/broken"
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                : Ok("<p>ok</p>"));
+
+            var failed = await tool.ExecuteAsync(Url("http://example.com/broken"), CancellationToken.None);
+            Assert.False(failed.Ok);
+
+            var result = await tool.ExecuteAsync(Url("http://example.com/ok"), CancellationToken.None);
+            Assert.True(result.Ok);
+        }
+
+        [Fact]
+        public async Task NonTextContentDoesNotConsumeQuota()
+        {
+            var tool = Stubbed(request => request.RequestUri.AbsolutePath == "/logo"
+                ? Ok("\u0089PNG-not-really", "image/png")
+                : Ok("<p>ok</p>"));
+
+            var failed = await tool.ExecuteAsync(Url("http://example.com/logo"), CancellationToken.None);
+            Assert.False(failed.Ok);
+            Assert.Contains("内容类型", failed.Error);
+
+            var result = await tool.ExecuteAsync(Url("http://example.com/ok"), CancellationToken.None);
+            Assert.True(result.Ok);
         }
 
         [Theory]

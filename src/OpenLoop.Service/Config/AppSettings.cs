@@ -273,6 +273,9 @@ namespace OpenLoop.Service.Config
         /// <summary>上次选中的标签页键（OpenTabs 里的一个）；空 = 会话总览。</summary>
         public string ActiveTab { get; set; } = "";
 
+        /// <summary>固定到页签栏头部的会话（键同 OpenTabs：w|会话id / l|工作区|Loop会话id）。</summary>
+        public List<string> PinnedTabs { get; set; } = [];
+
         /// <summary>配色：light / dark / grayblue。</summary>
         public string Theme { get; set; } = "light";
 
@@ -394,6 +397,7 @@ namespace OpenLoop.Service.Config
             settings.DecisionModel ??= "";
             settings.DisabledModels ??= [];
             settings.OpenTabs ??= [];
+            settings.PinnedTabs ??= [];
 
             if (settings.Providers.Count == 0 && !string.IsNullOrWhiteSpace(settings.BaseUrl))
             {

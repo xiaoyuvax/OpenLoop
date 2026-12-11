@@ -1,6 +1,8 @@
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.Messages;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Loop;
+using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
 using Xunit;
 
@@ -339,6 +341,33 @@ namespace OpenLoop.Service.Tests
             host2.Create(_workspace, "m1", "", Settings, id: "loop-init02");
             // ResumeCollab 在 Create 内部触发；不抛异常即接管成功（监测循环在后台）
             Assert.NotNull(host2.Get("loop-init02"));
+        }
+
+        [Fact]
+        public void MonitorCollab_Resume_Rebuilds_Sessions_From_History()
+        {
+            // I 重启后协作会话只在落盘历史与衍生关系里，新宿主的内存是空的。
+            // resume（含显式 sessions）要立刻把它们建回来，否则壳的会话列表与「还有几个在跑」都是空的，
+            // 要等下一个轮询间隔才由 Tail 补上——用户看到的正是「视图没重建」（F-d31b9d5b）。
+            string peer = AgentIdentity.IdFor("I", "resume01");
+            ChatHistory.Write(_workspace, peer,
+            [
+                new ChatEntry { User = "做活", Assistant = "做完了" }
+            ]);
+            SessionLineage.Link(new SessionLink
+            {
+                Id = peer, Role = "loop", Workspace = _workspace,
+                SourceId = "loop-init03", SourceRole = "loop", SourceWorkspace = _workspace,
+                Purpose = SessionLineage.Collab
+            });
+
+            var host = new LoopSessionHost();
+            host.Create(_workspace, "m1", "", Settings, id: "loop-init03");
+            Assert.Null(host.Get(peer));
+
+            host.MonitorCollab("loop-init03", [peer], resume: true);
+
+            Assert.NotNull(host.Get(peer));
         }
 
         [Fact]

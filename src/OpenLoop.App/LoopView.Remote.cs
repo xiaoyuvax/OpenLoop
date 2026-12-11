@@ -77,12 +77,17 @@ namespace OpenLoop.App
 
         /// <summary>运行中提交/入队：交给 I 的 /messages 入 Pending（唯一真相源），回包镜像；壳不再本机入队/打断。</summary>
         private async Task EnqueueViaIAsync(string text, string tag, bool immediate,
-            IReadOnlyList<string> files, string noticeKind)
+            IReadOnlyList<string> files, string noticeKind, bool fromUser = false)
         {
+            // TCF：排队中的用户消息与直接发送同一口径——目标变了才带一次启用提示；
+            // 发不出去时恢复的是用户正文，不是拼了说明的那一份。
+            string body = text;
+            bool sent = false;
+            if (fromUser) body = WithTargetDirective(text, out sent);
             LoopSessionSnapshot snapshot = null;
             try
             {
-                snapshot = await PostEnsuringSessionAsync(() => SessionClient.SessionSendAsync(_sessionId, tag ?? "task", text,
+                snapshot = await PostEnsuringSessionAsync(() => SessionClient.SessionSendAsync(_sessionId, tag ?? "task", body,
                     CancellationToken.None, immediate: immediate, imageModel: _imageModel, paths: files,
                     context: MentionPicker.Context(text, MentionTargets(), SessionView.MentionTurns(_workspace)),
                     noticeKind: noticeKind));
@@ -96,6 +101,7 @@ namespace OpenLoop.App
             }
             if (snapshot != null)
             {
+                if (sent) _targetPane.CommitDirective();
                 // 消息已成功入队：镜像失败只是视图没跟上，别弹「排队失败」误导、也别把正文放回输入框（会重复发送）
                 try { ApplyLoopSnapshot(snapshot); }
                 catch (Exception ex) { AppLog.Warn("排队后镜像快照失败：" + ex.Message); }
@@ -262,7 +268,7 @@ namespace OpenLoop.App
         /// noticeKind 非空 = 宿主消息（协作提示/自愈「继续」）：不折叠样式会丢，必须独立于 tag 传递。
         /// </summary>
         private async void SendRemoteAsync(string tag, string text, List<string> attachments = null,
-            bool fromComposer = false, bool immediate = false, string noticeKind = null)
+            bool fromComposer = false, bool immediate = false, string noticeKind = null, bool directiveSent = false)
         {
             if (_running) return;
             if (string.IsNullOrWhiteSpace(text) && (attachments == null || attachments.Count == 0)) return;
@@ -310,6 +316,7 @@ namespace OpenLoop.App
                     context: MentionPicker.Context(text, MentionTargets(), SessionView.MentionTurns(_workspace)),
                     noticeKind: noticeKind);
                 if (snapshot == null) throw new InvalidOperationException("I 上找不到这个会话");
+                if (directiveSent) _targetPane.CommitDirective();
                 if (attachments is { Count: > 0 } && fromComposer)
                 {
                     _attachments.Clear();
@@ -434,7 +441,9 @@ namespace OpenLoop.App
                 _lblDCost.Text = Localization.T("Cost") + $": {(cost.HasValue ? cost.Value.ToString("0.0000") : "—")} · {steps} {Localization.T("Steps")}";
             }
 
-            if (outcome == "ok" && (snapshot?.Waiting ?? Waiting) == 0)
+            // 后台命令或协作监测还在等回调：本轮只是收尾，不弹「任务完成」（与 Worker 侧同一口径）
+            if (outcome == "ok" && (snapshot?.Waiting ?? Waiting) == 0
+                && (snapshot?.CollabWaiting ?? CollabWaiting) == 0)
                 Notify(Localization.T("任务完成"), string.Format(Localization.T("StepsCostLine"), remoteTurn?.Steps ?? 0, snapshot?.Cost?.ToString("0.0000") ?? "—"));
             else if (outcome == "budget")
                 Notify(Localization.T("预算用尽"), Localization.T("本次执行到达步数上限。"), error: true);

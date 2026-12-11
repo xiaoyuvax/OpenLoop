@@ -109,31 +109,40 @@ namespace OpenLoop.Core.Agent
             int keep = Math.Max(1, keepRecent);
             if (rest.Count <= keep) return (head, new List<LlmMessage>(), rest);
 
-            // 从末尾往前留：先按条数，再按 token 预算；最后一条无论多大都留下（否则没有上下文）
+            // 从末尾往前按「配对单元」留：assistant(tool-call)+user(tool-result) 是一个整体，
+            // 拆开会让模型看到只有调用没有结果（或反过来）的残对。一趟累加、超预算即停——
+            // 预算回溯与配对对齐合并在同一趟里，不再互相打架（早先先按预算回溯、再把
+            // 巨型 tool-result 的配对整体拉回窗口，尾部被重新撑到 33k、每轮空转打摘要）。
+            // 至少保留 1 个单元（否则没有上下文）。
             int start = rest.Count;
             int tokens = 0;
             while (start > 0 && rest.Count - start < keep)
             {
-                int next = EstimateTokens(rest[start - 1].Content) + 4;
-                if (rest.Count - start > 0 && keepTokens > 0 && tokens + next > keepTokens) break;
-                tokens += next;
-                start--;
-            }
-
-            // 预算超支回溯：已装下的尾部可能仍超预算（最近几条全是巨型 tool-result 时，
-            // 实测 33k 的尾巴把窗口占满，压缩换掉中间也降不下来，每轮空转打一次模型摘要）。
-            // 超出部分放回 middle 交给摘要，让尾部真正受 token 预算约束；至少留 1 条（否则没有上下文）。
-            if (keepTokens > 0)
-            {
-                while (start > 0 && rest.Count - start > 1 && tokens > keepTokens)
+                // 当前单元：从末尾往前数，若倒数第二条是 tool-call、末条是它的 tool-result，整体算一个单元；
+                // 否则末条（assistant 普通回复 / 孤立的 tool-result / 普通 user）自己算一个单元。
+                int unitStart = start - 1;
+                if (unitStart > 0 && IsToolResult(rest[start - 1])
+                    && rest[unitStart - 1]?.Content != null
+                    && rest[unitStart - 1].Content.StartsWith("tool-call:", StringComparison.Ordinal))
                 {
-                    tokens -= EstimateTokens(rest[start].Content) + 4;
-                    start++;
+                    unitStart--;
                 }
+
+                int unitTokens = EstimateTokens(rest[unitStart].Content) + 4;
+                for (int k = unitStart + 1; k < start; k++)
+                    unitTokens += EstimateTokens(rest[k].Content) + 4;
+
+                // 已装下 1 个单元后，再加就超预算 → 停在这里（把当前单元留作最后一个）；
+                // 单条消息本身巨大也整体留下（不允许从中间劈开），预算只在单元边界上生效。
+                if (rest.Count - start > 0 && keepTokens > 0 && tokens + unitTokens > keepTokens)
+                    break;
+
+                tokens += unitTokens;
+                start = unitStart;
             }
 
-            if (start == rest.Count) start = rest.Count - 1;
-            while (start > 0 && IsToolResult(rest[start])) start--;
+            // 尾部起点永远落在「单元的头部」上（tool-call 或普通消息），不再可能指向 tool-result：
+            // 配对在累加时已整体计入，这里不需要也不能再回退。
             var tail = rest.Skip(start).ToList();
             var middle = rest.Take(start).ToList();
             return (head, middle, tail);

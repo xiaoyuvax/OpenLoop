@@ -2,6 +2,7 @@ using System.Text;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
+using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Source;
@@ -128,6 +129,10 @@ namespace OpenLoop.Service.Loop
             }
 
             if (ids.Count == 0) return "没有可监测的协作会话：先用 CollabStart 启动，或用 sessions 指定 id；恢复旧协作传 resume=true";
+
+            // resume 之后视图就该回来：I 重启后协作会话在内存里没有（懒建），
+            // 只靠监测首轮 Tail 补的话要等一个轮询间隔，期间壳的会话列表与「还有几个在跑」都是空的。
+            foreach (string id in ids) EnsureSession(id);
 
             var watch = new CollabWatch { Initiator = initiatorId, Workspace = initiator.Workspace, Sessions = ids, Resumed = resume };
             // 恢复时保留上一批的签名，避免刚接手就把同一条「已结束」再报一遍；自动识别到进展仍会汇报。
@@ -344,9 +349,10 @@ namespace OpenLoop.Service.Loop
         /// <summary>轮询用的轻量投影：状态与计数照旧，轮次只留最后一轮（状态行要的那几个字段）。</summary>
         private LoopSessionSnapshot Tail(string id)
         {
+            var session = EnsureSession(id);
+            if (session == null) return null;
             lock (_lock)
             {
-                if (!_sessions.TryGetValue(id ?? "", out var session)) return null;
                 var s = snapshot(session);
                 var last = session.Turns.LastOrDefault();
                 // session.Steps 只在轮次收尾时写回：跑的这轮按 turn.Steps 报真实进度
@@ -364,6 +370,34 @@ namespace OpenLoop.Service.Loop
                         }
                     ];
                 return s;
+            }
+        }
+
+        /// <summary>
+        /// 取会话：在内存里就直接用；I 重启后 Loop 会话是懒建的（内存空），按衍生关系里的工作区
+        /// 从对话历史建回来，监测才看得见「还在跑」而不是首轮就报「会话已不存在」并收工。
+        /// 建不回来（没有落盘历史、不是本工作区的会话）才返回 null。
+        /// </summary>
+        private Session EnsureSession(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            lock (_lock)
+                if (_sessions.TryGetValue(id, out var live)) return live;
+
+            var link = SessionLineage.Get(id);
+            string workspace = link?.Workspace;
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)) return null;
+            if (!File.Exists(ChatHistory.PathFor(workspace, id))) return null;
+            try
+            {
+                // 建会话只为了看状态：别再顺带打模型起标题、也别在这里重新登记监测
+                var snapshot = Create(workspace, null, null, () => AppSettings.Load(), id, autoTitle: false);
+                lock (_lock) return _sessions.TryGetValue(id ?? "", out var created) ? created : null;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("协作监测重建会话失败：" + id + "：" + ex.Message);
+                return null;
             }
         }
 

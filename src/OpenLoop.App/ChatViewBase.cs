@@ -346,6 +346,10 @@ namespace OpenLoop.App
         internal abstract bool QuotaOnLastTurn { get; }
         /// <summary>当前工作区（取技能命令用）。</summary>
         internal abstract string ComposerWorkspace { get; }
+        /// <summary>被 Stop 暂停、还在等恢复的排队队列（批量「继续」与行内按钮同一判据，Worker/Loop 两侧同源）。</summary>
+        internal abstract bool QueuePaused { get; }
+        /// <summary>恢复被 Stop 暂停的队列：Worker 走 A 的 /resume，Loop 走 I 的 /resume。</summary>
+        internal abstract void ResumeQueue();
 
         /// <summary>展开右侧栏并切到「Puppet」页（Action 清单）：页默认不存在，第一次打开时才插入。</summary>
         public void ShowPuppetActions()

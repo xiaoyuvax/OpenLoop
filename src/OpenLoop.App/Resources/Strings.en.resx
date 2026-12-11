@@ -467,6 +467,9 @@ Allow?</value>
   <data name="IterCancelledLog" xml:space="preserve">
     <value>Cancelled.</value>
   </data>
+  <data name="IterCloseBackground" xml:space="preserve">
+    <value>Close (keeps running)</value>
+  </data>
   <data name="IterColAction" xml:space="preserve">
     <value>Action</value>
   </data>
@@ -478,6 +481,9 @@ Allow?</value>
   </data>
   <data name="IterColTarget" xml:space="preserve">
     <value>Target</value>
+  </data>
+  <data name="IterCommitBackgroundHint" xml:space="preserve">
+    <value>You can close this window: commit and push keep running in the background; failures are written to the log (tray menu "Logs").</value>
   </data>
   <data name="IterCommitErrorLog" xml:space="preserve">
     <value>Commit error: </value>
@@ -1853,6 +1859,12 @@ The whole folder will be deleted and cannot be restored:
   <data name="继续" xml:space="preserve">
     <value>Continue</value>
   </data>
+  <data name="批量操作" xml:space="preserve">
+    <value>Bulk actions</value>
+  </data>
+  <data name="关闭" xml:space="preserve">
+    <value>Close</value>
+  </data>
   <data name="停止" xml:space="preserve">
     <value>Stop</value>
   </data>
@@ -2812,6 +2824,9 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="筛选可Puppet核验项" xml:space="preserve">
     <value>Filter Puppet-verifiable</value>
+  </data>
+  <data name="停止筛选" xml:space="preserve">
+    <value>Stop filtering</value>
   </data>
   <data name="启动核验会话" xml:space="preserve">
     <value>Start check session</value>
@@ -3829,5 +3844,17 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   </data>
   <data name="TempCleanFailed" xml:space="preserve">
     <value>These categories could not be removed (close whatever holds the files and retry):</value>
+  </data>
+  <data name="固定到头部" xml:space="preserve">
+    <value>Pin to head</value>
+  </data>
+  <data name="解除固定" xml:space="preserve">
+    <value>Unpin</value>
+  </data>
+  <data name="已固定到头部" xml:space="preserve">
+    <value>Pinned to head</value>
+  </data>
+  <data name="已解除固定" xml:space="preserve">
+    <value>Unpinned</value>
   </data>
 </root>

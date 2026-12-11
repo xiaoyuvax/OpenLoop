@@ -54,6 +54,32 @@ namespace OpenLoop.Service.Worker
                         + $"模型={(string.IsNullOrWhiteSpace(model) ? "(空)" : model)} 错误={first}");
         }
 
+        /// <summary>
+        /// 失败轮收尾的唯一入口：判定留痕 + 触发换节点，一起做、自己兜住异常。
+        /// 调用方必须在**拿到本轮结果后立刻**调它，早于任何别的收尾动作——这条路径以前跟着锁内整理、
+        /// 连续失败护栏、队列续发、安全回顾一起跑，任一处抛异常就整段静默消失，日志里只剩
+        /// 「Loop 轮执行失败」而没有任何判定行（2026-12-10 / 12-11 连续三次踩到）。
+        /// 只观察 + 触发，不改收尾的其它行为。
+        /// </summary>
+        internal static void Recover(string role, string sessionId, string workspace, string outcome, string error,
+            string model, Func<int?> userEpoch, Func<string, bool> sendContinue, Action<string> notice)
+        {
+            try
+            {
+                Trace(role, sessionId, workspace, outcome, error, model);
+                if (outcome == "error"
+                    && OpenLoop.Core.Messages.ServerNotice.IsFreeLimit(error)
+                    && OpenLoop.Core.Store.FeatureCatalog.PolicyOf(workspace).FreeLimitRecovery)
+                {
+                    TryStart(sessionId, model, userEpoch, sendContinue, notice);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("免费额度自愈入口失败：" + ex.Message);
+            }
+        }
+
         private enum WaitResult { Ready, Retry, Cancelled, Exhausted }
 
         /// <summary>

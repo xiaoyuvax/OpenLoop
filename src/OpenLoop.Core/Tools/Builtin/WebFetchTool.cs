@@ -23,6 +23,9 @@ namespace OpenLoop.Core.Tools.Builtin
         private static readonly HttpClient Http = CreateClient(useProxy: true);
         private static readonly HttpClient HttpDirect = CreateClient(useProxy: false);
 
+        private readonly HttpClient _http;
+        private readonly HttpClient _httpDirect;
+
         /// <summary>直连兜底：系统代理（VPN）握手失败时 zcurl 类工具走直连常能成功，WebFetch 也保留同一条路。</summary>
         private static HttpClient CreateClient(bool useProxy) => new(new HttpClientHandler
         {
@@ -44,12 +47,22 @@ namespace OpenLoop.Core.Tools.Builtin
 
         public WebFetchTool(ApprovalHandler approve = null, bool requireApproval = false, int maxFetches = 8,
             string workspace = null, string sessionId = null)
+            : this(approve, requireApproval, maxFetches, workspace, sessionId,
+                  Http, HttpDirect)
+        {
+        }
+
+        /// <summary>测试注入：接管 HTTP 栈（StubHandler 式假响应），绕过真实网络。生产路径默认用静态客户端。</summary>
+        internal WebFetchTool(ApprovalHandler approve, bool requireApproval, int maxFetches,
+            string workspace, string sessionId, HttpClient http, HttpClient httpDirect)
         {
             _approve = approve;
             _requireApproval = requireApproval;
             _maxFetches = Math.Max(1, maxFetches);
             _workspace = workspace;
             _sessionId = sessionId;
+            _http = http;
+            _httpDirect = httpDirect;
         }
 
         public string Name => "WebFetch";
@@ -105,7 +118,9 @@ namespace OpenLoop.Core.Tools.Builtin
                 return AgentToolResult.Success(
                     $"（同 URL 本轮已抓过：全文存 {cached}，需要细节用 ReadFile 按路径+offset 读取）");
 
-            if (Interlocked.Increment(ref _fetches) > MaxFetches)
+            // 配额只按成功抓取计：这里只查「是否已用满」（不递增），失败/超时/被拒/非文本都不消耗；
+            // 成功解码正文后才在返回处 CompareExchange 占位，并发下不超卖。
+            if (Volatile.Read(ref _fetches) >= MaxFetches)
                 return AgentToolResult.Failure(
                     $"本轮 WebFetch 已用满 {MaxFetches} 次：先把已取到的信息用起来，不要继续连续抓取。" +
                     "注意：一次成功的抓取就能覆盖「页面核心内容 + 其余在本地缓存」；对同一站点的不同页面请优先读已收编的缓存，" +
@@ -123,13 +138,13 @@ namespace OpenLoop.Core.Tools.Builtin
                     HttpResponseMessage response;
                     try
                     {
-                        response = await Http.SendAsync(BuildRequest(uri), HttpCompletionOption.ResponseHeadersRead, ct);
+                        response = await _http.SendAsync(BuildRequest(uri), HttpCompletionOption.ResponseHeadersRead, ct);
                     }
                     catch (HttpRequestException) when (useProxy)
                     {
                         // 系统代理（VPN/自建代理）握手失败：换直连重试一次，与 zcurl 的 --no-proxy 默认行为对齐。
                         useProxy = false;
-                        response = await HttpDirect.SendAsync(BuildRequest(uri), HttpCompletionOption.ResponseHeadersRead, ct);
+                        response = await _httpDirect.SendAsync(BuildRequest(uri), HttpCompletionOption.ResponseHeadersRead, ct);
                     }
                     int code = (int)response.StatusCode;
                     if (code is 301 or 302 or 303 or 307 or 308)
@@ -151,6 +166,9 @@ namespace OpenLoop.Core.Tools.Builtin
 
                     byte[] bytes = await ReadLimitedAsync(response, ct);
                     string body = Decode(bytes, response.Content.Headers.ContentType?.CharSet);
+                    if (!TryClaimFetchSlot())
+                        return AgentToolResult.Failure(
+                            $"本轮 WebFetch 已用满 {MaxFetches} 次：先把已取到的信息用起来，不要继续连续抓取。");
                     return AgentToolResult.Success(Collect(uri, body, mediaType, maxChars));
                 }
             }
@@ -162,6 +180,22 @@ namespace OpenLoop.Core.Tools.Builtin
             {
                 return AgentToolResult.Failure("抓取失败：" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// 成功抓取后占一个配额槽。CompareExchange 保证并发下不超卖：只把 0..MaxFetches-1 递增成
+        /// 已占用，已满（&gt;= MaxFetches）时不动计数器、返回 false。失败路径不调用它，失败不消耗配额。
+        /// </summary>
+        private bool TryClaimFetchSlot()
+        {
+            int current = Volatile.Read(ref _fetches);
+            while (current < MaxFetches)
+            {
+                int observed = Interlocked.CompareExchange(ref _fetches, current + 1, current);
+                if (observed == current) return true;
+                current = observed;
+            }
+            return false;
         }
         /// <summary>
         /// 组装返回文本。完整正文超过阈值（或截断视图丢弃太多）时全文收编到本地缓存（可逆，模型用 ReadFile 取片段），

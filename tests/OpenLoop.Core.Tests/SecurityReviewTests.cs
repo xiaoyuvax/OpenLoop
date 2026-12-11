@@ -176,6 +176,28 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.Contains(events, e => e.Signal == SecuritySignal.OutsideWorkspace);
     }
 
+    /// <summary>
+    /// ownRoots（本角色读边界内的应用自产数据根）：读其中的会话落盘与日志不算「工作区外访问」，
+    /// 根之外的路径照旧算；不给 ownRoots 时一行也不少（Worker 读别的项目的会话仍算越界，F-c6ec15f3）。
+    /// </summary>
+    [Fact]
+    public void Classify_lets_own_data_roots_through_but_not_anything_else()
+    {
+        string baseDir = Path.Combine(Path.GetTempPath(), "openloop-security-ownroots", Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(baseDir, "OpenLoop");
+        string chats = Path.Combine(data, "chats", "c4873abed84de5b7.json");
+        string outside = Path.Combine(baseDir, "OtherApp", "secret.txt");
+
+        Assert.Empty(SecurityReview.Classify(_root, "ReadFile", "path=" + chats, [data]));
+        Assert.Empty(SecurityReview.Classify(_root, "ReadFile", new Dictionary<string, object>
+            { ["path"] = chats }, [data]));
+
+        Assert.Contains(SecurityReview.Classify(_root, "ReadFile", "path=" + outside, [data]),
+            e => e.Signal == SecuritySignal.OutsideWorkspace);
+        Assert.Contains(SecurityReview.Classify(_root, "ReadFile", "path=" + chats),
+            e => e.Signal == SecuritySignal.OutsideWorkspace);
+    }
+
     [Fact]
     public void Review_prompt_asks_for_one_line_conclusion_and_keeps_details_in_findings()
     {

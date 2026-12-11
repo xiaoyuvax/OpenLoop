@@ -7,7 +7,7 @@
     <LangVersion>13</LangVersion>
     <RootNamespace>OpenLoop.Shell.Common</RootNamespace>
     <AssemblyName>OpenLoop.Shell.Common</AssemblyName>
-    <Version>0.1.20</Version>
+    <Version>0.1.21</Version>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 

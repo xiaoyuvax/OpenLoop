@@ -41,6 +41,34 @@ namespace OpenLoop.App
         /// 存活视图超过上限时把最久没看的空闲视图 Book 降级成轮数计数，点开时再按 chats 文件重建。</summary>
         private readonly Dictionary<LoopView, long> _loopBookTouch = new();
         private const int LoopBookLimit = 12;
+        /// <summary>
+        /// 关标签那一刻被守卫挡下、还没释放掉的 Loop 视图（按 <see cref="LoopKey"/>）：
+        /// 交 3 秒节拍复检（<see cref="RetryPendingLoopReleases"/>），条件满足后照样放下。
+        /// </summary>
+        private readonly HashSet<string> _loopReleasePending = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>
+        /// 用户主动关掉标签且视图已释放的协作 Loop 会话（LoopKey）：3 秒一次的 Loop 同步不再补建标签页
+        /// （已结束协作会话的 Parent 永远在，不记的话关掉 3 秒后又被摆回来）。用户点列表/通知「打开会话」时移除。
+        /// </summary>
+        private readonly HashSet<string> _loopClosedByUser = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 同一批协作会话只摆进平铺页一次（Worker 与 Loop 侧共用）：全成员都已登记返回 false；
+        /// 有新成员就把本批全部登记并返回 true。Parent 在会话结束后一直在，不按批去重的话
+        /// 每 3 秒同步都会重建平铺页。
+        /// </summary>
+        private bool MarkCollabSeenOnce(IEnumerable<string> memberIds)
+        {
+            List<string> batch = null;
+            foreach (var id in memberIds)
+            {
+                if (_collabSeen.Contains(id)) continue;
+                (batch ??= []).Add(id);
+            }
+            if (batch == null) return false;
+            foreach (var id in batch) _collabSeen.Add(id);
+            return true;
+        }
         private readonly Dictionary<string, (PuppetView View, AntdUI.TabPage Page)> _puppets = new(StringComparer.Ordinal);
         private Session _lastSession;
         private bool _closing;
@@ -968,6 +996,10 @@ namespace OpenLoop.App
 
             if (title != null) LoopIndex.Rename(target, id, title, seed: seedTitle);
 
+            // 用户显式打开（总览/表格/关系图/搜索跳转）＝撤销「主动关闭」标记；自动补建被守卫挡在调用方，
+            // 到不了这里。不清的话关闭→重开→再关闭的循环里标记虽然幂等，语义上却是「开着还当关着」。
+            _loopClosedByUser.Remove(key);
+
             var view = new LoopView { Dock = DockStyle.Fill };
             // 没选中的 Loop 页先暂停渲染：Initialize 读历史的那次全量构建也不要白做（与 EnsureView 同口径）
             view.SetActive(select);
@@ -1285,6 +1317,8 @@ namespace OpenLoop.App
 
         private void OnWorkerSyncTick(object sender, EventArgs e)
         {
+            // 关标签时被守卫挡下的 Loop 视图在这里复检（同一节拍，不另起 Timer）
+            RetryPendingLoopReleases();
             _ = SyncWorkerSessionsAsync();
             CheckAutoIterate();
         }
@@ -2638,8 +2672,7 @@ namespace OpenLoop.App
                 // 同一批协作会话只摆一次：Parent 会一直在，别每 3 秒重建一次页面；新一批协作再摆
                 foreach (var (parent, members) in collab)
                 {
-                    if (members.All(m => _collabSeen.Contains(m.Id))) continue;
-                    foreach (var member in members) _collabSeen.Add(member.Id);
+                    if (!MarkCollabSeenOnce(members.Select(m => m.Id))) continue;
                     var initiator = _sessions.FirstOrDefault(s => s.Id == parent);
                     if (initiator != null) OpenCollabView(initiator, members);
                 }
@@ -2673,8 +2706,12 @@ namespace OpenLoop.App
                 {
                     if (brief?.Id == null) continue;
                     var view = LoopOf(brief.Id);
-                    // I 侧起的协作会话：壳里没有视图时补建一个，否则它既不进会话列表也没有平铺页可摆
-                    if (view == null && !string.IsNullOrWhiteSpace(brief.Parent))
+                    // I 侧起的协作会话：壳里没有视图时补建一个，否则它既不进会话列表也没有平铺页可摆。
+                    // 只补仍在运行的成员：已结束协作的 Parent 永远在，不设限的话关掉的标签 3 秒后
+                    // 又被摆回标签栏（重启壳也一样）。用户主动关掉的运行中协作由 _loopClosedByUser 挡。
+                    if (view == null && !string.IsNullOrWhiteSpace(brief.Parent)
+                        && string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase)
+                        && !_loopClosedByUser.Contains(LoopKey(brief.Workspace, brief.Id)))
                         view = EnsureLoop(brief.Workspace, select: false, sessionId: brief.Id);
                     if (view == null || view.IsDisposed) continue;
                     // 空闲但还有后台命令在跑：标签页换成「等待回调」图标、标题带「· 后台 N」；
@@ -2683,6 +2720,10 @@ namespace OpenLoop.App
                     view.Sleeping = brief.Sleeping;
                     if (sleepingChanged) RefreshOverview();
                     ApplyBackground(view, brief);
+                    // I 侧已不跑而本地还挂着「运行中」（跟随外部轮次断线后的残留）：复位，别让标签页
+                    // 一直呼吸、列表一直显示运行中（≙ Worker 侧的 stale 复位）
+                    if (!string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase))
+                        view.ResetStaleRunning();
                     if (_loops.TryGetValue(LoopKey(view.Workspace, view.SessionId), out var entry))
                     {
                         UpdateLoopTabText(entry);
@@ -2708,8 +2749,7 @@ namespace OpenLoop.App
                 // 同一批协作会话只摆一次（Parent 会一直在，别每 3 秒重建页面）；新一批协作再摆
                 foreach (var (parent, members) in loopCollab)
                 {
-                    if (members.All(m => _collabSeen.Contains(m.SessionId))) continue;
-                    foreach (var member in members) _collabSeen.Add(member.SessionId);
+                    if (!MarkCollabSeenOnce(members.Select(m => m.SessionId))) continue;
                     // 主控会话没开着也要建出视图：平铺页固定把它排第一，标题取它的
                     var initiator = LoopOf(parent)
                         ?? EnsureLoop(members[0].Workspace, select: false, sessionId: parent);
@@ -3266,6 +3306,7 @@ namespace OpenLoop.App
                 _grid.OpenRequested += ShowSession;
                 _grid.LoopRequested += (workspace, sessionId) => EnsureLoop(workspace, true, sessionId);
                 _grid.HitRequested += (owner, hit) => JumpToHit(owner, hit);
+                _grid.CloseRequested += CloseGridView;
                 _gridPage = new AntdUI.TabPage
                 {
                     Text = Localization.T("表格视图"),
@@ -3290,6 +3331,39 @@ namespace OpenLoop.App
             }
             _tabs.SelectTab(_gridPage);
             return OperationResult.Success("已打开表格视图");
+        }
+
+        /// <summary>
+        /// 表格视图批量「关闭」：普通标签页直接关；平铺方块摘掉；独立窗口先搬回标签页再关。
+        /// 一律等价于关掉页面——会话与正在跑的任务继续。
+        /// </summary>
+        private void CloseGridView(object owner)
+        {
+            object target = owner switch
+            {
+                LoopRef loop => _loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var entry) ? entry.View : null,
+                _ => owner
+            };
+            if (target == null) return;
+
+            foreach (var tiledPage in TiledPages())
+            {
+                var tiled = (TiledView)tiledPage.Tag;
+                var item = tiled.Items.FirstOrDefault(i => ReferenceEquals(i.Owner, target));
+                if (item == null) continue;
+                tiled.Remove(item);
+                return;
+            }
+
+            if (_floatingWindows.ContainsKey(target)) DockFloatingBack(target);
+
+            AntdUI.TabPage page = target switch
+            {
+                Session session => session.Page,
+                LoopView loopView => _loops.TryGetValue(LoopKey(loopView.Workspace, loopView.SessionId), out var live) ? live.Page : null,
+                _ => null
+            };
+            if (page != null && _tabs.Pages.Contains(page)) CloseTab(page);
         }
 
         /// <summary>
@@ -4167,23 +4241,90 @@ namespace OpenLoop.App
         /// 标题/步数仍在 loops.json 里）。只在确实停手时做——运行中、旁路在跑、还在平铺视图里显示、
         /// 正在独立窗口里、输入框有草稿的，视图都得留着，否则会打断这一轮或丢未发送内容。
         /// 与 <see cref="ReleaseSessionView"/> 同一口径，区别只有 Loop 轮跑在 I：壳放掉视图不影响它继续跑。
+        /// 守卫成立时不再一走了之，而是记进 <see cref="_loopReleasePending"/> 由节拍复检（F-d31b9d5b）。
         /// </summary>
         private void ReleaseLoopView(LoopView view)
         {
-            if (view == null || view.IsDisposed) return;
-            if (view.Busy) return;
-            if (view.TargetPane is { IsDirty: true }) return;   // 未保存的目标编辑在控件里，丢掉就没了
-            if (view.HasDraft) return;
-            if (InTiled(view)) return;
-            if (_floatingWindows.ContainsKey(view)) return;
+            if (view == null) return;
             string key = LoopKey(view.Workspace, view.SessionId);
-            if (!_loops.TryGetValue(key, out var entry)) return;
+            if (view.IsDisposed || !_loops.TryGetValue(key, out var entry) || !ReferenceEquals(entry.View, view))
+            {
+                _loopReleasePending.Remove(key);
+                return;
+            }
 
+            // 页面又挂回标签栏了（用户重开、通知里点了「打开会话」）：视图正在显示，待释放作废。
+            // 只看 _tabs.Pages：从标签栏移除后 pages 立即不含它，而 Parent 什么时候被置空由 AntdUI 决定，不可靠
+            if (_tabs.Pages.Contains(entry.Page))
+            {
+                _loopReleasePending.Remove(key);
+                return;
+            }
+            if (!CanReleaseLoopView(view))
+            {
+                _loopReleasePending.Add(key);
+                return;
+            }
+
+            _loopReleasePending.Remove(key);
             _loops.Remove(key);
+            // 用户关掉过的协作会话不再被 3 秒同步自动摆回标签栏（守卫在 SyncLoopSessionsAsync）：
+            // 与 Worker 侧同一口径——A 的会话同步只登记元数据、从不自动开标签页
+            _loopClosedByUser.Add(key);
             if (_loopView == view) { _loopView = null; _loopPage = null; }
             entry.Page?.Controls.Remove(view);
-            // 不调 Shutdown：它会给留言板发「会话结束」，而这条 Loop 会话在 I 里还活着，只是壳不再看它
+            // 不调 Shutdown：它会给留言板发「会话结束」，而这条 Loop 会话在 I 里还活着，只是壳不再看它。
+            // 释放条件是「确实停手」（!Busy，轮次与旁路都不在跑），停手只说明这一刻没在跑，
+            // 会话本身仍是活的、能被 /new、协作、ReadSession 唤起；发「会话结束」会把板上一条活会话标死。
             view.Dispose();
+            ReleaseLoopPage(entry.Page);
+        }
+
+        /// <summary>
+        /// 这个 Loop 视图现在能不能放下：运行中/旁路在跑、目标面板有未保存编辑、输入框有草稿、
+        /// 摆在平铺方块或独立窗口里的，都得留着（与 <see cref="ReleaseSessionView"/> 同一口径）。
+        /// </summary>
+        private bool CanReleaseLoopView(LoopView view)
+        {
+            if (view.Busy) return false;
+            if (view.TargetPane is { IsDirty: true }) return false;   // 未保存的目标编辑在控件里，丢掉就没了
+            if (view.HasDraft) return false;
+            if (InTiled(view)) return false;
+            if (_floatingWindows.ContainsKey(view)) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// 视图放下后连它的空 TabPage 一起收掉（已从标签栏移除、无父级时）：留着它等于留着一条
+        /// Tag → 已销毁视图的引用，以及它自己的一整棵容器状态。
+        /// </summary>
+        private void ReleaseLoopPage(AntdUI.TabPage page)
+        {
+            if (page == null || page.IsDisposed) return;
+            if (page.Parent != null || _tabs.Pages.Contains(page)) return;
+            if (ReferenceEquals(_tabHover, page)) _tabHover = null;
+            if (ReferenceEquals(_tabDropTarget, page)) _tabDropTarget = null;
+            if (ReferenceEquals(_tabTipPage, page)) _tabTipPage = null;
+            page.Dispose();
+        }
+
+        /// <summary>
+        /// 关标签那一刻被守卫挡下的 Loop 视图，趁 3 秒节拍再看一眼：轮次跑完、草稿清掉、
+        /// 从平铺方块或独立窗口搬回后就能放（F-d31b9d5b：原先守卫一成立就再没有第二次机会，
+        /// 视图与整棵控件树永久留在 _loops 里——实测 33 个 Loop 视图而 OpenTabs 只有 7）。
+        /// </summary>
+        private void RetryPendingLoopReleases()
+        {
+            if (_loopReleasePending.Count == 0 || _closing) return;
+            foreach (var key in _loopReleasePending.ToList())
+            {
+                if (!_loops.TryGetValue(key, out var entry) || entry.View == null)
+                {
+                    _loopReleasePending.Remove(key);   // 会话删了 / 条目已换：待释放作废
+                    continue;
+                }
+                ReleaseLoopView(entry.View);           // 守卫仍成立就继续排队，下个节拍再看
+            }
         }
 
         private bool OnClosingPage(object sender, AntdUI.ClosingPageEventArgs e)
@@ -4318,6 +4459,17 @@ namespace OpenLoop.App
                 e.Canvas.Fill(brush, rect);
             }
 
+            // 固定页签（表格/关系/平铺视图 + 固定到头部 的会话）页头底色加深，表示它们不参与拖动换位
+            for (int i = 0; i < _tabs.Pages.Count; i++)
+            {
+                var fixedPage = _tabs.Pages[i];
+                if (!IsPinnedHeader(fixedPage)) continue;
+                var rect = _tabs.Style?.GetTabRect(i).Rect ?? Rectangle.Empty;
+                if (rect.Width <= 0) continue;
+                using var tint = new SolidBrush(Color.FromArgb(ReferenceEquals(fixedPage, _tabs.SelectedTab) ? 40 : 24, 0, 0, 0));
+                e.Canvas.Fill(tint, rect);
+            }
+
             if (_tabHover != null) { DrawHint(_tabHover, true); return; }        // 指针现算（拖动中最可靠）
             if (_tabDragToTiled)
             {
@@ -4405,19 +4557,24 @@ namespace OpenLoop.App
             // 不要插进「打开」/「Close」之间：那是一对偶命令，必须相邻（见下方备注）。
             if (!global && IsSessionTab(page) && CollabRootId(page.Tag) != null)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("协作视图")) { ID = "collabview" });
-            // 平铺相关项（一级，不进「打开」子菜单）。
+            // 固定视图页（一级，不进「打开」子菜单），顺序与 Ctrl+1/2/3 一致：表格 / 关系 / 平铺。
             // 「会话」页是全局视图：收编所有打开的会话；聊天页只把自己加入已有的平铺视图。
             // 没有平铺页时不给「加入平铺视图」：只剩一个会话就解散平铺页，单会话平铺页没有意义。
             if (global)
             {
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图"), "Ctrl+1") { ID = "tile" });
-                // 全局会话总览（Worker + Loop 全部会话一张表）：独立页，不动「会话」页本身
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图"), "Ctrl+2") { ID = "grid" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图"), "Ctrl+1") { ID = "grid" });
                 // 会话关系图（lineage 衍生关系，MSAGL 画）：同样只画开着的/在跑的会话
-                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图"), "Ctrl+3") { ID = "graph" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图"), "Ctrl+2") { ID = "graph" });
+                // 平铺视图（本页收编所有打开的会话）
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图"), "Ctrl+3") { ID = "tile" });
             }
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
+            // 会话页签：固定到头部 / 解除固定（固定的页签头底色加深，排在固定视图页右侧）
+            if (!global && IsSessionTab(page))
+                items.Add(new AntdUI.ContextMenuStripItem(
+                    Localization.T(IsPinnedTab(page) ? "解除固定" : "固定到头部"))
+                { ID = "pin" });
             if (items.Count > 0)
                 items.Add(new AntdUI.ContextMenuStripItemDivider());
             if (!global && page.Tag is not (SessionGrid or SessionGraphView))
@@ -4468,6 +4625,7 @@ namespace OpenLoop.App
                 case "tile": OpenTiledView(); break;
                 case "grid": OpenSessionGrid(); break;
                 case "graph": OpenSessionGraph(); break;
+                case "pin": TogglePinnedTab(target); break;
                 case "addtile": AddToTiled(target); break;
                 case "collabview": OpenCollabFromLineage(CollabRootId(target.Tag)); break;
                 case "right": CloseRange(target, 1); break;
@@ -4718,6 +4876,8 @@ namespace OpenLoop.App
                 TouchLoopBook(seenLoop);
                 TrimLoopBooks();
             }
+            // 页头底色按新的选中态重画（固定页签的加深底色区分选中/未选中）
+            InvalidateTabHeader();
             // 平铺页：不在前台时方块控件全撤（后台不渲染），切回来再按当前内容建一次
             foreach (var page in _tabs.Pages.ToList())
             {
@@ -4737,9 +4897,10 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 固定页签槽位：第 0 位永远是「会话」页，其后紧挨着「平铺视图」「表格视图」「关系视图」（载入了才有），
+        /// 固定页签槽位：第 0 位永远是「会话」页，其后是「表格视图」「关系视图」「平铺视图」（载入了才有，
+        /// 与 Ctrl+1/2/3 同一顺序），再后面是用户「固定到头部」的会话（按固定时的顺序），
         /// 其余页签（会话页、Loop 页、协作平铺页、Puppet 页……）只能排在它们右侧，相对顺序保持原样。
-        /// 页签挂上标签栏、拖动换位之后都按这一条重排一次。
+        /// 页签挂上标签栏、拖动换位、改固定状态之后都按这一条重排一次。
         /// </summary>
         private void NormalizeTabOrder()
         {
@@ -4749,10 +4910,17 @@ namespace OpenLoop.App
 
             var ordered = new List<AntdUI.TabPage>(pages.Length);
             if (pages.Contains(_overviewPage)) ordered.Add(_overviewPage);
-            // 通用平铺页（协作平铺页不算：它是普通页，跟着会话走）
-            ordered.AddRange(pages.Where(p => p.Tag is TiledView tiled && !tiled.IsCollab));
             if (_gridPage != null && pages.Contains(_gridPage)) ordered.Add(_gridPage);
             if (_graphPage != null && pages.Contains(_graphPage)) ordered.Add(_graphPage);
+            // 通用平铺页（协作平铺页不算：它是普通页，跟着会话走）
+            ordered.AddRange(pages.Where(p => p.Tag is TiledView tiled && !tiled.IsCollab));
+            // 固定到头部 的会话：按记录顺序紧跟固定视图页，落在上面的才算（键对不上的记录先跳过）
+            foreach (var key in PinnedKeys)
+            {
+                var page = pages.FirstOrDefault(p => !ordered.Contains(p)
+                    && string.Equals(SavedKey(p.Tag), key, StringComparison.OrdinalIgnoreCase));
+                if (page != null) ordered.Add(page);
+            }
             ordered.AddRange(pages.Where(p => !ordered.Contains(p)));
             if (ordered.SequenceEqual(pages)) return;
 
@@ -4763,12 +4931,60 @@ namespace OpenLoop.App
             if (selected != null && _tabs.Pages.Contains(selected)) _tabs.SelectTab(selected);
         }
 
-        /// <summary>排队到本轮消息循环之后再重排（AntdUI 在 MouseUp 里还要自己做 DragOrder 换位，别在它处理集合时同步改）。</summary>
+        /// <summary>排队到本轮消息循环之后再重排（AntdUI 在 MouseUp 里还要自己做 DragOrder 换位，别在它处理集合时异步改）。</summary>
         private void ScheduleTabOrder()
         {
             if (_closing) return;
             if (IsHandleCreated) BeginInvoke(new Action(NormalizeTabOrder));
             else NormalizeTabOrder();
+        }
+
+        /// <summary>「固定到头部」的会话键（w|会话id / l|工作区|Loop会话id），顺序即页签顺序。</summary>
+        private List<string> PinnedKeys => _settings.PinnedTabs ??= [];
+
+        /// <summary>某个页签是否属于「固定到头部」的会话（视图页与「会话」页不算）。</summary>
+        private bool IsPinnedTab(AntdUI.TabPage page)
+        {
+            if (page == null || !IsSessionTab(page)) return false;
+            string key = SavedKey(page.Tag);
+            if (key.Length == 0) return false;
+            return PinnedKeys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>页头底色加深的页签：固定在头部的视图页（表格/关系/通用平铺）与「固定到头部」的会话页。</summary>
+        private bool IsPinnedHeader(AntdUI.TabPage page)
+            => page.Tag is SessionGrid or SessionGraphView
+               || page.Tag is TiledView tiled && !tiled.IsCollab
+               || IsPinnedTab(page);
+
+        /// <summary>
+        /// 会话页签「固定到头部」/「解除固定」：固定的排在固定视图页右侧（见 NormalizeTabOrder），
+        /// 取消固定就回到普通区。落盘跟着 PinnedTabs 走，重启后仍在头部。
+        /// </summary>
+        private void TogglePinnedTab(AntdUI.TabPage page)
+        {
+            if (page == null || !IsSessionTab(page)) return;
+            string key = SavedKey(page.Tag);
+            if (key.Length == 0) return;
+            var keys = PinnedKeys;
+            int at = keys.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+            bool pinned;
+            if (at >= 0)
+            {
+                keys.RemoveAt(at);
+                pinned = false;
+            }
+            else
+            {
+                keys.Add(key);
+                pinned = true;
+            }
+            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存固定页签失败：" + ex.Message); }
+            NormalizeTabOrder();
+            InvalidateTabHeader();
+            RefreshOverview();
+            AppNotify.info(this, "OpenLoop",
+                Localization.T(pinned ? "已固定到头部" : "已解除固定"), AntdUI.TAlignFrom.TR, null, 2000);
         }
 
         /// <summary>Ctrl+1：切到「平铺视图」；还没这一页就按菜单同一条路建一个。</summary>
@@ -4790,14 +5006,20 @@ namespace OpenLoop.App
             OpenTiledView();
         }
 
-        /// <summary>Ctrl+1/2/3 = 平铺视图 / 表格视图 / 关系视图。输入框里的 Ctrl+1 不上报，会一路冒泡到这里。</summary>
+        /// <summary>
+        /// Ctrl+`：切到「会话」页（隐藏快捷键，菜单里不显示）；Ctrl+1/2/3 = 表格视图 / 关系视图 / 平铺视图。
+        /// 输入框里的这些组合不上报，会一路冒泡到这里。
+        /// </summary>
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             switch (keyData)
             {
-                case Keys.Control | Keys.D1: ActivateTiledView(); return true;
-                case Keys.Control | Keys.D2: OpenSessionGrid(); return true;
-                case Keys.Control | Keys.D3: OpenSessionGraph(); return true;
+                case Keys.Control | Keys.Oem3:
+                    if (_overviewPage != null) _tabs.SelectTab(_overviewPage);
+                    return true;
+                case Keys.Control | Keys.D1: OpenSessionGrid(); return true;
+                case Keys.Control | Keys.D2: OpenSessionGraph(); return true;
+                case Keys.Control | Keys.D3: ActivateTiledView(); return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }

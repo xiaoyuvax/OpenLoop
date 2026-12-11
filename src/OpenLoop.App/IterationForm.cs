@@ -348,6 +348,8 @@ namespace OpenLoop.App
             _gitBusy = true;
             SyncButtons();
             _lblStatus.Text = Localization.T(push ? "IterCommittingPush" : "IterCommitting");
+            _btnClose.Text = Localization.T("IterCloseBackground");
+            Log(Localization.T("IterCommitBackgroundHint"));
 
             try
             {
@@ -382,7 +384,9 @@ namespace OpenLoop.App
                     {
                         if (!repo.Ok)
                         {
-                            Log(string.Format(Localization.T("IterRepoFail"), repo.Id, repo.Error));
+                            string fail = string.Format(Localization.T("IterRepoFail"), repo.Id, repo.Error);
+                            Log(fail);
+                            AppLog.Warn("提交失败：" + fail);
                             return;
                         }
                         string extra = !effectivePush && push && blocked.Any(b => b.Id == repo.Id)
@@ -391,30 +395,41 @@ namespace OpenLoop.App
                         Log($"OK {repo.Id} {repo.Commit}{extra}");
                         // 每个仓库可能推 origin + 镜像（GitHub → Gitee）：逐个列出来，失败的那个要一眼能认出
                         foreach (var item in repo.Pushes)
-                            Log("    " + (item.Ok ? "✓ " : "✗ ")
+                        {
+                            string line = (item.Ok ? "✓ " : "✗ ")
                                 + (item.Mirror ? Localization.T("IterPushMirror") : Localization.T("IterPushOrigin"))
                                 + " " + GitService.TargetLabel(item.Target)
-                                + (item.Ok ? "" : " · " + item.Error));
+                                + (item.Ok ? "" : " · " + item.Error);
+                            Log("    " + line);
+                            if (!item.Ok) AppLog.Warn($"推送失败：{repo.Id} {line}");
+                        }
                     },
                     force: true);
 
                 bool allOk = result?.Repos is { Count: > 0 } list && list.All(r => r.Ok);
                 // 镜像推失败时不能报「已推送」：状态要跟逐远端的实际结果一致
                 bool pushFailed = effectivePush && (result?.Repos ?? []).Any(r => r.Pushes.Any(p => !p.Ok));
-                _lblStatus.Text = Localization.T(!allOk ? "IterCommitPartial"
+                string committed = Localization.T(!allOk ? "IterCommitPartial"
                     : pushFailed ? "IterPushPartial"
                     : push ? (effectivePush ? "IterCommittedPush" : "IterCommittedLocalOnly") : "IterCommitted");
+                // 提交期间用户可能已经关窗：此时只剩日志，别再碰已销毁的控件
+                if (!IsDisposed) _lblStatus.Text = committed;
+                if (!allOk || pushFailed) AppLog.Warn("提交结果：" + committed);
             }
             catch (Exception ex)
             {
                 AppLog.Error("提交失败", ex);
                 Log(Localization.T("IterCommitErrorLog") + ex.Message);
-                _lblStatus.Text = Localization.T("IterCommitFailed");
+                if (!IsDisposed) _lblStatus.Text = Localization.T("IterCommitFailed");
             }
             finally
             {
                 _gitBusy = false;
-                SyncButtons();
+                if (!IsDisposed)
+                {
+                    _btnClose.Text = Localization.T("Close");
+                    SyncButtons();
+                }
                 // 提交后工作树多半干净了：按钮跟着关掉
                 _ = RefreshGitStateAsync();
             }

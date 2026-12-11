@@ -135,7 +135,7 @@ namespace OpenLoop.Service.Tests
             };
 
             string text = EnvironmentGuide.Text(facts, OwnWorkspace);
-            Assert.Contains("只有本地副本", text);
+            Assert.Contains("仓库推不出去", text);
             Assert.Contains("推送", text);
             Assert.Contains("自己的远程仓库", text);
         }

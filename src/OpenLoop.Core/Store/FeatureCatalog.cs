@@ -353,7 +353,10 @@ namespace OpenLoop.Core.Store
                 ArgRepair = false,
                 MalformedRetry = false,
                 StaleProbe = false,
-                RefocusOnFail = false
+                RefocusOnFail = false,
+                StepCheckpointWarn = 0,
+                StepCheckpointSoft = 0,
+                StepCheckpointHard = 0
             };
             if (activation == null) return policy;
 
@@ -413,9 +416,10 @@ namespace OpenLoop.Core.Store
                         policy.MaxStaleBatches = Number(reference, feature, "max", policy.MaxStaleBatches);
                         break;
                     case StepCheckpoint:
-                        policy.StepCheckpointWarn = Number(reference, feature, "warn", policy.StepCheckpointWarn);
-                        policy.StepCheckpointSoft = Number(reference, feature, "soft", policy.StepCheckpointSoft);
-                        policy.StepCheckpointHard = Number(reference, feature, "hard", policy.StepCheckpointHard);
+                        // 三项都按默认值兜底：激活集只写 warn 时不应把 soft/hard 一起归零
+                        policy.StepCheckpointWarn = Number(reference, feature, "warn", DefaultCheckpointWarn);
+                        policy.StepCheckpointSoft = Number(reference, feature, "soft", DefaultCheckpointSoft);
+                        policy.StepCheckpointHard = Number(reference, feature, "hard", DefaultCheckpointHard);
                         break;
                     case RefocusOnFail:
                         policy.RefocusOnFail = Flag(reference, feature, "enabled");

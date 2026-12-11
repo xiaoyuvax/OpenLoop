@@ -229,7 +229,7 @@ namespace OpenLoop.Service.Worker
         }
 
         public WorkerSessionSnapshot Create(string workspace, string model, string effort, Func<AppSettings> settings,
-            string id = null, string mode = null)
+            string id = null, string mode = null, bool autoTitle = true)
         {
             bool bot = OpenLoop.Service.Sessions.SessionModes.IsBot(mode);
             var session = new Session
@@ -325,7 +325,7 @@ namespace OpenLoop.Service.Worker
             lock (_lock) _sessions[session.Id] = session;
             // 老会话从来没有标题（自动总结只在收尾时试过、失败就放弃）：打开时补一次。
             // 已有真标题的不动，MaybeAutoTitle 内部按预算与 hasTitle 判断。
-            if (session.Turns.Count > 0 && SessionTitles.NeedsTitle(session.Title))
+            if (autoTitle && session.Turns.Count > 0 && SessionTitles.NeedsTitle(session.Title))
                 MaybeAutoTitle(session);
             // 留言板上建立本会话唯一的状态消息（角色/工作区/模型/标题）：同工作区的会话据此知道它是谁
             OpenLoop.Service.Web.SessionBoard.Created(
@@ -1202,6 +1202,15 @@ namespace OpenLoop.Service.Worker
                     ProcessRunner.Progress.Value = null;
                 }
 
+                // 免费额度自愈：拿到结果的第一个动作，早于 DrainSpool、锁内整理、连续失败护栏、队列续发、
+                // 安全回顾、标题、留言板。这里是一圈未观察的 Task，任一处抛异常都会把自愈整段吞掉，
+                // 日志里只留一句错误、没有判定行（与 Loop 侧同一处踩坑，2026-12-10 / 12-11 连续三次实测）。
+                FreeLimitRecovery.Recover("Worker", id, session.Workspace, result.Outcome, result.ErrorMessage,
+                    string.IsNullOrWhiteSpace(turn.Model) ? session.Model : turn.Model,
+                    () => UserEpochOf(id),
+                    text => Send(id, "task", text, noticeKind: "host"),
+                    text => NoteHost(id, text));
+
                 if (_loop != null)
                 {
                     try
@@ -1214,6 +1223,11 @@ namespace OpenLoop.Service.Worker
                     }
                 }
 
+                // 顶层兜底：从锁内整理到收尾落盘，任何一处抛异常都不能静默——这里是一圈未观察的 Task，
+                // 吞掉之后只剩「会话停在运行中」，日志里连一行原因都没有（与 Loop 侧同口径）。
+                // 自愈已在上面跑过，这一层只保证落盘、状态复位与原因留痕。
+                try
+                {
                 string failedModel = null;
                 bool startedNext = false;
                 bool suggestSwitch = false;
@@ -1301,28 +1315,7 @@ namespace OpenLoop.Service.Worker
                     }
                 }
 
-                // 免费额度耗尽必须在其它收尾之前：标题、留言板、安全回顾任一处抛异常都会把自愈整段吞掉，
-                // 而这里只有一圈未观察的 Task，抛了不留痕迹（与 Loop 侧同口径，2026-12-10）。
-                try
-                {
-                    if (result.Outcome == "error"
-                        && ServerNotice.IsFreeLimit(result.ErrorMessage)
-                        && FeatureCatalog.PolicyOf(session.Workspace).FreeLimitRecovery)
-                    {
-                        // 自愈发的「继续」是宿主生成的消息：界面上按宿主提示显示，不当成用户自己敲的
-                        FreeLimitRecovery.TryStart(id, failedModel, () => UserEpochOf(id),
-                            text => Send(id, "task", text, noticeKind: "host"),
-                            notice: text => NoteHost(id, text));
-                    }
-
-                    // 失败轮一律留一条判定痕迹：三个触发条件任一不成立也能看出原因，不必再靠猜（只观察，不改变触发）
-                    FreeLimitRecovery.Trace("Worker", id, session.Workspace, result.Outcome, result.ErrorMessage, failedModel);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Warn("免费额度自愈入口失败：" + ex.Message);
-                }
-
+                // 免费额度自愈已在拿到 result 的第一时间处理（见上，早于 DrainSpool 与锁内整理）
                 // 收尾里的旁支（安全回顾 / 兜底标题 / 留言板）任何一处抛异常都会让后面的 Persist 与
                 // RaiseChanged 一起断掉，会话在壳里就永远停在「运行中」——这里只有一圈未观察的 Task。
                 try
@@ -1366,6 +1359,28 @@ namespace OpenLoop.Service.Worker
                     session.BackgroundWarned = true;
                     EnqueueAuto(id, OpenLoop.Core.OpenCode.NativeBackground.Warning(result.NativeBackground),
                         "host", immediate: false);
+                }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Worker 轮收尾失败", ex);
+                    // 收尾炸了也不能让会话永远停在「运行中」：状态复位 + 落盘无论如何都要走
+                    try
+                    {
+                        lock (_lock)
+                        {
+                            turn.Streaming = false;
+                            turn.Status = "";
+                            session.State = Interrupted;
+                            session.Revision++;
+                        }
+                        RaiseChanged(id);
+                        Persist(session);
+                    }
+                    catch (Exception inner)
+                    {
+                        AppLog.Error("Worker 轮收尾复位失败", inner);
+                    }
                 }
             });
         }

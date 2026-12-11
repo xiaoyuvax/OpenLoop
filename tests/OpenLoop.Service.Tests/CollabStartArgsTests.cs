@@ -24,7 +24,13 @@ namespace OpenLoop.Service.Tests
                 return "ok";
             }
 
-            public string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds, bool resume = false) => "ok";
+            public IReadOnlyList<string> LastSessions { get; private set; }
+
+            public string MonitorCollab(string initiatorId, IReadOnlyList<string> sessionIds, bool resume = false)
+            {
+                LastSessions = sessionIds;
+                return "ok";
+            }
             public string ReadSession(string initiatorId, string sessionId, int offset, int step, int count,
                 int steps, string query) => "ok";
         }
@@ -41,6 +47,16 @@ namespace OpenLoop.Service.Tests
         {
             using var doc = JsonDocument.Parse(json);
             return new Dictionary<string, object> { ["tasks"] = doc.RootElement.Clone() };
+        }
+
+        private static Dictionary<string, object> SessionsArg(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            object value = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("sessions", out var inner)
+                ? inner.Clone()
+                : root.Clone();
+            return new Dictionary<string, object> { ["sessions"] = value };
         }
 
         [Fact]
@@ -124,6 +140,37 @@ namespace OpenLoop.Service.Tests
             Assert.True(result.Ok, result.Error);
             Assert.Equal(8, host.LastTasks.Count);
             Assert.Contains("最多起 8", result.Data);
+        }
+
+        private static FakeHost Monitor(Dictionary<string, object> args)
+        {
+            var host = new FakeHost();
+            new CollabMonitorTool(host, "init-1")
+                .ExecuteAsync(new ToolArgs(args), CancellationToken.None).GetAwaiter().GetResult();
+            return host;
+        }
+
+        [Fact]
+        public void Monitor_sessions_array_is_passed_through()
+        {
+            var host = Monitor(SessionsArg("""{"sessions":["I-aaa","I-bbb"]}"""));
+            Assert.Equal(["I-aaa", "I-bbb"], host.LastSessions);
+        }
+
+        [Fact]
+        public void Monitor_double_encoded_sessions_string_is_flattened()
+        {
+            // 实测：模型把数组整体写成字符串，侧车（collab sidecar）存成单个元素 ["["I-aaa","I-bbb"]"]，
+            // 监测首轮就把整段文本当假 id，报「全部会话已结束·（会话已不存在）」并收工。
+            var host = Monitor(new Dictionary<string, object> { ["sessions"] = """["I-aaa","I-bbb"]""" });
+            Assert.Equal(["I-aaa", "I-bbb"], host.LastSessions);
+        }
+
+        [Fact]
+        public void Monitor_single_session_id_is_accepted()
+        {
+            var host = Monitor(new Dictionary<string, object> { ["sessions"] = "I-aaa" });
+            Assert.Equal(["I-aaa"], host.LastSessions);
         }
     }
 }

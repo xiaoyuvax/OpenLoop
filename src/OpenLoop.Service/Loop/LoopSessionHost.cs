@@ -171,7 +171,7 @@ namespace OpenLoop.Service.Loop
         }
 
         public LoopSessionSnapshot Create(string workspace, string model, string effort,
-            Func<AppSettings> settings, string id = null)
+            Func<AppSettings> settings, string id = null, bool autoTitle = true)
         {
             var session = new Session
             {
@@ -262,7 +262,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock) _sessions[session.Id] = session;
             // 老会话从来没有标题（自动总结只在收尾时试过、失败就放弃）：打开时补一次。
             // 已有真标题的不动，MaybeAutoTitle 内部按预算与 hasTitle 判断。
-            if (session.Turns.Count > 0 && Worker.SessionTitles.NeedsTitle(session.Title))
+            if (autoTitle && session.Turns.Count > 0 && Worker.SessionTitles.NeedsTitle(session.Title))
                 MaybeAutoTitle(session);
             // 留言板上建立本会话唯一的状态消息（角色/工作区/模型/标题）：同工作区的会话据此知道它是谁
             OpenLoop.Service.Web.SessionBoard.Created(
