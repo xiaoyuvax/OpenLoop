@@ -1,3 +1,5 @@
+using OpenLoop.Core.Agent;
+
 namespace OpenLoop.Service.Storage
 {
     /// <summary>关系图上的一个会话节点：只带画图要用的信息（标题、角色、工作区、状态、模型、总步数、最后活动时间）。</summary>
@@ -21,6 +23,17 @@ namespace OpenLoop.Service.Storage
         public string From { get; init; } = "";
         public string To { get; init; } = "";
         public string Purpose { get; init; } = "";       // SessionLineage 的用途常量
+    }
+
+    /// <summary>关系图上的一条私信（虚线）：发送方 → 接收方，取留言板原文（保留时长与 [Puppet] 会话一致）。</summary>
+    public sealed class LineageMessage
+    {
+        public string From { get; init; } = "";          // 发送方的留言板 id（A-… / I-…）
+        public string To { get; init; } = "";            // 接收方（用户写的可能是前缀或带 @）
+        public string Text { get; init; } = "";
+        public DateTime At { get; init; }
+        public string Host { get; init; } = "";          // @A / @I：点线时打开哪块板上的 [Puppet] 会话
+        public long Seq { get; init; }
     }
 
     /// <summary>一张会话关系图：节点 + 边 + 被上限截掉的会话数。</summary>
@@ -83,6 +96,54 @@ namespace OpenLoop.Service.Storage
                 Edges = edges,
                 Dropped = Math.Max(0, total - kept.Count)
             };
+        }
+
+        /// <summary>
+        /// 私信落到可见节点上：两端都得是画出来的会话（按留言板 id 的前缀/裸 id 归一，与私信投递同一套判据），
+        /// 自己发给自己的不留。结果按时间正序，画线时据此排同一条连线的偏移。
+        /// </summary>
+        public static IReadOnlyList<LineageMessage> FilterMessages(
+            IEnumerable<LineageNode> visible, IEnumerable<LineageMessage> messages)
+        {
+            var byBare = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var node in visible ?? [])
+            {
+                if (node == null || string.IsNullOrWhiteSpace(node.Id)) continue;
+                string bare = AgentIdentity.Bare(node.Id);
+                if (bare.Length > 0) byBare.TryAdd(bare, node.Id);
+            }
+
+            var result = new List<LineageMessage>();
+            foreach (var message in messages ?? [])
+            {
+                if (message == null || string.IsNullOrWhiteSpace(message.Text)) continue;
+                string from = ResolveNode(byBare, message.From);
+                string to = ResolveNode(byBare, message.To);
+                if (from == null || to == null) continue;
+                if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) continue;
+                result.Add(new LineageMessage
+                {
+                    From = from, To = to, Text = message.Text, At = message.At,
+                    Host = message.Host, Seq = message.Seq
+                });
+            }
+            return result.OrderBy(m => m.At).ThenBy(m => m.Seq).ToList();
+        }
+
+        private static string ResolveNode(Dictionary<string, string> byBare, string boardId)
+        {
+            string bare = AgentIdentity.Bare((boardId ?? "").Trim().TrimStart('@'));
+            if (bare.Length == 0) return null;
+            if (byBare.TryGetValue(bare, out string exact)) return exact;
+            // 只写了前缀（to="A-1234"）：命中多个就不画，免得连到错的会话上
+            string hit = null;
+            foreach (var pair in byBare)
+            {
+                if (!pair.Key.StartsWith(bare, StringComparison.OrdinalIgnoreCase)) continue;
+                if (hit != null) return null;
+                hit = pair.Value;
+            }
+            return hit;
         }
     }
 }

@@ -152,19 +152,27 @@ namespace OpenLoop.Service.Web
                     return AgentToolResult.Failure($"未知 action：{action}（可用 registry/state/get/describe/invoke/chat/book/say）");
             }
 
-            // 壳的内嵌浏览器按会话：带 For 的动作把本会话 id 注入成第一个位置参数（模型给不了别的会话），
-            // BrowserState / BrowserUrl 这两个读口也换成同一份——否则会读到当前标签页那个会话的浏览器。
+            // 壳上「按会话」的动作分两类，都只认宿主注入的本会话 id：
+            //   · RenameToForMethods：有 UI 用的同名无参版本（浏览器 / LoopApp），必须改写成 XxxFor；
+            //   · SessionInjectOnlyMethods：本来就是 sessionId 作首参（左栏目标面板 TCF），只注入、不改名。
+            // 两类都先丢掉模型自带的首个字符串参数，再插入 self —— 模型写错、写空、写成别人的都不生效。
+            // 不加这一条，后台会话传空 id 就会改到用户正看的那个会话（2026-12-11 实测 TCF 串台）。
             if (target == "shell" && !string.IsNullOrWhiteSpace(self)
+                && !string.IsNullOrWhiteSpace(method)
                 && string.Equals(instance, shellInstance, StringComparison.OrdinalIgnoreCase))
             {
-                if (action == "invoke" && BrowserMethods.Contains(method)
-                    && !method.EndsWith("For", StringComparison.Ordinal))
+                string bare = method.EndsWith("For", StringComparison.Ordinal) ? method[..^3] : method;
+                if (action == "invoke" && RenameToForMethods.Contains(bare))
                 {
-                    method += "For";
+                    method = bare + "For";
                     query["method"] = method;
-                    body = PrependSession(body, self);
+                    body = PrependSession(DropLeadingString(body), self);
                 }
-                else if (action == "get" && BrowserStates.Contains(path))
+                else if (action == "invoke" && SessionInjectOnlyMethods.Contains(bare))
+                {
+                    body = PrependSession(DropLeadingString(body), self);
+                }
+                else if (action == "get" && SessionScopedStates.Contains(path))
                 {
                     action = "invoke";
                     route = "/agent/invoke";
@@ -202,10 +210,15 @@ namespace OpenLoop.Service.Web
 
             Exception lastError = null;
             string lastTarget = null;
+            // 目标就是本进程：只在「本进程那条候选」上直调，成功/失败都到此为止，
+            // 不再回落到名单里的下一个候选（否则会打到别的进程去，语义变成「找不到就换一个壳」）。
             foreach (string candidate in candidates)
             {
-                // 本进程：直调 ProcessWebRequest（Hub），不经监听端口
-                if (candidate == "self" && PuppetBridge.LocalHub is { } hub)
+                bool inProcess = candidate == "self"
+                    || (candidate == "shell" && string.Equals(PuppetBridge.SelfRole, "shell", StringComparison.OrdinalIgnoreCase))
+                    || (candidate == "a" && string.Equals(PuppetBridge.SelfRole, "a", StringComparison.OrdinalIgnoreCase))
+                    || (candidate == "i" && string.Equals(PuppetBridge.SelfRole, "i", StringComparison.OrdinalIgnoreCase));
+                if (inProcess && PuppetBridge.LocalHub is { } hub)
                 {
                     try
                     {
@@ -216,8 +229,7 @@ namespace OpenLoop.Service.Web
                     }
                     catch (Exception ex)
                     {
-                        lastError = ex;
-                        continue;
+                        return AgentToolResult.Failure($"本进程 Puppet Hub 调用失败（{urlPath}）：{ex.Message}");
                     }
                 }
 
@@ -427,18 +439,58 @@ namespace OpenLoop.Service.Web
             };
         }
 
-        /// <summary>壳 MainForm 上与内嵌浏览器绑定的动作：注入本会话 id 后转调同名 For 动作。</summary>
-        private static readonly HashSet<string> BrowserMethods = new(StringComparer.Ordinal)
+        /// <summary>
+        /// 壳上「有 UI 同名无参版本、必须改写成 XxxFor 才能带会话」的动作（内嵌浏览器 + LoopApp）。
+        /// 工具侧一律改名并注入本会话 id。
+        /// </summary>
+        private static readonly HashSet<string> RenameToForMethods = new(StringComparer.Ordinal)
         {
             "OpenBrowser", "NavigateBrowser", "EvalBrowserScript", "BrowserScreenshot",
-            "SetBrowserInteract", "UndockBrowser", "DockBrowser"
+            "SetBrowserInteract", "UndockBrowser", "DockBrowser",
+            "LoopAppOpen", "LoopAppEval", "LoopAppTable", "LoopAppReload", "LoopAppShot",
+            "LoopAppUndock", "LoopAppDock", "LoopAppInteract", "LoopAppClose"
         };
 
-        /// <summary>壳 MainForm 上按会话读的浏览器状态属性（转成 Browser*For 动作）。</summary>
-        private static readonly HashSet<string> BrowserStates = new(StringComparer.Ordinal)
+        /// <summary>
+        /// 壳上「本来就是 sessionId 作首参」的动作：只注入本会话 id，不改名。
+        /// 左栏目标面板（TCF）全族都在这里——它们没有无参版本，注入后调用方也给不出别的会话。
+        /// </summary>
+        private static readonly HashSet<string> SessionInjectOnlyMethods = new(StringComparer.Ordinal)
         {
-            "BrowserState", "BrowserUrl"
+            "TargetOpen", "TargetRead", "TargetReplace", "TargetAppend", "TargetReload",
+            "TargetRequestSave", "TargetDiscard", "TargetShot",
+            "TargetPreviewDiagnostics", "TargetPreviewEval",
+            "TargetFolderList", "TargetFolderCreate", "TargetFolderRename", "TargetFolderDelete"
         };
+
+        /// <summary>壳 MainForm 上按会话读的状态属性（转成 XxxFor 动作再 invoke）。</summary>
+        private static readonly HashSet<string> SessionScopedStates = new(StringComparer.Ordinal)
+        {
+            "BrowserState", "BrowserUrl", "TargetState"
+        };
+
+        /// <summary>
+        /// 去掉 args 数组的首个字符串元素（= 模型自报的会话 id）：会话 id 只认宿主注入的 self，
+        /// 模型写错、写空、写成别人的都不生效，也避免注入后出现两个会话 id 参数。
+        /// </summary>
+        internal static string DropLeadingString(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return body;
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) return body;
+                var items = doc.RootElement.EnumerateArray().ToList();
+                if (items.Count == 0 || items[0].ValueKind != JsonValueKind.String) return body;
+                var rest = new List<object>();
+                foreach (var item in items.Skip(1)) rest.Add(item.Clone());
+                return JsonSerializer.Serialize(rest);
+            }
+            catch (JsonException)
+            {
+                return body;
+            }
+        }
 
         /// <summary>把会话 id 插到位置参数最前面（args 是 JSON 数组；格式坏了就当空数组）。</summary>
         internal static string PrependSession(string body, string sessionId)

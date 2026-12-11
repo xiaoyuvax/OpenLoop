@@ -46,5 +46,12 @@ namespace OpenLoop.Core.OpenCode
         /// <summary>本模型后续调用判挂住要等多久；没挂过返回 0（调用方用默认值）。</summary>
         public static int IdleSeconds(string model)
             => !string.IsNullOrWhiteSpace(model) && Idle.TryGetValue(model.Trim(), out int seconds) ? seconds : 0;
+
+        /// <summary>清空（测试用）：两个字典都是进程级静态，跨用例污染 <see cref="AgentContext"/> 的上限判断。</summary>
+        public static void Reset()
+        {
+            Learned.Clear();
+            Idle.Clear();
+        }
     }
 }

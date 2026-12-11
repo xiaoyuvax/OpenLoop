@@ -78,13 +78,18 @@ namespace OpenLoop.App
         public OperationResult TargetShot(string sessionId)
             => OnTarget(sessionId, pane => pane.Shot());
 
-        /// <summary>当前标签页目标面板的状态（后台会话以各动作返回的 data.state 为准）。</summary>
+        /// <summary>当前标签页目标面板的状态（只给手工调试：PuppetState，不进 B 面）。</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string TargetState
             => JsonSerializer.Serialize(TargetPaneFor(null)?.StateObject() ?? EmptyTargetState());
 
-        /// <summary>在会话左栏打开目标面板；空 sessionId = 当前标签页。</summary>
-        [PuppetAction(Desc = "在会话左栏打开目标面板（TCF）：kind=prompt|agents|file|folder；agents 后面第一个词是 global 就改全局 AGENTS.md（kind=agents+path=global，原 globalagents 并入）；file/folder 的 path 可模糊（plan.md / docs/plan.md 都行），空 path=工作区文件夹，命中文件夹开文件夹管理器；空 sessionId=当前标签页")]
+        /// <summary>某个会话自己的目标面板状态（严格入口；空会话 id 给空状态，不回落当前标签页）。</summary>
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string TargetStateFor(string sessionId)
+            => JsonSerializer.Serialize(TargetPaneFor(sessionId)?.StateObject() ?? EmptyTargetState());
+
+        /// <summary>在会话左栏打开目标面板；sessionId 必须显式给（agent 侧由宿主注入），空则失败。</summary>
+        [PuppetAction(Desc = "在某会话左栏打开目标面板（TCF）：kind=prompt|agents|file|folder；agents 后跟 global 改全局 AGENTS.md；file/folder 的 path 可模糊（plan.md / docs/plan.md 都行），空 path=工作区文件夹，命中文件夹开文件夹管理器；sessionId 由宿主注入，不给就失败（不回落当前标签页）")]
         public OperationResult TargetOpen(string sessionId, string kind = TargetSpec.AgentsKind, string path = null)
         {
             kind = string.IsNullOrWhiteSpace(kind) ? TargetSpec.AgentsKind : kind.Trim().ToLowerInvariant();
@@ -109,24 +114,18 @@ namespace OpenLoop.App
             var pane = OpenTargetFor(sessionId, kind, path);
             if (pane == null)
                 return OperationResult.Failure(
-                    string.IsNullOrWhiteSpace(sessionId) ? "没有打开的会话" : $"找不到会话 {sessionId} 的目标面板",
+                    string.IsNullOrWhiteSpace(sessionId)
+                        ? "必须给会话 id：目标面板只对本会话生效（宿主注入；空值不回落当前标签页）"
+                        : $"找不到会话 {sessionId} 的目标面板",
                     new Dictionary<string, object> { ["state"] = EmptyTargetState() });
             return OperationResult.Success("目标面板已打开",
                 new Dictionary<string, object> { ["state"] = pane.StateObject() });
         }
 
-        /// <summary>按 id 找到会话并打开目标面板（先 Worker 再 Loop）；空 id = 当前标签页。</summary>
+        /// <summary>按 id 找到会话并打开目标面板（先 Worker 再 Loop）。空 id 一律失败。</summary>
         private TargetPane OpenTargetFor(string sessionId, string kind, string path = null)
         {
-            if (string.IsNullOrWhiteSpace(sessionId))
-            {
-                var current = Current?.View;
-                if (current != null) { current.OpenTarget(kind, path: path); return current.TargetPane; }
-                var anyLoop = _loops.Values.Select(e => e.View).FirstOrDefault(v => v != null);
-                if (anyLoop == null) return null;
-                anyLoop.OpenTarget(kind, path);
-                return anyLoop.TargetPane;
-            }
+            if (string.IsNullOrWhiteSpace(sessionId)) return null;
 
             var session = _sessions.FirstOrDefault(s =>
                 string.Equals(s.Id, sessionId, StringComparison.OrdinalIgnoreCase));
@@ -150,14 +149,20 @@ namespace OpenLoop.App
             var pane = TargetPaneFor(sessionId);
             if (pane != null) return action(pane);
             return OperationResult.Failure(
-                string.IsNullOrWhiteSpace(sessionId) ? "没有打开的会话" : $"找不到会话 {sessionId} 的目标面板",
+                string.IsNullOrWhiteSpace(sessionId)
+                    ? "必须给会话 id：目标面板只对本会话生效（宿主注入；空值不回落当前标签页）"
+                    : $"找不到会话 {sessionId} 的目标面板",
                 new Dictionary<string, object> { ["state"] = EmptyTargetState() });
         }
 
-        /// <summary>按 id 找那个会话的目标面板（先 Worker 再 Loop）；空 id = 当前标签页。</summary>
+        /// <summary>
+        /// 按 id 找那个会话的目标面板（先 Worker 再 Loop）。
+        /// 空 id **不再回落当前标签页**：agent 侧由宿主注入本会话 id，手工 Puppet 调试也必须显式给，
+        /// 否则后台会话会误改用户正看的那个会话（2026-12-11 实测 TCF 串台）。
+        /// </summary>
         private TargetPane TargetPaneFor(string sessionId)
         {
-            if (string.IsNullOrWhiteSpace(sessionId)) return Current?.View?.TargetPane;
+            if (string.IsNullOrWhiteSpace(sessionId)) return null;
 
             var session = _sessions.FirstOrDefault(s =>
                 string.Equals(s.Id, sessionId, StringComparison.OrdinalIgnoreCase));

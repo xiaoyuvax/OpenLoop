@@ -238,7 +238,15 @@ namespace OpenLoop.App
                 return;
             }
 
-            TaskDraftsForm.Open(FindForm(), workspace, SmokeBaselineAsync, Reload, Reload);
+            try
+            {
+                TaskDraftsForm.Open(FindForm(), workspace, SmokeBaselineAsync, Reload, Reload);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("打开草稿窗口失败", ex);
+                Notify(Localization.T("SessionTargetOpenFailed"), ex.Message, error: true);
+            }
         }
 
         private void OnOpenReports(object sender, EventArgs e)
@@ -400,8 +408,16 @@ namespace OpenLoop.App
                 return;
             }
 
-            WorkspaceHarnessForm.Open(FindForm(), workspace, HarnessObjects.Skill,
-                page => AssistRequested?.Invoke(page), onClosed: () => Reload());
+            try
+            {
+                WorkspaceHarnessForm.Open(FindForm(), workspace, HarnessObjects.Skill,
+                    page => AssistRequested?.Invoke(page), onClosed: () => Reload());
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("打开 Harness 配置窗口失败", ex);
+                Notify(Localization.T("SessionTargetOpenFailed"), ex.Message, error: true);
+            }
         }
 
         private void OnShowTasks(object sender, EventArgs e)

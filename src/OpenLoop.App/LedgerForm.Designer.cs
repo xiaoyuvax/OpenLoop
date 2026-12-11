@@ -96,7 +96,7 @@ namespace OpenLoop.App
         private TextBox _txtLog;
         private System.Windows.Forms.Timer _timer;
 
-        // 回归核验两页（提示行 + 筛选行 + 列表 + 操作条；筛选仿三栏：搜索 / 状态 / 级别）
+        // 回归核验两页（筛选行 + 列表 + 操作条；筛选行左侧搜索 + 状态，说明文字靠右）
         private TableLayoutPanel _pageVerifyManual;
         private TableLayoutPanel _pageVerifyPuppet;
         private AntdUI.Label _lblVerifyManualHint;
@@ -107,8 +107,6 @@ namespace OpenLoop.App
         private AntdUI.Input _txtSearchVerifyPuppet;
         private AntdUI.Select _cboStatusVerifyManual;
         private AntdUI.Select _cboStatusVerifyPuppet;
-        private AntdUI.Select _cboLevelVerifyManual;
-        private AntdUI.Select _cboLevelVerifyPuppet;
         private CheckedListBox _lstVerifyManual;
         private CheckedListBox _lstVerifyPuppet;
         private TableLayoutPanel _barVerifyManual;
@@ -178,8 +176,6 @@ namespace OpenLoop.App
             _txtSearchVerifyPuppet = new AntdUI.Input();
             _cboStatusVerifyManual = new AntdUI.Select();
             _cboStatusVerifyPuppet = new AntdUI.Select();
-            _cboLevelVerifyManual = new AntdUI.Select();
-            _cboLevelVerifyPuppet = new AntdUI.Select();
             _lstVerifyManual = new CheckedListBox();
             _lstVerifyPuppet = new CheckedListBox();
             _barVerifyManual = new TableLayoutPanel();
@@ -1056,7 +1052,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 回归核验两页：结构相同（提示行 + 列表 + 操作条），只有最右主操作不同
+        /// 回归核验两页：结构相同（筛选行 + 列表 + 操作条），只有最右主操作不同
         /// （人工页「筛选可Puppet核验项」、Puppet 页「启动核验会话」），统一在这里装配。
         /// </summary>
         private void BuildVerifyPages()
@@ -1070,7 +1066,7 @@ namespace OpenLoop.App
 
             // 人工核验页主操作 = 「让AI辅助我核验」；筛选可Puppet核验项退为次级按钮
             BuildVerifyPage(_tabVerifyManual, _pageVerifyManual, _lblVerifyManualHint, _lstVerifyManual,
-                _filterVerifyManual, _txtSearchVerifyManual, _cboStatusVerifyManual, _cboLevelVerifyManual,
+                _filterVerifyManual, _txtSearchVerifyManual, _cboStatusVerifyManual, puppet: false,
                 _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
                 _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
                 _btnVerifyManualRefresh, _btnManualAssist);
@@ -1082,7 +1078,7 @@ namespace OpenLoop.App
             _groupVerifyManualRight.Controls.Add(_btnClassifyVerify);
             _groupVerifyManualRight.Controls.SetChildIndex(_btnClassifyVerify, 1);
             BuildVerifyPage(_tabVerifyPuppet, _pageVerifyPuppet, _lblVerifyPuppetHint, _lstVerifyPuppet,
-                _filterVerifyPuppet, _txtSearchVerifyPuppet, _cboStatusVerifyPuppet, _cboLevelVerifyPuppet,
+                _filterVerifyPuppet, _txtSearchVerifyPuppet, _cboStatusVerifyPuppet, puppet: true,
                 _barVerifyPuppet, _groupVerifyPuppetLeft, _groupVerifyPuppetRight,
                 _btnSelectAllVerifyPuppet, _btnDeleteVerifyPuppet, _btnPassVerifyPuppet,
                 _btnVerifyPuppetRefresh, _btnVerifyStart);
@@ -1090,7 +1086,7 @@ namespace OpenLoop.App
 
         private void BuildVerifyPage(
             AntdUI.TabPage tab, TableLayoutPanel page, AntdUI.Label hint, CheckedListBox list,
-            FlowLayoutPanel filter, AntdUI.Input search, AntdUI.Select status, AntdUI.Select level,
+            FlowLayoutPanel filter, AntdUI.Input search, AntdUI.Select status, bool puppet,
             TableLayoutPanel bar, FlowLayoutPanel left, FlowLayoutPanel right,
             AntdUI.Button selectAll, AntdUI.Button delete, AntdUI.Button pass,
             AntdUI.Button refresh, AntdUI.Button primary)
@@ -1100,25 +1096,37 @@ namespace OpenLoop.App
 
             page.Dock = DockStyle.Fill;
             page.ColumnCount = 1;
-            page.RowCount = 4;
+            page.RowCount = 3;
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             page.Margin = new Padding(0);
 
+            // 说明文字与选框同一行：左侧搜索 + 状态，右侧说明贴窗体右边，与列表、操作条右缘对齐
+            var head = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0)
+            };
+            head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            head.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
             hint.Dock = DockStyle.Fill;
             hint.AutoSize = false;
             hint.AutoEllipsis = true;
             hint.TextMultiLine = false;
-            hint.TextAlign = ContentAlignment.MiddleLeft;
+            hint.TextAlign = ContentAlignment.MiddleRight;
             hint.Font = new Font("Segoe UI", 8.5F);
             hint.ForeColor = UiStyle.Muted;
-            hint.Margin = new Padding(0);
+            hint.Margin = new Padding(8, 0, 0, 0);
 
-            // 筛选行与三栏同款：搜索 + 状态 + 级别；状态只列核验项实际会出现的两种（通过/未通过已收尾、不在两栏排队）
-            filter.Dock = DockStyle.Fill;
+            // 状态只列这一栏实际会出现的几种：待分类 / 本栏核验类别 / 核验中；通过·未通过已收尾，不在两栏排队
+            filter.AutoSize = true;
+            filter.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             filter.FlowDirection = FlowDirection.LeftToRight;
             filter.WrapContents = false;
             filter.Margin = new Padding(0);
@@ -1140,26 +1148,17 @@ namespace OpenLoop.App
             status.Tag = list;
             status.SelectedValueChanged += OnFilterChanged;
             status.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
-            status.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
-            status.Items.Add(new AntdUI.SelectItem(Localization.T("处理中")) { Tag = FindingTriage.Processing });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("待分类")) { Tag = VerifyUnclassified });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T(puppet ? "Puppet 核验" : "人工核验"))
+                { Tag = puppet ? FindingTriage.VerifyPuppet : FindingTriage.VerifyManual });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("核验中")) { Tag = FindingTriage.Processing });
             status.SelectedIndex = 0;
-
-            level.Width = 108;
-            level.Height = 30;
-            level.Radius = 8;
-            level.ListAutoWidth = true;
-            level.Margin = new Padding(0, 4, 8, 0);
-            level.Tag = list;
-            level.SelectedValueChanged += OnFilterChanged;
-            level.Items.Add(new AntdUI.SelectItem(Localization.T("全部级别")) { Tag = "" });
-            level.Items.Add(new AntdUI.SelectItem("high") { Tag = "high" });
-            level.Items.Add(new AntdUI.SelectItem("warn") { Tag = "warn" });
-            level.Items.Add(new AntdUI.SelectItem("info") { Tag = "info" });
-            level.SelectedIndex = 0;
 
             filter.Controls.Add(search);
             filter.Controls.Add(status);
-            filter.Controls.Add(level);
+
+            head.Controls.Add(filter, 0, 0);
+            head.Controls.Add(hint, 1, 0);
 
             list.Dock = DockStyle.Fill;
             list.IntegralHeight = false;
@@ -1232,10 +1231,9 @@ namespace OpenLoop.App
             bar.Controls.Add(left, 0, 0);
             bar.Controls.Add(right, 2, 0);
 
-            page.Controls.Add(hint, 0, 0);
-            page.Controls.Add(filter, 0, 1);
-            page.Controls.Add(list, 0, 2);
-            page.Controls.Add(bar, 0, 3);
+            page.Controls.Add(head, 0, 0);
+            page.Controls.Add(list, 0, 1);
+            page.Controls.Add(bar, 0, 2);
             tab.Controls.Add(page);
         }
     }

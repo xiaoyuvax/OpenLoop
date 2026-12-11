@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace OpenLoop.App
@@ -24,5 +25,13 @@ namespace OpenLoop.App
         protected override string SideWorkspace => Session?.Workspace ?? "";
         protected override bool Closed => IsDisposed;
         protected override void RequestFullView() => NeedsFullView?.Invoke();
+        internal override ChatFlow.ChatFlowControl ChatArea => _chat;
+
+        protected override TableLayoutPanel Toolbar => _toolbar;
+        protected override FlowLayoutPanel ToolbarFlow => _toolbarRight;
+        protected override bool NarrowEnabled => _settings?.Invoke()?.NarrowMode == true;
+
+        protected override async Task<bool> PostHostNoticeAsync(string text, string kind)
+            => await Client.NoticeAsync(Session.Id, text, kind) != null;
     }
 }

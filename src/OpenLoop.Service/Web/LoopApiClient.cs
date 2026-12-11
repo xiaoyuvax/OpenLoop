@@ -473,7 +473,12 @@ namespace OpenLoop.Service.Web
         private async Task<LoopSessionSnapshot> SessionPostAsync(string path, object body, CancellationToken ct)
         {
             using var response = await _http.PostAsJsonAsync(path, body, BusProtocol.Json, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                // 会话在 I 上不存在（空会话 / 已被删除）：调用点多半不判空，静默失败会让用户以为点了没反应
+                OpenLoop.Service.Logging.AppLog.Warn("Loop API 会话不存在：" + path);
+                return null;
+            }
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<LoopSessionSnapshot>(BusProtocol.Json, ct);
         }

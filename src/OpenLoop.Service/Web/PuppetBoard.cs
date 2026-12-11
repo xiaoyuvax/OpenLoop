@@ -43,6 +43,33 @@ namespace OpenLoop.Service.Web
         private static readonly object Gate = new();
         private static List<PuppetSession> _sessions = [];
         private static DateTime _sessionsAt;
+        private static List<PuppetMessage> _private = [];
+        private static DateTime _privateAt;
+
+        /// <summary>
+        /// 两块板上还没过保留期的私信（to 非空、不是宿主状态行）：关系图用虚线画，保留时长与 [Puppet] 一致
+        /// （消息源就是同一块板，AgentBook.Retention 到了自然消失）。每次取数要打两块板，2 秒缓存。
+        /// </summary>
+        public static IReadOnlyList<PuppetMessage> PrivateMessages()
+        {
+            lock (Gate)
+            {
+                if (DateTime.UtcNow - _privateAt < CacheFor) return _private.ToList();
+            }
+
+            var (_, messages) = ReadAll();
+            var result = messages
+                .Where(m => !m.Status && !string.IsNullOrWhiteSpace(m.To)
+                    && !string.Equals(m.AgentId, UserId, StringComparison.Ordinal))
+                .ToList();
+
+            lock (Gate)
+            {
+                _private = result;
+                _privateAt = DateTime.UtcNow;
+            }
+            return result.ToList();
+        }
 
         /// <summary>Worker 板与 Loop 板各一行（2 秒缓存，刷新太频繁不能每次都打 HTTP）；都不可达才用本进程兜底。</summary>
         public static IReadOnlyList<PuppetSession> Sessions()

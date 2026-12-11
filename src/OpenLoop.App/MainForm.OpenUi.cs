@@ -93,16 +93,15 @@ namespace OpenLoop.App
         /// 按 id 找那个会话的浏览器：先找 Worker 会话，再找 Loop 会话（Loop 的 id 形如 <c>loop-xxxx</c>）。
         /// <paramref name="create"/> = 没有「网页」页就建一个（会顺手接线）。
         /// 不切标签页：后台会话调工具不该把用户正看的东西换掉。
+        ///
+        /// <paramref name="sessionId"/> 为空**不再回落当前标签页**：会话级动作只认显式会话 id
+        /// （agent 侧由宿主注入本会话 id，见 PuppetTool 的会话级动作名单）。
+        /// 回落会让后台会话误改用户正看的那个会话（2026-12-11 实测 TCF 串台），
+        /// 所以这里宁可返回空、让调用方报「没有打开的会话」。
         /// </summary>
         private BrowserView FindBrowserById(string sessionId, bool create)
         {
-            if (string.IsNullOrWhiteSpace(sessionId))
-            {
-                var current = Current?.View;
-                if (current == null) return null;
-                if (create && !current.BrowserVisible) current.ShowBrowser();
-                return current.Browser;
-            }
+            if (string.IsNullOrWhiteSpace(sessionId)) return null;
 
             // 板身份带角色前缀（A- / I-），老会话是裸 id、老 Loop 是 loop- 前缀：按去掉前缀的键比
             string key = SessionKey(sessionId);

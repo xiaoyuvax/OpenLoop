@@ -21,7 +21,8 @@ namespace OpenLoop.Service.Models
         /// <summary>
         /// 上下文上限，优先级：设置里的逐模型覆盖 → 清单声明的窗口（想整家放宽时用）
         /// → 服务商在 /models 报的窗口 → 目录/OpenCode 报的值 → 内置表 → 默认值（1M）。
-        /// 都查不到时不再保守取 32K：按 1M 起跑，撞上限后由错误文案学回来（见 LearnedContextLimit）。
+        /// 都查不到时不再保守取 32K：按 1M 起跑，撞上限后由错误文案学回来（见 LearnedContextLimit）；
+        /// 显式选了逐模型覆盖就以它为准，学到/挂住的猜测只在「自动」档位生效。
         /// </summary>
         public static int ContextLimit(string model, AppSettings settings = null)
         {
@@ -29,25 +30,37 @@ namespace OpenLoop.Service.Models
             string id = settings?.BareModel(full)?.Trim() ?? full;
             if (string.IsNullOrEmpty(id)) return Core.Agent.AgentContext.DefaultContextLimit;
 
-            int limit = Declared(full, id, settings);
+            // 用户在详情页显式选的窗口优先：学到的值只是上游报错/挂住推出来的猜测，
+            // 不能悄悄改掉下拉里的档位（否则下拉会显示一个不在列表里的数，每轮还跟着变）。
+            int overridden = OverriddenLimit(full, settings);
+            if (overridden > 0) return overridden;
+
+            int limit = Declared(id);
             // 上游实际收得下的量只有撞过一次才知道：报错文案给的上限（LearnedContextLimit）与挂住那次的
-            // 一半（StallBudget）都算，学到的最小值生效。
+            // 一半（StallBudget）都算，学到的最小值生效（只用于「自动」档位）。
             int learned = Core.Agent.LearnedContextLimit.Limit(full);
             int stalled = Core.OpenCode.OpenCodeStallBudget.Limit(id);
             if (stalled > 0) learned = learned > 0 ? Math.Min(learned, stalled) : stalled;
             return learned > 0 && learned < limit ? learned : limit;
         }
 
-        private static int Declared(string fullId, string id, AppSettings settings)
+        /// <summary>
+        /// 设置里为这个模型显式选的窗口；没选（自动档）返回 0。
+        /// 按「完整 id」查：同一模型登记在多个提供商时（AMD/AMD2/AMD3），
+        /// 覆盖键是 裸名@提供商，会话模型 id 也带同后缀，两者对得上；剥掉后缀就串台了。
+        /// 但用户手填的覆盖也常只差一个 -free：完整 id 查不到时按「同一个模型」再找一次，
+        /// 免得多挂一个变体就得重配一遍（有歧义时仍然只认精确键）。
+        /// </summary>
+        public static int OverriddenLimit(string model, AppSettings settings)
         {
-            // 逐模型覆盖按「完整 id」查：同一模型登记在多个提供商时（AMD/AMD2/AMD3），
-            // 覆盖键是 裸名@提供商，会话模型 id 也带同后缀，两者对得上；剥掉后缀就串台了。
-            // 但用户手填的覆盖也常只差一个 -free：完整 id 查不到时按「同一个模型」再找一次，
-            // 免得多挂一个变体就得重配一遍（有歧义时仍然只认精确键）。
-            int overridden = settings?.PropsFor(fullId)?.ContextLimit ?? 0;
-            if (overridden <= 0) overridden = EquivalentOverride(fullId, settings);
-            if (overridden > 0) return overridden;
+            string full = model?.Trim() ?? "";
+            if (full.Length == 0 || settings == null) return 0;
+            int overridden = settings.PropsFor(full)?.ContextLimit ?? 0;
+            return overridden > 0 ? overridden : EquivalentOverride(full, settings);
+        }
 
+        private static int Declared(string id)
+        {
             int declared = ModelWindows.DeclaredLimit(id);
             if (declared > 0) return declared;
 

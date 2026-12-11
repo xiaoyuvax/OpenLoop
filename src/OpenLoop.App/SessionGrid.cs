@@ -747,7 +747,11 @@ namespace OpenLoop.App
                     return OpenCodeModelId.TryParse(model, out var reference) && reference.ProviderID.Length > 0
                         ? reference.ProviderID
                         : "opencode";
-                return settings?.ProviderFor(model)?.Name ?? "";
+                string registered = settings?.ProviderFor(model)?.Name;
+                if (!string.IsNullOrEmpty(registered)) return registered;
+                // 没登记的网关 id（a2a/*、teamorouter/*…）：取前缀当服务商显示值，别让这一列空白
+                int slash = model.IndexOf('/');
+                return slash > 0 ? model[..slash] : "";
             }
             catch
             {

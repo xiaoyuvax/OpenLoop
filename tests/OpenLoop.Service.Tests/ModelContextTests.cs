@@ -19,6 +19,8 @@ namespace OpenLoop.Service.Tests
             OpenLoop.Core.Agent.LearnedContextLimit.StoreDir =
                 Path.Combine(Path.GetTempPath(), "openloop-learned-tests");
             OpenLoop.Core.Agent.LearnedContextLimit.Reset();
+            // 挂住学到的上限也是进程级静态：别的用例学过 deepseek-v4.1-flash 就会把这里的 1M 压成一半。
+            OpenLoop.Core.OpenCode.OpenCodeStallBudget.Reset();
         }
         [Fact]
         public void KnownTableFillsModelsWithoutProviderMetadata()
@@ -86,7 +88,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void LearnedLimitBeatsEverythingAndOnlyShrinks()
+        public void LearnedLimitCapsAutoWindowOnly()
         {
             string model = "learn-clamp-" + System.Guid.NewGuid().ToString("N");
             var settings = new AppSettings
@@ -96,18 +98,22 @@ namespace OpenLoop.Service.Tests
 
             Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
 
-            // 撞过一次之后按学到的值压（ModelCatalog 每轮都会读一次）
+            // 用户显式选的窗口优先：学到的值不改下拉里的档位
             OpenLoop.Core.Agent.LearnedContextLimit.Learn(model, 200_000);
-            Assert.Equal(200_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
+
+            // 自动档位仍按学到的值收紧
+            Assert.Equal(200_000, ModelCatalog.ContextLimit(model, new AppSettings()));
 
             // 挂住那次学到的（prompt 的一半）更小时也生效，两条来源取小
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 300_000);
-            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, new AppSettings()));
 
             // 更大的报错值不会把窗口放大
             OpenLoop.Core.Agent.LearnedContextLimit.Learn(model, 900_000);
             Assert.Equal(200_000, OpenLoop.Core.Agent.LearnedContextLimit.Limit(model));
-            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, new AppSettings()));
+            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
         }
 
         [Fact]
@@ -129,7 +135,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void LearnedStallBudgetCapsTheConfiguredWindow()
+        public void LearnedStallBudgetCapsAutoWindowOnly()
         {
             string model = "stall-clamp-" + System.Guid.NewGuid().ToString("N");
             var settings = new AppSettings
@@ -138,7 +144,8 @@ namespace OpenLoop.Service.Tests
             };
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 200_000);
 
-            Assert.Equal(100_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(100_000, ModelCatalog.ContextLimit(model, new AppSettings()));
+            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
         }
 
         [Fact]

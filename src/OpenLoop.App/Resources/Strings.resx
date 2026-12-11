@@ -1733,6 +1733,12 @@
   <data name="StreamStyleHint" xml:space="preserve">
     <value>一步 = 一次模型请求；工具行在正文时执行轨迹不再收进折叠区</value>
   </data>
+  <data name="NarrowMode" xml:space="preserve">
+    <value>窄模式</value>
+  </data>
+  <data name="NarrowModeHint" xml:space="preserve">
+    <value>聊天区收窄到工具条排满的宽度，两侧留白</value>
+  </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理</value>
   </data>
@@ -2367,6 +2373,9 @@
   <data name="Worker 不认识这个会话。" xml:space="preserve">
     <value>Worker 不认识这个会话。</value>
   </data>
+  <data name="会话不在线，稍后再试。" xml:space="preserve">
+    <value>会话不在线，稍后再试。</value>
+  </data>
   <data name="压缩失败" xml:space="preserve">
     <value>压缩失败</value>
   </data>
@@ -2490,8 +2499,8 @@
   <data name="/report 后面要写观察，例如：/report harness 思考链闪现太快。" xml:space="preserve">
     <value>/report 后面要写观察，例如：/report harness 思考链闪现太快。</value>
   </data>
-  <data name="请先停止当前任务，再分叉对话。" xml:space="preserve">
-    <value>请先停止当前任务，再分叉对话。</value>
+  <data name="当前这一轮还没收尾，分叉只能取到它之前的对话；还没有更早的轮次。" xml:space="preserve">
+    <value>当前这一轮还没收尾，分叉只能取到它之前的对话；还没有更早的轮次。</value>
   </data>
   <data name="当前会话还没有历史。" xml:space="preserve">
     <value>当前会话还没有历史。</value>
@@ -3717,6 +3726,12 @@
   </data>
   <data name="关系视图" xml:space="preserve">
     <value>关系视图</value>
+  </data>
+  <data name="显示私信" xml:space="preserve">
+    <value>显示私信</value>
+  </data>
+  <data name="虚线 = 私信" xml:space="preserve">
+    <value>虚线 = 私信</value>
   </data>
   <data name="适应窗口" xml:space="preserve">
     <value>适应窗口</value>

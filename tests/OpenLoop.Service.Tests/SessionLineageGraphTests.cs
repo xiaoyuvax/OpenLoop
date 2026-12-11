@@ -90,5 +90,31 @@ namespace OpenLoop.Service.Tests
             Assert.Empty(graph.Edges);
             Assert.False(graph.Truncated);
         }
+
+        [Fact]
+        public void Private_messages_need_both_ends_visible_and_resolve_short_ids()
+        {
+            var nodes = new[] { Node("A-1234abcd", 1), Node("I-5678efgh", 2, "loop") };
+            var messages = new[]
+            {
+                Message("A-1234abcd", "I-5678", "第一条"),
+                Message("A-1234abcd", "A-9", "接收方不在图上"),
+                Message("A-1234abcd", "A-1234abcd", "发给自己"),
+                Message("I-5678efgh", "1234", "第二条")
+            };
+
+            var kept = SessionLineageGraph.FilterMessages(nodes, messages);
+
+            Assert.Equal(2, kept.Count);
+            Assert.Equal(("A-1234abcd", "I-5678efgh", "第一条"), (kept[0].From, kept[0].To, kept[0].Text));
+            Assert.Equal(("I-5678efgh", "A-1234abcd", "第二条"), (kept[1].From, kept[1].To, kept[1].Text));
+        }
+
+        private static LineageMessage Message(string from, string to, string text, int minutesAgo = 0)
+            => new()
+            {
+                From = from, To = to, Text = text, Host = "@A", Seq = minutesAgo,
+                At = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc).AddMinutes(minutesAgo)
+            };
     }
 }

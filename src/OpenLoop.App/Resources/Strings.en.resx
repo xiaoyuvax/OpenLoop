@@ -1727,6 +1727,12 @@ The whole folder will be deleted and cannot be restored:
   <data name="StreamStyleHint" xml:space="preserve">
     <value>A step is one model request; with tools inline, the tool trail stays in the reply body</value>
   </data>
+  <data name="NarrowMode" xml:space="preserve">
+    <value>Narrow mode</value>
+  </data>
+  <data name="NarrowModeHint" xml:space="preserve">
+    <value>Keep the chat column at the width the toolbar needs, leaving space on both sides</value>
+  </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>Read-only fetch of http/https page bodies into plain text; no JavaScript, content is treated as untrusted</value>
   </data>
@@ -2361,6 +2367,9 @@ Click Unlock above to use it yourself</value>
   <data name="Worker 不认识这个会话。" xml:space="preserve">
     <value>The Worker does not know this session.</value>
   </data>
+  <data name="会话不在线，稍后再试。" xml:space="preserve">
+    <value>The session is not online; try again later.</value>
+  </data>
   <data name="压缩失败" xml:space="preserve">
     <value>Compaction failed</value>
   </data>
@@ -2484,8 +2493,8 @@ Click Unlock above to use it yourself</value>
   <data name="/report 后面要写观察，例如：/report harness 思考链闪现太快。" xml:space="preserve">
     <value>/report needs an observation, e.g. /report the reasoning flash is too fast.</value>
   </data>
-  <data name="请先停止当前任务，再分叉对话。" xml:space="preserve">
-    <value>Stop the current task before forking the conversation.</value>
+  <data name="当前这一轮还没收尾，分叉只能取到它之前的对话；还没有更早的轮次。" xml:space="preserve">
+    <value>The current turn has not finished yet, so the fork can only take the conversation before it; there are no earlier turns.</value>
   </data>
   <data name="当前会话还没有历史。" xml:space="preserve">
     <value>This session has no history yet.</value>
@@ -3711,6 +3720,12 @@ Running sessions and Loop rounds will be stopped.</value>
   </data>
   <data name="关系视图" xml:space="preserve">
     <value>Relation Graph</value>
+  </data>
+  <data name="显示私信" xml:space="preserve">
+    <value>Show private</value>
+  </data>
+  <data name="虚线 = 私信" xml:space="preserve">
+    <value>Dashed = private message</value>
   </data>
   <data name="适应窗口" xml:space="preserve">
     <value>Fit</value>

@@ -19,6 +19,8 @@ namespace OpenLoop.App
         private readonly TableLayoutPanel _bar;
         private readonly AntdUI.Label _lblCount;
         private readonly AntdUI.Label _lblLegend;
+        private readonly AntdUI.Label _lblPrivate;
+        private readonly AntdUI.Switch _swPrivate;
         private readonly AntdUI.Button _btnFit;
         private readonly AntdUI.Button _btnRefresh;
         private readonly GraphCanvas _canvas;
@@ -27,6 +29,12 @@ namespace OpenLoop.App
         private string _signature;
         /// <summary>最近一次取数的时间戳：刷新节流用（取数要读 lineage.json）。</summary>
         private int _lastRefreshTick;
+        /// <summary>最近一次拉私信的时间戳与在途标记：取数要打两块留言板，不能跟着状态刷新反复来。</summary>
+        private int _lastMessageTick;
+        private bool _messageLoading;
+        /// <summary>最近一张图与最近一批私信：图重排后要用同一批私信重新落位。</summary>
+        private LineageGraph _graph;
+        private IReadOnlyList<LineageMessage> _messages = [];
 
         public SessionGraphView()
         {
@@ -34,9 +42,11 @@ namespace OpenLoop.App
             BackColor = UiStyle.Page;
             Padding = new Padding(Dip(12), Dip(10), Dip(12), Dip(10));
 
-            _bar = new TableLayoutPanel { Dock = DockStyle.Top, Height = Dip(34), ColumnCount = 4, RowCount = 1 };
+            _bar = new TableLayoutPanel { Dock = DockStyle.Top, Height = Dip(34), ColumnCount = 6, RowCount = 1 };
             _bar.ColumnStyles.Clear();
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(62)));
+            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(52)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(104)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(96)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(150)));
@@ -49,8 +59,26 @@ namespace OpenLoop.App
                 ForeColor = UiStyle.Muted,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Text = Localization.T("每个衍生关系一种颜色 · 拖动节点可调整 · 滚轮缩放") + "   ·   "
+                    + Localization.T("虚线 = 私信") + "   ·   "
                     + Localization.T("关系图类型图例"),
                 Margin = new Padding(0)
+            };
+            _lblPrivate = new AntdUI.Label
+            {
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = UiStyle.Muted,
+                TextAlign = ContentAlignment.MiddleRight,
+                Text = Localization.T("显示私信"),
+                Margin = new Padding(0, 0, Dip(6), 0)
+            };
+            _swPrivate = new AntdUI.Switch
+            {
+                Anchor = AnchorStyles.Left,
+                Width = Dip(44),
+                Height = Dip(22),
+                Checked = true,
+                Margin = new Padding(0, Dip(6), Dip(8), Dip(6))
             };
             _btnFit = new AntdUI.Button
             {
@@ -79,12 +107,20 @@ namespace OpenLoop.App
             };
 
             _bar.Controls.Add(_lblLegend, 0, 0);
-            _bar.Controls.Add(_btnFit, 1, 0);
-            _bar.Controls.Add(_btnRefresh, 2, 0);
-            _bar.Controls.Add(_lblCount, 3, 0);
+            _bar.Controls.Add(_lblPrivate, 1, 0);
+            _bar.Controls.Add(_swPrivate, 2, 0);
+            _bar.Controls.Add(_btnFit, 3, 0);
+            _bar.Controls.Add(_btnRefresh, 4, 0);
+            _bar.Controls.Add(_lblCount, 5, 0);
 
             _canvas = new GraphCanvas { Dock = DockStyle.Fill };
             _canvas.OpenRequested += (id, role) => OpenRequested?.Invoke(id, role);
+            _canvas.DmRequested += (host, agent, seq) => DmRequested?.Invoke(host, agent, seq);
+            _swPrivate.CheckedChanged += (_, _) =>
+            {
+                _canvas.ShowPrivate = _swPrivate.Checked;
+                PrivateToggled?.Invoke(_swPrivate.Checked);
+            };
             _btnFit.Click += (_, _) => _canvas.Fit();
             _btnRefresh.Click += (_, _) => { _signature = null; RefreshGraph(force: true); };
 
@@ -96,8 +132,24 @@ namespace OpenLoop.App
         /// <summary>数据源：宿主按「标签栏开着 ∪ 正在跑」给出节点，边由 lineage 记录取。</summary>
         internal Func<LineageGraph> Source { get; set; }
 
+        /// <summary>私信数据源：留言板上还没过保留期的私信（后台取，不占 UI 线程）。</summary>
+        internal Func<IReadOnlyList<LineageMessage>> MessageSource { get; set; }
+
         /// <summary>点了某个节点：宿主负责把对应会话页摆到前台。</summary>
         internal event Action<string, string> OpenRequested;
+
+        /// <summary>点了某条私信虚线：宿主打开对应的 [Puppet] 会话并滚到那条消息。</summary>
+        internal event Action<string, string, long> DmRequested;
+
+        /// <summary>私信开关被用户拨动（宿主把选择存档）。</summary>
+        internal event Action<bool> PrivateToggled;
+
+        /// <summary>是否画私信虚线（存档在全局设置里）。</summary>
+        internal bool ShowPrivate
+        {
+            get => _swPrivate.Checked;
+            set => _swPrivate.Checked = value;
+        }
 
         /// <summary>页不在前台就不重算（与表格视图同一套节拍约定）。</summary>
         internal void SetActive(bool active)
@@ -118,13 +170,60 @@ namespace OpenLoop.App
             _lastRefreshTick = tick;
             var graph = Source?.Invoke();
             if (graph == null) return;
+            _graph = graph;
             string signature = Signature(graph);
-            if (string.Equals(signature, _signature, StringComparison.Ordinal)) return;
-            _signature = signature;
-            _canvas.Load(graph);
-            _lblCount.Text = graph.Truncated
-                ? string.Format(Localization.T("关系图节点截断"), graph.Nodes.Count, graph.Dropped)
-                : string.Format(Localization.T("关系图节点数"), graph.Nodes.Count);
+            if (!string.Equals(signature, _signature, StringComparison.Ordinal))
+            {
+                _signature = signature;
+                _canvas.Load(graph);
+                _lblCount.Text = graph.Truncated
+                    ? string.Format(Localization.T("关系图节点截断"), graph.Nodes.Count, graph.Dropped)
+                    : string.Format(Localization.T("关系图节点数"), graph.Nodes.Count);
+            }
+            ApplyMessages();
+            RefreshMessages();
+        }
+
+        /// <summary>把最新一批私信落到当前节点上（节点集合变了要重新落位，画布不会重置缩放）。</summary>
+        private void ApplyMessages()
+        {
+            if (_graph == null) return;
+            _canvas.SetMessages(SessionLineageGraph.FilterMessages(_graph.Nodes, _messages));
+        }
+
+        /// <summary>
+        /// 私信在后台取（要打两块留言板，别卡 UI），2 秒一次；取不到就当没有——
+        /// 线只是观察面，不能影响关系图本身刷新。
+        /// </summary>
+        private void RefreshMessages()
+        {
+            var source = MessageSource;
+            if (source == null || _messageLoading) return;
+            int tick = Environment.TickCount;
+            if (tick - _lastMessageTick < 2000) return;
+            _lastMessageTick = tick;
+            _messageLoading = true;
+            _ = Task.Run(() =>
+            {
+                IReadOnlyList<LineageMessage> messages;
+                try { messages = source() ?? Array.Empty<LineageMessage>(); }
+                catch { messages = Array.Empty<LineageMessage>(); }
+                try
+                {
+                    if (IsDisposed) return;
+                    BeginInvoke(new Action(() =>
+                    {
+                        _messageLoading = false;
+                        if (IsDisposed) return;
+                        _messages = messages;
+                        ApplyMessages();
+                    }));
+                }
+                catch (InvalidOperationException)
+                {
+                    _messageLoading = false;
+                }
+            });
         }
 
         private static string Signature(LineageGraph graph)
@@ -191,10 +290,15 @@ namespace OpenLoop.App
             private readonly Bitmap _measureSurface = new(1, 1);
             private readonly Graphics _measure;
 
+            /// <summary>配色记忆：lineage 根会话 id → 调色板槽位（只存内存）；整条 lineage 离开图即释放。</summary>
+            private readonly SessionLineageColors _colors = new(Palette.Length);
             private readonly List<Visual> _visuals = [];
             private readonly Dictionary<string, Visual> _byId = new(StringComparer.OrdinalIgnoreCase);
             private readonly Dictionary<string, LineageNode> _meta = new(StringComparer.OrdinalIgnoreCase);
             private readonly Dictionary<string, PointF> _offsets = new(StringComparer.OrdinalIgnoreCase);
+            private readonly List<DmVisual> _dms = [];
+            private IReadOnlyList<LineageMessage> _messages = [];
+            private bool _showPrivate = true;
 
             private LineageGraph _model = new();
             private LineageLayout _layout = new();
@@ -203,6 +307,7 @@ namespace OpenLoop.App
             private bool _fitPending;
 
             private Visual _dragVisual;
+            private DmVisual _dragDm;
             private PointF _dragStart;
             private PointF _dragPan;
             private PointF _dragOffset;
@@ -222,6 +327,26 @@ namespace OpenLoop.App
             }
 
             internal event Action<string, string> OpenRequested;
+            internal event Action<string, string, long> DmRequested;
+
+            internal bool ShowPrivate
+            {
+                get => _showPrivate;
+                set
+                {
+                    if (_showPrivate == value) return;
+                    _showPrivate = value;
+                    Invalidate();
+                }
+            }
+
+            /// <summary>更新私信（不重排节点）：节点拖动、缩放下线跟着走，所以只在数据变化时重建一次。</summary>
+            internal void SetMessages(IReadOnlyList<LineageMessage> messages)
+            {
+                _messages = messages ?? [];
+                BuildDms();
+                Invalidate();
+            }
 
             internal void Load(LineageGraph graph)
             {
@@ -236,7 +361,11 @@ namespace OpenLoop.App
                 foreach (var node in _model.Nodes)
                     if (node != null && !string.IsNullOrWhiteSpace(node.Id)) _meta[node.Id] = node;
 
-                _layout = SessionLineageLayout.Build(_model, Measure);
+                _layout = SessionLineageLayout.Build(_model, Measure,
+                    Dip((int)SessionLineageLayout.DefaultGapX), Dip((int)SessionLineageLayout.DefaultGapY),
+                    Dip((int)SessionLineageLayout.DefaultMargin));
+                // 颜色按 lineage 记在祖会话上：衍生会话继承源会话的颜色；会话在图上期间不变，整条线离开即释放。
+                var colors = _colors.Assign(_layout.Nodes, _model.Edges);
                 foreach (var place in _layout.Nodes)
                 {
                     _meta.TryGetValue(place.Id, out var node);
@@ -253,7 +382,7 @@ namespace OpenLoop.App
                         MetaText = parts.MetaText,
                         StateText = parts.StateText,
                         StateColor = parts.StateColor,
-                        Color = Ink(Palette[Math.Abs(place.Branch) % Palette.Length]),
+                        Color = Ink(Palette[(colors.TryGetValue(place.Id, out int slot) ? slot : 0) % Palette.Length]),
                         IsLoop = isLoop
                     };
                     _visuals.Add(visual);
@@ -262,7 +391,36 @@ namespace OpenLoop.App
 
                 _fitPending = true;
                 Fit();
+                BuildDms();
                 Invalidate();
+            }
+
+            /// <summary>把私信落成待画的虚线：两端都在节点集里才画，同一对会话的多条消息按序错开，免得完全重叠。</summary>
+            private void BuildDms()
+            {
+                _dms.Clear();
+                var pairs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var message in _messages)
+                {
+                    if (message == null) continue;
+                    if (!_byId.TryGetValue(message.From ?? "", out var from)) continue;
+                    if (!_byId.TryGetValue(message.To ?? "", out var to)) continue;
+                    string key = message.From + "\u0001" + message.To;
+                    int index = pairs.TryGetValue(key, out int used) ? used : 0;
+                    pairs[key] = index + 1;
+                    float bend = Dip(30F + index / 2 * 18F) * (index % 2 == 0 ? 1F : -1F);
+                    _dms.Add(new DmVisual
+                    {
+                        From = from,
+                        To = to,
+                        Color = from.Color,
+                        Bend = bend,
+                        Label = LabelText(message.Text),
+                        Host = message.Host ?? "",
+                        Agent = message.From ?? "",
+                        Seq = message.Seq
+                    });
+                }
             }
 
             internal void Fit()
@@ -280,8 +438,9 @@ namespace OpenLoop.App
                 float height = Math.Max(1F, ClientSize.Height - pad * 2);
                 double scale = Math.Min(width / content.Width, height / content.Height);
                 _scale = Math.Clamp((float)scale, 0.15F, 1.35F);
+                // 横向不做居中：每级方框的左边缘对齐在左边距上，纵向仍按列居中
                 _pan = new PointF(
-                    (ClientSize.Width - content.Width * _scale) / 2 - content.X * _scale,
+                    pad - content.X * _scale,
                     (ClientSize.Height - content.Height * _scale) / 2 - content.Y * _scale);
                 Invalidate();
             }
@@ -316,6 +475,8 @@ namespace OpenLoop.App
                     if (!_byId.TryGetValue(edge.To ?? "", out var to)) continue;
                     DrawEdge(graphics, from, to, edge.Purpose);
                 }
+                if (_showPrivate)
+                    foreach (var dm in _dms) DrawDm(graphics, dm);
                 foreach (var visual in _visuals) DrawNode(graphics, visual);
             }
 
@@ -326,6 +487,7 @@ namespace OpenLoop.App
                 _dragStart = e.Location;
                 _dragPan = _pan;
                 _dragVisual = HitTest(e.Location);
+                _dragDm = _dragVisual == null ? HitTestDm(e.Location) : null;
                 _dragOffset = _dragVisual != null && _offsets.TryGetValue(_dragVisual.Id, out var offset)
                     ? offset
                     : PointF.Empty;
@@ -338,7 +500,7 @@ namespace OpenLoop.App
                 base.OnMouseMove(e);
                 if (!Capture || e.Button == MouseButtons.None)
                 {
-                    Cursor = HitTest(e.Location) != null ? Cursors.Hand : Cursors.Default;
+                    Cursor = HitTest(e.Location) != null || HitTestDm(e.Location) != null ? Cursors.Hand : Cursors.Default;
                     return;
                 }
                 float dx = e.X - _dragStart.X;
@@ -361,12 +523,20 @@ namespace OpenLoop.App
                 base.OnMouseUp(e);
                 if (Capture) Capture = false;
                 // 双击时第二次抬起 e.Clicks=2：只认第一次，别连开两次会话页
-                if (!_dragged && e.Clicks <= 1 && _dragVisual != null)
+                if (!_dragged && e.Clicks <= 1)
                 {
-                    string role = _meta.TryGetValue(_dragVisual.Id, out var node) ? node?.Role ?? "" : "";
-                    OpenRequested?.Invoke(_dragVisual.Id, role);
+                    if (_dragVisual != null)
+                    {
+                        string role = _meta.TryGetValue(_dragVisual.Id, out var node) ? node?.Role ?? "" : "";
+                        OpenRequested?.Invoke(_dragVisual.Id, role);
+                    }
+                    else if (_dragDm != null)
+                    {
+                        DmRequested?.Invoke(_dragDm.Host, _dragDm.Agent, _dragDm.Seq);
+                    }
                 }
                 _dragVisual = null;
+                _dragDm = null;
             }
 
             protected override void OnMouseWheel(MouseEventArgs e)
@@ -484,10 +654,10 @@ namespace OpenLoop.App
 
                 string text = PurposeText(purpose);
                 if (text.Length == 0) return;
-                float length = Distance(start, end);
-                if (length * _scale < Dip(96F)) return;
-                var middle = BezierPoint(start, first, second, end, 0.5F);
+                // 只看图坐标里的实际空隙（两端距离）够不够放文字：缩放不影响判定，缩小后文字跟着缩、不会被藏掉
                 var textSize = MeasureText(text, _purposeFont);
+                if (Distance(start, end) < textSize.Width + Dip(16F)) return;
+                var middle = BezierPoint(start, first, second, end, 0.5F);
                 var chip = new RectangleF(middle.X - textSize.Width / 2 - Dip(4F),
                     middle.Y - textSize.Height / 2 - Dip(1F), textSize.Width + Dip(8F), textSize.Height + Dip(2F));
                 using (var background = new SolidBrush(Color.FromArgb(226, UiStyle.Page)))
@@ -512,6 +682,86 @@ namespace OpenLoop.App
                 var other = new PointF(back.X + unitY * half, back.Y - unitX * half);
                 using (var brush = new SolidBrush(color))
                     graphics.FillPolygon(brush, [tip, wing, other]);
+            }
+
+            /// <summary>私信：发送方颜色、虚线；线上标消息前几个字，点线跳到 [Puppet] 会话。</summary>
+            private void DrawDm(Graphics graphics, DmVisual dm)
+            {
+                var (start, first, second, end) = DmCurve(dm);
+                using (var path = new GraphicsPath())
+                {
+                    path.AddBezier(start, first, second, end);
+                    using (var pen = new Pen(Color.FromArgb(190, dm.Color), Math.Max(1F, Dip(1.2F)) / _scale)
+                           { DashStyle = DashStyle.Dash, StartCap = LineCap.Round, EndCap = LineCap.Flat })
+                        graphics.DrawPath(pen, path);
+                }
+                DrawArrow(graphics, dm.Color, BezierPoint(start, first, second, end, 0.92F), end);
+
+                if (dm.Label.Length == 0) return;
+                var textSize = MeasureText(dm.Label, _purposeFont);
+                if (Distance(start, end) < textSize.Width + Dip(16F)) return;
+                var middle = BezierPoint(start, first, second, end, 0.5F);
+                var chip = new RectangleF(middle.X - textSize.Width / 2 - Dip(4F),
+                    middle.Y - textSize.Height / 2 - Dip(1F), textSize.Width + Dip(8F), textSize.Height + Dip(2F));
+                using (var background = new SolidBrush(Color.FromArgb(226, UiStyle.Page)))
+                    graphics.FillRectangle(background, chip);
+                using (var brush = new SolidBrush(dm.Color))
+                    graphics.DrawString(dm.Label, _purposeFont, brush, chip, CenteredText);
+            }
+
+            /// <summary>
+            /// 私信的曲线：两边卡片相向的一侧进出，法线方向拱起（bend 正负交替，同一条连线上的多条消息不重叠）。
+            /// 端点每次按当前节点矩形算，拖过节点线也跟着走。
+            /// </summary>
+            private (PointF Start, PointF First, PointF Second, PointF End) DmCurve(DmVisual dm)
+            {
+                var a = NodeRect(dm.From);
+                var b = NodeRect(dm.To);
+                bool rightward = b.X + b.Width / 2 >= a.X + a.Width / 2;
+                var start = rightward
+                    ? new PointF(a.Right, a.Y + a.Height / 2)
+                    : new PointF(a.X, a.Y + a.Height / 2);
+                var end = rightward
+                    ? new PointF(b.X, b.Y + b.Height / 2)
+                    : new PointF(b.Right, b.Y + b.Height / 2);
+                float dx = end.X - start.X;
+                float dy = end.Y - start.Y;
+                float length = Math.Max(1F, (float)Math.Sqrt(dx * dx + dy * dy));
+                float nx = -dy / length;
+                float ny = dx / length;
+                float pull = length * 0.3F;
+                var first = new PointF(start.X + dx / length * pull + nx * dm.Bend,
+                    start.Y + dy / length * pull + ny * dm.Bend);
+                var second = new PointF(end.X - dx / length * pull + nx * dm.Bend,
+                    end.Y - dy / length * pull + ny * dm.Bend);
+                return (start, first, second, end);
+            }
+
+            /// <summary>点线：按屏幕像素的容差找最近的一条私信（先判节点，节点优先）。</summary>
+            private DmVisual HitTestDm(Point location)
+            {
+                if (!_showPrivate || _dms.Count == 0) return null;
+                var point = ToGraph(location);
+                float best = Dip(7F) / _scale;
+                DmVisual hit = null;
+                foreach (var dm in _dms)
+                {
+                    var (start, first, second, end) = DmCurve(dm);
+                    for (int i = 0; i <= 24; i++)
+                    {
+                        float distance = Distance(BezierPoint(start, first, second, end, i / 24F), point);
+                        if (distance >= best) continue;
+                        best = distance;
+                        hit = dm;
+                    }
+                }
+                return hit;
+            }
+
+            private static string LabelText(string text)
+            {
+                string flat = (text ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                return flat.Length > 20 ? flat[..20] + "…" : flat;
             }
 
             private Visual HitTest(Point location)
@@ -705,6 +955,19 @@ namespace OpenLoop.App
                 public Color Color;
                 /// <summary>会话类型徽标：worker = 实心圆点，loop = 同心圆环（与标签栏/平铺的图标一致）。</summary>
                 public bool IsLoop;
+            }
+
+            /// <summary>一条待画的私信：两端节点、发送方颜色、拱起量、线上文字，以及点击时要打开的板/会话/消息。</summary>
+            private sealed class DmVisual
+            {
+                public Visual From;
+                public Visual To;
+                public Color Color;
+                public float Bend;
+                public string Label;
+                public string Host;
+                public string Agent;
+                public long Seq;
             }
 
             /// <summary>一个节点的量尺结果：标题（最多两行）、标识、状态与模型/步数行。</summary>

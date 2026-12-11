@@ -94,6 +94,10 @@ namespace OpenLoop.Service.Worker
         /// <summary>当前模型的上下文窗口；和 ContextTokens 一起供界面算占比。</summary>
         public int ContextLimit { get; set; }
 
+        /// <summary>用户显式选过的窗口（0=自动）：Web 详情页的下拉显示它，而不是生效窗口
+        /// （生效值可能是学到的猜测，每轮会变，不在选项里）。</summary>
+        public int ContextOverride { get; set; }
+
         /// <summary>最近一次真实输出（活动时间列，与 WinForms 表格同义）；冷会话退回索引里的最后更新时间。</summary>
         public DateTimeOffset LastActiveAt { get; set; }
 
@@ -312,7 +316,10 @@ namespace OpenLoop.Service.Worker
             // 上下文上限存进会话：快照（每 250ms 一次）只读字段，不再按模型去查设置与上限表
             try
             {
-                session.ContextLimit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings());
+                var configured = session.EffectiveSettings();
+                session.ContextLimit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, configured);
+                // 下拉显示用户选过的档位（覆盖），不是生效窗口：学到的上限每轮会变
+                session.ContextOverride = OpenLoop.Service.Models.ModelCatalog.OverriddenLimit(session.Model, configured);
             }
             catch (Exception ex)
             {
@@ -471,9 +478,12 @@ namespace OpenLoop.Service.Worker
             // 上限随模型走：换模型时重算一次并存进会话，别让快照再按模型查设置
             // （见 Session.ContextLimit 的说明）。读设置在锁外做，别把磁盘 IO 带进全局锁。
             int limit;
+            int overridden = 0;
             try
             {
-                limit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(currentModel, settings?.Invoke());
+                var configured = settings?.Invoke();
+                limit = OpenLoop.Service.Models.ModelCatalog.ContextLimit(currentModel, configured);
+                overridden = OpenLoop.Service.Models.ModelCatalog.OverriddenLimit(currentModel, configured);
             }
             catch (Exception ex)
             {
@@ -483,7 +493,11 @@ namespace OpenLoop.Service.Worker
             if (limit > 0)
                 lock (_lock)
                 {
-                    if (_sessions.TryGetValue(id ?? "", out var session)) session.ContextLimit = limit;
+                    if (_sessions.TryGetValue(id ?? "", out var session))
+                    {
+                        session.ContextLimit = limit;
+                        session.ContextOverride = overridden;
+                    }
                 }
 
             // 换模型/强度要留痕（宿主提示）：落进对话的一行提示，不自己开一轮——
@@ -1900,6 +1914,7 @@ namespace OpenLoop.Service.Worker
             ContextLimit = session.ContextLimit > 0
                 ? session.ContextLimit
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
+            ContextOverride = session.ContextOverride,
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表徽标与详情页在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             TotalSteps = TotalStepsOf(session),

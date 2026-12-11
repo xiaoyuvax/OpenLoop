@@ -40,12 +40,13 @@ namespace OpenLoop.Service.Storage
     /// <summary>
     /// 会话关系图的排版（纯函数，壳只负责按结果画）：
     /// lineage 是一张森林（每条衍生会话只有一个源），所以按「父在左、子往右」分层；
-    /// 同一列的节点按遍历顺序纵向堆叠，列间距取该列最宽节点 + 固定间隙 —— 只要间隙为正，框就不会重叠。
+    /// 同一列的节点按遍历顺序纵向堆叠、统一按该列最宽节点的宽度出框（整列左右对齐），
+    /// 列间距 = 固定间隙 —— 间隙给连线和线上的字留出空间，框不会重叠。
     /// 环（数据不该有，但别让它卡死）里的节点退化成各自的根。
     /// </summary>
     public static class SessionLineageLayout
     {
-        public const double DefaultGapX = 64;
+        public const double DefaultGapX = 190;
         public const double DefaultGapY = 18;
         public const double DefaultMargin = 28;
 
@@ -169,9 +170,10 @@ namespace OpenLoop.Service.Storage
                     placements[node] = new LineagePlacement
                     {
                         Id = order[node].Id,
-                        X = x + (columnWidth[d] - size[node].Width) / 2,
+                        X = x,
                         Y = y,
-                        Width = size[node].Width,
+                        // 同列等宽：整列左右边都对齐，连线从同一条竖线进出，不会一深一浅
+                        Width = columnWidth[d],
                         Height = size[node].Height,
                         Branch = branch[node]
                     };

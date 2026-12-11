@@ -2186,9 +2186,15 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     { value: 131072, label: '128K' }, { value: 200000, label: '200K' }, { value: 262144, label: '256K' },
     { value: 524288, label: '512K' }, { value: 1000000, label: '1M' }
   ];
-  const contextOptions = contextLimit > 0 && !contextChoices.some(c => c.value === contextLimit)
-    ? [...contextChoices, { value: contextLimit, label: contextLimit.toLocaleString() }]
-    : contextChoices;
+  const contextOptions = (() => {
+    // 下拉显示用户保存的档位（0=自动），不是生效窗口：生效值可能是学到的/挂住推出来的猜测
+    // （198000 这种），每轮还会变，塞进下拉就成了一个不在选项里的数；真正在用的上限由上面
+    // 那行「已用 / 上限」给出。手填进逐模型属性的非档位值补一项，与 WinForms 同一口径。
+    const chosen = snapshot?.contextOverride || 0;
+    if (contextChoices.some(c => c.value === chosen)) return contextChoices;
+    return [...contextChoices, { value: chosen, label: chosen.toLocaleString() }];
+  })();
+  const contextChoice = snapshot?.contextOverride || 0;
 
   // 「开始」与「轮次/步数」：与 WinForms 详情页同源——开始时间取 I 快照（I 从 loops.json 首次登账时刻取），
   // 轮数按用户发起的轮次算、步数是各轮工具步数之和（协作提示占一轮）。
@@ -2229,7 +2235,7 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
     h('div', null, (snapshot?.contextTokens != null ? snapshot.contextTokens.toLocaleString() : '—') + ' / '
       + (contextLimit > 0 ? contextLimit.toLocaleString() : '—')),
     h(Select, {
-      size: 'small', value: contextLimit, options: contextOptions, style: { width: 128 },
+      size: 'small', value: contextChoice, options: contextOptions, style: { width: 128 },
       onChange: value => act('context', { limit: value }, t('已设置上下文上限'))
     }),
     // 「开始」「轮次/步数」只在快照带开始时间时显示（Loop 快照有；Worker 详情页与 WinForms 一致，不显示这两行）

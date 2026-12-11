@@ -118,6 +118,25 @@ namespace OpenLoop.App
         private static readonly System.Reflection.FieldInfo TabDragAnchor =
             typeof(AntdUI.Tabs).GetField("oldXY", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
+        /// <summary>
+        /// 页签栏的横向滚动量。AntdUI 的 Style.GetTabRect 给的是布局坐标（不含滚动），
+        /// 画页签前按 TranslateTransform(-scroll_x, …) 平移（Tabs.cs:843）。
+        /// 自己要补画的页签底色必须取它一起平移，否则页签栏一滑就错位（2026-12-11 用户反馈）。
+        /// 字段改名就取不到 → 不画底色（宁可少一层提示，也不留一块跟不上滚动的色块）。
+        /// </summary>
+        private static readonly System.Reflection.FieldInfo TabScrollField =
+            typeof(AntdUI.Tabs).GetField("_scroll_x", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        /// <summary>当前页签栏的横向滚动量（取不到按 0）。</summary>
+        private int TabScrollX
+        {
+            get
+            {
+                try { return TabScrollField?.GetValue(_tabs) is int x ? x : 0; }
+                catch { return 0; }
+            }
+        }
+
         /// <summary>标签/方块拖放中的「抓起」卡片：首次拖动时建，之后隐藏复用（不销毁）。</summary>
         private TabDragGhost _dragGhost;
 
@@ -2863,11 +2882,7 @@ namespace OpenLoop.App
             // Loop 会话的工作区永远是 OpenLoop 自身工作区（LoopScope.SessionWorkspace）：
             // 分叉只继承来源 Loop 会话的上下文与参数，不把它的（或它来源会话的）工作区当成新会话的工作区
             string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
-            if (string.IsNullOrWhiteSpace(workspace) || source.Turns.Count == 0)
-            {
-                AppNotify.warn(this, "Loop", Localization.T("没有可复制的对话。"), AntdUI.TAlignFrom.TR, null, 3);
-                return;
-            }
+            if (string.IsNullOrWhiteSpace(workspace)) return;
 
             string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             // 分叉沿用源 Loop 会话的模型与强度
@@ -2881,13 +2896,13 @@ namespace OpenLoop.App
             forked.Send(request);
         }
 
-        /// <summary>分叉取到所选轮（含）为止；所选轮已被删掉就取全部。</summary>
+        /// <summary>分叉取到所选轮（含）为止；所选轮已被删掉就取全部已收尾的轮次（正在跑的那一轮复制不过去）。</summary>
         private static List<ChatTurn> ForkTurns(IReadOnlyList<ChatTurn> turns, ChatTurn upTo)
         {
             if (upTo != null)
                 for (int i = 0; i < turns.Count; i++)
-                    if (ReferenceEquals(turns[i], upTo)) return turns.Take(i + 1).ToList();
-            return turns.ToList();
+                    if (ReferenceEquals(turns[i], upTo)) return turns.Take(i + 1).Where(t => !t.Streaming).ToList();
+            return turns.Where(t => !t.Streaming).ToList();
         }
 
         /// <summary>/new：开一个空会话，沿用来源会话的模型与强度；带请求就顺手发出去。</summary>
@@ -3119,8 +3134,9 @@ namespace OpenLoop.App
             RemoveProject(workspace);
         }
 
-        /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口（每工作区单例、非模态）。</summary>
-        private void OpenLedgerForWorkspace(string workspace)
+        /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口（每工作区单例、非模态）。
+        /// public 是为了让 Puppet A 面能调它——账本核验条目（V-4fa347a0）把它当可自动执行的验证步骤。</summary>
+        public void OpenLedgerForWorkspace(string workspace)
         {
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
             {
@@ -3376,7 +3392,15 @@ namespace OpenLoop.App
             {
                 _graph = new SessionGraphView { Dock = DockStyle.Fill };
                 _graph.Source = BuildLineageGraph;
+                _graph.MessageSource = BuildPrivateMessages;
+                _graph.ShowPrivate = _settings.GraphShowPrivate;
+                _graph.PrivateToggled += on =>
+                {
+                    _settings.GraphShowPrivate = on;
+                    _settings.Save();
+                };
                 _graph.OpenRequested += (id, role) => OpenFromGraph(id, role);
+                _graph.DmRequested += (host, agent, seq) => OpenFromGraphMessage(host, agent, seq);
                 _graphPage = new AntdUI.TabPage
                 {
                     Text = Localization.T("关系视图"),
@@ -3448,6 +3472,19 @@ namespace OpenLoop.App
             return SessionLineageGraph.Build(nodes, SessionLineage.All());
         }
 
+        /// <summary>
+        /// 关系图的私信：留言板上还没过保留期的 to 消息（与 [Puppet] 会话读的是同一块板，保留时长一致）。
+        /// 在后台线程上取，节点归属留给 <see cref="SessionLineageGraph.FilterMessages"/> 判定。
+        /// </summary>
+        private static IReadOnlyList<LineageMessage> BuildPrivateMessages()
+            => PuppetBoard.PrivateMessages()
+                .Select(m => new LineageMessage
+                {
+                    From = m.AgentId ?? "", To = m.To ?? "", Text = m.Text ?? "",
+                    At = m.At, Host = m.Host ?? "", Seq = m.Seq
+                })
+                .ToList();
+
         /// <summary>关系图节点上的状态词：小写机器词，画图时再转成界面文案与颜色。</summary>
         private static string StateToken(SessionState state) => state switch
         {
@@ -3485,6 +3522,13 @@ namespace OpenLoop.App
             }
             var session = _sessions.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
             if (session != null) ShowSession(session);
+        }
+
+        /// <summary>关系图里点了私信虚线：打开发送方那块板上的 [Puppet] 会话，并滚到这条消息。</summary>
+        private void OpenFromGraphMessage(string host, string agent, long seq)
+        {
+            if (string.IsNullOrWhiteSpace(agent)) return;
+            EnsurePuppet(host, agent).FocusMessage(seq);
         }
 
         /// <summary>
@@ -4452,23 +4496,16 @@ namespace OpenLoop.App
             {
                 int index = _tabs.Pages.IndexOf(page);
                 if (index < 0) return;
+                // 同样减掉页签栏滚动量：高亮块要和页签一起走，不能留在原处
                 var rect = _tabs.Style?.GetTabRect(index).Rect ?? Rectangle.Empty;
                 if (rect.Width <= 0) return;
+                rect = new Rectangle(rect.X - TabScrollX, rect.Y, rect.Width, rect.Height);
                 // 整块页签头铺半透明强调色：压在文字上也不挡字
                 using var brush = new SolidBrush(Color.FromArgb(strong ? 90 : 30, UiStyle.Accent));
                 e.Canvas.Fill(brush, rect);
             }
 
-            // 固定页签（表格/关系/平铺视图 + 固定到头部 的会话）页头底色加深，表示它们不参与拖动换位
-            for (int i = 0; i < _tabs.Pages.Count; i++)
-            {
-                var fixedPage = _tabs.Pages[i];
-                if (!IsPinnedHeader(fixedPage)) continue;
-                var rect = _tabs.Style?.GetTabRect(i).Rect ?? Rectangle.Empty;
-                if (rect.Width <= 0) continue;
-                using var tint = new SolidBrush(Color.FromArgb(ReferenceEquals(fixedPage, _tabs.SelectedTab) ? 40 : 24, 0, 0, 0));
-                e.Canvas.Fill(tint, rect);
-            }
+            PaintPinnedHeaders(e.Canvas);
 
             if (_tabHover != null) { DrawHint(_tabHover, true); return; }        // 指针现算（拖动中最可靠）
             if (_tabDragToTiled)
@@ -4480,6 +4517,42 @@ namespace OpenLoop.App
             if (_tabDropTarget != null) { DrawHint(_tabDropTarget, true); return; }
             if (_tabDragActive && !_tabDragFloat)   // 拖入全程：所有平铺页签弱高亮提示落区
                 foreach (var page in TiledPages()) DrawHint(page, false);
+        }
+
+        /// <summary>
+        /// 固定页签（表格/关系/平铺视图 + 固定到头部 的会话）的页头底色加深：表示它们不参与拖动换位。
+        /// 页签底色只能靠自己补画（AntdUI 的 StyleCard 不给单个页签设底色），画在 Tabs.Draw 里；
+        /// 关键是跟 AntdUI 用同一套坐标：先按页签栏的滚动量平移，再按布局矩形铺，
+        /// 这样页签栏横滑时色块跟着走。不用「整块铺满再盖两块」那种绝对坐标写法。
+        /// 颜色按选中态分两档（选中更深），与原有的视觉区分一致。
+        /// </summary>
+        private void PaintPinnedHeaders(AntdUI.Canvas canvas)
+        {
+            if (TabScrollField == null) return;   // 取不到滚动量就不画：宁可不加深，也不留一块跟不上滚动的色块
+            var style = _tabs.Style;
+            if (style == null || _tabs.Pages.Count == 0) return;
+            int offsetX = TabScrollX;
+            var client = _tabs.ClientRectangle;
+            // 与 AntdUI 自己画页签时同一块裁剪区：页签栏溢出时右侧（滚到头时左侧）有翻页按钮，别盖住它
+            var clip = _tabs.PaintExceedPre(client, style.GetTabRect(0).Rect);
+            if (clip.Width <= 0 || clip.Height <= 0) return;
+            canvas.SetClip(clip);
+            try
+            {
+                for (int i = 0; i < _tabs.Pages.Count; i++)
+                {
+                    var page = _tabs.Pages[i];
+                    if (!IsPinnedHeader(page)) continue;
+                    var layout = style.GetTabRect(i).Rect;
+                    if (layout.Width <= 0) continue;
+                    var rect = new Rectangle(layout.X - offsetX, layout.Y, layout.Width, layout.Height);
+                    if (rect.Right <= clip.Left || rect.Left >= clip.Right) continue;   // 整块滑出可视区
+                    using var tint = new SolidBrush(Color.FromArgb(
+                        ReferenceEquals(page, _tabs.SelectedTab) ? 40 : 24, 0, 0, 0));
+                    canvas.Fill(tint, rect);
+                }
+            }
+            finally { canvas.ResetClip(); }
         }
 
         private void OnTabTiledDragUp(object sender, MouseEventArgs e)
@@ -5591,6 +5664,7 @@ namespace OpenLoop.App
             string langBefore = _settings.Language;
             _settings = dialog.Result;
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+            RefreshNarrowMode();
             // Bot 形态：运行参数只落工作区覆盖层，正式 OpenLoop 的全局设置一个字节都不动（§5.5）
             if (BotMode && !string.IsNullOrWhiteSpace(BotWorkspace))
             {
@@ -5832,6 +5906,7 @@ namespace OpenLoop.App
                     "UseAgentsMd=" + _settings.UseAgentsMd,
                     "ThinkingExpandedByDefault=" + _settings.ThinkingExpandedByDefault,
                     "StreamStyle=" + (_settings.StreamStyle ?? ""),
+                    "NarrowMode=" + _settings.NarrowMode,
                     "AutoEvolve=" + _settings.AutoEvolve,
                     "AutoIterate=" + _settings.AutoIterate
                 };
@@ -5874,11 +5949,12 @@ namespace OpenLoop.App
                 case "AllowOutsideWorkspace": _settings.AllowOutsideWorkspace = flag; break;
                 case "UseAgentsMd": _settings.UseAgentsMd = flag; break;
                 case "ThinkingExpandedByDefault": _settings.ThinkingExpandedByDefault = flag; break;
+                case "NarrowMode": _settings.NarrowMode = flag; break;
                 case "AutoEvolve": _settings.AutoEvolve = flag; break;
                 case "AutoIterate": _settings.AutoIterate = flag; break;
                 default:
                     return OperationResult.Failure($"不支持的设置项：{k}（可用 Language/Theme/FullAccess/AutoApprove/AllowOutsideWorkspace/" +
-                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/AutoEvolve/AutoIterate）");
+                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/NarrowMode/AutoEvolve/AutoIterate）");
             }
             return SaveSettings("已保存 " + k + "=" + value);
         }
@@ -5922,6 +5998,18 @@ namespace OpenLoop.App
             return result.Ok ? OperationResult.Success(result.Message) : result;
         }
 
+        /// <summary>
+        /// 窄模式是纯界面开关、不影响 A/I：设置页保存后让已开的会话页当场重摆留白，
+        /// 不必像配色/字体那样重启壳。新建会话页在 Initialize/OnLoad 时自己取当前设置。
+        /// </summary>
+        private void RefreshNarrowMode()
+        {
+            foreach (var session in _sessions)
+                session.View?.RefreshNarrow();
+            foreach (var loop in _loops.Values)
+                loop.View?.RefreshNarrow();
+        }
+
         /// <summary>AI 配置动作的落盘点：与设置页保存后做同样的运行时同步。</summary>
         private OperationResult SaveSettings(string message)
         {
@@ -5930,6 +6018,7 @@ namespace OpenLoop.App
                 _settings.Save();
                 ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
                 ModelCatalog.Set(ModelCatalog.All.ToList());
+                RefreshNarrowMode();
                 return OperationResult.Success(message);
             }
             catch (Exception ex)

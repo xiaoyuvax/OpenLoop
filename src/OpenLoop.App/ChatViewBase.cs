@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using ChatFlow;
 using OpenLoop.Core.Messages;
@@ -57,6 +58,15 @@ namespace OpenLoop.App
         protected abstract string SideWorkspace { get; }
         protected abstract bool Closed { get; }
 
+        /// <summary>底栏工具条：窄模式的理想宽度由它「不展开生图引擎」时排得下算出来。</summary>
+        protected abstract TableLayoutPanel Toolbar { get; }
+
+        /// <summary>工具条里那一串控件的容器（Worker 是 _toolbarRight、Loop 是 _toolbarLeft）。</summary>
+        protected abstract FlowLayoutPanel ToolbarFlow { get; }
+
+        /// <summary>当前设置里的窄模式开关（每次现取，设置页保存后立刻生效）。</summary>
+        protected abstract bool NarrowEnabled { get; }
+
         /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述，= 被右击的侧栏页名）。</summary>
         protected abstract void RequestImproveSidePage(string region);
 
@@ -71,6 +81,94 @@ namespace OpenLoop.App
 
         /// <summary>通知条：两侧的标题与样式不同，措辞口径一致。</summary>
         protected abstract void Notify(string title, string text, bool error = false);
+
+        // ── 窄模式（设置 → 普通 → 窄模式）──
+        // 聊天列（聊天流 + 输入框 + 工具条）最宽只到工具条排得下的宽度，两侧留白与聊天流同底色。
+        // 左右侧栏打开只压缩留白；留白压到 0 之后再窄就照旧铺满（控件相互遮挡是既有行为）。
+
+        private Padding _narrowPadding;
+        private Color _narrowBack;
+        private bool _narrowKnown;
+        private bool _narrowBusy;
+
+        /// <summary>
+        /// 重摆窄模式：开关状态与理想宽度都现取（可见控件变了——比如展开生图引擎——宽度跟着变）。
+        /// 视图 Resize、面板宽度变化、设置保存后各调一次即可。
+        /// </summary>
+        public void RefreshNarrow()
+        {
+            var panel = UpperSplit.Panel1;
+            if (panel.IsDisposed) return;
+            if (!_narrowKnown)
+            {
+                _narrowKnown = true;
+                _narrowPadding = panel.Padding;
+                _narrowBack = panel.BackColor;
+                // 侧栏开合、拖分隔条、左栏目标面板进出都只改 Panel1 宽度（视图本身不 Resize）
+                panel.SizeChanged += (_, _) => RefreshNarrow();
+                // 可见控件增减（生图引擎展开、附件标签出现）会改理想宽度
+                ToolbarFlow.Layout += (_, _) => RefreshNarrow();
+            }
+            ApplyNarrowPadding(NarrowEnabled, NarrowWidth());
+        }
+
+        /// <summary>
+        /// 工具条排满所需的最小宽度（像素）：可见控件宽度 + 边距，再加输入区的左右内边距。
+        /// 隐藏的控件（生图模型下拉）不算——这就是「不展开生图引擎」的理想最小宽度。
+        /// </summary>
+        private int NarrowWidth()
+        {
+            int width = InputArea.Padding.Horizontal;
+            foreach (Control control in Toolbar.Controls)
+            {
+                if (!control.Visible) continue;
+                width += control == ToolbarFlow
+                    ? FlowWidth()
+                    : control.Width + control.Margin.Horizontal;
+            }
+            return width;
+        }
+
+        private int FlowWidth()
+        {
+            int width = ToolbarFlow.Padding.Horizontal;
+            foreach (Control control in ToolbarFlow.Controls)
+            {
+                if (!control.Visible) continue;
+                width += control.Width + control.Margin.Horizontal;
+            }
+            return width;
+        }
+
+        private void ApplyNarrowPadding(bool on, int needed)
+        {
+            var panel = UpperSplit.Panel1;
+            if (_narrowBusy) return;
+
+            if (!on)
+            {
+                if (panel.Padding == _narrowPadding && panel.BackColor == _narrowBack) return;
+                _narrowBusy = true;
+                try
+                {
+                    panel.Padding = _narrowPadding;
+                    panel.BackColor = _narrowBack;
+                }
+                finally { _narrowBusy = false; }
+                return;
+            }
+
+            int margin = Math.Max(0, (panel.Width - Math.Max(1, needed)) / 2);
+            var padding = new Padding(margin, _narrowPadding.Top, margin, _narrowPadding.Bottom);
+            if (panel.Padding == padding && panel.BackColor == UiStyle.Surface) return;
+            _narrowBusy = true;
+            try
+            {
+                panel.BackColor = UiStyle.Surface;   // 留白与聊天流同底色
+                panel.Padding = padding;
+            }
+            finally { _narrowBusy = false; }
+        }
 
         /// <summary>
         /// 「继续」护栏（F-dd9737c1）：末尾连续 N 条都是带长重置窗口的额度失败时，拦下这一条并提示等待/换模型。
@@ -327,6 +425,8 @@ namespace OpenLoop.App
         protected PendingItem _editing;
         /// <summary>本会话忙闲：运行中（输入为空 = 停止按钮）。</summary>
         protected bool _running;
+        /// <summary>上下文压缩进行中（同一时刻只允许一次）。</summary>
+        protected bool _compacting;
 
         /// <summary>输入框控件（设计器字段）。</summary>
         internal abstract AntdUI.Input ComposerInput { get; }
@@ -384,6 +484,148 @@ namespace OpenLoop.App
             ShowSidePage(LoopAppPage);
             LoopAppViewSlot.Reload();
         }
+
+        /// <summary>会话聊天区：Worker/Loop 各自的 ChatFlow（/fork 的轮次选择框画在上面）。</summary>
+        internal abstract ChatFlowControl ChatArea { get; }
+
+        /// <summary>
+        /// 把一条宿主提示投进本会话队列（不冒充用户输入）：Worker 走 A 的 notice 接口，Loop 直接进壳内队列。
+        /// 返回 false = 会话不在线/不认识，调用方据此提示失败。
+        /// </summary>
+        protected abstract Task<bool> PostHostNoticeAsync(string text, string kind);
+
+        /// <summary>/loopapp：把生成指示作为宿主提示交给本会话的 agent，用 LoopApp 工具做成单页界面。</summary>
+        protected async Task RunLoopAppAsync(string request)
+        {
+            try
+            {
+                if (!await PostHostNoticeAsync(SessionView.LoopAppInstruction(request), "loopapp"))
+                {
+                    Notify(Localization.T("未执行"), Localization.T("会话不在线，稍后再试。"), error: true);
+                    return;
+                }
+                Notify(Localization.T("已交给会话执行"), request);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("执行 /loopapp 失败", ex);
+                Notify(Localization.T("未执行"), ex.Message, error: true);
+            }
+        }
+
+        /// <summary>
+        /// /fork 的第一步：弹轮次选择框（Worker/Loop 同一套；运行中也能分叉，正在跑的那一轮不在清单里）。
+        /// 选中哪一轮就由 fork 回调按那一轮（含）之前的上下文分叉；连更早的轮次都没有时直接按空上下文分叉。
+        /// </summary>
+        protected void ShowForkPicker(Action<ChatTurn> fork)
+        {
+            RequestFullView();   // 选择框画在正文上：平铺方块里要先挂回普通标签页
+            if (!ChatArea.ShowTurnPicker(fork)) fork(null);
+        }
+
+        /// <summary>/fork 的公共骨架（Worker/Loop 同一套）：解析请求，弹出轮次选择框，选中后交给 fork 分叉。</summary>
+        protected bool TryForkCommand(string text, Action<string, ChatTurn> fork)
+        {
+            string request = text[5..].Trim();
+            if (request.Length == 0)
+            {
+                Notify(Localization.T("缺少请求"),
+                    Localization.T("/fork 后面要写具体请求，例如：/fork 继续把第二项改完。"), error: true);
+                return false;
+            }
+            ShowForkPicker(turn => fork(request, turn));
+            return true;
+        }
+
+        /// <summary>/loopapp 的公共骨架（Worker/Loop 同一套）：只带命令名开侧栏页，带了描述交给本会话 agent 生成。</summary>
+        protected bool TryLoopAppCommand(string text)
+        {
+            string request = text[8..].Trim();
+            if (request.Length == 0) ShowLoopAppPage();
+            else _ = RunLoopAppAsync(request);
+            return true;
+        }
+
+        /// <summary>/btw 的公共骨架（Worker/Loop 同一套）：缺请求只提示，否则起一次旁路。</summary>
+        protected bool TryBtwCommand(string text)
+        {
+            string request = text[4..].Trim();
+            if (request.Length == 0)
+            {
+                Notify(Localization.T("缺少请求"),
+                    Localization.T("/btw 后面要写具体请求，例如：/btw 顺便看看还有哪些调用点。"), error: true);
+                return false;
+            }
+            RunSideWork(request);
+            return true;
+        }
+
+        /// <summary>
+        /// /complain 的公共骨架（Worker/Loop 同一套）：缺内容只提示，否则用 <paramref name="compose"/> 按角色
+        /// 拼出反馈正文、交给 <paramref name="deliver"/>（Worker 转给 Loop 会话，Loop 起自己的反馈会话）。
+        /// </summary>
+        protected bool TryComplainCommand(string text, Func<string, string> compose, Action<string> deliver)
+        {
+            string complaint = text[9..].Trim();
+            if (complaint.Length == 0)
+            {
+                Notify(Localization.T("缺少内容"),
+                    Localization.T("/complain 后面要写具体不满，例如：/complain 它没查调用点就改了方法签名。"), error: true);
+                return false;
+            }
+            deliver(compose(complaint));
+            return true;
+        }
+
+        /// <summary>/puppet 的公共骨架（Worker/Loop 同一套）：只带命令名开右侧清单，带了 action 交给本会话执行。</summary>
+        protected bool TryPuppetCommand(string text)
+        {
+            string request = text[7..].Trim();
+            if (request.Length == 0) ShowPuppetActions();
+            else _ = RunPuppetActionAsync(request);
+            return true;
+        }
+
+        /// <summary>
+        /// /compact 的公共骨架（Worker/Loop 同一套）：运行中或正在压缩时只提示、不排队；
+        /// 真正的压缩交给各自的 <see cref="CompactContextAsync"/>。
+        /// </summary>
+        protected bool TryCompactCommand()
+        {
+            if (_running)
+            {
+                Notify(Localization.T("正在运行"), Localization.T("请先停止当前任务，再压缩上下文。"), error: true);
+                return true;
+            }
+            if (_compacting)
+            {
+                Notify(Localization.T("正在压缩"), Localization.T("上一次压缩还没结束，请稍候。"), error: true);
+                return true;
+            }
+            _ = CompactContextAsync();
+            return true;
+        }
+
+        /// <summary>
+        /// /new 的公共骨架（Worker/Loop 同一套）：/new host 走「开一个 Loop 会话」的回调，
+        /// 其余走「开一个同工作区会话」的回调（Loop 里两者是同一个动作）。
+        /// </summary>
+        protected bool TryNewCommand(string text, Action<string> newSession, Action<string> newLoopSession)
+        {
+            string request = text[4..].Trim();
+            if (SessionView.HostTarget(request, out string rest)) newLoopSession(rest);
+            else newSession(request);
+            return true;
+        }
+
+        /// <summary>起一次旁路（Worker/Loop 各自的右侧栏实现）。</summary>
+        protected abstract void RunSideWork(string request);
+
+        /// <summary>把较早的消息换成摘要（/compact 的执行体）。</summary>
+        protected abstract Task CompactContextAsync();
+
+        /// <summary>把 /puppet 的动作作为协作提示交给本会话的 agent 执行。</summary>
+        protected abstract Task RunPuppetActionAsync(string request);
 
         /// <summary>
         /// 宿主推来的后台命令明细：有命令在跑就把「后台」页插回原位（不动用户正看的页），

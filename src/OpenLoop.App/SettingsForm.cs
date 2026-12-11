@@ -83,6 +83,7 @@ namespace OpenLoop.App
             _switchToolOutputCompress.Checked = _source.ToolOutputCompress;
             _switchThinking.Checked = _source.ThinkingExpandedByDefault;
             _cboStreamStyle.SelectedValue = string.IsNullOrWhiteSpace(_source.StreamStyle) ? "round" : _source.StreamStyle;
+            _switchNarrow.Checked = _source.NarrowMode;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
             _switchAutoVerify.Checked = _source.AutoVerify;
@@ -1005,6 +1006,7 @@ namespace OpenLoop.App
                 ThinkingExpandedByDefault = _switchThinking.Checked,
                 StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle,
                 MarkdownMaxChars = _source.MarkdownMaxChars,
+                NarrowMode = _switchNarrow.Checked,
                 AutoEvolve = _switchAutoEvolve.Checked,
                 AutoIterate = _switchAutoIterate.Checked,
                 AutoVerify = _switchAutoVerify.Checked,

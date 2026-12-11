@@ -222,6 +222,9 @@ namespace OpenLoop.App
         /// <summary>模型上下文上限：设置覆盖 → 目录/OpenCode → 内置表 → 保守默认。</summary>
         public static int ContextLimit(string model, AppSettings settings) => ModelCatalog.ContextLimit(model, settings);
 
+        /// <summary>用户显式选的窗口（设置里的逐模型覆盖）；0 = 自动档。</summary>
+        public static int OverriddenLimit(string model, AppSettings settings) => ModelCatalog.OverriddenLimit(model, settings);
+
         /// <summary>工具栏的「生图模型」下拉：只在存在生图模型时显示，「只看免费」同样生效。</summary>
         public static List<ModelInfo> Images(AppSettings settings, bool onlyFree)
             => OpenLoop.Service.Media.MediaModels.ImageModels(settings)

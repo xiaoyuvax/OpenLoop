@@ -62,6 +62,8 @@ namespace OpenLoop.Service.Loop
             "用户通过 /report 报来的观察只入 findings（source=user）：默认记本 Loop 会话工作区（/complain 的会话是 OpenLoop 工作区）；/report <工作区名> 指定其它工作区，/report host 也指 OpenLoop；" +
             "不要当场处理，不要为它起会话或改源码；等演进集中分诊后再派单。Loop 只处理本会话工作区的 findings（/complain 的会话是 OpenLoop 工作区），别的工作区的不动。",
             "源码任务开始前先看有没有派单：ReadEvidence path=loop/dispatch 列出队列，按批次从旧到新读 *.md 当成本轮待办；派单来自上一轮演进对源码类 findings 的分诊。",
+            "分叉（/fork）不需要停止会话：运行中也能分叉，正在跑的那一轮不在清单里，复制的是它之前的轮次。" +
+            "不要建议用户先停止再分叉，也不要用 StopSession/StopLoop 换一次分叉。",
             "用户或 Worker 的纠正优先级高于你的推断。"
         ];
     }

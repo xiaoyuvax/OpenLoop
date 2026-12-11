@@ -174,6 +174,13 @@ namespace OpenLoop.Service.Sessions
         /// </summary>
         public int ContextLimit { get; set; }
 
+        /// <summary>
+        /// 用户显式选过的窗口（设置里的逐模型覆盖）；0 = 自动档。
+        /// 详情页下拉显示它而不是 <see cref="ContextLimit"/>：生效窗口可能是学到的/挂住推出来的猜测
+        /// （198000 这种），每轮还会变，塞进下拉就成了一个不在选项里的数、看着像用户的选择被改掉了。
+        /// </summary>
+        public int ContextOverride { get; set; }
+
         /// <summary>中途快照的节流间隔：开轮时从账本读一次（limit.checkpoint_interval），别每步都读文件。</summary>
         public TimeSpan CheckpointEvery { get; set; } = ChatHistory.DefaultCheckpointInterval;
 

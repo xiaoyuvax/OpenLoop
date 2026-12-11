@@ -300,6 +300,12 @@ namespace OpenLoop.Service.Config
         /// <summary>正文按 markdown 渲染的字符上限；超过改用纯文本（默认 3000）。</summary>
         public int MarkdownMaxChars { get; set; } = 3000;
 
+        /// <summary>
+        /// 窄模式：聊天区（聊天流 + 输入框 + 工具条）最宽只占工具条排得下的宽度，居中两侧留白；
+        /// 打开左右侧栏只压缩留白。窗口比这个宽度还窄时照旧铺满（当前行为）。
+        /// </summary>
+        public bool NarrowMode { get; set; }
+
         /// <summary>完全许可：关闭路径边界、命令审批与环境隔离（仅交互 Worker）。</summary>
         public bool FullAccess { get; set; }
 
@@ -345,6 +351,9 @@ namespace OpenLoop.Service.Config
         public int WindowWidth { get; set; }
         public int WindowHeight { get; set; }
         public bool WindowMaximized { get; set; }
+
+        /// <summary>关系视图是否画留言板私信（虚线）；默认开。</summary>
+        public bool GraphShowPrivate { get; set; } = true;
 
         private static string Dir => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenLoop");

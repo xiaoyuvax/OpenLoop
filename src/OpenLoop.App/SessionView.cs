@@ -850,6 +850,7 @@ namespace OpenLoop.App
         {
             if (Session == null) return;
             BeginInvoke(new Action(ApplyLayout));
+            BeginInvoke(new Action(RefreshNarrow));
         }
 
         protected override void OnResize(EventArgs e)
@@ -857,6 +858,7 @@ namespace OpenLoop.App
             base.OnResize(e);
             if (!_layoutReady) ApplyLayout();
             ApplyTargetLayout();
+            RefreshNarrow();
             if (_cmdPopup.IsOpen) _cmdPopup.PlaceAbove(_inputArea);
         }
 
@@ -1409,7 +1411,7 @@ namespace OpenLoop.App
             return FullViewCommands.Contains(key);
         }
 
-        private void RunSideWork(string request, bool hostNotice = false)
+        protected override void RunSideWork(string request)
         {
             if (_upperSplit.Panel2Collapsed) OnToggleSide(null, EventArgs.Empty);
             ShowSideWorkPage();
@@ -1424,7 +1426,7 @@ namespace OpenLoop.App
                 _sideBtw.Reset();
             }
             // 跑完只落一份会话历史（会话列表/历史里找得到，可继续对话），结果留在右侧栏这一页
-            _sideBtw.Run(request, BuildHistory(), hostNotice);
+            _sideBtw.Run(request, BuildHistory(), false);
         }
 
         private void OnSummarize(object sender, EventArgs e) => _ = SummarizeTitleAsync(force: true);
@@ -1654,78 +1656,21 @@ namespace OpenLoop.App
                 return true;
             }
 
-            if (IsCommand(text, "/btw"))
-            {
-                string request = text[4..].Trim();
-                if (request.Length == 0)
-                {
-                    Notify(Localization.T("缺少请求"), Localization.T("/btw 后面要写具体请求，例如：/btw 顺便看看还有哪些调用点。"), error: true);
-                    return false;
-                }
-                RunSideWork(request);
-                return true;
-            }
+            if (IsCommand(text, "/btw")) return TryBtwCommand(text);
 
             if (IsCommand(text, "/complain"))
-            {
-                string complaint = text[9..].Trim();
-                if (complaint.Length == 0)
-                {
-                    Notify(Localization.T("缺少内容"), Localization.T("/complain 后面要写具体不满，例如：/complain 它没查调用点就改了方法签名。"), error: true);
-                    return false;
-                }
-                ComplaintRequested?.Invoke(Session, ComplaintText(complaint));
-                return true;
-            }
+                return TryComplainCommand(text, ComplaintText,
+                    feedback => ComplaintRequested?.Invoke(Session, feedback));
 
             if (IsCommand(text, "/report"))
-            {
-                string note = text[7..].Trim();
-                if (note.Length == 0)
-                {
-                    Notify(Localization.T("缺少内容"), Localization.T("/report 后面要写观察，例如：/report 改模型后按钮仍显示旧值。"), error: true);
-                    return false;
-                }
-                RecordFinding(note);
-                return true;
-            }
+                return FindingCommand.TryRun(Session.Workspace, text, Notify);
 
-            if (IsCommand(text, "/puppet"))
-            {
-                // 只带命令名 = 打开右侧清单；带了 action 就按「协作提示」交给会话执行（不再顺手开页）
-                string request = text[7..].Trim();
-                if (request.Length == 0) ShowPuppetActions();
-                else _ = RunPuppetActionAsync(request);
-                return true;
-            }
+            if (IsCommand(text, "/puppet")) return TryPuppetCommand(text);
 
-            if (IsCommand(text, "/compact"))
-            {
-                if (_running)
-                {
-                    Notify(Localization.T("正在运行"), Localization.T("请先停止当前任务，再压缩上下文。"), error: true);
-                    return true;
-                }
-                if (_compacting)
-                {
-                    Notify(Localization.T("正在压缩"), Localization.T("上一次压缩还没结束，请稍候。"), error: true);
-                    return true;
-                }
-                _ = CompactContextAsync();
-                return true;
-            }
+            if (IsCommand(text, "/compact")) return TryCompactCommand();
 
             if (IsCommand(text, "/fork"))
-            {
-                string request = text[5..].Trim();
-                if (request.Length == 0)
-                {
-                    Notify(Localization.T("缺少请求"), Localization.T("/fork 后面要写具体请求，例如：/fork 继续把第二项改完。"), error: true);
-                    return false;
-                }
-                ShowForkPicker(request);
-                return true;
-            }
+                return TryForkCommand(text, (request, turn) => ForkRequested?.Invoke(Session, request, turn));
 
             if (IsCommand(text, "/bot-init"))
             {
@@ -1734,22 +1679,11 @@ namespace OpenLoop.App
             }
 
             if (IsCommand(text, "/new"))
-            {
-                string request = text[4..].Trim();
-                // /new host：不在这里开 Worker 会话，改开一个 Loop 会话（工作区 = OpenLoop 自身工作区）
-                if (HostTarget(request, out string rest)) LoopSessionRequested?.Invoke(Session, rest);
-                else NewSessionRequested?.Invoke(Session, request);
-                return true;
-            }
+                return TryNewCommand(text,
+                    request => NewSessionRequested?.Invoke(Session, request),
+                    request => LoopSessionRequested?.Invoke(Session, request));
 
-            if (IsCommand(text, "/loopapp"))
-            {
-                // 只带命令名 = 打开右侧 LoopApp 页；带了描述才让会话生成界面
-                string request = text[8..].Trim();
-                if (request.Length == 0) ShowLoopAppPage();
-                else _ = RunLoopAppAsync(request);
-                return true;
-            }
+            if (IsCommand(text, "/loopapp")) return TryLoopAppCommand(text);
 
             return false;
         }
@@ -1803,38 +1737,6 @@ namespace OpenLoop.App
             return sb.ToString().TrimEnd();
         }
 
-        /// <summary>/loopapp：把生成指示作为宿主提示（协作提示样式）投进本会话队列，由 agent 用 LoopApp 工具执行。</summary>
-        private async Task RunLoopAppAsync(string request)
-        {
-            try
-            {
-                string notice = LoopAppInstruction(request);
-                var result = await Client.NoticeAsync(Session.Id, notice, "loopapp");
-                if (result == null) Notify(Localization.T("未执行"), Localization.T("Worker 不认识这个会话。"), error: true);
-                else Notify(Localization.T("已交给会话执行"), request);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("执行 /loopapp 失败", ex);
-                Notify(Localization.T("未执行"), ex.Message, error: true);
-            }
-        }
-
-        /// <summary>
-        /// /fork 的第一步：先弹轮次选择框（与「跳到末尾」的轮次菜单同一套清单，以用户输入为准），
-        /// 选中哪一轮就复制到那一轮（含）的上下文再分叉；选择框收起前不发请求。
-        /// </summary>
-        private void ShowForkPicker(string request)
-        {
-            if (Session?.Book?.Turns.Any(t => t.User != null) != true)
-            {
-                Notify(Localization.T("分叉 "), Localization.T("没有可复制的对话。"), error: true);
-                return;
-            }
-            NeedsFullView?.Invoke();   // 选择框画在正文上：平铺方块里要先挂回普通标签页
-            _chat.ShowTurnPicker(turn => ForkRequested?.Invoke(Session, request, turn));
-        }
-
         internal static bool IsCommand(string text, string command)
             => text.Equals(command, StringComparison.OrdinalIgnoreCase)
                 || (text.StartsWith(command, StringComparison.OrdinalIgnoreCase)
@@ -1856,8 +1758,6 @@ namespace OpenLoop.App
             return true;
         }
 
-        private bool _compacting;
-
         /// <summary>宿主消息（不是模型回复）：写进对话流让用户看见壳在做什么；不进模型上下文。</summary>
         private ChatTurn ShowHostLine(string text)
         {
@@ -1869,7 +1769,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>/compact：A 把较早的消息换成摘要；返回的压缩历史同步到本地副本，旁路/分叉也用新上下文。</summary>
-        private async Task CompactContextAsync()
+        protected override async Task CompactContextAsync()
         {
             if (_compacting) return;
             _compacting = true;
@@ -1931,7 +1831,7 @@ namespace OpenLoop.App
         /// /puppet &lt;action&gt; &lt;参数…&gt;：把这条请求作为「协作提示」塞进本会话队列（淡黄底、不走用户消息），
         /// 由会话里的 agent 用 Puppet 工具执行并回报结果。壳在 shell 进程，Worker 在 A 进程，所以 target=shell。
         /// </summary>
-        private async Task RunPuppetActionAsync(string request)
+        protected override async Task RunPuppetActionAsync(string request)
         {
             try
             {
@@ -1946,12 +1846,6 @@ namespace OpenLoop.App
                 AppLog.Error("执行 Puppet action 失败", ex);
                 Notify(Localization.T("未执行"), ex.Message, error: true);
             }
-        }
-
-        private void RecordFinding(string note)
-        {
-            bool ok = FindingCommand.TryRecord(Session.Workspace, note, out string message);
-            Notify(ok ? Localization.T("已记录") : Localization.T("未记录"), message, error: !ok);
         }
 
         /// <summary>转给 Loop 的用户反馈：只带一句，上下文由 Loop 用 ReadSession 按需读源会话。</summary>
@@ -2498,9 +2392,18 @@ namespace OpenLoop.App
                 : 0F;
             _ctx.Value = ratio;
             _ctx.Text = tokens.HasValue ? $"{ratio * 100F:0}%" : "—";
-            _lblDCtx.Text = Localization.T("Context") + ": " + (tokens.HasValue ? tokens.Value.ToString("N0") + "/" : "—");
+            _lblDCtx.Text = Localization.T("Context") + ": "
+                + (tokens.HasValue ? tokens.Value.ToString("N0") : "—")
+                + "/" + (limit > 0 ? limit.ToString("N0") : "—");
             _fillingContext = true;
-            try { DetailRows.ShowContext(_selDCtx, limit); }
+            try
+            {
+                // 下拉显示「用户选的档位」，不是生效窗口（学法见 ShowContext）；
+                // _ctxOverride 是刚点下的值，设置还没落盘时也先如实显示。
+                DetailRows.ShowContext(_selDCtx, _ctxOverride > 0
+                    ? _ctxOverride
+                    : ModelChoices.OverriddenLimit(DetailModel, _settings()));
+            }
             finally { _fillingContext = false; }
             ApplyDetail();
         }

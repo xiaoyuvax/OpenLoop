@@ -533,6 +533,8 @@ namespace OpenLoop.App
             if (!_expanded) _bannerHidden = false;
             _expanded = true;
             Touch();
+            // 同一目标只 Expand 时也要保证树在：面板折叠过、树被回收后重开 /tcf 不该只剩空面板
+            if (_spec?.Folder == true) { EnsureTree(); RefreshTree(); }
             if (_spec != null) _bannerBar.Visible = !_bannerHidden;
             if (_spec?.Web == true) EnsurePreview();
             Watch();

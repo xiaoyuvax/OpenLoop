@@ -362,6 +362,15 @@ namespace OpenLoop.App
         private static bool IsPuppetVerify(FindingEntry entry)
             => string.Equals(entry.Verify, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>回归核验项的状态筛选值：核验中优先，否则按分类（待分类 / 人工核验 / Puppet 核验）。</summary>
+        private static string VerifyState(FindingEntry entry)
+            => string.Equals(entry.Status, FindingTriage.Processing, StringComparison.OrdinalIgnoreCase)
+                ? FindingTriage.Processing
+                : string.IsNullOrWhiteSpace(entry.Verify) ? VerifyUnclassified : entry.Verify;
+
+        /// <summary>「待分类」在状态筛选里的 Tag（与「全部状态」的空 Tag 区分开）。</summary>
+        private const string VerifyUnclassified = "unclassified";
+
         private static string Count(string label, List<FindingEntry> entries)
         {
             int open = entries.Count(e => e.Status is null or FindingTriage.Open or FindingTriage.Processing);
@@ -404,8 +413,14 @@ namespace OpenLoop.App
             var finding = entry.Finding;
             if (type.Length > 0 && !string.Equals(finding.Object ?? "other", type, StringComparison.OrdinalIgnoreCase))
                 return false;
-            if (status.Length > 0 && !string.Equals(entry.Status ?? FindingTriage.Open, status, StringComparison.OrdinalIgnoreCase))
-                return false;
+            if (status.Length > 0)
+            {
+                string actual = entry.Finding.Regression
+                    ? VerifyState(entry)
+                    : entry.Status ?? FindingTriage.Open;
+                if (!string.Equals(actual, status, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
             // 安全审查项的「等级」是 finding.Security（高/中/低），不是通用级别（high/warn/info）
             string grade = FindingTriage.IsSecurity(finding)
                 ? finding.Security?.Trim().ToLowerInvariant() ?? ""
@@ -419,7 +434,7 @@ namespace OpenLoop.App
 
         private (string Query, string Type, string Status, string Level) FilterOf(CheckedListBox list)
         {
-            // 核验两页用自己那一行筛选条（搜索 / 状态 / 级别），不借用未分诊页的搜索框
+            // 核验两页用自己那一行筛选条（搜索 / 状态），不借用未分诊页的搜索框
             var (search, type, status, level) = list == _lstSource
                 ? (_txtSearchSource, _cboTypeSource, _cboStatusSource, _cboLevelSource)
                 : list == _lstHarness
@@ -428,9 +443,9 @@ namespace OpenLoop.App
                         // 安全栏按等级筛（Finding.Security），不按 object 类型：借用未分诊页的类型框会连带过滤那一栏
                         ? (_txtSearchSecurity, null, _cboStatusSecurity, _cboLevelSecurity)
                         : list == _lstVerifyManual
-                            ? (_txtSearchVerifyManual, null, _cboStatusVerifyManual, _cboLevelVerifyManual)
+                            ? (_txtSearchVerifyManual, null, _cboStatusVerifyManual, null)
                             : list == _lstVerifyPuppet
-                                ? (_txtSearchVerifyPuppet, null, _cboStatusVerifyPuppet, _cboLevelVerifyPuppet)
+                                ? (_txtSearchVerifyPuppet, null, _cboStatusVerifyPuppet, null)
                                 : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
             return (search.Text?.Trim() ?? "", Selected(type), Selected(status), Selected(level));
 
@@ -862,11 +877,13 @@ namespace OpenLoop.App
                 + "get / state 读属性、invoke 调公开 Action；EvalBrowserScript 读 DOM 与点按填值、BrowserScreenshot 截网页；"
                 + "LoopApp 起临时页面看渲染与提交结果；ReadEvidence / ReadSession 读账本、trace 与轮次；"
                 + "必要时临时装一个工具挂钩（hook）记录某次工具调用的入参与结果。"
-                + "凡是「打开界面看一眼 / 点一下 / 填一次 / 读一次返回值 / 查一次日志」能判定的，都属这一类。",
+                + "凡是「点一下 / 填一次 / 读一次返回值 / 读控件树 / 查一次日志」能判定的，都属这一类；"
+                + "只能靠截图判断像素、颜色、圆角、图标有没有变形、排版观感或动画流畅度的不算（核验会话拿不到图像）。",
             [FindingTriage.VerifyManual] =
                 "必须人工：结论只能由真人主观判断——视觉美观与排版观感、交互手感与流畅度、文案语气、偏好取舍；"
                 + "或必须由用户本人完成的操作（输密码、扫码登录、插拔设备、在别的机器上操作）。"
-                + "「要打开界面看」本身不算人工，截图、控件树与 DOM 都能自动看。"
+                + "「要打开界面看」本身不算人工：控件树、公开属性、DOM 都能自动读；"
+                + "但只能靠截图比对像素/颜色/圆角/美观/手感的算人工。"
         };
 
         /// <summary>

@@ -6,7 +6,7 @@
 
 ## 1. 角色
 
-- **壳（shell）**：唯一的进程编排者。拉起并监督 Worker（A）与 Loop（I），负责版本 stage / 重启 / 回滚。
+- **壳（shell）**：进程编排者（不止一个）。正式壳拉起并监督 Worker（A）与 Loop（I），负责版本 stage / 重启 / 回滚；**Bot 壳**（`-BotMode`）是同一份壳程序的另一种启动形态，只拉 A、不拉 I、单会话，见 §1 的「Bot 形态」。多个壳共存时 A 可能先被别人拉起（先认领、再拉起，拉起失败就退让），A 归第一个拉起它的壳所有、可改守护任意在场壳，退出时不主动杀 A，除非没有别的壳。
 - **Worker（A，前台）**：面向用户工作——会话、工具、审批、trace。
 - **Loop（I，后台）**：OpenLoop 自己的 Worker——它的用户是 OpenLoop 本身。负责 Core/Service、A、I、壳与可迭代组件的开发、除虫、维护，并编排二进制迭代；同时观察 A 与壳的工作状态、用户的判定，演进工作区 Harness 参数。
 - Loop 的工区覆盖**部署态**（安装根：`src/` 下的源码克隆、`backends/`、`versions/`）与**开发态**（源码仓库与同级组件），两种布局等效，路径一律由 `SourceSync` 解析。
@@ -15,6 +15,9 @@
 - **Harness = 工作区级的七类可演进对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**、**Mcp**（Limit/Guard 含自愈：连接重试、免费额度恢复、退化输出、参数修复等）。全部按工作区生效，同一份二进制在不同工作区可以是不同形态；Hook 与 Mcp 例外——它们**全局安装、只按工作区启用**（`%APPDATA%\OpenLoop\hooks\<id>`、`mcp\<id>`），没有「工作区的版本」。右侧栏 **Harness 页**是入口：看/改这些对象、看考核题、触发演进与回滚。
 - **TargetCentricSession（目标中心会话）**：会话可以绑定一个「唯一编辑目标」。目标类型：系统提示词模板、`AGENTS.md`、任意工作区内的文本文件、整个文件夹（树形管理器），以及 svg / html / glTF 三类非文本目标（左栏「预览 / 源码」两页）。左栏呈现目标原文，用户通过聊天告诉模型怎么改，模型负责组织并落盘；用户不直接改文本，编辑只在内存、用户点保存才落盘。入口 `/sysprompt`、`/agentsmd`、`/tcf <路径>`。
 - **TargetCentricFacility（TCF）**：左栏编辑器这类「面向用户的文本多轮可视化编辑交互工具」的统称与扩展架构——性质类似内建 Tool 但不常设（内建于壳、特定任务才启用、不进提示词与常设工具表，未启用时 agent 不知道它存在）；agent 经 Puppet A/B 面的专用属性与 Action 操作编辑器本体（按区段读写/替换/插入/撤回/保存），编辑只在壳内存、实时可见，用户确认前不落盘，关闭=隐藏且有未保存内容时通知 agent 询问用户。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
+
+- **三种会话类型**：**Worker**（跑在 A，面向用户干活，可派生/可互读）、**Loop**（跑在 I，OpenLoop 自己的 Worker，见 §5）、**Bot**（跑在 A，`mode=bot`）。Bot 是 Worker 的**真子集**：提示词、工具协议、reasoner、审批、trace、自愈全部复用，只做减配——减会话（单会话、每次启动新建、存工作区 `.openloop/chats`）、减工具（无 `CollabStart/CollabMonitor/ReadSession/MarkFinding`）、减命令（无 `/new /fork /btw /complain /report`）、减界面（无新会话、无托盘新建）、**不拉 I**。Bot 不参与演进/迭代/评测（没有 I 就没有这三件事）。
+- **Bot 形态与租约**：`OpenLoop -BotMode`（WinForms 与跨平台壳同参数）。工作区租约 `<workspace>/.openloop/owner.json` 只硬拦一件事——**同一工作区第二个 Bot**（有效 = pid 存活 且 心跳 5 分钟内 且 `machine` 是本机；跨机器残留一律视为可接管）。**正式壳不参与租约**：Bot 与正式壳允许同时跑，配置并发写靠账本跨进程锁「逐次合并」，不靠互斥。Bot 身份登记在 `<workspace>/.openloop/bot.json`（不含 sessionId，每次启动是新会话）。设计见 `docs/DESIGN-BOT-MODE.md`。
 
 ## 2. 权限边界
 
@@ -35,6 +38,8 @@ Loop 的**读**权限只限：
 2. 本 Loop 会话**来源会话**的工作区——`/complain` 转发、Worker「转给 Loop」带过来的那个工作区。
 
 其它项目的工作区不读；要看外部信息走 WebFetch。读用于查状态、读证据与读源码，绝不越界写。
+
+**Bot 的权限与普通 Worker 会话完全一致**：同一个 `WorkspaceScope`（越界要审批，默认不开工作区外），不写 `%APPDATA%\OpenLoop`（除读设置）、不写别的工作区。它的产物落点只有两处：本工作区的 `loop/findings.jsonl`（`RecordFinding`，那是产物不是待办，Bot 不处置所以不给 `MarkFinding`）与 `.openloop/traces/`；涉及 OpenLoop 自身的问题走 `ReportHost` 投到全局宿主投递箱 `%APPDATA%\OpenLoop\host-inbox`（不往安装目录造 `.openloop`），由正式 OpenLoop 启动时 `DrainHostInbox` 并入自己的账本。
 
 文件工具（ReadFile / ListDir / Grep / WriteFile / EditFile / ReadEvidence / ReadSkill 等）的边界在代码里逐路径判定（realpath 后比前缀），
 模型绕不开；`.openloop` 默认受保护（证据只经 `ReadEvidence`，它自己禁掉 `eval`）。
@@ -70,8 +75,8 @@ Shell 多一层——`cwd` 必须在边界内，参数里的绝对路径一旦�
 - `src/PuppetCore` 用来同步演进 Puppet 工具：Puppet 是 Loop 探查 A + 壳状态的主要通道，可按需修订。
 - `src/ChatFlow` 同为可迭代组件（与 `openloop` 平级，壳在编译期按同级路径引用其源码）：对话渲染/交互归它，迭代后随 Windows 版 OpenLoop 一起编译。
 
+## 4. 版本与换版
 
-- **每个版本节点自带一个版本声明文件**：内置节点用各自 csproj 的 `<Version>`，壳用 `ShellVersion.props`（Windows 的 `src/OpenLoop.App` 与非 Windows 的 `src/OpenLoop.Shell` 共用这一个号），外部组件用 `components.json` 登记的版本文件。只有以**源码方式参与编译**（ProjectReference）的组件才是版本节点；走包的不算（包版本已含在消费者指纹里）。
 - **每个版本节点自带一个版本声明文件**：内置节点用各自 csproj 的 `<Version>`，壳用 `ShellVersion.props`（Windows 的 `src/OpenLoop.App` 与非 Windows 的 `src/OpenLoop.Shell` 共用这一个号），外部组件用 `components.json` 登记的版本文件。只有以**源码方式参与编译**（ProjectReference）的组件才是版本节点；走包的不算（包版本已含在消费者指纹里）。
 - **运行版本与声明版本是两回事，两边都参与判断**：现役号优先取**运行中二进制自报的版本**（A/I 报自己、壳读自己的 exe；库与外部组件没有二进制，退回声明号）；声明号代表「下一次要编的那份」。自动升版**会把新号写回声明文件**（`VersionBump.WriteVersion`），所以升完号源码是脏的。
 - **指纹 = 源码树 + 构建配置 + 包闭包 + 上游**：`VersionGraph` 把节点源码目录的 git tree 条目、仓库根的构建配置（`Directory.Build.props` / `Directory.Build.targets` / `Directory.Packages.props` / `global.json` / `NuGet.config` / `OpenLoop.slnx`）、该目录解析后的包版本、上游各节点的 `id@版本#指纹` 一并取 SHA256。上游一变下游指纹必然变，**级联不需要另写规则**。

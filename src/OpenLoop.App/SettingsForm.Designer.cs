@@ -79,6 +79,10 @@ namespace OpenLoop.App
         private AntdUI.Select _cboStreamStyle;
         private AntdUI.Label _lblStreamStyleHint;
         private FlowLayoutPanel _streamStyleFlow;
+        private AntdUI.Label _lblNarrow;
+        private FlowLayoutPanel _narrowFlow;
+        private AntdUI.Switch _switchNarrow;
+        private AntdUI.Label _lblNarrowHint;
         private AntdUI.Label _lblAutoEvolve;
         private FlowLayoutPanel _autoEvolveFlow;
         private AntdUI.Switch _switchAutoEvolve;
@@ -247,6 +251,10 @@ namespace OpenLoop.App
             _cboStreamStyle = new AntdUI.Select();
             _lblStreamStyleHint = new AntdUI.Label();
             _streamStyleFlow = new FlowLayoutPanel();
+            _lblNarrow = new AntdUI.Label();
+            _narrowFlow = new FlowLayoutPanel();
+            _switchNarrow = new AntdUI.Switch();
+            _lblNarrowHint = new AntdUI.Label();
             _lblAutoEvolve = new AntdUI.Label();
             _autoEvolveFlow = new FlowLayoutPanel();
             _switchAutoEvolve = new AntdUI.Switch();
@@ -397,9 +405,10 @@ namespace OpenLoop.App
             // 普通
             _general.Dock = DockStyle.Fill;
             _general.ColumnCount = 2;
-            _general.RowCount = 7;
+            _general.RowCount = 8;
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -536,6 +545,26 @@ namespace OpenLoop.App
             _streamStyleFlow.Controls.Add(_cboStreamStyle);
             _streamStyleFlow.Controls.Add(_lblStreamStyleHint);
 
+            ConfigureLabel(_lblNarrow, Localization.T("NarrowMode"));
+            _narrowFlow.Dock = DockStyle.Fill;
+            _narrowFlow.FlowDirection = FlowDirection.LeftToRight;
+            _narrowFlow.WrapContents = false;
+            _narrowFlow.Margin = new Padding(0);
+
+            _switchNarrow.Name = "switchNarrow";
+            _switchNarrow.Width = 44;
+            _switchNarrow.Height = 22;
+            _switchNarrow.Margin = new Padding(0, 9, 8, 0);
+
+            _lblNarrowHint.AutoSize = true;
+            _lblNarrowHint.Text = Localization.T("NarrowModeHint");
+            _lblNarrowHint.Font = new Font("Segoe UI", 8.5F);
+            _lblNarrowHint.ForeColor = UiStyle.Muted;
+            _lblNarrowHint.Margin = new Padding(0, 11, 0, 0);
+
+            _narrowFlow.Controls.Add(_switchNarrow);
+            _narrowFlow.Controls.Add(_lblNarrowHint);
+
             _autoEvolveFlow.Dock = DockStyle.Fill;
             _autoEvolveFlow.FlowDirection = FlowDirection.LeftToRight;
             _autoEvolveFlow.WrapContents = false;
@@ -666,7 +695,9 @@ namespace OpenLoop.App
             _general.Controls.Add(_thinkingFlow, 1, 4);
             _general.Controls.Add(_lblStreamStyle, 0, 5);
             _general.Controls.Add(_streamStyleFlow, 1, 5);
-            _general.Controls.Add(_lblGeneralNote, 0, 6);
+            _general.Controls.Add(_lblNarrow, 0, 6);
+            _general.Controls.Add(_narrowFlow, 1, 6);
+            _general.Controls.Add(_lblGeneralNote, 0, 7);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 

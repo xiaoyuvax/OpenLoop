@@ -198,25 +198,28 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 把下拉切到当前生效的窗口（不是保存的覆盖值）：用户要看到真正在用的上限，
-        /// 「自动」留在列表里只用来清掉覆盖。不在常用表里的值补一项，别显示成别的档位。
+        /// 把下拉切到当前选中的档位（设置里的逐模型覆盖，0 = 自动）。
+        /// 不按「生效窗口」显示：那里可能是学到的/挂住推出来的猜测（198000 这种），
+        /// 每轮还会变，塞进下拉就成了一个不在档位里的数、看起来像用户选的档位被改掉了。
+        /// 真正在用的窗口由「上下文: 已用/上限」那一行给出。
+        /// 不在常用表里的显式覆盖补一项，别显示成别的档位。
         /// </summary>
-        internal static void ShowContext(AntdUI.Select select, int effective)
+        internal static void ShowContext(AntdUI.Select select, int chosen)
         {
             for (int i = 0; i < select.Items.Count; i++)
             {
-                if (select.Items[i] is AntdUI.SelectItem item && item.Tag is int tag && tag == effective)
+                if (select.Items[i] is AntdUI.SelectItem item && item.Tag is int tag && tag == chosen)
                 {
                     select.SelectedIndex = i;
                     return;
                 }
             }
-            if (effective <= 0)
+            if (chosen <= 0)
             {
                 select.SelectedIndex = 0;
                 return;
             }
-            select.Items.Add(new AntdUI.SelectItem(effective.ToString("N0")) { Tag = effective });
+            select.Items.Add(new AntdUI.SelectItem(chosen.ToString("N0")) { Tag = chosen });
             select.SelectedIndex = select.Items.Count - 1;
         }
 

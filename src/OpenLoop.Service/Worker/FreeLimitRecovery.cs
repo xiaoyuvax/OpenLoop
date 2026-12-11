@@ -99,7 +99,12 @@ namespace OpenLoop.Service.Worker
         public static void TryStart(string sessionId, string model, Func<int?> userEpoch,
             Func<string, bool> sendContinue, Action<string> notice, string key = null)
         {
-            if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(model)) return;
+            if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(model))
+            {
+                AppLog.Info($"免费额度恢复：跳过（会话 {(string.IsNullOrWhiteSpace(sessionId) ? "(空)" : sessionId)} "
+                            + $"模型 {(string.IsNullOrWhiteSpace(model) ? "(空)" : model)}）");
+                return;
+            }
             // 只有 opencode 的免费模型额度耗尽（provider.free-limit）才归 ConnMan 管：
             // opencode 付费模型、其他 provider 的任何模型（OpenRouter 免费、本地、AMD 等）都不换节点。
             // 判不出来也要留痕：这条早退曾让「额度耗尽没通知 ConnMan」只能靠猜（2026-12-06）。

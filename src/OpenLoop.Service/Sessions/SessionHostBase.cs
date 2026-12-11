@@ -74,6 +74,9 @@ namespace OpenLoop.Service.Sessions
         {
             try
             {
+                // 用户显式选过窗口就以它为准：学到的值只是猜测，不能每轮把下拉里选的档位改回去。
+                if (OpenLoop.Service.Models.ModelCatalog.OverriddenLimit(
+                        session.Model, session.EffectiveSettings()) > 0) return 0;
                 return OpenLoop.Core.Agent.LearnedContextLimit.Limit(session.Model);
             }
             catch (Exception ex)

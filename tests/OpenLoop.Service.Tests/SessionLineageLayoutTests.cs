@@ -77,6 +77,24 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Siblings_share_the_column_width_so_edges_leave_one_column()
+        {
+            // 同列节点宽度不一（C 特别宽）时也得统一出框，否则连线一头在框内、一头在框外
+            var layout = SessionLineageLayout.Build(
+                Graph(["A", "B", "C"], ("A", "B"), ("A", "C")),
+                node => node.Id == "C" ? new LineageSize(320, 40) : new LineageSize(100, 40));
+
+            var parent = Find(layout, "A");
+            var first = Find(layout, "B");
+            var second = Find(layout, "C");
+            Assert.Equal(first.X, second.X, 3);
+            Assert.Equal(first.Width, second.Width, 3);
+            Assert.True(second.Width >= 320, "整列应按最宽的那个会话出框");
+            Assert.True(first.X - (parent.X + parent.Width) >= SessionLineageLayout.DefaultGapX - 0.001,
+                "父子之间要留出可画连线与线上文字的空隙");
+        }
+
+        [Fact]
         public void Chain_advances_one_column_per_level()
         {
             var layout = SessionLineageLayout.Build(Graph(["A", "B", "C"], ("A", "B"), ("B", "C")), Measure);

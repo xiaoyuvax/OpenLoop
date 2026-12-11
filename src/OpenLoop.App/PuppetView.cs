@@ -23,6 +23,8 @@ namespace OpenLoop.App
         private string _signature = "";
         private bool _loading;
         private bool _closed;
+        /// <summary>要滚到的消息序号（关系图点了私信虚线）；0 = 不用定位。</summary>
+        private long _focusSeq;
         /// <summary>本次启动后活跃过：停下后图标保持特征色，与启动前的历史（灰色）区分。</summary>
         private bool _wasLive;
 
@@ -68,6 +70,15 @@ namespace OpenLoop.App
         /// <summary>标签页被选中后再拉一次：Initialize 时页面还不可见，定时器要等 2 秒。</summary>
         internal void Reload() => Refresh();
 
+        /// <summary>
+        /// 关系图点了某条私信：滚到那条留言。留言板 2 秒一刷，当前这一屏还没有它时留到下一拍再找。
+        /// </summary>
+        internal void FocusMessage(long seq)
+        {
+            _focusSeq = seq;
+            Refresh();
+        }
+
         private void Refresh()
         {
             if (_closed || _loading || !Visible) return;
@@ -97,11 +108,33 @@ namespace OpenLoop.App
             _lblStatus.Text = (hosts.Length == 0 ? Localization.T("PuppetNoBoard") : string.Format(Localization.T("PuppetOnline"), hosts))
                 + string.Format(Localization.T("PuppetMessages"), messages.Count);
             string signature = string.Join(",", messages.Select(m => m.Host + "#" + m.Seq + "#" + m.At.Ticks));
-            if (signature == _signature) return;
+            if (signature == _signature)
+            {
+                FocusPending(messages);
+                return;
+            }
             bool first = _signature.Length == 0;
             _signature = signature;
             _book.ReplaceAll(messages.Select(ToTurn), null);
             if (first || messages.Count > 0) _chat.ScrollToEnd();
+            FocusPending(messages);
+        }
+
+        /// <summary>把关系图点过来的那条消息滚到视口里；列表里还没有就留着，下一拍刷新再试。</summary>
+        private void FocusPending(IReadOnlyList<PuppetMessage> messages)
+        {
+            long seq = _focusSeq;
+            if (seq <= 0) return;
+            int index = -1;
+            for (int i = 0; i < messages.Count; i++)
+            {
+                if (messages[i].Seq != seq) continue;
+                index = i;
+                break;
+            }
+            if (index < 0) return;
+            _focusSeq = 0;
+            _chat.ScrollToTurn(index);
         }
 
         private void SetState(SessionState state)

@@ -293,6 +293,8 @@ namespace OpenLoop.App
         private static Control Find(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("控件名不能为空");
+            Control byName = null;
+            Control byNameHidden = null;
             Control byText = null;
             Control byTextHidden = null;
             Control byType = null;
@@ -300,7 +302,12 @@ namespace OpenLoop.App
             foreach (var form in OpenForms())
                 foreach (var c in Walk(form))
                 {
-                    if (string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) return c;   // 先按 Name
+                    if (string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 池化复用的隐藏控件也会有同样的 Name：优先取可见的那个
+                        if (c.Visible) byName ??= c;
+                        else byNameHidden ??= c;
+                    }
                     if (string.Equals((c.Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
                     {
                         // 再按文本；池化复用的隐藏行会有同样文本，优先取可见的那个
@@ -313,7 +320,7 @@ namespace OpenLoop.App
                         else byTypeHidden ??= c;
                     }
                 }
-            return byText ?? byTextHidden ?? byType ?? byTypeHidden
+            return byName ?? byNameHidden ?? byText ?? byTextHidden ?? byType ?? byTypeHidden
                 ?? throw new InvalidOperationException($"找不到控件 '{name}'（Name / 文本 / 类型）；先用 tree 看");
         }
 
