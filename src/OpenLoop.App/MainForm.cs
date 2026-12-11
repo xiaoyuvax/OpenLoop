@@ -1513,15 +1513,63 @@ namespace OpenLoop.App
         /// </summary>
         private void ExitForShellHandoff()
         {
+            // 迭代窗口的回调在线程池线程上（LoopApiClient 全程 ConfigureAwait(false)），
+            // 那里 new 的 Forms.Timer 永远不 Tick、Application.Exit 也就从不发生：旧壳原地活着，
+            // helper 干等（2026-12-11 实测 3 分 46 秒，最后靠用户手工关窗）。
+            // 标记与看门狗先落，再回 UI 线程发起退出。
+            ShellHandoff.Begin();
+            ExitTrace.Write("退出：交接 helper 已起来，请求 Application.Exit");
+            ForceExitIfStuck();
+            if (InvokeRequired)
+            {
+                if (!IsHandleCreated) return;
+                try { BeginInvoke(new Action(() => StartExitTimer())); } catch { }
+                return;
+            }
+            StartExitTimer();
+        }
+
+        /// <summary>给本次响应留 500ms 写回去再退出（必须在 UI 线程上建，Forms.Timer 靠窗口消息驱动）。</summary>
+        private static void StartExitTimer()
+        {
             var exit = new System.Windows.Forms.Timer { Interval = 500 };
             exit.Tick += (_, _) =>
             {
                 exit.Stop();
                 exit.Dispose();
-                ShellHandoff.Begin();
                 Application.Exit();
             };
             exit.Start();
+        }
+
+        /// <summary>
+        /// Application.Exit 不生效时的兜底：交接标记已经落盘，A/I 会等新壳接手；这里到点强制退出，
+        /// 不让换壳卡在「旧壳不肯退、helper 干等」上（helper 的等待窗口是 300 秒）。
+        /// 收摊已经开始（<see cref="_closing"/>）时只给更宽的硬上限，别在 Flush 中途把进程砍掉。
+        /// </summary>
+        private void ForceExitIfStuck()
+        {
+            var watchdog = new Thread(() =>
+            {
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+                while (DateTime.UtcNow < deadline)
+                {
+                    if (_closing) break;   // 正常收摊开始了，交给 OnFormClosing 走完
+                    Thread.Sleep(500);
+                }
+                if (_closing)
+                {
+                    Thread.Sleep(TimeSpan.FromSeconds(60));
+                    ExitTrace.Write("退出：收摊 60 秒仍未结束，强制退出");
+                }
+                else
+                {
+                    ExitTrace.Write("退出：Application.Exit 30 秒仍未生效，强制退出（交接标记已落，A/I 等新壳）");
+                }
+                Environment.Exit(0);
+            })
+            { IsBackground = true, Name = "exit-watchdog" };
+            watchdog.Start();
         }
 
         /// <summary>
@@ -1672,7 +1720,8 @@ namespace OpenLoop.App
 
             string target = IterationWorkspace(workspace);
             var form = new IterationForm(target, plan, summary, planned?.UpstreamNewer == true, IterationNotes(planned));
-            form.ShellRestart = report =>
+            // 回调可能在线程池线程上（LoopApiClient 全程 ConfigureAwait(false)）：碰控件与弹框先回界面线程
+            form.ShellRestart = report => OnUi(() =>
             {
                 // 壳重启只换壳：A/I 与 Worker 会话继续跑；只有壳自己进程里的 Loop 轮/旁路会被中断
                 string busy = BusyInShell();
@@ -1687,7 +1736,7 @@ namespace OpenLoop.App
 
                 IterationRunner.WriteReport(report);
                 return RestartToShell(report.ShellDir, report.Version, report.Workspace);
-            };
+            });
             form.FormClosed += (_, _) => _iterationForm = null;
             _iterationForm = form;
             ShowOnOwnScreen(form);

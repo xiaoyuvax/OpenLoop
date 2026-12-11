@@ -304,9 +304,16 @@ namespace OpenLoop.Service.Shell
         {
             if (pid <= 0) return true;
             var deadline = DateTime.UtcNow + timeout;
+            var nextLog = DateTime.UtcNow + TimeSpan.FromSeconds(30);
             while (IsAlive(pid))
             {
                 if (DateTime.UtcNow >= deadline) return false;
+                // 旧壳迟迟不退是换壳卡住的唯一现场：每 30 秒留一行，事后能对上用户看到的等待时长
+                if (DateTime.UtcNow >= nextLog)
+                {
+                    nextLog = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+                    Log("waiting old shell exit " + DateTimeOffset.Now.ToString("O") + " pid=" + pid);
+                }
                 Thread.Sleep(300);
             }
             return true;
