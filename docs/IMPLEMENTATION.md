@@ -549,7 +549,10 @@ Harness 有两种生效方式（`loop/harness.json` 的 `mode`）：`direct` = �
 
 ### 12.2 用户可见能力增量
 
-- **会话与协作**：pending 队列（Enter=本步后发、Ctrl+Enter=本轮后发、Shift+Enter=换行，可双向切「立即/等本轮」）、`/btw` 只读旁路、`/fork`、`/new`、`/complain`、`/report`、协作（`CollabStart` / `CollabMonitor` / `ReadSession`，同工作区平级会话 + 留言板私信定向投递）、Bot 形态（`-BotMode`，单会话、不拉 I、工作区租约）。
+- **会话与协作**：pending 队列（Enter / Ctrl+Enter / Shift+Enter 键位语义见下）、`/btw` 只读旁路、`/fork`、`/new`、`/complain`、`/report`、协作（`CollabStart` / `CollabMonitor` / `ReadSession`，同工作区平级会话 + 留言板私信定向投递）、Bot 形态（`-BotMode`，单会话、不拉 I、工作区租约）。
+  - **键位语义**：Enter=本步后发送（运行中软打断本轮，收尾后先发这一条）、Ctrl+Enter=本轮后发送、Shift+Enter=软换行。
+  - **「立即/等本轮」双向切换**：切回「等本轮」、删除该条或进入编辑都要收回打断（A 侧发 `Interrupt(on:false)`，Loop 侧 `_interrupt` 跟随 `AnyImmediate`）；打断标记留在原地会让整批排队消息在步后提前发出。
+  - **失败轮不续发队列**：`执行失败：…`、额度耗尽等错误中断时不续发——步后与轮后都不发，队列留在原地；等新的输入（用户发送，或自愈发的「继续」）激活会话后，才按原规则继续处理队列。
 - **目标中心会话（TCF）**：`/sysprompt`、`/agentsmd`、`/tcf <路径>` 把会话绑到唯一编辑目标（文本、`AGENTS.md`、文件夹树、svg/html/glTF 预览），左栏呈现原文，用户用聊天让模型改，编辑只在内存、点保存才落盘；设计见 `docs/DESIGN-TCF.md`。一次性可视化交互走 openui（LoopApp）。
 - **会话衍生关系**：`SessionLineage` 记录 `/complain`、`/fork`、`/new` 等衍生边；`/new host` 直接开 Loop 会话。衍生会话的工作区看它自己的值，不从源会话推。
 - **模型与自愈**：opencode 本地服务自动发现（`opencode/<model>@<provider>`）、dsh provider（`dsh/<provider>/<model>`）、其它 OpenAI 兼容端点；连接失败指数退避重试、免费额度换节点 + 自愈「继续」、退化输出重试、上游 SSE 错误柔性收尾；安全回顾评估按工具类别触发，结论写 `RecordFinding(security=...)`。
