@@ -155,9 +155,10 @@ namespace OpenLoop.App
             _side.Controls.Add(_lblSub);
             _side.Controls.Add(_lblTitle);
             _side.Controls.Add(_picLogo);
-            // Dock.Top + AutoSize 下按钮宽度随文本/字号变；每次布局后按当前宽度在左栏里真正居中，
-            // 并保证与副标题之间留有 16px 垂直间距（DPI/字体缩放都稳）
-            _side.Layout += (_, _) => CenterRepoButton();
+            // GitHub 按钮在左栏水平居中、垂直贴底，与右栏「退回上一个版本」按钮对齐。
+            // 右栏按钮位置随窗口尺寸变化，root / right 每次布局后重算（幂等，位置没变不触发新一轮布局）。
+            _root.Layout += (_, _) => AlignRepoButton();
+            _right.Layout += (_, _) => AlignRepoButton();
 
             // 版本页签：文本占满，下方退回与状态
             _tabVersions.Controls.Add(_txtVersions);
@@ -190,12 +191,16 @@ namespace OpenLoop.App
             PerformLayout();
         }
 
-        /// <summary>GitHub 按钮在左栏水平居中，并与副标题保持 16 DIP 垂直间距。</summary>
-        internal void CenterRepoButton()
+        /// <summary>GitHub 按钮在左栏水平居中、垂直贴底，与右栏「退回上一个版本」按钮顶部对齐。</summary>
+        internal void AlignRepoButton()
         {
+            if (!IsHandleCreated || _btnRollback.IsDisposed || !_btnRollback.IsHandleCreated || !_btnRollback.Visible) return;
             int left = (_side.ClientSize.Width - _btnRepo.Width) / 2;
-            int gap = (int)Math.Round(16 * DeviceDpi / 96.0);
-            int top = _lblSub.Bottom + gap;
+            // 把退回按钮换算到 _side 客户区，取两者垂直中心一致（跨 TableLayoutPanel 层级，兼容高度差）。
+            var r = _side.PointToClient(_btnRollback.PointToScreen(Point.Empty));
+            int top = r.Y + (_btnRollback.Height - _btnRepo.Height) / 2;
+            int bottomMargin = _side.ClientSize.Height - (_btnRepo.Height + (int)Math.Round(12 * DeviceDpi / 96.0));
+            top = Math.Min(Math.Max(top, 0), Math.Max(0, bottomMargin));
             // 只在真的变了才设：否则在 Layout 事件里改 Location 会再触发一次布局。
             if (_btnRepo.Left != left) _btnRepo.Left = left;
             if (_btnRepo.Top != top) _btnRepo.Top = top;

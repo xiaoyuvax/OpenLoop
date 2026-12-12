@@ -9,6 +9,11 @@ namespace OpenLoop.Service.Host
     /// <summary>A/I 共用的无头宿主入口：起 bus、向对端握手、等退出信号。</summary>
     public static class HeadlessHost
     {
+        /// <summary>是否为发布辅助命令（--info / --write-manifest）；这类命令不该挂 Puppet、探测环境。</summary>
+        public static bool IsManageCommand(string[] args) =>
+            args != null && (args.Any(a => string.Equals(a, "--info", StringComparison.OrdinalIgnoreCase)) ||
+                             Array.IndexOf(args, "--write-manifest") >= 0);
+
         public static int Run(string role, string defaultEndpoint, string[] args, Action<BusHost> configure = null)
         {
             if (TryManage(args, role, out int exitCode)) return exitCode;

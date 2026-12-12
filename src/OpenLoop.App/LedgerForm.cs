@@ -45,6 +45,7 @@ namespace OpenLoop.App
         private bool _hideDoneSource;
         private bool _hideDoneHarness;
         private int _initialTab = -1;
+        private string _runningVersion = "";
 
         /// <summary>页签索引（_tabs 里的加入顺序）：Harness 页的快捷入口按它定位初始页。</summary>
         internal const int TabUnknown = 0;
@@ -120,6 +121,8 @@ namespace OpenLoop.App
             _model = model?.Invoke()?.Trim() ?? "";
             _effort = effort?.Invoke() ?? "";
             _notify = notify;
+            // 当前运行版本（冻结判据用）：取一次即可，换版会重启整个壳
+            _runningVersion = RunningVersion();
             // 调用方指定了初始页签（Harness 页的「问题分诊 / 源码问题 / 回归核验」入口）。
             // 不能在 Show 之前设 SelectedIndex：AntdUI.Tabs 的 rects 数组在布局时才填充，
             // 提前设非 0 页签会触发 style.SelectedIndexChanged 访问 rects[old] 越界、窗口打不开。
@@ -371,6 +374,10 @@ namespace OpenLoop.App
         /// <summary>「待分类」在状态筛选里的 Tag（与「全部状态」的空 Tag 区分开）。</summary>
         private const string VerifyUnclassified = "unclassified";
 
+        /// <summary>当前运行版本（优先 versions/current.json 里 A 的版本，其次 backends 的 A；取一次缓存）。</summary>
+        private static string RunningVersion()
+            => OpenLoop.Service.Source.SourceSync.RunningVersion();
+
         private static string Count(string label, List<FindingEntry> entries)
         {
             int open = entries.Count(e => e.Status is null or FindingTriage.Open or FindingTriage.Processing);
@@ -397,7 +404,7 @@ namespace OpenLoop.App
                 foreach (var entry in entries)
                 {
                     if (!Matches(entry, query, type, status, level)) continue;
-                    int index = list.Items.Add(new FindingItem(entry));
+                    int index = list.Items.Add(new FindingItem(entry, _runningVersion));
                     list.SetItemChecked(index, _populated ? keep.Contains(entry.Finding.Id) : defaultCheck(entry));
                 }
             }
@@ -586,6 +593,10 @@ namespace OpenLoop.App
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为人工核验")) { ID = "verifymanual" });
                 if (!ReferenceEquals(list, _lstVerifyPuppet))
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("分类为 Puppet 核验")) { ID = "verifypuppet" });
+                // 换版目标版本号：设了之后当前运行版本未达标时该条目被冻结，核验通过/未通过/改分类都会被跳过
+                // （删除 = 放弃核验不受限）；换版达标后自动解冻
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("设置换版目标版本号")) { ID = "verifyversion" });
             }
             else if (security)
             {
@@ -671,6 +682,9 @@ namespace OpenLoop.App
                     break;
                 case "verifypuppet":
                     SetVerify(list, FindingTriage.VerifyPuppet);
+                    break;
+                case "verifyversion":
+                    SetVerifyVersion(list);
                     break;
                 case "triagestart":
                     OnTriageStart(list, EventArgs.Empty);
@@ -791,6 +805,11 @@ namespace OpenLoop.App
                 Log("没有勾选要核验的条目");
                 return;
             }
+            var (ok, frozen) = FilterFrozen(ids);
+            ids = ok;
+            if (frozen.Count > 0)
+                Log($"跳过被冻结的 {frozen.Count} 条（换版目标未达标）：{string.Join("、", frozen)}");
+            if (ids.Count == 0) return;
             foreach (string id in ids)
                 FindingTriage.Append(_workspace, id, FindingTriage.Verified,
                     verify: FindingTriage.VerifyPassed, note: "用户核验通过", by: "user");
@@ -830,7 +849,12 @@ namespace OpenLoop.App
             var entries = FindingTriage.Entries(_workspace)
                 .Where(entry => ids.Contains(entry.Finding.Id))
                 .ToList();
-            foreach (var entry in entries)
+            var (ok, frozen) = FilterFrozen(ids);
+            var affected = entries.Where(entry => ok.Contains(entry.Finding.Id)).ToList();
+            if (frozen.Count > 0)
+                Log($"跳过被冻结的 {frozen.Count} 条（换版目标未达标）：{string.Join("、", frozen)}");
+            if (affected.Count == 0) return;
+            foreach (var entry in affected)
             {
                 FindingTriage.Append(_workspace, entry.Finding.Id, FindingTriage.Done,
                     verify: FindingTriage.VerifyFailed, note: "核验未通过：" + reason, by: "user");
@@ -844,7 +868,7 @@ namespace OpenLoop.App
                 FindingTriage.Append(_workspace, id, FindingTriage.Open, target: FindingTriage.Source,
                     note: "回归核验未通过，自动转源码", by: "user");
             }
-            Log($"核验未通过 {entries.Count} 条，已为每条新建源码问题：{string.Join("、", ids)}");
+            Log($"核验未通过 {affected.Count} 条，已为每条新建源码问题：{string.Join("、", affected.Select(x => x.Finding.Id))}");
             Reload();
         }
 
@@ -857,6 +881,11 @@ namespace OpenLoop.App
                 Log("没有勾选要分类的条目");
                 return;
             }
+            var (ok, frozen) = FilterFrozen(ids);
+            ids = ok;
+            if (frozen.Count > 0)
+                Log($"跳过被冻结的 {frozen.Count} 条（换版目标未达标）：{string.Join("、", frozen)}");
+            if (ids.Count == 0) return;
             foreach (string id in ids)
                 FindingTriage.Append(_workspace, id, status: null, verify: verify,
                     note: "用户手动分类", by: "user");
@@ -865,7 +894,68 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「筛选可Puppet核验项」的判据：决策引擎（/systemone）与回落会话共用这一份措辞，改一处两处同时生效。
+        /// 设置换版目标版本号：当前运行版本低于它时该核验项被冻结（不能核验、不能改状态，删除 = 放弃核验不受限），
+        /// 换版达标后自动解冻。留空 = 清除门槛（立即恢复可核验）。
+        /// </summary>
+        private void SetVerifyVersion(CheckedListBox list)
+        {
+            var ids = Checked(list);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要设置换版目标版本的条目");
+                return;
+            }
+            var input = new AntdUI.Input
+            {
+                Text = "",
+                Width = 320,
+                Height = 34,
+                Radius = 8,
+                BorderWidth = 1,
+                PlaceholderText = Localization.T("换版目标版本号占位")
+            };
+            if (AntdUI.Modal.open(this, Localization.T("设置换版目标版本号"), input) != DialogResult.OK) return;
+            string version = (input.Text ?? "").Trim();
+            if (version.Length > 0 && !Version.TryParse(FindingTriage.CleanVersion(version), out _))
+            {
+                Log($"版本号格式不对：{version}（应为 1.2.3 这类数字点分段）");
+                return;
+            }
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, status: null, verifyVersion: version.Length == 0 ? null : version,
+                    note: version.Length == 0 ? "清除换版目标版本号" : $"设置换版目标版本号 {version}", by: "user");
+            Log(version.Length == 0
+                ? $"已清除 {ids.Count} 条换版目标版本号：{string.Join("、", ids)}"
+                : $"已设置 {ids.Count} 条换版目标版本号 {version}：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        /// <summary>
+        /// 把 ids 里被「换版目标版本号」冻结的条目滤掉：返回（可操作 ids、被冻结 ids）。
+        /// 冻结 = 当前运行版本低于条目设定的换版目标：不能核验、不能改状态（删除即放弃核验除外）。
+        /// </summary>
+        private (List<string> Ok, List<string> Frozen) FilterFrozen(List<string> ids)
+        {
+            var ok = new List<string>();
+            var frozen = new List<string>();
+            if (ids.Count == 0) return (ok, frozen);
+            var byId = FindingTriage.Entries(_workspace)
+                .Where(e => ids.Contains(e.Finding.Id))
+                .ToDictionary(e => e.Finding.Id, StringComparer.Ordinal);
+            foreach (string id in ids)
+            {
+                if (byId.TryGetValue(id, out var entry) && IsFrozen(entry)) frozen.Add(id);
+                else ok.Add(id);
+            }
+            return (ok, frozen);
+        }
+
+        /// <summary>核验项被「换版目标版本号」冻结：当前运行版本低于条目设定的换版目标。</summary>
+        private bool IsFrozen(FindingEntry entry)
+            => entry.Finding.Regression
+               && FindingTriage.FrozenByVersion(entry.VerifyVersion, _runningVersion);
+
+        /// <summary>「筛选可Puppet核验项」的判据：决策引擎（/systemone）与回落会话共用这一份措辞，改一处两处同时生效。</summary>
         /// 默认偏向 puppet——只要能列出可执行的自动观察路径就判 puppet，manual 只留给必须真人主观判断的。
         /// </summary>
         private static readonly IReadOnlyDictionary<string, string> VerifyCriteria = new Dictionary<string, string>
@@ -1035,6 +1125,16 @@ namespace OpenLoop.App
                 Log("Puppet 核验栏没有条目");
                 return;
             }
+            // 冻结条目不启动核验：勾选后启动会自动跳过（日志一行汇报），不影响其他合规条目被核验
+            var frozen = entries.Where(IsFrozen).ToList();
+            entries = entries.Where(entry => !IsFrozen(entry)).ToList();
+            if (frozen.Count > 0)
+                Log($"跳过被冻结的 {frozen.Count} 条（换版目标未达标）：{string.Join("、", frozen.Select(x => x.Finding.Id))}");
+            if (entries.Count == 0)
+            {
+                Log("勾选的条目都被冻结（换版目标未达标），没有可核验的条目");
+                return;
+            }
             var host = Host;
             if (host == null)
             {
@@ -1091,18 +1191,21 @@ namespace OpenLoop.App
         // ---- 人工核验页「让AI辅助我核验」：起会话 + 右侧栏 OpenUI 勾选表格 ----
 
         /// <summary>
-        /// 人工核验页主操作：按勾选（空则全部）起一个「核验：…」会话，宿主在右侧栏挂一张带 checkbox 的表格，
+        /// 人工核验页主操作：只按勾选起一个「核验：…」会话，宿主在右侧栏挂一张带 checkbox 的表格，
         /// 用户勾选核销或点某条「AI辅助」，页面把数据提交进这个会话，由 agent 回写 / 补充细节。
         /// </summary>
         private void OnManualAssist(object sender, EventArgs e)
         {
             var ids = Checked(_lstVerifyManual);
-            var entries = ids.Count == 0
-                ? _verifyManualEntries.ToList()
-                : _verifyManualEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
+            if (ids.Count == 0)
+            {
+                Log("请先勾选要AI辅助核验的条目（未勾选时不处理）");
+                return;
+            }
+            var entries = _verifyManualEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
             if (entries.Count == 0)
             {
-                Log("人工核验栏没有条目");
+                Log("勾选的条目里没有可辅助核验的核验项");
                 return;
             }
             var host = Host;
@@ -2002,9 +2105,16 @@ async function assist(r) {
 
         private sealed class FindingItem
         {
-            public FindingItem(FindingEntry entry) => Entry = entry;
+            public FindingItem(FindingEntry entry, string runningVersion)
+            {
+                Entry = entry;
+                RunningVersion = runningVersion ?? "";
+            }
 
             public FindingEntry Entry { get; }
+
+            /// <summary>当前运行版本（行显示「冻结」标记用；嵌套类拿不到外部实例字段）。</summary>
+            public string RunningVersion { get; }
 
             public override string ToString()
             {
@@ -2023,7 +2133,10 @@ async function assist(r) {
                     };
                     string verifyStatus = Entry.Status == FindingTriage.Processing
                         ? " · " + Localization.T("核验中") : "";
-                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{verifyStatus} · {summary}";
+                    string frozenTag = RunningVersion.Length > 0
+                                         && FindingTriage.FrozenByVersion(Entry.VerifyVersion, RunningVersion)
+                        ? " · " + Localization.T("LedgerFrozenTag") : "";
+                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{verifyStatus}{frozenTag} · {summary}";
                 }
                 if (FindingTriage.IsSecurity(finding))
                 {

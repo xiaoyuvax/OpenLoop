@@ -20,6 +20,12 @@ namespace OpenLoop.Core.Store
         /// </summary>
         public string Verify { get; init; }
 
+        /// <summary>
+        /// 换版目标版本号（只对回归核验条目有意义）：当前运行版本低于它时该条目被冻结——
+        /// 不能核验、不能改状态（可删除放弃）。留空 / null = 没有版本门槛，随时可核验。
+        /// </summary>
+        public string VerifyVersion { get; init; }
+
         public string Batch { get; init; }
         public string Note { get; init; }
         public string By { get; init; }
@@ -42,6 +48,9 @@ namespace OpenLoop.Core.Store
 
         /// <summary>回归核验归属与结果（manual/puppet/passed/failed）；非回归条目恒为 null。</summary>
         public string Verify { get; init; }
+
+        /// <summary>换版目标版本号（triage 里最后一条非空，sticky）；非回归条目恒为 null。</summary>
+        public string VerifyVersion { get; init; }
     }
 
     /// <summary>
@@ -80,6 +89,32 @@ namespace OpenLoop.Core.Store
         public const string SecurityMedium = "medium";
         public const string SecurityLow = "low";
 
+        /// <summary>
+        /// 回归核验条目是否被「换版目标版本号」冻结：
+        /// <paramref name="verifyVersion"/> 非空且能解析、且 <paramref name="runningVersion"/> 低于它时返回 true。
+        /// 版本号只取纯数字部分（1.2.3-build4 → 1.2.3），无法解析时视为未设门槛（不冻结）。
+        /// 冻结期：不能核验、不能改状态（删除即放弃核验除外）；当前版本达标后自动解冻。
+        /// </summary>
+        public static bool FrozenByVersion(string verifyVersion, string runningVersion)
+        {
+            if (string.IsNullOrWhiteSpace(verifyVersion)) return false;
+            if (!Version.TryParse(CleanVersion(verifyVersion), out var want)) return false;
+            if (string.IsNullOrWhiteSpace(runningVersion)) return false;   // 读不到运行版本：不拦（宁放行不误冻）
+            if (!Version.TryParse(CleanVersion(runningVersion), out var have)) return false;
+            return have < want;
+        }
+
+        /// <summary>版本号清理：去掉 + 后缀、去掉 -xxx 预发布段，只留数字点分段。</summary>
+        public static string CleanVersion(string value)
+        {
+            string text = (value ?? "").Trim();
+            int plus = text.IndexOf('+');
+            if (plus >= 0) text = text[..plus];
+            int dash = text.IndexOf('-');
+            if (dash > 0 && Version.TryParse(text[..dash], out _)) text = text[..dash];
+            return text;
+        }
+
         /// <summary>这条 finding 是不是安全审查项。</summary>
         public static bool IsSecurity(FindingRecord finding)
             => !string.IsNullOrWhiteSpace(finding?.Security);
@@ -107,7 +142,7 @@ namespace OpenLoop.Core.Store
         public static void Append(
             string workspace, string id, string status,
             string batch = null, string note = null, string by = "loop", string target = null,
-            string verify = null)
+            string verify = null, string verifyVersion = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("工作区与 finding id 不能为空");
@@ -119,6 +154,7 @@ namespace OpenLoop.Core.Store
                 status = string.IsNullOrWhiteSpace(status) ? Open : status.Trim(),
                 target = string.IsNullOrWhiteSpace(target) ? null : target.Trim(),
                 verify = string.IsNullOrWhiteSpace(verify) ? null : verify.Trim(),
+                verifyVersion = string.IsNullOrWhiteSpace(verifyVersion) ? null : verifyVersion.Trim(),
                 batch,
                 note,
                 by = string.IsNullOrWhiteSpace(by) ? "loop" : by.Trim()
@@ -180,17 +216,20 @@ namespace OpenLoop.Core.Store
             // 有带 target 的记录就算分诊过）；显式改判（带 target）仍以最后一次为准。
             var targetOf = new Dictionary<string, string>(StringComparer.Ordinal);
             var verifyOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            var verifyVersionOf = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var record in Read(workspace))
             {
                 latest[record.Id] = record;
                 if (!string.IsNullOrWhiteSpace(record.Target)) targetOf[record.Id] = record.Target;
                 if (!string.IsNullOrWhiteSpace(record.Verify)) verifyOf[record.Id] = record.Verify;
+                if (!string.IsNullOrWhiteSpace(record.VerifyVersion)) verifyVersionOf[record.Id] = record.VerifyVersion;
             }
             return FindingsLog.Read(workspace).Select(f =>
             {
                 latest.TryGetValue(f.Id, out var record);
                 targetOf.TryGetValue(f.Id, out var target);
                 verifyOf.TryGetValue(f.Id, out var verify);
+                verifyVersionOf.TryGetValue(f.Id, out var verifyVersion);
                 // target=unknown 不算正式分诊：决策引擎判 unknown、以及账本「重置为未分诊」
                 // 都写 target=unknown，条目据此回到未分诊栏重新分诊（否则三栏都不显示）
                 // 安全审查项例外：落账即归「安全审查」栏，不需要再过 harness/source 分诊
@@ -206,7 +245,8 @@ namespace OpenLoop.Core.Store
                     Status = record?.Status ?? Open,
                     Batch = record?.Batch,
                     Note = record?.Note,
-                    Verify = verify
+                    Verify = verify,
+                    VerifyVersion = verifyVersion ?? f.VerifyVersion
                 };
             }).ToList();
         }

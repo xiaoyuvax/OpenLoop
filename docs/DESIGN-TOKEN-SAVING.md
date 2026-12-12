@@ -40,12 +40,13 @@
 
 ### 2.3 OpenLoop 现状与差距
 
-已有（但未利用）：
+已有基础机制：
 - `IToolHook`（`src/OpenLoop.Core/Tools/IToolHook.cs`）：`BeforeAsync` 可 deny/换参数、`AfterAsync` 可替换回填文本；`ProcessToolHook` 是常驻子进程、崩了摘掉不影响会话。**context-mode 的钩子半边现成**。
-- 钳制：`ToolText.Clip`（2000 行/51KB）、`ReadFileTool` 输出上限 6000 字符、`GrepTool` 上限 200 条——都是**无差别截断**，不是「索引 + 相关片段」。
+- 钳制：`ToolText.Clip`（2000 行/51200 字节）、`GrepTool` 上限 200 条（每行 200 字符）——无差别截断，不是「索引 + 相关片段」。
 - 去重：`HistoryPruner`（`src/OpenLoop.Core/Agent/HistoryPruner.cs:79`）按 SHA256 把重复工具结果换成指针——离线跑（空闲/换模型），只覆盖会话内重复。
-- 压缩：`CompressionStep` 在上下文占比 80% 时把中间消息换成**模型摘要**——整体级、不可逆、不可检索。
-- token 估算：`AgentContext.EstimateTokens`（`src/OpenLoop.Core/Agent/AgentContext.cs:65`）——度量与阶段 2 判断「压不动」都用它。
+- 压缩：`CompressionStep`（`src/OpenLoop.Core/Agent/StateMachine/AgentSteps.cs:49`）在上下文占比达 `policy.CompressAt` 时把中间消息换成**模型摘要**——整体级、不可逆、不可检索；判阈值优先用上游实测 `LastPromptTokens`，本地估算只作后备。
+- token 估算：`AgentContext.EstimateTokens`（`src/OpenLoop.Core/Agent/AgentContext.cs:71`）——度量与阶段 2 判断「压不动」都用它。
+- 真实窗口学习：`LearnedContextLimit`（`src/OpenLoop.Core/Agent/LearnedContextLimit.cs`）从「上下文超限」错误文案里学回模型的真实窗口，只降不升，落盘在 `%APPDATA%\OpenLoop\runtime\context-learned.json`；`EstimateTokens` 只是估算，真实窗口撞过一次才知道。
 
 差距：缺「截断前先骨架化 + 按需取回（可逆）」与「按内容类型的可逆压缩」。
 
@@ -57,7 +58,7 @@
 4. **Code Mode 已有执行骨架（ShellTool）**：不新开沙箱 MCP；补的是提示词引导（先脚本聚合、再定向阅读）与 ShellTool 超时/整树 kill 安全确认。
 5. **可逆还原只走已有 ReadFile**：收编的原文落 `.openloop/tmp/cache/`，模型用 ReadFile 带 offset 读该文件取片段——不新增 `ReadCached` 工具、不新增 `retrieve` 等价物。
 6. **骨架/哈希缓存纯内存**（进程级 LRU，不落盘）；**收编的完整输出落盘**（还原的载体，跨进程/重启可还原）。只读工具不写盘（符合「读写分离」）。
-7. **Worker 与 Loop 两侧对齐**：内建钩子挂在 `WorkerSessionService.cs:192` 与 `LoopSessionHost.Run.cs:585` 的同一 `hooks:` 注入点，天然一致。
+7. **Worker 与 Loop 两侧对齐**：内建钩子挂在 `WorkerSessionService.cs`（`hooks:` 注入）与 `LoopSessionHost.Run.cs` 的同一位置，天然一致（`src/OpenLoop.Service/Worker/WorkerSessionService.cs:288`、`src/OpenLoop.Service/Loop/LoopSessionHost.Run.cs:874`）。
 
 ## 4. 功能设计
 
@@ -81,18 +82,19 @@
 ### 4.2 工具输出压缩（设置开关 2）
 
 - **AfterAsync 收编**（阶段 1b，内建 `IToolHook`，只对执行后才知道大小的工具）：
-  - 前置条件：工具要把未截断的输出交上来。Shell 在开启压缩时保留到 200K 字符（`ProcessRunner` 的 `retainChars`），否则收编只能存档已被工具截断的头尾；Grep/WebFetch 自身仍有 6000 字符/`maxChars` 上限，收编的是它们返回的文本。
-  - Shell/Grep/WebFetch 等输出超阈值（`ToolOutputStore.DefaultCollectBytes` = 4096 字节）时：完整输出写入 `.openloop/tmp/cache/<会话>/out-<ticks>.txt`；
-  - 回填 = 首部 + 尾部 + 错误/异常行 + 统计（行数/字节）+ `（完整输出已存 <路径>，需要更多片段用 ReadFile 读该文件并给 offset）`；
+  - 前置条件：工具要把未截断的输出交上来。Shell 在开启压缩时保留到 200K 字符（`ShellTool` 传 `CollectRetainChars = 200_000` 给 `ProcessRunner.RunAsync` 的 `retainChars`，`ProcessRunner` 默认 6000），否则收编只能存档已被工具截断的头尾；Grep 仍是 200 条 / 每行 200 字符上限；WebFetch 已自带收编（见下），不经本钩子。
+  - Shell/Grep 等输出超阈值（`ToolOutputStore.DefaultCollectBytes` = 4096 字节）时：完整输出写入 `.openloop/tmp/cache/<会话>/out-<ticks>.txt`；
+  - 回填 = 首部 + 尾部 + 错误/异常行 + 统计（字节数/行数）+ `（完整输出已存 <路径>，需要更多片段用 ReadFile 读该文件并给 offset）`；
   - 不做 deny（执行前不知大小，deny 无意义）；换过的文本照样过 `ToolText.Clip`（只能收紧不能放宽）。
+  - **WebFetch 自带收编**：正文超 4096 字节时自行把全文写缓存、回填头尾+统计+缓存路径，同一 URL 本轮内复用缓存（`src/OpenLoop.Core/Tools/Builtin/WebFetchTool.cs`）。因此 `OutputCompressHook` 跳过 WebFetch，避免二次落盘出「头尾的头尾」并把模型引向退化的第二份文件。
 - **TypeCompressor 按类型抽提**（阶段 2，增强 `CompressionStep`）：
   - 一张类型路由表（同 2.2）：JSON 数组统计压缩、日志保错误行、`file:line:content` 搜索结构、diff、配置；源码/散文 passthrough；
-  - 压缩产物保留可逆标记（`(compressed) 原文已存 <路径>`），模型需要原文用 ReadFile 读缓存文件；
-  - 位置：`AgentSteps.CompressionStep` 之前新增一步，或并入其中间段；用 `AgentContext.EstimateTokens` 判断「压缩后 < 压缩前才替换」，压不动才走原模型摘要路径。
+  - 压缩产物本身不带可逆标记；可逆性依赖上游 `OutputCompressHook` 已把该输出全文收编落盘，模型要原文按回填里的缓存路径 + offset 读文件（只对已被收编的输出成立，见 §10）。
+  - 位置：`AgentSteps.CompressionStep` 入口先调 `TypeCompressStep`（`src/OpenLoop.Core/Agent/StateMachine/AgentSteps.cs:129`）压**全部** tool-result 消息（含最近几条），一条都没压下来才走原模型摘要 `CompressAsync`；判「空转」时用 `EstimateTokens` 要求压后 < 压前 × 0.8。
 
 ### 4.3 设置页开关（WinForms「工具」页 + Web 对齐）
 
-`AppSettings` 新增两个 bool（默认开，实施时可调）：
+`AppSettings` 新增两个 bool（默认开，实施时可调）；`WorkspaceSettings` 另有 `bool?` 同名两个字段用于工作区级覆盖（`null` = 跟随全局，合并时覆盖 `AppSettings`，见 `src/OpenLoop.Service/Config/WorkspaceSettings.cs:47`）：
 
 | 开关 | 设置字段 | 开启的作用（界面说明文案） |
 |---|---|---|
@@ -102,30 +104,33 @@
 接线点：
 - WinForms：`SettingsForm.Designer.cs` 的 `_tools` 表格加两行（Label + Switch + Hint）；`SettingsForm.cs` 载入（`_switchX.Checked = _source.X`）与 `Result` 组装。
 - Web：`SettingsApiHandler.cs` 的 settings 读写同步加两字段。
-- Service：`WorkerSessionService.cs` / `LoopSessionHost.Run.cs` 读 settings，开关决定是否启用内建钩子与 ReadFile 改造（`ToolRegistry` 构造时传 `ReadFileBoost` 与 `collectOutput`）。挂钩**始终安装**（`enabled` 只决定替不替换），关闭时也按压缩后尺寸记 `Simulated`，设置页据此对比开关效果。
+- Service：`WorkerSessionService.cs` / `LoopSessionHost.Run.cs` 读 settings（`WorkspaceSettings` 合并后的值），开关决定是否启用 ReadFile 改造与 `OutputCompressHook`（`ToolRegistry` 构造时传 `readFileBoost` 与 `collectOutput`，hook 另挂进 hooks 列表）。挂钩**始终安装**（`enabled` 只决定替不替换），关闭时也按压缩后尺寸记 `Simulated`，设置页据此对比开关效果；WebFetch 自带收编，hook 对它放行。
 
 ## 5. 分阶段实施计划
 
 | 阶段 | 内容 | 交付 |
 |---|---|---|
 | 0 | `FileCacheStore`（纯内存 LRU，key=工作区+路径+mtime/哈希；收编输出落盘 `.openloop/tmp/cache/<会话>/`；写后失效） | 基础缓存层，单测 |
-| 1 | 1a ReadFile 骨架 + `pattern` 定向骨架；1b AfterAsync 收编（内建钩子）；1c 提示词/规则加「先脚本聚合、再定向阅读」引导；1d 确认 ShellTool 超时 + 整树 kill | 本阶段即见 token 节省 |
+| 1 | 1a ReadFile 骨架 + `pattern` 定向骨架；1b AfterAsync 收编（内建钩子，WebFetch 另行自带收编）；1c 提示词/规则加「先脚本聚合、再定向阅读」引导（落在 `ShellTool.Description` 与 ReadFile 工具描述）；1d 确认 ShellTool 超时 + 整树 kill | 本阶段即见 token 节省 |
 | 2 | `TypeCompressor` 按类型抽提（JSON/日志/搜索/diff/配置），增强 CompressionStep，可逆还原走缓存文件 | headroom 核心落地 |
-| 3（可选） | compaction 后从会话 journal 重建状态块（context-mode 的恢复思路） | 长会话恢复增强 |
+| 3（未实施） | compaction 后从会话 journal 重建状态块（context-mode 的恢复思路） | 长会话恢复增强（当前未做；已做的是 `HistoryOmittedHint` 用 `ReadSession(session="self")` 指引模型读回本会话轮次） |
 
-阶段 0+1 可合一期（地基小）；阶段 2 建议 0+1 实测后另排。
+阶段 0+1+2 已一并实施完成（FileCacheStore / ReadFile 骨架+pattern / 收编钩子 / TypeCompressor 按类型压缩）；阶段 3 未做。
 
-## 6. 文件改动清单（预估）
+## 6. 文件改动清单（已落盘）
 
 - 新增 `src/OpenLoop.Core/Tools/FileCacheStore.cs`（阶段 0）
 - 新增 `src/OpenLoop.Core/Tools/ToolOutputStore.cs`（收编落盘，或并入 FileCacheStore）
 - 改 `src/OpenLoop.Core/Tools/Builtin/ReadFileTool.cs`（骨架 + pattern + 缓存）
-- 新增 `src/OpenLoop.Core/Tools/OutputCompressHook.cs`（内建 IToolHook，阶段 1b）
-- 改 `src/OpenLoop.Core/Tools/ToolRegistry.cs`（构造传 ReadFileBoost；或经 AgentPolicy）
+- 新增 `src/OpenLoop.Core/Tools/OutputCompressHook.cs`（内建 IToolHook，阶段 1b；跳过 WebFetch——它自带的收编在 `ToolOutputStore`/`WebFetchTool.Collect`）
+- 改 `src/OpenLoop.Core/Tools/Builtin/WebFetchTool.cs`（自带 4096 字节收编 + 同 URL 缓存复用）
+- 改 `src/OpenLoop.Core/Tools/ToolRegistry.cs`（构造传 readFileBoost / collectOutput）
+- 新增 `src/OpenLoop.Core/Agent/LearnedContextLimit.cs`（从上下文超限错误学回真实窗口，落盘运行态；配合 `AgentContext` / `AgentSteps.InferenceStep`）
 - 新增 `src/OpenLoop.Core/Agent/TypeCompressor.cs`（阶段 2，纯函数）
 - 改 `src/OpenLoop.Core/Agent/StateMachine/AgentSteps.cs`（阶段 2 接线）
 - 改 `src/OpenLoop.Service/Config/AppSettings.cs`（两个 bool）
-- 改 `src/OpenLoop.App/SettingsForm.cs` + `Designer.cs`（工具页两开关）
+- 改 `src/OpenLoop.Service/Config/WorkspaceSettings.cs`（工作区级 bool? 覆盖）
+- 改 `src/OpenLoop.App/SettingsForm.cs` + `SettingsForm.Designer.cs`（工具页两开关）
 - 改 `src/OpenLoop.Service/Web/SettingsApiHandler.cs`（Web 对齐）
 - 改 `src/OpenLoop.Service/Worker/WorkerSessionService.cs` + `src/OpenLoop.Service/Loop/LoopSessionHost.Run.cs`（接线）
 - 提示词/规则：1c 引导文案（`SystemPromptBuilder` 或 AGENTS.md）
@@ -134,13 +139,14 @@
 
 - `FileCacheStore`：命中/失效（写后失效、mtime 变化失效）、LRU 逐出、跨实例不共享（进程级）。
 - `ReadFileTool`：现有 `ReadLineLimitTellsNextOffsetAndResumes` / `ReadReportsActuallyReturnedLinesWhenCapped` 不回归（不给 pattern 行为不变）；新增——骨架模式触发阈值、pattern 命中片段优先、命中行号列表、无命中提示、正则无效报错、pattern 与 offset 互斥。
-- `OutputCompressHook`：阈值内不动、超阈值收编 + 回填首尾/错误行/指针、`ToolText.Clip` 仍生效、钩子异常当放行。
-- `TypeCompressor`：JSON 数组/日志/搜索/diff 各类型抽提保真（错误/离群/首尾保留）、源码/散文 passthrough、收益 < 阈值跳过。
+- `OutputCompressHook`：阈值内不动、超阈值收编 + 回填首尾/错误行/指针、`ToolText.Clip` 仍生效、钩子异常当放行；WebFetch 走自带的收编路径、钩子跳过它（`tests/OpenLoop.Core.Tests/TypeCompressorTests.cs:209` `OutputCompressHookTests`）。
+- `TypeCompressor`：JSON 数组/日志/搜索/diff 各类型抽提保真（错误/离群/首尾保留）、源码/散文 passthrough、收益 < 阈值跳过；配套 `ReadFileBoostTests` 覆盖骨架阈值与 pattern（`tests/OpenLoop.Core.Tests/TypeCompressorTests.cs:12,124`）。
+- `ReadSkill` 骨架：超大正文/参考文件返回骨架 + offset 续读并记 `TokenSavingStats`（`tests/OpenLoop.Core.Tests/SkillTests.cs:413,444,461`）。
 - 集成：构建 `dotnet build OpenLoop.slnx` + `dotnet test tests\OpenLoop.Core.Tests`；`node --check src\OpenLoop.Service\wwwroot\app.js`（若动 Web）。
 
 ## 8. 度量
 
-- **常设探针**：`TokenSavingStats` 写 `.openloop/tmp/cache/token-saving.jsonl`。收编（Shell/Grep/WebFetch）与 ReadFile 骨架/定向都埋点：开关开记 Applied，收编开关关记 Simulated。设置页「工具」页与 Web 设置页的「刷新统计」按工具聚合展示。
+- **常设探针**：`TokenSavingStats` 写 `.openloop/tmp/cache/token-saving.jsonl`。收编（Shell/Grep 经 `OutputCompressHook`；WebFetch 自收编自记）、ReadFile 骨架/定向、`ReadSkill` 骨架都埋点：开关开记 Applied，收编开关关记 Simulated。设置页「工具」页与 Web 设置页的「刷新统计」按工具聚合展示「实际 / 理论」两组。
 - 真实会话对比：同任务开/关两开关，比较 trace 里每次请求的 `TokensIn`（`trace.Request` 已记录；本地估算用 `AgentContext.EstimateTokens`）与总成本。
 - 观察 `limit.tool_result` 截断是否被骨架/收编替代。
 
@@ -157,10 +163,14 @@
 - 骨架结构行：代码 `class/public/.../interface/enum/#region`、markdown 标题、JSON 顶层键（缩进两格的 `"key":` 启发式）、其余每 50 行采样；不做语言级语法解析。
 - 阈值是常量（`SkeletonLineThreshold` / `ToolOutputStore.DefaultCollectBytes`），暂未接账本可配。
 - 收编只对成功结果生效：失败结果（exit≠0）仍按工具自身 6000 字符头尾回填，状态机不替换失败文本。
-- Grep/WebFetch 自身仍有 6000 字符/`maxChars` 上限，收编的是它们返回的文本；Shell 在开关开启时保留到 200K 字符，收编才能拿到完整输出。
+- WebFetch 自带收编（4096 字节阈值、全文落盘 + 回填头尾/统计 + 同 URL 本轮缓存复用），`OutputCompressHook` 跳过 WebFetch；Grep 仍是 200 条/每行 200 字符上限，收编的是它返回的文本；Shell 在开关开启时保留到 200K 字符，收编才能拿到完整输出。
 - 超过 2MB 的缓存文件 ReadFile 拒读（沿用工具上限），需要更大片段时用 Shell 分段取。
-- 类型抽提（`TypeCompressor`）**只对已经收编的输出可逆**：原文落盘的是 `OutputCompressHook`（阈值 4096 字节、且只对成功结果与非 ReadFile/ListDir/ReadSkill/ReadEvidence 工具）。1KB–4KB 的结果、以及 ReadFile 的结果被类型抽提后原文没有存档，压缩产物里也没有 `原文已存 <路径>` 标记——这部分丢失不可还原（当前接受为有损压缩）。
-- `TypeCompressStep` 压的是**全部** tool-result 消息（含最近几条），不是只压中间段；抽提后不再复核是否已低于阈值，直接跳过模型摘要（下一轮仍超阈值时会再判一次，最终落到模型摘要）。
+- 类型抽提（`TypeCompressor`）**只对已经收编的输出可逆**：原文落盘的是 `OutputCompressHook`（阈值 4096 字节、且只对成功结果与非 ReadFile/ListDir/ReadSkill/ReadEvidence/WebFetch 工具；WebFetch 自身收编另算）。1KB–4KB 的结果、以及 ReadFile 的结果被类型抽提后原文没有存档，压缩产物里也没有 `原文已存 <路径>` 标记——这部分丢失不可还原（当前接受为有损压缩）。
+- `TypeCompressStep` 压的是**全部** tool-result 消息（含最近几条），不是只压中间段；除类型抽提外还有 `TryTrimToolResult` 兜底（≥4096 字符的 tool-result 即使类型压不动也直接截到 4096 字符，`src/OpenLoop.Core/Agent/StateMachine/AgentSteps.cs:155-157`）；抽提后不再复核是否已低于阈值，直接跳过模型摘要（下一轮仍超阈值时会再判一次，最终落到模型摘要）。
+- 压缩触发阈值判据优先用上一轮上游实测的 `LastPromptTokens`（`usage.prompt_tokens`），本地 `AgentContext.EstimateTokens` 只作后备与「空转」相对比较（`AgentSteps.cs:59-66`）——本地估算对代码/英文严重偏低，纯用它会漏压。
+- 压缩后的界面/模型提示区分两种：有摘要时折叠区展示摘要；没有摘要（中段被确定性丢弃）时 `AgentCompaction.Omitted=true`，宿主追加 `AgentContext.HistoryOmittedHint` 要求模型用 `ReadSession(session="self")` 读回原任务，不要去翻 git 历史（`src/OpenLoop.Core/Agent/AgentCompaction.cs`、`AgentContext.cs:154-167`、`AgentSteps.cs:110-121`）。
+- 真实上下文窗口会从「上下文超限」错误文案里学回：`LearnedContextLimit.Learn` 只降不升、落盘 `%APPDATA%\OpenLoop\runtime\context-learned.json`，`Limit(model)` 在压缩判阈值前由 `ModelCatalog.ContextLimit` 一并使用（`src/OpenLoop.Core/Agent/LearnedContextLimit.cs`、`LoopSessionHost.Compact.cs:77`、`WorkerSessionHost.cs:622`）——服务商自报窗口常虚高（免费模型自报 1M、实际 128k）。
+- 两个开关除全局 `AppSettings` 外还有工作区级 `WorkspaceSettings.ReadFileBoost/ToolOutputCompress`（`bool?`，未设时继承全局），配置按工作区合并（`src/OpenLoop.Service/Config/WorkspaceSettings.cs:47-48,94-95`）。
 - JSON 数组只保留首 3 + 尾 3 项，没有识别「错误/离群」项；配置启发式（5 行以上含 `=`/`:`）对空行多的源码也可能命中，实际只去掉空行与 `#`/`;` 注释行。
 - ReadFile 只在真正返回骨架/定向片段时记 `Applied`；开关关闭时记不了 `Simulated`（关闭走原路径，不会为统计白算一份骨架）。
 - 旁路（`SideWorkView`）与演进 runner（`AgentTaskRunner`）不读这两个设置：走 `ToolRegistry` 默认值（ReadFile 强化开、收编钩子不挂）。

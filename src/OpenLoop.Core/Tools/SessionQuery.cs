@@ -55,6 +55,18 @@ namespace OpenLoop.Core.Tools
         public const int DefaultSteps = 10;
         public const int MaxSteps = 200;
 
+        /// <summary>
+        /// session 写 "self" / "本会话" 表示读会话自己：上下文被压缩丢掉（「较早的对话已省略」）后
+        /// 模型未必记得自己的 id，用这个词兜底。三个宿主（A / I / 壳内 Loop）都按这一份判据。
+        /// </summary>
+        public static bool IsSelf(string session)
+        {
+            string s = session?.Trim();
+            return s != null
+                   && (s.Equals("self", StringComparison.OrdinalIgnoreCase)
+                       || s.Equals("本会话", StringComparison.Ordinal));
+        }
+
         /// <param name="offset">1 起；&lt;=0 表示「最近 count 轮」；有 query 时按命中条目计。</param>
         /// <param name="step">每轮从第几条工具步骤开始，1 起；&lt;=0 用 1。</param>
         /// <param name="count">&lt;=0 用 <see cref="DefaultCount"/>。</param>

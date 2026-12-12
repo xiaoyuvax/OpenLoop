@@ -145,6 +145,11 @@ namespace OpenLoop.App
             var panel = UpperSplit.Panel1;
             if (_narrowBusy) return;
 
+            // 窄模式同时隐藏聊天流的原生滚动条（透出底色、鼠标点不到，只剩滚轮滚动）；
+            // 开关一关就还原。幂等，放早退之前调。
+            var chat = ChatArea;
+            if (chat != null) chat.ScrollBarHidden = on;
+
             if (!on)
             {
                 if (panel.Padding == _narrowPadding && panel.BackColor == _narrowBack) return;

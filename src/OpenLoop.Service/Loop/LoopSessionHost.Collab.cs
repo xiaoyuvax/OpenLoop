@@ -148,16 +148,22 @@ namespace OpenLoop.Service.Loop
         /// <summary>读一个会话的轮次与当前状态；不给 id 时列发起方工作区的会话。</summary>
         public string ReadSession(string initiatorId, string sessionId, int offset, int step, int count, int steps, string query)
         {
-            IReadOnlyList<LoopSessionSnapshot> peers;
+            IReadOnlyList<LoopSessionSnapshot> all;
             lock (_lock)
                 // 不只限本会话工作区：/complain 的来源会话可能是别的工作区里的 Loop 会话，
                 // 读范围按 InReadScope（沿衍生关系回溯）判，不在这里按工作区裁掉（F-73bb7db9）。
-                peers = _sessions.Values
-                    .Where(s => !string.Equals(s.Id, initiatorId, StringComparison.OrdinalIgnoreCase))
-                    .Select(snapshot).ToList();
-            peers = peers.Where(s => InReadScope(initiatorId, s.Workspace)).ToList();
+                all = _sessions.Values.Select(snapshot).ToList();
+            all = all.Where(s => InReadScope(initiatorId, s.Workspace)).ToList();
+            // 自己的会话也留着可查：上下文被压缩丢掉（「较早的对话已省略」）时只剩这条路能读回任务；
+            // 列清单时仍不重复列出自己。
+            var peers = all
+                .Where(s => !string.Equals(s.Id, initiatorId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(peers) + WorkerListing(initiatorId);
+
+            // session="self"/"本会话"：上下文被压缩后模型未必记得自己的 id
+            if (SessionQuery.IsSelf(sessionId)) sessionId = initiatorId;
 
             // 板身份（I-xxxx / A-xxxx）、旧 loop- 前缀、裸短 id 都归一成会话 id 再查（F-be9737af / F-4609a2f3）。
             sessionId = AgentIdentity.Bare(sessionId);
@@ -168,8 +174,8 @@ namespace OpenLoop.Service.Loop
             // /complain 的来源会话跑在 A，本进程的会话表里根本没有它（F-73bb7db9）。
             // 快照 id 可能仍带板前缀（I-xxxx）：剥前缀后与 sessionId 同一形态再比（F-e3d90ab0）。
             static string Bare(string sid) => AgentIdentity.Bare(sid);
-            var byId = peers.FirstOrDefault(v => string.Equals(Bare(v.Id), sessionId, StringComparison.OrdinalIgnoreCase))
-                       ?? peers.FirstOrDefault(v => (Bare(v.Id) ?? "").StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
+            var byId = all.FirstOrDefault(v => string.Equals(Bare(v.Id), sessionId, StringComparison.OrdinalIgnoreCase))
+                       ?? all.FirstOrDefault(v => (Bare(v.Id) ?? "").StartsWith(sessionId, StringComparison.OrdinalIgnoreCase));
             if (byId != null)
                 return RenderLoop(byId, offset, step, count, steps, query);
 
@@ -182,7 +188,7 @@ namespace OpenLoop.Service.Loop
                 if (fromWorker != null) return fromWorker;
             }
 
-            var byTitle = peers.FirstOrDefault(v => string.Equals(v.Title, sessionId, StringComparison.OrdinalIgnoreCase));
+            var byTitle = all.FirstOrDefault(v => string.Equals(v.Title, sessionId, StringComparison.OrdinalIgnoreCase));
             if (byTitle != null)
                 return RenderLoop(byTitle, offset, step, count, steps, query);
 
@@ -192,7 +198,7 @@ namespace OpenLoop.Service.Loop
                 if (worker != null) return worker;
             }
 
-            var match = peers.FirstOrDefault(v => !string.IsNullOrEmpty(v.Title)
+            var match = all.FirstOrDefault(v => !string.IsNullOrEmpty(v.Title)
                 && v.Title.Contains(sessionId, StringComparison.OrdinalIgnoreCase));
             if (match == null)
                 return $"没有找到会话：{sessionId}\n" + Listing(peers)
@@ -439,10 +445,15 @@ namespace OpenLoop.Service.Loop
         /// <summary>
         /// 监测循环：每轮把各会话状态拼成一条消息插进发起方队列（有变化才插，免得刷屏）；
         /// 全部会话都不再运行时汇报最后一次并收工。发起方会话消失也收工。
+        /// 运行中但签名一直没变（卡在长工具、发起方正跑长轮）时按 <see cref="HeartbeatEvery"/> 次轮询
+        /// 发一条低频心跳，让用户看到监测还在跑，而不是「监测很久才发起一次」（F-073b32a2）。
         /// </summary>
         private async Task CollabLoopAsync(CollabWatch watch, CancellationTokenSource cts)
         {
+            // 心跳节奏：每 N 次轮询发一次（默认 30s×4 = 2 分钟）。本地常量，不进账本。
+            const int HeartbeatEvery = 4;
             var ct = cts.Token;
+            int unchanged = 0;
             try
             {
                 while (!ct.IsCancellationRequested)
@@ -458,12 +469,28 @@ namespace OpenLoop.Service.Loop
                     bool alive = snapshots.Any(s => s?.State == Running);
                     bool changed = !string.Equals(signature, watch.Signature, StringComparison.Ordinal);
 
-                    if (!changed && alive) continue;
+                    if (!changed && alive)
+                    {
+                        // 有会话在跑但没有任何新进展：每 HeartbeatEvery 次轮询发一条心跳，别让发起方以为监测停了
+                        if (++unchanged >= HeartbeatEvery)
+                        {
+                            unchanged = 0;
+                            var hb = new StringBuilder("[协作监测] 仍在监听：");
+                            foreach (var s in snapshots)
+                                hb.AppendLine().Append(s == null ? "- （会话已不存在）" : LineOf(s));
+                            hb.AppendLine().Append("（状态没有新变化，这是例行心跳；无需处理）");
+                            EnqueueAuto(watch.Initiator, hb.ToString(), "collab");
+                        }
+                        continue;
+                    }
                     if (!changed && !alive) break;
 
+                    unchanged = 0;
                     var sb = new StringBuilder(alive ? "[协作监测] 有会话仍在进行：" : "[协作监测] 全部会话已结束：");
                     foreach (var s in snapshots)
                         sb.AppendLine().Append(s == null ? "- （会话已不存在）" : LineOf(s));
+                    if (!alive)
+                        sb.AppendLine().Append("监测已收工。如需重新监测，向发起方发送消息或手动重挂（CollabMonitor）。");
 
                     watch.Signature = signature;
                     CollabSidecar.Save(watch);

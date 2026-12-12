@@ -1731,7 +1731,7 @@ The whole folder will be deleted and cannot be restored:
     <value>Narrow mode</value>
   </data>
   <data name="NarrowModeHint" xml:space="preserve">
-    <value>Keep the chat column at the width the toolbar needs, leaving space on both sides</value>
+    <value>Keep the chat column at the width the toolbar needs, leaving space on both sides; the scrollbar is hidden — scroll with the wheel</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>Read-only fetch of http/https page bodies into plain text; no JavaScript, content is treated as untrusted</value>
@@ -2863,6 +2863,15 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="分类为 Puppet 核验" xml:space="preserve">
     <value>Classify as Puppet check</value>
+  </data>
+  <data name="设置换版目标版本号" xml:space="preserve">
+    <value>Set target release version</value>
+  </data>
+  <data name="换版目标版本号占位" xml:space="preserve">
+    <value>e.g. 1.2.3; frozen until the running version reaches it. Empty = clear the gate</value>
+  </data>
+  <data name="LedgerFrozenTag" xml:space="preserve">
+    <value>frozen (release not reached)</value>
   </data>
   <data name="已通过" xml:space="preserve">
     <value>passed</value>

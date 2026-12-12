@@ -12,16 +12,17 @@ namespace OpenLoop.Service.Media
     public static class ImageTools
     {
         public static IEnumerable<ITool> For(string workspace, AppSettings settings, string selectedModel,
-            IReadOnlyList<string> attachments)
+            IReadOnlyList<string> attachments, string profile = null)
         {
-            var available = MediaModels.ImageModels(settings ?? AppSettings.Load()).Select(m => m.Id).ToList();
+            settings ??= AppSettings.Load();
+            var available = MediaModels.ImageModels(settings).Select(m => m.Id).ToList();
             if (available.Count == 0) return [];
 
             string model = MediaModels.IsImageModel(selectedModel) ? selectedModel : available[0];
             return
             [
-                new GenerateTool(workspace, settings ?? AppSettings.Load(), model, available),
-                new EditTool(workspace, settings ?? AppSettings.Load(), model, available, attachments ?? [])
+                new GenerateTool(workspace, settings, model, available, profile),
+                new EditTool(workspace, settings, model, available, attachments ?? [], profile)
             ];
         }
 
@@ -31,13 +32,16 @@ namespace OpenLoop.Service.Media
             private readonly AppSettings _settings;
             private readonly string _model;
             private readonly IReadOnlyList<string> _available;
+            private readonly string _profile;
 
-            public GenerateTool(string workspace, AppSettings settings, string model, IReadOnlyList<string> available)
+            public GenerateTool(string workspace, AppSettings settings, string model, IReadOnlyList<string> available,
+                string profile)
             {
                 _workspace = workspace;
                 _settings = settings;
                 _model = model;
                 _available = available;
+                _profile = profile;
             }
 
             public string Name => "image_generate";
@@ -45,7 +49,7 @@ namespace OpenLoop.Service.Media
                 "文生图：按提示词调用图像模型生成一张图片，保存到工作区 .openloop/tmp/images 并写入 EXIF（提示词、模型）。"
                 + "filename 必须是「与画面主体相关的词 + 时间戳」（如 白鹿_20261119_153000），不要用纯数字或单字符。";
             public string ParamsSchema =>
-                "prompt: string（完整提示词）；filename: string（主题文件名，含时间戳，不需扩展名）；modelId?: string（可选，默认用户当前选择的生图模型）";
+                "prompt: string（完整提示词）；filename: string（主题文件名，含时间戳，不需扩展名）；modelId?: string（可选，默认用户当前选择的生图模型）。分辨率/长宽比由工具栏档位决定，不要在 prompt 里另写尺寸。";
             public bool IsReadOnly => false;
 
             public async Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -56,7 +60,8 @@ namespace OpenLoop.Service.Media
                 if (name == null) return AgentToolResult.Failure(nameError);
 
                 string model = Resolve(args.Str("modelId"), _model, _available, edit: false);
-                var result = await ImageClient.GenerateAsync(_settings, model, prompt, null, ct);
+                var result = await ImageClient.GenerateAsync(_settings, model, prompt, null, ImageProfiles.Payload(_profile),
+                    ImageProfiles.Hint(_profile), ct);
                 return Save(_workspace, model, prompt, name, result);
             }
         }
@@ -68,15 +73,17 @@ namespace OpenLoop.Service.Media
             private readonly string _model;
             private readonly IReadOnlyList<string> _available;
             private readonly IReadOnlyList<string> _attachments;
+            private readonly string _profile;
 
             public EditTool(string workspace, AppSettings settings, string model, IReadOnlyList<string> available,
-                IReadOnlyList<string> attachments)
+                IReadOnlyList<string> attachments, string profile)
             {
                 _workspace = workspace;
                 _settings = settings;
                 _model = model;
                 _available = available;
                 _attachments = attachments;
+                _profile = profile;
             }
 
             public string Name => "image_edit";
@@ -107,7 +114,8 @@ namespace OpenLoop.Service.Media
                 if (model == null)
                     return AgentToolResult.Failure($"没有可用于编辑的模型（当前选择 {_model}，也没有同系列编辑模型）");
 
-                var result = await ImageClient.GenerateAsync(_settings, model, prompt, sources, ct);
+                var result = await ImageClient.GenerateAsync(_settings, model, prompt, sources,
+                    ImageProfiles.Payload(_profile), ImageProfiles.Hint(_profile), ct);
                 return Save(_workspace, model, prompt, name, result);
             }
 

@@ -28,6 +28,9 @@ namespace OpenLoop.App
         /// <summary>运行中标签页图标的呼吸动画：没有运行中的页就停。</summary>
         private readonly System.Windows.Forms.Timer _tabPulse = new() { Interval = 100 };
         private int _tabPulsePhase;
+        /// <summary>标签页状态写盘去抖：切页只更内存，300ms 合并一次磁盘写。</summary>
+        private readonly System.Windows.Forms.Timer _saveTabsDelay = new() { Interval = 300 };
+        private bool _tabsDirty;
         private bool _syncingRemote;
         private AppSettings _settings = new();
         private bool _menuBusy;
@@ -187,6 +190,7 @@ namespace OpenLoop.App
             // 异常退出前的兜底：Loop 的正文只有壳自己写（A 的 Persist 只管 Worker 会话）
             Program.EmergencySave = EmergencySave;
             _tabPulse.Tick += OnTabPulseTick;
+            _saveTabsDelay.Tick += (_, _) => FlushOpenTabs();
             _tabHoverFilter = new TabHoverFilter(this);
             Application.AddMessageFilter(_tabHoverFilter);
             // 页签顺序：新增页、拖动换位之后都按「会话 + 平铺/表格/关系视图固定在最左」重排一次
@@ -626,6 +630,15 @@ namespace OpenLoop.App
             return view.Browser;
         }
 
+        /// <summary>
+        /// 浏览器入口找不到目标时的文案：空 sessionId 说明调用方没注入本会话 id（无参入口则是一个标签页都没开），
+        /// 提示补传；非空说明这个 id 对不上任何会话。两种情形别再混成一句「还没有会话」。
+        /// </summary>
+        private static OperationResult NoBrowserFor(string sessionId)
+            => OperationResult.Failure(string.IsNullOrWhiteSpace(sessionId)
+                ? "当前没有打开的会话标签页，请传 sessionId"
+                : $"找不到会话 {sessionId}");
+
         /// <summary>选中标签页如果是 Loop 页，就返回它（Loop 页有自己的右侧栏与「网页」页）。</summary>
         private LoopView VisibleLoop => (_tabs.SelectedTab as AntdUI.TabPage)?.Tag as LoopView;
 
@@ -651,7 +664,7 @@ namespace OpenLoop.App
         public OperationResult OpenBrowserFor(string sessionId, string url = null)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             ActivateOwner(sessionId);
             if (string.IsNullOrWhiteSpace(url)) return OperationResult.Success("已打开网页页");
             return browser.Navigate(url, out string error)
@@ -666,7 +679,7 @@ namespace OpenLoop.App
         public OperationResult NavigateBrowserFor(string sessionId, string url)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             return browser.Navigate(url, out string error)
                 ? OperationResult.Success("已导航到 " + url, browser.Url)
                 : OperationResult.Failure(error);
@@ -679,7 +692,7 @@ namespace OpenLoop.App
         public OperationResult EvalBrowserScriptFor(string sessionId, string script)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             return browser.Eval(script, out string value, out string error)
                 ? OperationResult.Success("已执行", value)
                 : OperationResult.Failure(error);
@@ -692,7 +705,7 @@ namespace OpenLoop.App
         public OperationResult BrowserScreenshotFor(string sessionId)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             if (!browser.Screenshot(out string png, out string error)) return OperationResult.Failure(error);
             return OperationResult.Success("已截图",
                 new PuppetArtifact("browser.png", "image/png", Convert.FromBase64String(png)));
@@ -705,7 +718,7 @@ namespace OpenLoop.App
         public OperationResult SetBrowserInteractFor(string sessionId, bool enabled)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             browser.SetInteract(enabled);
             return OperationResult.Success(enabled ? "已解锁：用户可以操作网页" : "已锁定：网页由 Agent 控制");
         }
@@ -717,7 +730,7 @@ namespace OpenLoop.App
         public OperationResult UndockBrowserFor(string sessionId)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             browser.Undock();
             return OperationResult.Success("已搬进独立窗口");
         }
@@ -729,7 +742,7 @@ namespace OpenLoop.App
         public OperationResult DockBrowserFor(string sessionId)
         {
             var browser = EnsureBrowserFor(sessionId);
-            if (browser == null) return OperationResult.Failure("还没有会话");
+            if (browser == null) return NoBrowserFor(sessionId);
             browser.BringBack();
             return OperationResult.Success("已搬回右侧栏");
         }
@@ -1031,7 +1044,9 @@ namespace OpenLoop.App
             view.NewSessionRequested += NewLoopSession;
             view.ComplaintRequested += text => PostComplaint(target, text, view.Model, view.Effort,
                 view.SessionId, "loop", target);
-            view.ImprovePageRequested += (v, region) => OpenImproveSession("Loop 页", v.Title,
+            // 「名称」取页头同一份显示标题：LoopView.Title 是 loops.json 的裸标题，自动总结前为空；
+            // ComposeTitle 会补上工作区名与「新会话」兜底，避免提示词里「- 名称：」空着。
+            view.ImprovePageRequested += (v, region) => OpenImproveSession("Loop 页", DisplayTitle(v),
                 "Loop 会话", $"{nameof(LoopView)} → {v.SessionId}（{v.Workspace}）", region);
             // 平铺方块放不下左右侧栏：要展开侧栏时先摘出平铺视图（延后一轮，别在方块输入框的按键事件里拆方块）
             view.NeedsFullView += () => PromoteFromTiledLater(view);
@@ -1191,6 +1206,7 @@ namespace OpenLoop.App
         {
             if (string.IsNullOrWhiteSpace(workspace)) return OperationResult.Failure("工作区不能为空");
             _overview.FocusProject(workspace);
+            RefreshOverview();
             return OperationResult.Success($"已选中项目 {workspace}");
         }
 
@@ -2198,9 +2214,11 @@ namespace OpenLoop.App
             _workerSync.Dispose();
             _tabPulse.Stop();
             _tabPulse.Dispose();
+            _saveTabsDelay.Dispose();
             UiHeartbeat.Stop();
             SaveWindowBounds();
-            SaveOpenTabs();
+            _saveTabsDelay.Stop();
+            FlushOpenTabs();
             foreach (var session in _sessions)
             {
                 session.View?.FlushSideWork();
@@ -2553,6 +2571,18 @@ namespace OpenLoop.App
             if (active == _settings.ActiveTab && tabs.SequenceEqual(_settings.OpenTabs)) return;
             _settings.OpenTabs = tabs;
             _settings.ActiveTab = active;
+            // 切页是高频动作：内存状态立即更新（保证后续读取正确），磁盘写合并到 300ms 后一次。
+            // 关闭流程会用 FlushOpenTabs 保证最后一批落盘。
+            _tabsDirty = true;
+            _saveTabsDelay.Stop();
+            _saveTabsDelay.Start();
+        }
+
+        private void FlushOpenTabs()
+        {
+            _saveTabsDelay.Stop();
+            if (!_tabsDirty) return;
+            _tabsDirty = false;
             try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存标签页失败：" + ex.Message); }
         }
 
@@ -2639,9 +2669,11 @@ namespace OpenLoop.App
                         stepsChanged = true;
                     }
 
-                    //跑着的时候每 3 秒并一次实时进度，刚跑完再补一次定稿
+                    // 运行中的会话由自己的 250ms 循环驱动快照；这里再 GetAsync 一次是重复拉取（会话多时叠加卡顿）。
+                    // 只在视图没有在跟随（外部/网页/别的 agent 发起的轮次）时才补一次跟随。
                     if (session.Page?.Parent != null
-                        && (brief.State == WorkerSessionHost.Running || session.State == SessionState.Running))
+                        && (brief.State == WorkerSessionHost.Running || session.State == SessionState.Running)
+                        && session.View?.Busy != true)
                         session.View?.SyncFromWorker(await client.GetAsync(brief.Id) ?? brief);
 
                     var state = StateOf(brief.State);
@@ -2853,8 +2885,8 @@ namespace OpenLoop.App
             if (session.Page.Parent == null) _tabs.Pages.Add(session.Page);
             UpdateTabIcon(session.Page);
             _tabs.SelectTab(session.Page);
-            RefreshOverview();
             _overview.FocusProject(session.Workspace);
+            RefreshOverview();
             _ = SyncSessionAsync(session);
         }
 
@@ -4220,6 +4252,8 @@ namespace OpenLoop.App
             }
 
             bool selected = _tabs.SelectedTab == page;
+            int closedIndex = _tabs.Pages.IndexOf(page);
+            AntdUI.TabPage previous = closedIndex > 0 ? _tabs.Pages[closedIndex - 1] : null;
             _tabs.Pages.Remove(page);
             if (page == _newPage) _newPage = null;
             // 总览视图页关掉即弃视图：重开按当前会话重建成新表（Dispose 会一并带走它的定时器）
@@ -4255,7 +4289,9 @@ namespace OpenLoop.App
                 if (releaseView) ReleaseSessionView(session);
             }
 
-            if (selected) _tabs.SelectTab(_overviewPage);
+            // 关掉当前页就回到它左边那一页（前一页）；没有前一页（关的是最左一张）才回「会话」总览。
+            if (selected)
+                _tabs.SelectTab(previous != null && _tabs.Pages.Contains(previous) ? previous : _overviewPage);
             RefreshOverview();
             SaveOpenTabs();
         }
@@ -4959,7 +4995,15 @@ namespace OpenLoop.App
                 tiled.SetActive(active);
                 // 切回来：方块头的呼吸图标要接着走（_tick 刚才停着，图标停在切走那一刻）
                 if (active)
-                    foreach (var item in tiled.Items) UpdateTabIcon(item.Page);
+                {
+                    // 方块正文读共享的 Session.Book（400ms 节拍），这些会话虽没有独立标签页，
+                    // 但正在前台渲染：视图必须保持激活，否则快照延迟分支会把 Book 停在旧帧、方块停更。
+                    foreach (var item in tiled.Items)
+                    {
+                        UpdateTabIcon(item.Page);
+                        if (item.Owner is Session tiledSession) tiledSession.View?.SetActive(true);
+                    }
+                }
             }
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
             // 表格视图只在「头条或独立窗口」时跑定时刷新
@@ -5494,6 +5538,18 @@ namespace OpenLoop.App
             view.PostDeferredNotice(UiImprovePrompt(kind, name, owner, path, note));
         }
 
+        /// <summary>
+        /// 改进会话「名称」取页头显示的同一份标题：LoopView.Title 是 loops.json 里的裸摘要标题，
+        /// I 自动总结之前为空，直接塞进提示词就成了「- 名称：」空行；ComposeTitle 会补工作区名
+        /// 并在全空时兜底「新会话」，与用户在该页签上看到的标题一致。
+        /// </summary>
+        private static string DisplayTitle(LoopView view)
+        {
+            if (view == null) return Localization.T("新会话");
+            string shown = Session.ComposeTitle(view.Workspace, view.Title);
+            return string.IsNullOrWhiteSpace(shown) ? Localization.T("新会话") : shown;
+        }
+
         /// <summary>顶栏按钮/菜单「改进此页」：对象 = 当前选中的 Tab 页（或该页内当前可见的会话/面板区域）。</summary>
         private void ImproveCurrentPage()
         {
@@ -5508,16 +5564,19 @@ namespace OpenLoop.App
         /// 明确要求不要做任何动作，等用户提出改进需求即可。
         /// </summary>
         internal static string UiImprovePrompt(string kind, string name, string owner, string path, string note)
-            => $"""
+        {
+            if (string.IsNullOrWhiteSpace(name)) name = Localization.T("新会话");
+            return $"""
             {ImproveHeadline(name)}：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。
 
             - 类型：{kind}
-            - 名称：{name}
+            - 名称：{name.Trim()}
             - 归属：{owner}
             - 界面层次路径：{path}
             {(string.IsNullOrWhiteSpace(note) ? "" : $"- 说明：{note}\n")}
             用户接下来会描述对当前区域的改进意见，请逐条答复并落盘。
             """;
+        }
 
         /// <summary>
         /// 改进提示的首行抬头：「改进此页（页面名）」——折叠成一行时标题只取首行，

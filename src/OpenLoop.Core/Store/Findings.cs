@@ -40,6 +40,12 @@ namespace OpenLoop.Core.Store
         /// 不进演进分诊与派单，只在账本的「人工核验 / Puppet 核验」两栏排队。
         /// </summary>
         public bool Regression { get; init; }
+
+        /// <summary>
+        /// 换版目标版本号（RecordRegression 落账时可选填）：当前运行版本低于它时该回归核验项被冻结，
+        /// 不能核验、不能改状态（可删除放弃），直到换版达标才解冻。空 = 没有版本门槛。
+        /// </summary>
+        public string VerifyVersion { get; init; }
     }
 
     /// <summary>
@@ -112,7 +118,7 @@ namespace OpenLoop.Core.Store
             string source = "loop", string target = "unknown", string objectKind = "other",
             string kind = "other", string severity = "info",
             string evidence = null, string suggestion = null, bool regression = false,
-            string security = null)
+            string security = null, string verifyVersion = null)
         {
             if (string.IsNullOrWhiteSpace(workspace))
                 throw new ArgumentException("工作区不能为空", nameof(workspace));
@@ -137,6 +143,7 @@ namespace OpenLoop.Core.Store
                 evidence = evidence?.Trim(),
                 suggestion = suggestion?.Trim(),
                 regression,
+                verifyVersion = string.IsNullOrWhiteSpace(verifyVersion) ? null : verifyVersion.Trim(),
                 security = string.IsNullOrWhiteSpace(security) ? null : security.Trim().ToLowerInvariant()
             }, Json);
 

@@ -11,6 +11,7 @@
 - **Loop（I，后台）**：OpenLoop 自己的 Worker——它的用户是 OpenLoop 本身。负责 Core/Service、A、I、壳与可迭代组件的开发、除虫、维护，并编排二进制迭代；同时观察 A 与壳的工作状态、用户的判定，演进工作区 Harness 参数。
 - Loop 的工区覆盖**部署态**（安装根：`src/` 下的源码克隆、`backends/`、`versions/`）与**开发态**（源码仓库与同级组件），两种布局等效，路径一律由 `SourceSync` 解析。
 - Loop 可以改自己的源码；I 的二进制换版由 A 在收到交接单后执行（I 不能换自己，也不能在运行中替换壳）。
+- **共享优先于对称复制**：A 与 I（agent 侧）、壳侧的 Worker 与 Loop 视图，凡不涉及角色本质差异的逻辑一律共用同一份实现——服务侧收敛到同一宿主与运行管线（如 `WorkerSessionService.RunAsync`），壳侧收敛到同一视图基类（`RemoteSessionView`），Web 壳与 WinForms 壳对齐同一功能；角色差异只通过回调 / 角色件注入（权限边界、系统提示词、工具面、会话 id 前缀等），不为对称而各写一份。对齐审计见 `docs/AUDIT-PARITY.md`。
 - **演进**是「非即时集中分析」：findings 与运行证据先攒着，到点（或用户触发）才集中分诊一次，把每条观察判成 **harness / source / unknown**，再分派——harness 类出激活集候选并过 Gate，source 类写派单给源码修复，unknown 留到下一批。**迭代**才换二进制。两条线互不触发。
 - **Harness = 工作区级的七类可演进对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**、**Mcp**（Limit/Guard 含自愈：连接重试、免费额度恢复、退化输出、参数修复等）。全部按工作区生效，同一份二进制在不同工作区可以是不同形态；Hook 与 Mcp 例外——它们**全局安装、只按工作区启用**（`%APPDATA%\OpenLoop\hooks\<id>`、`mcp\<id>`），没有「工作区的版本」。右侧栏 **Harness 页**是入口：看/改这些对象、看考核题、触发演进与回滚。
 - **TargetCentricSession（目标中心会话）**：会话可以绑定一个「唯一编辑目标」。目标类型：系统提示词模板、`AGENTS.md`、任意工作区内的文本文件、整个文件夹（树形管理器），以及 svg / html / glTF 三类非文本目标（左栏「预览 / 源码」两页）。左栏呈现目标原文，用户通过聊天告诉模型怎么改，模型负责组织并落盘；用户不直接改文本，编辑只在内存、用户点保存才落盘。入口 `/sysprompt`、`/agentsmd`、`/tcf <路径>`。

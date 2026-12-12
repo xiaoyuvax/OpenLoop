@@ -30,10 +30,18 @@ namespace OpenLoop.Service.Models
 
         /// <summary>免费模型走 OpenCode Zen 的门禁更严，调用方据此保留原生工具表。</summary>
         public static bool IsFree(string model)
-            => !string.IsNullOrWhiteSpace(model)
-               && (_models.FirstOrDefault(m => string.Equals(m.Id, model.Trim(), StringComparison.OrdinalIgnoreCase)) is { } known
-                   ? known.IsFree
-                   : IsFreeByName(model));
+        {
+            if (string.IsNullOrWhiteSpace(model)) return false;
+            string id = model.Trim();
+            var known = _models.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+            bool byName = IsFreeByName(id);
+            // 目录命中但标非免费也回落按名兜底：目录可能过期/服务刚换清单，
+            // 只信目录会让额度耗尽时 IsFree 静默 false、自愈什么都不做也不留痕（F-d783fb61）。
+            bool result = known is { IsFree: true } ? true : byName;
+            AppLog.Info($"OpenCode 免费判定：id={id} 目录命中={known != null} "
+                        + $"known.IsFree={(known == null ? "(无)" : known.IsFree.ToString())} 按名兜底={byName} 最终={result}");
+            return result;
+        }
 
         /// <summary>
         /// 目录里查不到这个模型时（目录没加载好、opencode 刚重启、模型新加）按 id 兜底：

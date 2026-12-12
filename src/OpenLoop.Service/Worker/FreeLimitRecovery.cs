@@ -108,11 +108,14 @@ namespace OpenLoop.Service.Worker
             // 只有 opencode 的免费模型额度耗尽（provider.free-limit）才归 ConnMan 管：
             // opencode 付费模型、其他 provider 的任何模型（OpenRouter 免费、本地、AMD 等）都不换节点。
             // 判不出来也要留痕：这条早退曾让「额度耗尽没通知 ConnMan」只能靠猜（2026-12-06）。
-            if (!model.StartsWith("opencode/", StringComparison.OrdinalIgnoreCase)
-                || !OpenCodeHub.IsFree(model))
+            if (!model.StartsWith("opencode/", StringComparison.OrdinalIgnoreCase))
             {
-                AppLog.Info($"免费额度恢复：跳过（{model} 不是 opencode 免费模型，"
-                            + $"目录 {OpenCodeHub.Models.Count} 个，会话 {sessionId}）");
+                AppLog.Info($"免费额度恢复：跳过（{model} 不是 opencode 模型，不归 ConnMan 换节点，会话 {sessionId}）");
+                return;
+            }
+            if (!OpenCodeHub.IsFree(model))
+            {
+                AppLog.Info($"免费额度恢复：跳过（{model} 判定为非免费，目录 {OpenCodeHub.Models.Count} 个，会话 {sessionId}）");
                 return;
             }
             key = string.IsNullOrWhiteSpace(key) ? sessionId : key.Trim();

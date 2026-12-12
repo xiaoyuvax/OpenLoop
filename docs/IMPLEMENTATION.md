@@ -1,70 +1,56 @@
 ﻿# OpenLoop 实施方案
 
-> 对应 `CHARTER.md` charter/5。本文是实现计划，不是规范。
-> 范围：M1（可工作的通用 WinForms agent，含共用对话控件抽取）。M2/M3 只列形状。
-> M4（跨平台产物）与 M5（插件层）、双进程现状与逐条验收见 `docs/PLAN-DUAL-PROCESS.md`。
+> 状态：M1–M5、双进程化与逐条验收均已落地；本文以 2026-12-12 的 `src/` 实现为准。
+> 实现是按里程碑叠加的：下文 §2–§6 保留 M1 当时的计划与目标，§7、§11 记已经补上的部分；凡与实现冲突处，以代码为准。
+> 规范见 `charter.md`，语言中性契约见 `docs/CONFORMANCE.md`；双进程现状与逐条验收见 `docs/PLAN-DUAL-PROCESS.md`，版本规则见 `docs/PLAN-VERSION-MANAGEMENT.md`。
 
 ---
 
 ## 1. 目标与范围
 
-**M1 结束时应当有三样东西：**
+M1 结束时应当有三样东西：
 
 1. `ChatFlow`：独立仓库的 WinForms 对话控件库，零业务依赖，VeniceMan 与 OpenLoop 共用
 2. `OpenLoop.Core`：不依赖 UI 的 agent 库（循环、工具、trace、推理边界）
 3. `OpenLoop.App`：WinForms 宿主，在真实目录里跑完一次任务，trace 完整落盘
 
-**M1 当时不做**（后续里程碑已补，见 §7）：Loop 角色、账本、门禁、更替、任务集、流式输出。
-**始终不做**：Puppet 接入、多 provider 抽象。
+**M1 当时不做**（后续已补，见 §7、§11）：Loop 角色、账本、门禁、更替、任务集、流式输出。
+**M1 当时不做但现已实现**：Puppet 接入、多 provider（opencode / dsh / OpenAI 兼容）、跨平台壳、插件与 MCP。当前明确不做见 §9。
 
 ---
 
 ## 2. 仓库与项目布局
 
+实际解决方案包含以下项目（`OpenLoop.slnx`）：
+
 ```
-C:\Users\Xiaoyu\source\repos\
-├── ChatFlow\                      新建：共用对话控件库
-│   ├── ChatFlow\
-│   │   ├── ChatFlow.csproj        net10.0-windows, UseWindowsForms
-│   │   ├── ChatFlowControl.cs
-│   │   ├── ChatMessageRow.cs
-│   │   ├── ChatTextStyler.cs
-│   │   ├── ChatModels.cs
-│   │   ├── ChatTheme.cs
-│   │   └── ChatMedia.cs
-│   └── ChatFlow.Tests\
-│       ├── ChatFlow.Tests.csproj
-│       ├── ChatTextStylerTests.cs
-│       ├── ChatThinkingRowTests.cs
-│       └── ChatLinkClickTests.cs
-│
-└── OpenLoop\
-    ├── CHARTER.md
-    ├── docs\IMPLEMENTATION.md     本文
-    ├── src\OpenLoop.Core\         net10.0，仅 BCL
-    ├── src\OpenLoop.App\          net10.0-windows, UseWindowsForms
-    ├── tests\OpenLoop.Core.Tests\ net10.0
-    └── OpenLoop.slnx
+OpenLoop.slnx
+├── src/OpenLoop.Core/          net10.0，不依赖 UI
+├── src/OpenLoop.Service/       编排、Worker/Loop 宿主、Web/API、版本、存储
+├── src/OpenLoop.App/           WinForms 壳（含 WebView2 侧栏）
+├── src/OpenLoop.Shell/         跨平台 CLI 壳
+├── src/OpenLoop.Shell.Common/  壳共用
+├── src/OpenLoop.A/             Worker 可执行文件
+├── src/OpenLoop.I/             Loop 可执行文件
+├── src/OpenLoop.Assets/        wwwroot / OpenUI / TCF 前端资源
+├── src/OpenUI/                 内嵌界面运行时
+└── tests/                      Core / Service / App 三个测试工程
 ```
+
+组件仓库与源码根同级，走 `ProjectReference`：`../ChatFlow`、`../PuppetCore`、`../FastColoredTextBox`；版本与来源登记在 `components.json`（FCTB 当前为 `Vax-FCTB` 2.19.0.233）。安装布局由启动同步克隆到 `<安装根>/src/`，两者等效，路径由 `SourceSync` 解析。
 
 **依赖方向**
 
 ```
-OpenLoop.App ──▶ OpenLoop.Core
-     └────────▶ ChatFlow ──▶ Vax-FCTB 2.19.0.223
-```
+OpenLoop.A / OpenLoop.I ──▶ OpenLoop.Service ──▶ OpenLoop.Core
+                                   │            ──▶ Puppet.Core
+OpenLoop.App ──▶ OpenLoop.Service / OpenLoop.Shell.Common ──▶ ChatFlow ──▶ Vax-FCTB
+OpenLoop.Shell ──▶ OpenLoop.Service / OpenLoop.Shell.Common
+- 版本图（PuppetCore → Service → {A, I, shell}、Core → Service、ChatFlow → shell）与指纹级联见 `docs/PLAN-VERSION-MANAGEMENT.md`。
 
-- `ChatFlow` 不引用 `OpenLoop.Core`，也不引用 VeniceMan 任何东西。
-- `OpenLoop.Core` 不引用 `ChatFlow`，不引用 WinForms。
-- 两者之间的适配只有 App 里十几行。
-
-引用方式：**ProjectReference**（源码引用），暂不出 NuGet。跨仓库相对路径：
-
-```
-src\OpenLoop.App\OpenLoop.App.csproj
-  → ..\..\..\ChatFlow\ChatFlow\ChatFlow.csproj
-```
-
+- `OpenLoop.Core` 不引用 WinForms、不依赖 UI；UI 与编排在 Service / App / Shell。
+- `ChatFlow` 不引用 `OpenLoop.Core`，只做对话控件。
+- 版本图（PuppetCore → Service → {A, I, shell}、Core → Service、ChatFlow → shell）与指纹级联见 `docs/PLAN-VERSION-MANAGEMENT.md`。
 ---
 
 ## 3. 里程碑与顺序
@@ -249,7 +235,7 @@ public sealed class AgentPolicy
 }
 ```
 
-**不上 `IGuardrail` 接口**：五个护栏不可互换，只需独立开关。`AgentPolicy` 本身就是账本词汇表的运行时形态（`guard.repeat_call` → `policy.RepeatCallGuard`）。
+**不上 `IGuardrail` 接口**：护栏不可互换，只需独立开关。`AgentPolicy` 本身就是账本词汇表的运行时形态（`guard.repeat_call` → `policy.RepeatCallGuard`）；现已扩展到重复调用、探索/停滞、失败复焦、步数检查点、谎报/承诺、参数自愈、格式重试、连接重试、免费额度与静默自愈等十几个开关，见 `src/OpenLoop.Core/Agent/AgentPolicy.cs`。
 
 **只读由工具声明**（`ITool.IsReadOnly`），不再像 VAgent 那样在循环里硬编码工具名单。
 
@@ -273,20 +259,22 @@ public sealed class AgentPolicy
 2. 工具清单：`ITool.RenderPrompt()` 逐条
 3. 协议与安全：`tool-call:` 单行协议、一轮一工具、不谎报完成、参数按说明修正、步数上限
 
-### 5.5 工具（v0 五个）
+### 5.5 工具（`ToolRegistry`）
 
-| 工具 | 只读 | 参数 |
+| 工具 | 只读 | 说明 |
 |---|---|---|
-| `ReadFile` | 是 | `path`, `offset?`, `limit?` |
-| `WriteFile` | 否 | `path`, `content` |
-| `ListDir` | 是 | `path?`, `recursive?` |
-| `Grep` | 是 | `pattern`, `path?`, `glob?` |
-| `Shell` | 否 | `command`, `cwd?`, `timeoutSeconds?` |
+| `ReadFile` / `ListDir` / `Grep` | 是 | 工作目录内读取、列目录、搜索 |
+| `WriteFile` / `EditFile` | 否 | 写文件与按区段编辑 |
+| `Shell` | 否 | `argv` 数组、不经 shell，带审批与沙箱策略（§10） |
+| `WebFetch` | 是 | 按账本模式提供，只读网页正文 |
+| `ReadSkill` / `RunSkillScript` | 只读 / 否 | 有激活技能时追加，脚本需审批 |
+
+此外按角色追加：`ToolRegistry.Workspace` 接宿主传入的 extra（如 `AskUser`、`ManageSkill`、`Puppet` 等）；`ToolRegistry.Loop` 追加只读证据与落账工具 `ReadEvidence`、`RecordFinding`、`RecordRegression`、`MarkFinding`、`ProposeTask`。
 
 约束：
 
 - 所有路径过 `WorkspaceScope.Resolve()`，越界即失败（返回 `AgentToolResult.Failure`，不抛异常）
-- `Shell` 用 `ProcessStartInfo` + 超时 + 捕获 stdout/stderr；不做 shell 解释器包装以外的沙箱（v0 明示无沙箱）
+- `Shell` 只接受 `argv: string[]`；可执行文件与参数分开传（`ProcessStartInfo.ArgumentList`），危险命令拒绝、风险命令走审批（§10）
 - 单次工具输出回填模型前按 2000 行 / 51200 字节（UTF-8）截断（对齐 OpenCode 的 `tool_output`；账本 `limit.tool_result` 只调字节上限，行数上限固定）；Puppet 响应另有 `limit.puppet_result`（默认同值），可单独收紧（会话板、日志、截图 base64 都在这一条通道上）
 
 ### 5.6 测试
@@ -299,9 +287,8 @@ public sealed class AgentPolicy
 - 参数自愈（去空参、类型纠正、非参数错误不重试）
 - 承诺话术 / 谎报完成判定
 - 步数预算与软停止
-
 丢弃图像、模型册、Venice 领域相关的用例。
-
+丢弃图像、模型册、Venice 领域相关的用例。
 ### 5.7 验收
 
 - `dotnet build` + `dotnet test` 全绿
@@ -335,11 +322,12 @@ public sealed class AgentPolicy
 
 默认走 OpenRouter：`https://openrouter.ai/api/v1` + `openrouter/free`。
 
-`%APPDATA%\OpenLoop\settings.json`：
-
 ```json
 { "baseUrl": "...", "model": "...", "keyProtected": "<base64>", "workspace": "..." }
 ```
+```json
+{ "baseUrl": "...", "model": "...", "keyProtected": "<base64>", "workspace": "..." }
+ → ToolRegistry(policy, workspace) 按角色提供工具（§5.5）
 
 - 密钥用 `ProtectedData.Protect(..., CurrentUser)`（.NET 10 自带，无需 PackageReference）
 - 密钥框留空时回退读环境变量 `OPENROUTER_API_KEY` / `OPENAI_API_KEY`
@@ -355,7 +343,7 @@ public sealed class AgentPolicy
 ```
 输入 + 标签
  → TraceWriter 开 .openloop/traces/T-<时间>-<随机>/
- → ToolRegistry(policy, workspace) 提供 5 个工具
+ → ToolRegistry(policy, workspace) 按角色提供工具（§5.5）
  → SystemPromptBuilder 生成 system
  → AgentLoop.RunAsync(history, userMessage)
       OnStep        → ChatTurn.ToolCallLines / ToolTraceText
@@ -418,8 +406,7 @@ public sealed class AgentPolicy
 
 - `Store\Records`：`FeatureRecord` / `FeatureRef` / `ActivationRecord` / `VerdictRecord` / `RunRecord`
 - `Store\Ledger`：append-only `.openloop/ledger.jsonl` + 一次写定的 `.openloop/defs/vN.json` + `eval\` 目录
-- `Store\FeatureCatalog`：16 条种子特征（13 护栏/阈值 + 3 规则），激活记录 → `AgentPolicy` / 规则文本
-- `AgentPolicy` 从当前激活加载；**未出现在激活里的护栏默认关闭**——这就是"收窄"
+- `Store\FeatureCatalog`：种子特征（guard / limit / rule）随实现扩充，激活记录 → `AgentPolicy` / 规则文本；当前 `SeedFeatures()` 的条数以 `src/OpenLoop.Core/Store/FeatureCatalog.cs` 为准
 - 规则按激活顺序进 `SystemPromptBuilder` 的「经验规则」段
 - 每次运行写一条 `run` 证据（版本、结果、步数、成本、trace 指针）
 - `Rollback(version)` 写新版本 + `rolled-back` 裁决，不覆盖任何旧文件
@@ -473,13 +460,11 @@ key 落在 `%APPDATA%\OpenLoop\puppet.key`，见 `docs/PLAN-DUAL-PROCESS.md`。
 
 **规则优化**：`RuleAssistant` 用独立系统提示（只润色规则、不执行任务）把用户草稿压成单行祈使句；结果只回填输入框，由用户检查后登记，不自动写入账本或激活集。
 
-**设置（多栏）**：`SettingsForm` 分「普通」「模型」两栏。普通栏管理语言、主题、完全许可（Full Access）与 AGENTS.md 开关；模型栏管理多个 provider（名称、地址、密钥、模型列表），内置 provider 可拉取 `/models`，自定义 provider 手动添加。`AppSettings.EndpointFor(model)` 按模型找到 provider 的地址与密钥；会话模型下拉合并 provider 模型与 OpenRouter 目录。
-
 **让 AI 帮我配置**：设置页底部按钮，关掉对话框把当前栏名交给 `MainForm.OpenSettingsAssistant`：新建一个 Loop 会话（没有项目时用配置目录当工作区），先读 `SettingsSummary`，再逐项问清缺的参数，用 Puppet 动作 `SetSetting(key, value)` / `ConfigureProvider(name, baseUrl, kind, models, apiKey)` 写回（`AppSettings.Protect` 落密钥，保存后与设置页同样同步 `MarkdownMaxChars` 与模型目录），最后回读 `SettingsSummary` 复核。主题/语言仍需重启；技能栏的启用、停用、安装只由用户点按钮，Loop 仅给建议。
 
 **完全许可**：关闭路径越界检查、`.openloop` 保护、风险命令审批与子进程环境隔离（格式化/关机等 Denied 命令仍拒绝），因此可直连网络；仅作用于交互 Worker，Loop 与门禁运行保持受限。开启需二次确认。
 
-**AGENTS.md 开关**：关闭后 Worker、Loop、门禁运行都不再注入全局与项目约定。
+**设置（多栏）**：`SettingsForm` 分「普通」「模型」「技能」「挂钩」「MCP」等多栏。普通栏管理语言、主题、完全许可（Full Access）与 AGENTS.md 开关；模型栏管理多个 provider（名称、地址、密钥、模型列表），内置 provider（OpenRouter / OpenCode / dsh）可拉取 `/models`，自定义 provider 手动添加；技能、挂钩、MCP 栏管全局安装与各工作区启停（Hook / Mcp 全局安装、按工作区启用）。`AppSettings.EndpointFor(model)` 按模型找到 provider 的地址与密钥；会话模型下拉合并 provider 模型与 OpenRouter 目录。
 
 除新增 `onDelta` 回调外，`AgentLoop` 在 M2/M3 **没有改动**——只换它拿到的 `AgentPolicy`、工具集和提示词。这是 M1b 抽取是否成功的判据。后续已重构为状态机管线（见 6.3.1），公开的 `RunAsync` 签名不变。
 
@@ -500,11 +485,15 @@ key 落在 `%APPDATA%\OpenLoop\puppet.key`，见 `docs/PLAN-DUAL-PROCESS.md`。
 ---
 
 ## 9. 明确不做
+---
 
-- 多 provider 抽象（只做 OpenAI 兼容）
-- Puppet 接入（`/agent/*`、`/appagent/*`、ActionHub）
-- 主题系统、自定义绘制控件、第三方 UI 包
-- VeniceMan 改造（M1.5）
+## 9. 明确不做
+
+- 不引入需要 Room / 完整 IDE 级沙箱的重型依赖；当前 P1 未做：Linux bubblewrap/Landlock、Windows 低完整性令牌/AppContainer、出网限制、内存上限（见 §10）
+- 主题系统仍用现成主题，不自造主题框架；自定义绘制控件与第三方 UI 包不引入
+- VeniceMan 改造（M1.5）仍未做
+
+（M1 时列为「明确不做」的 Puppet 接入、多 provider、插件/MCP、跨平台壳现均已实现，见 §11；当前 Harness 对象是七类，见 §12.1。）
 
 ---
 
@@ -517,7 +506,7 @@ key 落在 `%APPDATA%\OpenLoop\puppet.key`，见 `docs/PLAN-DUAL-PROCESS.md`。
 - **环境白名单**：`ChildEnvironment` 只放行 PATH/TEMP/HOME/LANG 等，API Key 等敏感变量不进子进程。
 - **命令策略**：`CommandPolicy` 分 Safe/Risky/Denied。Denied（`rm -rf /`、`format`、`shutdown`、`dd of=/dev/*`）直接拒绝；Risky（shell 解释器、`git reset --hard`、`git clean -f`、`git push`、包管理器安装、`rm/del`、`curl/wget`、`taskkill/reg/sc/net`）经 `Func<CommandRequest,bool>` 审批，无审批通道即失败。
 - **快照**：任务开始前用临时索引 `git add -A` + `git write-tree` 记录整个工作树（已跟踪 + 未被 `.gitignore` 忽略的未跟踪文件），`refs/openloop/<时间戳>` 钉住 tree 对象，不触碰真实索引/工作区/分支；`Snapshots.Restore` 恢复内容并删除快照之后新建的文件（忽略文件不动），是显式回滚入口。
-- **资源**：超时（1–600s，杀进程树）、输出截断（6KB）。
+- **资源**：超时（1–600s，杀进程树）、工具结果截断（2000 行 / 51200 字节，见 `ToolText.ModelBytes` / `ModelLines`；`limit.tool_result` 按工作区调字节上限，Puppet 响应另有 `limit.puppet_result`）。
 
 测试：`tests/OpenLoop.Core.Tests/SafetyTests.cs`（拒绝/风险/安全分类、`..` 与 symlink 逃逸、环境无密钥、argv 执行、快照）、`tests/OpenLoop.Core.Tests/SnapshotsTests.cs`（新建文件删除、忽略文件保留、索引不变）。
 
@@ -548,3 +537,24 @@ key 落在 `%APPDATA%\OpenLoop\puppet.key`，见 `docs/PLAN-DUAL-PROCESS.md`。
   否则状态机会一直重入压缩、每圈打一次模型。
 - **会话可见性**：索引下沉到 `ChatHistory`，壳每 3 秒同步 A 的会话，网页/API 建的会话也会出现在壳里。
 
+## 12. 当前实现快照（2026-12-12）
+
+上文多数段落写于 M1/M3，按当时的计划口吻陈述。以下列出后来落地、但正文尚未展开的能力，均以 `src/` 现状为准。
+
+### 12.1 Harness：七类可演进对象
+
+工作区 harness 从最初的五类扩到七类：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**、**Mcp**。Limit / Guard 含自愈参数：连接重试、免费额度换节点（ConnMan）、退化输出重试、静默计时自愈、参数修复。Hook 与 Mcp 是「全局安装、按工作区启用」：清单位于 `%APPDATA%\OpenLoop\hooks\<id>` / `mcp\<id>`，不在 `plugin.json` 里（旧段只读兼容）。设置页管安装，Harness 配置窗口管启停。
+
+Harness 有两种生效方式（`loop/harness.json` 的 `mode`）：`direct` = 用户直配，下个会话直接生效；`eval` = 改动先进候选包 `.openloop/eval/candidates/pending/`，过考核题且严格更好才 `CommitPending` 覆盖正式文件。问题账本（`LedgerForm`）把 findings 分「未分诊 / 源码 / Harness 方案 / 安全审查 / 回归核验」几栏，harness 改动经 Gate A/B 才采纳，源码类写 `.openloop/loop/dispatch/*.md` 派单，两条线与二进制迭代互不触发。
+
+### 12.2 用户可见能力增量
+
+- **会话与协作**：pending 队列（Enter=本步后发、Ctrl+Enter=本轮后发、Shift+Enter=换行，可双向切「立即/等本轮」）、`/btw` 只读旁路、`/fork`、`/new`、`/complain`、`/report`、协作（`CollabStart` / `CollabMonitor` / `ReadSession`，同工作区平级会话 + 留言板私信定向投递）、Bot 形态（`-BotMode`，单会话、不拉 I、工作区租约）。
+- **目标中心会话（TCF）**：`/sysprompt`、`/agentsmd`、`/tcf <路径>` 把会话绑到唯一编辑目标（文本、`AGENTS.md`、文件夹树、svg/html/glTF 预览），左栏呈现原文，用户用聊天让模型改，编辑只在内存、点保存才落盘；设计见 `docs/DESIGN-TCF.md`。一次性可视化交互走 openui（LoopApp）。
+- **会话衍生关系**：`SessionLineage` 记录 `/complain`、`/fork`、`/new` 等衍生边；`/new host` 直接开 Loop 会话。衍生会话的工作区看它自己的值，不从源会话推。
+- **模型与自愈**：opencode 本地服务自动发现（`opencode/<model>@<provider>`）、dsh provider（`dsh/<provider>/<model>`）、其它 OpenAI 兼容端点；连接失败指数退避重试、免费额度换节点 + 自愈「继续」、退化输出重试、上游 SSE 错误柔性收尾；安全回顾评估按工具类别触发，结论写 `RecordFinding(security=...)`。
+- **静默自愈**：长时间无输出/状态通报时 `SweepSilence` 断连并自动续跑，参数 `limit.silence_sleep` / `guard.silence_recover`，「睡眠」标识同步到 WinForms 与 Web 壳。
+
+### 12.3 壳与 Web
+
+WinForms 壳与 Web 壳（A 在 bus 端口服务的 `wwwroot`）功能对齐：同一套会话/队列/停止/附件/模型选择/Harness 页；右侧「网页」页是会话隔离的 WebView2 浏览器，由 Agent 经 Puppet 动作驱动。壳重启只走 `RestartShell`（交接 helper 先起再退，失败回滚），禁止用杀进程代替。版本与迭代流程见 `docs/PLAN-VERSION-MANAGEMENT.md`。

@@ -151,8 +151,20 @@ namespace OpenLoop.Core.Agent
         public static bool IsToolResult(LlmMessage m)
             => m?.Content != null && m.Content.StartsWith("tool-result:", StringComparison.Ordinal);
 
-        public const string OmittedPrefix = "【较早的对话已省略：上游卡在压缩超长上下文，重试时只保留最近的内容】\n";
+        public const string OmittedPrefix =
+            "【较早的对话已省略：上游卡在压缩超长上下文，重试时只保留最近的内容】\n" +
+            "（本会话完整轮次仍在本地：用 ReadSession(session=\"self\") 读回原任务与已做的改动，不要用 git 历史猜任务）\n";
+        // 摘要正文要原样进界面的折叠区，所以这里只放标记、不掺指引：指引在 PromptTemplate 的任务流程一节。
         public const string CompactionPrefix = "【较早的对话已由上游压缩，摘要如下】\n";
+
+        /// <summary>
+        /// 上游压缩没压完（没有摘要）、中段被确定性丢弃时宿主追加给模型的一条提示：
+        /// 不然模型只剩一句「较早的对话已省略」，容易去翻 git 历史、串到别的任务上。
+        /// </summary>
+        public const string HistoryOmittedHint =
+            "（系统提示）本轮上下文超过上游窗口，较早的对话已被丢弃，上游没有给出压缩摘要。" +
+            "本会话的完整轮次仍保存在本地：先用 ReadSession(session=\"self\") 读回原任务、已做的改动与未完成事项，再继续。" +
+            "不要用 git 历史或工作树里的改动去猜任务。";
 
         /// <summary>
         /// 用上游压好的摘要替换中间段：system 头 + 摘要（user）+ 最近尾部。

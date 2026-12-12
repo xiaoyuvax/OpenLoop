@@ -167,6 +167,9 @@ namespace OpenLoop.Service.Config
             });
         }
 
+        /// <summary>工具栏选中的生图档位（"1:1" / "16:9" / "9:16"；空 = 自动，不注入参数）。</summary>
+        public string ImageProfile { get; set; } = "";
+
         /// <summary>最近用过的模型 id，最近在前（下拉置顶用）。</summary>
         public List<string> RecentModels { get; set; } = [];
 
@@ -303,6 +306,7 @@ namespace OpenLoop.Service.Config
         /// <summary>
         /// 窄模式：聊天区（聊天流 + 输入框 + 工具条）最宽只占工具条排得下的宽度，居中两侧留白；
         /// 打开左右侧栏只压缩留白。窗口比这个宽度还窄时照旧铺满（当前行为）。
+        /// 同时隐藏聊天流的原生滚动条：透出底色、鼠标点不到，只剩滚轮滚动。
         /// </summary>
         public bool NarrowMode { get; set; }
 

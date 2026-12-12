@@ -40,7 +40,7 @@ namespace OpenLoop.App
             // Resize → 120ms 定时器 → 再重排，成了死循环，文字与鼠标指针因此一直闪。
             _readmeHost.Padding = UiRichText.MarkdownMargin(DeviceDpi);
             LoadReadme();
-            Shown += (_, _) => CenterRepoButton();
+            Shown += (_, _) => AlignRepoButton();
         }
 
         /// <summary>

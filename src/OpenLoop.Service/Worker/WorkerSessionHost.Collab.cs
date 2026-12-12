@@ -138,6 +138,9 @@ namespace OpenLoop.Service.Worker
                 .ToList();
             if (string.IsNullOrWhiteSpace(sessionId)) return Listing(rows);
 
+            // session="self"/"本会话"：上下文被压缩后模型未必记得自己的 id
+            if (SessionQuery.IsSelf(sessionId)) sessionId = initiatorId;
+
             // 板身份与裸短 id 都归一再比：会话 id 现在自带 A- 前缀，调用方写 A-xxxx 或 xxxx 都要命中。
             static string Bare(string sid) => AgentIdentity.Bare(sid ?? "");
             string key = Bare(sessionId);

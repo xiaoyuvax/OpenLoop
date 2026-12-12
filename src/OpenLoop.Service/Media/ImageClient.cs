@@ -23,21 +23,23 @@ namespace OpenLoop.Service.Media
         }
 
         public static async Task<Result> GenerateAsync(AppSettings settings, string model, string prompt,
-            IReadOnlyList<string> imagePaths, CancellationToken ct)
+            IReadOnlyList<string> imagePaths, IReadOnlyDictionary<string, object> extra = null, string hint = "",
+            CancellationToken ct = default)
         {
             var sources = LoadImages(imagePaths, out string loadError);
             if (sources == null) return new Result { Error = loadError };
+            if (!string.IsNullOrWhiteSpace(hint)) prompt = prompt.Trim() + "\n" + hint;
 
             var (baseUrl, key) = settings.EndpointFor(model);
             if (string.IsNullOrWhiteSpace(baseUrl)) return new Result { Error = "模型没有可用的接口地址" };
 
             try
             {
-                string viaChat = await ChatAsync(baseUrl, key, model, prompt, sources, ct);
+                string viaChat = await ChatAsync(baseUrl, key, model, prompt, sources, extra, ct);
                 if (!string.IsNullOrEmpty(viaChat)) return Decode(viaChat);
                 if (LooksDedicated(model))
                 {
-                    string viaImages = await ImagesAsync(baseUrl, key, model, prompt, sources, ct);
+                    string viaImages = await ImagesAsync(baseUrl, key, model, prompt, sources, extra, ct);
                     if (!string.IsNullOrEmpty(viaImages)) return Decode(viaImages);
                 }
                 return new Result { Error = "接口没有返回图片（模型可能不支持生图/图编辑）" };
@@ -50,7 +52,7 @@ namespace OpenLoop.Service.Media
         }
 
         private static async Task<string> ChatAsync(string baseUrl, string key, string model, string prompt,
-            List<(string Mime, byte[] Data)> sources, CancellationToken ct)
+            List<(string Mime, byte[] Data)> sources, IReadOnlyDictionary<string, object> extra, CancellationToken ct)
         {
             var content = new List<object> { new Dictionary<string, object> { ["type"] = "text", ["text"] = prompt } };
             foreach (var (mime, data) in sources)
@@ -75,6 +77,7 @@ namespace OpenLoop.Service.Media
                     new Dictionary<string, object> { ["role"] = "user", ["content"] = content }
                 }
             };
+            foreach (var pair in extra ?? new Dictionary<string, object>()) body[pair.Key] = pair.Value;
 
             string json = await PostAsync(baseUrl.TrimEnd('/') + "/chat/completions", key, body, ct);
             using var doc = JsonDocument.Parse(json);
@@ -90,18 +93,20 @@ namespace OpenLoop.Service.Media
         }
 
         private static async Task<string> ImagesAsync(string baseUrl, string key, string model, string prompt,
-            List<(string Mime, byte[] Data)> sources, CancellationToken ct)
+            List<(string Mime, byte[] Data)> sources, IReadOnlyDictionary<string, object> extra, CancellationToken ct)
         {
             string url = baseUrl.TrimEnd('/');
             if (sources.Count == 0)
             {
-                string json = await PostAsync(url + "/images/generations", key, new Dictionary<string, object>
+                var body = new Dictionary<string, object>
                 {
                     ["model"] = model,
                     ["prompt"] = prompt,
                     ["n"] = 1,
                     ["response_format"] = "b64_json"
-                }, ct);
+                };
+                foreach (var pair in extra ?? new Dictionary<string, object>()) body[pair.Key] = pair.Value;
+                string json = await PostAsync(url + "/images/generations", key, body, ct);
                 return ReadImageUrl(json);
             }
 
@@ -109,6 +114,7 @@ namespace OpenLoop.Service.Media
             form.Add(new StringContent(model), "model");
             form.Add(new StringContent(prompt), "prompt");
             form.Add(new StringContent("b64_json"), "response_format");
+            foreach (var pair in extra ?? new Dictionary<string, object>()) form.Add(new StringContent(pair.Value?.ToString() ?? ""), pair.Key);
             foreach (var (mime, data) in sources)
             {
                 var part = new ByteArrayContent(data);
@@ -116,9 +122,9 @@ namespace OpenLoop.Service.Media
                 form.Add(part, "image[]", "image." + (mime.Contains("jpeg") ? "jpg" : "png"));
             }
             using var response = await SendAsync(url + "/images/edits", key, form, ct);
-            string body = await response.Content.ReadAsStringAsync(ct);
-            if (!response.IsSuccessStatusCode) throw new InvalidOperationException(Trim(body));
-            return ReadImageUrl(body);
+            string responseText = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException(Trim(responseText));
+            return ReadImageUrl(responseText);
         }
 
         /// <summary>从 message.images / content 数组里取第一张 data URL。</summary>

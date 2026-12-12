@@ -160,6 +160,28 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void ReadSession_Reads_Initiators_Own_Turns()
+        {
+            // 上下文被压缩丢掉（「较早的对话已省略」）后只剩这条路能读回任务：
+            // 发起方自己的会话也要按 id / 裸短 id 查得到（此前被排除在列表外，只回「没有找到会话」）。
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-self01");
+            _host.Send("loop-self01", "task", "核对 Puppet 核验卡点");
+
+            string byId = _host.ReadSession("loop-self01", "loop-self01", 0, 1, 0, 10, null);
+            Assert.DoesNotContain("没有找到会话", byId);
+            Assert.Contains("核对 Puppet 核验卡点", byId);
+
+            string byShort = _host.ReadSession("loop-self01", "self01", 0, 1, 0, 10, null);
+            Assert.DoesNotContain("没有找到会话", byShort);
+            Assert.Contains("核对 Puppet 核验卡点", byShort);
+
+            // 模型记不住自己的 id 时写 self：与按 id 读同一份结果
+            string bySelf = _host.ReadSession("loop-self01", "self", 0, 1, 0, 10, null);
+            Assert.DoesNotContain("没有找到会话", bySelf);
+            Assert.Contains("核对 Puppet 核验卡点", bySelf);
+        }
+
+        [Fact]
         public void Remove_DropsSession()
         {
             _host.Create(_workspace, "m1", "", Settings, id: "loop-test07");

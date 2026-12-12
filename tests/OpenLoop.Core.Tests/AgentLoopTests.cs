@@ -548,6 +548,10 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(1, result.Guards.Compressions);
             Assert.Equal(2, reasoner.Calls.Count);   // 只重发一次，没有为摘要再调一次模型
             Assert.Contains("较早的对话已省略", reasoner.Calls[1][0].Content);
+            // 无摘要丢中段时宿主必须明确提示模型从本地会话历史读回任务，别去翻 git 历史猜
+            Assert.Contains("ReadSession(session=\"self\")", reasoner.Calls[1][^1].Content);
+            Assert.True(result.Compaction?.Omitted);
+            Assert.Equal("", result.Compaction.Summary);
         }
 
         [Fact]
@@ -567,6 +571,9 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(2, reasoner.Calls.Count);
             Assert.Contains("较早的对话已由上游压缩", reasoner.Calls[1][0].Content);
             Assert.Contains("上游摘要：目标、决定与进度", reasoner.Calls[1][0].Content);
+            // 有摘要就不算丢弃：不加那条「读回本地历史」的宿主提示
+            Assert.False(result.Compaction?.Omitted);
+            Assert.DoesNotContain(reasoner.Calls[1], m => m.Content.Contains("ReadSession(session=\"self\")"));
         }
 
         [Fact]
@@ -585,6 +592,7 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(1, result.Guards.Compressions);
             Assert.True(result.Transcript.Count < history.Count + 2);
             Assert.Contains(result.Transcript, m => m.Content.Contains("上游摘要：已完成的决定与进度"));
+            Assert.False(result.Compaction?.Omitted);
         }
 
         [Fact]

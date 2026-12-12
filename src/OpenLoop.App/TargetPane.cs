@@ -337,6 +337,8 @@ namespace OpenLoop.App
         private Action<string> _changed;
         private FileSystemWatcher _watcher;
         private System.Windows.Forms.Timer _debounce;
+        private readonly HashSet<string> _dirtyDirs = new(StringComparer.OrdinalIgnoreCase);
+        private bool _fullRefreshPending;
         private bool _actual;
         private Form _undocked;
         private bool _docking;            // 代码要求把独立窗口搬回面板（不是用户点窗体的 X）
@@ -710,11 +712,14 @@ namespace OpenLoop.App
             string dir = folder ? _spec?.Path : System.IO.Path.GetDirectoryName(_spec?.Path);
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
 
+            _dirtyDirs.Clear();
+            _fullRefreshPending = false;
             _debounce = new System.Windows.Forms.Timer { Interval = 400 };
             _debounce.Tick += (_, _) =>
             {
                 _debounce.Stop();
-                Reload();
+                if (_spec?.Folder == true) RefreshDirtyTree();
+                else Reload();
             };
             _watcher = new FileSystemWatcher(dir)
             {
@@ -732,10 +737,25 @@ namespace OpenLoop.App
             void Touch(string path)
             {
                 if (IsDisposed || _debounce == null) return;
-                if (folder && path != null)
+                string p = path == null ? null : path.Replace('\\', '/');
+                if (p != null)
                 {
-                    string p = path.Replace('\\', '/');
-                    if (p.Contains("/.git/") || p.EndsWith("/.git", StringComparison.Ordinal)) return;
+                    if (folder)
+                    {
+                        if (p.Contains("/.git/") || p.EndsWith("/.git", StringComparison.Ordinal)) return;
+                        string parent = System.IO.Path.GetDirectoryName(path);
+                        if (!string.IsNullOrEmpty(parent))
+                        {
+                            lock (_dirtyDirs) _dirtyDirs.Add(parent);
+                        }
+                        // 目录本身变动：它可能在树里还不存在，且子项的展开态整段没了，走全量重建兜底。
+                        if (Directory.Exists(path)) { lock (_dirtyDirs) _fullRefreshPending = true; }
+                    }
+                }
+                else
+                {
+                    // Error 事件没有路径（缓冲溢出/内部错误）：收集到的脏目录不可信，全量重建。
+                    lock (_dirtyDirs) _fullRefreshPending = true;
                 }
                 try { BeginInvoke(new Action(() => { if (_debounce != null) { _debounce.Stop(); _debounce.Start(); } })); }
                 catch (InvalidOperationException) { }

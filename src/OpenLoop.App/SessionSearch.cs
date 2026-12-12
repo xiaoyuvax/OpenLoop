@@ -329,31 +329,52 @@ namespace OpenLoop.App
 
         /// <summary>
         /// Worker 会话的检索输入：只在界面线程调用。视图已建就用内存轮次拍快照（Book 不能在后台线程读），
-        /// 没打开过的冷会话给一个后台读对话文件的函数。
+        /// 并合并对话文件（换壳/降级后从文件恢复的旧轮不能只靠内存镜像），没打开过的冷会话
+        /// 给一个后台读对话文件的函数。
         /// </summary>
         public static Func<IReadOnlyList<SessionTurnText>> Loader(Session session)
         {
             if (session == null) return null;
+            string workspace = session.Workspace, id = session.Id;
             if (session.View != null)
             {
                 var snapshot = SessionMemoryTool.TurnsOf(session.Book.Turns);
-                return () => snapshot;
+                return () => Merge(snapshot, FromEntries(ChatHistory.Read(workspace, id)));
             }
-            string workspace = session.Workspace, id = session.Id;
             return () => FromEntries(ChatHistory.Read(workspace, id));
         }
 
-        /// <summary>Loop 会话的检索输入（同上）：活视图在界面线程拍快照，否则后台读对话文件。</summary>
+        /// <summary>Loop 会话的检索输入（同上）：活视图在界面线程拍快照，并合并对话文件。</summary>
         public static Func<IReadOnlyList<SessionTurnText>> Loader(LoopRef loop, LoopView view)
         {
             if (loop == null) return null;
+            string workspace = loop.Workspace, id = loop.SessionId;
             if (view != null)
             {
                 var snapshot = SessionMemoryTool.TurnsOf(view.TurnSnapshot());
-                return () => snapshot;
+                return () => Merge(snapshot, FromEntries(ChatHistory.Read(workspace, id)));
             }
-            string workspace = loop.Workspace, id = loop.SessionId;
             return () => FromEntries(ChatHistory.Read(workspace, id));
+        }
+
+        /// <summary>
+        /// 内存快照 ∪ 对话文件（在 Load 的 Func 内调用：后台线程，文件读取不占界面线程）。
+        /// 按用户正文锚点去重：文件里内存已覆盖的轮不重复（内存版更新、以内存为准），
+        /// 文件里内存没有的旧轮按文件顺序排在前面，内存轮整体跟在后面。无锚点轮不参与去重。
+        /// </summary>
+        internal static IReadOnlyList<SessionTurnText> Merge(
+            IReadOnlyList<SessionTurnText> memory, IReadOnlyList<SessionTurnText> file)
+        {
+            if (file == null || file.Count == 0) return memory ?? [];
+            if (memory == null || memory.Count == 0) return file;
+            var anchors = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var m in memory)
+                if (!string.IsNullOrEmpty(m.User)) anchors.Add(m.User);
+            var merged = new List<SessionTurnText>(file.Count + memory.Count);
+            foreach (var f in file)
+                if (string.IsNullOrEmpty(f.User) || anchors.Add(f.User)) merged.Add(f);
+            merged.AddRange(memory);
+            return merged;
         }
     }
 }

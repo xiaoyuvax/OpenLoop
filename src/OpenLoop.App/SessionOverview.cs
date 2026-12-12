@@ -139,8 +139,11 @@ namespace OpenLoop.App
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             if (!_all.Any(s => Paths.Same(s.Workspace, workspace))) return;
+            if (Paths.Same(_project, workspace)) return;
+            // 只设焦点：调用方（RestoreOpenTabs / OnSelectedTabChanged）随后必调 RefreshOverview，
+            // 那里会 RefreshSessions → RebuildProjects → RefreshRows。这里再刷一遍是重复的重绘，
+            // 切会话页时最明显（两次整表重建）。
             _project = workspace;
-            RebuildProjects();
         }
 
         private void RebuildProjects()

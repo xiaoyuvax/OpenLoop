@@ -10,6 +10,13 @@ namespace OpenLoop.Core.Tools.Builtin
     /// </summary>
     public sealed class MarkFindingTool : ITool
     {
+        /// <summary>triage.jsonl 里最后一条非空的 verifyVersion（sticky）；没有则返回空。</summary>
+        private static string VerifyVersionOf(string workspace, string id)
+            => FindingTriage.Read(workspace)
+                .LastOrDefault(r => string.Equals(r.Id, id, StringComparison.Ordinal)
+                                    && !string.IsNullOrWhiteSpace(r.VerifyVersion))
+                ?.VerifyVersion;
+
         private static readonly string[] Statuses =
         [
             FindingTriage.Done, FindingTriage.Dropped, FindingTriage.Open,
@@ -26,8 +33,13 @@ namespace OpenLoop.Core.Tools.Builtin
         ];
 
         private readonly string _workspace;
+        private readonly string _runningVersion;
 
-        public MarkFindingTool(string workspace) => _workspace = workspace;
+        public MarkFindingTool(string workspace, string runningVersion = null)
+        {
+            _workspace = workspace;
+            _runningVersion = string.IsNullOrWhiteSpace(runningVersion) ? null : runningVersion.Trim();
+        }
 
         public string Name => "MarkFinding";
         public string Description =>
@@ -61,6 +73,13 @@ namespace OpenLoop.Core.Tools.Builtin
 
             if (!finding.Regression && (status == FindingTriage.Verified || verify.Length > 0))
                 return Task.FromResult(AgentToolResult.Failure($"verified / verify 只用于回归核验条目：{id}"));
+
+            // 换版目标版本号冻结：当前运行版本低于条目设定的目标版本时，不能核验、不能改状态；
+            // 只有 dropped（放弃核验 = 删除）放行。换版达标（当前版本 ≥ 目标版本）后自动解冻。
+            if (finding.Regression && status != FindingTriage.Dropped
+                && FindingTriage.FrozenByVersion(finding.VerifyVersion ?? VerifyVersionOf(_workspace, id), _runningVersion))
+                return Task.FromResult(AgentToolResult.Failure(
+                    $"回归核验项 {id} 被换版目标版本冻结：需要换版到 {finding.VerifyVersion ?? VerifyVersionOf(_workspace, id)} 之后才能核验（当前运行版本 {_runningVersion ?? "未知"}）。删除（dropped）可放弃核验。"));
 
             // 只给 target 是分诊改判、只给 verify 是核验分类：都留在 open（还没处理）
             if (status.Length == 0)

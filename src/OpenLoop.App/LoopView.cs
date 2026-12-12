@@ -41,8 +41,9 @@ namespace OpenLoop.App
         private string _activeEffort = "";
         private int _activeContextLimit;
         private string _imageModel = "";
-        // 生图模型下拉默认收起，点图标按钮才展开（省工具栏宽度）
-        private bool _imageOpen;
+        private string _imageProfile = "";
+        private Form _imagePicker;
+        // 生图模型改为上拉菜单，点图标按钮展开（省工具栏宽度）
         private string _lastCost = "—";
         private int? _contextTokens;
 
@@ -184,10 +185,17 @@ namespace OpenLoop.App
 
             // 板身份与裸短 id 都归一再比（会话 id 自带 A-/I- 前缀）：与 I 侧 WorkerSessionReader 同口径。
             static string Bare(string sid) => AgentIdentity.Bare(sid ?? "");
+            // session="self"/"本会话"：上下文被压缩后模型未必记得自己的 id
+            if (SessionQuery.IsSelf(title)) title = _sessionId;
             string key = Bare(title);
             if (key.Length == 0)
                 return SessionMemoryTool.Listing(sessions) + WorkerListing(read)
                        + (peers.Count > 0 ? "\n\n" + LoopCollabHost.Listing(peers) : "");
+            // 本会话自己的轮次也能读：上下文被压缩丢掉（「较早的对话已省略」）时只剩这条路能读回任务，
+            // 与 I 侧 LoopSessionHost.ReadSession 同口径（列清单时仍不重复列自己）。
+            string self = Bare(_sessionId);
+            if (self.Length > 0 && self.StartsWith(key, StringComparison.OrdinalIgnoreCase))
+                return LoopCollabHost.Describe(this, offset, step, count, steps, query);
             var session = sessions.FirstOrDefault(s => string.Equals(s.Title, title, StringComparison.OrdinalIgnoreCase))
                 ?? sessions.FirstOrDefault(s => string.Equals(Bare(s.Id), key, StringComparison.OrdinalIgnoreCase))
                 ?? sessions.FirstOrDefault(s => Bare(s.Id).StartsWith(key, StringComparison.OrdinalIgnoreCase));
@@ -426,6 +434,7 @@ namespace OpenLoop.App
                 ? savedModel
                 : string.IsNullOrWhiteSpace(current.Model) ? "openrouter/free" : current.Model;
             _effort = savedEffort ?? current.ReasoningEffort ?? "";
+            _imageProfile = current.ImageProfile ?? "";
             _loadedEntries = entries;
 
             _picker.OnlyFree = current.OnlyFreeModels;
@@ -1007,14 +1016,7 @@ namespace OpenLoop.App
             try
             {
                 var images = ModelChoices.Images(_settings(), _picker.OnlyFree);
-                _selImage.Items.Clear();
-                foreach (var image in images)
-                    _selImage.Items.Add(new AntdUI.SelectItem(image.Name ?? image.Id) { Tag = image.Id });
                 _btnImage.Visible = images.Count > 0;
-                _selImage.Visible = images.Count > 0 && _imageOpen;
-                if (string.IsNullOrWhiteSpace(_imageModel) || images.All(m => m.Id != _imageModel))
-                    _imageModel = images.FirstOrDefault()?.Id ?? "";
-                _selImage.SelectedValue = _imageModel;
             }
             finally
             {
@@ -1104,10 +1106,23 @@ namespace OpenLoop.App
 
         private void OnToggleImagePicker(object sender, EventArgs e)
         {
-            _imageOpen = !_imageOpen;
-            _btnImage.Toggle = _imageOpen;
-            _btnImage.Invalidate(); // AntdUI 改 Toggle 不重绘，无文本的图标按钮会停在空白态
-            _selImage.Visible = _imageOpen && _selImage.Items.Count > 0;
+            if (_imagePicker != null && !_imagePicker.IsDisposed)
+            {
+                _imagePicker.Close();
+                _imagePicker = null;
+                return;
+            }
+            var picker = new ImagePickerForm(_settings, _picker.OnlyFree, _imageModel, _imageProfile,
+                (model, profile) =>
+                {
+                    _imageModel = model;
+                    _imageProfile = profile;
+                    Persist(s => s.ImageProfile = profile);
+                });
+            _imagePicker = picker;
+            picker.FormClosed += (_, _) => { if (ReferenceEquals(_imagePicker, picker)) _imagePicker = null; };
+            picker.PlaceAbove(_btnImage as Control);
+            picker.Show(FindForm());
         }
 
         /// <summary>拖放到输入区的文件追加成附件（和附件按钮同一套上限与去重）。</summary>

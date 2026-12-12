@@ -110,9 +110,12 @@ namespace OpenLoop.Core.Agent
         internal static void Record(AgentState state, int before, IReadOnlyList<LlmMessage> compressed)
         {
             if (state?.Result == null || compressed == null) return;
+            string summary = AgentContext.SummaryOf(compressed);
             state.Result.Compaction = new AgentCompaction
             {
-                Summary = AgentContext.SummaryOf(compressed),
+                Summary = summary,
+                // 没有摘要 = 确定性丢中间段（探针）：宿主界面与模型提示都按这一条走
+                Omitted = summary.Length == 0,
                 Before = before,
                 After = AgentContext.EstimateTokens(compressed)
             };
@@ -312,20 +315,30 @@ namespace OpenLoop.Core.Agent
                     ? prompt
                     : AgentContext.EstimateTokens(state.Messages);
                 List<LlmMessage> compressed = null;
+                // 探针：走「无摘要、确定性丢中间段」这条路时置位（宿主界面与模型提示都按它走）
+                bool droppedMiddle = false;
                 // OpenCode 撞上限时自己会先压一次上下文（type=compaction 的消息里有摘要）。
                 // 有摘要就用它重建历史：信息比整段丢弃多，也不必再调一次模型写摘要（同样可能卡）。
                 // 没压完（压缩本身卡住）才退回确定性丢中间段。
                 if (ex is OpenLoop.Core.OpenCode.OpenCodeStalledException stalled)
                 {
+                    bool fromSummary = false;
                     if (stalled.Summary.Length > 0)
+                    {
                         compressed = AgentContext.FromCompaction(state.Messages, stalled.Summary,
                             context.Policy.CompressKeepMessages, tailTokens);
+                        fromSummary = compressed != null;
+                    }
                     if (compressed == null)
                         compressed = AgentContext.DropMiddle(state.Messages,
                             context.Policy.CompressKeepMessages, tailTokens);
+                    droppedMiddle = compressed != null && !fromSummary;
                     if (compressed != null
                         && AgentContext.EstimateTokens(compressed) >= AgentContext.EstimateTokens(state.Messages))
+                    {
                         compressed = null;
+                        droppedMiddle = false;
+                    }
                 }
                 if (compressed == null)
                 {
@@ -343,6 +356,11 @@ namespace OpenLoop.Core.Agent
                 if (compressed == null) throw;
                 state.Result.Guards.Compressions++;
                 CompressionStep.Record(state, before, compressed);
+                // 无摘要丢中段：宿主追加一条明确提示，让模型从本地会话历史读回任务
+                if (droppedMiddle)
+                    return AgentStepResult.Continue(
+                        new ReplaceMessagesEffect(compressed),
+                        new AppendMessageEffect("user", AgentContext.HistoryOmittedHint));
                 return AgentStepResult.Continue(new ReplaceMessagesEffect(compressed));
             }
             catch (Exception ex) when (state.ContextOverflows >= context.Policy.CompressRetries
@@ -679,6 +697,10 @@ namespace OpenLoop.Core.Agent
                 ? state.ExplorationStreak + 1
                 : 0;
             if (state.ExplorationStreak == 0) state.ExplorationNudges = 0;
+            // 有效进展 = 本批里有非只读调用且至少一个成功；只读/失败都不算进展。
+            bool batchMadeProgress = calls.Any(c => context.Tools.Find(c.Tool)?.IsReadOnly != true)
+                && executed.Any(e => e.Result.Ok && e.Result.Pending == false);
+            state.StepsSinceProgress = batchMadeProgress ? 0 : state.StepsSinceProgress + 1;
             state.LastBatchTool = calls[0].Tool;
             state.LastBatchCount = calls.Count;
             state.LastActionWasTools = true;
@@ -939,8 +961,10 @@ namespace OpenLoop.Core.Agent
     }
 
     /// <summary>
-    /// 步数自省：每跑到 <see cref="AgentPolicy.StepHintEvery"/> 步提醒一次模型「已用 N 步」。
-    /// 模型看不到自己花了多少步，长任务里会一路只读侦察、空转到用户催；提醒带的是新信息，不是重复上下文。
+    /// 步数/耗时自省：每跑到 <see cref="AgentPolicy.StepHintEvery"/> 步、或跑满
+    /// <see cref="AgentPolicy.StepHintElapsedMinutes"/> 分钟，各提醒一次「已用 N 步 / 已跑 N 分钟」。
+    /// 模型看不到自己花了多少步、多少时间，长任务里会一路只读侦察、空转到用户催；
+    /// 提醒带的是新信息，不是重复上下文。同一轮内步数与耗时提醒只取先到的一个，避免同一步刷两条。
     /// </summary>
     internal sealed class StepHintStep : IAgentStep
     {
@@ -949,13 +973,31 @@ namespace OpenLoop.Core.Agent
         public Task<AgentStepResult> RunAsync(AgentState state, AgentRunContext context, CancellationToken ct)
         {
             int every = context.Policy.StepHintEvery;
-            if (every <= 0 || state.Step < every || state.Step < state.StepHintAt)
+            bool stepDue = every > 0 && state.Step >= every && state.Step >= state.StepHintAt;
+
+            int elapsedMinutes = context.Policy.StepHintElapsedMinutes;
+            DateTime now = context.UtcNow();
+            // 首次运行先初始化计时起点（本轮从此刻起算），不立即提醒；到点后再推下一次。
+            if (elapsedMinutes > 0 && state.StepHintElapsedAt == null)
+                state.StepHintElapsedAt = now.AddMinutes(elapsedMinutes);
+            bool elapsedDue = elapsedMinutes > 0 && now >= state.StepHintElapsedAt.Value;
+
+            if (!stepDue && !elapsedDue)
                 return Task.FromResult(AgentStepResult.Pass);
 
-            state.StepHintAt = state.Step + every;
-            string note = $"（系统提示）已用 {state.Step} 步。若现在已经能回答就直接收尾；" +
-                          "若还差具体某条信息，说明是哪一条、为什么必须拿到。";
-            return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user", note)));
+            if (stepDue)
+            {
+                state.StepHintAt = state.Step + every;
+                string note = $"（系统提示）已用 {state.Step} 步。若现在已经能回答就直接收尾；" +
+                              "若还差具体某条信息，说明是哪一条、为什么必须拿到。";
+                return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user", note)));
+            }
+
+            // 耗时提醒优先于步数提醒（长工具卡住时步数可能没涨，先让模型知道过了多久）。
+            state.StepHintElapsedAt = now.AddMinutes(elapsedMinutes);
+            string elapsedNote = $"（系统提示）本轮已跑 {elapsedMinutes} 分钟。若现在已经能回答就直接收尾；" +
+                                 "若还差具体某条信息，说明是哪一条、为什么必须拿到。";
+            return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user", elapsedNote)));
         }
     }
 

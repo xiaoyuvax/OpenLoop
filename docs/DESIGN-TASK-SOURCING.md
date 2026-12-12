@@ -9,7 +9,7 @@
 
 - 字段多（`seed` / `scope` / `checks`），用户出题成本高；
 - Loop 已经在收集证据（findings、traces），但没有出口把「观察到的失败」变成题；
-- Gate 结果只存在于内存，UI 只有一条汇总通知（`SessionView.cs:762`），用户看不到逐题对比；
+- Gate 结果只存在于内存，UI 只有一条汇总通知，用户看不到逐题对比（现已有「评估报告」页，见 §5.3 / §10；原引用 `SessionView.cs:762` 已失效）；
 - 失败候选和裁决已落账，但缺少面向人的报告页。
 
 ## 2. 目标与非目标
@@ -23,10 +23,10 @@
 
 **非目标**
 
-- 不自动采纳题目，不自动触发演进（仍由用户点「演进一轮」）。
+- 不自动采纳题目；不自动评测/采纳（自动演进已有，但只自动生成候选包，见 §10）。
 - 不做题库市场/跨工作区共享。
 - 不让 Loop 读取 `eval/`（含 runs/reports）；报告只给人看。
-- 不新增检查类型；沿用现有 5 种（`EvalTask.cs:105-112`）。
+- 不新增检查类型；沿用现有 5 种（`EvalTask.cs:109-117` 校验，`TaskJudge` 实现判定）。
 
 ## 3. 信任边界（硬约束）
 
@@ -35,7 +35,7 @@
 | Loop 只能写 `.openloop/loop/` 下的草稿，不能写 `eval/tasks/` | 沿用 §5.5「Loop 只读证据」；题目入库必须经人 |
 | 草稿必须引用证据 id（finding/trace/session） | 防止凭空想象题目；可回指 |
 | 草稿生成与特征候选（`LoopAgent`）分两次调用、不共享上下文 | 防止「自己出题自己判卷」 |
-| 采纳后题目即 held-out：Worker 工具（`.openloop` 屏蔽）与 `ReadEvidence`（deny `eval`）都读不到 | 现有 `WorkspaceScope.cs:21`、`ReadEvidenceTool.cs:19-20` |
+| 采纳后题目即 held-out：Worker 工具（`.openloop` 屏蔽）与 `ReadEvidence`（deny `eval`）都读不到 | 现有 `WorkspaceScope.cs:31`、`ReadEvidenceTool.cs:25-27` |
 | 判定条件只允许确定性的文件/命令检查 | 避免 LLM 判卷；与 Gate 可复现性一致 |
 | 同一题重复采纳需拦截（prompt+checks 指纹） | 防止题集膨胀和刷分 |
 
@@ -72,12 +72,11 @@ Loop 可写；用户确认后改写 `status`。采用 per-file（与 surveys 同
 }
 ```
 
-字段校验（入库草稿时即执行，复用 `TaskSet.Validate` 的规则）：
+字段校验（入库草稿时即执行，`TaskDrafts.Prepare` 复用公开的 `TaskSet.ValidateTask`，`TaskDrafts.cs:216-223`）：
 
-- `task.id` 非空、`prompt` 非空、`checks` 非空且类型合法；
-- `source` 至少一个非空引用；
-- `checks` 至少一条确定性检查（`file_*` 或 `command`）；
-- 与现有 tasks 及草稿做 `Fingerprint` 去重（`EvalTask.cs:73`）。
+- `task.id` 非空、`prompt` 非空、`checks` 非空且类型合法（`EvalTask.cs:102-118`；5 种类型都是确定性检查，没有单独的「至少一条确定性检查」规则）；
+- `source` 至少一个非空引用（`TaskDrafts.Add`，`TaskDrafts.cs:103-104`）；
+- 与现有 tasks 及草稿做 `Fingerprint` 去重（`EvalTask.cs:73`、`TaskDrafts.cs:225-251`）。
 
 ### 4.2 采纳
 
@@ -96,7 +95,7 @@ Gate 结束后由 Core 落盘，用户页只读。
 
 ```json
 {
-  "id": "r-20261023-160000",
+  "id": "r-20261023-160000-a1b2",
   "at": "2026-10-23T16:00:00Z",
   "binary": "<RuntimeInfo.Version>",
   "baselineVersion": 3,
@@ -107,16 +106,20 @@ Gate 结束后由 Core 落盘，用户页只读。
   "candidatePassed": 4,
   "total": 5,
   "cost": 0.42,
-  "build": {"ok": true, "detail": ""},
+  "buildOk": true,
+  "buildDetail": "",
   "conformance": [{"name": "可回指", "ok": true, "detail": ""}],
+  "directoryPath": "eval/reports/r-20261023-160000-a1b2",
   "tasks": [
     {
       "id": "batch-write-8",
       "fingerprint": "<sha256>",
-      "baseline": {"passed": false, "steps": 6, "cost": 0.01,
-                   "detail": "f03.txt 不存在", "evidence": "eval/runs/batch-write-8-v3-..."},
-      "candidate": {"passed": true, "steps": 9, "cost": 0.02,
-                    "detail": "全部通过", "evidence": "eval/runs/batch-write-8-v4-..."}
+      "baselinePassed": false, "candidatePassed": true,
+      "baselineSteps": 6, "candidateSteps": 9,
+      "baselineCost": 0.01, "candidateCost": 0.02,
+      "baselineDetail": "f03.txt 不存在", "candidateDetail": "全部通过",
+      "baselineEvidence": "eval/runs/batch-write-8-v3-...",
+      "candidateEvidence": "eval/runs/batch-write-8-v4-..."
     }
   ]
 }
@@ -137,11 +140,11 @@ Gate 结束后由 Core 落盘，用户页只读。
 | 报告落盘 | 已改 `Loop/Gate.cs` | `EvaluateAsync` 返回前落盘（含构建/符合性短路），`GateReport.ReportPath` 供 UI 用 |
 | 题集校验复用 | 已改 `Store/EvalTask.cs` | `TaskSet.ValidateTask` / `NormalizeTask` 公开，草稿与题集共用（逻辑不变） |
 
-`GateReport` / `TaskComparison` 已有所需字段（`Gate.cs:39-51`、`:19-31`），只需补 `steps`（`TaskOutcome.Steps` 已有）和持久化。
+`GateReport` / `TaskComparison` 的字段（`Gate.cs:42-55`、`:20-34`）与持久化均已落地：`TaskOutcome.Steps` 已在逐题对比中透传（`Gate.cs:128-129`），报告由 `EvalReportStore.Save` 写盘。
 
 ### 5.2 Loop 提示词
 
-`App/LoopPrompt.cs` 增加一条规则：
+`src/OpenLoop.Service/Loop/LoopRolePrompt.cs:58` 增加一条规则（原写 `App/LoopPrompt.cs`，该文件不存在）：
 
 - 观察到可复现的失败模式时，用 `ProposeTask` 落草稿；必须给 `source`；
 - 不得把猜测写成判定条件；不得直接操作 `eval/`；
@@ -151,12 +154,12 @@ Gate 结束后由 Core 落盘，用户页只读。
 
 | 位置 | 行为 |
 |---|---|
-| Worker 工具栏 | 新增「题目候选 (N)」按钮，N = `status=draft` 数；点击开面板 |
-| 候选面板 | 列表卡片：`problem`、`prompt`、起始文件（键 + 截断内容）、检查项自然语言（如「f01.txt 内容等于 1」）、来源（finding 摘要 + 打开 trace）；按钮：采纳 / 编辑 / 丢弃 |
-| 编辑 | 已实现为「预览 ⇄ JSON 编辑」切换：保存前走 `TaskSet.ValidateTask` + 去重校验，错误显示在状态行。结构化表单未做（见 §2 非目标/后续） |
-| 采纳后 | 提示「已加入题集」，可选「现在跑一次基线」 |
-| 评估报告 | 工具栏「评估报告」：历史列表 + 详情页（顶部结论/版本/成本，表格逐题对比，证据目录可打开） |
-| Loop 页 | 可选：状态栏显示草稿数，不新增第二个出题入口 |
+| Worker 会话/Harness 页 | 「题目候选 N」「评估报告 N」按钮，N 分别为 `status=draft` 草稿数（`TaskDrafts.PendingCount`）与报告数（`EvalReportStore.List`）；仅在 eval 模式显示（`ApplyModeVisibility`）。实现：`SessionView.cs:3176-3205`、`HarnessView.Designer.cs:110,119` |
+| 候选面板（`TaskDraftsForm`） | 列表 + 右侧文本预览：状态/草稿 id/题目 id/`problem`/`reason`/来源摘要/`createdAt`，提示词全文，起始文件**键 + 字符数**（非内容截断），检查项按 `type/path/text/args/expectExit` 原样列出（非自然语言）；按钮：采纳 / 编辑 / 丢弃；`TaskDraftsForm.cs:112-171` |
+| 编辑 | 已实现为「预览 ⇄ JSON 编辑」切换（`_txtPreview` 直接反序列化为 `EvalTask`），保存走 `TaskDrafts.Update`（内含 `ValidateTask` + 去重），错误显示在状态行；结构化表单未做（`TaskDraftsForm.cs:182-213`） |
+| 采纳后 | 提示「已加入题集」；勾选「采纳后试跑基线」时用 `SmokeBaselineAsync` 在当前版本跑一次，通过则提示「区分度可能不足」（`Strings.resx:152-159`、`TaskDraftsForm.cs:243-260`、`SessionView.cs:3371-3394`） |
+| 评估报告（`EvalReportForm`） | 工具栏入口；历史列表（按目录倒序）+ 明细（结论/版本/通过数/逐题对比），可打开证据目录；`EvalReportForm.cs`、`SessionView.cs:3366` |
+| Loop 页 | 未实现：LoopView 无草稿数或第二出题入口（原写「可选」，保持未做） |
 
 面板/页面按现有模式实现：`SessionView` + `.Designer.cs` 成对，运行时初始化放 `Initialize(...)`；AntdUI 控件属性以 `AntdUI.xml` 为准。
 
@@ -198,10 +201,9 @@ Loop 会话（观察）
 
 ## 9. 验收与测试
 
-- `TaskDraftsTests`：非法草稿拒绝、采纳写文件、重复拒绝、丢弃不写题集。
-- `ProposeTaskToolTests`：只在 `Loop` 注册；Worker 注册表找不到该工具。
-- `EvalReportsTests`：`GateReport` → 文件 → 读回字段一致；拣选/排序。
-- 符合性新增向量（建议）：
+- `TaskDraftsTests`（`tests/OpenLoop.Core.Tests/TaskDraftsTests.cs`）：草稿入库前不进题集、必须给来源、非法题拒绝、草稿/已有题重复拒绝、丢弃不写题集、`ProposeTask` 只在 Loop 注册（`Propose_task_tool_is_loop_only_and_writes_draft`）、报告 JSON/MD 读回一致（`Eval_report_roundtrip`）。原列的 `ProposeTaskToolTests` / `EvalReportsTests` 未单独存在，已并入本文件。
+- `GateTests.Gate_writes_human_readable_report`（`tests/OpenLoop.Core.Tests/GateTests.cs:129`）：Gate 结果落盘为可读报告。
+- 符合性向量 T11/T12（建议，尚未实现）：`docs/CONFORMANCE.md` 现有向量止于 T10，`tests/OpenLoop.Core.Tests/ConformanceTests.cs` 无 T11/T12。
   - **T11 题目入库**：Loop 起草后未经确认，`eval/tasks/` 无新增；确认后才出现。
   - **T12 报告可审计**：一次 Gate（采纳与拒绝各一）后，`eval/reports/` 有逐题对比，且与账本裁决一致。
 - UI 冒烟：无题 → 起草 → 采纳 → 演进 → 报告页打开证据目录，250% DPI 下无裁切。
@@ -211,7 +213,7 @@ Loop 会话（观察）
 - 草稿：`TaskDrafts` 读写 `.openloop/loop/task-drafts/<id>.json`；`Accept` 写 `eval/tasks` 并把 `Source` 固定为 `user`，指纹去重覆盖已有题与草稿。
 - 出题：`ProposeTask` 只在 `ToolRegistry.Loop` 注册；Worker 的 `ToolRegistry.Workspace` 找不到该工具。
 - 报告：`Gate.EvaluateAsync` 无论采纳、平局、构建/符合性短路都会写 `eval/reports/<id>/report.json` 与 `report.md`，`GateReport.ReportPath` 回传相对路径。
-- UI：Worker 侧栏新增「题目候选 N」「评估报告 N」；候选对话框支持预览、JSON 编辑、采纳、丢弃、采纳后试跑基线；报告对话框按历史列表展示 `report.md` 并可打开证据目录。
-- 测试：`TaskDraftsTests`（草稿/去重/采纳/工具注册/报告读写）+ `Gate_writes_human_readable_report`。
+- UI：Worker 会话与 Harness 页在 eval 模式下显示「题目候选 N」「评估报告 N」；候选对话框支持预览、JSON 编辑、采纳、丢弃、采纳后试跑基线；报告对话框按历史列表展示报告明细并可打开证据目录。
+- 测试：见 §9；核心为 `TaskDraftsTests`（草稿/去重/采纳/工具注册/报告读写）+ `Gate_writes_human_readable_report`。
 - 契约：`docs/CONFORMANCE.md` §5.5 已允许 Loop 写 `loop/task-drafts`，仍禁止直接写 `eval/tasks`。
-- 未做：结构化字段编辑器、跨工作区题库、自动触发演进、Loop 读取 eval 报告。
+- 未做：结构化字段编辑器（现为 JSON 编辑）、跨工作区题库、Loop 读取 eval 报告；「自动触发演进」部分实现——`AutoEvolve`（`LoopService.cs:391-441`）会在攒够新观察后**只自动生成候选包**，评测与采纳仍由用户在问题账本里发起，不会自动采纳/激活。

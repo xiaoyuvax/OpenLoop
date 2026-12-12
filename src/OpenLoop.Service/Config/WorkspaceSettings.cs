@@ -42,6 +42,8 @@ namespace OpenLoop.Service.Config
         public bool? AllowSensitiveActions { get; set; }
         public bool? SecurityReview { get; set; }
         public string WebFetchMode { get; set; }
+        public string ImageProfile { get; set; }
+
         public bool? ReadFileBoost { get; set; }
         public bool? ToolOutputCompress { get; set; }
         public bool? UseAgentsMd { get; set; }
@@ -91,6 +93,7 @@ namespace OpenLoop.Service.Config
             if (!string.IsNullOrWhiteSpace(WebFetchMode)) merged.WebFetchMode = WebFetchMode.Trim();
             if (ReadFileBoost.HasValue) merged.ReadFileBoost = ReadFileBoost.Value;
             if (ToolOutputCompress.HasValue) merged.ToolOutputCompress = ToolOutputCompress.Value;
+            if (!string.IsNullOrWhiteSpace(ImageProfile)) merged.ImageProfile = ImageProfile.Trim();
             if (UseAgentsMd.HasValue) merged.UseAgentsMd = UseAgentsMd.Value;
             return merged;
         }

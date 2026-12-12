@@ -1,6 +1,6 @@
 # 设计：OpenBot —— Bot 启动模式（通用 Bot Harness）
 
-> 状态：设计稿 v2（2026-12-08，已按用户 9 条拍板重写）；**已实现**（P1–P13 落地，见 §9 验收表与各节的「已落地」注记）。
+> 状态：设计稿 v2（2026-12-08，已按用户 9 条拍板重写）；**主体已实现**（P1–P13 大多落地，见 §9 验收表与各节的「已落地」注记）。2026-12-12 按现有源码逐节核对事实性断言：与实现不符处就地改为现状并标注代码位置；设计期口吻保留的段落已明确标为「计划/未实现/未核实」，冲突处以代码为准。
 > 相关：`CHARTER.md` §1/§5、`docs/PLAN-DUAL-PROCESS.md`、`docs/DESIGN-TCF.md`。
 
 ## 0. 拍板记录与审阅结论
@@ -78,12 +78,13 @@ OpenLoop.exe -BotMode [--name <实例名>] [--workspace <路径>] [--bind <A 的
 OpenLoop.exe -BotMode --a-path <A.exe 路径>          # 显式指定 A（缺省按 backends/ 与 versions/ 解析）
 ```
 
-- `-BotMode` / `--bot` 两种写法都认，大小写不敏感。
+- `-BotMode` / `--bot` / `--bot-mode` 三种写法都认，大小写不敏感（`BotShell.cs:22-26`；无头壳 `OpenLoop.Shell/Program.cs:102-106` 同口径）。
 - **解析位置**：`OpenLoop.App/Program.cs` 在 `ShellUpdate.IsRequested/IsRestartRequested` 分支**之后**
-  （helper 分支必须先返回，`Program.cs:22-32`）、在单实例 Mutex **之前**（Bot 的单实例键不同）。
+  （helper 分支必须先返回，`Program.cs:22-32`）、在 `--bot-init` 分支之后、在正式壳单实例 Mutex **之前**
+  （Bot 用自己独立的单实例键，见 §2.2；`Program.cs:34-51`）。
 - `--workspace` 缺省 = `Directory.GetCurrentDirectory()`；只受「同工作区第二个 Bot」约束（§7.1）。
 - `--name` 缺省 = 工作区文件夹名；用于窗口标题、托盘提示、Puppet 实例名。
-- `--bind` 缺省 = A 的 `127.0.0.1:19180`（共享同一台机器上的 A）；换端口等于换一个 A 实例。
+- `--a-path` 缺省解析顺序：`--a-path` → 环境变量 `OPENLOOP_A_PATH` → 版本当前 A → exe 目录 `backends/` 与并排（`BotShell.cs:51-73`）。`--bind` 不是壳参数：A 的 bus 端点固定 `127.0.0.1:19180`（`OpenLoop.A/Program.cs:34`）。
 
 ### 2.2 单实例键
 
@@ -257,9 +258,7 @@ Bot 会话的系统提示词 = 现有 Worker 提示词 + 一段 Bot 角色附录
 
 A 每轮把 RunRecord 投进 `.openloop/spool/` 等 I 收（`RunSpool.cs`）；Bot 工作区没有 I，永不清理。
 
-- Bot 会话收尾时 A **直接本地入账**：`Ledger.Open(workspace).AppendRun(record)`（等价于 I 的 `DrainSpool`）。
-  实现：调用点加分支 `if (session.Mode == "bot") Ledger.AppendRun(...)`；失败降级为「保留 spool + 日志」，
-  下次启动由 Bot 壳补一次 `DrainSpoolLocal`。
+- Bot 会话收尾时 A **直接本地入账**：`Ledger.Open(workspace).AppendRun(record)`（`WorkerSessionService.cs:394-402`，判据 `SessionModes.IsBot(request.Mode)`）；失败降级为写 spool 文件 + 日志（`RunSpool.Write`，`:400`）。**「下次启动由 Bot 壳补 `DrainSpoolLocal`」那一步没有实现**——源码里没有 `DrainSpoolLocal`，失败时 spool 文件留着等后续处理。
 - trace 目录（`.openloop/traces/<T-id>/`，`TraceWriter.cs:69`）不变，是「产物」的主要载体。
 
 ---
@@ -445,23 +444,20 @@ Bot 是无人值守的，出问题时没有人按停止键。**重启是最后�
 
 ### 5.3 第三种会话类型的视觉（已拍板 Q3）
 
-- 新增 `UiIcons.Bot`（机器人轮廓，与 `DotShape`/`Loop` 形状不同）与 `UiStyle.Bot`（配色）。
-- `SessionVisuals.ShapeOf`（`SessionVisuals.cs:71-79`）加一支：`Session s when s.Mode == "bot" => (UiIcons.Bot, UiStyle.Bot)`；
-  冷会话入口 `Icon(kind, state, isLoop, sideWork, ...)`（`:99-103`）加 `isBot` 参数。
+- 新增 `UiIcons.Bot`（机器人轮廓，与 `DotShape`/`Loop` 形状不同）；**没有独立的 `UiStyle.Bot` 配色**——Bot 沿用状态色 `StateInk(state, isSideWork)`（`SessionVisuals.cs:74,108`），只换图标形状，不改配色。
+- `SessionVisuals.ShapeOf`（`SessionVisuals.cs:71-79`）的分支是 `Session s when s.IsBot => (UiIcons.Bot, StateInk(s.State, s.IsSideWork))`（`:74`）；冷会话入口 `Icon(...)` 用 `isBot` 决定 Bot 形（`SessionVisuals.cs:108`）。
 - 三处共用（Tab 页图标 / 平铺方块 / 表格会话列）自动跟随，因为它们都走 `SessionVisuals`。
-- 会话标题沿用现有风格（`Session.ComposeTitle`），**不加文字前缀**：Bot 与 Worker / Loop 只靠图标区分
-  （机器人图标 + `UiStyle.Bot` 配色），标题仍是「工作区名 · 内容简述」。
-- 会话列表加「Bot」筛选（与 `Loop` 同一套筛选机制）。
+- 会话标题沿用现有风格（`Session.ComposeTitle`），**不加文字前缀**：Bot 与 Worker / Loop 只靠机器人图标区分，标题仍是「工作区名 · 内容简述」。
+- 会话列表的「Bot」筛选：代码里未找到明确的 Bot 筛选控件（设计意图见 §6.2），此项**未在源码中核实**，按「保留设计意图、实现待核」看待。
 
 ### 5.4 Bot 无头版（`--headless`）
 
 复用 `wwwroot`，新增单会话页：
 
-- `GET /api/capabilities`（`WorkerApiHandler.cs:40-48`）增加 `bot: true, botSession: "<id>", botName: "<名字>"`；
-  Bot 壳起 A 时传 `--bot-session <id> --bot-name <name>`，A 记进内存供返回。
-- `app.js` 按 `caps.bot` 分支：隐藏项目/会话列表、新建会话、Loop 页、Harness 演进按钮、Ledger 入口；
-  主区只渲染当前会话；顶部显示 Bot 名字 + 工作区 + 模型。
+- `GET /api/capabilities`（`WorkerApiHandler.cs:41-52`）在原有字段上增加 `bot`、`botWorkspace`、`botName` 三个字段；**没有 `botSession` 字段**——Bot 壳起 A 时传 `--bot-workspace <路径> --bot-name <name>`（`BotShell.cs:157-159`），A 记进 `BotRuntime` 内存供返回（`BotRuntime.cs:30-40`）。
+- `app.js` 按 `caps.bot` 分支：用 `caps.botWorkspace` 在会话表里找到对应会话作单会话展示（`app.js:4191-4207`），隐藏项目/会话列表、新建会话、Loop 页、Harness 演进按钮、Ledger 入口；主区只渲染当前会话；顶部显示 Bot 名字 + 工作区 + 模型（`app.js:4454-4529`）。
 - 不做这个分支也能用（普通多会话界面），只是「单会话」的意图丢失。
+- **无头形态由跨平台壳承担**：`OpenLoop.Shell/Program.cs:25-26` 的 `RunBotHeadless`（`:112-180`）只起 A、不起 I，工作区取 CWD 或 `--workspace`，同样拿租约、同样传 `--bot-workspace`/`--bot-name`，打印 `http://<A>/?key=<key>` 后等退出信号。WinForms 壳（`OpenLoop.App`）本身**没有 `--headless` 参数**，它是带托盘/单窗口的形态。
 
 ### 5.5 设置窗口（已拍板 Q4）
 
@@ -508,37 +504,15 @@ Bot 壳保留设置窗口，作为工作区 `settings.json` 的对接 UI：
 - **只读**：不提供删除/改名/派生（避免误删别人在用的会话），打开只看看；
 - 普通壳的「转给 Loop」对 Bot 会话禁用（那是把上下文交给 Loop，属于跨角色操作）。
 
-### 6.3 `ReportHost`：上报给谁、什么时候不落本地（已拍板 Q6）
+### 6.3 `ReportHost`：上报给谁、什么时候不落本地（已拍板 Q6，已实现）
 
-**现在的行为**：`ReportHostTool`（`ReportHostTool.cs:45-54`）把一条 finding 追加写入
-**OpenLoop 工作区**的 `.openloop/loop/findings.jsonl`，路径来自 `LoopScope.SourceRoot`
-（`WorkerSessionService.cs:231` 传的是 `LoopScope.SourceRoot`）。
+**现在的行为（已落地）**：`ReportHostTool`（`ReportHostTool.cs:64-126`）是三级投递，构造时收到三个落点参数——宿主工作区 `LoopScope.SourceRoot`、共享投递箱 `AppPaths.HostInboxDir`、本工作区（`WorkerSessionService.cs:449-452`）：
 
-**必须修的一处缺陷**：Bot 是成品部署，`<InstallRoot>/src/openloop` 通常不存在。
-`LoopScope.SourceRoot`（`LoopScope.cs:39-49`）在非开发布局下返回 `SourceSync.SourceRoot`
-= `<InstallRoot>/src/openloop`（`SourceSync.cs:128`），而 `FindingsLog.Append` 会
-`Directory.CreateDirectory`（`Findings.cs:136`）——**Bot 会凭空在安装目录里造一个
-`src/openloop/.openloop/loop/findings.jsonl`**，且没人会去那里处理它。所以 Bot 的 `ReportHost`
-不能直接沿用这个路径。
+1. **宿主工作区真实存在** → 直接写它的 `.openloop/loop/findings.jsonl`（正式壳里的 Worker 会话，原状）；
+2. **宿主不在场**（Bot 成品部署，`<安装根>/src/openloop` 通常不存在）→ 写共享投递箱 `%APPDATA%\OpenLoop\host-inbox\<id>.json`（`AppPaths.cs:39`），正式 OpenLoop 启动时 `LoopService.DrainHostInbox`（`LoopService.cs:256`）并入自己的账本；
+3. **投递箱也写不了** → 退回本工作区 findings，工具结果里明说「未上报，仅记本地」。
 
-**改法：上报给「接收方」，由接收方决定落点**。
-
-| 场景 | 上报目标 | 落地方式 |
-|---|---|---|
-| 正式壳里的 Worker 会话 | OpenLoop 工作区（现状） | 直接写 `LoopScope.SourceRoot/.openloop/loop/findings.jsonl` |
-| **Bot 会话** | 有正式 OpenLoop 在跑 → **投给它**；没有 → 退回本地 | 见下 |
-
-具体机制（按优先级，全部走 HTTP，不假设共享文件系统）：
-
-1. **首选：投给在场宿主**。Bot 壳启动时从 `runtime/shells.json`（§2.5）找 `kind=shell` 的正式壳；
-   找到就取它的 A 端点，`POST /api/sessions/<hostSession>/notice`（或专门的
-   `POST /api/host/report`）把 finding 直接送进正式壳的 OpenLoop 工作区会话/账本。
-   接收方（正式 OpenLoop）负责落账、分诊、派单——Bot 只负责上报。
-2. **次选：写共享投递箱**。没有正式壳在跑时，写 `%APPDATA%\OpenLoop\host-inbox\<id>.json`
-   （用户级目录，不是工作区，也不进安装目录）；正式 OpenLoop 下次启动时扫一次并并入 OpenLoop 工作区账本。
-   这样 Bot 不需要知道自己「应该」写哪个工作区，也不会在工作区里留垃圾。
-3. **兜底：本地 findings**。上面两条都不可达（用户级目录不可写等）才退回写本工作区
-   `.openloop/loop/findings.jsonl`，并在工具结果里明确说明「未上报，仅记本地」。
+> 早期设计曾打算「首选投给在场宿主，走专用 `POST /api/host/report`」并先扫 `shells.json` 找正式壳；**该 HTTP 上报通道没有实现**，`shells.json` 也不参与 `ReportHost`。实际交付的是上面的「直写宿主 / 共享投递箱 / 本地兜底」三级文件投递——同样做到 Bot 不在安装目录凭空造 `src/openloop/.openloop`，只是不经进程间 HTTP。此条记为「方案与落地不同」，以代码为准。
 
 **于是 Bot 的 findings 分工变成**：
 
@@ -702,14 +676,14 @@ v3 曾要求「配置会话与 Bot 不能同时起」，理由是「行为确定
 |---|---|---|---|
 | 1 | **读写分离 + 真锁**：`LocalActivation.Read/Sync`、A 本地读、`Ledger` 跨进程锁与撞版本重试 | `Service/Loop/LocalActivation.cs`、`LoopService.cs`、`WorkerSessionHost.cs`、`Core/Store/Ledger.cs` | 停掉 I 后 A 的新一轮仍有技能/规则（日志无「按全部关闭」）；两个进程同时 `Activate` 不抛版本冲突，且两次改动都在（§7.3 合并语义） |
 | 2 | **会话 `mode=bot`**：创建、快照、工具裁剪、提示词附录、本地入账、**会话存工作区** | `WorkerSessionHost.cs`、`WorkerSessionService.cs`、`BotRolePrompt.cs`、`Sessions/HostState.cs`、`Storage/ChatHistory.cs`（加 `root` 参数） | Bot 会话工具表里没有 `ReadSession`/`CollabStart`/`MarkFinding`；`.openloop/spool` 不堆积；Bot 会话写在 `.openloop/chats/`，`%APPDATA%\chats` 无新增 |
-| 3 | **`ReportHost` 改造**：投宿主 / 共享投递箱 / 本地兜底 | `ReportHostTool.cs`、`Service/Web/*`、`Service/Source/FindingReports.cs` | Bot 里 `ReportHost` 不再往安装目录造 `src/openloop/.openloop`；正式 OpenLoop 在跑时 finding 出现在它的账本里 |
+| 3 | **`ReportHost` 改造**：直写宿主 / 共享投递箱 / 本地兜底 | `Core/Tools/Builtin/ReportHostTool.cs`、`Core/Store/HostInbox.cs`、`Service/Source/LoopService.cs`、`Service/Runtime/AppPaths.cs` | Bot 里 `ReportHost` 不再往安装目录造 `src/openloop/.openloop`；宿主不在时 finding 进 `%APPDATA%\OpenLoop\host-inbox`，正式 OpenLoop 启动时并入账本 |
 | 4 | **Bot 壳**：参数、Mutex、「同工作区第二个 Bot」检查、`--bot-init`（含脚本生成与 `--portable`）、单会话窗口、菜单与命令裁剪 | `App/Program.cs`、`App/BotShell.cs`、`App/BotInit.cs`、`Service/BotLauncher.cs`、`App/MainForm.cs`、`App/SessionView.cs`、`Service/WorkspaceLease.cs` | `OpenLoop.exe -BotMode` 起来就是一个会话窗口（新会话）；`--bot-init` 幂等并生成对应平台脚本；`--portable` 拷入二进制；同工作区第二个 Bot 被拒绝 |
 | 5 | **工作区 settings 层**：`AppSettings.For(workspace)`、写回分流、设置窗口对接 | `Config/AppSettings.cs`、`App/SessionView.cs`、`App/SettingsForm*.cs` | Bot 里换模型不改全局 `settings.json`；保存后 `.openloop/settings.json` 出现且重启仍生效 |
 | 6 | **托盘**（两种形态共享） | `App/TrayIcon.cs`、`MainForm.OnFormClosing` | X 隐藏 + 双击恢复 + 托盘「退出」走二次确认；无残留图标 |
 | 7 | **多壳共存**：归属、`shells.json`、parent 迁移、Puppet 多实例寻址与端口扩容 | `Shell.Common/Supervisor.cs`、`Runtime/ParentWatch.cs`、`Shell/ShellHandoff.cs`、`App/PuppetHost.cs`、`Service/Web/PuppetBridge.cs`、`Service/Web/WebPuppet.cs` | 正式壳 + Bot 同时开：关任一不影响另一个；两个 Puppet 各自可探活；端口扩容后第 11 个 Bot 仍能起 |
-| 8 | **第三种会话视觉**：`UiIcons.Bot`、`UiStyle.Bot`、`SessionVisuals`、列表筛选 | `App/UiIcons.cs`、`App/UiStyle.cs`、`App/SessionVisuals.cs`、`App/Session.cs` | 普通壳里 Bot 会话显示机器人图标、可筛选、只读 |
-| 9 | **无头 Bot + Web 单会话页** | `App/Program.cs`（headless）、`Service/Web/WorkerApiHandler.cs`、`Assets/wwwroot/app.js` | `--headless` 打印 URL，打开只有一个会话；`node --check app.js` 通过 |
-| 9b | **TCF `BotSessions` 目标**：`Kind=botsessions` + `Editor=bottree`、`/tcf bot` 命令（仅 Bot 模式）、列表与只读轮次 | `App/TargetPane.cs`、`App/TargetPane.BotSessions.cs`（新）、`App/SessionView.cs`、`App/MainForm.Target.cs` | `/tcf bot` 左栏列出全部 Bot 会话（倒序），点开只读；agent 工具不参与（宿主读文件） |
+| 8 | **第三种会话视觉**：`UiIcons.Bot`、`SessionVisuals`、`SessionGrid` | `App/UiIcons.cs`、`App/SessionVisuals.cs`、`App/SessionGrid.cs`、`App/Session.cs` | 普通壳里 Bot 会话显示机器人图标（复用状态色，无独立 `UiStyle.Bot`）；列表筛选未在源码中明确核实（§5.3） |
+| 9 | **无头 Bot + Web 单会话页** | `OpenLoop.Shell/Program.cs`（`RunBotHeadless`，非 `App/Program.cs`）、`Service/Web/WorkerApiHandler.cs`、`Service/Web/Worker/BotRuntime.cs`、`Assets/wwwroot/app.js` | `OpenLoop -BotMode`（跨平台壳）打印 URL，打开只有一个会话；`node --check app.js` 通过 |
+| 9b | **TCF `BotSessions` 目标**：`Kind=botsessions` + `Editor=list`（非 `bottree`）、`/tcf bot` 命令（仅 Bot 会话）、列表与只读轮次 | `App/TargetPane.cs`、`App/TargetPane.BotSessions.cs`、`App/SessionView.cs`、`App/MainForm.Target.cs` | `/tcf bot` 左栏列出全部 Bot 会话（倒序），点开只读；agent 工具不参与（宿主读文件） |
 | 10 | **Harness 页 Bot 形态** | `App/HarnessView.cs` | 看不到演进/回滚/考核题，直配编辑可用 |
 | 12 | **Bot 自愈（重启）**：壳侧停滞/发呆/循环/连续失败检测 → 软停 → 重启（旧会话保留、新会话接手） | `App/BotShell.cs`、`Service/BotWatchdog.cs`（新）、`Config/AppSettings.cs`（或账本 `guard.bot_*`） | 让 Bot 进入假死（如断网让请求挂住）→ 超过 `guard.bot_stall` 后自动重启并开新会话；连续重启超过上限后托盘标红且不再重启 |
 | 13 | **启动脚本生成 + `--portable`**：`--bot-init` 按平台生成 `start-bot.cmd`/`.sh`、`--portable` 拷贝二进制 | `Service/BotLauncher.cs`（新，纯函数可单测）、`App/BotInit.cs` | `--bot-init` 后工作区出现对应平台的脚本且可双击启动；`--portable` 后同目录有 `OpenLoop.exe`+`backends\` 且 `install-root.txt` 不写 |
@@ -743,8 +717,8 @@ v3 曾要求「配置会话与 Bot 不能同时起」，理由是「行为确定
 
 **已定**（用户拍板或按推荐值）：
 
-1. `ReportHost` 用专用 `POST /api/host/report`。
-2. `limit.bot_skill_sync` 默认 0（只在启动与手动时 Sync）。
+1. `ReportHost` 采用「直写宿主工作区 / 共享投递箱 / 本地兜底」三级文件投递（**没有**专用 `POST /api/host/report`，见 §6.3）。
+2. 技能 Sync：启动时由 A 本地读（`LocalActivation.Read`）生效；托盘「重扫技能」手动触发 `LocalActivation.Sync`（`MainForm.cs:2270-2278`）。**`limit.bot_skill_sync` 周期扫描未实现**，见 §11.1 注记。
 3. Bot 会话标题只加图标，不加文字前缀。
 4. `Projects` 里登记过的工作区**不再拦**（v4 撤销了 v2 的历史痕迹判据，见 §7.0）。
 5. Bot 会话粒度：**每次启动一个新会话**（§5.1），旧的在 `.openloop/chats/` 累积。
@@ -758,11 +732,13 @@ v3 曾要求「配置会话与 Bot 不能同时起」，理由是「行为确定
 登记成特征并并进激活集（`SkillCatalog.cs:192-230`）。正式壳里 `Sync` 挂在 A 每轮收尾的
 `DrainSpool` 上（§4.2），所以「丢一个技能进目录，下一条消息就能用」。
 
-Bot 没有 I，`Sync` 只能由 Bot 壳来做。问题是**什么时候做**：
+**实现对照**：A 每轮读激活集已改成本地纯读 `LocalActivation.Read(request.Workspace)`（`WorkerSessionHost.cs:1188-1193`），不再问 I，I 不在也能带技能/规则跑。写侧 `LocalActivation.Sync`（`LoopService.cs:174-178`）由 I 在演进采纳/回滚/技能启停及 `DrainSpool` 时调用；Bot 工作区没有 I，Sync 由托盘「重扫技能」手动触发（`MainForm.cs:2270-2278`、`BotShell.cs` 传入的 `rescanSkills`）。
 
-- 启动时做一次 —— 必做，否则刚放进来的技能不生效；
-- 用户点「重扫技能」时做 —— 必做，托盘菜单里给一个手动入口；
-- **运行中每 N 轮做一次** —— 这是可选的，`N` 就是 `limit.bot_skill_sync`：
+Bot 的 Sync 时机设计如下：
+
+- 启动时读 —— 已实现（A 本地 `Read`）；
+- 用户点「重扫技能」时写 —— 已实现（托盘菜单，`TrayIcon.cs:51-52`）；
+- **运行中每 N 轮做一次**（`limit.bot_skill_sync`，`0` = 不做） —— **尚未实现**：源码里没有该账本键的读取点，Bot 运行期不会周期性 Sync。下面是设计意图，标作「计划」：
   - `0`（默认）= 不做周期扫描，只在启动与手动时 Sync。好处：Bot 运行期不碰账本，
     「写者只有 Bot 壳启动那一下」这件事最干净；坏处：往技能目录里丢新技能后，
     得点一次「重扫技能」或重启 Bot 才生效。
@@ -902,14 +878,13 @@ OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe 
 - Bot 会话是另一个 id，`mode=bot`，普通壳里只读（§6.2）。
 - 两者共享同一个 `.openloop`：账本、技能、prompts、findings 都是同一份——**这正是我们要的**，
   否则「配置期配的东西」和「运行期用的东西」会分叉。
-- 租约保证同一时刻只有一个写者：Bot 在跑时，正式壳不能在该工作区**新建**会话（§7.1 反向判定）；
-  要改配置就先停 Bot（托盘退出，租约释放）。
+- 租约**只防同工作区第二个 Bot**（v4，§7.1）：正式壳在 Bot 持租约时**仍可**在该工作区开会话、改配置、跑演进，不拦也不要求先停 Bot。并发写的正确性由账本跨进程锁 + 撞版本重试保证（§7.3）。
 
 ### 12.6 首次启动失败的常见原因（`--bot-init` 就该拦住）
 
 | 现象 | 原因 | 提示 |
 |---|---|---|
-| 起不来，日志说租约被占 | 该工作区的 Bot/正式壳还在跑 | 显示持有者 pid 与名字 |
+| 起不来，日志说租约被占 | 该工作区已有**另一个 Bot** 在跑（v4 只有这一种占用，`WorkspaceLease.Acquire`）；正式壳持租约不算占用 | 显示持有者 pid 与名字 |
 | 起不来，找不到 A | `install-root.txt` / `OPENLOOP_HOME` 指错，或 `backends/OpenLoop.A.exe` 缺失 | 显示探测过的路径，提示 `--a-path` 或重跑 `--bot-init` |
 | 起来了但模型不能用 | 全局 settings 没有密钥 | 指向设置窗口（Q4） |
 | 技能没生效 | `.openloop/skills/<name>/SKILL.md` 不完整 | 列出解析失败原因（`SkillCatalog.Active` 的 problems） |
@@ -933,8 +908,9 @@ OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe 
 | **会话历史** | **`%APPDATA%\OpenLoop\chats\<工作区路径哈希>.json`**（`ChatHistory.cs:175-184`） | ✘ 既不在工作区，又按**完整路径**取哈希 → 换机器/换目录都找不到 |
 | 密钥与全局设置（`settings.json` 的提供商与 DPAPI 密钥） | `%APPDATA%\OpenLoop\settings.json` | ✘ DPAPI 密文换机器/换用户必然解不开 |
 
-下面按这四样分别处理。**目标**：搬完之后 Bot 起来就是原来那个 Bot（同一份配置、同一段对话），
-只有密钥需要用户重新填一次。
+下面按这四样分别处理。**目标**：搬完之后 Bot 起来就是原来那份配置（同一份 harness），对话历史在每次启动的新会话里累积，只有密钥需要用户重新填一次。
+
+> 说明：§13.1 这张表是搬迁讨论期的**旧现状**盘点，当时设想 Bot 会话沿用 `%APPDATA%` 按完整路径哈希的落点。实际实现已改为 §13.3 的「Bot 会话直接存 `<workspace>/.openloop/chats/`」（`ChatHistory.BotRoot`，`ChatHistory.cs:189-192`），会话目录按工作区隔离、文件名只按会话 id 哈希（`ChatHistory.cs:194-197`），搬家不会让会话"消失"。下表保留原文仅供追溯，与实现冲突处**以 §13.3 为准**。
 
 ### 13.2 二进制：启动脚本不写死路径（改 §12.2）
 
@@ -1037,7 +1013,7 @@ Bot 会话：        <workspace>\.openloop\chats\<hash>.json        （新）
 ```
 
 **验收判据**（可自动核验）：把工作区拷到另一个路径 → 启动 Bot → 会话标题与最后一轮内容与搬迁前一致；
-`.openloop/loop/findings.jsonl` 条目数不变；`bot.json` 的 `sessionId` 不变；
+`.openloop/loop/findings.jsonl` 条目数不变；`bot.json` 的 `name` / `launchCount` 不变（注意 `bot.json` 本就没有 `sessionId` 字段，只有 `lastSessionId` 快捷入口——见 §5.1）；
 `%APPDATA%\OpenLoop\chats` 里没有新增该 Bot 的条目。
 
 ### 13.6 明确不做
@@ -1086,9 +1062,9 @@ Bot 会话：        <workspace>\.openloop\chats\<hash>.json        （新）
 
 | 项 | 值 |
 |---|---|
-| `TargetSpec.Kind` | `botsessions`（新增常量，与 `FolderKind`/`FileKind` 并列，`TargetPane.cs:18-28`） |
-| `TargetSpec.Editor` | `bottree`（新增，与 `EditorTree` 并列；`TargetPane.cs:31-35`） |
-| 入口命令 | `/tcf bot`（或 `/tcf botsessions`），**仅 Bot 模式可见**（`SessionView.BotMode` 时进命令表，§3.2） |
+| `TargetSpec.Kind` | `botsessions`（已实现常量 `TargetPane.BotSessionsKind`，与 `FolderKind`/`FileKind` 并列，`TargetPane.cs:34`） |
+| `TargetSpec.Editor` | **`list`**（`TargetPane.EditorList`，`TargetPane.cs:44`）——**不是** `bottree`。`BotSessionsSpec` 直接设 `Editor = EditorList`（`TargetPane.cs:224-237`） |
+| 入口命令 | `/tcf bot`，**仅 Bot 会话可见**（`SessionView.IsBotSession` 且在命令表里 append，`SessionView.cs:1562-1570,2783-2793`）；`/tcf botsessions` 这个别名未实现 |
 | 呈现 | 左栏一页：Bot 会话列表（不是树，是单列列表；仍走 `EditorTree` 那套 TreeView 容器，隐藏展开箭头） |
 | 行内容 | `启动时间 · 轮数 · 状态 · 首条用户消息摘要`，按启动时间**倒序**（最近的在最上） |
 | 交互 | 单击选中 → 右侧/下方显示该会话的轮次（复用 `ChatFlow` 只读渲染）；双击 = 在**独立窗口**里打开（undock） |
@@ -1120,8 +1096,9 @@ Worker 会话**，Bot 的历史就在这个会话里聚合展示。
 | 步 | 范围 | 难度 |
 |---|---|---|
 | 一期 | 在 Bot 会话列表里按**标题/首条消息/状态/时间**筛选（元数据级，`index.json` 已够） | 低，纯列表过滤 |
-| 二期 | 正文全文搜索（跨多个 `chats/<hash>.json`，每个几十 MB） | 中：要建一次倒排或至少逐文件流式扫描 + 结果高亮。建议**复用现有 `ReadSession` 的 `query` 能力**（`WorkerSessionHost.ReadTurns`，`WorkerApiHandler.cs:199-205` 已有按轮窗口 + 全文检索），对每个 Bot 会话调一次、合并结果。不新建索引文件 |
+| 二期 | 正文全文搜索（跨多个 `chats/<hash>.json`，每个几十 MB） | 中：要建一次倒排或至少逐文件流式扫描 + 结果高亮。建议**复用现有 `ReadSession` 的 `query` 能力**（`WorkerApiHandler.cs:248-253` 的 `GET /api/sessions/{id}/turns?query=...` → `WorkerSessionHost.ReadTurns` 已支持按轮窗口 + 全文检索），对每个 Bot 会话调一次、合并结果。不新建索引文件 |
 
+**实现对照（2026-12-12）**：入口 2 的「Worker 会话聚合展示 Bot 历史」在源码里未找到专门实现（会话总览按工作区读的是全局索引，Bot 会话存自己的 `index.json`，见 §13.3）；本节的筛选/全文搜索均为**设计意图，尚未实现**。`turns?query` 底层能力已存在（`WorkerApiHandler.cs:248-253`），只是没有接到 Bot 历史聚合上。
 一期先做，二期看实际使用频率再决定（不做倒排索引，避免为历史搜索维护一份派生数据）。
 
 ### 14.5 入口 3：文件系统

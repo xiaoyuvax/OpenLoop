@@ -30,7 +30,9 @@ namespace OpenLoop.Core.Tools.Builtin
         public string ParamsSchema =>
             "summary: string（要核验什么，一句话）; " +
             "evidence: string 可选（哪次改动引起：文件:行号、提交、现象）; " +
-            "suggestion: string 可选（怎么验：命令、Puppet 动作或操作步骤，以及预期结果）";
+            "suggestion: string 可选（怎么验：命令、Puppet 动作或操作步骤，以及预期结果）; " +
+            "verifyVersion: string 可选（换版目标版本号：当前运行版本低于它时该核验项被冻结，" +
+            "不能核验、不能改状态，直到换版达标；留空 = 没有版本门槛）";
 
         public bool IsReadOnly => false;
 
@@ -50,8 +52,12 @@ namespace OpenLoop.Core.Tools.Builtin
                     kind: "quality",
                     evidence: args.Str("evidence"),
                     suggestion: args.Str("suggestion"),
-                    regression: true);
-                return Task.FromResult(AgentToolResult.Success($"已记入回归核验清单 {id}（待分类）"));
+                    regression: true,
+                    verifyVersion: args.Str("verifyVersion"));
+                string frozen = string.IsNullOrWhiteSpace(args.Str("verifyVersion"))
+                    ? "（待分类）"
+                    : $"（换版目标 {args.Str("verifyVersion")}，待分类）";
+                return Task.FromResult(AgentToolResult.Success($"已记入回归核验清单 {id}{frozen}"));
             }
             catch (Exception ex)
             {

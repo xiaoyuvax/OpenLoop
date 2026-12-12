@@ -8,6 +8,7 @@ using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Models;
 using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Source;
 using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
 
@@ -314,11 +315,14 @@ namespace OpenLoop.Service.Loop
                     return;
                 }
 
-                // 与 LedgerForm 同一判据：回归核验项、未 verified/done、verify=puppet
+                // 与 LedgerForm 同一判据：回归核验项、未 verified/done、verify=puppet；
+                // 被「换版目标版本号」冻结的（当前运行版本未达标）不排队，换版后才纳入
+                var running = SourceSync.RunningVersion();
                 var entries = FindingTriage.Entries(workspace)
                     .Where(e => e.Finding?.Regression == true)
                     .Where(e => e.Status is not (FindingTriage.Verified or FindingTriage.Done))
                     .Where(e => string.Equals(e.Verify, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase))
+                    .Where(e => !FindingTriage.FrozenByVersion(e.VerifyVersion, running))
                     .ToList();
                 var state = AutoVerify.Load();
                 if (!AutoVerify.ShouldStart(settings.AutoVerify, settings.AutoVerifyRuns,

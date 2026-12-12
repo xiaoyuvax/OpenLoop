@@ -9,5 +9,11 @@ namespace OpenLoop.Core.Agent
         public string Summary { get; set; } = "";
         public int Before { get; set; }
         public int After { get; set; }
+
+        /// <summary>
+        /// 没有摘要、中段被确定性丢弃（上游压缩没压完）。宿主据此在折叠行里说明「较早对话已丢弃」，
+        /// 模型侧由 <see cref="AgentContext.HistoryOmittedHint"/> 明确要求用 ReadSession 读回本会话历史。
+        /// </summary>
+        public bool Omitted { get; set; }
     }
 }

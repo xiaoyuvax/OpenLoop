@@ -272,9 +272,16 @@ namespace OpenLoop.App.Remote
                 if (added.User != null)
                     added.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(added.UserText).Host;
                 // 位置 = 远端前面最后一个轮在本体里的位置之后（插入的轮也已回填进 matched，
-                // 下一轮自然算进去；顺序插入保证前 ri 个轮都已在本体里）
+                // 下一轮自然算进去；顺序插入保证前 ri 个轮都已在本体里）。
+                // 注意 matched[k] 可能是本轮修剪掉的 stale 轮（F-582c99a0）：它已被 RemoveTurns 从
+                // Book 里删除，IndexOf 返回 -1 会把 pos 打回 0、新轮插到会话头部 → 每拍重排、迟滞乱序。
+                // 跳过 Book 里已不存在的轮，pos 停在最后一个仍在 Book 里的已匹配轮之后。
                 int pos = 0;
-                for (int k = 0; k < ri; k++) pos = Host.Book.IndexOf(matched[k]) + 1;
+                for (int k = 0; k < ri; k++)
+                {
+                    int idx = Host.Book.IndexOf(matched[k]);
+                    if (idx >= 0) pos = idx + 1;
+                }
                 Host.Book.InsertTurn(pos, added);
                 // 回填匹配表：下面的映射循环按它取这一轮的本地对象（local 是插入前的快照，装不下新轮，
                 // 按位置取会越界；修剪过的轮 local 里也还留着，位置同样对不上）

@@ -1737,7 +1737,7 @@
     <value>窄模式</value>
   </data>
   <data name="NarrowModeHint" xml:space="preserve">
-    <value>聊天区收窄到工具条排满的宽度，两侧留白</value>
+    <value>聊天区收窄到工具条排满的宽度，两侧留白；隐藏滚动条，改用滚轮滚动</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理</value>
@@ -2869,6 +2869,15 @@
   </data>
   <data name="分类为 Puppet 核验" xml:space="preserve">
     <value>分类为 Puppet 核验</value>
+  </data>
+  <data name="设置换版目标版本号" xml:space="preserve">
+    <value>设置换版目标版本号</value>
+  </data>
+  <data name="换版目标版本号占位" xml:space="preserve">
+    <value>如 1.2.3；当前运行版本低于它时此条目被冻结，换版达标后解冻。留空 = 清除门槛</value>
+  </data>
+  <data name="LedgerFrozenTag" xml:space="preserve">
+    <value>冻结（换版未达标）</value>
   </data>
   <data name="已通过" xml:space="preserve">
     <value>已通过</value>

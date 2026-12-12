@@ -1273,7 +1273,8 @@ namespace OpenLoop.Service.Worker
                         turn.Notes.Add(new ChatNoteEntry
                         {
                             Kind = "compact",
-                            Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary)
+                            Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary,
+                                compaction.Omitted)
                         });
                     turn.Timeline = turn.TimelineRun?.Render() ?? turn.Timeline;
                     if (turn.TimelineRun != null) turn.TimelineRun.FeedAnswerTail(turn.Assistant);

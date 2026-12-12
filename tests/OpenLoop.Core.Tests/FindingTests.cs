@@ -208,4 +208,87 @@ public sealed class FindingTests : IDisposable
             .ExecuteAsync(new ToolArgs(new Dictionary<string, object> { ["summary"] = "x" }), default);
         Assert.False(noHost.Ok);
     }
+
+    // ── 换版目标版本号（回归核验冻结） ───────────────────────────────
+
+    [Fact]
+    public void FrozenByVersion_compares_running_against_target()
+    {
+        // 无目标 / 读不到运行版本 / 无法解析：都不冻结（宁放行不误冻）
+        Assert.False(FindingTriage.FrozenByVersion(null, "1.2.3"));
+        Assert.False(FindingTriage.FrozenByVersion("", "1.2.3"));
+        Assert.False(FindingTriage.FrozenByVersion("1.2.3", ""));
+        Assert.False(FindingTriage.FrozenByVersion("abc", "1.2.3"));
+
+        // 低于目标 → 冻结；等于 / 高于 → 解冻
+        Assert.True(FindingTriage.FrozenByVersion("1.2.0", "1.1.9"));
+        Assert.False(FindingTriage.FrozenByVersion("1.2.0", "1.2.0"));
+        Assert.False(FindingTriage.FrozenByVersion("1.2.0", "1.3.0"));
+
+        // 预发布/构建后缀只取数字点分段比较
+        Assert.True(FindingTriage.FrozenByVersion("1.2.0-beta1", "1.1.9"));
+        Assert.False(FindingTriage.FrozenByVersion("1.2.0+build5", "1.2.1"));
+    }
+
+    [Fact]
+    public void VerifyVersion_survives_triage_append_and_is_sticky()
+    {
+        string id = FindingsLog.Append(_root, "换版后核验", regression: true, verifyVersion: "1.2.0");
+
+        // 落账字段可读
+        var entry = Assert.Single(FindingTriage.Entries(_root), e => e.Finding.Regression);
+        Assert.Equal("1.2.0", entry.VerifyVersion);
+
+        // triage 追加的 verifyVersion 优先（sticky），可事后设置/更新
+        FindingTriage.Append(_root, id, status: null, verifyVersion: "1.3.0", note: "用户手动设置");
+        entry = Assert.Single(FindingTriage.Entries(_root), e => e.Finding.Regression);
+        Assert.Equal("1.3.0", entry.VerifyVersion);
+    }
+
+    [Fact]
+    public async Task MarkFinding_rejects_verify_when_frozen_by_version()
+    {
+        string id = FindingsLog.Append(_root, "换版后核验", regression: true, verifyVersion: "9.0.0");
+
+        // 运行版本 1.0.0 低于目标 9.0.0：核验通过 / 未通过 / 分类都被拒
+        var tool = new MarkFindingTool(_root, runningVersion: "1.0.0");
+        var pass = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["status"] = "verified"
+        }), default);
+        Assert.False(pass.Ok);
+
+        var fail = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["verify"] = "failed"
+        }), default);
+        Assert.False(fail.Ok);
+
+        var classify = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["verify"] = "puppet"
+        }), default);
+        Assert.False(classify.Ok);
+
+        // 删除（dropped = 放弃核验）放行
+        var drop = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["status"] = "dropped"
+        }), default);
+        Assert.True(drop.Ok, drop.Error);
+    }
+
+    [Fact]
+    public async Task MarkFinding_allows_verify_once_version_reached()
+    {
+        string id = FindingsLog.Append(_root, "换版后核验", regression: true, verifyVersion: "1.2.0");
+
+        // 达标（1.2.0 ≥ 1.2.0）：核验通过放行
+        var tool = new MarkFindingTool(_root, runningVersion: "1.2.0");
+        var pass = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["status"] = "verified"
+        }), default);
+        Assert.True(pass.Ok, pass.Error);
+    }
 }

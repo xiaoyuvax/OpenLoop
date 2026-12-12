@@ -870,7 +870,9 @@ namespace OpenLoop.App
             _table.Refresh();
         }
 
-        internal bool HasRunningRow() => _rows.Any(r => SessionVisuals.IsRunning(r.Owner));
+        // 与 Tab 页同源：对活视图判 IsRunning。不能用 Owner 单点判——Loop 行的 Owner 是 LoopRef，IsRunning 认不出，跑着的 Loop 就不会呼吸。
+        internal bool HasRunningRow() => _rows.Any(r =>
+            SessionVisuals.IsRunning(r.Owner) || SessionVisuals.IsRunning(r.Live) || SessionVisuals.IsRunning(r.LiveLoopView));
 
         private static AntdUI.ICell[] ActionCells(Row row)
         {

@@ -32,6 +32,9 @@ namespace OpenLoop.Core.Agent
         /// <summary>下一次「已用 N 步」提示的步数：到点提醒一次后按间隔往后推。</summary>
         public int StepHintAt { get; set; }
 
+        /// <summary>下一次「已跑 N 分钟」提示的墙钟时间（UTC）；到点提醒一次后按间隔往后推。</summary>
+        public DateTime? StepHintElapsedAt { get; set; }
+
         public int MaxSteps { get; set; } = new AgentPolicy().MaxSteps;
 
         /// <summary>MaxSteps ≤ 0 表示不设上限；到限判断只走这一处。</summary>
@@ -59,6 +62,9 @@ namespace OpenLoop.Core.Agent
 
         public int ExplorationStreak { get; set; }
         public int ExplorationNudges { get; set; }
+
+        /// <summary>自上次有效进展以来的步数，只增不减；有效进展（写操作成功）才清零。</summary>
+        public int StepsSinceProgress { get; set; }
 
         /// <summary>最近几批工具结果的指纹：同一批结果重复出现（换参数读到同样的内容）计为「没有新信息」。</summary>
         public HashSet<string> SeenResults { get; } = new(StringComparer.Ordinal);

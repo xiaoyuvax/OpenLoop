@@ -49,7 +49,15 @@ namespace OpenLoop.Core.Reasoning
             var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
 
-            await process.StandardInput.WriteAsync(Render(messages));
+            // 外部进程可能立刻退出（如 `exit 3`）：写 stdin 时管道已被关闭会抛 IOException，
+            // 此时命令已经收场，写不进去正好符合预期——吞掉，交给下面的退出码判定。
+            try
+            {
+                await process.StandardInput.WriteAsync(Render(messages));
+            }
+            catch (System.IO.IOException)
+            {
+            }
             process.StandardInput.Close();
 
             try

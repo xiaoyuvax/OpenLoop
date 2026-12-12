@@ -1,7 +1,7 @@
 # 设计：TCF —— TargetCentricFacility（左栏文本编辑器与目标工具架构）
 
 > 状态：**架构定稿（2026-11-24，用户给出设计要求）；实现完成（2026-11-25）**；运行时验收需迭代换版后按 §8.3 执行，现状见 §8.1。
-> 非文本目标（svg / html / gltf）**设计定稿（2026-12-02，用户拍板）**：svg / html 已实现，gltf 待补（实现状态见 §10.11）。
+> 非文本目标（svg / html / gltf）**设计定稿（2026-12-02，用户拍板）；三类均已实现**（实现状态见 §10.11）。
 > 目标读者：实现者；也用于判断改动是否越界。
 
 ## 1. 定性
@@ -53,7 +53,7 @@ TCF 与 LoopApp 不是能力互斥，而是**可见性与启用时机**不同：
 （替换现在 `TargetDirective` 的那一句）：`target`、`sessionId`、路径、动作清单、保存语义。
 不新增消息类型、不唤醒空闲会话、不产生队列项；面板一关就自然消失。
 **不逐条重复**：同一目标只给一次，目标或改变规则的状态（只读页、磁盘已变、候选包、编辑器类型）变了才再给一次；
-换目标时开头交代「之前那条目标说明作废」，免得模型两条都认。6 个动作名、参数与行号基准都直给，
+换目标时开头交代「之前那条目标说明作废」，免得模型两条都认。动作名从 B 面 manifest 生成（所有 `Target*` 动作，当前 14 个），参数与行号基准直给，
 不要求 agent 先 `describe`；正文控制在一屏内（面板打开期间才付这份成本）。
 
 关闭时的未保存由壳的对话框就地处理（§4.3），**不发通知**——
@@ -91,8 +91,9 @@ TCF 不新增工具。
   `Puppet` 工具省略 `instance` 时自动填当前壳那个）。
 - Loop 会话在壳进程内：`target=self`。
 - 一个壳里有多个会话标签，Loop 会话也各有自己的面板（`LoopView`）。
-  **所有动作第一个参数 `sessionId`**，从启用提示里拿；缺省 = 当前标签，只用于手工调试
-  （后台会话缺省会改到用户正看的那个，绝不能靠缺省）。
+  **所有动作第一个参数 `sessionId`**，从启用提示里拿；**空 id 一律失败、不回落当前标签**
+  （`MainForm.Target.cs` 的 `OnTarget` / `TargetOpen` 对空 id 直接返回失败，宿主会注入 id）。
+  只有无参的 `TargetState` 属性取当前标签、供手工调试；后台会话绝不靠缺省。
 - 动作声明在 `MainForm`（partial），按会话转发给对应 `TargetPane`：
   照 `MainForm.OpenUi.cs` 的 `LoopApp*For` + `FindBrowserById` 模式加 `TargetPaneFor(sessionId)`。
   `[PuppetAction]` 只扫 DeclaredOnly，别指望在 `TargetPane` 上声明的动作自动出现在
@@ -105,8 +106,11 @@ TCF 不新增工具。
 
 ### 3.3 状态（JSON）
 
-字段：`kind`、`title`、`path`、`session`、`candidate`、`actual`、`visible`、`dirty`、
+字段（核心）：`kind`、`title`、`path`、`session`、`candidate`、`actual`、`visible`、`dirty`、
 `pendingSave`、`lines`、`chars`、`lastError`。
+Web/文件夹目标返回时还有：`editor`（text|svg|html|gltf|tree|list）、`folder`、`asset`、`sidecar`、
+`webgl`、`previewStale`、`persistent`、`idleBlocked`、`banner`、`status`、`isMarkdown`、
+`markdownRendered`、`language`、`diskChanged`（见 `TargetPane.StateObject`，`TargetPane.cs:1372`）。
 
 形态：动作返回里的 `state` 对象；`MainForm.TargetState` 属性是当前标签页的同一份 JSON
 （给 `get` / `state` 清单与手工排查用，后台会话不要依赖它）。
@@ -116,7 +120,14 @@ TCF 不新增工具。
 - `actual=true`（「实际」页，只读 trace）时编辑动作一律拒绝。
 - 没有绑定面板时返回最小状态（`session` 为空、`visible=false`），不抛异常。
 
-### 3.4 动作（6 个）
+### 3.4 动作（核心 6 个文本动作；全部动作 14 个）
+
+6 个文本/保存动作是 TCF 的核心，下表逐条定义；其余动作在后续章节展开：
+打开面板 `TargetOpen`（§10.8 / §11.1，含 `kind=prompt|agents|globalagents|file|folder`）、
+文件夹 `TargetFolderList/Create/Rename/Delete`（§11.2）、
+预览排查 `TargetPreviewDiagnostics/TargetPreviewEval` 与截图 `TargetShot`（§10.4/§10.5）。
+另外 `TargetStateFor(sessionId)` 是严格的状态查询属性（空 id 给空状态、不回落当前标签）；
+`TargetState`（无参）只给当前标签、仅供手工调试。
 
 全部返回 `OperationResult`；行号 **1-based 闭区间**，`toLine=0` 表示到末尾，
 越界返回失败（不静默钳制）。每次编辑是一个 undo 组（`BeginUpdate/EndUpdate`），保留光标位置。
@@ -238,8 +249,8 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 - `src/OpenLoop.App/TargetPane.cs` / `.Designer.cs`：**TCF 已实现**——缓冲就是编辑器文本；
   保存状态机（clean/dirty/pendingSave/failed）+ 基线 hash 冲突检测 + 原子写回（保 BOM/CRLF）；
   关闭=折叠（脏内容三选一：保存/放弃/取消）；工具栏图标化并随 undock 一起搬；保存按钮承载四态。
-- `src/OpenLoop.App/MainForm.Target.cs`：6 个 Puppet 动作（`sessionId` 转发到对应会话面板）
-  + `TargetState` 状态属性；动作返回统一 `OperationResult`，`data.state` 带完整状态。
+- `src/OpenLoop.App/MainForm.Target.cs`：原 6 个 Puppet 动作（`sessionId` 转发到对应会话面板，
+  现已扩到 14 个，见 §3.4）+ `TargetState` / `TargetStateFor` 状态属性；动作返回统一 `OperationResult`，`data.state` 带完整状态。
 - `src/OpenLoop.Core/Agent/TargetText.cs`：行号编辑纯函数（翻页读取、区间替换），有单测
   （`tests/OpenLoop.Core.Tests/TargetTextTests.cs`）。
 - 启用提示：`TargetPane.Prompt(target)` 从 B 面 manifest 生成动作清单；Worker 用 `target=shell`、
@@ -277,7 +288,8 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 - **不做强制覆盖**：冲突只能 Reload 后重做。
 - **不做 Undo 动作**：回滚用反向替换。
 - **不做多缓冲**：切 Kind 有脏内容时三选一。
-- 非文本 Kind（svg / gltf / 网页）见 §10：方案已定，尚未实现。
+- 非文本 Kind（svg / gltf / 网页）见 §10：方案已定，**svg / html / gltf 均已实现**（§10.11）；
+  仍待补的只有 glTF 覆盖层烘焙回资产（`GLTFExporter`）与 Draco / KTX2 / meshopt 解码器。
 
 ## 10. Web 呈现：SVG / HTML / glTF（三类均已实现）
 
@@ -341,8 +353,8 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
   `.gltf`/`.glb` → gltf，其余 → text。
 - `Path` 的含义按编辑器定：svg/html 就是源文件；gltf 时 `Path` = sidecar（可写）、
   `Asset` = 模型文件（只读）。状态与提示分别报两个路径，不只报一个。
-- 寻址与白名单不动：`TargetSpec.File()`（`TargetPane.cs:77`）只校验传进来的那一个路径是否在
-  工作区根下，gltf 用它校验模型（`Asset`）；sidecar 由宿主固定在
+- 寻址与白名单不动：`TargetSpec.FileSpec` / `FromPath`（`TargetPane.cs:158,176`；路径模糊解析走 §11 的
+  `TargetPathResolver`）只校验传进来的路径是否在工作区根下，gltf 用它校验模型（`Asset`）；sidecar 由宿主固定在
   `<workspace>/.openloop/tcf/` 下生成，本身就在工作区内，不需要第二条放行规则。
   `SessionView.SyncTarget` / `LoopView.SyncTarget` 对 `FileKind` 直接早退，三类编辑器
   都不登记账本、不参与 A/B 评测。
@@ -398,17 +410,18 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 
 ### 10.7 资产与迭代
 
-- 仓库新增 `src/TCF/runtime/`：`viewer.html` / `viewer.js` / `viewer.css` /
-  `three/`（`three.module.min.js` + `GLTFLoader.js` + `BufferGeometryUtils.js` +
-  `SkeletonUtils.js` + `OrbitControls.js`）+ `LICENSE`（MIT）。
-- 运行位置 `%APPDATA%\OpenLoop\tcf\runtime`，由迭代末尾的同步步骤（与 `LoopAppPaths.SyncSkill`
-  同处）拷过去。
-- **指纹门**：照 `VerifyTcfAssetsGate`（`src/OpenLoop.I/OpenLoop.I.csproj`）加
-  `src/OpenLoop.I/TcfAssets.cs` 的 `Hash`。该目录不是版本节点，不同步指纹 I 就不升版、迭代不会发这批资产——硬约束。
-  指纹放 I 是因为 Web 壳跨平台没有 WinForms 壳；I 每平台都在，跟着 I 迭代发资产。
+- 仓库目录 `src/OpenLoop.Assets/tcf/`：`viewer.html` / `viewer.js` / `viewer.css` /
+  `three/`（`three.module.min.js` + `loaders/GLTFLoader.js` + `controls/OrbitControls.js` 等）+ `LICENSE`（MIT）。
+- 运行位置 `%APPDATA%\OpenLoop\tcf\runtime`，由迭代末尾的同步步骤（`TcfPaths.SyncRuntime`，与 `LoopAppPaths.SyncSkill`
+  同处）拷过去；壳从 `AppPaths.TcfRuntimeDir` 读，不从仓库读。
+- **资产已是版本节点**：`src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj` 带自己的 `<Version>`，
+  迭代升版由版本图（`VersionGraph` 的 `tcf` 节点）与 `IterationRunner.UnexpectedChanges` 管理——
+  改该目录算本轮计划内，会随节点升版同步发布。早期设计里的 `src/OpenLoop.I/TcfAssets.cs` +
+  `VerifyTcfAssetsGate` 指纹门已随这次迁移删除（`IterationRunner.cs:359-367` 把这三个 I 侧
+  指纹文件的删除列为计划内）；「资产放 I 侧、跟 I 迭代发」是迁移前的旧方案。
 - three.js 是 ESM 包：viewer 页用 `<script type="module">` + import map。Draco / KTX2 / meshopt
   解码器默认不带，遇到 `extensionsRequired` 给明确错误（「该资产用了 Draco，当前预览不支持」），
-  不静默渲染空白。
+  不静默渲染空白（`three/loaders/GLTFLoader.js`）。
 
 ### 10.8 入口
 
@@ -425,7 +438,7 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 2. `TargetPreviewView`（虚拟域、导航白名单、无桥）+ `TargetShot` + 闲置回收（§10.6），svg 一并验证。
 3. **html**（预览走磁盘 + 脏提示）。
 4. **gltf**：viewer 页（three + GLTFLoader + OrbitControls）、首开 dump 骨架、覆盖层保存。
-5. 资产同步 + 指纹门 + 文档与 `AGENTS.md` 一句话。
+5. 资产同步 + 版本节点升版 + 文档与 `AGENTS.md` 一句话。
 
 ### 10.10 验收
 
@@ -443,16 +456,19 @@ TCF 不进系统提示词、不进常设工具表——未启用时 agent 不知
 ### 10.11 实现状态（2026-12-02）
 
 - 已实现：svg / html / **gltf** 三类 `TargetSpec.Editor` + 预览面
-  （`src/TCF/runtime/viewer.*` + `three/`，虚拟域 `tcf.local` / `tcf-asset.local`，无页面→宿主通道）、
+  （`src/OpenLoop.Assets/tcf/viewer.*` + `three/`，虚拟域 `tcf.local` / `tcf-asset.local`，无页面→宿主通道）、
   「预览 / 源码」两页、`TargetShot`、闲置回收（`limit.browser_idle`，脏面板只标 `idleBlocked`）、
-  `/target <路径> [要求]`、运行时资产发布（`TcfPaths.SyncRuntime`，迭代步骤 `tcf` →
+  `/tcf <路径> [要求]`、运行时资产发布（`TcfPaths.SyncRuntime`，迭代步骤 `tcf` →
   `%APPDATA%\OpenLoop\tcf\runtime`）。
 - gltf 细节：首开由渲染器 dump 节点骨架到覆盖层 sidecar（`<workspace>/.openloop/tcf/`），
   覆盖层改动在内存里即时叠加到资产预览；保存只写覆盖层、资产文件 hash 不变。
-- 指纹门已落地：`src/OpenLoop.I/TcfAssets.cs` 的 `Hash` + `VerifyTcfAssetsGate`（`OpenLoop.I.csproj`），
-  改 `src/TCF/runtime` 不更新指纹会直接编译失败，迭代因此会同步新资产。
-- 直接跑工作树（不迭代）时预览资产不会自动发布：手工把 `src/TCF/runtime` 拷到
+- 资产已独立成版本节点：`src/OpenLoop.Assets/tcf/`（`OpenLoop.Assets.Tcf.csproj` 带 `<Version>`），
+  迭代随节点升版同步发布；旧的 I 侧指纹门（`TcfAssets.cs` / `VerifyTcfAssetsGate`）已删除（见 §10.7）。
+- 直接跑工作树（不迭代）时预览资产不会自动发布：手工把 `src/OpenLoop.Assets/tcf` 拷到
   `%APPDATA%\OpenLoop\tcf\runtime`，否则面板提示「缺少 TCF 预览资产」。
+- 另已实现（2026-12 后续增补）：md 文件的「Markdown 渲染 / 源码」视图切换（`IsMarkdown` +
+  `MarkdownTextBox`，`TargetPane.cs:80,882`）；文件夹目标树形管理器与 `TargetFolder*` 动作（§11）；
+  Bot 形态的 `/tcf bot` 只读历史列表（`BotSessionsKind`，`TargetPane.cs:34,224`）。
 
 ## 11. 文件夹目标与路径解析（2026-12-06）
 

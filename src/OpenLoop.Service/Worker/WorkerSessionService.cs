@@ -229,7 +229,8 @@ namespace OpenLoop.Service.Worker
                     .Concat(CollabTools.For(request.Collab, request.SessionId, includeReadSession: false))
                     .Concat(CollabTools.Read(request.SessionReader, request.SessionId))
                     .Concat(WorkerScopeRules.LoopApp(workspace, request.SessionId))
-                    .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
+                    .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
+                        settings.ImageProfile))
                     // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost
                     .Concat(BotToolSubset(request.Mode, workspace, approve)),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,

@@ -77,6 +77,8 @@ namespace OpenLoop.App
                 : (entry.Target ?? FindingTriage.Unknown) + Localization.T("LedgerSelfReportedSuffix")));
             if (finding.Regression)
                 sb.AppendLine(Localization.T("核验: ") + VerifyText(entry));
+            if (finding.Regression && !string.IsNullOrWhiteSpace(entry.VerifyVersion))
+                sb.AppendLine(Localization.T("换版目标版本号: ") + entry.VerifyVersion);
             if (!string.IsNullOrWhiteSpace(entry.Batch))
                 sb.AppendLine(Localization.T("批次: ") + entry.Batch);
             if (!string.IsNullOrWhiteSpace(finding.Kind))

@@ -52,6 +52,17 @@ namespace OpenLoop.Service.Web
                 });
             }
 
+            // Web 会话工具栏选的生图档位：存全局 settings，A/I 都读同一份，下一轮构造工具时生效
+            if (method == "POST" && parts.Length == 2 && parts[1] == "image-profile")
+            {
+                var body = ReadBody<ImageProfileRequest>(req);
+                if (body == null) return Json(req, new { ok = false }, 400);
+                var settings = AppSettings.Load();
+                settings.ImageProfile = body.Profile ?? "";
+                settings.Save();
+                return Json(req, new { ok = true });
+            }
+
             // Web 壳的 LoopApp 侧栏页（F-ef81f25b 最小可用版）：列出会话工作区 LoopApps 下的应用，
             // 再用 /api/loopapps/file 代理读应用目录里的文件（浏览器不能直接读本地文件）。
             // 相对资源走 rel 参数（index.html 里 src="./runtime/x" 这类由前端在打开时改写成绝对 URL）。
@@ -156,6 +167,10 @@ namespace OpenLoop.Service.Web
                     images = Media.MediaModels.ImageModels(settings)
                         .Select(m => new { id = m.Id, name = m.Name ?? m.Id, free = m.IsFree })
                         .ToArray(),
+                    imageProfiles = Media.ImageProfiles.Options
+                        .Select(o => new { value = o.Key, label = o.Label })
+                        .ToArray(),
+                    imageProfile = settings.ImageProfile ?? "",
                     recent = settings?.RecentModels ?? []
                 });
             }
@@ -638,6 +653,11 @@ namespace OpenLoop.Service.Web
         {
             /// <summary>上下文上限 token 数，0 = 自动（目录 / 内置表）。</summary>
             public int Limit { get; set; }
+        }
+
+        private sealed class ImageProfileRequest
+        {
+            public string Profile { get; set; }
         }
 
         /// <summary>「清理临时产物」请求体：勾选的类目名（.openloop\tmp 下的子目录名）。</summary>

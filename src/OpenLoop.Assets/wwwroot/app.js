@@ -181,7 +181,10 @@ const EN = {
   "撤回": "Retract",
   "全部提供商": "All providers",
   "模型": "Model",
-  "生图模型": "Image model",
+  "生图参数": "Image parameters",
+  "生图模型 / 参数": "Image model / parameters",
+  "应用": "Apply",
+  "服务": "Provider",
   "只看免费": "Free only",
   "努力 Auto": "Effort Auto",
   "发送": "Send",
@@ -463,6 +466,17 @@ const EN = {
   "所有 Worker 会话": "All Worker sessions",
   "所有 Loop 会话": "All Loop sessions",
   "平铺视图": "Tiled view",
+  "关系视图": "Lineage view",
+  "关系图加载失败：": "Failed to load lineage: ",
+  "刷新关系图": "Reload lineage",
+  "截断了 {n} 个会话": "Truncated {n} sessions",
+  "当前工作区没有会话": "No sessions in this workspace",
+  "投诉": "Complain",
+  "分叉": "Fork",
+  "转交": "Transfer",
+  "新建": "New",
+  "目标编辑": "Target edit",
+  "旁路": "Aside",
   "表格视图": "Table view",
   "加入平铺视图": "Add to tiled view",
   "没有打开的会话": "No open sessions",
@@ -1128,6 +1142,210 @@ function TiledPage({ rows, drafts, onClose, onOpen }) {
       rows.map(row => h(Tile, { key: row.key, row, drafts, onClose, onOpen }))));
 }
 
+// ---------------- 关系视图（与 WinForms 的 SessionGraphView 同一数据与布局规则） ----------------
+
+// 用途常量 → 界面文案：连线上标衍生原因（与 SessionLineage 的 Purpose 常量对齐）
+const LINEAGE_PURPOSE = {
+  complain: () => t('投诉'),
+  fork: () => t('分叉'),
+  transfer: () => t('转交'),
+  collab: () => t('协作'),
+  new: () => t('新建'),
+  'target-edit': () => t('目标编辑'),
+  btw: () => t('旁路')
+};
+
+// lineage 按「根在左、子往右」分列，同列纵向堆叠、整列按最宽节点等宽、各列垂直居中。
+// 与 WinForms SessionLineageLayout.Build 同一套规则（gapX=190/gapY=18/margin=28），
+// 差别只在节点尺寸用固定宽高估算（浏览器里量文本要挂载后才准，这里直接给保守值）。
+function layoutLineage(nodes, edges) {
+  const GAP_X = 190, GAP_Y = 18, MARGIN = 28;
+  const W = 220, H = 64;
+  const byId = new Map();
+  const order = [];
+  for (const n of nodes || []) {
+    if (!n || !n.id || byId.has(n.id)) continue;
+    byId.set(n.id, n);
+    order.push(n);
+  }
+  const index = new Map(order.map((n, i) => [n.id, i]));
+  const count = order.length;
+  const children = Array.from({ length: count }, () => []);
+  const neighbours = Array.from({ length: count }, () => []);
+  const incoming = new Array(count).fill(0);
+  for (const e of edges || []) {
+    if (!e) continue;
+    const from = index.get(e.from), to = index.get(e.to);
+    if (from == null || to == null || from === to) continue;
+    incoming[to]++;
+    children[from].push(to);
+    neighbours[from].push(to);
+    neighbours[to].push(from);
+  }
+  // 先排根（无入边），再排环里剩下的（各自当根，保证每个节点都有位置）
+  const visited = new Array(count).fill(false);
+  const columns = [];
+  const pending = [];
+  for (let i = 0; i < count; i++) if (incoming[i] === 0) pending.push(i);
+  for (let i = 0; i < count; i++) if (incoming[i] !== 0) pending.push(i);
+  for (const root of pending) {
+    if (visited[root]) continue;
+    const stack = [[root, 0]];
+    while (stack.length) {
+      const [node, depth] = stack.pop();
+      if (visited[node]) continue;
+      visited[node] = true;
+      (columns[depth] = columns[depth] || []).push(node);
+      for (let k = children[node].length - 1; k >= 0; k--) {
+        const kid = children[node][k];
+        if (!visited[kid]) stack.push([kid, depth + 1]);
+      }
+    }
+  }
+  // 衍生关系 = 无向连通分量：同一条 lineage 同色，孤立会话各自一色
+  const branch = new Array(count).fill(-1);
+  let branchCount = 0;
+  for (let i = 0; i < count; i++) {
+    if (branch[i] >= 0) continue;
+    const queue = [i];
+    branch[i] = branchCount;
+    for (let q = 0; q < queue.length; q++) {
+      const cur = queue[q];
+      for (const next of neighbours[cur]) {
+        if (branch[next] >= 0) continue;
+        branch[next] = branchCount;
+        queue.push(next);
+      }
+    }
+    branchCount++;
+  }
+  // 列尺寸：同列等宽（取最宽）、高 = 节点高之和 + 间隔
+  const colWidth = columns.map(col => Math.max(...col.map(i => W)));
+  const colHeight = columns.map(col => H * col.length + GAP_Y * (col.length - 1));
+  const canvasHeight = Math.max(0, ...colHeight);
+  const placements = [];
+  let x = MARGIN;
+  for (let d = 0; d < columns.length; d++) {
+    let y = MARGIN + (canvasHeight - colHeight[d]) / 2; // 各列垂直居中，像横着长的树
+    for (const node of columns[d]) {
+      placements.push({ id: order[node].id, x, y, w: colWidth[d], h: H, branch: branch[node] });
+      y += H + GAP_Y;
+    }
+    x += colWidth[d] + GAP_X;
+  }
+  return {
+    nodes: placements,
+    width: columns.length === 0 ? 0 : x - GAP_X + MARGIN,
+    height: canvasHeight + MARGIN * 2,
+    branchCount
+  };
+}
+
+// 按 lineage（分支号）取色：像 SessionLineageColors 那样每条 lineage 固定一色，子会话继承
+const LINEAGE_PALETTE = ['#1677ff', '#52c41a', '#faad14', '#eb2f96', '#722ed1', '#13c2c2', '#fa541c', '#2f54eb'];
+
+function RelationView({ nodes, workspace, onOpen, roleOf }) {
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [graph, setGraph] = useState(null);
+
+  // 可见会话 = 当前标签栏开着的 ∪ 正在跑的（与 WinForms SessionGraphView 同一口径），
+  // 再按当前工作区过滤：project 选中的工作区才上图（空 = 全部）。
+  const visible = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    for (const n of nodes || []) {
+      if (!n || !n.id || seen.has(n.id)) continue;
+      if (workspace && (n.workspace || '') !== workspace) continue;
+      seen.add(n.id);
+      out.push({ id: n.id, title: n.title || n.id, role: roleOf(n), workspace: n.workspace || '' });
+    }
+    return out;
+  }, [nodes, roleOf, workspace]);
+
+  const load = async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      const res = await post('/api/sessions/lineage', { nodes: visible });
+      if (!res || !res.nodes) throw new Error(res?.error || t('关系图加载失败：') + 'empty');
+      setGraph(res);
+    } catch (e) {
+      setErr(t('关系图加载失败：') + e.message);
+      setGraph(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, []); // 打开视图拉一次；刷新按钮手动重拉
+
+  const colored = useMemo(() => {
+    if (!graph || !graph.nodes) return null;
+    const laid = layoutLineage(graph.nodes, graph.edges || []);
+    const colorOf = id => LINEAGE_PALETTE[(laid.nodes.find(p => p.id === id) || {}).branch % LINEAGE_PALETTE.length];
+    return { laid, colorOf };
+  }, [graph]);
+
+  if (err) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+    h(Empty, { description: err }));
+  if (!visible.length) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+    h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('当前工作区没有会话') }));
+  if (loading && !colored) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+    h(Muted, null, t('读取中…')));
+
+  const edgeLines = [];
+  for (const e of graph?.edges || []) {
+    const a = colored.laid.nodes.find(p => p.id === e.from);
+    const b = colored.laid.nodes.find(p => p.id === e.to);
+    if (!a || !b) continue;
+    const label = LINEAGE_PURPOSE[e.purpose] ? LINEAGE_PURPOSE[e.purpose]() : (e.purpose || '');
+    edgeLines.push({ a, b, label, color: colored.colorOf(e.from) });
+  }
+  const W = colored.laid.width, H = colored.laid.height;
+
+  return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 } },
+    h('div', { style: { flex: 'none', padding: '8px 16px', display: 'flex', gap: 8, alignItems: 'center' } },
+      h(Button, { size: 'small', loading, onClick: load }, t('刷新关系图')),
+      graph && graph.dropped > 0
+        ? h(Muted, null, tf('截断了 {n} 个会话', { n: graph.dropped }))
+        : null),
+    h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
+      h('svg', {
+        width: W, height: H, viewBox: '0 0 ' + W + ' ' + H,
+        style: { display: 'block', minWidth: W, minHeight: H }
+      },
+        edgeLines.map((e, i) => h('g', { key: 'e' + i },
+          h('line', {
+            x1: e.a.x + e.a.w, y1: e.a.y + e.a.h / 2,
+            x2: e.b.x, y2: e.b.y + e.b.h / 2,
+            stroke: e.color, strokeWidth: 1.5
+          }),
+          e.label
+            ? h('text', {
+              x: (e.a.x + e.a.w + e.b.x) / 2,
+              y: (e.a.y + e.a.h / 2 + e.b.y + e.b.h / 2) / 2 - 4,
+              fontSize: 11, fill: '#8c8c8c', textAnchor: 'middle'
+            }, e.label)
+            : null)),
+        colored.laid.nodes.map(p => {
+          const n = (graph?.nodes || []).find(x => x.id === p.id) || {};
+          const color = colored.colorOf(p.id);
+          return h('g', {
+            key: p.id, onClick: () => onOpen(p.id),
+            style: { cursor: 'pointer' },
+            title: n.id + (n.workspace ? ' · ' + n.workspace : '')
+          },
+            h('rect', {
+              x: p.x, y: p.y, width: p.w, height: p.h, rx: 8,
+              fill: color + '1a', stroke: color, strokeWidth: 1.5
+            }),
+            h('text', { x: p.x + 12, y: p.y + 26, fontSize: 13, fontWeight: 600, fill: '#333' },
+              (n.title || n.id || '').slice(0, 26)),
+            h('text', { x: p.x + 12, y: p.y + 46, fontSize: 11, fill: '#8c8c8c' }, p.id))
+        }))));
+}
+
 // ---------------- 会话页 ----------------
 
 // 宿主声明的首句（与 WinForms ChatFlow 同一套锚点）：预算/上限、空正文/拦截、停止/中断、压缩进度。
@@ -1388,7 +1606,7 @@ function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, r
     looseNotes);
 }
 
-function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot, onModel, onDelete, reloadModels,
+function SessionPage({ snapshot, models, recent, images, imageProfiles = [], imageProfile = '', onImageProfile, activeId, shot, setShot, onModel, onDelete, reloadModels,
   base = '/api/sessions', role = 'worker', caps }) {
   const loop = role === 'loop';
   const [text, setText] = useState('');
@@ -1413,7 +1631,9 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
   const [selTurns, setSelTurns] = useState([]);        // 逐轮选择：勾选的轮次下标（selectMode 开启时出现）
   const [files, setFiles] = useState([]);
   const [imageModel, setImageModel] = useState('');
-  const [imageOpen, setImageOpen] = useState(false);
+  const [profile, setProfile] = useState(imageProfile || '');
+  useEffect(() => setProfile(imageProfile || ''), [imageProfile]);
+  const changeProfile = v => { setProfile(v); onImageProfile?.(v); };
   const chatRef = useRef(null);
   const answerRef = useRef(null);
   const inputRef = useRef(null);   // 输入框实例：进入编辑态时聚焦并把光标放到末尾
@@ -2080,17 +2300,23 @@ function SessionPage({ snapshot, models, recent, images, activeId, shot, setShot
         })
       : h(Input, { value: model, onChange: e => setModel(e.target.value), onBlur: () => pickModel(model), placeholder: t('模型'), style: { width: 280 } }),
     imageChoices.length
-      ? h('span', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-          h(Button, {
-            size: 'small', title: t('生图模型'), type: imageOpen ? 'primary' : 'default',
-            onClick: () => setImageOpen(v => !v)
-          }, '🖼'),
-          imageOpen ? h(Select, {
-            value: imageModel || undefined, onChange: setImageModel, style: { width: 200 },
-            showSearch: true, optionFilterProp: 'label', placeholder: t('生图模型'),
-            options: imageChoices
-          }) : null)
-      : null,
+      ? h(Dropdown, {
+          trigger: ['click'], placement: 'topLeft',
+          menu: {
+            items: [
+              { type: 'group', label: t('生图模型'), children: imageChoices.map(m => ({
+                key: 'm:' + m.value, label: m.label, icon: m.value === imageModel ? '✓' : undefined
+              })) },
+              { type: 'divider' },
+              { type: 'group', label: t('生图参数'), children: (imageProfiles.length ? imageProfiles : [{ value: 'auto', label: t('自动（模型默认）') }]).map(p => ({
+                key: 'p:' + p.value, label: p.label, icon: p.value === profile ? '✓' : undefined
+              })) }
+            ],
+            onClick: ({ key }) => key.startsWith('m:') ? setImageModel(key.slice(2)) : changeProfile(key.slice(2))
+          }
+        },
+          h(Button, { size: 'small', title: t('生图模型 / 参数') }, '🖼'),
+        ) : null,
     h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
       t('只看免费'),
       h(Switch, { size: 'small', checked: freeOnly, onChange: setFreeOnly })),
@@ -3718,6 +3944,12 @@ function App() {
   const [caps, setCaps] = useState(null);
   const [models, setModels] = useState([]);
   const [images, setImages] = useState([]);
+  const [imageProfiles, setImageProfiles] = useState([]);
+  const [imageProfile, setImageProfile] = useState('');
+  const changeImageProfile = useCallback(v => {
+    setImageProfile(v);
+    post('/api/image-profile', { profile: v }).catch(() => {});
+  }, []);
   const [recent, setRecent] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loopSessions, setLoopSessions] = useState([]);
@@ -3728,6 +3960,7 @@ function App() {
   // 不进 openloop.tabs：那两个是派生视图，刷新后按当前标签栏重建；平铺方块草稿按会话键存在这里。
   const [gridOpen, setGridOpen] = useState(false);
   const [tiledOpen, setTiledOpen] = useState(false);
+  const [lineageOpen, setLineageOpen] = useState(false);
   const drafts = useRef({});
   const [activeKey, setActiveKey] = useState('overview');
   const [snapshot, setSnapshot] = useState(null);
@@ -3792,7 +4025,7 @@ function App() {
 
   // Loop 会话与 Worker 会话同屏但不同端点：标签键带 loop: 前缀，运行态在 I（LoopSessionHost）
   const loopActive = activeKey.startsWith('loop:');
-  const specialView = activeKey === 'overview' || activeKey === 'loop' || activeKey === 'grid' || activeKey === 'tiled';
+  const specialView = activeKey === 'overview' || activeKey === 'loop' || activeKey === 'grid' || activeKey === 'tiled' || activeKey === 'lineage';
   const activeId = specialView ? null : (loopActive ? activeKey.slice(5) : activeKey);
   const activeBase = loopActive ? '/api/loop/sessions' : '/api/sessions';
 
@@ -3858,6 +4091,8 @@ function App() {
             const m = await api('/api/models');
             setModels(m?.models || []);
             setImages(m?.images || []);
+            setImageProfiles(m?.imageProfiles || []);
+            setImageProfile(m?.imageProfile || '');
             setRecent(m?.recent || []);
           } catch { /* 模型目录可能未就绪 */ }
         }
@@ -3870,6 +4105,8 @@ function App() {
       const m = await api('/api/models');
       setModels(m?.models || []);
       setImages(m?.images || []);
+      setImageProfiles(m?.imageProfiles || []);
+      setImageProfile(m?.imageProfile || '');
       setRecent(m?.recent || []);
     } catch { /* 目录重拉失败不挡操作 */ }
   };
@@ -4004,6 +4241,29 @@ function App() {
     return () => { alive = false; };
   }, [activeId, activeBase, activeKey]);
 
+  // Ctrl+1/2/3：切到表格/关系/平铺视图（已有该页则激活，没有则打开；与 MainForm.ProcessCmdKey 同一组，输入框里也生效）。
+  useEffect(() => {
+    if (botMode || !caps?.worker) return;
+    const onKey = e => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+      if (e.key === '1') {
+        e.preventDefault();
+        setGridOpen(true);
+        setActiveKey('grid');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        setLineageOpen(true);
+        setActiveKey('lineage');
+      } else if (e.key === '3') {
+        e.preventDefault();
+        setTiledOpen(true);
+        setActiveKey('tiled');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [botMode, caps]);
+
   useEffect(() => {
     let alive = true;
     // 页面状态每秒上报一次：内容没变就别发（指纹去重），页面在后台时降到 5 秒一次。
@@ -4100,6 +4360,7 @@ function App() {
   const onTabMenu = key => {
     if (key === 'tile' || key === 'addtile') { setTiledOpen(true); setActiveKey('tiled'); return; }
     if (key === 'grid') { setGridOpen(true); setActiveKey('grid'); return; }
+    if (key === 'lineage') { setLineageOpen(true); setActiveKey('lineage'); return; }
     if (key === 'openactive') {
       const running = [
         ...sessions.filter(s => s.state === 'running').map(s => s.id),
@@ -4130,8 +4391,10 @@ function App() {
     items: [
       // 平铺/表格视图：与 WinForms 一样挂在「会话」页（全局页）上，一级项，不进「打开」子菜单
       ...(!id ? [
-        { key: 'tile', label: t('平铺视图') },
-        { key: 'grid', label: t('表格视图') },
+        // 与 MainForm.OnTabMouseUp 同一组：表格视图 Ctrl+1、平铺视图 Ctrl+3、关系视图 Ctrl+2
+        { key: 'grid', label: h('span', null, t('表格视图'), h('span', { style: { marginLeft: 8, fontSize: 12, color: '#999' } }, 'Ctrl+1')) },
+        { key: 'tile', label: h('span', null, t('平铺视图'), h('span', { style: { marginLeft: 8, fontSize: 12, color: '#999' } }, 'Ctrl+3')) },
+        { key: 'lineage', label: h('span', null, t('关系视图'), h('span', { style: { marginLeft: 8, fontSize: 12, color: '#999' } }, 'Ctrl+2')) },
         { type: 'divider' }
       ] : []),
       // 会话页签：已有平铺页才给「加入平铺视图」（没有平铺页时单会话平铺没有意义）
@@ -4155,6 +4418,7 @@ function App() {
       if (key === 'close' && id) {
         if (id === 'grid') { setGridOpen(false); if (activeKey === 'grid') setActiveKey('overview'); return; }
         if (id === 'tiled') { setTiledOpen(false); if (activeKey === 'tiled') setActiveKey('overview'); return; }
+        if (id === 'lineage') { setLineageOpen(false); if (activeKey === 'lineage') setActiveKey('overview'); return; }
         closeTab(id);
         return;
       }
@@ -4192,9 +4456,11 @@ function App() {
     : caps?.worker
       ? [
           { key: 'overview', label: tabLabel(t('会话')), closable: false },
-          ...tabs.map(sessionTab),
+          // 固定槽位与 MainForm.NormalizeTabOrder 同一顺序：表格/关系/平铺视图固定在最左，其余页签相对顺序不变
+          ...(gridOpen ? [{ key: 'grid', label: tabLabel(t('表格视图'), 'grid') }] : []),
+          ...(lineageOpen ? [{ key: 'lineage', label: tabLabel(t('关系视图'), 'lineage') }] : []),
           ...(tiledOpen ? [{ key: 'tiled', label: tabLabel(t('平铺视图'), 'tiled') }] : []),
-          ...(gridOpen ? [{ key: 'grid', label: tabLabel(t('表格视图'), 'grid') }] : [])
+          ...tabs.map(sessionTab)
         ]
       : [];
   if (!botMode && caps?.loop) tabItems.push({ key: 'loop', label: 'Harness', closable: false });
@@ -4204,7 +4470,8 @@ function App() {
   else if (botMode) {
     // Bot 单会话页：直接渲染那一条（没有标签栏、没有会话列表、没有新建/删除）
     page = h(SessionPage, {
-      snapshot, models, recent, images, shot, setShot, reloadModels, caps,
+      snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
+      shot, setShot, reloadModels, caps,
       activeId: botSession?.id || '',
       base: '/api/sessions', role: 'worker',
       onModel: (m, e) => botSession?.id && post(`/api/sessions/${botSession.id}/model`, { model: m, effort: e })
@@ -4228,9 +4495,24 @@ function App() {
     });
   } else if (activeKey === 'tiled') {
     page = h(TiledPage, { rows: openRows, drafts, onClose: closeTab, onOpen: openKey });
+  } else if (activeKey === 'lineage') {
+    // 角色由来源数组区分（Loop 行没有 .loop 字段）：先标好再进视图
+    const lineageRows = [
+      ...(sessions || []).map(s => ({ ...s, loop: false })),
+      ...(loopSessions || []).map(s => ({ ...s, loop: true }))
+    ];
+    page = h(RelationView, {
+      nodes: lineageRows, workspace: project,
+      roleOf: s => (s.loop ? 'loop' : 'worker'),
+      onOpen: id => {
+        const row = lineageRows.find(x => x.id === id);
+        openSession(id, row && row.loop ? 'loop' : 'worker');
+      }
+    });
   } else {
     page = h(SessionPage, {
-      snapshot, models, recent, images, activeId, shot, setShot, reloadModels, caps,
+      snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
+      activeId, shot, setShot, reloadModels, caps,
       base: activeBase, role: loopActive ? 'loop' : 'worker',
       onModel: (m, e) => post(`${activeBase}/${activeId}/model`, { model: m, effort: e }),
       onDelete: id => deleteSession(id, loopActive ? 'loop' : 'worker')
@@ -4250,15 +4532,16 @@ function App() {
           activeKey, items: tabItems,
           onChange: key => {
             setActiveKey(key);
-            // 平铺/表格视图是派生页（键不是会话 id），切过去就只切页
-            if (key === 'overview' || key === 'loop' || key === 'grid' || key === 'tiled') return;
+            // 平铺/表格/关系视图是派生页（键不是会话 id），切过去就只切页
+            if (key === 'overview' || key === 'loop' || key === 'grid' || key === 'tiled' || key === 'lineage') return;
             openSession(key.startsWith('loop:') ? key.slice(5) : key, key.startsWith('loop:') ? 'loop' : 'worker');
           },
           onEdit: (key, action) => {
             if (action !== 'remove') return;
-            // 平铺/表格视图是派生页：关掉只摘这一页，不动会话本身（与 WinForms 同一口径）
+            // 平铺/表格/关系视图是派生页：关掉只摘这一页，不动会话本身（与 WinForms 同一口径）
             if (key === 'grid') { setGridOpen(false); if (activeKey === 'grid') setActiveKey('overview'); return; }
             if (key === 'tiled') { setTiledOpen(false); if (activeKey === 'tiled') setActiveKey('overview'); return; }
+            if (key === 'lineage') { setLineageOpen(false); if (activeKey === 'lineage') setActiveKey('overview'); return; }
             closeTab(key);
           },
           tabBarStyle: { margin: 0 }

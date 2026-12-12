@@ -60,6 +60,9 @@ namespace OpenLoop.Core.Agent
         /// </summary>
         public int StepHintEvery { get; set; } = 40;
 
+        /// <summary>本轮跑满这么多分钟也提醒一次（与步数提醒同一步只提醒一次）；0 = 关闭。</summary>
+        public int StepHintElapsedMinutes { get; set; } = 10;
+
         /// <summary>回填给模型的单条工具结果上限（UTF-8 字节；行数上限固定 2000，对齐 OpenCode 的 tool_output）。</summary>
         public int ToolResultLimit { get; set; } = Tools.ToolText.ModelBytes;
 

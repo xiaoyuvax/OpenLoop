@@ -432,7 +432,8 @@ namespace OpenLoop.Service.Loop
                         turn.Notes.Add(new ChatNoteEntry
                         {
                             Kind = "compact",
-                            Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary)
+                            Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary,
+                                compaction.Omitted)
                         });
                     (turn.TimelineRun ??= new RunTimeline()).FeedAnswerTail(turn.Assistant);
                     session.Outcome = result.Outcome;
@@ -795,7 +796,8 @@ namespace OpenLoop.Service.Loop
             var tools = ToolRegistry.Loop(readScope, writeScope, evidenceRoot, request.Approve, activeSkills,
                 PuppetTools.For(policy.PuppetResultLimit)
                     .Concat(extensions.Tools())
-                    .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments))
+                    .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
+                        settings.ImageProfile))
                     // 协作：与 Worker 同一套工具，协作会话是同工作区的其他 Loop 会话。
                     // ReadSession 始终可用：@ 引用同工作区会话后模型按轮查（壳内 Loop 用壳的独立工具）。
                     .Concat(CollabTools.For(settings.EnableCollab ? this : null, session.Id,
@@ -815,7 +817,8 @@ namespace OpenLoop.Service.Loop
                         globalStatePath: AppSettings.GlobalSkillsStatePath)]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
                 background: null, readFileBoost: settings.ReadFileBoost,
-                collectOutput: settings.ToolOutputCompress, sessionId: session.Id);
+                collectOutput: settings.ToolOutputCompress, sessionId: session.Id,
+                runningVersion: OpenLoop.Service.Source.SourceSync.RunningVersion());
 
             string checkpoint = Snapshots.Create(writeScope.Root, "loop");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);

@@ -52,6 +52,120 @@ namespace OpenLoop.App
             Controls.SetChildIndex(_tree, 0);
         }
 
+        private sealed class TreeViewState
+        {
+            public string Selected;
+            public string Top;
+        }
+
+        /// <summary>全量重建前记下选中节点与顶部可见节点，重建后按路径还原。</summary>
+        private TreeViewState CaptureView()
+        {
+            return new TreeViewState
+            {
+                Selected = _tree.SelectedNode?.Tag as string,
+                Top = TopNodePath()
+            };
+        }
+
+        private string TopNodePath()
+        {
+            try
+            {
+                TreeNode top = _tree.TopNode;
+                return top?.Tag as string;
+            }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        private void RestoreView(TreeViewState state)
+        {
+            if (state == null) return;
+            if (state.Top != null && FindNodeByPath(state.Top) is { } top)
+            {
+                try { _tree.TopNode = top; } catch (InvalidOperationException) { }
+            }
+            if (state.Selected != null && FindNodeByPath(state.Selected) is { } sel)
+                _tree.SelectedNode = sel;
+        }
+
+        private TreeNode FindNodeByPath(string path)
+        {
+            foreach (TreeNode root in _tree.Nodes)
+            {
+                var found = FindIn(root, path);
+                if (found != null) return found;
+            }
+            return null;
+
+            static TreeNode FindIn(TreeNode node, string p)
+            {
+                if (node.Tag is string tag && string.Equals(tag, p, StringComparison.OrdinalIgnoreCase)) return node;
+                foreach (TreeNode child in node.Nodes)
+                {
+                    var found = FindIn(child, p);
+                    if (found != null) return found;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// watcher 去抖后调：只重建发生变化的目录节点，其余分支、选中、滚动位置原样保留。
+        /// 目录增删或事件丢路径时退回全量 RefreshTree（那种情况整段展开态已不可信）。
+        /// </summary>
+        internal void RefreshDirtyTree()
+        {
+            if (_tree == null || _spec?.Folder != true || IsDisposed) return;
+            HashSet<string> dirty;
+            bool full;
+            lock (_dirtyDirs)
+            {
+                dirty = new HashSet<string>(_dirtyDirs, StringComparer.OrdinalIgnoreCase);
+                full = _fullRefreshPending;
+                _dirtyDirs.Clear();
+                _fullRefreshPending = false;
+            }
+            if (full || dirty.Count == 0) { RefreshTree(); return; }
+
+            string root = _spec.Path;
+            _git = FolderGitStatus.Load(root);
+            var affected = dirty.Where(d => IsUnder(d, root)).ToList();
+            if (affected.Count == 0) return;
+
+            var view = CaptureView();
+            _tree.BeginUpdate();
+            try
+            {
+                foreach (string dir in affected.OrderByDescending(d => d.Length))
+                    if (FindNodeByPath(dir) is { } node) RebuildNodeChildren(node);
+            }
+            finally
+            {
+                _tree.EndUpdate();
+            }
+            RestoreView(view);
+            _lblTitle.Text = Directory.Exists(root) ? _spec.Title : _spec.Title + Localization.T("TargetFileMissing");
+        }
+
+        private static bool IsUnder(string path, string root)
+        {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(root)) return false;
+            string r = root.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            return path.StartsWith(r + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(path, r, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>增量重建一个目录节点的子节点：保留展开态，不碰兄弟分支。</summary>
+        private void RebuildNodeChildren(TreeNode node)
+        {
+            if (node.Tag is not string dir || !Directory.Exists(dir)) return;
+            var expanded = ExpandedPaths();
+            node.Nodes.Clear();
+            BuildChildren(node, expanded);
+            if (expanded.Contains(dir)) node.Expand();
+        }
+
         /// <summary>重建树：保留已展开的目录，watcher 每 400ms 的刷新不会把树弹回去。
         /// forceGit=true 强制重跑 git 状态（用户显式刷新/改动后），否则 3 秒内复用快照避免自激。</summary>
         internal void RefreshTree(bool forceGit = false)
@@ -59,6 +173,7 @@ namespace OpenLoop.App
             if (_tree == null || _spec?.Folder != true || IsDisposed) return;
             string root = _spec.Path;
             var expanded = ExpandedPaths();
+            var view = CaptureView();
             _git = FolderGitStatus.Load(root, forceGit);
             _tree.BeginUpdate();
             try
@@ -76,6 +191,7 @@ namespace OpenLoop.App
             {
                 _tree.EndUpdate();
             }
+            RestoreView(view);
             _lblTitle.Text = Directory.Exists(root) ? _spec.Title : _spec.Title + Localization.T("TargetFileMissing");
         }
 
@@ -123,13 +239,16 @@ namespace OpenLoop.App
                 {
                     if (added++ >= ChildLimit) { AddMore(parent); break; }
                     var node = MakeNode(sub, IOPath.GetFileName(sub), true);
-                    node.Nodes.Add(new TreeNode("…") { Tag = null, ForeColor = UiStyle.Muted });
-                    parent.Nodes.Add(node);
                     if (expanded != null && expanded.Contains(sub))
                     {
                         BuildChildren(node, expanded);
                         node.Expand();
                     }
+                    else
+                    {
+                        node.Nodes.Add(new TreeNode("…") { Tag = null, ForeColor = UiStyle.Muted });
+                    }
+                    parent.Nodes.Add(node);
                 }
                 foreach (string file in Directory.EnumerateFiles(dir)
                              .OrderBy(x => IOPath.GetFileName(x), StringComparer.OrdinalIgnoreCase))

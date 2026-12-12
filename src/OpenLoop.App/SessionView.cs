@@ -49,6 +49,14 @@ namespace OpenLoop.App
         /// <summary>上一次并进界面的 A 快照版本；相同就整段跳过（轮询 4 次/秒，历史越长越贵）。</summary>
         private int _snapshotRevision = -1;
 
+        /// <summary>
+        /// 非激活会话的运行中快照先攒最新一帧，切回前台再映射。turns 清洗（StripSafetyLines / AttachTranscript /
+        /// RefreshChat → RebuildItems）是 UI 线程热点，后台每 250ms 跑一次会随会话数线性抢占界面（切页与输入卡顿的根因）。
+        /// 终态帧不延迟：收尾逻辑要读会话正文，且终态只来一次。
+        /// </summary>
+        private WorkerSessionSnapshot _deferredSnapshot;
+        private bool _snapshotDirty;
+
         /// <summary>已通报过的限流序号；第一帧只对齐序号（重开早先被限流过的会话不弹通知）。</summary>
         private int _throttleSeq;
         private bool _throttlePrimed;
@@ -73,8 +81,11 @@ namespace OpenLoop.App
         /// <summary>工具栏选中的生图模型（仅选区画工具用，不改变聊天模型）。</summary>
         private string _imageModel;
 
-        /// <summary>生图模型下拉是否展开（默认收起，与 Loop 页一致）。</summary>
-        private bool _imageOpen;
+        /// <summary>生图档位（分辨率/长宽比），存 settings 跨进程生效；空 = 自动。</summary>
+        private string _imageProfile = "";
+
+        /// <summary>正在显示的生图上拉菜单。</summary>
+        private Form _imagePicker;
 
         /// <summary>访问 I 的 /api/loop/*；演进与回滚的写入口在 I。</summary>
         private LoopApiClient _loopClient;
@@ -122,6 +133,7 @@ namespace OpenLoop.App
             _model = !string.IsNullOrWhiteSpace(savedModel) ? savedModel : ModelCatalog.DefaultModel(current);
             if (string.IsNullOrWhiteSpace(_model)) _model = "openrouter/free";
             _effort = savedEffort ?? current.ReasoningEffort ?? "";
+            _imageProfile = current.ImageProfile ?? "";
             _picker.OnlyFree = current.OnlyFreeModels;
 
             _lblTitle.Text = session.Title;
@@ -575,7 +587,11 @@ namespace OpenLoop.App
         }
 
         /// <summary>只有选中的会话页持续渲染：切走暂停（A 的快照照常并进数据），切回滚到底再按最新数据重建。</summary>
-        internal void SetActive(bool active) => _chat.SuspendRendering = !active;
+        internal void SetActive(bool active)
+        {
+            _chat.SuspendRendering = !active;
+            if (active) ApplyDeferredSnapshot();
+        }
 
         /// <summary>全文搜索结果点进来：跳到第 turn 轮 step 步并高亮关键字（0 起轮号；step 0 = 用户消息/回复）。</summary>
         internal bool JumpToHit(int turn, int step, string query)
@@ -2185,10 +2201,23 @@ namespace OpenLoop.App
 
         private void OnToggleImagePicker(object sender, EventArgs e)
         {
-            _imageOpen = !_imageOpen;
-            _btnImage.Toggle = _imageOpen;
-            _btnImage.Invalidate(); // AntdUI 改 Toggle 不重绘，无文本的图标按钮会停在空白态
-            _selImage.Visible = _imageOpen && _selImage.Items.Count > 0;
+            if (_imagePicker != null && !_imagePicker.IsDisposed)
+            {
+                _imagePicker.Close();
+                _imagePicker = null;
+                return;
+            }
+            var picker = new ImagePickerForm(_settings, _picker.OnlyFree, _imageModel, _imageProfile,
+                (model, profile) =>
+                {
+                    _imageModel = model;
+                    _imageProfile = profile;
+                    Persist(s => s.ImageProfile = profile);
+                });
+            _imagePicker = picker;
+            picker.FormClosed += (_, _) => { if (ReferenceEquals(_imagePicker, picker)) _imagePicker = null; };
+            picker.PlaceAbove(_btnImage as Control);
+            picker.Show(FindForm());
         }
 
         private void OnAttachClick(object sender, EventArgs e)
@@ -2368,14 +2397,7 @@ namespace OpenLoop.App
             try
             {
                 var images = ModelChoices.Images(_settings(), _picker.OnlyFree);
-                _selImage.Items.Clear();
-                foreach (var image in images)
-                    _selImage.Items.Add(new AntdUI.SelectItem(image.Name ?? image.Id) { Tag = image.Id });
                 _btnImage.Visible = images.Count > 0;
-                _selImage.Visible = images.Count > 0 && _imageOpen;
-                if (string.IsNullOrWhiteSpace(_imageModel) || images.All(m => m.Id != _imageModel))
-                    _imageModel = images.FirstOrDefault()?.Id ?? "";
-                _selImage.SelectedValue = _imageModel;
             }
             finally
             {
@@ -2792,6 +2814,32 @@ namespace OpenLoop.App
                 _snapshotRevision = snapshot.Revision;
             }
 
+            // 后台运行帧：只留最新一帧，不映射 turns。切回前台时 SetActive(true) → ApplyDeferredSnapshot 补一次。
+            // 终态帧（非 running）照常映射——收尾逻辑要读本地正文，且终态只来一次，延迟它没有收益。
+            if (string.Equals(snapshot.State, WorkerSessionHost.Running, StringComparison.OrdinalIgnoreCase)
+                && _chat.SuspendRendering)
+            {
+                _deferredSnapshot = snapshot;
+                _snapshotDirty = true;
+                return;
+            }
+            _deferredSnapshot = null;
+            _snapshotDirty = false;
+            ApplySnapshotCore(snapshot);
+        }
+
+        /// <summary>切回前台：把后台攒下的最新一帧补映射，随后照常跟随流式更新。</summary>
+        private void ApplyDeferredSnapshot()
+        {
+            if (!_snapshotDirty || _deferredSnapshot == null) return;
+            var snapshot = _deferredSnapshot;
+            _deferredSnapshot = null;
+            _snapshotDirty = false;
+            ApplySnapshotCore(snapshot);
+        }
+
+        private void ApplySnapshotCore(WorkerSessionSnapshot snapshot)
+        {
             // A 收尾后自动起标题并写回索引（Web/Puppet 建的会话没有壳）：本地还没有标题、
             // 或只有建会话时的占位标题（「转交 09:05」「分叉 11:20」）时跟上；
             // 已有的真标题（用户改的或手动总结的）不动，免得 A 内存里的旧值把人改的标题顶回去

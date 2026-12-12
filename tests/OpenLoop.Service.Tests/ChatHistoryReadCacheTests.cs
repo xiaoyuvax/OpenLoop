@@ -91,4 +91,31 @@ public sealed class ChatHistoryReadCacheTests : IDisposable
         Assert.Single(entries);
         Assert.Equal("q2", entries[0].User);
     }
+
+    [Fact]
+    public void Another_process_writing_the_file_invalidates_the_cached_copy()
+    {
+        string workspace = Path.Combine(_root, "ws-x");
+        Directory.CreateDirectory(workspace);
+        string path = ChatHistory.PathFor(workspace, "I-x");
+
+        // 壳在 I 落盘之前读过一次：拿到空表并进了缓存（文件还不存在）
+        Assert.Empty(ChatHistory.ReadEntries(path));
+
+        // I 进程随后写入这份对话（这里直接写文件，绕开 ChatHistory.Write，模拟跨进程写）
+        string json = System.Text.Json.JsonSerializer.Serialize(
+            new[] { new ChatEntry { User = "q", Assistant = "a", Steps = 1 } },
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            {
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+                WriteIndented = true
+            });
+        File.WriteAllText(path, json);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));   // 抢在同一时钟刻度内也不要靠巧合
+
+        // 重开这个会话：必须读到真内容，不能命中那份「文件还不存在」时缓存的空表
+        var reloaded = ChatHistory.ReadEntries(path);
+        Assert.Single(reloaded);
+        Assert.Equal("q", reloaded[0].User);
+    }
 }

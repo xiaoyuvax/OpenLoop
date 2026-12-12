@@ -261,6 +261,57 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task StepHint_FiresByElapsedTime_WhenStepsDoNotMove()
+        {
+            var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var clock = new Func<DateTime>(() => now);
+            var context = new AgentRunContext
+            {
+                Policy = new AgentPolicy { StepHintElapsedMinutes = 10, StepHintEvery = 0 },
+                UtcNow = clock
+            };
+            var step = new StepHintStep();
+            var state = new AgentState([], "hi") { Step = 1 };
+
+            // 未到 10 分钟：不提醒
+            var early = await step.RunAsync(state, context, CancellationToken.None);
+            Assert.False(early.Applied);
+
+            // 到 10 分钟：提醒一次，并把下一次提醒推到 20 分钟
+            now = now.AddMinutes(10);
+            var due = await step.RunAsync(state, context, CancellationToken.None);
+            Assert.True(due.Applied);
+            Assert.Equal(now.AddMinutes(10), state.StepHintElapsedAt);
+
+            // 同一时刻不重复提醒
+            var again = await step.RunAsync(state, context, CancellationToken.None);
+            Assert.False(again.Applied);
+        }
+
+        [Fact]
+        public async Task StepsSinceProgress_ResetsOnSuccessfulWrite_OtherwiseGrows()
+        {
+            var write = new FakeTool { Name = "write", IsReadOnly = false };  // 写操作
+            var read = new FakeTool { Name = "read", IsReadOnly = true };     // 只读
+            var reasoner = new ScriptedReasoner(
+                Loops.Call("write", "{\"x\":\"a\"}"),
+                Loops.Call("read", "{\"x\":\"b\"}"),
+                Loops.Call("read", "{\"x\":\"c\"}"),
+                Loops.Call("write", "{\"x\":\"d\"}"),
+                Loops.Call("read", "{\"x\":\"e\"}"),
+                "结束");
+            var loop = new AgentLoop(new ToolRegistry([write, read]), reasoner,
+                new AgentPolicy { ExplorationGuard = false, StepHintEvery = 0, MaxSteps = 0 });
+
+            var state = loop.CreateState([], "做点事");
+            var context = loop.CreateContext();
+            await loop.CreateMachine().RunAsync(state, context);
+
+            // 写成功→清零；只读→+1；只读→+1；写成功→清零；只读→+1 → 最终 1
+            Assert.Equal(1, state.StepsSinceProgress);
+        }
+
+        [Fact]
         public async Task StepCheckpoint_FiresEachTierOnce_AndOffWhenZero()
         {
             var context = new AgentRunContext

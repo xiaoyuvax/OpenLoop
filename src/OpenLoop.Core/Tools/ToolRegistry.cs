@@ -68,14 +68,14 @@ namespace OpenLoop.Core.Tools
             WorkspaceScope read, WorkspaceScope write, string workspaceRoot, ApprovalHandler approve = null,
             IReadOnlyList<SkillInfo> skills = null, IEnumerable<ITool> extra = null, string webFetch = null,
             int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null, bool readFileBoost = true,
-            bool collectOutput = false, string sessionId = null)
+            bool collectOutput = false, string sessionId = null, string runningVersion = null)
             => new(Common(read, write, approve, skills, fullAccess: false, webFetch, maxWebFetches, background,
                     readFileBoost, collectOutput, sessionId).Concat(
             [
                 new Builtin.ReadEvidenceTool(workspaceRoot),
                 new Builtin.RecordFindingTool(workspaceRoot),
                 new Builtin.RecordRegressionTool(workspaceRoot),
-                new Builtin.MarkFindingTool(workspaceRoot),
+                new Builtin.MarkFindingTool(workspaceRoot, runningVersion),
                 new Builtin.ProposeTaskTool(workspaceRoot),
             ]).Concat(extra ?? []));
 

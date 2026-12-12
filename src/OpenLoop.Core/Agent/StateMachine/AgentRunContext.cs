@@ -24,6 +24,9 @@ namespace OpenLoop.Core.Agent
         public Action<string> OnDelta { get; init; }
         public Action<string> OnReasoning { get; init; }
 
+        /// <summary>当前 UTC 时间（可注入假时钟供 StepHint 耗时触发等测试）；默认 DateTime.UtcNow。</summary>
+        public Func<DateTime> UtcNow { get; init; } = static () => DateTime.UtcNow;
+
         /// <summary>流式整轮重发前调用：宿主丢弃已显示的半截正文/思考。</summary>
         public Action OnRestart { get; init; }
         public Action<AgentStepRecord> OnStep { get; init; }

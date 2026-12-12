@@ -170,8 +170,11 @@ namespace OpenLoop.Service.Storage
         /// 上下文压缩的宿主消息：首行是压缩前后的占用，空行后接摘要（界面把摘要折在标题下，
         /// 用户按需展开核对「模型现在还记得什么」）。
         /// </summary>
-        public static string CompactionNote(int before, int after, string summary)
+        public static string CompactionNote(int before, int after, string summary, bool omitted = false)
             => $"{before:N0} → {after:N0} tokens"
+                + (omitted
+                    ? "\n\n较早的对话已被丢弃（上游没有给出压缩摘要）：已提示模型用 ReadSession(session=\"self\") 读回本会话历史。"
+                    : "")
                 + (string.IsNullOrWhiteSpace(summary) ? "" : "\n\n" + summary.Trim());
 
         public static string Dir => Root ?? Path.Combine(
@@ -210,9 +213,11 @@ namespace OpenLoop.Service.Storage
         public static List<ChatEntry> ReadEntries(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return [];
+            var stamp = StampOf(path);
             lock (ReadGate)
             {
-                if (ReadCache.TryGetValue(path, out var cached))
+                if (ReadCache.TryGetValue(path, out var cached)
+                    && ReadCacheStamp.TryGetValue(path, out var cachedStamp) && cachedStamp == stamp)
                 {
                     TouchLocked(path);
                     return cached;
@@ -222,11 +227,32 @@ namespace OpenLoop.Service.Storage
             // 读失败（文件被占、IO 竞争、瞬时锁）不进缓存：缓存住空结果等于把会话钉成
             // 「无历史」，之后每次打开都命中这条空缓存，直到下次写盘才解除（实测历史会话打开空白）。
             if (entries == null) return [];
+            // 读之前与读之后文件不一样：这条结果对应的是哪个版本说不清，先不缓存（下次重读）
+            if (stamp != StampOf(path)) return entries;
             long weight = 0;
             try { weight = new FileInfo(path).Length; }
             catch { weight = entries.Count * 4096L; }   // 量不到大小就按条目数估，别让大文件绕过上限
-            lock (ReadGate) PutLocked(path, entries, weight);
+            lock (ReadGate) PutLocked(path, entries, weight, stamp);
             return entries;
+        }
+
+        /// <summary>
+        /// 文件版本戳（mtime + 长度）：缓存命中前必须对得上。chats 是跨进程写的
+        /// （I 进程写、壳进程读），只按路径记缓存会让壳把「I 还没落盘时读到的那份空表」
+        /// 永久钉住——重开、刷新都命中空缓存，会话整段显示空白，直到壳重启（实测 I-de117e25）。
+        /// 量不到（文件不存在/被占）返回 (0,0)：文件一出现戳就变，缓存自然失效。
+        /// </summary>
+        private static (long Ticks, long Length) StampOf(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists ? (info.LastWriteTimeUtc.Ticks, info.Length) : (0, 0);
+            }
+            catch
+            {
+                return (0, 0);
+            }
         }
 
         /// <summary>解析失败返回 null（不缓存，下次重读）；文件不存在返回空表（正常状态，可缓存）。</summary>
@@ -326,6 +352,9 @@ namespace OpenLoop.Service.Storage
         /// </summary>
         private static readonly object ReadGate = new();
         private static readonly Dictionary<string, List<ChatEntry>> ReadCache = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>缓存里那份内容对应的文件版本戳（见 <see cref="StampOf"/>）：对不上就重读。</summary>
+        private static readonly Dictionary<string, (long Ticks, long Length)> ReadCacheStamp =
+            new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, long> ReadCacheWeight = new(StringComparer.OrdinalIgnoreCase);
         private static readonly LinkedList<string> ReadCacheOrder = new();
         private static long ReadCacheBytes;
@@ -348,15 +377,18 @@ namespace OpenLoop.Service.Storage
         }
 
         /// <summary>最久未用的先淘汰；刚放进去的那一份永远留着（单份超过上限也不反复重解析同一个大文件）。</summary>
-        private static void PutLocked(string path, List<ChatEntry> entries, long weight)
+        private static void PutLocked(string path, List<ChatEntry> entries, long weight,
+            (long Ticks, long Length) stamp = default)
         {
-            if (ReadCache.ContainsKey(path))
+            if (ReadCache.ContainsKey(path) && ReadCacheStamp.TryGetValue(path, out var had) && had == stamp)
             {
                 TouchLocked(path);   // 并发读同一份：另一条线已经放好了，别重复记账
                 return;
             }
+            if (ReadCache.ContainsKey(path)) DropLocked(path);   // 文件变了：换掉旧内容，重量重新记
             ReadCache[path] = entries;
             ReadCacheWeight[path] = weight;
+            ReadCacheStamp[path] = stamp;
             ReadCacheOrder.AddLast(path);
             ReadCacheBytes += weight;
             while (ReadCacheBytes > ReadCacheLimit && ReadCacheOrder.Count > 1)
@@ -367,6 +399,7 @@ namespace OpenLoop.Service.Storage
         {
             ReadCacheOrder.Remove(path);
             if (!ReadCache.Remove(path)) return;
+            ReadCacheStamp.Remove(path);
             if (ReadCacheWeight.Remove(path, out long weight)) ReadCacheBytes -= weight;
         }
 

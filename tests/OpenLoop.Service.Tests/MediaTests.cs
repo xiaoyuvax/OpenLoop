@@ -113,6 +113,16 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void ImageProfileResolvesToRequestFields()
+        {
+            Assert.Empty(ImageProfiles.Payload("auto"));
+            Assert.Empty(ImageProfiles.Payload(""));
+            Assert.Equal("1024x1024", ImageProfiles.Payload("1:1")["size"]);
+            Assert.Equal("1536x1024", ImageProfiles.Payload("16:9")["size"]);
+            Assert.False(string.IsNullOrWhiteSpace(ImageProfiles.Hint("9:16")));
+        }
+
+        [Fact]
         public void ExifPromptIsWrittenIntoPng()
         {
             string path = Path.Combine(Path.GetTempPath(), "openloop-exif-" + Guid.NewGuid().ToString("N") + ".png");
