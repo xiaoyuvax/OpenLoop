@@ -111,14 +111,19 @@ namespace OpenLoop.Service.Source
                 RunningVersion = SourceSync.RunningVersion(),
                 SourcePresent = Directory.Exists(root) && File.Exists(Path.Combine(root, "OpenLoop.slnx"))
             };
-            string dotnet = await DotnetSdkVersionAsync(ct);
-            if (dotnet.Length == 0)
-                return facts with { DotnetAvailable = false, DotnetDetail = "找不到 dotnet SDK" };
             try
             {
+                // 先 git 后 dotnet，两个都探测、互不跳过：git 影响所有会话的撤回与版本管理（更基本），
+                // dotnet 只牵涉 OpenLoop 自身的编译/换版。任一缺失即返回——源码状态检查依赖 git，
+                // 缺了做不了——但两个缺口都要带出去，不能因先失败而吞掉另一个。
                 string git = await SourceSync.GitVersionAsync(ct);
                 if (git.Length == 0)
-                    return facts with { GitAvailable = false, GitDetail = "找不到 git" };
+                    facts = facts with { GitAvailable = false, GitDetail = "找不到 git" };
+                string dotnet = await DotnetSdkVersionAsync(ct);
+                if (dotnet.Length == 0)
+                    facts = facts with { DotnetAvailable = false, DotnetDetail = "找不到 dotnet SDK" };
+                if (!facts.GitAvailable || !facts.DotnetAvailable)
+                    return facts;
 
                 string source = SourceSync.RoleSourceVersion("a", root);
                 string remote = await SourceSync.OriginAsync(root, ct);

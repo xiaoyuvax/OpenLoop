@@ -547,6 +547,11 @@ const EN = {
   "部分类目未清理：": "Some categories were not removed: ",
   "问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。": "Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing.",
   "这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。": "Cleaning here removes the dropped lines entirely, so the ledger files actually shrink; this cannot be undone.",
+  "改进此页（点目标控件；再点本按钮 = 改进整页）": "Improve this page (click a control; click this button again = whole page)",
+  "点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消": "Click the control to improve; to improve the whole page instead, click the Improve button again; Esc cancels",
+  "已起改进会话，接下来描述你的意见即可": "Improve session started; describe what you want changed",
+  "改进此页失败：": "Improve this page failed: ",
+  "没有可用的会话": "No session available",
 };
 const t = s => (LANG === 'en' ? (EN[s] ?? s) : s);
 
@@ -655,9 +660,233 @@ const PuppetRow = ({ shot, setShot }) => h('div', { style: { display: 'flex', al
   }),
   h(Muted, null, t('允许 Puppet 截图')));
 
+// ---------------- 「改进此页」控件拾取（对齐 WinForms 的 ImprovePick 两段式） ----------------
+
+// 与 WinForms ImprovePick.Enter 同一语义：点「改进此页」进入拾取模式（扳手光标 + 描边高亮 + 说明气泡），
+// 再点目标控件落定；拾取中再点同一个按钮 = 改进整页；Esc / 右键 / 切走窗口 = 取消。
+// 高亮层与气泡都 pointer-events:none，elementFromPoint 命中不到它们。
+const IMPROVE_HINT = '点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消';
+const WEB_ROOT = 'src/OpenLoop.Assets/wwwroot';
+const APP_ROOT = 'src/OpenLoop.App';
+const SHARED_ROOT = 'src/OpenLoop.Service / src/OpenLoop.Core';
+
+const improveHeadline = name => !name || !name.trim() ? '改进此页' : '改进此页（' + name.trim() + '）';
+
+// 双端分野：与 WinForms ImprovePick.Scope 的 Web 分支同一口径（通用功能落共用层，纯壳交互分端生效）
+const webScope = () => '该控件属 Web 壳（' + WEB_ROOT + '）。'
+  + '通用功能（业务逻辑、协议、状态、提示文案、两端行为一致的部分）应落在共用层（' + SHARED_ROOT + '），改完两端同源生效；'
+  + '纯壳交互与布局（DOM 结构、React 组件、CSS）只对 Web 端生效；'
+  + '若该行为在 WinForms 壳（' + APP_ROOT + '）也有对应实现，需回填另一侧保持一致。';
+
+// 落进改进会话的宿主提示（与 WinForms MainForm.UiImprovePrompt 同口径）：只让它定位源码、等用户提需求
+function improvePrompt(page, note) {
+  const name = (page && page.name || '').trim() || t('新会话');
+  const lines = [
+    improveHeadline(name) + '：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。',
+    '',
+    '- 类型：' + ((page && page.kind) || '页'),
+    '- 名称：' + name,
+    '- 归属：' + ((page && page.owner) || 'Web 壳'),
+    '- 界面层次路径：' + ((page && page.path) || '')
+  ];
+  if (note && note.trim()) lines.push('', '- 说明：' + note.trim());
+  lines.push('', '用户接下来会描述对当前区域的改进意见，请逐条答复并落盘。');
+  return lines.join('\n');
+}
+
+const cssEscape = v => (window.CSS && CSS.escape)
+  ? CSS.escape(String(v))
+  : String(v).replace(/[^A-Za-z0-9_-]/g, c => '\\' + c);
+
+// 稳定选择器：id 优先（祖先有 id 就到此为止），其次 data-*，再 tag.class，同级并列时补 :nth-of-type
+function pickSelector(el) {
+  if (!el || el.nodeType !== 1) return '';
+  const parts = [];
+  for (let cur = el; cur && cur.nodeType === 1 && parts.length < 12; cur = cur.parentElement) {
+    if (cur.id) { parts.unshift('#' + cssEscape(cur.id)); break; }
+    const tag = cur.tagName.toLowerCase();
+    if (tag === 'html' || tag === 'body') { parts.unshift(tag); break; }
+    const data = [...cur.attributes].find(a => a.name.startsWith('data-') && a.name.length > 5
+      && !a.name.startsWith('data-ol') && a.value && a.value.length <= 48);
+    let piece = tag;
+    if (data) piece += '[' + data.name + '="' + data.value.replace(/"/g, '\\"') + '"]';
+    else {
+      const cls = [...cur.classList].find(c => c && c.length <= 40);
+      if (cls) piece += '.' + cssEscape(cls);
+      const parent = cur.parentElement;
+      if (parent) {
+        const same = [...parent.children].filter(x => x.tagName === cur.tagName);
+        if (same.length > 1) piece += ':nth-of-type(' + (same.indexOf(cur) + 1) + ')';
+      }
+    }
+    parts.unshift(piece);
+  }
+  return parts.join(' > ');
+}
+
+// 命中的控件文本：可见文本优先，空则退回 aria-label / title / placeholder（都压成一行、40 字封顶）
+function pickLabel(el) {
+  const raw = (el.innerText || '') || el.getAttribute('aria-label') || el.getAttribute('title')
+    || el.getAttribute('placeholder') || el.getAttribute('alt') || '';
+  const one = String(raw).replace(/\s+/g, ' ').trim();
+  return one.length > 40 ? one.slice(0, 40) + '…' : one;
+}
+
+// 命中控件的定位指导（用户不必描述控件名，agent 照这段直接落到源码）
+function pickNote(el) {
+  const tag = el.tagName.toLowerCase();
+  const role = el.getAttribute('role') || '';
+  const label = pickLabel(el);
+  const selector = pickSelector(el);
+  const r = el.getBoundingClientRect();
+  const bounds = Math.round(r.width) + '×' + Math.round(r.height)
+    + ' @ (' + Math.round(r.left) + ', ' + Math.round(r.top) + ')';
+  const lines = [
+    '用户把「改进此页」切到控件拾取模式后直接点选了这个控件（无需口头描述控件名）：',
+    '',
+    '- 控件：<' + tag + '>' + (role ? ' · role=' + role : '') + (label ? ' · 文本「' + label + '」' : '')
+  ];
+  if (selector) lines.push('- DOM 定位：' + selector);
+  lines.push(
+    '- 视口位置：' + bounds,
+    '- 代码线索：' + WEB_ROOT + '/app.js（React 组件渲染）、' + WEB_ROOT + '/style.css（样式类）',
+    '',
+    '- 端适用范围：' + webScope());
+  return lines.join('\n');
+}
+
+// 拾取会话：闭包持有状态与监听器（监听器注册在 document 上，不能靠 this）
+function createImprovePick() {
+  let live = false;
+  let page = null, done = null, after = null;
+  let box = null, tag = null, bubble = null;
+
+  const clear = () => {
+    document.body.classList.remove('ol-picking');
+    [box, tag, bubble].forEach(n => n && n.remove());
+    box = tag = bubble = null;
+    document.removeEventListener('mousemove', move, true);
+    document.removeEventListener('mousedown', down, true);
+    document.removeEventListener('click', click, true);
+    document.removeEventListener('contextmenu', ctx, true);
+    document.removeEventListener('keydown', key, true);
+    window.removeEventListener('blur', blur);
+  };
+
+  function cancel() {
+    if (!live) return;
+    live = false;
+    clear();
+    const cb = after;
+    page = done = after = null;
+    if (cb) cb();
+  }
+
+  function enter(target, onPick, onStop) {
+    if (live) cancel();
+    page = target;
+    done = onPick;
+    after = onStop || null;
+    live = true;
+    document.body.classList.add('ol-picking');
+    const mk = cls => {
+      const d = document.createElement('div');
+      d.className = cls;
+      d.style.display = 'none';
+      document.body.appendChild(d);
+      return d;
+    };
+    box = mk('ol-pick-hl');
+    tag = mk('ol-pick-tag');
+    bubble = mk('ol-pick-bubble');
+    bubble.textContent = t(IMPROVE_HINT);
+    bubble.style.display = 'block';
+    document.addEventListener('mousemove', move, true);
+    document.addEventListener('mousedown', down, true);
+    document.addEventListener('click', click, true);
+    document.addEventListener('contextmenu', ctx, true);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('blur', blur);
+  }
+
+  // 鼠标划过：用命中的元素矩形摆高亮框，左上角标签显示 tag · 文本
+  function move(e) {
+    if (!live || !box) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || el === box || el === tag || el === bubble) {
+      box.style.display = 'none';
+      tag.style.display = 'none';
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    box.style.display = 'block';
+    box.style.left = r.left + 'px';
+    box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px';
+    box.style.height = r.height + 'px';
+    const label = pickLabel(el);
+    tag.textContent = el.tagName.toLowerCase() + (label ? ' · ' + label : '');
+    tag.style.display = 'block';
+    tag.style.left = Math.max(2, r.left) + 'px';
+    tag.style.top = Math.max(2, r.top - 20) + 'px';
+  }
+
+  // 先吞掉 mousedown：antd 的按钮/下拉来不及响应这次点击，落定只走拾取层
+  function down(e) {
+    if (!live) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function click(e) {
+    if (!live) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const p = page;
+    const cb = done;
+    // 再点「改进此页」按钮 = 改进整个页面（不进拾取）
+    if (el && el.closest && el.closest('[data-ol-improve]')) {
+      cancel();
+      if (cb) cb(p, '');
+      return;
+    }
+    if (!el) { cancel(); return; }
+    const note = pickNote(el);
+    cancel();
+    if (cb) cb(p, note);
+  }
+
+  function ctx(e) {
+    if (!live) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancel();
+  }
+
+  function key(e) {
+    if (!live || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancel();
+  }
+
+  function blur() { if (live) cancel(); }
+
+  return {
+    get live() { return live; },
+    enter,
+    cancel,
+    // 拾取中再点入口按钮：停掉拾取，返回那次拾取针对的页面对象
+    wholePage() { const p = page; cancel(); return p; }
+  };
+}
+
+const ImprovePick = createImprovePick();
+
 // ---------------- 顶栏 ----------------
 
-function TopBar({ menu, onSettings, onNotifications }) {
+function TopBar({ menu, onSettings, onNotifications, onImprove, picking }) {
   return h('div', {
     style: {
       height: 54, flex: 'none', display: 'flex', alignItems: 'center', gap: 10,
@@ -670,6 +899,16 @@ function TopBar({ menu, onSettings, onNotifications }) {
       h('span', { style: { fontSize: 17, fontWeight: 700 } }, 'OpenLoop'),
       h('span', { style: { fontSize: 12, color: '#8c8c8c' } }, t('一个可自我迭代的开放式Agent'))),
     h('div', { style: { flex: 1 } }),
+    onImprove
+      ? h(Tooltip, { title: t('改进此页（点目标控件；再点本按钮 = 改进整页）') },
+          h(Button, {
+            // data-ol-improve：拾取模式下靠它认出「再点同一个按钮 = 改进整页」
+            'data-ol-improve': '1',
+            type: picking ? 'primary' : 'text',
+            style: { width: 38, height: 34, borderRadius: 8 },
+            onClick: onImprove
+          }, '\uD83D\uDD27'))
+      : null,
     h(Tooltip, { title: t('通知记录') },
       h(Button, { type: 'text', style: { width: 38, height: 34, borderRadius: 8 }, onClick: onNotifications }, '🔔')),
     h(Tooltip, { title: t('设置') },
@@ -2221,8 +2460,8 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             onHurry: () => act('messages',
               { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] },
               t('已插队，本轮收尾后立刻发送')),
-            // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 40）
-            stepsHint: snapshot?.stepsHint ?? 40,
+            // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 60）
+            stepsHint: snapshot?.stepsHint ?? 60,
             // 本轮耗时：与 WinForms 同一条信息（胶囊上显示「N 步 · M 分钟」）
             roundSeconds: snapshot?.roundSeconds || 0
           }))),
@@ -4029,6 +4268,54 @@ function App() {
   const activeId = specialView ? null : (loopActive ? activeKey.slice(5) : activeKey);
   const activeBase = loopActive ? '/api/loop/sessions' : '/api/sessions';
 
+  // ---------------- 「改进此页」：两段式控件拾取（对齐 WinForms MainForm.BeginImprovePick / ImprovePick） ----------------
+  const [picking, setPicking] = useState(false);
+
+  // 当前页的界面对象描述：与 WinForms 的 ImproveTarget 同字段（页面名 / 归属 / 控件树路径）
+  const improvePage = () => {
+    const title = (snapshot?.title || activeId || '').trim();
+    if (activeId) {
+      return {
+        kind: '页', name: title || activeId, owner: 'Web 壳',
+        path: 'App → Tabs[' + activeKey + '] 会话页（' + (loopActive ? 'Loop' : 'Worker') + '）'
+      };
+    }
+    const label = activeKey === 'loop' ? 'Harness' : activeKey === 'grid' ? t('表格视图')
+      : activeKey === 'tiled' ? t('平铺视图') : activeKey === 'lineage' ? t('关系视图') : t('会话');
+    return { kind: '页', name: label, owner: 'Web 壳', path: 'App → Tabs[' + activeKey + '] ' + label + '页' };
+  };
+
+  // 落定（或整页）：与 WinForms 的 OpenImproveSession 同一语义——另起一个改进 Loop 会话，
+  // 提示以「滞后宿主提示」落进它的历史（defer 不触发模型轮，用户选好模型发第一条消息时 agent 才读到）。
+  // 不往当前 Worker 会话里塞：Worker 侧没有 defer 通道，且改进会话的工作区恒为 OpenLoop 自身。
+  const postDeferredImprove = async (page, note) => {
+    const text = improvePrompt(page, note);
+    try {
+      const created = await post('/api/loop/sessions', {
+        // 不带 workspace：改进会话建在 OpenLoop 自身工作区（LoopApiHandler.LoopWorkspaceOf 的兜底），
+        // 与 WinForms 的 LoopScope.SessionWorkspace 同一口径；带上当前 Worker 工作区就把账本记错了地方。
+        model: ''
+      });
+      const id = created?.id || '';
+      if (!id) throw new Error(t('没有可用的会话'));
+      await post('/api/loop/sessions/' + encodeURIComponent(id) + '/defer', { text, tag: 'host' });
+      await openSession(id, 'loop');
+      message.success(t('已起改进会话，接下来描述你的意见即可'));
+    } catch (e) { message.error(t('改进此页失败：') + e.message); }
+  };
+
+  // 顶栏「改进此页」：没在拾取 → 进入拾取模式；已在拾取 → 放弃拾取、改进整个页面
+  const startImprove = () => {
+    if (ImprovePick.live) {
+      const page = ImprovePick.wholePage() || improvePage();
+      postDeferredImprove(page, '');
+      return;
+    }
+    ImprovePick.enter(improvePage(), (picked, note) => postDeferredImprove(picked, note), () => setPicking(false));
+    setPicking(true);
+  };
+
+
   // 表格视图与平铺视图的数据：行 = 标签栏上还开着的会话（与 WinForms 的 IsOpenOnTabStrip 同一口径）。
   // 服务商与 WinForms 的 ProviderOf 同源：先看模型目录给的归属，再看 opencode/<模型>@<提供商> 后缀。
   const providerByModel = useMemo(() => {
@@ -4524,7 +4811,8 @@ function App() {
     button: { autoInsertSpace: false }
   },
     h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', background: '#f5f6f7' } },
-      h(TopBar, { menu, onSettings: () => setSettingsOpen(true), onNotifications: () => setNotifOpen(true) }),
+      h(TopBar, { menu, onSettings: () => setSettingsOpen(true), onNotifications: () => setNotifOpen(true),
+        onImprove: botMode ? null : startImprove, picking }),
       // Bot 形态不显示标签栏（只有一个会话，§5.4）
       botMode ? null : h('div', { style: { flex: 'none', background: '#fff', padding: '0 12px' } },
         h(Tabs, {

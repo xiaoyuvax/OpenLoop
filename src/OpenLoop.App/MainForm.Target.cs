@@ -194,6 +194,7 @@ namespace OpenLoop.App
             ["lines"] = 0,
             ["chars"] = 0,
             ["lastError"] = "",
+            ["highlightError"] = "",
             ["status"] = "clean",
             ["diskChanged"] = false
         };

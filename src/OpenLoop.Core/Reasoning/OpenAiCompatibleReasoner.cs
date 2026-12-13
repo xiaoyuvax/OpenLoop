@@ -33,8 +33,10 @@ namespace OpenLoop.Core.Reasoning
         public TimeSpan StreamIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
 
         /// <summary>
-        /// 连续多少次「正文停滞」就放弃这一轮（&lt;=0 表示一直重试）。
-        /// 网关彻底不回内容时，无限重试会让界面永远停在运行中。
+        /// 连续多少次「上游把错误塞进 200 的 SSE 帧」就放弃这一轮（&lt;=0 表示一直重试）。
+        /// 连接层故障（首包超时 / 正文停滞 / 断流截断）不算在里面：那属于节点级故障，
+        /// 与 <see cref="SendWithRetryAsync"/> 的连接失败同一口径，按指数退避重试到取消为止
+        /// （免费模型靠 ConnMan 换节点自愈，撞 3 次就停会等不到切换完成）。
         /// </summary>
         public int StreamStallLimit { get; set; } = 3;
 
@@ -155,28 +157,22 @@ namespace OpenLoop.Core.Reasoning
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    stalls++;
+                    // 正文停滞是节点级故障（网关把连接攥着不吐字节）：与连接失败同一口径，
+                    // 靠退避重试到取消，不计 StreamStallLimit（免费模型要等 ConnMan 换节点，
+                    // 3 次就停会等不到切换完成，F-6bc5a0e8）。
                     failure = StreamIdleTimeout > TimeSpan.Zero
                         ? $"正文停滞：{StreamIdleTimeout.TotalSeconds:0} 秒没有新数据"
                         : $"正文 {StreamTimeout.TotalSeconds:0} 秒未吐完";
-                    if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
-                        throw new InvalidOperationException($"模型连续 {stalls} 次{failure}，放弃这一轮");
                 }
                 catch (StreamTruncatedException ex) when (!ct.IsCancellationRequested)
                 {
-                    // 网关在结束标记前掐断连接：半截正文必须整轮丢弃，按停滞计次避免无限重发。
-                    stalls++;
+                    // 网关在结束标记前掐断连接：半截正文必须整轮丢弃重发；属节点级故障，不计停滞额度。
                     failure = ex.Message;
-                    if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
-                        throw new InvalidOperationException($"模型连续 {stalls} 次{failure}，放弃这一轮");
                 }
                 catch (FirstResponseTimeoutException ex)
                 {
-                    // 网关接了连接却不回响应头：同样计入停滞，否则这里会无限重发
-                    stalls++;
+                    // 网关接了连接却不回响应头：与连接层失败同一口径退避重发，不计停滞额度。
                     failure = ex.Message;
-                    if (StreamStallLimit > 0 && stalls >= StreamStallLimit)
-                        throw new InvalidOperationException($"模型连续 {stalls} 次{failure}，放弃这一轮");
                 }
                 catch (StreamErrorFrameException ex) when (!ct.IsCancellationRequested)
                 {

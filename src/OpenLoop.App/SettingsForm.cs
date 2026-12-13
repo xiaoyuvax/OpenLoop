@@ -2,6 +2,7 @@ using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Skills;
 using OpenLoop.Core.Store;
+using Puppet.Core;
 
 namespace OpenLoop.App
 {
@@ -11,8 +12,39 @@ namespace OpenLoop.App
     /// <summary>设置页工具页「token 节省统计」的会话下拉项：Tag 用工作区（统计文件按工作区分），显示用标题。</summary>
     internal sealed record StatsSessionOption(string Title, string Workspace);
 
-    internal sealed partial class SettingsForm : Form
+    internal sealed partial class SettingsForm : Form, IPuppet
     {
+        [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
+        [PuppetIgnore] Common.Logging.ILog IPuppet.AgentLog => AppLog.Log;
+
+        /// <summary>实例名带工作区可读名（同 LedgerForm）；设置窗口通常不带工作区，退化成 SettingsForm。</summary>
+        string IPuppet.AgentInstanceName => string.IsNullOrWhiteSpace(_workspace)
+            ? "SettingsForm"
+            : "SettingsForm-" + WorkspaceNames.NameOf(_workspace, null);
+
+        private bool _puppetRegistered;
+
+        /// <summary>显示时注册成独立 Puppet 实例（先例：IterationForm.OnShown）；CaptureAction 画的是本窗客户区。</summary>
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (_puppetRegistered) return;
+            PuppetRegistry.Register(this);
+            _puppetRegistered = true;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_puppetRegistered)
+            {
+                PuppetRegistry.Unregister(string.IsNullOrWhiteSpace(_workspace)
+                    ? "SettingsForm"
+                    : "SettingsForm-" + WorkspaceNames.NameOf(_workspace, null));
+                _puppetRegistered = false;
+            }
+            base.OnFormClosed(e);
+        }
+
         private readonly AppSettings _source;
         private readonly List<ProviderConfig> _providers = [];
         private readonly List<ProviderConfig> _pluginProviders = [];

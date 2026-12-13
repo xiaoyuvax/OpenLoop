@@ -2609,6 +2609,10 @@ namespace OpenLoop.App
                 // 界面上整批消失（F-a5a7ee95）；只补登记 loops.json，不动对话正文
                 int migrated = await Task.Run(LoopIndex.MigrateOrphans);
                 if (migrated > 0) AppLog.Info("补登记 Loop 会话：" + migrated);
+                // 孤儿清理只删对话文件、不删登记时，loops.json 会堆「工作区目录与文件都不在」的幽灵条目，
+                // [Loop] 列表全是打不开的空壳（F-b974e732）：启动顺手清一遍
+                int ghosts = await Task.Run(LoopIndex.PruneGhosts);
+                if (ghosts > 0) AppLog.Info("清理幽灵 Loop 登记：" + ghosts);
                 int loops = await Task.Run(LoopIndex.BackfillSteps);
                 if (_closing || (worker.Count == 0 && loops == 0 && migrated == 0)) return;
                 foreach (var session in _sessions)
@@ -3167,7 +3171,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口（每工作区单例、非模态）。
-        /// public 是为了让 Puppet A 面能调它——账本核验条目（V-4fa347a0）把它当可自动执行的验证步骤。</summary>
+        /// public 是为了让 Puppet A 面能调它——账本核验条目（V-4fa347a0）把它当可自动执行的验证步骤。
+        /// 返回 void 属范式外，[PuppetAction] 把它收录进 B 面清单，否则用户 Agent 的 describe 里看不到。</summary>
+        [PuppetAction(Desc = "打开某个工作区的「问题账本」窗口（每工作区单例、非模态）；workspace 是工作区绝对路径")]
         public void OpenLedgerForWorkspace(string workspace)
         {
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
@@ -4561,12 +4567,17 @@ namespace OpenLoop.App
         /// 关键是跟 AntdUI 用同一套坐标：先按页签栏的滚动量平移，再按布局矩形铺，
         /// 这样页签栏横滑时色块跟着走。不用「整块铺满再盖两块」那种绝对坐标写法。
         /// 颜色按选中态分两档（选中更深），与原有的视觉区分一致。
+        /// 形状跟 AntdUI 画页签时同一套：同一个矩形 + 同一个圆角函数（Helper.RoundPath），
+        /// 只圆页签栏所在的那一边，所以遮罩与页头严丝合缝，不会在四角露出直角。
         /// </summary>
         private void PaintPinnedHeaders(AntdUI.Canvas canvas)
         {
             if (TabScrollField == null) return;   // 取不到滚动量就不画：宁可不加深，也不留一块跟不上滚动的色块
             var style = _tabs.Style;
             if (style == null || _tabs.Pages.Count == 0) return;
+            // 圆角与 AntdUI 同源：StyleCard.Radius（默认 6）按 Dpi 放大，
+            // 只圆上方两角（页签栏在顶部，AntdUI 就是这么画的）
+            int radius = (int)(((style as AntdUI.Tabs.StyleCard)?.Radius ?? 6) * _tabs.Dpi);
             int offsetX = TabScrollX;
             var client = _tabs.ClientRectangle;
             // 与 AntdUI 自己画页签时同一块裁剪区：页签栏溢出时右侧（滚到头时左侧）有翻页按钮，别盖住它
@@ -4585,7 +4596,8 @@ namespace OpenLoop.App
                     if (rect.Right <= clip.Left || rect.Left >= clip.Right) continue;   // 整块滑出可视区
                     using var tint = new SolidBrush(Color.FromArgb(
                         ReferenceEquals(page, _tabs.SelectedTab) ? 40 : 24, 0, 0, 0));
-                    canvas.Fill(tint, rect);
+                    using var path = AntdUI.Helper.RoundPath(rect, radius, roundTL: true, roundTR: true, roundBR: false, roundBL: false);
+                    canvas.Fill(tint, path);
                 }
             }
             finally { canvas.ResetClip(); }

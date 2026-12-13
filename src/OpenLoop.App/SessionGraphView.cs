@@ -643,21 +643,41 @@ namespace OpenLoop.App
                 var first = new PointF(start.X + bend, start.Y);
                 var second = new PointF(end.X - bend, end.Y);
 
-                using (var path = new GraphicsPath())
+                // 继承边走直角折线（横—竖—横），线宽/颜色/端点 cap 与曲线同一支画笔；其余用途仍是贝塞尔。
+                bool elbow = IsInherit(purpose);
+                var corner = new PointF((start.X + end.X) / 2, start.Y);
+                var turn = new PointF(corner.X, end.Y);
+
+                using (var pen = new Pen(Color.FromArgb(135, to.Color), Math.Max(1F, Dip(1.3F)) / _scale)
+                       { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
-                    path.AddBezier(start, first, second, end);
-                    using (var pen = new Pen(Color.FromArgb(135, to.Color), Math.Max(1F, Dip(1.3F)) / _scale)
-                           { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        graphics.DrawPath(pen, path);
+                    if (elbow)
+                    {
+                        graphics.DrawLines(pen, [start, corner, turn, end]);
+                    }
+                    else
+                    {
+                        using (var path = new GraphicsPath())
+                        {
+                            path.AddBezier(start, first, second, end);
+                            graphics.DrawPath(pen, path);
+                        }
+                    }
                 }
-                DrawArrow(graphics, to.Color, second, end);
+                DrawArrow(graphics, to.Color, elbow ? turn : second, end);
 
                 string text = PurposeText(purpose);
                 if (text.Length == 0) return;
-                // 只看图坐标里的实际空隙（两端距离）够不够放文字：缩放不影响判定，缩小后文字跟着缩、不会被藏掉
+                // 只看图坐标里的实际空隙够不够放文字：折线按分段长度、曲线按两端直线距离；缩放不影响判定，缩小后文字跟着缩、不会被藏掉
                 var textSize = MeasureText(text, _purposeFont);
-                if (Distance(start, end) < textSize.Width + Dip(16F)) return;
-                var middle = BezierPoint(start, first, second, end, 0.5F);
+                float span = elbow
+                    ? Math.Abs(corner.X - start.X) + Math.Abs(turn.Y - corner.Y) + Math.Abs(end.X - turn.X)
+                    : Distance(start, end);
+                if (span < textSize.Width + Dip(16F)) return;
+                // 折线的中点取竖段中点：文字压在自己那一段线上，不落到拐角外侧
+                var middle = elbow
+                    ? new PointF(corner.X, (corner.Y + turn.Y) / 2)
+                    : BezierPoint(start, first, second, end, 0.5F);
                 var chip = new RectangleF(middle.X - textSize.Width / 2 - Dip(4F),
                     middle.Y - textSize.Height / 2 - Dip(1F), textSize.Width + Dip(8F), textSize.Height + Dip(2F));
                 using (var background = new SolidBrush(Color.FromArgb(226, UiStyle.Page)))
@@ -928,6 +948,16 @@ namespace OpenLoop.App
                     a * p0.X + b * p1.X + c * p2.X + d * p3.X,
                     a * p0.Y + b * p1.Y + c * p2.Y + d * p3.Y);
             }
+
+            /// <summary>
+            /// 继承关系的边画直角折线。lineage 的用途里没有独立的 "inherit"：可继承上下文的只有
+            /// <c>fork</c>（复制源会话的上下文与参数）与 <c>complain</c>（/complain 把用户反馈连同源会话上下文带进 Loop），
+            /// 其余 transfer / collab / new / target-edit / btw 都不继承对话历史，只传参数或空上下文。
+            /// 这两类按「继承」处理，其它用途保持贝塞尔。
+            /// </summary>
+            private static bool IsInherit(string purpose) =>
+                string.Equals(purpose, SessionLineage.Fork, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(purpose, SessionLineage.Complain, StringComparison.OrdinalIgnoreCase);
 
             private static string PurposeText(string purpose) => purpose switch
             {

@@ -129,3 +129,29 @@ body ::-webkit-scrollbar-track { background: transparent; }
 @media (max-width: 1100px) {
   .ol-sider-right { display: none !important; }
 }
+
+/* 「改进此页」控件拾取：扳手光标（内联 SVG，深色描边 + 浅色描底，深浅主题都看得清）、
+   描边高亮框、左上角标签、底部说明气泡。三个覆盖层都必须 pointer-events:none，
+   否则 elementFromPoint 命中到它们自己，拾取会一直落空。 */
+body.ol-picking, body.ol-picking * { cursor: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 3 L3 9 L9 9' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M3 3 L3 9 L9 9' fill='none' stroke='%231677ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M9 9 L20 20' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M9 9 L20 20' stroke='%231677ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M18 18 a5 5 0 1 0 7 7 l-7 -7 z' fill='%231677ff' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E") 3 3, crosshair !important; }
+
+.ol-pick-hl {
+  position: fixed; z-index: 4000; pointer-events: none;
+  border: 2px solid #1677ff; border-radius: 4px;
+  background: rgba(22, 119, 255, .12);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .9) inset;
+  box-sizing: border-box;
+}
+.ol-pick-tag {
+  position: fixed; z-index: 4001; pointer-events: none;
+  max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 6px; border-radius: 4px; font-size: 12px; line-height: 18px;
+  color: #fff; background: #1677ff;
+}
+.ol-pick-bubble {
+  position: fixed; z-index: 4002; pointer-events: none;
+  left: 50%; bottom: 24px; transform: translateX(-50%);
+  max-width: 72vw; padding: 8px 14px; border-radius: 8px;
+  font-size: 13px; line-height: 20px; color: #fff; background: rgba(0, 0, 0, .78);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+}

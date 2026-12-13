@@ -1,10 +1,9 @@
-# 版本管理实施方案
+# 版本管理设计
 
-> 状态：**P0–P5 全部实施并实测**（见 §11.1 实施进展）。
-> 文中「要做/将改为」的设计与现状有差异时，以 §11.1 的落地说明为准；§12 单列已验证的既有能力。
-> 本文取代 `docs/PLAN-DUAL-PROCESS.md` 中「更新通道的生产者 = `scripts/publish-role.ps1`」与
-> 「壳覆盖由独立重启脚本执行」两处描述（那两处已同步改写为历史记录）。
-> 已实现并已验证的部分单列在 §12，不与计划混写。
+> 状态：**已实现**。本文只记设计——版本号是什么、指纹怎么算、升版算法、依赖模式与一致性强制、快照与提交规则。
+> 实施顺序与逐阶段实测记录已删除（历史在 git 里）；当前结构见 `docs/IMPLEMENTATION.md`，双进程设计见 `docs/DESIGN-DUAL-PROCESS.md`。
+> 本文取代 `DESIGN-DUAL-PROCESS.md` 中「更新通道的生产者 = `scripts/publish-role.ps1`」与
+> 「壳覆盖由独立重启脚本执行」两处描述（那两处已改写为历史记录）。
 
 ## 1. 目标与原则
 
@@ -237,64 +236,14 @@ POST /loop/git/commit  { repos, message?, push?, token }
 - 该子命令与 `--info` / `--write-manifest` 一样走 `HeadlessHost.TryManage`（A/I）或壳自己的参数解析，逻辑全在 C#、可单测、跨平台。
 - 壳进入 `current.json`（`shell` 键 + `previous.json`）留作后续可选步骤，本轮不做。
 
-## 10. 平台脚本清除清单
-
-| 对象 | 处置 |
-|---|---|
-| `scripts/publish-role.ps1` | 删除（能力 = `VersionBump` + `Iteration.PublishAsync` + `/bus/stage`） |
-| `scripts/publish-linux.ps1` | 删除；布局改为 MSBuild target 或文档中的 `dotnet publish` 命令 |
-| `IterationRunner.RestartScript` + `powershell.exe` | 删除，换 `--apply-shell-update` |
-| 文档中的引用 | `CHARTER.md`、`docs/IMPLEMENTATION.md:534`、`docs/PLAN-DUAL-PROCESS.md:590,1303-1314` 同步修改 |
-
-## 11. 实施顺序与验收
-
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| P0 | CPM + `IsPackable` + Core/Service `<Version>` + 删 App 的 ChatFlow 包引用 + ChatFlow 侧改 FCTB 方式 | `dotnet build OpenLoop.slnx`；`dotnet test` 两个测试工程全绿；包版本冲突/模式混用能在构建期报错 |
-| P1 | 指纹 + `state.json` + `PlanAsync` 改指纹驱动（全节点级联） | 单测：只改 Core → 下游节点升、外部组件不动；改 ChatFlow → 只有 shell 升；首次无 state → 全量升一次 |
-| P2 | I 接管迭代入口；删 `publish-role.ps1` | Windows 真机：迭代一次 → A/I 版本目录与 `current.json` 与 manifest 的 deps 一致；WSL：真实二进制发布/回退 |
-| P3 | `/loop/git/status`、`/loop/git/commit` | 预览 → 提交 → push 全链路；token 过期被拒；无凭据时失败但不丢本地提交 |
-| P4 | `--apply-shell-update` 替掉 PowerShell | Windows：换壳成功 + 新壳 8 秒内崩 → 自动还原；Linux：同一路径可用 |
-| P5 | 文档与旧路径清理 | 全仓 `rg "publish-role|powershell|\.ps1"` 只剩无关项 |
-
-每个阶段结束：`dotnet build OpenLoop.slnx`（Release 当作类型检查）+ 两个测试工程 + 至少一条真实二进制路径。
-
-### 11.1 实施进展（2026-11-11）
-
-| 阶段 | 状态 | 落地内容与实测 |
-|---|---|---|
-| P0 | 完成 | `Directory.Packages.props`（CPM）；Core/Service 补 `<Version>` + `IsPackable=false`；App 删掉 ChatFlow 包回退（只留源码引用）；ChatFlow 只消费 `Vax-FCTB`；CDS/AntdUI 收进 CPM。实测：`dotnet build` 0 错误，Core 227 通过 / Service 156 通过；FCTB 解析为 `2.19.0.225`（程序集 2.19.0.225） |
-| P1 | 完成 | `VersionScan`（指纹 + 拓扑）、`VersionState`（`state.json` / `state.pending.json`）、`Decide`（冷启动全量升、级联、人工改号、失败重试同号）全部落地；`VersionBump` 覆盖全部节点（后续扩到 shellcommon 与三个资产节点，共 11 个）；壳号单一来源 `ShellVersion.props`。实测：首次全量升一次 → 发布成功后再次计划全部「不变」 |
-| P2 | 完成 | `IterationService` + `/api/loop/iteration[/plan|/stop]`；`IterationForm` 与 Puppet 入口改为「要计划 → 提交 → 轮询」；`publish-role.ps1`、`publish-linux.ps1` 删除；`PublishShellAsync` 按平台选项目。实测（Windows 真机）：整轮成功，A 0.1.4 / I 0.1.6 / 壳 0.1.6 换版，`current.json` 与 `manifest.json` 的目录哈希一致，`state.json` 已提升 |
-| P3 | 完成 | `GitService` + `GET /api/loop/git/status`、`POST /api/loop/git/commit`：仓库白名单、按文件的 token 校验、按仓库逐个提交、显式 push、不 force。实测：`status` 返回三个仓库的清单与 token；token 过期被拒；白名单外的路径被拒（单测 + 真机 API） |
-| P4 | 完成 | `ShellUpdate`（`--apply-shell-update`）+ `LaunchRestarter` 重写；`RestartScript` 与 PowerShell 调用删除。实测：`iteration-restart.log` 记录 `restart ok`，安装目录直接升到 0.1.8，临时目录不再产生 `.ps1` |
-| P5 | 完成 | `docs/IMPLEMENTATION.md` 的更新通道说明改为 I 的迭代入口；`docs/PLAN-DUAL-PROCESS.md` 里两处旧脚本段落标注「已删除/历史」 |
-
-实施中确定的几处实现细节（与上文设计的差异）：
-
-1. **换 I 那一步会杀掉执行者**：迭代在 I 里跑，A 换 I 时本进程被杀。因此迭代状态落 `runtime/iteration.json`，
-   新 I 启动后接手等待 `loop-update-result.json` 并补结论；壳的发布目录在进度里即时落盘，否则重启壳的意图会丢。
-2. **I 不能被 `bus.Busy` 挡住**：迭代接管后 `Busy` 只看 `LoopService`，否则 A 请求重启 I 会被 409 卡死。
-3. **指纹不能用裸 tree**：版本文件就在被哈希的目录里，写号会让指纹变化、下一轮再升一版（无限跳号）。
-   现在对版本文件做「`<Version>` 行中性化」后参与哈希（`VersionScan.VersionNeutralHash`，有单测）。
-4. **版本目录名用整份产物哈希**：exe（apphost）在同一版本下字节不变，只改库会让新产物覆盖正在运行的目录（文件锁）。
-5. **Puppet 在包模式下不是版本节点**：消费方式由 `project.assets.json` 的 `type` 判定；走包时它的版本已在
-   消费者的包闭包里，不再单独写号（否则源码号与包版本会脱节）。ChatFlow 走源码，所以是节点。
-6. **Puppet 已切源码引用**（2026-11-11）：`Puppet.Core` / `Puppet.Core.WinForms` 改为同级 `<repo>/PuppetCore`
-   的 ProjectReference，`Directory.Packages.props` 里对应的包版本声明已删。它现在是一个真正的节点
-   （版本文件 `Puppet.Common.targets`），首次进入计划会升一次号并级联到 Service → A/I/壳；切回包模式只需把
-   引用换回 `PackageReference`（节点会自动消失）。
-
-## 12. 已实现并已验证（不计入本计划）
+## 10. 已落地机制（设计的一部分，非计划项）
 
 - 产物清单：`--write-manifest` 由产物自己写 `manifest.json`（协议号 + 目录哈希），`/bus/stage` 校验
   协议号、角色、目录哈希；无清单的旧包按老规则放行（`VersionManifest.cs`、`BusHandler.Stage`）。
 - `current.json` 损坏时用 `.bak` 兜底、坏文件留档；`previous.json` 记录上一好版本；崩溃循环 3 次自动回退
   （`VersionStore.cs`、`Supervisor.cs`）。
-- WSL 真机验证过：清单校验（协议不符/被篡改/无清单三态）、崩循环回退到上一版本。
-- Windows 真机验证过：发布 → stage → restart → `current.json` / `previous.json` 落账、health 一致。
 
-## 13. 风险与未验证项
+## 11. 风险与未验证项
 
 1. `Puppet.Core` 在 Linux 上能否直接源码编译（只看过 csproj，未在 Linux 实编）。
 2. Windows 下「新壳等旧壳退出再复制」的文件锁释放时延：已实测到旧壳退出后仍有短暂占用，复制改为按文件重试 30 秒；

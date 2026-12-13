@@ -287,6 +287,9 @@ Allow?</value>
   <data name="EffortHigh" xml:space="preserve">
     <value>High</value>
   </data>
+  <data name="EffortHint" xml:space="preserve">
+    <value>Thinking effort: how much the model reasons before answering. Auto = model default; Low / Medium / High raise the budget step by step.</value>
+  </data>
   <data name="EffortLow" xml:space="preserve">
     <value>Low</value>
   </data>
@@ -2912,12 +2915,6 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name="LedgerGateNow" xml:space="preserve">
     <value>verify now</value>
   </data>
-  <data name="LedgerKindFilterAll" xml:space="preserve">
-    <value>Kinds</value>
-  </data>
-  <data name="LedgerKindFilterN" xml:space="preserve">
-    <value>Kinds · {0} picked</value>
-  </data>
   <data name="核验类型" xml:space="preserve">
     <value>Check kind</value>
   </data>
@@ -3328,6 +3325,12 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetTipPending" xml:space="preserve">
     <value>Waiting for confirmation (the user clicks here)</value>
   </data>
+  <data name="TargetTipBack" xml:space="preserve">
+    <value>Back: go to the previously opened file (asks to save/discard unsaved changes first)</value>
+  </data>
+  <data name="TargetTipForward" xml:space="preserve">
+    <value>Forward: re-open the file you backed out of (asks to save/discard unsaved changes first)</value>
+  </data>
   <data name="TargetTipUndock" xml:space="preserve">
     <value>Separate window: text and toolbar move together</value>
   </data>
@@ -3397,6 +3400,9 @@ Cancel = do not {1}</value>
   </data>
   <data name="全部类型" xml:space="preserve">
     <value>All types</value>
+  </data>
+  <data name="全部分类" xml:space="preserve">
+    <value>All kinds</value>
   </data>
   <data name="全部级别" xml:space="preserve">
     <value>All severities</value>
@@ -3616,6 +3622,9 @@ Cancel = do not {1}</value>
   </data>
   <data name="强度" xml:space="preserve">
     <value>Effort</value>
+  </data>
+  <data name="思维强度" xml:space="preserve">
+    <value>Thinking effort</value>
   </data>
   <data name="上下文" xml:space="preserve">
     <value>Context</value>

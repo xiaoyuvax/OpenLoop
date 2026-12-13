@@ -1,7 +1,7 @@
 # OpenLoop 章程（charter）
 
-> 只记不可推断的架构与流程约束。实现细节见 `docs/PLAN-DUAL-PROCESS.md`，
-> 版本管理见 `docs/PLAN-VERSION-MANAGEMENT.md`。
+> 只记不可推断的架构与流程约束。实现细节见 `docs/DESIGN-DUAL-PROCESS.md`，
+> 版本管理见 `docs/DESIGN-VERSIONING.md`。
 > 改动本文件等于改 agent 行为，保持短、可执行。
 
 ## 1. 角色

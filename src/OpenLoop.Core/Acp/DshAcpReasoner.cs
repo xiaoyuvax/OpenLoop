@@ -7,7 +7,7 @@ namespace OpenLoop.Core.Acp
     /// <summary>
     /// 把 dsh 的 ACP 会话当成一个模型来用：OpenLoop 把这次要说的话压成一条 prompt 交给 dsh，
     /// dsh 自己的 agent 负责调用模型、使用它的工具，结果按 <c>session/update</c> 回来。
-    /// 所以流式粒度是「整段」（见 PLAN-DUAL-PROCESS §15）；工具是 dsh 的，不是 OpenLoop 的。
+    /// 所以流式粒度是「整段」（见 DESIGN-DUAL-PROCESS §13）；工具是 dsh 的，不是 OpenLoop 的。
     /// </summary>
     public sealed class DshAcpReasoner(DshAcpHost host, string model, string workspace)
         : IReasoner, IStreamingReasoner, INoticeObserver

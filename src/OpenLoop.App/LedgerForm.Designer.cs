@@ -126,8 +126,8 @@ namespace OpenLoop.App
         private AntdUI.Button _btnVerifyStart;
         private AntdUI.Button _btnVerifyManualRefresh;
         private AntdUI.Button _btnVerifyPuppetRefresh;
-        private AntdUI.Button _btnKindFilterManual;
-        private AntdUI.Button _btnKindFilterPuppet;
+        private AntdUI.Select _cboKindVerifyManual;
+        private AntdUI.Select _cboKindVerifyPuppet;
         private AntdUI.Checkbox _chkHideVerifiedManual;
         private AntdUI.Checkbox _chkHideVerifiedPuppet;
 
@@ -199,8 +199,8 @@ namespace OpenLoop.App
             _btnVerifyStart = new AntdUI.Button();
             _btnVerifyManualRefresh = new AntdUI.Button();
             _btnVerifyPuppetRefresh = new AntdUI.Button();
-            _btnKindFilterManual = new AntdUI.Button();
-            _btnKindFilterPuppet = new AntdUI.Button();
+            _cboKindVerifyManual = new AntdUI.Select();
+            _cboKindVerifyPuppet = new AntdUI.Select();
             _chkHideVerifiedManual = new AntdUI.Checkbox();
             _chkHideVerifiedPuppet = new AntdUI.Checkbox();
             _pageSource = new TableLayoutPanel();
@@ -1079,8 +1079,7 @@ namespace OpenLoop.App
                 _filterVerifyManual, _txtSearchVerifyManual, _cboStatusVerifyManual, puppet: false,
                 _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
                 _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
-                _btnVerifyManualRefresh, _btnManualAssist, _btnKindFilterManual, _chkHideVerifiedManual);
-            SyncKindFilterButton(_btnKindFilterManual, manual: true);
+                _btnVerifyManualRefresh, _btnManualAssist, _cboKindVerifyManual, _chkHideVerifiedManual);
             _btnClassifyVerify.Type = AntdUI.TTypeMini.Default;
             _btnClassifyVerify.Radius = 8;
             // 文案改长（筛选可Puppet核验项）：宽度给到能容下 7 个汉字 + "Puppet"
@@ -1092,8 +1091,7 @@ namespace OpenLoop.App
                 _filterVerifyPuppet, _txtSearchVerifyPuppet, _cboStatusVerifyPuppet, puppet: true,
                 _barVerifyPuppet, _groupVerifyPuppetLeft, _groupVerifyPuppetRight,
                 _btnSelectAllVerifyPuppet, _btnDeleteVerifyPuppet, _btnPassVerifyPuppet,
-                _btnVerifyPuppetRefresh, _btnVerifyStart, _btnKindFilterPuppet, _chkHideVerifiedPuppet);
-            SyncKindFilterButton(_btnKindFilterPuppet, manual: false);
+                _btnVerifyPuppetRefresh, _btnVerifyStart, _cboKindVerifyPuppet, _chkHideVerifiedPuppet);
         }
 
         private void BuildVerifyPage(
@@ -1102,7 +1100,7 @@ namespace OpenLoop.App
             TableLayoutPanel bar, FlowLayoutPanel left, FlowLayoutPanel right,
             AntdUI.Button selectAll, AntdUI.Button delete, AntdUI.Button pass,
             AntdUI.Button refresh, AntdUI.Button primary,
-            AntdUI.Button kindFilter, AntdUI.Checkbox hideVerified)
+            AntdUI.Select kindFilter, AntdUI.Checkbox hideVerified)
         {
             tab.Padding = new Padding(6);
             tab.Dock = DockStyle.Fill;
@@ -1138,7 +1136,7 @@ namespace OpenLoop.App
             hint.Margin = new Padding(8, 0, 0, 0);
 
             // 状态只列这一栏实际会出现的几种：核验中 / 已核验 / 未通过。人工核验是默认归属，
-            // 「待分类」不再存在；第 1/2 轮标签由「分类」按钮筛选
+            // 「待分类」不再存在；第 1/2 轮标签由「分类」下拉筛选
             filter.AutoSize = true;
             filter.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             filter.FlowDirection = FlowDirection.LeftToRight;
@@ -1154,13 +1152,20 @@ namespace OpenLoop.App
             search.Tag = list;
             search.TextChanged += OnFilterChanged;
 
-            kindFilter.Text = Localization.T("LedgerKindFilterAll");
-            kindFilter.Type = AntdUI.TTypeMini.Default;
+            // 与旁边「状态」下拉同宽同高（116×30），两个筛选框在同一行看起来是一对
+            kindFilter.Width = 116;
+            kindFilter.Height = 30;
             kindFilter.Radius = 8;
-            kindFilter.Size = new Size(76, 30);
+            kindFilter.ListAutoWidth = true;
             kindFilter.Margin = new Padding(0, 4, 8, 0);
             kindFilter.Tag = list;
-            kindFilter.Click += OnKindFilterClick;
+            kindFilter.SelectedValueChanged += OnFilterChanged;
+            kindFilter.Items.Add(new AntdUI.SelectItem(Localization.T("全部分类")) { Tag = "" });
+            kindFilter.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerKindVisual")) { Tag = "kind:" + FindingTriage.VerifyKindVisual });
+            kindFilter.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerKindNonVisual")) { Tag = "kind:" });
+            kindFilter.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerGateVersion")) { Tag = "gate:" + FindingTriage.VerifyGateVersion });
+            kindFilter.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerGateNow")) { Tag = "gate:" });
+            kindFilter.SelectedIndex = 0;
 
             status.Width = 116;
             status.Height = 30;

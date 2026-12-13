@@ -150,44 +150,49 @@ public sealed class ReasonerTests
     }
 
     [Fact]
-    public async Task Stream_that_keeps_stalling_gives_up_instead_of_retrying_forever()
+    public async Task Stream_that_keeps_stalling_retries_past_the_old_stall_limit()
     {
-        // 实测：网关回 200 后一个字节不吐，无限重试会让界面永远「运行中」
+        // 正文停滞是节点级故障（网关攥着连接不吐字节）：免费模型靠 ConnMan 换节点自愈，
+        // 撞 StreamStallLimit=3 判停会等不到切换完成（F-6bc5a0e8）。改为退避重试到取消为止。
         using var server = new StallingSseServer();
+        int restarts = 0;
         var reasoner = new OpenAiCompatibleReasoner(server.BaseUrl, "m", "")
         {
             StreamIdleTimeout = TimeSpan.FromMilliseconds(200),
             StreamStallLimit = 2,
             FirstResponseTimeout = TimeSpan.FromSeconds(5)
         };
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token));
+        var ex = await Record.ExceptionAsync(() =>
+            reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token,
+                onRestart: () => Interlocked.Increment(ref restarts)));
 
-        Assert.Contains("连续 2 次", ex.Message);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"放弃得太慢：{watch.Elapsed}");
+        // 只有取消能收尾（不是撞停滞上限抛「放弃这一轮」），且旧的 3 次上限之后仍在重试
+        Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        Assert.True(Volatile.Read(ref restarts) >= 2, $"应在旧的停滞上限之后继续重试，实际重发 {restarts} 次");
     }
 
     [Fact]
-    public async Task Stream_without_response_headers_also_counts_as_a_stall()
+    public async Task Stream_without_response_headers_retries_instead_of_giving_up()
     {
-        // 网关接了连接却不回响应头：首包超时以前在 SendWithRetryAsync 里无限重发，停滞上限管不到
+        // 网关接了连接却不回响应头：首包超时同样属节点级故障，与连接失败同一口径退避重试到取消。
         using var server = new StallingSseServer(sendHeaders: false);
+        int restarts = 0;
         var reasoner = new OpenAiCompatibleReasoner(server.BaseUrl, "m", "")
         {
             FirstResponseTimeout = TimeSpan.FromMilliseconds(200),
             StreamIdleTimeout = TimeSpan.FromMilliseconds(200),
             StreamStallLimit = 2
         };
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token));
+        var ex = await Record.ExceptionAsync(() =>
+            reasoner.StreamAsync([new LlmMessage("user", "hi")], _ => { }, cts.Token,
+                onRestart: () => Interlocked.Increment(ref restarts)));
 
-        Assert.Contains("连续 2 次", ex.Message);
-        Assert.Contains("首包", ex.Message);
+        Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        Assert.True(Volatile.Read(ref restarts) >= 2, $"应在旧的停滞上限之后继续重试，实际重发 {restarts} 次");
     }
 
     [Fact]

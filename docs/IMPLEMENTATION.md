@@ -51,7 +51,7 @@ App ─▶ ChatFlow ─▶ Vax-FCTB
 ```
 
 约束：`Core` 不引用 WinForms、不依赖 UI；`ChatFlow` 不引用 `Core`，只做对话控件。
-版本图（PuppetCore → Service → {shellcommon, a, i}、Core → Service、ChatFlow → shell、三资产节点）与指纹级联见 `docs/PLAN-VERSION-MANAGEMENT.md`。
+版本图（PuppetCore → Service → {shellcommon, a, i}、Core → Service、ChatFlow → shell、三资产节点）与指纹级联见 `docs/DESIGN-VERSIONING.md`。
 
 ---
 
@@ -197,4 +197,4 @@ A 不在线或超时（10 秒）才退回 `chats/index.json` + 对话文件。
 
 发布与换版由 I 执行（`/api/loop/iteration` → `versions/<role>/<ver>-<contentSha8>` → stage），不再有发布脚本：
 `POST /bus/stage`（只校验登记）+ `POST /bus/restart`（忙 409）+ 壳侧 `ApplyUpdate` / 回滚。
-顺序固定：全量构建 → 发布壳产物 → 换 A → A 启动后更新 I → 最后壳交接重启。版本规则见 `docs/PLAN-VERSION-MANAGEMENT.md`。
+顺序固定：全量构建 → 发布壳产物 → 换 A → A 启动后更新 I → 最后壳交接重启。版本规则见 `docs/DESIGN-VERSIONING.md`。

@@ -117,8 +117,8 @@ Start-Process src\OpenLoop.App\bin\Debug\net10.0-windows\OpenLoop.exe -WorkingDi
 
 - [CHARTER.md](CHARTER.md) — 规范：角色、权限边界、版本与换版顺序
 - [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — 架构与里程碑
-- [docs/PLAN-DUAL-PROCESS.md](docs/PLAN-DUAL-PROCESS.md) — 双进程现状与逐条验收
-- [docs/PLAN-VERSION-MANAGEMENT.md](docs/PLAN-VERSION-MANAGEMENT.md) — 版本图、指纹级联、迭代流程
+- [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — 双进程设计：进程形状、通道、状态归属
+- [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — 版本图、指纹级联、迭代流程
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — 语言中立的契约与测试向量
 

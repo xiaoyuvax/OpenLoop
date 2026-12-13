@@ -723,6 +723,8 @@ namespace OpenLoop.Shell.Common
                 _store.Log(role, "ok", update.Version, update.Dir);
                 UpdateRequest.Clear(role);
                 _store.Prune(role);
+                // 换版成功即证明安装生效：清掉防抖计数，让紧跟的下一轮换版（迭代流程的 A→I→回退链）不被上一轮误伤
+                _updates.Reset(role);
                 return;
             }
 

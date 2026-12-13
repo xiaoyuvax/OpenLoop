@@ -445,7 +445,9 @@ namespace OpenLoop.App
             _model = _picker.Select(_model);
             FillImages();
             SelectEffort(_effort);
-            SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort);
+            SelectTips.Bind(_tips, _selProvider, _selModel);
+            // 强度下拉是「图标 + 一个字」的窄控件：提示写「思维强度：高」+ 一句解释
+            SelectTips.Bind(_tips, Localization.T("思维强度"), Localization.T("EffortHint"), _selEffort);
             _tips.SetToolTip(_btnImage, Localization.T("生图模型"));
             _tips.SetToolTip(_btnAttach, Localization.T("添加附件（也可拖放或粘贴文件/图片）"));
             AttachmentsUi.EnableDrop(_inputArea, AddDroppedFiles);

@@ -49,7 +49,7 @@ namespace OpenLoop.Core.Store
         public const int DefaultMentionTurns = 6;
         public const int DefaultBrowserIdleMinutes = 30;
         public const int DefaultFlashInterval = 500;
-        public const int DefaultStepsHint = 40;
+        public const int DefaultStepsHint = 60;
 
         /// <summary>无新信息停滞：连续多少批工具结果与历史重复就算停滞（与写不写代码无关）。</summary>
         public const string StaleProbe = "guard.stale_probe";

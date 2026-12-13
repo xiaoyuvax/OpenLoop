@@ -369,6 +369,9 @@ namespace OpenLoop.App
         private bool _revealPending;      // Reveal 的 BeginInvoke 补滚惰性标记：连改多段只补最后一拍
         private bool _bannerHidden;           // 用户点了提示条上的 ×：本次目标绑定内不再显示（换目标时复位）
         private bool _fitting;                // FitBanner 改高度会触发 _bannerBar.SizeChanged：防重入
+        private readonly List<TargetSpec> _history = new(); // 工具栏「后退/前进」的文件/文件夹浏览历史
+        private int _histPos = -1;            // 当前目标在历史里的位置；-1 = 还没有可导航的目标
+        private bool _fromHistory;            // 后退/前进中的 Bind 不把目标再压进历史
 
         private TargetPreviewView _preview;
         private bool _showSource;              // web 目标：正文区显示源码页而不是预览页
@@ -383,6 +386,7 @@ namespace OpenLoop.App
 
         private string _status = Clean;
         private string _lastError = "";
+        private string _highlightError = "";  // 最近一次往 FCTB 写正文时高亮抛的异常（文本已生效，只记原因）
         private bool _diskChanged;
         private string _directiveKey;        // 已发出去的目标说明对应的目标状态：相同就不再重复拼（见 DirectiveForMessage）
         private string _directiveTarget;     // 上一条说明对应的目标（Kind|Path）：换了目标时交代「之前那条作废」
@@ -406,6 +410,7 @@ namespace OpenLoop.App
             _segMode.Dock = DockStyle.None;
             _segMode.Anchor = AnchorStyles.Left;
             MeasureSeg();
+            UpdateHistoryButtons(); // 初始无历史：后退/前进置灰
             _idle = new System.Windows.Forms.Timer { Interval = 15000 };
             _idle.Tick += (_, _) => OnIdleTick();
             _idle.Start();
@@ -492,6 +497,11 @@ namespace OpenLoop.App
             }
             if (!ResolveDirty(Localization.T("TargetActionSwitch"))) return false;
 
+            // 浏览历史只收文件/文件夹目标（prompt/agents 是编辑对象，不该混进文件导航栈）
+            if (!_fromHistory && spec != null && (spec.Folder || spec.Kind == TargetSpec.FileKind))
+                PushHistory(spec);
+            _fromHistory = false;
+
             Shutdown();
             // 已 undock 的正文控件在独立窗体里：换目标/收起前先关窗，让它回到面板
             BringBack();
@@ -515,9 +525,19 @@ namespace OpenLoop.App
             _segMode.SelectIndex = 0;
             Touch();
             // md 默认源码可编辑；其它文本按扩展名交给 FCTB 自动着色
-            _text.Language = spec == null ? Language.Markdown
-                : spec.IsMarkdown ? Language.Markdown
-                : LanguageDetector.StringToLanguage(spec.CodeLanguage);
+            // 挂语言也会跑一次整篇高亮（ResetMarkdownStyles），同一个高亮 bug 能在这里抛出来：同样降级并留痕
+            try
+            {
+                _text.Language = spec == null ? Language.Markdown
+                    : spec.IsMarkdown ? Language.Markdown
+                    : LanguageDetector.StringToLanguage(spec.CodeLanguage);
+            }
+            catch (Exception ex)
+            {
+                // 留痕到面板状态：否则这次切换的失败在 LoadFromDisk 前后完全看不出来
+                _highlightError = ex.Message;
+                OpenLoop.Service.Logging.AppLog.Warn("目标面板切换语法高亮失败：" + ex.Message);
+            }
             if (web) EnsurePreview();
             if (spec?.Folder == true) EnsureTree();
             if (spec?.BotSessions == true) EnsureBotList();
@@ -572,20 +592,73 @@ namespace OpenLoop.App
                && string.Equals(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase)
                && string.Equals(a.Path, b.Path, StringComparison.OrdinalIgnoreCase);
 
+        // ---------------- 工具栏「后退/前进」：文件/文件夹浏览历史 ----------------
+
+        /// <summary>把目标压进历史（相邻重复去重；超过上限丢掉最旧的）。</summary>
+        private void PushHistory(TargetSpec spec)
+        {
+            int remove = _history.Count - _histPos - 1;
+            if (remove > 0) _history.RemoveRange(_histPos + 1, remove); // 前进分支作废
+            if (_histPos >= 0 && _history.Count > _histPos
+                && SameTarget(_history[_histPos], spec))
+            {
+                UpdateHistoryButtons(); // 与当前目标重复（后退后再次打开同一文件）：位置不动
+                return;
+            }
+            _history.Add(spec);
+            _histPos = _history.Count - 1;
+            if (_history.Count > HistoryLimit) // 只留尾部，避免浏览得越久占得越多
+            {
+                _history.RemoveAt(0);
+                _histPos--;
+            }
+            UpdateHistoryButtons();
+        }
+        private const int HistoryLimit = 50;
+
+        /// <summary>后退/前进：有未保存改动先问（保存/放弃/取消），然后 Bind 回目标。</summary>
+        private void NavigateHistory(int delta)
+        {
+            int next = _histPos + delta;
+            if (next < 0 || next >= _history.Count) return;
+            if (!ResolveDirty(Localization.T("TargetActionSwitch"))) return;
+            _fromHistory = true;
+            try
+            {
+                if (Bind(_history[next], _session, _changed))
+                {
+                    _histPos = next;
+                    UpdateHistoryButtons();
+                }
+            }
+            finally
+            {
+                _fromHistory = false;
+            }
+        }
+
+        private void UpdateHistoryButtons()
+        {
+            if (_btnBack == null || _btnForward == null) return;
+            _btnBack.Enabled = _histPos > 0;
+            _btnForward.Enabled = _histPos >= 0 && _histPos < _history.Count - 1;
+        }
+
+        private void OnBack(object sender, EventArgs e) => NavigateHistory(-1);
+        private void OnForward(object sender, EventArgs e) => NavigateHistory(+1);
+
         /// <summary>顶部浅黄提示条：面板只读、改动走对应命令；A/B 评测模式下另说候选包。</summary>
         private void ShowBanner()
         {
             if (_spec == null) return;
             if (_spec.Folder)
             {
-                _banner.Text = Localization.T("TargetBannerFolder");
-                FitBanner();
+                SetBannerText(Localization.T("TargetBannerFolder"));
                 return;
             }
             if (_spec.BotSessions)
             {
-                _banner.Text = Localization.T("Bot 历史是运行记录，只读；点一条在下面看轮次。");
-                FitBanner();
+                SetBannerText(Localization.T("Bot 历史是运行记录，只读；点一条在下面看轮次。"));
                 return;
             }
             if (_spec.Kind == TargetSpec.FileKind)
@@ -595,8 +668,7 @@ namespace OpenLoop.App
                 // html 文件包的预览取磁盘：有未保存改动时明说看到的是已保存版本，别让人误以为改了没反应
                 if (_spec.Editor == TargetSpec.EditorHtml && _spec.Persistent && IsDirty)
                     text += Localization.T("TargetBannerStale");
-                _banner.Text = text;
-                FitBanner();
+                SetBannerText(text);
                 return;
             }
             string command = _spec?.Kind switch
@@ -606,8 +678,20 @@ namespace OpenLoop.App
                 _ => Localization.T("TargetCommandSystem")
             };
             // 两条途径都行：命令在面板里逐条改（多轮修订、确认后统一保存），或让 agent 直接改文件（watcher 同步过来）
-            _banner.Text = string.Format(Localization.T("TargetBanner"), command)
-                + (_spec?.Candidate == true ? Localization.T("TargetBannerCandidate") : "");
+            SetBannerText(string.Format(Localization.T("TargetBanner"), command)
+                + (_spec?.Candidate == true ? Localization.T("TargetBannerCandidate") : ""));
+        }
+
+        /// <summary>
+        /// 提示条文案的唯一入口：语法高亮失败时在后面接一句原因。
+        /// 高亮坏了文本照样显示、照样能改能存，但用户得知道「颜色不对是因为高亮抛异常」，
+        /// 否则只会当成界面抽风（2026-12-13 就是这么静默丢了两次替换的上下文）。
+        /// </summary>
+        private void SetBannerText(string text)
+        {
+            _banner.Text = string.IsNullOrEmpty(_highlightError)
+                ? text
+                : text + "（语法高亮失败：" + _highlightError + "）";
             FitBanner();
         }
 
@@ -698,7 +782,10 @@ namespace OpenLoop.App
             string value = text ?? "";
             if (string.Equals(_text.Text, value, StringComparison.Ordinal)) return;
             int caret = Math.Min(_text.SelectionStart, value.Length);
-            _text.Text = value;
+            AssignText(value);
+            // 提示条是唯一能说出「高亮抛异常」的地方：Bind 是先 ShowBanner 再 LoadFromDisk，
+            // 这里不刷就永远停在旧文案上；成功时也刷，好把上一次的失败说明消掉
+            ShowBanner();
             // FCTB 的 Text setter 把选区留在正文末尾，SelectionStart 只挪 Start 不收起 End：
             // 只设 Start 会让整篇变成选中态（蓝底），必须把长度一起清零；再滚到光标（首读=顶部）。
             _text.SelectionStart = caret;
@@ -706,6 +793,31 @@ namespace OpenLoop.App
             _text.DoSelectionVisible();
             if (_markdownRendered && _spec?.IsMarkdown == true) RenderMarkdown(value);
             if (!_actual) RefreshPreview();
+        }
+
+        /// <summary>
+        /// 把正文写进 FCTB：语法高亮的异常不能穿透出去。
+        ///
+        /// FCTB 的 Text setter 先换文本、再在 OnTextChanged → OnSyntaxHighlight 里跑高亮，
+        /// 高亮抛异常时「文本已经换了、后面的记账全没做」，调用方（TargetReplace / Bind）看到的是
+        /// 失败，而缓冲其实已经变了——2026-12-13 实测：TextSelectionRange.SetStyle 拿到 null 样式
+        /// （Markdown 嵌套高亮共用样式槽，前一门语言没填 ClassNameStyle）抛 NRE，TargetReplace 连报
+        /// 两次失败，模型据此以为替换没上去、反复重做，把面板缓冲改乱。
+        /// 文本已落进控件，这里只记原因、让后续 dirty/基线记账照常走，把异常降级成状态里的 lastError。
+        /// </summary>
+        private void AssignText(string value)
+        {
+            _highlightError = "";
+            try
+            {
+                _text.Text = value;
+            }
+            catch (Exception ex)
+            {
+                // 高亮失败不影响文本显示与后续记账，但必须留痕：否则面板状态会显示一切正常
+                _highlightError = ex.Message;
+                OpenLoop.Service.Logging.AppLog.Warn("目标面板语法高亮失败（文本已生效）：" + ex.Message);
+            }
         }
 
         /// <summary>空面板要能一眼看出「读的是哪个文件」：指错路径或文件还没建时不该只有一片空白。</summary>
@@ -1289,7 +1401,7 @@ namespace OpenLoop.App
             if (string.Equals(_text.Text, text, StringComparison.Ordinal)) return;
             int caret = _text.SelectionStart;
             _text.BeginUpdate();
-            try { _text.Text = text; }
+            try { AssignText(text); }
             finally { _text.EndUpdate(); }
             _text.SelectionStart = Math.Min(caret, _text.Text.Length);
             Touch();
@@ -1418,6 +1530,7 @@ namespace OpenLoop.App
             ["lines"] = buffer.Split('\n').Length,
             ["chars"] = buffer.Length,
             ["lastError"] = _lastError,
+            ["highlightError"] = _highlightError,
             ["status"] = _status,
             ["diskChanged"] = _diskChanged
         };

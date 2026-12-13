@@ -30,7 +30,7 @@ namespace OpenLoop.App
 
         public TestSurface(Control ui) => _ui = ui;
 
-        /// <summary>动作分派：tree / click / clicknowait / settext / select / menu / tabs / cell / key / wheel / close / prop / call。</summary>
+        /// <summary>动作分派：tree / click / clicknowait / settext / select / menu / tabs / cell / key / wheel / close / prop / call / check。</summary>
         public object Run(string verb, string arg1 = "", string arg2 = "") => (verb ?? "").Trim().ToLowerInvariant() switch
         {
             "tree" => Tree(arg1),
@@ -46,8 +46,9 @@ namespace OpenLoop.App
             "close" => Close(arg1),
             "prop" => Prop(arg1, arg2),
             "call" => Call(arg1, arg2),
+            "check" => Check(arg1, arg2),
             var other => throw new InvalidOperationException(
-                $"未知动作 '{other}'；可用：tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/close/prop/call")
+                $"未知动作 '{other}'；可用：tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/close/prop/call/check")
         };
 
         /// <summary>列出打开窗体里的控件：路径 | 类型 | 名称 | 文本 | 位置 | 可见/可用。filter 匹配整行。</summary>
@@ -67,6 +68,22 @@ namespace OpenLoop.App
 
         /// <summary>点按钮 / 勾选框 / 下拉框（按控件 Name，例如 btnNewSession、selEffort、btnModelProps）。</summary>
         public string Click(string name) => OnUi(() => ClickControl(Find(name)));
+
+        /// <summary>
+        /// 给 CheckedListBox 按索引设勾选（arg2 为行号，0 起；arg3 可选 true/false，默认 true）。
+        /// 先置 bulk 再 SetItemChecked：ItemCheck 里没有外部 bulk 通道时，一次只设一行是安全的。
+        /// </summary>
+        public string Check(string name, string index, string value = "true") => OnUi(() =>
+        {
+            var c = Find(name);
+            if (c is not CheckedListBox list)
+                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox");
+            if (!int.TryParse(index, out int i) || i < 0 || i >= list.Items.Count)
+                throw new InvalidOperationException($"'{index}' 不是有效行号（0..{list.Items.Count - 1}）");
+            bool v = value is not ("0" or "false" or "False");
+            list.SetItemChecked(i, v);
+            return $"row {i} -> {(list.GetItemChecked(i) ? "checked" : "unchecked")}";
+        });
 
         /// <summary>排队点一下并立刻返回（不等点击代码执行完）：专门用于会开模态窗口的按钮，随后用 close 关窗口。</summary>
         public string ClickNoWait(string name) => OnUi(() =>

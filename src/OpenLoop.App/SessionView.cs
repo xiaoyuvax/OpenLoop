@@ -196,7 +196,10 @@ namespace OpenLoop.App
             FillImages();
             // 服务型插件/dsh 还在后台起进程：就绪后再补一次全量重填（Initialize 里不再走 FillModels）
             PluginRefill.WhenReady(this, FillModels);
-            SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort);
+            SelectTips.Bind(_tips, _selProvider, _selModel);
+            // 强度下拉是「图标 + 一个字」的窄控件：提示写「思维强度：高」+ 一句解释，
+            // 只显示值没有意义（用户看得见选中内容，缺的是这一项指什么）
+            SelectTips.Bind(_tips, Localization.T("思维强度"), Localization.T("EffortHint"), _selEffort);
             AttachmentsUi.EnableDrop(_inputArea, AddDroppedFiles);
             _pending.Bind(_queue);
             _pending.EditRequested += BeginEdit;

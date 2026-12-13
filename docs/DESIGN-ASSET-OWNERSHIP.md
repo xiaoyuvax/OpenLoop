@@ -2,7 +2,7 @@
 
 > 状态：**已拍板（2026-12-05），核心资产拆分已落地**（截至 2026-12-12 复核）。拍板结论见 §5（资产归属）与 §5.2/§7.1（F-9907765e 全量合并）：三资产库、`OpenLoop.Shell.Common`、版本图节点、I 侧手写 Hash 门禁的移除、壳/A 双队列合并均已实现；少数细化项（§3.1 中 `ShellUpdate`/`ShellHandoff`/`LoopAppPaths`/`TcfPaths` 是否迁入 Shell.Common）未按原分工落地，见 §3.1 的现状说明。本文记录事实、设计共识、取舍与风险；与代码冲突处以代码为准。
 > 目标读者：拍板者、后续实现者与现状复核者。本文各处的 `路径:行号` 均为 2026-12-12 复核时的现状。
-> 关联：`docs/PLAN-VERSION-MANAGEMENT.md`（版本图）、`docs/DESIGN-OPENUI.md`、`docs/DESIGN-TCF.md`、`docs/IMPLEMENTATION.md`。
+> 关联：`docs/DESIGN-VERSIONING.md`（版本图）、`docs/DESIGN-OPENUI.md`、`docs/DESIGN-TCF.md`、`docs/IMPLEMENTATION.md`。
 
 ## 1. 背景：为什么要重新调整
 

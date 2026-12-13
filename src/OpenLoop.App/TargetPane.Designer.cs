@@ -6,6 +6,8 @@ namespace OpenLoop.App
         private System.Windows.Forms.TableLayoutPanel _bar;
         private AntdUI.Label _lblTitle;
         private AntdUI.Segmented _segMode;
+        private AntdUI.Button _btnBack;
+        private AntdUI.Button _btnForward;
         private AntdUI.Button _btnSave;
         private AntdUI.Button _btnUndock;
         private AntdUI.Button _btnClose;
@@ -35,6 +37,8 @@ namespace OpenLoop.App
             _segMode = new AntdUI.Segmented();
             _btnSave = new AntdUI.Button();
             _btnView = new AntdUI.Button();
+            _btnBack = new AntdUI.Button();
+            _btnForward = new AntdUI.Button();
             _btnUndock = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
             _bannerBar = new System.Windows.Forms.TableLayoutPanel();
@@ -52,11 +56,13 @@ namespace OpenLoop.App
             _bar.Height = 36;
             _bar.Margin = new System.Windows.Forms.Padding(0);
             _bar.Padding = new System.Windows.Forms.Padding(0);
-            _bar.ColumnCount = 6;
+            _bar.ColumnCount = 8;
             _bar.RowCount = 1;
-            // 列 0 = 视图切换按钮（最左、自成一组），列 1 = 标题（占满），列 2 起是右侧按钮簇
+            // 列 0 = 视图切换按钮（最左、自成一组），列 1 = 标题（占满），列 2-3 = 后退/前进，列 4 起是右侧按钮簇
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+            _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
             _bar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
@@ -103,6 +109,29 @@ namespace OpenLoop.App
             _btnView.Visible = false;
             _btnView.Click += OnToggleView;
             _tips.SetToolTip(_btnView, Localization.T("TargetTipViewMarkdown"));
+
+            // 后退/前进：浏览历史导航（有未保存改动会先问）；无历史时置灰
+            _btnBack.Name = "targetBack";
+            _btnBack.Ghost = true;
+            _btnBack.Radius = 6;
+            _btnBack.IconSvg = UiIcons.Of(UiIcons.PanelOpen, UiStyle.Muted);
+            _btnBack.Height = 28;
+            _btnBack.Width = 28;
+            _btnBack.Margin = new System.Windows.Forms.Padding(0, 0, 2, 0);
+            _btnBack.Enabled = false;
+            _btnBack.Click += OnBack;
+            _tips.SetToolTip(_btnBack, Localization.T("TargetTipBack"));
+
+            _btnForward.Name = "targetForward";
+            _btnForward.Ghost = true;
+            _btnForward.Radius = 6;
+            _btnForward.IconSvg = UiIcons.Of(UiIcons.PanelClose, UiStyle.Muted);
+            _btnForward.Height = 28;
+            _btnForward.Width = 28;
+            _btnForward.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            _btnForward.Enabled = false;
+            _btnForward.Click += OnForward;
+            _tips.SetToolTip(_btnForward, Localization.T("TargetTipForward"));
 
             _btnUndock.Name = "targetUndock";
             _btnUndock.Ghost = true;
@@ -179,10 +208,12 @@ namespace OpenLoop.App
 
             _bar.Controls.Add(_btnView, 0, 0);
             _bar.Controls.Add(_lblTitle, 1, 0);
-            _bar.Controls.Add(_segMode, 2, 0);
-            _bar.Controls.Add(_btnSave, 3, 0);
-            _bar.Controls.Add(_btnUndock, 4, 0);
-            _bar.Controls.Add(_btnClose, 5, 0);
+            _bar.Controls.Add(_btnBack, 2, 0);
+            _bar.Controls.Add(_btnForward, 3, 0);
+            _bar.Controls.Add(_segMode, 4, 0);
+            _bar.Controls.Add(_btnSave, 5, 0);
+            _bar.Controls.Add(_btnUndock, 6, 0);
+            _bar.Controls.Add(_btnClose, 7, 0);
 
             _bannerBar.Controls.Add(_banner, 0, 0);
             _bannerBar.Controls.Add(_btnBannerClose, 1, 0);

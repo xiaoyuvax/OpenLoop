@@ -1,7 +1,7 @@
 # 设计：OpenBot —— Bot 启动模式（通用 Bot Harness）
 
 > 状态：设计稿 v2（2026-12-08，已按用户 9 条拍板重写）；**主体已实现**（P1–P13 大多落地，见 §9 验收表与各节的「已落地」注记）。2026-12-12 按现有源码逐节核对事实性断言：与实现不符处就地改为现状并标注代码位置；设计期口吻保留的段落已明确标为「计划/未实现/未核实」，冲突处以代码为准。
-> 相关：`CHARTER.md` §1/§5、`docs/PLAN-DUAL-PROCESS.md`、`docs/DESIGN-TCF.md`。
+> 相关：`CHARTER.md` §1/§5、`docs/DESIGN-DUAL-PROCESS.md`、`docs/DESIGN-TCF.md`。
 
 ## 0. 拍板记录与审阅结论
 

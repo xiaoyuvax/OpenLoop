@@ -45,6 +45,10 @@ namespace OpenLoop.I
             loop.Sessions = sessions;
             startup.SetDeliver((id, text, tag) => sessions.EnqueueAuto(id, text, tag));
 
+            // 壳换 I 时会杀掉本进程：退出前把跑着的轮次落一次，别只留 1 分钟粒度的快照（对称 A 的钩子）
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { sessions.PersistRunning(); } catch { } };
+            AppDomain.CurrentDomain.UnhandledException += (_, _) => { try { sessions.PersistRunning(); } catch { } };
+
             return HeadlessHost.Run(BusRoles.I, "127.0.0.1:19181", args, bus =>
             {
                 bus.Busy = () => loop.IsBusy || sessions.IsBusy;

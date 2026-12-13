@@ -293,6 +293,9 @@
   <data name="EffortHigh" xml:space="preserve">
     <value>高</value>
   </data>
+  <data name="EffortHint" xml:space="preserve">
+    <value>模型在回答前思考多少。自动＝按模型默认；低/中/高逐级增加思考预算。</value>
+  </data>
   <data name="EffortLow" xml:space="preserve">
     <value>低</value>
   </data>
@@ -2918,12 +2921,6 @@
   <data name="LedgerGateNow" xml:space="preserve">
     <value>可即刻核验</value>
   </data>
-  <data name="LedgerKindFilterAll" xml:space="preserve">
-    <value>分类</value>
-  </data>
-  <data name="LedgerKindFilterN" xml:space="preserve">
-    <value>分类·{0} 已选</value>
-  </data>
   <data name="核验类型" xml:space="preserve">
     <value>核验类型</value>
   </data>
@@ -3334,6 +3331,12 @@
   <data name="TargetTipPending" xml:space="preserve">
     <value>待确认保存（等用户点这里）</value>
   </data>
+  <data name="TargetTipBack" xml:space="preserve">
+    <value>后退：切回之前打开的文件（有未保存改动会先问保存/放弃）</value>
+  </data>
+  <data name="TargetTipForward" xml:space="preserve">
+    <value>前进：回到后退之前打开的文件（有未保存改动会先问保存/放弃）</value>
+  </data>
   <data name="TargetTipUndock" xml:space="preserve">
     <value>独立窗口：正文与工具栏一起搬出去</value>
   </data>
@@ -3403,6 +3406,9 @@
   </data>
   <data name="全部类型" xml:space="preserve">
     <value>全部类型</value>
+  </data>
+  <data name="全部分类" xml:space="preserve">
+    <value>全部分类</value>
   </data>
   <data name="全部级别" xml:space="preserve">
     <value>全部级别</value>
@@ -3622,6 +3628,9 @@
   </data>
   <data name="强度" xml:space="preserve">
     <value>强度</value>
+  </data>
+  <data name="思维强度" xml:space="preserve">
+    <value>思维强度</value>
   </data>
   <data name="上下文" xml:space="preserve">
     <value>上下文</value>

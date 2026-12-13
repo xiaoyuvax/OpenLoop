@@ -1,12 +1,40 @@
 using System.Text;
 using System.Text.Json;
 using OpenLoop.Core.Store;
+using Puppet.Core;
 
 namespace OpenLoop.App
 {
     /// <summary>Loop 起草的考核题：人在这里确认、编辑或丢弃；确认后才写入 eval/tasks。</summary>
-    internal sealed partial class TaskDraftsForm : Form
+    internal sealed partial class TaskDraftsForm : Form, IPuppet
     {
+        [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
+        [PuppetIgnore] Common.Logging.ILog IPuppet.AgentLog => AppLog.Log;
+
+        /// <summary>实例名带工作区可读名（同 LedgerForm）：多工作区各开一份时不互相遮蔽。</summary>
+        string IPuppet.AgentInstanceName => "TaskDraftsForm-" + WorkspaceNames.NameOf(_workspace, null);
+
+        private bool _puppetRegistered;
+
+        /// <summary>显示时注册成独立 Puppet 实例（先例：IterationForm.OnShown）；CaptureAction 画的是本窗客户区。</summary>
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (_puppetRegistered) return;
+            PuppetRegistry.Register(this);
+            _puppetRegistered = true;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_puppetRegistered)
+            {
+                PuppetRegistry.Unregister("TaskDraftsForm-" + WorkspaceNames.NameOf(_workspace, null));
+                _puppetRegistered = false;
+            }
+            base.OnFormClosed(e);
+        }
+
         private static readonly Dictionary<string, TaskDraftsForm> Instances = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>非模态打开题目候选页：同一工作区复用已开实例，关窗后回调宿主刷新。</summary>

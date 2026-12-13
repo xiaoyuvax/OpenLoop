@@ -6,6 +6,7 @@ using OpenLoop.Service.Config;
 using OpenLoop.Assets;
 using OpenLoop.Service.OpenUI;
 using OpenLoop.Service.Web;
+using Puppet.Core;
 
 namespace OpenLoop.App
 {
@@ -14,8 +15,35 @@ namespace OpenLoop.App
     /// 用户勾选后启动处理会话或评测，候选包可采纳后在这里「演进一轮」。
     /// 只是流程设施：所有动作都能由用户手工完成，这里只把它们串起来。
     /// </summary>
-    internal sealed partial class LedgerForm : Form
+    internal sealed partial class LedgerForm : Form, IPuppet
     {
+        [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
+        [PuppetIgnore] Common.Logging.ILog IPuppet.AgentLog => AppLog.Log;
+
+        /// <summary>
+        /// 实例名带工作区可读名（<see cref="WorkspaceNames.NameOf"/>，重名会自动上溯父目录）：
+        /// 多工作区各开一份账本时不互相遮蔽，agent 用 Puppet(target=shell) registry 一眼能对上。
+        /// </summary>
+        string IPuppet.AgentInstanceName => InstanceNameOf(_workspace);
+
+        private bool _puppetRegistered;
+
+        private static string InstanceNameOf(string workspace)
+            => "LedgerForm-" + (string.IsNullOrWhiteSpace(workspace) ? "unknown" : WorkspaceNames.NameOf(workspace, null));
+
+        /// <summary>
+        /// 显示时注册成独立 Puppet 实例（先例：IterationForm.OnShown）：窗口本身是实例，
+        /// CaptureAction 走 WinFormsCapture（Control.DrawToBitmap）画的就是它的客户区（子窗体不在父窗体画布里）。
+        /// 只在已显示时注册，避免布局未完成的半成品被 agent 摸到。
+        /// </summary>
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (_puppetRegistered) return;
+            PuppetRegistry.Register(this);
+            _puppetRegistered = true;
+        }
+
         private string _workspace = "";
         private Func<AppSettings> _settings;
         private ModelPicker _picker;
@@ -42,11 +70,6 @@ namespace OpenLoop.App
         /// <summary>右键点中的行（详情命令没有勾选时看这一行）；null = 没点到行。</summary>
         private FindingEntry _menuEntry;
 
-        /// <summary>核验页「分类」筛选的勾选状态（第 1/2 轮标签；manual/puppet 由两页本身表达，不进这个下拉）。</summary>
-        private readonly HashSet<string> _kindFilterManual = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _kindFilterPuppet = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _gateFilterManual = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _gateFilterPuppet = new(StringComparer.OrdinalIgnoreCase);
         // 「隐藏已处理」只影响显示，不改状态；对源码/Harness 两个终态栏生效
         private bool _hideDoneSource;
         private bool _hideDoneHarness;
@@ -127,8 +150,8 @@ namespace OpenLoop.App
             _workspace = workspace ?? "";
             _settings = settings;
             _picker = new ModelPicker(_selProvider, _selModel, _freeSwitch, _selEffort, settings);
-            // 强度下拉只为放下一个字而变窄：超出的值靠悬停提示补全（与 Worker / Loop 页同一口径）
-            SelectTips.Bind(_tips, _selEffort);
+            // 强度下拉只为放下一个字而变窄：提示用「思维强度：高」+ 一句解释，而不是只显示值
+            SelectTips.Bind(_tips, Localization.T("思维强度"), Localization.T("EffortHint"), _selEffort);
             _model = model?.Invoke()?.Trim() ?? "";
             _effort = effort?.Invoke() ?? "";
             _notify = notify;
@@ -163,9 +186,6 @@ namespace OpenLoop.App
             _decisionFreeSwitch.Checked = _settings?.Invoke()?.OnlyFreeModels ?? true;
             _decisionModel = _picker.FillDecision(_selDecisionProvider, _selDecisionModel, _decisionFreeSwitch,
                 _settings?.Invoke()?.DecisionModel);
-            // 回归核验两页的按钮标题带「已选标签数」：分类筛选勾选态在 Reload 之外也要能刷新
-            SyncKindFilterButton(_btnKindFilterManual, manual: true);
-            SyncKindFilterButton(_btnKindFilterPuppet, manual: false);
             Reload();
             _timer.Start();
         }
@@ -416,7 +436,7 @@ namespace OpenLoop.App
         private void Show(CheckedListBox list, List<FindingEntry> entries, Func<FindingEntry, bool> defaultCheck)
         {
             var keep = Checked(list);
-            var (query, type, status, level, kinds, gates) = FilterOf(list);
+            var (query, type, status, level, kind) = FilterOf(list);
             _anchor.Remove(list);
             _bulkCheck = true;
             list.BeginUpdate();
@@ -425,7 +445,7 @@ namespace OpenLoop.App
                 list.Items.Clear();
                 foreach (var entry in entries)
                 {
-                    if (!Matches(entry, query, type, status, level, kinds, gates)) continue;
+                    if (!Matches(entry, query, type, status, level, kind)) continue;
                     int index = list.Items.Add(new FindingItem(entry, _runningVersion));
                     list.SetItemChecked(index, _populated ? keep.Contains(entry.Finding.Id) : defaultCheck(entry));
                 }
@@ -438,7 +458,7 @@ namespace OpenLoop.App
         }
 
         private static bool Matches(FindingEntry entry, string query, string type, string status, string level,
-            HashSet<string> kinds = null, HashSet<string> gates = null)
+            string kind = "")
         {
             var finding = entry.Finding;
             if (type.Length > 0 && !string.Equals(finding.Object ?? "other", type, StringComparison.OrdinalIgnoreCase))
@@ -451,12 +471,8 @@ namespace OpenLoop.App
                 if (!string.Equals(actual, status, StringComparison.OrdinalIgnoreCase))
                     return false;
             }
-            // 核验页「分类」筛选：条目的类型/门槛标签命中任一勾选值才显示（空集合 = 不按分类过滤）
-            if (kinds is { Count: > 0 }
-                && !kinds.Contains(string.IsNullOrWhiteSpace(entry.VerifyKind) ? "" : entry.VerifyKind))
-                return false;
-            if (gates is { Count: > 0 }
-                && !gates.Contains(string.IsNullOrWhiteSpace(entry.VerifyGate) ? "" : entry.VerifyGate))
+            // 核验页「分类」下拉：单个标签单选（空 = 不按分类过滤）；kind: 看 VerifyKind，gate: 看 VerifyGate
+            if (kind.Length > 0 && !MatchesKind(entry, kind))
                 return false;
             // 安全审查项的「等级」是 finding.Security（高/中/低），不是通用级别（high/warn/info）
             string grade = FindingTriage.IsSecurity(finding)
@@ -469,7 +485,7 @@ namespace OpenLoop.App
             return text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private (string Query, string Type, string Status, string Level, HashSet<string> Kinds, HashSet<string> Gates) FilterOf(CheckedListBox list)
+        private (string Query, string Type, string Status, string Level, string Kind) FilterOf(CheckedListBox list)
         {
             // 核验两页用自己那一行筛选条（搜索 / 分类 / 状态），不借用未分诊页的搜索框
             var (search, type, status, level) = list == _lstSource
@@ -484,24 +500,24 @@ namespace OpenLoop.App
                             : list == _lstVerifyPuppet
                                 ? (_txtSearchVerifyPuppet, null, _cboStatusVerifyPuppet, null)
                                 : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
-            return (search.Text?.Trim() ?? "", Selected(type), Selected(status), Selected(level),
-                VerifyKindOf(list), VerifyGateOf(list));
+            var kind = ReferenceEquals(list, _lstVerifyManual) ? _cboKindVerifyManual
+                : ReferenceEquals(list, _lstVerifyPuppet) ? _cboKindVerifyPuppet
+                : null;
+            return (search.Text?.Trim() ?? "", Selected(type), Selected(status), Selected(level), Selected(kind));
 
             static string Selected(AntdUI.Select select) => select?.SelectedValue as string ?? "";
         }
 
-        /// <summary>核验页的「分类」筛选：勾中的标签集合（空 = 不按分类过滤）。</summary>
-        private HashSet<string> VerifyKindOf(CheckedListBox list)
-            => ReferenceEquals(list, _lstVerifyManual) ? _kindFilterManual
-             : ReferenceEquals(list, _lstVerifyPuppet) ? _kindFilterPuppet
-             : EmptyKindFilter;
-
-        private HashSet<string> VerifyGateOf(CheckedListBox list)
-            => ReferenceEquals(list, _lstVerifyManual) ? _gateFilterManual
-             : ReferenceEquals(list, _lstVerifyPuppet) ? _gateFilterPuppet
-             : EmptyKindFilter;
-
-        private static readonly HashSet<string> EmptyKindFilter = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>「分类」下拉的值命中条目：kind: 比 VerifyKind，gate: 比 VerifyGate；空值按「没打标签」计。</summary>
+        private static bool MatchesKind(FindingEntry entry, string kind)
+        {
+            int sep = kind.IndexOf(':');
+            string head = sep < 0 ? kind : kind[..sep];
+            string key = sep < 0 ? "" : kind[(sep + 1)..].Trim();
+            string actual = head == "gate" ? entry.VerifyGate : entry.VerifyKind;
+            return string.Equals(string.IsNullOrWhiteSpace(actual) ? "" : actual, key,
+                StringComparison.OrdinalIgnoreCase);
+        }
 
         private List<FindingEntry> EntriesOf(CheckedListBox list)
             => list == _lstSource ? _sourceEntries
@@ -1007,17 +1023,20 @@ namespace OpenLoop.App
             [FindingTriage.VerifyPuppet] =
                 "可自动核验（优先选它）：结果能被自动化观察到。可用手段：构建 / 测试 / 命令的退出码与输出；"
                 + "Puppet target=shell 的 Test（tree 读控件树、click / clicknowait 点按、settext 填值、select 选值、"
-                + "menu、tabs 切页签、cell、key、wheel、prop 读公开属性、call 调公开方法）与 CaptureAction 应用内截图；"
-                + "get / state 读属性、invoke 调公开 Action；EvalBrowserScript 读 DOM 与点按填值、BrowserScreenshot 截网页；"
-                + "LoopApp 起临时页面看渲染与提交结果；ReadEvidence / ReadSession 读账本、trace 与轮次；"
+                + "menu、tabs 切页签、cell、key、wheel、prop 读公开属性、call 调公开方法）；"
+                + "get / state 读属性、invoke 调公开 Action；EvalBrowserScript 读 DOM 与点按填值；"
+                + "LoopApp 起临时页面看结构与提交结果；ReadEvidence / ReadSession 读账本、trace 与轮次；"
                 + "必要时临时装一个工具挂钩（hook）记录某次工具调用的入参与结果。"
-                + "凡是「点一下 / 填一次 / 读一次返回值 / 读控件树 / 查一次日志」能判定的，都属这一类；"
-                + "只能靠截图判断像素、颜色、圆角、图标有没有变形、排版观感或动画流畅度的不算（核验会话拿不到图像）。",
+                + "凡是「点一下 / 填一次 / 读一次返回值 / 读控件树 / 读属性 / 读 DOM / 查一次日志」能判定的，都属这一类；"
+                + "判据必须是机器能读出来的值（结构、可见性、尺寸、公开属性、DOM、日志行、退出码），"
+                + "不是人对画面的观感。",
             [FindingTriage.VerifyManual] =
                 "必须人工：结论只能由真人主观判断——视觉美观与排版观感、交互手感与流畅度、文案语气、偏好取舍；"
                 + "或必须由用户本人完成的操作（输密码、扫码登录、插拔设备、在别的机器上操作）。"
                 + "「要打开界面看」本身不算人工：控件树、公开属性、DOM 都能自动读；"
-                + "但只能靠截图比对像素/颜色/圆角/美观/手感的算人工。"
+                + "但只要结论要靠「看这张图对不对」（像素、颜色、圆角、图标有没有变形、对齐与美观、动画流畅度）就是人工——"
+                + "核验会话拿不到图像：CaptureAction / BrowserScreenshot 只回 PNG 文件，模型没有读图通道，"
+                + "截图只能给人看，不能当自动判据。「想留张截图给人看」不改变归属：该条目仍是人工。"
         };
 
         /// <summary>第 1 轮「核验类型」判据（决策引擎与回落会话共用）。</summary>
@@ -1143,6 +1162,10 @@ namespace OpenLoop.App
                     string verify = string.Equals(r.Choice, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase)
                         ? FindingTriage.VerifyPuppet
                         : FindingTriage.VerifyManual;
+                    // 视觉核验一律归人工（F-46f15d77）：模型没有读图通道，截图只能给人看，
+                    // 这条不交给模型自觉——判成 visual 的条目直接压回 manual，避免「判了 puppet 却永远验不了」。
+                    if (string.Equals(r.Kind ?? "", FindingTriage.VerifyKindVisual, StringComparison.OrdinalIgnoreCase))
+                        verify = FindingTriage.VerifyManual;
                     // 已经在对的那一栏、且三轮标签都没变就不再追加 triage：每点一次写一行会把账本弄脏
                     bool kindSame = string.Equals(r.Entry.VerifyKind ?? "", r.Kind ?? "", StringComparison.OrdinalIgnoreCase);
                     bool gateSame = string.Equals(r.Entry.VerifyGate ?? "", r.Gate ?? "", StringComparison.OrdinalIgnoreCase);
@@ -1547,6 +1570,7 @@ async function assist(r) {
             sb.AppendLine("第 3 轮人工/Puppet（唯一决定条目显示归属）：MarkFinding(id, verify=\"puppet\") 或 MarkFinding(id, verify=\"manual\")——");
             sb.AppendLine("  能自动核验 → puppet：" + VerifyCriteria[FindingTriage.VerifyPuppet]);
             sb.AppendLine("  必须人工 → manual：" + VerifyCriteria[FindingTriage.VerifyManual]);
+            sb.AppendLine("第 1 轮判成视觉核验（verifyKind=visual）的条目第 3 轮一律 manual：核验会话拿不到图像，截图只能给人看。");
             sb.AppendLine("第 1/2 轮只打标签，不决定条目归属；只有第 3 轮决定条目在人工/Puppet 两栏的归属。已设换版目标版本号的条目第 2 轮一律判换版后核验。");
             sb.AppendLine("一次只写第 1/2 轮有变化的标签与第 3 轮的 verify，别把没变化的字段反复重写。");
             sb.AppendLine("判 puppet 时顺手在 note 里写一句「打算怎么验」（哪条命令 / 哪个 Puppet 动作 / 看哪个文件），核验会话照它跑。");
@@ -1565,48 +1589,6 @@ async function assist(r) {
             }
             return sb.ToString();
         }
-
-        /// <summary>分类下拉按钮：弹复选菜单（AntdUI.Select 无多选），勾选即筛选，重开菜单看当前勾选态。</summary>
-        private void OnKindFilterClick(object sender, EventArgs e)
-        {
-            if (sender is not Control button) return;
-            bool manual = ReferenceEquals(button.Tag, _lstVerifyManual);
-            var kindSet = manual ? _kindFilterManual : _kindFilterPuppet;
-            var gateSet = manual ? _gateFilterManual : _gateFilterPuppet;
-
-            var items = new List<AntdUI.IContextMenuStripItem>
-            {
-                new AntdUI.ContextMenuStripItem(Localization.T("LedgerKindVisual")) { ID = "kind:" + FindingTriage.VerifyKindVisual, Checked = kindSet.Contains(FindingTriage.VerifyKindVisual) },
-                new AntdUI.ContextMenuStripItem(Localization.T("LedgerKindNonVisual")) { ID = "kind:", Checked = kindSet.Contains("") },
-                new AntdUI.ContextMenuStripItemDivider(),
-                new AntdUI.ContextMenuStripItem(Localization.T("LedgerGateVersion")) { ID = "gate:" + FindingTriage.VerifyGateVersion, Checked = gateSet.Contains(FindingTriage.VerifyGateVersion) },
-                new AntdUI.ContextMenuStripItem(Localization.T("LedgerGateNow")) { ID = "gate:", Checked = gateSet.Contains("") },
-            };
-            AntdUI.ContextMenuStrip.open(button, item =>
-            {
-                string id = item?.ID;
-                if (string.IsNullOrEmpty(id)) return;
-                int sep = id.IndexOf(':');
-                string head = sep < 0 ? id : id[..sep];
-                string key = sep < 0 ? "" : id[(sep + 1)..];
-                var set = head == "kind" ? kindSet : gateSet;
-                if (!set.Remove(key)) set.Add(key);
-                // 显示过滤不进签名：不清掉就会在 Reload 里走「无变化」早退（F-9e274bfb）
-                _signature = null;
-                SyncKindFilterButton(button, manual);
-                Reload();
-            }, items.ToArray());
-        }
-
-        /// <summary>分类按钮标题：没勾选时显示占位（「分类」），勾选后显示已选标签数。</summary>
-        private void SyncKindFilterButton(AntdUI.Button button, bool manual)
-        {
-            int n = (manual ? _kindFilterManual.Count + _gateFilterManual.Count
-                            : _kindFilterPuppet.Count + _gateFilterPuppet.Count);
-            button.Text = Localization.T(n == 0 ? "LedgerKindFilterAll" : string.Format(Localization.T("LedgerKindFilterN"), n));
-        }
-        private void SyncKindFilterButton(Control button, bool manual)
-            => SyncKindFilterButton((AntdUI.Button)button, manual);
 
         /// <summary>「隐藏已核验」开关：已通过/未通过的核验项默认不再列出（只影响显示，账本不动）。</summary>
         private void OnHideVerifiedChanged(object sender, EventArgs e)
@@ -2039,9 +2021,14 @@ async function assist(r) {
             SyncTriageButton();
         }
 
-        /// <summary>关窗时取消还在跑的分诊，别让后台请求继续挂着。</summary>
+        /// <summary>关窗时取消还在跑的分诊，别让后台请求继续挂着；顺手摘掉 Puppet 实例登记。</summary>
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (_puppetRegistered)
+            {
+                PuppetRegistry.Unregister(InstanceNameOf(_workspace));
+                _puppetRegistered = false;
+            }
             try { _triageCts?.Cancel(); } catch (ObjectDisposedException) { }
             try { _classifyCts?.Cancel(); } catch (ObjectDisposedException) { }
             base.OnFormClosed(e);

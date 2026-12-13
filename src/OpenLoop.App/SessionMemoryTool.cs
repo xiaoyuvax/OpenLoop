@@ -69,14 +69,54 @@ namespace OpenLoop.App
         }
 
         internal static string Describe(Session session, int offset, int step, int count, int steps, string query)
-            => SessionQuery.Render(session.Title, LoopCollabHost.StateText(session.State),
+        {
+            var turns = TurnsOf(session);
+            if (turns.Count > 0)
+                return SessionQuery.Render(session.Title, LoopCollabHost.StateText(session.State),
+                    TurnsOf(turns), offset, step, count, steps, query);
+            // 壳内存没有轮次：先问 A 要实时轮次（跑在 A 的会话，壳里没打开过视图时 Book 是空的），
+            // 只有 A 不在线或不认识它才回落对话文件（F-67b64387）。
+            string live = LiveTurns(session, offset, step, count, steps, query);
+            if (!string.IsNullOrWhiteSpace(live)) return live;
+            return SessionQuery.Render(session.Title, LoopCollabHost.StateText(session.State),
                 TurnsOf(TurnsOf(session)), offset, step, count, steps, query);
+        }
 
-        /// <summary>关闭过标签页的会话轮次已从内存里放下：按对话文件重读一份（只给查阅工具用）。</summary>
+        /// <summary>A 侧按轮窗口渲染（A 不在线 / 不认识这个会话返回 null）；只读，每次现取客户端。
+        /// 走同步等（端口调用最多等 10 秒），只在工具后台线程上用：Puppet 那条 UI 线程路径不查 A，
+        /// 免得界面卡住（那时落到对话文件，轮次照样读得到）。</summary>
+        private static string LiveTurns(Session session, int offset, int step, int count, int steps, string query)
+        {
+            if (System.Threading.Thread.CurrentThread.GetApartmentState() == System.Threading.ApartmentState.STA)
+                return null;
+            try
+            {
+                if (!OpenLoop.Service.Loop.WorkerApiSessionSource.Alive || string.IsNullOrWhiteSpace(session?.Id))
+                    return null;
+                int take = count > 0 ? count : OpenLoop.Core.Store.FeatureCatalog.SessionReadTurnsOf(session.Workspace);
+                return new OpenLoop.Service.Loop.WorkerApiSessionSource()
+                    .ReadTurns(session.Id, offset, step, take, steps, query);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读 A 的会话轮次失败（回落对话文件）：" + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 关闭过标签页的会话轮次已从内存里放下：按对话文件重读一份（只给查阅工具用）。
+        /// 壳内存里没有轮次时一律回落对话文件：会话行可能是从 A 同步来的、本壳从没打开过视图，
+        /// 不能拿 ReleasedTurns==0 当成「本来就没轮次」，否则恒报「还没有轮次」（F-67b64387）。
+        /// 只管落盘这一层：A 内存的实时轮次由调用方先查（LoopView.ReadSessions 的 WorkerRead
+        /// 走 /api/sessions/{id}/turns，A 在线时不会走到这里）。只读，不建目录不写盘。
+        /// </summary>
         private static IReadOnlyList<ChatTurn> TurnsOf(Session session)
-            => session.Book.Turns.Count > 0 || session.ReleasedTurns == 0
-                ? session.Book.Turns
-                : ChatStore.Load(session.Workspace, session.Id);
+        {
+            if (session.Book.Turns.Count > 0) return session.Book.Turns;
+            var stored = ChatStore.Load(session.Workspace, session.Id);
+            return stored.Count > 0 ? stored : session.Book.Turns;
+        }
 
         /// <summary>壳里的一轮投影成查阅工具的通用形状（与 Worker/Loop 宿主同一套渲染）。</summary>
         internal static IReadOnlyList<SessionTurnText> TurnsOf(IEnumerable<ChatTurn> turns)

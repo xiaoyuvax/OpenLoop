@@ -94,8 +94,12 @@ namespace OpenLoop.App
         /// <summary>「改进此页」：对方块里的会话页起改进 Loop 会话（宿主 MainForm 接线）。</summary>
         internal event Action<TiledItem> ImproveRequested;
 
-        /// <summary>方块标题的「会话信息」tooltip：只在指针压在标题行主图标上时弹出。</summary>
-        private readonly ToolTip _infoTip = new() { InitialDelay = 300, ReshowDelay = 100, AutoPopDelay = 15000 };
+        /// <summary>
+        /// 方块标题的「会话信息」浮窗：指针压在标题行上就贴着指针弹出。
+        /// 不用 WinForms ToolTip——它没有字号属性（只能吃系统 9pt），成块多行文本还会被系统
+        /// 挪到离指针很远的空白处；位置与字号由 <see cref="InfoTipWindow"/> 自己算。
+        /// </summary>
+        private readonly InfoTipWindow _infoTip = new();
         private TileBox _infoTile;
         private bool _infoShown;
 
@@ -374,6 +378,9 @@ namespace OpenLoop.App
                 AutoSize = false,
                 AutoEllipsis = true,
                 Text = item.Title(),
+                // 标题被省略号截断时 AntdUI 会自己弹一个全文 tooltip：它按控件矩形定位（离指针很远），
+                // 与下面的「会话信息」浮窗打架。标题全文由那个浮窗负责。
+                ShowTooltip = false,
                 PrefixSvg = item.Icon(),
                 IconGap = Dip(6),
                 ForeColor = UiStyle.Text,
@@ -484,14 +491,18 @@ namespace OpenLoop.App
                 config.SetGap(0.12f);
                 AntdUI.ContextMenuStrip.open(config);
             };
-            // 标题行主图标悬停：弹出「会话信息」tooltip（工作区/提供商/模型/强度/上下文）
+            // 标题栏悬停：弹出「会话信息」浮窗（工作区/提供商/模型/强度/上下文/轮数/步数）
             title.MouseMove += (_, e) =>
             {
-                if (e.X > Dip(30)) { HideInfoTip(); return; }
+                // 正在拖动方块：不弹（松手后指针还在标题上，下一次移动再弹）
+                if (_dragItem != null) { HideInfoTip(); return; }
+                // 已经在该方块标题上弹着：不再跟着指针挪（位置乱跳反而更难读）
                 if (_infoShown && ReferenceEquals(_infoTile, tile)) return;
                 _infoTile = tile;
                 _infoShown = true;
-                _infoTip.Show(InfoText(item), title, e.X + Dip(14), e.Y + Dip(18), 15000);
+                if (tile.FindForm() is { } owner) _infoTip.SetOwner(owner);
+                // 锚在指针处：浮窗贴指针右下弹出，不按控件矩形定位
+                _infoTip.ShowAt(title.PointToScreen(new Point(e.X, e.Y)), InfoText(item));
             };
             title.MouseLeave += (_, _) => HideInfoTip();
             // 边框用画的不占布局：header/正文/输入框都是 Dock，塞不进额外的线。
@@ -581,6 +592,7 @@ namespace OpenLoop.App
                 if (e.Button != MouseButtons.Left) return;
                 // 固定到首位的方块不能拖动调整顺序：不进入拖拽（松开也不会触发 Drop）
                 if (item.Pinned) return;
+                HideInfoTip();   // 开始拖动就把悬停浮窗收掉，别跟着指针走
                 _dragItem = item;
                 _dragFrom = Cursor.Position;
                 _moved = false;
@@ -971,10 +983,9 @@ namespace OpenLoop.App
 
         private void HideInfoTip()
         {
-            if (!_infoShown) return;
             _infoShown = false;
-            if (_infoTile?.Title is { IsDisposed: false } anchor) _infoTip.Hide(anchor);
             _infoTile = null;
+            _infoTip.HideTip();
         }
 
         /// <summary>「会话信息」tooltip 正文：一行一项，空值跳过，模型按 provider/名称 拆开。</summary>

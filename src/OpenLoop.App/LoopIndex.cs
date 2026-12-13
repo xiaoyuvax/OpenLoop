@@ -142,12 +142,44 @@ namespace OpenLoop.App
             try
             {
                 if (!File.Exists(FilePath)) return [];
-                return JsonSerializer.Deserialize<List<LoopRef>>(File.ReadAllText(FilePath))
-                       ?? [];
+                var items = JsonSerializer.Deserialize<List<LoopRef>>(File.ReadAllText(FilePath))
+                            ?? [];
+                // 幽灵登记不列：工作区目录与对话文件都不在的条目，只会让 [Loop] 列表堆满打不开的
+                // 空壳（F-b974e732：孤儿文件清理只删 chats 文件、没删登记）。0 步空会话文件不存在
+                // 但工作区还在，是正常的新建未跑会话，保留。
+                return items.Where(i => !IsGhost(i)).ToList();
             }
             catch
             {
                 return [];
+            }
+        }
+
+        /// <summary>幽灵登记 = 工作区目录与对话文件都不存在（孤儿清理后的残留登记）。</summary>
+        private static bool IsGhost(LoopRef item)
+        {
+            if (string.IsNullOrWhiteSpace(item?.Workspace)) return true;
+            if (Directory.Exists(item.Workspace)) return false;
+            return !OpenLoop.Service.Storage.ChatHistory.Exists(item.Workspace, item.SessionId);
+        }
+
+        /// <summary>
+        /// 显式清理幽灵登记：把「工作区目录与对话文件都不在」的条目从小账本里移除。
+        /// List() 只是过滤不显示，这里才真正落盘清理；返回移除条数。0 步空会话（工作区在）不动。
+        /// </summary>
+        public static int PruneGhosts()
+        {
+            try
+            {
+                var items = JsonSerializer.Deserialize<List<LoopRef>>(File.ReadAllText(FilePath)) ?? [];
+                var kept = items.Where(i => !IsGhost(i)).ToList();
+                if (kept.Count == items.Count) return 0;
+                Write(kept);
+                return items.Count - kept.Count;
+            }
+            catch
+            {
+                return 0;
             }
         }
 

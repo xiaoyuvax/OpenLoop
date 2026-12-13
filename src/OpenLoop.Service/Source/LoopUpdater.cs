@@ -33,7 +33,8 @@ namespace OpenLoop.Service.Source
                 }
 
                 int previousPid = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(BusRoles.I))?.Pid ?? 0;
-                var restart = await Iteration.RestartAsync(BusRoles.I);
+                // 换 I 是用户发起的迭代流程在收尾，I 有会话在跑是常态：force 绕过忙闲，不然后台 Loop 会话会让整轮迭代永远卡死
+                var restart = await Iteration.RestartAsync(BusRoles.I, force: true);
                 if (!restart.Ok)
                 {
                     IterationRunner.WriteLoopResult(restart, version);

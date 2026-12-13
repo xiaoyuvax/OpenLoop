@@ -89,7 +89,9 @@ namespace OpenLoop.App
             _model = _picker.SelectOrFill(_model);
             SelectEffort(_effort);
             FillProjects();
-            SelectTips.Bind(_tips, _selProvider, _selModel, _selEffort, _selProject);
+            SelectTips.Bind(_tips, _selProvider, _selModel, _selProject);
+            // 强度下拉是「图标 + 一个字」的窄控件：提示写「思维强度：高」+ 一句解释
+            SelectTips.Bind(_tips, Localization.T("思维强度"), Localization.T("EffortHint"), _selEffort);
         }
 
         /// <summary>附件数量上限按当前模型的类别取（与对话页同一口径）。</summary>

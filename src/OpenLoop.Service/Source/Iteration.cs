@@ -245,10 +245,10 @@ namespace OpenLoop.Service.Source
             return PostAsync("stage " + role, role, "/bus/stage", body, ct);
         }
 
-        /// <summary>请 worker 重启到已登记版本；忙时 409，等这一轮跑完再来。</summary>
-        public static Task<Step> RestartAsync(string role, CancellationToken ct = default)
+        /// <summary>请 worker 重启到已登记版本；忙时 409，等这一轮跑完再来。force=true 绕过忙闲检查（换版流程自己保证时机）。</summary>
+        public static Task<Step> RestartAsync(string role, CancellationToken ct = default, bool force = false)
             => PostAsync("restart " + role, role, "/bus/restart",
-                JsonSerializer.Serialize(new { reason = "iteration" }, BusProtocol.Json), ct);
+                JsonSerializer.Serialize(new { reason = "iteration", force }, BusProtocol.Json), ct);
 
         /// <summary>目录名：版本号 + 可执行文件 sha8；版本号不可用时退回 adhoc。</summary>
         internal static string VersionDirName(string version, string sha)

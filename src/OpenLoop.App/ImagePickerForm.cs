@@ -38,7 +38,11 @@ namespace OpenLoop.App
 
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // 与全应用其他窗体同一口径（AutoScaleMode.Font + 7x17 基准）：设置里的「大号」字号档
+            // 会按字体比例放大这里的标签与控件高度。以前是 AutoScaleMode.Dpi，只随 DPI 不随字号，
+            // 大号档下文字变大而控件还是 30 高，看着又扁又挤。
+            AutoScaleDimensions = new SizeF(7F, 17F);
+            AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Surface;
             ClientSize = new Size(320, 240);
 
@@ -107,17 +111,19 @@ namespace OpenLoop.App
 
         private void AddSelect(AntdUI.Select select, int row)
         {
-            select.Height = 30;
+            // 38 而不是工具栏的 30：这是浮层里的主控件，一行只有一个，
+            // 太扁既显得点不准、也和上方标签分不开（AutoScaleMode.Font 会再按字号档/DPI 放大）。
+            select.Height = 38;
             select.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            select.Margin = new Padding(0, 0, 0, 4);
+            select.Margin = new Padding(0, 0, 0, 8);
             _root.Controls.Add(select, 0, row);
         }
 
         private void AddApply(int row)
         {
-            _apply.Height = 32;
+            _apply.Height = 42;
             _apply.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            _apply.Margin = new Padding(0, 8, 0, 0);
+            _apply.Margin = new Padding(0, 14, 0, 0);
             _root.Controls.Add(_apply, 0, row);
         }
 
