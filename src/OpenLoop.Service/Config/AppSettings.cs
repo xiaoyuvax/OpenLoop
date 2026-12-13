@@ -304,11 +304,20 @@ namespace OpenLoop.Service.Config
         public int MarkdownMaxChars { get; set; } = 3000;
 
         /// <summary>
-        /// 窄模式：聊天区（聊天流 + 输入框 + 工具条）最宽只占工具条排得下的宽度，居中两侧留白；
-        /// 打开左右侧栏只压缩留白。窗口比这个宽度还窄时照旧铺满（当前行为）。
-        /// 同时隐藏聊天流的原生滚动条：透出底色、鼠标点不到，只剩滚轮滚动。
+        /// 宽模式：聊天区（聊天流 + 输入框 + 工具条）铺满可用宽度，不居中留白，滚动条正常；
+        /// 打开左右侧栏时聊天区跟着压缩。默认 false = 窄模式（聊天区收窄到工具条排满的宽度，
+        /// 居中两侧留白，隐藏原生滚动条只剩滚轮滚动）。
         /// </summary>
-        public bool NarrowMode { get; set; }
+        public bool WideMode { get; set; }
+
+        /// <summary>
+        /// 旧版窄模式开关（设置键 <c>NarrowMode</c>）：开 = 聊天区收窄 = 宽模式关。
+        /// 只用于读旧 settings.json，加载时经 <see cref="Migrate"/> 折进 <see cref="WideMode"/> 后置回 null，
+        /// 不再写回旧键。文件里没有该键（null）= 从未设置过，保持新默认（窄）。
+        /// </summary>
+        [JsonPropertyName("NarrowMode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? NarrowMode { get; set; }
 
         /// <summary>完全许可：关闭路径边界、命令审批与环境隔离（仅交互 Worker）。</summary>
         public bool FullAccess { get; set; }
@@ -418,6 +427,15 @@ namespace OpenLoop.Service.Config
             settings.DisabledModels ??= [];
             settings.OpenTabs ??= [];
             settings.PinnedTabs ??= [];
+
+            // 旧版「窄模式」开关（NarrowMode）语义反转成「宽模式」（WideMode）：
+            // 旧开（窄）→ 宽关；旧关（宽）→ 宽开；从未设置（null）→ 保持新默认（窄 = 宽关）。
+            // 折完置回 null，之后保存只写 WideMode、不再写旧键。
+            if (settings.NarrowMode.HasValue)
+            {
+                settings.WideMode = !settings.NarrowMode.Value;
+                settings.NarrowMode = null;
+            }
 
             if (settings.Providers.Count == 0 && !string.IsNullOrWhiteSpace(settings.BaseUrl))
             {

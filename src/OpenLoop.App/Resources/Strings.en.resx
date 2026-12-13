@@ -585,10 +585,13 @@ Allow?</value>
     <value>Retry push</value>
   </data>
   <data name="IterUnpushedAhead" xml:space="preserve">
-    <value>{0} unpushed commit(s)</value>
+    <value>{0} commit(s) not pushed yet (origin hasn't received them)</value>
+  </data>
+  <data name="IterUnpushedHint" xml:space="preserve">
+    <value>The commits below exist only in the local repo; origin hasn't received them yet. Click "Retry push" to push to origin and mirrors.</value>
   </data>
   <data name="IterUnpushedNone" xml:space="preserve">
-    <value>All commits are synced to the remotes.</value>
+    <value>All commits are synced to origin and mirrors.</value>
   </data>
   <data name="IterRetryPushRunning" xml:space="preserve">
     <value>Pushing: {0} …</value>
@@ -1743,10 +1746,10 @@ The whole folder will be deleted and cannot be restored:
     <value>A step is one model request; with tools inline, the tool trail stays in the reply body</value>
   </data>
   <data name="NarrowMode" xml:space="preserve">
-    <value>Narrow mode</value>
+    <value>Wide mode</value>
   </data>
   <data name="NarrowModeHint" xml:space="preserve">
-    <value>Keep the chat column at the width the toolbar needs, leaving space on both sides; the scrollbar is hidden — scroll with the wheel</value>
+    <value>Keep the chat column full width with no side margins and the normal scrollbar; off = narrow chat column with side margins and hidden scrollbar</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>Read-only fetch of http/https page bodies into plain text; no JavaScript, content is treated as untrusted</value>

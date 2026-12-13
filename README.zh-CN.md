@@ -51,24 +51,33 @@ OpenLoop 把「干活」与「改进自己」拆成两个角色：**Worker（A�
 
 ```
 OpenLoop.slnx
-├── src/OpenLoop.Core/        agent 循环、工具、护栏、账本、技能、trace（不依赖 UI）
-├── src/OpenLoop.Service/     进程编排之外的全部服务：Worker 宿主、Loop、Web/API、版本、存储
-├── src/OpenLoop.App/         Windows 壳（WinForms）
-├── src/OpenLoop.Shell/       跨平台壳（CLI）
-├── src/OpenLoop.A/           Worker 可执行文件
-├── src/OpenLoop.I/           Loop 可执行文件
+├── src/OpenLoop.Core/            agent 循环、工具、护栏、账本、技能、trace（不依赖 UI）
+├── src/OpenLoop.Service/         进程编排之外的全部服务：Worker 宿主、Loop、Web/API、版本、存储
+├── src/OpenLoop.App/             Windows 壳（WinForms）
+├── src/OpenLoop.Shell/           跨平台壳（CLI）
+├── src/OpenLoop.Shell.Common/    两种壳共用的壳侧逻辑（Supervisor 等）
+├── src/OpenLoop.A/               Worker 可执行文件
+├── src/OpenLoop.I/               Loop 可执行文件
+├── src/OpenLoop.Assets/          可迭代资产，各自独立工程、独立版本号：
+│   ├── wwwroot/                  Web 壳界面（由 A/I 在各自 bus 端口提供）
+│   ├── openui/                   OpenUI/LoopApp 框架（技能 + 运行时）
+│   └── tcf/                      TargetCentricFacility（左栏编辑器与目标工具）
 ├── tests/OpenLoop.Core.Tests/
 ├── tests/OpenLoop.Service.Tests/
-├── docs/                     实施方案、双进程、版本管理、考核题来源等
-└── CHARTER.md                规范（不变量、权限边界、换版顺序）
+├── tests/OpenLoop.App.Tests/
+├── docs/                         实施方案、双进程、版本管理、考核题来源等
+└── CHARTER.md                    规范（不变量、权限边界、换版顺序）
 ```
 
-编译期依赖：
+编译期依赖（另见 docs/DESIGN-ASSET-OWNERSHIP.md 与 docs/DESIGN-VERSIONING.md）：
 
 ```
 PuppetCore ──▶ Service ──▶ { A, I, App/Shell }
 Core       ──▶ Service
+Shell.Common ──▶ Service
 ChatFlow   ──▶ App（桌面壳的对话控件）
+FCTB       ──▶ ChatFlow（源码检出时走 project 引用，否则回退 NuGet 包 Vax-FCTB）
+wwwroot / openui / tcf ──▶ Core（可迭代资产库：wwwroot/openui 的上游含 A/I，tcf 无上游）
 ```
 
 ## 环境要求
@@ -79,12 +88,13 @@ ChatFlow   ──▶ App（桌面壳的对话控件）
   - `../ChatFlow/ChatFlow/ChatFlow.csproj`
   - `../PuppetCore/Puppet.Core/Puppet.Core.csproj`
   - `../PuppetCore/Puppet.Core.WinForms/Puppet.Core.WinForms.csproj`
+  - `../FastColoredTextBox/FastColoredTextBox/FastColoredTextBox.csproj`（可选：缺检出时 ChatFlow 回退 NuGet 包 `Vax-FCTB`）
 - 安装布局没有同级检出时，源码由启动时的同步流程克隆（见下节）
 
 ### 源码同步
 
-- 开发布局直接编译同级检出，不往安装目录复制源码；组件仓库（`PuppetCore`、`ChatFlow`）已检出时只报提交号，不再联网。
-- 安装布局会把 `OpenLoop`、`PuppetCore`、`ChatFlow`（只有 Windows 版本编译它）浅克隆到 `<安装根>/src/`（`src\openloop`、`src\PuppetCore`、`src\ChatFlow`）。
+- 开发布局直接编译同级检出，不往安装目录复制源码；组件仓库（`PuppetCore`、`ChatFlow`、`FastColoredTextBox`）已检出时只报提交号，不再联网。
+- 安装布局会把仓库与 `components.json` 里的每个组件（`PuppetCore`、`ChatFlow`、`FastColoredTextBox`；UI 组件只编译 Windows 版）浅克隆到 `<安装根>/src/`（`src\openloop`、`src\PuppetCore`、`src\ChatFlow`、`src\FastColoredTextBox`）。
 - 已存在的克隆只 `fetch --depth 1`，绝不 `reset` / `checkout` 覆盖工作树——Loop 改的就是那份源码。
 - 参与迭代的组件清单在仓库根的 `components.json`（仓库地址、检出目录、程序集、版本号文件、谁引用它）；文件缺失或漏写内置项时回退内置的 `PuppetCore` / `ChatFlow`（官方地址）。加第三方 fork 只需加一条，并在 `consumers` 里写明引用它的项目。
 - 组件 origin 与清单地址不一致说明已经换成 fork：推送走 fork，让 Loop 把 `components.json` 里该组件的 `url` 改成 fork 地址。
@@ -96,6 +106,7 @@ ChatFlow   ──▶ App（桌面壳的对话控件）
 dotnet build OpenLoop.slnx
 dotnet test tests\OpenLoop.Core.Tests
 dotnet test tests\OpenLoop.Service.Tests
+dotnet test tests\OpenLoop.App.Tests
 ```
 
 对话控件 `ChatFlow` 的测试在同级仓库：`dotnet test ..\ChatFlow\ChatFlow.Tests`。
@@ -120,6 +131,13 @@ Start-Process src\OpenLoop.App\bin\Debug\net10.0-windows\OpenLoop.exe -WorkingDi
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — 双进程设计：进程形状、通道、状态归属
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — 版本图、指纹级联、迭代流程
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来
+- [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — 决策记录：可迭代资产的归属、版本管理与依赖拓扑
+- [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — 设计：OpenBot —— Bot 启动模式（通用 Bot Harness）
+- [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — 设计：OpenUI —— agent 即时生成的 Web 界面（LoopApp）
+- [docs/DESIGN-TCF.md](docs/DESIGN-TCF.md) — 设计：TCF —— TargetCentricFacility（左栏文本编辑器与目标工具架构）
+- [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — 设计：内建 Token 节省（骨架阅读 + 工具输出压缩）
+- [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I 与 WinForms/Web 双侧对齐审计
+- [docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md](docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md) — TCF glTF 类型 3D 文件创作 —— 研究结论
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — 语言中立的契约与测试向量
 
 ## 许可证

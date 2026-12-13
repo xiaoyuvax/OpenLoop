@@ -58,13 +58,13 @@ namespace OpenLoop.App
         protected abstract string SideWorkspace { get; }
         protected abstract bool Closed { get; }
 
-        /// <summary>底栏工具条：窄模式的理想宽度由它「不展开生图引擎」时排得下算出来。</summary>
+        /// <summary>底栏工具条：窄布局（宽模式关）的理想宽度由它「不展开生图引擎」时排得下算出来。</summary>
         protected abstract TableLayoutPanel Toolbar { get; }
 
         /// <summary>工具条里那一串控件的容器（Worker 是 _toolbarRight、Loop 是 _toolbarLeft）。</summary>
         protected abstract FlowLayoutPanel ToolbarFlow { get; }
 
-        /// <summary>当前设置里的窄模式开关（每次现取，设置页保存后立刻生效）。</summary>
+        /// <summary>当前设置里的宽度模式开关（每次现取，设置页保存后立刻生效）。</summary>
         protected abstract bool NarrowEnabled { get; }
 
         /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述，= 被右击的侧栏页名）。</summary>
@@ -82,9 +82,9 @@ namespace OpenLoop.App
         /// <summary>通知条：两侧的标题与样式不同，措辞口径一致。</summary>
         protected abstract void Notify(string title, string text, bool error = false);
 
-        // ── 窄模式（设置 → 普通 → 窄模式）──
-        // 聊天列（聊天流 + 输入框 + 工具条）最宽只到工具条排得下的宽度，两侧留白与聊天流同底色。
-        // 左右侧栏打开只压缩留白；留白压到 0 之后再窄就照旧铺满（控件相互遮挡是既有行为）。
+        // ── 宽度模式（设置 → 普通 → 宽模式）──
+        // 默认窄：聊天列（聊天流 + 输入框 + 工具条）最宽只到工具条排得下的宽度，两侧留白与聊天流同底色。
+        // 打开「宽模式」后铺满整个宽度。左右侧栏打开只压缩留白；留白压到 0 之后再窄就照旧铺满（控件相互遮挡是既有行为）。
 
         private Padding _narrowPadding;
         private Color _narrowBack;

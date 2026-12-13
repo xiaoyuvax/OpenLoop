@@ -5995,7 +5995,7 @@ namespace OpenLoop.App
                     "UseAgentsMd=" + _settings.UseAgentsMd,
                     "ThinkingExpandedByDefault=" + _settings.ThinkingExpandedByDefault,
                     "StreamStyle=" + (_settings.StreamStyle ?? ""),
-                    "NarrowMode=" + _settings.NarrowMode,
+                    "WideMode=" + _settings.WideMode,
                     "AutoEvolve=" + _settings.AutoEvolve,
                     "AutoIterate=" + _settings.AutoIterate
                 };
@@ -6038,12 +6038,13 @@ namespace OpenLoop.App
                 case "AllowOutsideWorkspace": _settings.AllowOutsideWorkspace = flag; break;
                 case "UseAgentsMd": _settings.UseAgentsMd = flag; break;
                 case "ThinkingExpandedByDefault": _settings.ThinkingExpandedByDefault = flag; break;
-                case "NarrowMode": _settings.NarrowMode = flag; break;
+                case "NarrowMode": _settings.WideMode = !flag; break;   // 旧键保留：NarrowMode=true 仍表示收窄
+                case "WideMode": _settings.WideMode = flag; break;
                 case "AutoEvolve": _settings.AutoEvolve = flag; break;
                 case "AutoIterate": _settings.AutoIterate = flag; break;
                 default:
                     return OperationResult.Failure($"不支持的设置项：{k}（可用 Language/Theme/FullAccess/AutoApprove/AllowOutsideWorkspace/" +
-                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/NarrowMode/AutoEvolve/AutoIterate）");
+                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/WideMode/AutoEvolve/AutoIterate）");
             }
             return SaveSettings("已保存 " + k + "=" + value);
         }
@@ -6088,8 +6089,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 窄模式是纯界面开关、不影响 A/I：设置页保存后让已开的会话页当场重摆留白，
+        /// 宽度模式（宽/窄）是纯界面开关、不影响 A/I：设置页保存后让已开的会话页当场重摆留白，
         /// 不必像配色/字体那样重启壳。新建会话页在 Initialize/OnLoad 时自己取当前设置。
+        /// 默认窄；宽模式开启 = 聊天区铺满。
         /// </summary>
         private void RefreshNarrowMode()
         {

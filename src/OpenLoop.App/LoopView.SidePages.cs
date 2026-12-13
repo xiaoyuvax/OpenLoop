@@ -29,7 +29,7 @@ namespace OpenLoop.App
 
         protected override TableLayoutPanel Toolbar => _toolbar;
         protected override FlowLayoutPanel ToolbarFlow => _toolbarLeft;
-        protected override bool NarrowEnabled => _settings?.Invoke()?.NarrowMode == true;
+        protected override bool NarrowEnabled => _settings?.Invoke()?.WideMode != true;
 
         protected override Task<bool> PostHostNoticeAsync(string text, string kind)
         {

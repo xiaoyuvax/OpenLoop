@@ -591,10 +591,13 @@
     <value>补推送</value>
   </data>
   <data name="IterUnpushedAhead" xml:space="preserve">
-    <value>有 {0} 个提交未推送</value>
+    <value>有 {0} 个提交未推送（origin 尚未收到）</value>
+  </data>
+  <data name="IterUnpushedHint" xml:space="preserve">
+    <value>以下提交只在本地仓库，origin 还没收到；点「补推送」会推 origin 与镜像各一遍。</value>
   </data>
   <data name="IterUnpushedNone" xml:space="preserve">
-    <value>所有提交都已同步到远端。</value>
+    <value>所有提交都已同步到远端（origin 与镜像）。</value>
   </data>
   <data name="IterRetryPushRunning" xml:space="preserve">
     <value>正在补推送：{0} …</value>
@@ -1749,10 +1752,10 @@
     <value>一步 = 一次模型请求；工具行在正文时执行轨迹不再收进折叠区</value>
   </data>
   <data name="NarrowMode" xml:space="preserve">
-    <value>窄模式</value>
+    <value>宽模式</value>
   </data>
   <data name="NarrowModeHint" xml:space="preserve">
-    <value>聊天区收窄到工具条排满的宽度，两侧留白；隐藏滚动条，改用滚轮滚动</value>
+    <value>聊天区铺满整个宽度，不居中留白、滚动条照常；关闭则收窄到工具条排满的宽度并隐藏滚动条</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理</value>

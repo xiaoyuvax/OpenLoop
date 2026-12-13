@@ -227,7 +227,20 @@ namespace OpenLoop.Service.Source
             outcome.Ok = failures.Count == 0;
             if (!outcome.Ok)
                 outcome.Error = "推送失败（" + string.Join("；", failures) + "）" + ForkHint(id, root);
+            else
+                RefreshTracking(id, root, origin);
             return outcome;
+        }
+
+        /// <summary>
+        /// 推送成功但目标用的是 URL（补推送/迭代提交都直推 URL），本地 refs/remotes/origin/* 跟踪引用不会更新，
+        /// 之后 @{u}..HEAD 仍按旧的上游计数，界面就一直显示「有 N 个提交未推送」。
+        /// 这里补一次静默 fetch，把跟踪引用刷到远端真实位置，计数才能归零。
+        /// </summary>
+        private static void RefreshTracking(string id, string root, string origin)
+        {
+            if (string.IsNullOrWhiteSpace(origin)) return;
+            Git(root, ["fetch", "origin"], TimeSpan.FromMinutes(2));
         }
 
         public static GitCommitResult Commit(GitCommitRequest request, bool lastRunFailed)
@@ -322,6 +335,8 @@ namespace OpenLoop.Service.Source
             outcome.Pushed = failures.Count == 0;
             if (!outcome.Pushed)
                 outcome.Error = "本地已提交，推送失败（" + string.Join("；", failures) + "）" + ForkHint(id, root);
+            else
+                RefreshTracking(id, root, origin);
             return outcome;
         }
 

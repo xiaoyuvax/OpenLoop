@@ -115,7 +115,7 @@ namespace OpenLoop.App
             _switchToolOutputCompress.Checked = _source.ToolOutputCompress;
             _switchThinking.Checked = _source.ThinkingExpandedByDefault;
             _cboStreamStyle.SelectedValue = string.IsNullOrWhiteSpace(_source.StreamStyle) ? "round" : _source.StreamStyle;
-            _switchNarrow.Checked = _source.NarrowMode;
+            _switchNarrow.Checked = _source.WideMode;
             _switchEnableFindings.Checked = _source.EnableFindings;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
@@ -1039,7 +1039,7 @@ namespace OpenLoop.App
                 ThinkingExpandedByDefault = _switchThinking.Checked,
                 StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle,
                 MarkdownMaxChars = _source.MarkdownMaxChars,
-                NarrowMode = _switchNarrow.Checked,
+                WideMode = _switchNarrow.Checked,
                 EnableFindings = _switchEnableFindings.Checked,
                 AutoEvolve = _switchAutoEvolve.Checked,
                 AutoIterate = _switchAutoIterate.Checked,
@@ -1196,15 +1196,17 @@ namespace OpenLoop.App
             // 初始隐藏的控件在 TableLayoutPanel 里没尺寸，Visible 变 true 后不强制布局会保持 0×0（2026-12-10 实测）
             if (hasPending && !wasVisible) _iterate.PerformLayout();
             var lines = new List<string>();
+            if (unpushed?.Repos.Any(r => r.Ahead > 0) == true)
+                lines.Add(Localization.T("IterUnpushedHint"));
             foreach (var repo in unpushed?.Repos ?? [])
             {
                 if (repo.Ahead > 0)
-                    lines.Add($"{repo.Id}: {string.Format(Localization.T("IterUnpushedAhead"), repo.Ahead)}");
+                    lines.Add($"  {repo.Id}: {string.Format(Localization.T("IterUnpushedAhead"), repo.Ahead)}");
                 else if (!string.IsNullOrEmpty(repo.Error))
-                    lines.Add($"{repo.Id}: {repo.Error}");
+                    lines.Add($"  {repo.Id}: {repo.Error}");
             }
             foreach (var repo in blocked)
-                lines.Add($"{repo.Id}: {repo.PushNote}");
+                lines.Add($"  {repo.Id}: {repo.PushNote}");
             _txtPushStatus.Text = lines.Count > 0 ? string.Join(Environment.NewLine, lines) : Localization.T("IterUnpushedNone");
         }
 

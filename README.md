@@ -51,24 +51,33 @@ The "Open" in the name means the loop never closes: the world (and the user) alw
 
 ```
 OpenLoop.slnx
-├── src/OpenLoop.Core/        agent loop, tools, guardrails, ledger, skills, traces (no UI)
-├── src/OpenLoop.Service/     everything around orchestration: worker host, Loop, Web/API, versions, storage
-├── src/OpenLoop.App/         Windows shell (WinForms)
-├── src/OpenLoop.Shell/       cross-platform shell (CLI)
-├── src/OpenLoop.A/           Worker executable
-├── src/OpenLoop.I/           Loop executable
+├── src/OpenLoop.Core/            agent loop, tools, guardrails, ledger, skills, traces (no UI)
+├── src/OpenLoop.Service/         everything around orchestration: worker host, Loop, Web/API, versions, storage
+├── src/OpenLoop.App/             Windows shell (WinForms)
+├── src/OpenLoop.Shell/           cross-platform shell (CLI)
+├── src/OpenLoop.Shell.Common/    shell-side logic shared by both shells (Supervisor etc.)
+├── src/OpenLoop.A/               Worker executable
+├── src/OpenLoop.I/               Loop executable
+├── src/OpenLoop.Assets/          iterable assets, each a separate project with its own version:
+│   ├── wwwroot/                  web shell UI (served by A/I on their bus port)
+│   ├── openui/                   OpenUI/LoopApp framework (skill + runtime)
+│   └── tcf/                      TargetCentricFacility (left-pane editor + target tools)
 ├── tests/OpenLoop.Core.Tests/
 ├── tests/OpenLoop.Service.Tests/
-├── docs/                     implementation, dual-process, versioning, task sourcing
-└── CHARTER.md                specification (invariants, permissions, swap order)
+├── tests/OpenLoop.App.Tests/
+├── docs/                         implementation, dual-process, versioning, task sourcing
+└── CHARTER.md                    specification (invariants, permissions, swap order)
 ```
 
-Compile-time dependencies:
+Compile-time dependencies (also see docs/DESIGN-ASSET-OWNERSHIP.md and docs/DESIGN-VERSIONING.md):
 
 ```
 PuppetCore ──▶ Service ──▶ { A, I, App/Shell }
 Core       ──▶ Service
+Shell.Common ──▶ Service
 ChatFlow   ──▶ App（desktop shell chat control）
+FCTB       ──▶ ChatFlow（源码检出时走 project 引用，否则回退 NuGet 包 Vax-FCTB）
+wwwroot / openui / tcf ──▶ Core（可迭代资产库：wwwroot/openui 的 upstream 含 A/I，tcf 无上游）
 ```
 
 ## Requirements
@@ -79,23 +88,24 @@ ChatFlow   ──▶ App（desktop shell chat control）
   - `../ChatFlow/ChatFlow/ChatFlow.csproj`
   - `../PuppetCore/Puppet.Core/Puppet.Core.csproj`
   - `../PuppetCore/Puppet.Core.WinForms/Puppet.Core.WinForms.csproj`
+  - `../FastColoredTextBox/FastColoredTextBox/FastColoredTextBox.csproj` (optional: ChatFlow falls back to the `Vax-FCTB` NuGet package)
 - The install layout has no siblings; sources are cloned by the startup sync (next section)
 
 ### Source sync
 
-- The development layout compiles the sibling checkouts directly and copies nothing into the install directory; component repos (`PuppetCore`, `ChatFlow`) that are already checked out only report their commit, with no network call.
-- The install layout shallow-clones `OpenLoop`, `PuppetCore` and `ChatFlow` (compiled on Windows only) into `<install root>/src/` (`src\openloop`, `src\PuppetCore`, `src\ChatFlow`).
+- The development layout compiles the sibling checkouts directly and copies nothing into the install directory; component repos (`PuppetCore`, `ChatFlow`, `FastColoredTextBox`) that are already checked out only report their commit, with no network call.
+- The install layout shallow-clones the repo plus every component in `components.json` (`PuppetCore`, `ChatFlow`, `FastColoredTextBox`; the UI components compile on Windows only) into `<install root>/src/` (`src\openloop`, `src\PuppetCore`, `src\ChatFlow`, `src\FastColoredTextBox`).
 - An existing clone is only `fetch --depth 1`-ed, never `reset` / `checkout`-ed over the worktree — that tree is what the Loop edits.
 - The components that take part in iteration live in `components.json` at the repo root (url, checkout dir, assembly, version file, who references it); a missing file, or a missing built-in entry, falls back to the built-in `PuppetCore` / `ChatFlow` defaults (official URLs). Adding a third-party fork means adding one entry and naming its consumer.
 - A component whose origin differs from its catalog URL has been switched to a fork: pushes go to the fork, and the Loop updates that component's `url` in `components.json` to match.
 - After syncing, the source version is compared with the running one: newer source → "ready to iterate"; newer upstream (origin) → asks you to update the source first, without blocking iteration on the local code.
-
 ## Build and test
 
 ```powershell
 dotnet build OpenLoop.slnx
 dotnet test tests\OpenLoop.Core.Tests
 dotnet test tests\OpenLoop.Service.Tests
+dotnet test tests\OpenLoop.App.Tests
 ```
 
 Tests for the chat control live in the sibling repo: `dotnet test ..\ChatFlow\ChatFlow.Tests`.
@@ -123,7 +133,13 @@ Defaults: `https://openrouter.ai/api/v1` with `openrouter/free`.
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — AGENTS.md / AGENTS.2.md layering (Chinese)
 - [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` workspace initialisation (Chinese)
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — language-neutral contracts and test vectors
+- [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — iterable assets: ownership, versioning, dependency topology (Chinese)
+- [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — OpenBot headless startup mode (Chinese)
+- [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — OpenUI/LoopApp: agent-generated web UI (Chinese)
+- [docs/DESIGN-TCF.md](docs/DESIGN-TCF.md) — TargetCentricFacility: left-pane editor and target tools (Chinese)
+- [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — built-in token saving: skeleton reading, tool output compression (Chinese)
+- [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I and WinForms/Web parity audit (Chinese)
+- [docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md](docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md) — TCF glTF 3D file creation research
 
 ## License
-
 [MIT](LICENSE)
