@@ -335,6 +335,9 @@ namespace OpenLoop.Service.Loop
                         continue;
                     }
                     if (!Directory.Exists(entry.Workspace)) continue;
+                    // 测试临时工作区（.openloop\tmp\temp 下）不补进列表：collab/探针测试会话残留，
+                    // 即使目录还在也不该显示（F-b974e732）
+                    if (OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(entry.Workspace)) continue;
                     if (!File.Exists(ChatHistory.PathFor(entry.Workspace, entry.Id))) continue;
                     rows.Add(new LoopSessionSnapshot
                     {

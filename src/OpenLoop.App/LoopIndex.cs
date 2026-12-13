@@ -155,13 +155,22 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>幽灵登记 = 工作区目录与对话文件都不存在（孤儿清理后的残留登记）。</summary>
+        /// <summary>幽灵登记 = 工作区目录与对话文件都不存在，或工作区本身是测试临时目录
+        /// （.openloop\tmp\temp 下，collab/队列/会话探针产物）。临时目录的登记是测试残留，
+        /// 文件即使还在也不该出现在 [Loop] 列表（F-b974e732：换版后 MigrateOrphans 会按 lineage
+        /// 把这类「有文件没登记」的测试会话补回 loops.json，列表重新堆满打不开的空壳）。</summary>
         private static bool IsGhost(LoopRef item)
         {
             if (string.IsNullOrWhiteSpace(item?.Workspace)) return true;
+            if (IsTempWorkspace(item.Workspace)) return true;
             if (Directory.Exists(item.Workspace)) return false;
             return !OpenLoop.Service.Storage.ChatHistory.Exists(item.Workspace, item.SessionId);
         }
+
+        /// <summary>测试临时工作区：位于 <c>&lt;仓库&gt;\.openloop\tmp\temp\</c> 或 %TEMP% 下的 openloop-* 目录。
+        /// 单测/探针/协作测试会话都建在这类目录，不是用户的真实工作区。</summary>
+        internal static bool IsTempWorkspace(string workspace)
+            => OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(workspace);
 
         /// <summary>
         /// 显式清理幽灵登记：把「工作区目录与对话文件都不在」的条目从小账本里移除。
@@ -206,6 +215,9 @@ namespace OpenLoop.App
                 if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(workspace)) continue;
                 // 只认 Loop 会话的 id 形状：lineage 里 Worker 会话更多，不能把它们的对话搬进 Loop 账本
                 if (!IsLoopId(id)) continue;
+                // 测试临时工作区（.openloop\tmp\temp 下的 openloop-* 目录）不补：这些是单测/探针/协作
+                // 测试会话，补回来只会让 [Loop] 列表堆满打不开的空壳（F-b974e732）
+                if (IsTempWorkspace(workspace)) continue;
                 if (seen.Contains(id)) continue;
                 if (!OpenLoop.Service.Storage.ChatHistory.Exists(workspace, id)) continue;
 

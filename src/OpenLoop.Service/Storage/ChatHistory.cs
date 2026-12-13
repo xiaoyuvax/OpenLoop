@@ -191,6 +191,16 @@ namespace OpenLoop.Service.Storage
                 ? null
                 : Path.Combine(Path.GetFullPath(workspace.Trim()), ".openloop", "chats");
 
+        /// <summary>测试临时工作区：位于 <c>&lt;仓库&gt;\.openloop\tmp\temp\</c> 下的目录。
+        /// 单测/探针/协作测试会话（collab、队列合并、会话探针等）都建在这类目录，不是用户的真实工作区；
+        /// 它们的登记是测试残留，列表/恢复逻辑一律跳过（F-b974e732）。</summary>
+        public static bool IsTempWorkspace(string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(workspace)) return false;
+            string normalized = workspace.Replace('\\', '/').ToLowerInvariant();
+            return normalized.Contains("/.openloop/tmp/temp/");
+        }
+
         public static string PathFor(string workspace, string kind, string root = null)
         {
             // Bot 会话（root 非空）的目录本身已经按工作区隔离，文件名只按会话 id 哈希：
