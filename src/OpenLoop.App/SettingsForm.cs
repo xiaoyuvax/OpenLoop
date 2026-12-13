@@ -84,6 +84,7 @@ namespace OpenLoop.App
             _switchThinking.Checked = _source.ThinkingExpandedByDefault;
             _cboStreamStyle.SelectedValue = string.IsNullOrWhiteSpace(_source.StreamStyle) ? "round" : _source.StreamStyle;
             _switchNarrow.Checked = _source.NarrowMode;
+            _switchEnableFindings.Checked = _source.EnableFindings;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
             _switchAutoVerify.Checked = _source.AutoVerify;
@@ -1007,6 +1008,7 @@ namespace OpenLoop.App
                 StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle,
                 MarkdownMaxChars = _source.MarkdownMaxChars,
                 NarrowMode = _switchNarrow.Checked,
+                EnableFindings = _switchEnableFindings.Checked,
                 AutoEvolve = _switchAutoEvolve.Checked,
                 AutoIterate = _switchAutoIterate.Checked,
                 AutoVerify = _switchAutoVerify.Checked,
@@ -1237,14 +1239,14 @@ namespace OpenLoop.App
             Close();
         }
 
-        /// <summary>「改进此页」：对设置窗当前 Tab 页起改进 Loop 会话（输入框预填界面层次信息）。</summary>
+        /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个设置窗当前页）。</summary>
         private void OnImprovePage(object sender, EventArgs e)
         {
             var page = _tabs.SelectedTab as AntdUI.TabPage;
             string pageName = page?.Text ?? "";
             if (Owner is MainForm main)
-                main.OpenImproveSession("设置页 Tab", pageName, "设置窗体",
-                    $"{nameof(SettingsForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签", "");
+                main.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("设置页 Tab", pageName, "设置窗体",
+                    $"{nameof(SettingsForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签"));
         }
     }
 }

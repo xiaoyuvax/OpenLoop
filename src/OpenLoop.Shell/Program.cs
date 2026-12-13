@@ -21,6 +21,21 @@ namespace OpenLoop.Shell
             // 更新过的版本记在 current.json：先看它，再看随包 backends/（与 Windows 壳一致）
             var store = new VersionStore();
 
+            // 工作区初始化（docs/DESIGN-INIT.md）：--init 初始化工作区，--init bot 初始化 Bot
+            if (WorkspaceInit.IsRequested(args))
+            {
+                string verb = WorkspaceInit.ParseVerb(args, out string verbError);
+                if (verb == null)
+                {
+                    Console.Error.WriteLine("✗ " + verbError);
+                    return 2;
+                }
+                string initWorkspace = ResolveWorkspaceArg(args);
+                if (verb == "bot")
+                    return BotInit.Run(initWorkspace, BotInit.IsPortable(args));
+                return WorkspaceInit.Run(initWorkspace, WorkspaceInit.IsForce(args));
+            }
+
             // Bot 无头形态（docs/DESIGN-BOT-MODE.md §5.4）：只起 A，不开 I；界面走 A 的 /?key=
             if (IsBotRequested(args))
                 return RunBotHeadless(args, store);
@@ -97,6 +112,17 @@ namespace OpenLoop.Shell
         {
             string name = "OpenLoop." + role.ToUpperInvariant();
             return OperatingSystem.IsWindows() ? name + ".exe" : name;
+        }
+
+        /// <summary>初始化用的工作区：--workspace 指定，否则启动路径（与 BotShell.ResolveWorkspace 同口径）。</summary>
+        private static string ResolveWorkspaceArg(string[] args)
+        {
+            for (int i = 0; i < (args?.Length ?? 0) - 1; i++)
+            {
+                if (string.Equals(args[i], "--workspace", StringComparison.OrdinalIgnoreCase))
+                    return Path.GetFullPath(args[i + 1]);
+            }
+            return Path.GetFullPath(Directory.GetCurrentDirectory());
         }
 
         private static bool IsBotRequested(string[] args)

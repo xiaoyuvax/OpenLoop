@@ -530,12 +530,13 @@ namespace OpenLoop.App
             Close();
         }
 
-        /// <summary>「改进此页」：对 Harness 配置窗体当前页起改进 Loop 会话（Owner 是 MainForm 时才可用）。</summary>
+        /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个 Harness 配置窗当前页）。</summary>
         private void OnImprovePage(object sender, EventArgs e)
         {
             if (Owner is not MainForm main) return;
-            main.OpenImproveSession("Harness 配置页", CurrentPage, "工作区 Harness 配置窗体",
-                $"{nameof(WorkspaceHarnessForm)} → AntdUI.Tabs[{_tabs.SelectedIndex}] 页签（{_workspace}）", "");
+            main.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("Harness 配置页", CurrentPage,
+                "工作区 Harness 配置窗体",
+                $"{nameof(WorkspaceHarnessForm)} → AntdUI.Tabs[{_tabs.SelectedIndex}] 页签（{_workspace}）"));
         }
 
         private void OnClose(object sender, EventArgs e) => Close();

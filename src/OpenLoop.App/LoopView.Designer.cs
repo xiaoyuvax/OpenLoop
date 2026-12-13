@@ -492,9 +492,11 @@
             _lblAttach.Margin = new Padding(0);
 
             _selEffort.Name = "selEffort";
-            _selEffort.Width = 128;
+            // 只放得下前缀图标 + 一个字的强度值，展开列表靠 ListAutoWidth 显示全称（与 Worker 页同一口径）
+            _selEffort.Width = EffortSelect.Width;
             _selEffort.Height = 30;
             _selEffort.Radius = 8;
+            _selEffort.ListAutoWidth = true;
             _selEffort.PrefixSvg = UiIcons.Of(UiIcons.Effort, UiStyle.Muted);
             _selEffort.Margin = new Padding(0, 0, 8, 0);
             _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("自动")) { Tag = "" });

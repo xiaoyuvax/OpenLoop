@@ -80,7 +80,7 @@ OpenLoop.exe -BotMode --a-path <A.exe 路径>          # 显式指定 A（缺省
 
 - `-BotMode` / `--bot` / `--bot-mode` 三种写法都认，大小写不敏感（`BotShell.cs:22-26`；无头壳 `OpenLoop.Shell/Program.cs:102-106` 同口径）。
 - **解析位置**：`OpenLoop.App/Program.cs` 在 `ShellUpdate.IsRequested/IsRestartRequested` 分支**之后**
-  （helper 分支必须先返回，`Program.cs:22-32`）、在 `--bot-init` 分支之后、在正式壳单实例 Mutex **之前**
+  （helper 分支必须先返回，`Program.cs:22-32`）、在 `--init` 分支之后、在正式壳单实例 Mutex **之前**
   （Bot 用自己独立的单实例键，见 §2.2；`Program.cs:34-51`）。
 - `--workspace` 缺省 = `Directory.GetCurrentDirectory()`；只受「同工作区第二个 Bot」约束（§7.1）。
 - `--name` 缺省 = 工作区文件夹名；用于窗口标题、托盘提示、Puppet 实例名。
@@ -677,7 +677,7 @@ v3 曾要求「配置会话与 Bot 不能同时起」，理由是「行为确定
 | 1 | **读写分离 + 真锁**：`LocalActivation.Read/Sync`、A 本地读、`Ledger` 跨进程锁与撞版本重试 | `Service/Loop/LocalActivation.cs`、`LoopService.cs`、`WorkerSessionHost.cs`、`Core/Store/Ledger.cs` | 停掉 I 后 A 的新一轮仍有技能/规则（日志无「按全部关闭」）；两个进程同时 `Activate` 不抛版本冲突，且两次改动都在（§7.3 合并语义） |
 | 2 | **会话 `mode=bot`**：创建、快照、工具裁剪、提示词附录、本地入账、**会话存工作区** | `WorkerSessionHost.cs`、`WorkerSessionService.cs`、`BotRolePrompt.cs`、`Sessions/HostState.cs`、`Storage/ChatHistory.cs`（加 `root` 参数） | Bot 会话工具表里没有 `ReadSession`/`CollabStart`/`MarkFinding`；`.openloop/spool` 不堆积；Bot 会话写在 `.openloop/chats/`，`%APPDATA%\chats` 无新增 |
 | 3 | **`ReportHost` 改造**：直写宿主 / 共享投递箱 / 本地兜底 | `Core/Tools/Builtin/ReportHostTool.cs`、`Core/Store/HostInbox.cs`、`Service/Source/LoopService.cs`、`Service/Runtime/AppPaths.cs` | Bot 里 `ReportHost` 不再往安装目录造 `src/openloop/.openloop`；宿主不在时 finding 进 `%APPDATA%\OpenLoop\host-inbox`，正式 OpenLoop 启动时并入账本 |
-| 4 | **Bot 壳**：参数、Mutex、「同工作区第二个 Bot」检查、`--bot-init`（含脚本生成与 `--portable`）、单会话窗口、菜单与命令裁剪 | `App/Program.cs`、`App/BotShell.cs`、`App/BotInit.cs`、`Service/BotLauncher.cs`、`App/MainForm.cs`、`App/SessionView.cs`、`Service/WorkspaceLease.cs` | `OpenLoop.exe -BotMode` 起来就是一个会话窗口（新会话）；`--bot-init` 幂等并生成对应平台脚本；`--portable` 拷入二进制；同工作区第二个 Bot 被拒绝 |
+| 4 | **Bot 壳**：参数、Mutex、「同工作区第二个 Bot」检查、`--init bot`（含脚本生成与 `--portable`）、单会话窗口、菜单与命令裁剪 | `App/Program.cs`、`App/BotShell.cs`、`App/BotInit.cs`、`Service/BotLauncher.cs`、`App/MainForm.cs`、`App/SessionView.cs`、`Service/WorkspaceLease.cs` | `OpenLoop.exe -BotMode` 起来就是一个会话窗口（新会话）；`--bot-init` 幂等并生成对应平台脚本；`--portable` 拷入二进制；同工作区第二个 Bot 被拒绝 |
 | 5 | **工作区 settings 层**：`AppSettings.For(workspace)`、写回分流、设置窗口对接 | `Config/AppSettings.cs`、`App/SessionView.cs`、`App/SettingsForm*.cs` | Bot 里换模型不改全局 `settings.json`；保存后 `.openloop/settings.json` 出现且重启仍生效 |
 | 6 | **托盘**（两种形态共享） | `App/TrayIcon.cs`、`MainForm.OnFormClosing` | X 隐藏 + 双击恢复 + 托盘「退出」走二次确认；无残留图标 |
 | 7 | **多壳共存**：归属、`shells.json`、parent 迁移、Puppet 多实例寻址与端口扩容 | `Shell.Common/Supervisor.cs`、`Runtime/ParentWatch.cs`、`Shell/ShellHandoff.cs`、`App/PuppetHost.cs`、`Service/Web/PuppetBridge.cs`、`Service/Web/WebPuppet.cs` | 正式壳 + Bot 同时开：关任一不影响另一个；两个 Puppet 各自可探活；端口扩容后第 11 个 Bot 仍能起 |
@@ -686,11 +686,11 @@ v3 曾要求「配置会话与 Bot 不能同时起」，理由是「行为确定
 | 9b | **TCF `BotSessions` 目标**：`Kind=botsessions` + `Editor=list`（非 `bottree`）、`/tcf bot` 命令（仅 Bot 会话）、列表与只读轮次 | `App/TargetPane.cs`、`App/TargetPane.BotSessions.cs`、`App/SessionView.cs`、`App/MainForm.Target.cs` | `/tcf bot` 左栏列出全部 Bot 会话（倒序），点开只读；agent 工具不参与（宿主读文件） |
 | 10 | **Harness 页 Bot 形态** | `App/HarnessView.cs` | 看不到演进/回滚/考核题，直配编辑可用 |
 | 12 | **Bot 自愈（重启）**：壳侧停滞/发呆/循环/连续失败检测 → 软停 → 重启（旧会话保留、新会话接手） | `App/BotShell.cs`、`Service/BotWatchdog.cs`（新）、`Config/AppSettings.cs`（或账本 `guard.bot_*`） | 让 Bot 进入假死（如断网让请求挂住）→ 超过 `guard.bot_stall` 后自动重启并开新会话；连续重启超过上限后托盘标红且不再重启 |
-| 13 | **启动脚本生成 + `--portable`**：`--bot-init` 按平台生成 `start-bot.cmd`/`.sh`、`--portable` 拷贝二进制 | `Service/BotLauncher.cs`（新，纯函数可单测）、`App/BotInit.cs` | `--bot-init` 后工作区出现对应平台的脚本且可双击启动；`--portable` 后同目录有 `OpenLoop.exe`+`backends\` 且 `install-root.txt` 不写 |
+| 13 | **启动脚本生成 + `--portable`**：`--init bot` 按平台生成 `start-bot.cmd`/`.sh`、`--portable` 拷贝二进制 | `Service/BotLauncher.cs`（新，纯函数可单测）、`App/BotInit.cs` | `--init bot` 后工作区出现对应平台的脚本且可双击启动；`--portable` 后同目录有 `OpenLoop.exe`+`backends\` 且 `install-root.txt` 不写 |
 
 构建验证：`dotnet build OpenLoop.slnx`（改前端后加 `node --check src\OpenLoop.Assets\wwwroot\app.js`）。
 第 1-3 步只动 Service/Core（普通壳也受益）；第 4-13 步动壳。第 11 步依赖第 4 步（`BotInit` 与租约）；
-第 13 步与第 4 步同批做（`--bot-init` 就在那里）；第 12 步依赖第 4 步（壳侧才有看门狗）。
+第 13 步与第 4 步同批做（`--init bot` 就在那里）；第 12 步依赖第 4 步（壳侧才有看门狗）。
 
 ---
 
@@ -777,19 +777,21 @@ v2 的 §7 用「`Projects` 登记过 / 有非 Bot 会话」判「已被管理�
 已改成**租约模型**（§7.1）：只看「此刻谁持有这个工作区的 harness 宿主权」，不看历史痕迹。
 所以你的流程天然成立，**不需要为配置单独准备一个目录**。
 
-### 12.2 创建流程：`--bot-init` 一次做完（脚本 + 体检）
+### 12.2 创建流程：`--init bot` 一次做完（脚本 + 体检）
 
-**`--bot-init` 同时生成启动脚本**，两种形态二选一（已拍板）：
+**`--init bot` 同时生成启动脚本**，两种形态二选一（已拍板）：
 
 ```
-OpenLoop.exe -BotMode --bot-init                 # 共享安装：生成脚本，指向安装根
-OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe + backends\ 拷进工作区，再生成脚本
+OpenLoop.exe -BotMode --init bot                 # 共享安装：生成脚本，指向安装根
+OpenLoop.exe -BotMode --init bot --portable      # 便携包：把 OpenLoop.exe + backends\ 拷进工作区，再生成脚本
 ```
+
+> 命名：`--init` 是谓词、`bot` 是宾语（`--init bot`），不用 `--init --bot`（两个平级谓词，语义不准）也不用复合词 `--init-bot`（无法扩展）。旧写法 `--bot-init` 已废弃、不再识别。
 
 | 步 | 用户动作 | 系统行为 |
 |---|---|---|
 | **1 配置** | 正式 OpenLoop → 在目标目录建 Worker 会话，配 harness | 工作区出现 `.openloop/`（技能、prompts、ledger），进 `Projects`（无害，§7.2） |
-| **2 初始化** | 跑一次 `--bot-init`（带或不带 `--portable`） | 体检（§12.3）+ 写 `bot.json` 身份 + **生成该平台的启动脚本** |
+| **2 初始化** | 跑一次 `--init bot`（带或不带 `--portable`） | 体检（§12.3）+ 写 `bot.json` 身份 + **生成该平台的启动脚本** |
 | **3 启动** | 双击生成的脚本 | 起/认领 A → 建新 Bot 会话 → 开窗口 |
 
 #### 启动脚本按平台生成（跨平台）
@@ -799,7 +801,7 @@ OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe 
 | Windows | `start-bot.cmd` | `%~dp0` 取自身目录；`start ""` 后台起；探测顺序见 §13.2 |
 | Linux / macOS | `start-bot.sh` | `#!/bin/sh`、`cd "$(dirname "$0")"`、`exec`；`chmod +x` |
 
-- **生成哪一个由 `--bot-init` 所在平台决定**（`OperatingSystem.IsWindows()`），不做"一次生成全部"：
+- **生成哪一个由 `--init bot` 所在平台决定**（`OperatingSystem.IsWindows()`），不做"一次生成全部"：
   另一平台的脚本在本机跑不了，放着只会误导。
 - 生成规则写在 `Service/BotLauncher.cs`（纯函数：`(workspace, installRoot, portable) → (fileName, content)`），
   便于单测（`Core.Tests` 里断言内容含正确探测顺序与引号）。
@@ -826,9 +828,9 @@ OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe 
 > 自己的子命令完成，不靠脚本）。这里是**用户资产的启动脚本**，与「启动脚本让 OpenLoop 以 botmode
 > 在该工作区路径启动」的原设想一致，不冲突。生成动作只在用户显式要求时发生，不是运行态自动生成。
 
-### 12.3 `--bot-init` 到底干什么（它不是「建会话」）
+### 12.3 `--init bot` 到底干什么（它不是「建会话」）
 
-**先纠正一个误解**：既然每次启动都新建会话（§5.1），`--bot-init` 就**不负责建会话**。
+**先纠正一个误解**：既然每次启动都新建会话（§5.1），`--init bot` 就**不负责建会话**。
 它做的是「让这个目录变成一个可运行的 Bot」的**一次性体检 + 落盘**，等价于：
 
 > 「这个目录现在能当 Bot 跑吗？缺什么补什么，补完告诉我下次直接双击脚本就行。」
@@ -846,11 +848,11 @@ OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe 
 
 - **幂等**：反复跑只体检 + 补缺，不产生副作用；
 - **可以随时跑**：搬迁后、换机器后、配完 harness 后想验证一下，跑一次即可；
-- **跳过也行**：不跑 `--bot-init` 直接双击脚本，首次启动会自己做一遍体检并写 `install-root.txt`
+- **跳过也行**：不跑 `--init bot` 直接双击脚本，首次启动会自己做一遍体检并写 `install-root.txt`
   （区别只是失败信息落在日志/托盘气泡里，而不是控制台里看得见）。
 
-> 一句话：`--bot-init` = **安装检查（install check）**，不是初始化数据。
-> 名字里的 init 容易误解成"建初始会话"，文档与界面文案统一叫「体检 / 校验安装」。
+> 一句话：`--init bot` = **安装检查（install check）**，不是初始化数据。
+> 它属于 `/init` 命令族的 Bot 变体（`/init bot` 与 `--init bot` 同义），与工作区初始化 `/init` / `--init` 并列；设计见 `docs/DESIGN-INIT.md`。
 
 ### 12.3.1 为什么用子命令而不是脚本
 
@@ -880,12 +882,12 @@ OpenLoop.exe -BotMode --bot-init --portable      # 便携包：把 OpenLoop.exe 
   否则「配置期配的东西」和「运行期用的东西」会分叉。
 - 租约**只防同工作区第二个 Bot**（v4，§7.1）：正式壳在 Bot 持租约时**仍可**在该工作区开会话、改配置、跑演进，不拦也不要求先停 Bot。并发写的正确性由账本跨进程锁 + 撞版本重试保证（§7.3）。
 
-### 12.6 首次启动失败的常见原因（`--bot-init` 就该拦住）
+### 12.6 首次启动失败的常见原因（`--init bot` 就该拦住）
 
 | 现象 | 原因 | 提示 |
 |---|---|---|
 | 起不来，日志说租约被占 | 该工作区已有**另一个 Bot** 在跑（v4 只有这一种占用，`WorkspaceLease.Acquire`）；正式壳持租约不算占用 | 显示持有者 pid 与名字 |
-| 起不来，找不到 A | `install-root.txt` / `OPENLOOP_HOME` 指错，或 `backends/OpenLoop.A.exe` 缺失 | 显示探测过的路径，提示 `--a-path` 或重跑 `--bot-init` |
+| 起不来，找不到 A | `install-root.txt` / `OPENLOOP_HOME` 指错，或 `backends/OpenLoop.A.exe` 缺失 | 显示探测过的路径，提示 `--a-path` 或重跑 `--init bot` |
 | 起来了但模型不能用 | 全局 settings 没有密钥 | 指向设置窗口（Q4） |
 | 技能没生效 | `.openloop/skills/<name>/SKILL.md` 不完整 | 列出解析失败原因（`SkillCatalog.Active` 的 problems） |
 | 发现全在本地没上报 | 正式 OpenLoop 没在跑 | 说明「已记本地，正式 OpenLoop 启动后可处理」（§6.3） |
@@ -925,7 +927,7 @@ set "LOOP="
 rem 1) 便携包：壳就在 Bot 目录里（把 OpenLoop.exe + backends/ 一起拷进来的形态）
 if exist "%HERE%OpenLoop.exe" set "LOOP=%HERE%OpenLoop.exe"
 
-rem 2) 安装根记录：--bot-init 生成，随工作区走；换机器后可能失效，失效就往下走
+rem 2) 安装根记录：--init bot 生成，随工作区走；换机器后可能失效，失效就往下走
 if not defined LOOP if exist "%HERE%.openloop\install-root.txt" (
   for /f "usebackq delims=" %%i in ("%HERE%.openloop\install-root.txt") do (
     if exist "%%i\OpenLoop.exe" set "LOOP=%%i\OpenLoop.exe"
@@ -937,7 +939,7 @@ if not defined LOOP if defined OPENLOOP_HOME set "LOOP=%OPENLOOP_HOME%\OpenLoop.
 
 if not defined LOOP (
   echo 找不到 OpenLoop.exe：把 OpenLoop.exe 与 backends\ 放进本目录，
-  echo 或设置 OPENLOOP_HOME，或重跑一次 --bot-init 生成 install-root.txt
+  echo 或设置 OPENLOOP_HOME，或重跑一次 --init bot 生成 install-root.txt
   pause
   exit /b 1
 )
@@ -945,13 +947,13 @@ if not defined LOOP (
 start "" "%LOOP%" -BotMode --workspace "%HERE%."
 ```
 
-- `.openloop/install-root.txt` 由 `--bot-init` 写入（一行绝对路径），**只在工作区里**，不进 `%APPDATA%`。
+- `.openloop/install-root.txt` 由 `--init bot` 写入（一行绝对路径），**只在工作区里**，不进 `%APPDATA%`。
   换机器后它指向的路径通常不存在，脚本的第 2 步自动跳过、落到第 3 步或提示重跑 init。
 - **便携包形态（第 1 步）是真正的「搬到哪都能跑」**：`OpenLoop.exe` + `backends/` 与工作区同目录。
   代价是每个 Bot 多一份二进制（约 100-200 MB）。设计上两者都支持，由用户选：
   - 共享安装（默认，省空间，同一台机器上多个 Bot 共用一份二进制）；
   - 便携包（可搬迁，自包含）。
-- `--bot-init` 时若检测到 `%HERE%OpenLoop.exe` 存在，就**不写** `install-root.txt`（便携包优先）。
+- `--init bot` 时若检测到 `%HERE%OpenLoop.exe` 存在，就**不写** `install-root.txt`（便携包优先）。
 
 ### 13.3 会话历史：Bot 会话直接存工作区（已拍板，取代镜像方案）
 
@@ -990,7 +992,7 @@ Bot 会话：        <workspace>\.openloop\chats\<hash>.json        （新）
 
 - `settings.json` 里的密钥是 DPAPI 按「当前用户」加密的（`AppSettings` 的 `KeyProtected`），
   换机器/换用户必然解不开——**这是操作系统层的保证，不要试图绕过**。
-- 所以搬迁后的首次启动，`--bot-init` 与 Bot 壳都要检查「当前模型能不能用」：
+- 所以搬迁后的首次启动，`--init bot` 与 Bot 壳都要检查「当前模型能不能用」：
   - 全局 `settings.json` 不存在 / 密钥解不开 / 没有可用提供商 → 弹出设置窗口（§5.4），
     文案明确「这是新环境，需要填一次 API 密钥」；
   - `.openloop/settings.json`（工作区层，§4.4）里只有模型名与权限开关，**不含密钥**，所以它会跟着走，
@@ -1006,7 +1008,7 @@ Bot 会话：        <workspace>\.openloop\chats\<hash>.json        （新）
      —— Bot 的对话就在 .openloop\chats\ 里，跟着走；配置会话留在旧机器的 %APPDATA%，不带
 新机器：
   3. 装好 OpenLoop（或把 OpenLoop.exe + backends\ 放进工作区 → 便携包形态）
-  4. 跑一次 --bot-init（校验 + 写 install-root.txt，便携包则跳过）
+  4. 跑一次 --init bot（校验 + 写 install-root.txt，便携包则跳过）
   5. 双击 start-bot.cmd
   6. 首次启动按提示填一次 API 密钥（§13.4）
   7. Bot 直接从 .openloop\chats\ 读回原来的对话（无需导入）
@@ -1022,7 +1024,7 @@ Bot 会话：        <workspace>\.openloop\chats\<hash>.json        （新）
 - 不做「密钥随工作区走」（§13.4）。
 - 不做「把 `chats/` 整体迁进工作区」：只让 Bot 会话存工作区（§13.3），Worker/Loop 的全局路径不动。
 - 不做「跨机器并发同一工作区」：两台机器没有共享文件系统锁，同时写会坏账本。
-  搬迁的前提是**旧机器已退出**（§13.5 第 1 步）；`--bot-init` 检查 `.openloop/owner.json` 的
+  搬迁的前提是**旧机器已退出**（§13.5 第 1 步）；`--init bot` 检查 `.openloop/owner.json` 的
   `machine` 字段给出提示，租约判定里别机租约视为残留可接管（§7.1）。
 
 ---

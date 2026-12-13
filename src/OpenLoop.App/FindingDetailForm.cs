@@ -76,7 +76,13 @@ namespace OpenLoop.App
                 ? (entry.Target ?? FindingTriage.Unknown)
                 : (entry.Target ?? FindingTriage.Unknown) + Localization.T("LedgerSelfReportedSuffix")));
             if (finding.Regression)
+            {
                 sb.AppendLine(Localization.T("核验: ") + VerifyText(entry));
+                if (string.Equals(entry.VerifyKind, FindingTriage.VerifyKindVisual, StringComparison.OrdinalIgnoreCase))
+                    sb.AppendLine(Localization.T("核验类型: ") + Localization.T("LedgerKindVisual"));
+                if (string.Equals(entry.VerifyGate, FindingTriage.VerifyGateVersion, StringComparison.OrdinalIgnoreCase))
+                    sb.AppendLine(Localization.T("核验门槛: ") + Localization.T("LedgerGateVersion"));
+            }
             if (finding.Regression && !string.IsNullOrWhiteSpace(entry.VerifyVersion))
                 sb.AppendLine(Localization.T("换版目标版本号: ") + entry.VerifyVersion);
             if (!string.IsNullOrWhiteSpace(entry.Batch))
@@ -114,7 +120,7 @@ namespace OpenLoop.App
             FindingTriage.VerifyManual => Localization.T("人工核验"),
             FindingTriage.VerifyPassed => Localization.T("已通过"),
             FindingTriage.VerifyFailed => Localization.T("未通过"),
-            _ => Localization.T("待分类")
+            _ => Localization.T("人工核验")
         };
 
         private void OnClose(object sender, EventArgs e) => Close();

@@ -814,9 +814,12 @@ namespace OpenLoop.App
             _lblFree.Margin = new Padding(0, 7, 4, 0);
 
             _selEffort.Name = "selEffort";
-            _selEffort.Width = 128;
+            // 只放得下前缀图标 + 一个字的强度值：选中项本身一个字宽，超出的部分由下拉列表
+            // （ListAutoWidth）与事项提示（SelectTips）补全，不必常年占 128 宽。
+            _selEffort.Width = EffortSelect.Width;
             _selEffort.Height = 30;
             _selEffort.Radius = 8;
+            _selEffort.ListAutoWidth = true;
             _selEffort.PrefixSvg = UiIcons.Of(UiIcons.Effort, UiStyle.Muted);
             _selEffort.Margin = new Padding(6, 0, 0, 0);
             _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("EffortAuto")) { Tag = "" });

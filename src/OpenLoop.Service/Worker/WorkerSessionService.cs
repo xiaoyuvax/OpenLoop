@@ -231,8 +231,11 @@ namespace OpenLoop.Service.Worker
                     .Concat(WorkerScopeRules.LoopApp(workspace, request.SessionId))
                     .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
-                    // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost
-                    .Concat(BotToolSubset(request.Mode, workspace, approve)),
+                    // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost。
+                    // 「Agent 问题记账」关闭时整组工具不出现（与系统提示词里的原则一起消失）
+                    .Concat(settings.EnableFindings
+                        ? BotToolSubset(request.Mode, workspace, approve)
+                        : []),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace), request.Background,
                 settings.ReadFileBoost, settings.ToolOutputCompress, sessionId: request.SessionId);
 
@@ -426,6 +429,9 @@ namespace OpenLoop.Service.Worker
         private static string Appendices(WorkerRunRequest request, string workspace)
         {
             string text = Source.EnvironmentGuide.Text(request.Environment, workspace);
+            // 协作与安全回顾按会话生效设置条件注入：关掉就不出现，避免废知识常驻
+            var effective = request.Settings ?? new Config.AppSettings();
+            text = ConditionalPrompts.Append(text, effective.EnableCollab, effective.SecurityReview, effective.EnableFindings);
             if (!Sessions.SessionModes.IsBot(request.Mode)) return text;
 
             string bot = BotRolePrompt.Text;

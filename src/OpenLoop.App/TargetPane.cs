@@ -21,6 +21,12 @@ namespace OpenLoop.App
         /// <summary>OpenLoop 全局 AGENTS.md：不属于任何工作区，不登记账本、没有候选包。</summary>
         internal const string GlobalAgentsKind = "globalagents";
 
+        /// <summary>
+        /// 约定细则文件 AGENTS.2.md：与 <see cref="AgentsKind"/> 并列的文本目标（`/agentsmd 2`）。
+        /// 走 FileKind 那条路（不按内容哈希登记账本），是 AGENTS.md 的按需读取层。
+        /// </summary>
+        internal const string AgentsNotesKind = "agentsnotes";
+
         /// <summary>工作区里的普通文本文件（如 docs 下的设计文档）：只在本工作区内打开，不登记账本。</summary>
         internal const string FileKind = "file";
 
@@ -139,6 +145,22 @@ namespace OpenLoop.App
                 Workspace = workspace,
                 Candidate = eval
             };
+        }
+
+        /// <summary>
+        /// AGENTS.2.md：约定细则文件（不注入、按需读取）。文件不存在时先用骨架落盘，
+        /// 否则目标面板打开的是一个空文件（agent 会以为是空项目）。
+        /// </summary>
+        internal static TargetSpec AgentsNotes(string workspace)
+        {
+            string full = System.IO.Path.Combine(workspace, OpenLoop.Service.Shell.WorkspaceInit.AgentsNotesFile);
+            if (!System.IO.File.Exists(full))
+            {
+                System.IO.Directory.CreateDirectory(workspace);
+                System.IO.File.WriteAllText(full, OpenLoop.Service.Shell.WorkspaceInit.AgentsNotesTemplate(),
+                    new System.Text.UTF8Encoding(false));
+            }
+            return FileSpec(workspace, full);
         }
 
         /// <summary>OpenLoop 全局 AGENTS.md（%APPDATA%\OpenLoop）：跨工作区，所有会话共用一份。</summary>

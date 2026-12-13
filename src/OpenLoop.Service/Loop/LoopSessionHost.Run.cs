@@ -818,7 +818,8 @@ namespace OpenLoop.Service.Loop
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
                 background: null, readFileBoost: settings.ReadFileBoost,
                 collectOutput: settings.ToolOutputCompress, sessionId: session.Id,
-                runningVersion: OpenLoop.Service.Source.SourceSync.RunningVersion());
+                runningVersion: OpenLoop.Service.Source.SourceSync.RunningVersion(),
+                findings: settings.EnableFindings);
 
             string checkpoint = Snapshots.Create(writeScope.Root, "loop");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);
@@ -881,8 +882,10 @@ namespace OpenLoop.Service.Loop
                 LoopRolePrompt.Role, LoopRolePrompt.Rules,
                 settings.UseAgentsMd ? AgentsInstructions.Load(writeScope.Root, AppSettings.GlobalAgentsPath) : null,
                 writeScope.Root, LoopRolePrompt.Access,
-                appendix: LayoutGuide.Text(workspace, writeScope.Root, sourceWorkspace: sourceWorkspace)
-                          + EnvironmentGuide.Text(environment, workspace));
+                appendix: ConditionalPrompts.Append(
+                              LayoutGuide.Text(workspace, writeScope.Root, sourceWorkspace: sourceWorkspace)
+                              + EnvironmentGuide.Text(environment, workspace),
+                              settings.EnableCollab, settings.SecurityReview, settings.EnableFindings));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(activeSkills, skillProblems);

@@ -48,8 +48,8 @@
 | | bus + web | Puppet |
 |---|---|---|
 | 壳 | 无 HTTP（纯客户端） | `9090+`（现有 `MainForm`，保留） |
-| A | `127.0.0.1:19180` | 默认关，`--puppet` 开启 |
-| I | `127.0.0.1:19181` | 默认关，`--puppet` 开启 |
+| A | `127.0.0.1:19180` | 默认启用（进程内 `WebPuppet`，挂在 bus 端口的 `/agent/*`） |
+| I | `127.0.0.1:19181` | 默认启用（同上） |
 
 ---
 
@@ -66,8 +66,9 @@ src/
       Bus/              BusServer、BusClient、DTO、协议版本
       Web/              WebHost（静态资源 + /api/*）、口令文件鉴权
       Shell/            Supervisor（spawn/监控/重启/回滚）、UpdateRequest 读写
-      Plugins/          插件清单、stdio 宿主（§9）
-      wwwroot/          唯一的静态界面（A 与 I 共用这一套，不复制）
+      Plugins/          插件清单、stdio 宿主、Hook / MCP（§9）
+  OpenLoop.Assets/      可迭代资产库：wwwroot / openui / tcf（各有 csproj 与版本号）
+  OpenLoop.Shell.Common/ 壳共用层（Supervisor 等）
   OpenLoop.A/           新：net10.0 控制台 exe → OpenLoop.A[.exe]
   OpenLoop.I/           新：net10.0 控制台 exe → OpenLoop.I[.exe]
   OpenLoop.Shell/       新：net10.0 控制台 exe → OpenLoop（Linux 壳）
@@ -75,17 +76,18 @@ src/
 ```
 
 依赖方向：`A/I/Shell/Win → Service → Core`；`Win` 是唯一引用 WinForms/AntdUI/ChatFlow 的项目。
-`wwwroot` 挂在 `Service` 上（`PreserveNewest` 复制到引用方的输出/发布目录），A 与 I 的版本目录里各带一份
-**内容相同**的副本，改界面只改一处。
+静态界面在独立资产库 `src/OpenLoop.Assets/wwwroot`，作为版本节点随 A/I 发布（A 与 I 的版本目录里各带一份
+**内容相同**的副本，改界面只改一处）。
 
-**实施偏差（2026-11-01，以代码为准）**
+**实施偏差（2026-11-01 起，以代码为准；后续已追平的部分见下）**
 
 - 界面程序集沿用 `src/OpenLoop.App`（未新建 `OpenLoop.Win`），它就是 Windows 壳；
-- `Plugins/` 未实现（M5）；
-- A/I 的 `--puppet` 未实现，Puppet 仍只在壳（`MainForm`）；
+- `Plugins/` **已实现**（`ExtensionStore` / `ExtensionCatalog` / `PluginCatalog` / `PluginHost` / `McpClient` / `ProcessToolHook`），插件与 MCP 已接入；
+- A/I 的 Puppet **已实现且默认启用**（`HeadlessStartup` 无条件启动 `WebPuppet`），不再需要 `--puppet` 开关；
 - 没有 `--standalone` 开关：不给 `--parent` 即为独立启动；绑定参数是 `--bind`，不是 `--web`；
 - 子进程守护是 1 秒轮询（`ParentWatch`），未挂 Job Object；
 - 对外绑定与 `web-password.txt`（Basic 口令）未实现，只绑 `127.0.0.1`、用 `?key=` 换 Cookie。
+- **静态界面已迁到独立资产库**：`src/OpenLoop.Assets/wwwroot`（不再是 `Service/wwwroot`），作为可迭代版本节点随 A/I 发布。
 
 ---
 

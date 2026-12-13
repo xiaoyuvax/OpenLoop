@@ -647,12 +647,13 @@ namespace OpenLoop.App
 
         private void OnSettings(object sender, EventArgs e) => SettingsRequested?.Invoke();
 
-        /// <summary>「改进此页」：对会话总览页（项目栏 + 会话区）起改进 Loop 会话（宿主是 MainForm 时才可用）。</summary>
+        /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个会话总览页）。</summary>
         private void OnImprovePage(object sender, EventArgs e)
         {
             if (FindForm() is not MainForm main) return;
-            main.OpenImproveSession("会话总览", _project == LoopTag ? "[Loop]" : _project == PuppetTag ? "[Puppet]" : _project,
-                "会话总览页", $"{nameof(SessionOverview)} → 项目栏 / 会话区（{_project}）", "");
+            main.BeginImprovePick(sender as Control ?? _btnImprove,
+                new ImproveTarget("会话总览", _project == LoopTag ? "[Loop]" : _project == PuppetTag ? "[Puppet]" : _project,
+                    "会话总览页", $"{nameof(SessionOverview)} → 项目栏 / 会话区（{_project}）"));
         }
 
         /// <summary>表头点击：取列与方向，重排行。SortMode=NONE 时恢复「按最后活动倒序」。</summary>

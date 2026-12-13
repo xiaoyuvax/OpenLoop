@@ -87,6 +87,10 @@ namespace OpenLoop.App
         private FlowLayoutPanel _autoEvolveFlow;
         private AntdUI.Switch _switchAutoEvolve;
         private AntdUI.Label _lblAutoEvolveHint;
+        private AntdUI.Label _lblEnableFindings;
+        private FlowLayoutPanel _findingsFlow;
+        private AntdUI.Switch _switchEnableFindings;
+        private AntdUI.Label _lblEnableFindingsHint;
         private AntdUI.Label _lblAutoIterate;
         private FlowLayoutPanel _autoIterateFlow;
         private AntdUI.Switch _switchAutoIterate;
@@ -259,6 +263,10 @@ namespace OpenLoop.App
             _autoEvolveFlow = new FlowLayoutPanel();
             _switchAutoEvolve = new AntdUI.Switch();
             _lblAutoEvolveHint = new AntdUI.Label();
+            _lblEnableFindings = new AntdUI.Label();
+            _findingsFlow = new FlowLayoutPanel();
+            _switchEnableFindings = new AntdUI.Switch();
+            _lblEnableFindingsHint = new AntdUI.Label();
             _lblAutoIterate = new AntdUI.Label();
             _autoIterateFlow = new FlowLayoutPanel();
             _switchAutoIterate = new AntdUI.Switch();
@@ -576,6 +584,17 @@ namespace OpenLoop.App
 
             _autoEvolveFlow.Controls.Add(_switchAutoEvolve);
 
+            _findingsFlow.Dock = DockStyle.Fill;
+            _findingsFlow.FlowDirection = FlowDirection.LeftToRight;
+            _findingsFlow.WrapContents = false;
+            _findingsFlow.Margin = new Padding(0);
+
+            _switchEnableFindings.Width = 44;
+            _switchEnableFindings.Height = 22;
+            _switchEnableFindings.Margin = new Padding(0, 9, 8, 0);
+
+            _findingsFlow.Controls.Add(_switchEnableFindings);
+
             _autoIterateFlow.Dock = DockStyle.Fill;
             _autoIterateFlow.FlowDirection = FlowDirection.LeftToRight;
             _autoIterateFlow.WrapContents = false;
@@ -725,12 +744,15 @@ namespace OpenLoop.App
             _security.SetColumnSpan(_lblSecurityNote, 2);
             _pageSecurity.Controls.Add(_security);
 
-            // 迭代：自动演进（改行为版本）与自动迭代（改程序版本），外加补推送一行
+            // 迭代：先「问题记账」（演进/迭代/核验的证据来源），再自动演进（改行为版本）
+            // 与自动迭代（改程序版本），最后补推送一行
             _iterate.Dock = DockStyle.Fill;
             _iterate.ColumnCount = 2;
-            _iterate.RowCount = 9;
+            _iterate.RowCount = 11;
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _iterate.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             _iterate.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
@@ -742,25 +764,30 @@ namespace OpenLoop.App
             _iterate.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _iterate.Padding = new Padding(8, 8, 8, 8);
 
+            ConfigureHint(_lblEnableFindingsHint, Localization.T("EnableFindingsHint"));
             ConfigureHint(_lblAutoEvolveHint, Localization.T("AutoEvolveHint"));
             ConfigureHint(_lblAutoIterateHint, Localization.T("AutoIterateHint"));
             ConfigureHint(_lblAutoVerifyHint, Localization.T("AutoVerifyHint"));
 
-            _iterate.Controls.Add(_lblAutoEvolve, 0, 0);
-            _iterate.Controls.Add(_autoEvolveFlow, 1, 0);
-            _iterate.Controls.Add(_lblAutoEvolveHint, 0, 1);
+            _iterate.Controls.Add(_lblEnableFindings, 0, 0);
+            _iterate.Controls.Add(_findingsFlow, 1, 0);
+            _iterate.Controls.Add(_lblEnableFindingsHint, 0, 1);
+            _iterate.SetColumnSpan(_lblEnableFindingsHint, 2);
+            _iterate.Controls.Add(_lblAutoEvolve, 0, 2);
+            _iterate.Controls.Add(_autoEvolveFlow, 1, 2);
+            _iterate.Controls.Add(_lblAutoEvolveHint, 0, 3);
             _iterate.SetColumnSpan(_lblAutoEvolveHint, 2);
-            _iterate.Controls.Add(_lblAutoIterate, 0, 2);
-            _iterate.Controls.Add(_autoIterateFlow, 1, 2);
-            _iterate.Controls.Add(_lblAutoIterateHint, 0, 3);
+            _iterate.Controls.Add(_lblAutoIterate, 0, 4);
+            _iterate.Controls.Add(_autoIterateFlow, 1, 4);
+            _iterate.Controls.Add(_lblAutoIterateHint, 0, 5);
             _iterate.SetColumnSpan(_lblAutoIterateHint, 2);
-            _iterate.Controls.Add(_lblAutoVerify, 0, 4);
-            _iterate.Controls.Add(_autoVerifyFlow, 1, 4);
-            _iterate.Controls.Add(_lblAutoVerifyHint, 0, 5);
+            _iterate.Controls.Add(_lblAutoVerify, 0, 6);
+            _iterate.Controls.Add(_autoVerifyFlow, 1, 6);
+            _iterate.Controls.Add(_lblAutoVerifyHint, 0, 7);
             _iterate.SetColumnSpan(_lblAutoVerifyHint, 2);
-            _iterate.Controls.Add(_btnRetryPush, 0, 6);
+            _iterate.Controls.Add(_btnRetryPush, 0, 8);
             _iterate.SetColumnSpan(_btnRetryPush, 2);
-            _iterate.Controls.Add(_txtPushStatus, 0, 7);
+            _iterate.Controls.Add(_txtPushStatus, 0, 9);
             _iterate.SetColumnSpan(_txtPushStatus, 2);
             _pageIterate.Controls.Add(_iterate);
 

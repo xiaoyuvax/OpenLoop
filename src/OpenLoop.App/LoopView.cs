@@ -1821,11 +1821,17 @@ namespace OpenLoop.App
                 _txtInput.Clear();
                 return;
             }
-            // /bot-init 只对 Worker 会话有效：Loop 里明确拒绝，不当普通消息发出去
+            // /bot-init、/init 只对 Worker 会话有效：Loop 里明确拒绝，不当普通消息发出去
             if (SessionView.IsCommand(text, "/bot-init"))
             {
                 Notify(Localization.T("命令不可用"),
                     Localization.T("/bot-init 只对 Worker 会话有效。"), error: true);
+                return;
+            }
+            if (SessionView.IsCommand(text, "/init"))
+            {
+                Notify(Localization.T("命令不可用"),
+                    Localization.T("/init 只对 Worker 会话有效。"), error: true);
                 return;
             }
             //命令写了但没写请求：只提示，不要把「/btw」本身当任务发出去

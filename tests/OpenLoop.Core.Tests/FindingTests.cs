@@ -246,6 +246,50 @@ public sealed class FindingTests : IDisposable
     }
 
     [Fact]
+    public void VerifyKind_and_VerifyGate_survive_triage_append_and_are_sticky()
+    {
+        string id = FindingsLog.Append(_root, "换版后核验", regression: true);
+
+        // 只打标签（不带 verify）：留在 open，标签读回
+        FindingTriage.Append(_root, id, status: null, verifyKind: FindingTriage.VerifyKindVisual,
+            verifyGate: FindingTriage.VerifyGateVersion, note: "三轮分类");
+        var entry = Assert.Single(FindingTriage.Entries(_root), e => e.Finding.Regression);
+        Assert.Equal(FindingTriage.Open, entry.Status);
+        Assert.Equal(FindingTriage.VerifyKindVisual, entry.VerifyKind);
+        Assert.Equal(FindingTriage.VerifyGateVersion, entry.VerifyGate);
+
+        // sticky：后续只写 verify 的记录不遮蔽标签
+        FindingTriage.Append(_root, id, status: null, verify: FindingTriage.VerifyPuppet, note: "第 3 轮");
+        entry = Assert.Single(FindingTriage.Entries(_root), e => e.Finding.Regression);
+        Assert.Equal(FindingTriage.VerifyPuppet, entry.Verify);
+        Assert.Equal(FindingTriage.VerifyKindVisual, entry.VerifyKind);
+        Assert.Equal(FindingTriage.VerifyGateVersion, entry.VerifyGate);
+    }
+
+    [Fact]
+    public async Task MarkFinding_accepts_verifyKind_and_verifyGate_tags()
+    {
+        string id = FindingsLog.Append(_root, "视觉核验项", regression: true);
+        var tool = new MarkFindingTool(_root);
+
+        var tagged = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["verify"] = "manual", ["verifyKind"] = "visual", ["verifyGate"] = "versiongate"
+        }), default);
+        Assert.True(tagged.Ok, tagged.Error);
+        var entry = Assert.Single(FindingTriage.Entries(_root), e => e.Finding.Regression);
+        Assert.Equal(FindingTriage.VerifyKindVisual, entry.VerifyKind);
+        Assert.Equal(FindingTriage.VerifyGateVersion, entry.VerifyGate);
+
+        // 非法值被拒
+        var bad = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+        {
+            ["id"] = id, ["verifyKind"] = "color"
+        }), default);
+        Assert.False(bad.Ok);
+    }
+
+    [Fact]
     public async Task MarkFinding_rejects_verify_when_frozen_by_version()
     {
         string id = FindingsLog.Append(_root, "换版后核验", regression: true, verifyVersion: "9.0.0");

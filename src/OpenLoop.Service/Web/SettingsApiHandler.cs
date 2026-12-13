@@ -88,6 +88,7 @@ namespace OpenLoop.Service.Web
                 autoApprove = settings.AutoApprove,
                 allowOutsideWorkspace = settings.AllowOutsideWorkspace,
                 securityReview = settings.SecurityReview,
+                enableFindings = settings.EnableFindings,
                 disableNativeShell = settings.DisableNativeShell,
                 webFetchMode = settings.WebFetchMode,
                 readFileBoost = settings.ReadFileBoost,
@@ -200,6 +201,7 @@ namespace OpenLoop.Service.Web
             if (body.AutoApprove.HasValue) settings.AutoApprove = body.AutoApprove.Value;
             if (body.AllowOutsideWorkspace.HasValue) settings.AllowOutsideWorkspace = body.AllowOutsideWorkspace.Value;
             if (body.SecurityReview.HasValue) settings.SecurityReview = body.SecurityReview.Value;
+            if (body.EnableFindings.HasValue) settings.EnableFindings = body.EnableFindings.Value;
             if (body.DisableNativeShell.HasValue) settings.DisableNativeShell = body.DisableNativeShell.Value;
             if (body.UseAgentsMd.HasValue) settings.UseAgentsMd = body.UseAgentsMd.Value;
             if (body.ThinkingExpandedByDefault.HasValue)
@@ -878,6 +880,7 @@ namespace OpenLoop.Service.Web
             public bool? AutoApprove { get; set; }
             public bool? AllowOutsideWorkspace { get; set; }
             public bool? SecurityReview { get; set; }
+        public bool? EnableFindings { get; set; }
             public bool? DisableNativeShell { get; set; }
             public bool? UseAgentsMd { get; set; }
             public bool? ThinkingExpandedByDefault { get; set; }

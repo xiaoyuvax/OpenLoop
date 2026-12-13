@@ -27,7 +27,7 @@ namespace OpenLoop.Service.Shell
 
         private static string WindowsScript() =>
             "@echo off\r\n" +
-            "rem 由 OpenLoop -BotMode --bot-init 生成；手工改也没问题。\r\n" +
+            "rem 由 OpenLoop -BotMode --init bot 生成；手工改也没问题。\r\n" +
             "rem 探测顺序：便携包（同目录 exe）→ .openloop\\install-root.txt → OPENLOOP_HOME\r\n" +
             "setlocal\r\n" +
             "set \"HERE=%~dp0\"\r\n" +
@@ -41,7 +41,7 @@ namespace OpenLoop.Service.Shell
             "if not defined LOOP if defined OPENLOOP_HOME if exist \"%OPENLOOP_HOME%\\OpenLoop.exe\" set \"LOOP=%OPENLOOP_HOME%\\OpenLoop.exe\"\r\n" +
             "if not defined LOOP (\r\n" +
             "  echo 找不到 OpenLoop.exe：把 OpenLoop.exe 与 backends\\ 放进本目录，\r\n" +
-            "  echo 或设置 OPENLOOP_HOME，或重跑一次 -BotMode --bot-init 生成 install-root.txt\r\n" +
+            "  echo 或设置 OPENLOOP_HOME，或重跑一次 -BotMode --init bot 生成 install-root.txt\r\n" +
             "  pause\r\n" +
             "  exit /b 1\r\n" +
             ")\r\n" +
@@ -49,7 +49,7 @@ namespace OpenLoop.Service.Shell
 
         private static string UnixScript() =>
             "#!/bin/sh\n" +
-            "# 由 OpenLoop -BotMode --bot-init 生成；手工改也没问题。\n" +
+            "# 由 OpenLoop -BotMode --init bot 生成；手工改也没问题。\n" +
             "# 探测顺序：便携包（同目录 exe）→ .openloop/install-root.txt → OPENLOOP_HOME\n" +
             "HERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n" +
             "LOOP=\"\"\n" +
@@ -62,7 +62,7 @@ namespace OpenLoop.Service.Shell
             "  LOOP=\"$OPENLOOP_HOME/OpenLoop\"\n" +
             "fi\n" +
             "if [ -z \"$LOOP\" ]; then\n" +
-            "  echo \"找不到 OpenLoop：把 OpenLoop 与 backends/ 放进本目录，或设置 OPENLOOP_HOME，或重跑一次 -BotMode --bot-init\" >&2\n" +
+            "  echo \"找不到 OpenLoop：把 OpenLoop 与 backends/ 放进本目录，或设置 OPENLOOP_HOME，或重跑一次 -BotMode --init bot\" >&2\n" +
             "  exit 1\n" +
             "fi\n" +
             "exec \"$LOOP\" -BotMode --workspace \"$HERE\"\n";

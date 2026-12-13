@@ -1,7 +1,7 @@
 // OpenLoop 浏览器壳：React + Ant Design 5（vendor 本地引入）。
 // 布局对齐 WinForms：顶栏（菜单/标题/设置）→ 卡片标签页（会话 + 每个会话）→
 // 会话页 = 头部（标题 + 选择/操作/上下文/侧栏）+ 聊天|侧栏 + 输入区（输入框 + 工具条）。
-const { createElement: h, useEffect, useMemo, useRef, useState } = React;
+const { createElement: h, useCallback, useEffect, useMemo, useRef, useState } = React;
 const {
   ConfigProvider, Dropdown, Tabs, Button, Input, Select, Space, Typography, Tag,
   Progress, Modal, Switch, Segmented, Tooltip, Empty, Popconfirm, Table, Checkbox, theme, message

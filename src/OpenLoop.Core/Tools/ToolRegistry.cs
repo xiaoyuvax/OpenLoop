@@ -63,21 +63,35 @@ namespace OpenLoop.Core.Tools
                     collectOutput, sessionId)
                 .Concat(extra ?? []));
 
-        /// <summary>Loop 的工具集：读用 read 边界、写用 write 边界，外加只读证据通道 + 发现落账。</summary>
+        /// <summary>
+        /// Loop 的工具集：读用 read 边界、写用 write 边界，外加只读证据通道 + 发现落账。
+        /// <paramref name="findings"/> 为 false 时不给记账工具（「Agent 问题记账」关闭）：
+        /// 只留只读的 ReadEvidence / ProposeTask，证据与草稿不受影响。
+        /// </summary>
         public static ToolRegistry Loop(
             WorkspaceScope read, WorkspaceScope write, string workspaceRoot, ApprovalHandler approve = null,
             IReadOnlyList<SkillInfo> skills = null, IEnumerable<ITool> extra = null, string webFetch = null,
             int maxWebFetches = 8, Action<Builtin.BackgroundCommand> background = null, bool readFileBoost = true,
-            bool collectOutput = false, string sessionId = null, string runningVersion = null)
+            bool collectOutput = false, string sessionId = null, string runningVersion = null,
+            bool findings = true)
             => new(Common(read, write, approve, skills, fullAccess: false, webFetch, maxWebFetches, background,
                     readFileBoost, collectOutput, sessionId).Concat(
-            [
-                new Builtin.ReadEvidenceTool(workspaceRoot),
-                new Builtin.RecordFindingTool(workspaceRoot),
-                new Builtin.RecordRegressionTool(workspaceRoot),
-                new Builtin.MarkFindingTool(workspaceRoot, runningVersion),
-                new Builtin.ProposeTaskTool(workspaceRoot),
-            ]).Concat(extra ?? []));
+                Evidence(workspaceRoot, runningVersion, findings)).Concat(extra ?? []));
+
+        /// <summary>Loop 的只读证据与落账工具；记账关闭时只留只读的那两个。</summary>
+        private static IEnumerable<ITool> Evidence(string workspaceRoot, string runningVersion, bool findings)
+        {
+            yield return new Builtin.ReadEvidenceTool(workspaceRoot);
+            if (!findings)
+            {
+                yield return new Builtin.ProposeTaskTool(workspaceRoot);
+                yield break;
+            }
+            yield return new Builtin.RecordFindingTool(workspaceRoot);
+            yield return new Builtin.RecordRegressionTool(workspaceRoot);
+            yield return new Builtin.MarkFindingTool(workspaceRoot, runningVersion);
+            yield return new Builtin.ProposeTaskTool(workspaceRoot);
+        }
 
         private static IEnumerable<ITool> Common(
             WorkspaceScope scope, ApprovalHandler approve, IReadOnlyList<SkillInfo> skills,

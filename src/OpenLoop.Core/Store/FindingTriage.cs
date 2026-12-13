@@ -21,6 +21,18 @@ namespace OpenLoop.Core.Store
         public string Verify { get; init; }
 
         /// <summary>
+        /// 核验类型标签（第 1 轮分类，只打标签不决定条目归属；sticky）：
+        /// visual（视觉核验）/ 空 = 非视觉（默认，不显式落标签）。
+        /// </summary>
+        public string VerifyKind { get; init; }
+
+        /// <summary>
+        /// 换版门槛标签（第 2 轮分类，只打标签不决定条目归属、也不设置版本号；sticky）：
+        /// versiongate（换版后核验）/ 空 = 可即刻核验（默认）。
+        /// </summary>
+        public string VerifyGate { get; init; }
+
+        /// <summary>
         /// 换版目标版本号（只对回归核验条目有意义）：当前运行版本低于它时该条目被冻结——
         /// 不能核验、不能改状态（可删除放弃）。留空 / null = 没有版本门槛，随时可核验。
         /// </summary>
@@ -51,6 +63,12 @@ namespace OpenLoop.Core.Store
 
         /// <summary>换版目标版本号（triage 里最后一条非空，sticky）；非回归条目恒为 null。</summary>
         public string VerifyVersion { get; init; }
+
+        /// <summary>核验类型标签（visual / null=非视觉，sticky）；非回归条目恒为 null。</summary>
+        public string VerifyKind { get; init; }
+
+        /// <summary>换版门槛标签（versiongate / null=可即刻核验，sticky）；非回归条目恒为 null。</summary>
+        public string VerifyGate { get; init; }
     }
 
     /// <summary>
@@ -73,6 +91,12 @@ namespace OpenLoop.Core.Store
         public const string VerifyPuppet = "puppet";
         public const string VerifyPassed = "passed";
         public const string VerifyFailed = "failed";
+
+        /// <summary>核验类型标签（第 1 轮分类）：视觉核验；空 = 非视觉（默认）。</summary>
+        public const string VerifyKindVisual = "visual";
+
+        /// <summary>换版门槛标签（第 2 轮分类）：换版后核验；空 = 可即刻核验（默认）。</summary>
+        public const string VerifyGateVersion = "versiongate";
 
         public const string Harness = "harness";
         public const string Source = "source";
@@ -142,7 +166,8 @@ namespace OpenLoop.Core.Store
         public static void Append(
             string workspace, string id, string status,
             string batch = null, string note = null, string by = "loop", string target = null,
-            string verify = null, string verifyVersion = null)
+            string verify = null, string verifyVersion = null,
+            string verifyKind = null, string verifyGate = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("工作区与 finding id 不能为空");
@@ -155,6 +180,8 @@ namespace OpenLoop.Core.Store
                 target = string.IsNullOrWhiteSpace(target) ? null : target.Trim(),
                 verify = string.IsNullOrWhiteSpace(verify) ? null : verify.Trim(),
                 verifyVersion = string.IsNullOrWhiteSpace(verifyVersion) ? null : verifyVersion.Trim(),
+                verifyKind = string.IsNullOrWhiteSpace(verifyKind) ? null : verifyKind.Trim(),
+                verifyGate = string.IsNullOrWhiteSpace(verifyGate) ? null : verifyGate.Trim(),
                 batch,
                 note,
                 by = string.IsNullOrWhiteSpace(by) ? "loop" : by.Trim()
@@ -217,12 +244,16 @@ namespace OpenLoop.Core.Store
             var targetOf = new Dictionary<string, string>(StringComparer.Ordinal);
             var verifyOf = new Dictionary<string, string>(StringComparer.Ordinal);
             var verifyVersionOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            var verifyKindOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            var verifyGateOf = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var record in Read(workspace))
             {
                 latest[record.Id] = record;
                 if (!string.IsNullOrWhiteSpace(record.Target)) targetOf[record.Id] = record.Target;
                 if (!string.IsNullOrWhiteSpace(record.Verify)) verifyOf[record.Id] = record.Verify;
                 if (!string.IsNullOrWhiteSpace(record.VerifyVersion)) verifyVersionOf[record.Id] = record.VerifyVersion;
+                if (!string.IsNullOrWhiteSpace(record.VerifyKind)) verifyKindOf[record.Id] = record.VerifyKind;
+                if (!string.IsNullOrWhiteSpace(record.VerifyGate)) verifyGateOf[record.Id] = record.VerifyGate;
             }
             return FindingsLog.Read(workspace).Select(f =>
             {
@@ -230,6 +261,8 @@ namespace OpenLoop.Core.Store
                 targetOf.TryGetValue(f.Id, out var target);
                 verifyOf.TryGetValue(f.Id, out var verify);
                 verifyVersionOf.TryGetValue(f.Id, out var verifyVersion);
+                verifyKindOf.TryGetValue(f.Id, out var verifyKind);
+                verifyGateOf.TryGetValue(f.Id, out var verifyGate);
                 // target=unknown 不算正式分诊：决策引擎判 unknown、以及账本「重置为未分诊」
                 // 都写 target=unknown，条目据此回到未分诊栏重新分诊（否则三栏都不显示）
                 // 安全审查项例外：落账即归「安全审查」栏，不需要再过 harness/source 分诊
@@ -246,7 +279,9 @@ namespace OpenLoop.Core.Store
                     Batch = record?.Batch,
                     Note = record?.Note,
                     Verify = verify,
-                    VerifyVersion = verifyVersion ?? f.VerifyVersion
+                    VerifyVersion = verifyVersion ?? f.VerifyVersion,
+                    VerifyKind = verifyKind,
+                    VerifyGate = verifyGate
                 };
             }).ToList();
         }

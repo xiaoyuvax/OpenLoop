@@ -5495,8 +5495,14 @@ namespace OpenLoop.App
 
         private void OnSettings(object sender, EventArgs e) => OpenSettings();
 
-        /// <summary>顶栏「改进此页」按钮：对当前选中的主窗体区域（Tab 页/会话页）起改进会话。</summary>
-        private void OnImprove(object sender, EventArgs e) => ImproveCurrentPage();
+        /// <summary>顶栏「改进此页」按钮：进入控件拾取模式（再点一次本按钮 = 改进整个当前页）。</summary>
+        private void OnImprove(object sender, EventArgs e)
+        {
+            var page = _tabs.SelectedTab as AntdUI.TabPage;
+            if (page == null) return;
+            BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("页", page.Text, "主窗体",
+                $"{nameof(MainForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签"));
+        }
 
         /// <summary>
         /// 「改进此页」：以用户当前看到的页面/区域为对象，另起一个 Loop 会话。
@@ -5557,6 +5563,18 @@ namespace OpenLoop.App
             if (page == null) return;
             OpenImproveSession("页", page.Text, "主窗体",
                 $"{nameof(MainForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签", "");
+        }
+
+        /// <summary>
+        /// 「改进此页」两段式入口：先进入控件拾取模式，用户再点目标控件；
+        /// 拾取期间再点同一个按钮 = 跳过拾取、直接改进整个页面（<paramref name="page"/> 原样落进会话）。
+        /// <paramref name="source"/> 必须是按钮控件本身：拾取层靠它判断「再次点击 = 整页」。
+        /// </summary>
+        internal void BeginImprovePick(Control source, ImproveTarget page)
+        {
+            if (source == null || page == null) return;
+            ImprovePick.Enter(source, page, target =>
+                OpenImproveSession(target.Kind, target.Name, target.Owner, target.Path, target.Note));
         }
 
         /// <summary>

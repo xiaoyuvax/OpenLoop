@@ -9,6 +9,8 @@ namespace OpenLoop.App
     /// 工具栏「生图模型」的上拉菜单：服务商 / 模型 / 参数档位一次选齐。
     /// 档位来自 <see cref="ImageProfiles"/>（按模型族固化，迭代补表即加选项）；
     /// 「全部提供商」保持原有「不按服务商过滤」口径，避免切一家把生图模型清空。
+    /// 行位一律交给 TableLayoutPanel 的 AutoSize 行决定：以前是手工 Left/Top 排的，
+    /// 高 DPI 与大字号档下标签、下拉各自长高而行距是常数，相邻行会压在一起。
     /// </summary>
     internal sealed class ImagePickerForm : Form
     {
@@ -16,11 +18,14 @@ namespace OpenLoop.App
         private readonly AntdUI.Select _model = new();
         private readonly AntdUI.Select _profile = new();
         private readonly AntdUI.Button _apply = new();
+        private readonly TableLayoutPanel _root = new();
         private readonly Func<AppSettings> _settings;
         private readonly bool _onlyFree;
         private readonly Action<string, string> _onApply;
         private readonly List<ModelInfo> _allModels;
         private bool _filling;
+        private bool _fitting;
+        private Control _anchor;
 
         internal ImagePickerForm(Func<AppSettings> settings, bool onlyFree, string currentModel,
             string currentProfile, Action<string, string> onApply)
@@ -37,13 +42,27 @@ namespace OpenLoop.App
             BackColor = UiStyle.Surface;
             ClientSize = new Size(320, 240);
 
-            AddRow(new AntdUI.Label { Text = Localization.T("服务商"), AutoSize = true }, 12);
-            AddRow(_provider, 36);
-            AddRow(new AntdUI.Label { Text = Localization.T("模型"), AutoSize = true }, 72);
-            AddRow(_model, 96);
-            AddRow(new AntdUI.Label { Text = Localization.T("生图参数"), AutoSize = true }, 132);
-            AddRow(_profile, 156);
-            AddRow(_apply, 196);
+            // Dock=Top + AutoSize：高度由各行自己的实际高度合计决定（行高不写死），
+            // 字号档或高 DPI 把标签撑高时行距跟着长，不会互相压住。
+            _root.Dock = DockStyle.Top;
+            _root.AutoSize = true;
+            _root.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _root.BackColor = UiStyle.Surface;
+            _root.ColumnCount = 1;
+            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _root.RowCount = 7;
+            // 行高全交给内容自己（标签随字体、下拉与按钮是固定高），不再按行距常数摆 Left/Top
+            for (int i = 0; i < _root.RowCount; i++)
+                _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _root.Padding = new Padding(12, 10, 12, 10);
+
+            AddLabel("服务商", 0);
+            AddSelect(_provider, 1);
+            AddLabel("模型", 2);
+            AddSelect(_model, 3);
+            AddLabel("生图参数", 4);
+            AddSelect(_profile, 5);
+            AddApply(6);
 
             _provider.PlaceholderText = Localization.T("全部提供商");
             _provider.Items.Add(new AntdUI.SelectItem(Localization.T("全部提供商")) { Tag = "" });
@@ -64,20 +83,59 @@ namespace OpenLoop.App
                 Close();
             };
 
+            Controls.Add(_root);
+            _root.Layout += (_, _) => FitHeight();
+            Load += (_, _) => FitHeight();
+            FitHeight();
+
             FillModels(currentModel);
             Deactivate += (_, _) => Close();
         }
 
         protected override bool ShowWithoutActivation => true;
 
-        private void AddRow(Control control, int top)
+        private void AddLabel(string key, int row)
         {
-            control.Left = 12;
-            control.Top = top;
-            control.Width = 296;
-            if (control is AntdUI.Select select) select.Height = 30;
-            if (control is AntdUI.Button button) button.Height = 32;
-            Controls.Add(control);
+            var label = new AntdUI.Label
+            {
+                Text = Localization.T(key),
+                AutoSize = true,
+                Margin = new Padding(0, row == 0 ? 0 : 8, 0, 3)
+            };
+            _root.Controls.Add(label, 0, row);
+        }
+
+        private void AddSelect(AntdUI.Select select, int row)
+        {
+            select.Height = 30;
+            select.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            select.Margin = new Padding(0, 0, 0, 4);
+            _root.Controls.Add(select, 0, row);
+        }
+
+        private void AddApply(int row)
+        {
+            _apply.Height = 32;
+            _apply.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _apply.Margin = new Padding(0, 8, 0, 0);
+            _root.Controls.Add(_apply, 0, row);
+        }
+
+        /// <summary>
+        /// 让窗体高度贴住内容：标签行随字体长高（大字号档），下拉与按钮行是固定高，
+        /// 合计由布局自己算，不写死 240，否则小字号下多出一截空白、大字号下会压行。
+        /// </summary>
+        private void FitHeight()
+        {
+            if (_fitting) return;
+            int width = ClientSize.Width;
+            int height = _root.GetPreferredSize(new Size(width, 0)).Height;
+            int want = Math.Max(120, height);
+            if (want == ClientSize.Height) return;
+            _fitting = true;
+            try { ClientSize = new Size(width, want); }
+            finally { _fitting = false; }
+            if (_anchor != null) PlaceAbove(_anchor);   // 高度变了要重贴锚点，否则会盖住按钮或跑偏
         }
 
         private void FillModels(string current = null)
@@ -107,6 +165,7 @@ namespace OpenLoop.App
         internal void PlaceAbove(Control anchor)
         {
             if (anchor == null) return;
+            _anchor = anchor;
             var screen = anchor.RectangleToScreen(anchor.ClientRectangle);
             var work = Screen.FromRectangle(screen).WorkingArea;
             int x = Math.Clamp(screen.Left, work.Left, Math.Max(work.Left, work.Right - Width));

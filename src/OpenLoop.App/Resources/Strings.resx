@@ -131,6 +131,12 @@
   <data name="AutoEvolve" xml:space="preserve">
     <value>自动演进</value>
   </data>
+  <data name="EnableFindings" xml:space="preserve">
+    <value>Agent 问题记账</value>
+  </data>
+  <data name="EnableFindingsHint" xml:space="preserve">
+    <value>给会话提供 findings 记录工具（本工作区项目问题 / 安全回顾条目 / 回归核验条目）及其操作原则；关闭后这些工具不再出现，演进与核验也就失去证据来源</value>
+  </data>
   <data name="AutoEvolveHint" xml:space="preserve">
     <value>改行为版本：Prompt / Skill / Rule / Limit / Guard，攒够待分诊的观察（findings）自动生成候选包（评测与采纳在「问题账本」里发起）</value>
   </data>
@@ -830,6 +836,12 @@
   </data>
   <data name="MenuImprovePage" xml:space="preserve">
     <value>改进此页</value>
+  </data>
+  <data name="点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消" xml:space="preserve">
+    <value>点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消</value>
+  </data>
+  <data name="再次点击 = 改进整个页面" xml:space="preserve">
+    <value>再次点击 = 改进整个页面</value>
   </data>
   <data name="无法改进此页" xml:space="preserve">
     <value>无法改进此页</value>
@@ -2856,10 +2868,7 @@
     <value>现象或原因（会写进新建的源码问题）</value>
   </data>
   <data name="LedgerVerifyManualHint" xml:space="preserve">
-    <value>改动后待核验的点（需人工观察）。其中 {0} 条未分类，可勾选后点「筛选可Puppet核验项」或右键分类。</value>
-  </data>
-  <data name="LedgerVerifyManualHintNone" xml:space="preserve">
-    <value>改动后待核验的点（需人工观察）。</value>
+    <value>改动后待核验的点（默认人工核验；「分类为 Puppet 核验」的进 Puppet 页）。共 {0} 条。</value>
   </data>
   <data name="LedgerVerifyPuppetHint" xml:space="preserve">
     <value>可自动核验的点（构建 / 命令 / Puppet 动作 / 截图），共 {0} 条。</value>
@@ -2887,6 +2896,39 @@
   </data>
   <data name="待分类" xml:space="preserve">
     <value>待分类</value>
+  </data>
+  <data name="已核验" xml:space="preserve">
+    <value>已核验</value>
+  </data>
+  <data name="LedgerHideVerified" xml:space="preserve">
+    <value>隐藏已核验</value>
+  </data>
+  <data name="LedgerHideVerifiedToggled" xml:space="preserve">
+    <value>{0}已核验条目（通过 / 未通过）</value>
+  </data>
+  <data name="LedgerKindVisual" xml:space="preserve">
+    <value>视觉核验</value>
+  </data>
+  <data name="LedgerKindNonVisual" xml:space="preserve">
+    <value>非视觉核验</value>
+  </data>
+  <data name="LedgerGateVersion" xml:space="preserve">
+    <value>换版后核验</value>
+  </data>
+  <data name="LedgerGateNow" xml:space="preserve">
+    <value>可即刻核验</value>
+  </data>
+  <data name="LedgerKindFilterAll" xml:space="preserve">
+    <value>分类</value>
+  </data>
+  <data name="LedgerKindFilterN" xml:space="preserve">
+    <value>分类·{0} 已选</value>
+  </data>
+  <data name="核验类型" xml:space="preserve">
+    <value>核验类型</value>
+  </data>
+  <data name="核验门槛" xml:space="preserve">
+    <value>核验门槛</value>
   </data>
   <data name="回归" xml:space="preserve">
     <value>回归</value>

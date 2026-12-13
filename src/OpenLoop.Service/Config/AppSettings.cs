@@ -319,6 +319,13 @@ namespace OpenLoop.Service.Config
         /// <summary>安全回顾：会话收尾时若本轮有安全相关动作，插入一轮回顾（工作区可在详情页覆盖）。</summary>
         public bool SecurityReview { get; set; } = true;
 
+        /// <summary>
+        /// Agent 问题记账：是否给会话提供 findings 记录工具（RecordFinding / RecordRegression /
+        /// MarkFinding / ReportHost）与对应的操作原则。关闭后这些工具不出现、系统提示词也不再提。
+        /// 安全回顾依赖它落账：关掉记账时安全回顾条目无处可写（仍会发回顾通知，结论只能写正文）。
+        /// </summary>
+        public bool EnableFindings { get; set; } = true;
+
         /// <summary>WebFetch 的联网策略：off（不提供）/ ask（每次审批）/ allow（直接抓取，默认）。</summary>
         public string WebFetchMode { get; set; } = "allow";
 

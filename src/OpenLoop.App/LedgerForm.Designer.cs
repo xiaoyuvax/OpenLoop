@@ -126,6 +126,10 @@ namespace OpenLoop.App
         private AntdUI.Button _btnVerifyStart;
         private AntdUI.Button _btnVerifyManualRefresh;
         private AntdUI.Button _btnVerifyPuppetRefresh;
+        private AntdUI.Button _btnKindFilterManual;
+        private AntdUI.Button _btnKindFilterPuppet;
+        private AntdUI.Checkbox _chkHideVerifiedManual;
+        private AntdUI.Checkbox _chkHideVerifiedPuppet;
 
         protected override void Dispose(bool disposing)
         {
@@ -195,6 +199,10 @@ namespace OpenLoop.App
             _btnVerifyStart = new AntdUI.Button();
             _btnVerifyManualRefresh = new AntdUI.Button();
             _btnVerifyPuppetRefresh = new AntdUI.Button();
+            _btnKindFilterManual = new AntdUI.Button();
+            _btnKindFilterPuppet = new AntdUI.Button();
+            _chkHideVerifiedManual = new AntdUI.Checkbox();
+            _chkHideVerifiedPuppet = new AntdUI.Checkbox();
             _pageSource = new TableLayoutPanel();
             _pageHarness = new TableLayoutPanel();
             _pageSecurity = new TableLayoutPanel();
@@ -353,9 +361,11 @@ namespace OpenLoop.App
             _lblFree.Margin = new Padding(0, 7, 8, 0);
 
             _selEffort.Name = "ledgerEffort";
-            _selEffort.Width = 128;
+            // 与 Worker / Loop 页同一口径：只放得下图标 + 一个字的强度值，展开列表靠 ListAutoWidth 补全
+            _selEffort.Width = EffortSelect.Width;
             _selEffort.Height = 30;
             _selEffort.Radius = 8;
+            _selEffort.ListAutoWidth = true;
             _selEffort.PrefixSvg = UiIcons.Of(UiIcons.Effort, UiStyle.Muted);
             _selEffort.Margin = new Padding(0);
             _selEffort.Items.Add(new AntdUI.SelectItem(Localization.T("EffortAuto")) { Tag = "" });
@@ -1069,7 +1079,8 @@ namespace OpenLoop.App
                 _filterVerifyManual, _txtSearchVerifyManual, _cboStatusVerifyManual, puppet: false,
                 _barVerifyManual, _groupVerifyManualLeft, _groupVerifyManualRight,
                 _btnSelectAllVerifyManual, _btnDeleteVerifyManual, _btnPassVerifyManual,
-                _btnVerifyManualRefresh, _btnManualAssist);
+                _btnVerifyManualRefresh, _btnManualAssist, _btnKindFilterManual, _chkHideVerifiedManual);
+            SyncKindFilterButton(_btnKindFilterManual, manual: true);
             _btnClassifyVerify.Type = AntdUI.TTypeMini.Default;
             _btnClassifyVerify.Radius = 8;
             // 文案改长（筛选可Puppet核验项）：宽度给到能容下 7 个汉字 + "Puppet"
@@ -1081,7 +1092,8 @@ namespace OpenLoop.App
                 _filterVerifyPuppet, _txtSearchVerifyPuppet, _cboStatusVerifyPuppet, puppet: true,
                 _barVerifyPuppet, _groupVerifyPuppetLeft, _groupVerifyPuppetRight,
                 _btnSelectAllVerifyPuppet, _btnDeleteVerifyPuppet, _btnPassVerifyPuppet,
-                _btnVerifyPuppetRefresh, _btnVerifyStart);
+                _btnVerifyPuppetRefresh, _btnVerifyStart, _btnKindFilterPuppet, _chkHideVerifiedPuppet);
+            SyncKindFilterButton(_btnKindFilterPuppet, manual: false);
         }
 
         private void BuildVerifyPage(
@@ -1089,7 +1101,8 @@ namespace OpenLoop.App
             FlowLayoutPanel filter, AntdUI.Input search, AntdUI.Select status, bool puppet,
             TableLayoutPanel bar, FlowLayoutPanel left, FlowLayoutPanel right,
             AntdUI.Button selectAll, AntdUI.Button delete, AntdUI.Button pass,
-            AntdUI.Button refresh, AntdUI.Button primary)
+            AntdUI.Button refresh, AntdUI.Button primary,
+            AntdUI.Button kindFilter, AntdUI.Checkbox hideVerified)
         {
             tab.Padding = new Padding(6);
             tab.Dock = DockStyle.Fill;
@@ -1124,7 +1137,8 @@ namespace OpenLoop.App
             hint.ForeColor = UiStyle.Muted;
             hint.Margin = new Padding(8, 0, 0, 0);
 
-            // 状态只列这一栏实际会出现的几种：待分类 / 本栏核验类别 / 核验中；通过·未通过已收尾，不在两栏排队
+            // 状态只列这一栏实际会出现的几种：核验中 / 已核验 / 未通过。人工核验是默认归属，
+            // 「待分类」不再存在；第 1/2 轮标签由「分类」按钮筛选
             filter.AutoSize = true;
             filter.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             filter.FlowDirection = FlowDirection.LeftToRight;
@@ -1140,6 +1154,14 @@ namespace OpenLoop.App
             search.Tag = list;
             search.TextChanged += OnFilterChanged;
 
+            kindFilter.Text = Localization.T("LedgerKindFilterAll");
+            kindFilter.Type = AntdUI.TTypeMini.Default;
+            kindFilter.Radius = 8;
+            kindFilter.Size = new Size(76, 30);
+            kindFilter.Margin = new Padding(0, 4, 8, 0);
+            kindFilter.Tag = list;
+            kindFilter.Click += OnKindFilterClick;
+
             status.Width = 116;
             status.Height = 30;
             status.Radius = 8;
@@ -1148,13 +1170,13 @@ namespace OpenLoop.App
             status.Tag = list;
             status.SelectedValueChanged += OnFilterChanged;
             status.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
-            status.Items.Add(new AntdUI.SelectItem(Localization.T("待分类")) { Tag = VerifyUnclassified });
-            status.Items.Add(new AntdUI.SelectItem(Localization.T(puppet ? "Puppet 核验" : "人工核验"))
-                { Tag = puppet ? FindingTriage.VerifyPuppet : FindingTriage.VerifyManual });
             status.Items.Add(new AntdUI.SelectItem(Localization.T("核验中")) { Tag = FindingTriage.Processing });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("已核验")) { Tag = VerifyStatePassed });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("未通过")) { Tag = VerifyStateFailed });
             status.SelectedIndex = 0;
 
             filter.Controls.Add(search);
+            filter.Controls.Add(kindFilter);
             filter.Controls.Add(status);
 
             head.Controls.Add(filter, 0, 0);
@@ -1218,6 +1240,16 @@ namespace OpenLoop.App
             refresh.Margin = new Padding(0, 6, 8, 0);
             refresh.Click += OnRefresh;
 
+            hideVerified.Text = Localization.T("LedgerHideVerified");
+            hideVerified.AutoSize = false;
+            hideVerified.Width = 110;
+            hideVerified.Height = 30;
+            hideVerified.ForeColor = UiStyle.Muted;
+            hideVerified.Margin = new Padding(0, 6, 8, 0);
+            // 默认勾选：已核验（通过/未通过）的条目不占列表，取消勾选可回看
+            hideVerified.Checked = true;
+            hideVerified.CheckedChanged += OnHideVerifiedChanged;
+
             primary.Type = AntdUI.TTypeMini.Primary;
             primary.Radius = 8;
             primary.Size = new Size(150, 32);
@@ -1226,6 +1258,7 @@ namespace OpenLoop.App
             left.Controls.Add(selectAll);
             left.Controls.Add(delete);
             left.Controls.Add(refresh);
+            left.Controls.Add(hideVerified);
             right.Controls.Add(primary);
             right.Controls.Add(pass);
             bar.Controls.Add(left, 0, 0);

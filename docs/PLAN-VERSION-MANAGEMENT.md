@@ -21,24 +21,33 @@
 
 ## 2. 版本节点与依赖图
 
-七个节点，部署态出现四个（两种壳不会同时存在；若同时存在则共用同一个号、同步升版）。
+**十一个节点**（`VersionGraph.Nodes()`）：core / service / shellcommon / a / i / wwwroot / openui / tcf / shell + components.json 里的外部组件（puppetcore、chatflow）。
+部署态按需出现，两种壳不会同时存在；若同时存在则共用同一个号、同步升版。
 
 | 节点 | 版本声明位置 | 部署产物 | 备注 |
 |---|---|---|---|
-| core | `src/OpenLoop.Core/OpenLoop.Core.csproj` | 无（被嵌入） | 现缺 `<Version>` |
-| service | `src/OpenLoop.Service/OpenLoop.Service.csproj` | 无（被嵌入） | 现缺 `<Version>` |
+| core | `src/OpenLoop.Core/OpenLoop.Core.csproj` | 无（被嵌入） | `IsPackable=false`，版本进 `state.json` |
+| service | `src/OpenLoop.Service/OpenLoop.Service.csproj` | 无（被嵌入） | 同上 |
+| shellcommon | `src/OpenLoop.Shell.Common/OpenLoop.Shell.Common.csproj` | 无（被嵌入） | 壳共用层，`upstream=service` |
 | a | `src/OpenLoop.A/OpenLoop.A.csproj` | 有 | |
 | i | `src/OpenLoop.I/OpenLoop.I.csproj` | 有 | |
-| shell | `src/OpenLoop.App/OpenLoop.App.csproj`（Windows）／`src/OpenLoop.Shell/OpenLoop.Shell.csproj`（其他平台） | 有 | **一个号，两种产物**；只允许一个文件承载 `<Version>`，另一处读取它 |
+| wwwroot | `src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj` | 随 A/I 发布 | 可迭代资产节点，`upstream=[a,i]` |
+| openui | `src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj` | 随 A/I 发布 | 同上 |
+| tcf | `src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj` | 随 I 发布 | 无上游（壳只消费资产） |
+| shell | `ShellVersion.props`（App 与 Shell 两个 csproj 都导入） | 有 | **一个号，两种产物** |
 | puppetcore | `<ComponentRoot>/PuppetCore/Puppet.Common.targets` | 无 | 一处管全家族；I 可写 |
 | chatflow | `<ComponentRoot>/ChatFlow/ChatFlow/ChatFlow.csproj` | 无 | I 可写 |
 
 边（只算**编译期**依赖）：
 
 ```
-puppetcore → service → { a, i, shell }
+puppetcore → service → { shellcommon, a, i }
 chatflow   → shell
 core       → service
+shell      → service + shellcommon（+ 相关组件）
+wwwroot    → { a, i }        # 资产改动牵动 A/I 审视接口
+openui     → { a, i }
+tcf        → （无上游）
 ```
 
 不算边的情况：
@@ -143,7 +152,7 @@ fingerprint(node) = SHA256(
 - 引入 **Central Package Management**：新增 `Directory.Packages.props`，
   `<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>`，
   各 csproj 的 `PackageReference` 去掉 `Version`。
-- 收敛现有声明：`Puppet.Core` / `Puppet.Core.WinForms` 1.7.2、`AntdUI` 2.4.15、
+- 收敛现有声明：`Puppet.Core` / `Puppet.Core.WinForms`、`AntdUI`（当前 2.4.21）、
   `CDS.Markdown.Lite` 1.5.7（App 与 ChatFlow 各钉一次，本仓收敛到 props 一处）、
   `System.Security.Cryptography.ProtectedData` 10.0.0。
 - 托管依赖清单 `versions.lock.json`（仓库内，跨仓包的唯一允许版本）+ `Directory.Build.targets`
@@ -157,8 +166,8 @@ fingerprint(node) = SHA256(
 
 ### 6.3 库节点
 
-- `Core` / `Service` 补 `<Version>`、显式 `<IsPackable>false</IsPackable>`（避免 `dotnet pack` 产出 `1.0.0` 假包）。
-- 它们不发布，只有版本号与指纹进 `state.json`。
+- `Core` / `Service` / `Shell.Common` 有 `<Version>` 与显式 `<IsPackable>false</IsPackable>`（避免 `dotnet pack` 产出 `1.0.0` 假包）；三者都不发布，只有版本号与指纹进 `state.json`。
+- 三个可迭代资产库（`wwwroot` / `openui` / `tcf`）也是版本节点：各有独立 csproj 与 `<Version>`，**没有** I 侧内容指纹门（旧 `OpenUiAssets` / `WebShellAssets` / `TcfAssets` 及 `VerifyXxxGate` 已删除）。
 
 ### 6.4 本轮确定的三处修正
 
@@ -242,7 +251,7 @@ POST /loop/git/commit  { repos, message?, push?, token }
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P0 | CPM + `IsPackable` + Core/Service `<Version>` + 删 App 的 ChatFlow 包引用 + ChatFlow 侧改 FCTB 方式 | `dotnet build OpenLoop.slnx`；`dotnet test` 两个测试工程全绿；包版本冲突/模式混用能在构建期报错 |
-| P1 | 指纹 + `state.json` + `PlanAsync` 改指纹驱动（7 节点级联） | 单测：只改 Core → 五个节点升、chatflow/puppetcore 不动；改 ChatFlow → 只有 shell 升；首次无 state → 全量升一次 |
+| P1 | 指纹 + `state.json` + `PlanAsync` 改指纹驱动（全节点级联） | 单测：只改 Core → 下游节点升、外部组件不动；改 ChatFlow → 只有 shell 升；首次无 state → 全量升一次 |
 | P2 | I 接管迭代入口；删 `publish-role.ps1` | Windows 真机：迭代一次 → A/I 版本目录与 `current.json` 与 manifest 的 deps 一致；WSL：真实二进制发布/回退 |
 | P3 | `/loop/git/status`、`/loop/git/commit` | 预览 → 提交 → push 全链路；token 过期被拒；无凭据时失败但不丢本地提交 |
 | P4 | `--apply-shell-update` 替掉 PowerShell | Windows：换壳成功 + 新壳 8 秒内崩 → 自动还原；Linux：同一路径可用 |
@@ -255,7 +264,7 @@ POST /loop/git/commit  { repos, message?, push?, token }
 | 阶段 | 状态 | 落地内容与实测 |
 |---|---|---|
 | P0 | 完成 | `Directory.Packages.props`（CPM）；Core/Service 补 `<Version>` + `IsPackable=false`；App 删掉 ChatFlow 包回退（只留源码引用）；ChatFlow 只消费 `Vax-FCTB`；CDS/AntdUI 收进 CPM。实测：`dotnet build` 0 错误，Core 227 通过 / Service 156 通过；FCTB 解析为 `2.19.0.225`（程序集 2.19.0.225） |
-| P1 | 完成 | `VersionScan`（指纹 + 拓扑）、`VersionState`（`state.json` / `state.pending.json`）、`Decide`（冷启动全量升、级联、人工改号、失败重试同号）全部落地；`VersionBump` 扩到 7 节点；壳号单一来源 `ShellVersion.props`。实测：首次全量升一次 → 发布成功后再次计划全部「不变」 |
+| P1 | 完成 | `VersionScan`（指纹 + 拓扑）、`VersionState`（`state.json` / `state.pending.json`）、`Decide`（冷启动全量升、级联、人工改号、失败重试同号）全部落地；`VersionBump` 覆盖全部节点（后续扩到 shellcommon 与三个资产节点，共 11 个）；壳号单一来源 `ShellVersion.props`。实测：首次全量升一次 → 发布成功后再次计划全部「不变」 |
 | P2 | 完成 | `IterationService` + `/api/loop/iteration[/plan|/stop]`；`IterationForm` 与 Puppet 入口改为「要计划 → 提交 → 轮询」；`publish-role.ps1`、`publish-linux.ps1` 删除；`PublishShellAsync` 按平台选项目。实测（Windows 真机）：整轮成功，A 0.1.4 / I 0.1.6 / 壳 0.1.6 换版，`current.json` 与 `manifest.json` 的目录哈希一致，`state.json` 已提升 |
 | P3 | 完成 | `GitService` + `GET /api/loop/git/status`、`POST /api/loop/git/commit`：仓库白名单、按文件的 token 校验、按仓库逐个提交、显式 push、不 force。实测：`status` 返回三个仓库的清单与 token；token 过期被拒；白名单外的路径被拒（单测 + 真机 API） |
 | P4 | 完成 | `ShellUpdate`（`--apply-shell-update`）+ `LaunchRestarter` 重写；`RestartScript` 与 PowerShell 调用删除。实测：`iteration-restart.log` 记录 `restart ok`，安装目录直接升到 0.1.8，临时目录不再产生 `.ps1` |

@@ -556,12 +556,12 @@ namespace OpenLoop.App
             Close();
         }
 
-        /// <summary>「改进此页」：对迭代确认窗口起改进 Loop 会话（Owner 是 MainForm 时才可用）。</summary>
+        /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个迭代窗口）。</summary>
         private void OnImprovePage(object sender, EventArgs e)
         {
             if (Owner is not MainForm main) return;
-            main.OpenImproveSession("迭代窗口", "迭代确认", "迭代窗体",
-                $"{nameof(IterationForm)} → 计划 / 模式 / 进度框（{_workspace}）", "");
+            main.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("迭代窗口", "迭代确认", "迭代窗体",
+                $"{nameof(IterationForm)} → 计划 / 模式 / 进度框（{_workspace}）"));
         }
 
         private void Log(string line)

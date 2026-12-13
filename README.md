@@ -120,6 +120,8 @@ Defaults: `https://openrouter.ai/api/v1` with `openrouter/free`.
 - [docs/PLAN-DUAL-PROCESS.md](docs/PLAN-DUAL-PROCESS.md) — dual-process status and acceptance (Chinese)
 - [docs/PLAN-VERSION-MANAGEMENT.md](docs/PLAN-VERSION-MANAGEMENT.md) — version graph, fingerprint cascade, iteration flow (Chinese)
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — where eval tasks come from (Chinese)
+- [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — AGENTS.md / AGENTS.2.md layering (Chinese)
+- [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` workspace initialisation (Chinese)
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — language-neutral contracts and test vectors
 
 ## License

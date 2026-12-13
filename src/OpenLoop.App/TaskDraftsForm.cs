@@ -285,12 +285,12 @@ namespace OpenLoop.App
 
         private void OnClose(object sender, EventArgs e) => Close();
 
-        /// <summary>「改进此页」：对题目候选页起改进 Loop 会话（Owner 是 MainForm 时才可用）。</summary>
+        /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个题目候选页）。</summary>
         private void OnImprovePage(object sender, EventArgs e)
         {
             if (Owner is not MainForm main) return;
-            main.OpenImproveSession("题目候选页", "题目候选", "题目候选窗体",
-                $"{nameof(TaskDraftsForm)} → 草稿列表 / 预览 / 采纳编辑（{_workspace}）", "");
+            main.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("题目候选页", "题目候选", "题目候选窗体",
+                $"{nameof(TaskDraftsForm)} → 草稿列表 / 预览 / 采纳编辑（{_workspace}）"));
         }
 
         private sealed class DraftItem

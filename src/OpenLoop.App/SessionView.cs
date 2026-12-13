@@ -906,6 +906,7 @@ namespace OpenLoop.App
                 spec = kind is TargetSpec.FileKind or TargetSpec.FolderKind
                     ? TargetSpec.FromPath(workspace, path, ApproveOutside)
                     : kind == TargetSpec.GlobalAgentsKind ? TargetSpec.GlobalAgents()
+                    : kind == TargetSpec.AgentsNotesKind ? TargetSpec.AgentsNotes(workspace)
                     : kind == TargetSpec.BotSessionsKind ? TargetSpec.BotSessionsSpec(workspace)
                     : kind == TargetSpec.AgentsKind ? TargetSpec.Agents(workspace) : TargetSpec.Prompt(workspace);
             }
@@ -948,7 +949,8 @@ namespace OpenLoop.App
         private void SyncTarget(string kind, string workspace)
         {
             // 全局 AGENTS.md 跨工作区、普通文件与文件夹不是 Harness 对象：都不登记账本
-            if (kind == TargetSpec.GlobalAgentsKind || kind == TargetSpec.FileKind || kind == TargetSpec.FolderKind) return;
+            if (kind == TargetSpec.GlobalAgentsKind || kind == TargetSpec.FileKind
+                || kind == TargetSpec.FolderKind || kind == TargetSpec.AgentsNotesKind) return;
             try
             {
                 // A/B 评测模式下改的是候选包：未过考核不登记、不激活
@@ -986,12 +988,31 @@ namespace OpenLoop.App
             if (command == null) return false;
             kind = command == "/sysprompt" ? TargetSpec.PromptKind : TargetSpec.AgentsKind;
             request = text[command.Length..].Trim();
+            // /agentsmd 2 [<要求>] → 打开 AGENTS.2.md（约定细则）；其余照旧改本工作区 AGENTS.md
+            if (kind == TargetSpec.AgentsKind && NotesScope(request, out string notesRest))
+            {
+                kind = TargetSpec.AgentsNotesKind;
+                request = notesRest;
+                return true;
+            }
             // /agentsmd global [<要求>] → 全局 AGENTS.md；其余照旧改本工作区 AGENTS.md
             if (kind == TargetSpec.AgentsKind && GlobalScope(request, out string rest))
             {
                 kind = TargetSpec.GlobalAgentsKind;
                 request = rest;
             }
+            return true;
+        }
+
+        /// <summary>第一个词是 2 就是 AGENTS.2.md；返回去掉该词后的剩余内容（可继续带要求）。</summary>
+        private static bool NotesScope(string request, out string rest)
+        {
+            rest = request ?? "";
+            string body = rest.Trim();
+            int space = body.IndexOfAny([' ', '\t', '\n']);
+            string token = space < 0 ? body : body[..space];
+            if (token != "2") return false;
+            rest = space < 0 ? "" : body[(space + 1)..].Trim();
             return true;
         }
 
@@ -1396,12 +1417,13 @@ namespace OpenLoop.App
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
             ("/tcf", Localization.T("TargetCommandFileDesc")),
-            ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global <要求> 改全局 AGENTS.md（原 /globalagents 并入）")),
+            ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd 2 [<要求>] 改 AGENTS.2.md 细则；/agentsmd global <要求> 改全局 AGENTS.md")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
             ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新会话（可继续对话）并跳转")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
             ("/loopapp", Localization.T("打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp <描述> 由本会话生成一个单页界面")),
             ("/new", Localization.T("开一个新会话，沿用当前的模型与强度；/new host 直接开一个新的 Loop 会话")),
+            ("/init", Localization.T("/init：初始化当前 Worker 工作区（AGENTS.md + AGENTS.2.md + .openloop 骨架 + 激活集）；/init bot 初始化 Bot（等价 --init bot）")),
             ("/bot-init", Localization.T("体检当前 Worker 工作区并生成 Bot 启动脚本（写 bot.json / install-root.txt / start-bot.*）"))
         };
 
@@ -1688,6 +1710,12 @@ namespace OpenLoop.App
             if (IsCommand(text, "/fork"))
                 return TryForkCommand(text, (request, turn) => ForkRequested?.Invoke(Session, request, turn));
 
+            if (IsCommand(text, "/init"))
+            {
+                RunInit(text);
+                return true;
+            }
+
             if (IsCommand(text, "/bot-init"))
             {
                 RunBotInit();
@@ -1702,6 +1730,61 @@ namespace OpenLoop.App
             if (IsCommand(text, "/loopapp")) return TryLoopAppCommand(text);
 
             return false;
+        }
+
+        /// <summary>
+        /// /init：初始化当前 Worker 工作区；/init bot 转 BotInit 体检。
+        /// 不建会话、不动 harness；默认只补缺失文件，--force 才覆盖（留 .bak）。
+        /// </summary>
+        private void RunInit(string text)
+        {
+            if (_running)
+            {
+                Notify(Localization.T("正在运行"),
+                    Localization.T("请先停止当前任务，再执行 /init。"), error: true);
+                return;
+            }
+            string workspace = Session?.Workspace?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(workspace))
+            {
+                Notify(Localization.T("缺少工作区"),
+                    Localization.T("/init 需要当前会话有工作区。"), error: true);
+                return;
+            }
+
+            // 宾语：bot → Bot 体检；其余（含不带）→ 工作区初始化
+            var parts = (text ?? "").Trim().Split([' ', '\t', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            string verb = parts.Length > 1 ? parts[1].Trim().ToLowerInvariant() : "";
+            bool force = parts.Skip(1).Any(p => string.Equals(p, "--force", StringComparison.OrdinalIgnoreCase));
+
+            try
+            {
+                var output = new StringWriter();
+                if (verb == "bot")
+                {
+                    int code = OpenLoop.Service.Shell.BotInit.Run(workspace, false, output);
+                    string report = output.ToString().TrimEnd();
+                    if (code == 0) Notify(Localization.T("Bot 体检完成"), report);
+                    else Notify(Localization.T("Bot 体检未通过"), report, error: true);
+                    return;
+                }
+                if (verb.Length > 0)
+                {
+                    Notify(Localization.T("/init 参数不识别"),
+                        Localization.T("可用：/init（初始化工作区）、/init bot（初始化 Bot）。"), error: true);
+                    return;
+                }
+
+                int code2 = OpenLoop.Service.Shell.WorkspaceInit.Run(workspace, force, output);
+                string report2 = output.ToString().TrimEnd();
+                if (code2 == 0) Notify(Localization.T("工作区已初始化"), report2);
+                else Notify(Localization.T("初始化未完全成功"), report2, error: true);
+            }
+            catch (Exception ex)
+            {
+                Notify(Localization.T("执行 /init 失败"), ex.Message, error: true);
+                AppLog.Error("执行 /init 失败", ex);
+            }
         }
 
         /// <summary>/bot-init：对当前 Worker 工作区跑一次 Bot 体检；不建会话、不动 harness。</summary>
@@ -2771,7 +2854,8 @@ namespace OpenLoop.App
         /// <summary>Bot 形态禁用的命令：都会派生别的会话或拉起 Loop，或会改动本 Bot 的宿主工作区（§3.2）。</summary>
         private static readonly HashSet<string> BotForbiddenCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/complain", "/fork", "/new", "/report", "/bot-init"
+            "/btw", "/complain", "/fork", "/new", "/report",
+            "/init", "/bot-init"
         };
 
         private static bool IsBotForbiddenCommand(string text)

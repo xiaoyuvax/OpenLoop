@@ -45,13 +45,16 @@ namespace OpenLoop.Core.Tools.Builtin
         public string Description =>
             "回写一条 finding 的处置状态或分诊方向（只追加一条 triage 记录，不改 findings 原文）。" +
             "分诊时用 target 改判方向；处理会话修完或决定不做时用 status，账本窗口刷新后才能反映出来。" +
-            "回归核验条目用 verify 分类（manual=必须人工 / puppet=可自动核验）；" +
+            "回归核验条目用 verify 分类（manual=必须人工 / puppet=可自动核验），" +
+            "用 verifyKind 打视觉标签（visual=视觉核验）、verifyGate 打换版门槛标签（versiongate=换版后核验；都只是标签不改归属）；" +
             "核验通过用 status=verified（或 verify=passed），未通过用 status=done + verify=failed 并另记一条源码问题。";
         public string ParamsSchema =>
             "id: string（F-xxxx 普通项 / V-xxxx 回归核验项 / S-xxxx 安全审查项）; status: string 可选（done|dropped|open|processing|verified；" +
             "只改方向时省略，留在 open）; " +
             "target: string 可选（harness|source|unknown，分诊改判方向）; " +
             "verify: string 可选（manual|puppet|passed|failed，只用于回归核验条目）; " +
+            "verifyKind: string 可选（visual=视觉核验，只用于回归核验条目的分类标签；非视觉省略）; " +
+            "verifyGate: string 可选（versiongate=换版后核验，只用于回归核验条目的分类标签；可即刻核验省略）; " +
             "note: string 可选（一句话说明）";
         public bool IsReadOnly => false;
 
@@ -64,15 +67,21 @@ namespace OpenLoop.Core.Tools.Builtin
             string status = (args.Str("status") ?? "").Trim().ToLowerInvariant();
             string target = args.Str("target")?.Trim().ToLowerInvariant();
             string verify = (args.Str("verify") ?? "").Trim().ToLowerInvariant();
+            string verifyKind = (args.Str("verifyKind") ?? "").Trim().ToLowerInvariant();
+            string verifyGate = (args.Str("verifyGate") ?? "").Trim().ToLowerInvariant();
             if (verify.Length > 0 && !Verifies.Contains(verify))
                 return Task.FromResult(AgentToolResult.Failure("verify 只能是 manual / puppet / passed / failed"));
+            if (verifyKind.Length > 0 && verifyKind != FindingTriage.VerifyKindVisual)
+                return Task.FromResult(AgentToolResult.Failure("verifyKind 只能是 visual（视觉核验）"));
+            if (verifyGate.Length > 0 && verifyGate != FindingTriage.VerifyGateVersion)
+                return Task.FromResult(AgentToolResult.Failure("verifyGate 只能是 versiongate（换版后核验）"));
 
             var finding = FindingsLog.Read(_workspace).FirstOrDefault(f => f.Id == id);
             if (finding == null)
                 return Task.FromResult(AgentToolResult.Failure($"没有这条 finding：{id}"));
 
-            if (!finding.Regression && (status == FindingTriage.Verified || verify.Length > 0))
-                return Task.FromResult(AgentToolResult.Failure($"verified / verify 只用于回归核验条目：{id}"));
+            if (!finding.Regression && (status == FindingTriage.Verified || verify.Length > 0 || verifyKind.Length > 0 || verifyGate.Length > 0))
+                return Task.FromResult(AgentToolResult.Failure($"verified / verify / verifyKind / verifyGate 只用于回归核验条目：{id}"));
 
             // 换版目标版本号冻结：当前运行版本低于条目设定的目标版本时，不能核验、不能改状态；
             // 只有 dropped（放弃核验 = 删除）放行。换版达标（当前版本 ≥ 目标版本）后自动解冻。
@@ -81,10 +90,11 @@ namespace OpenLoop.Core.Tools.Builtin
                 return Task.FromResult(AgentToolResult.Failure(
                     $"回归核验项 {id} 被换版目标版本冻结：需要换版到 {finding.VerifyVersion ?? VerifyVersionOf(_workspace, id)} 之后才能核验（当前运行版本 {_runningVersion ?? "未知"}）。删除（dropped）可放弃核验。"));
 
-            // 只给 target 是分诊改判、只给 verify 是核验分类：都留在 open（还没处理）
+            // 只给 target 是分诊改判、只给 verify（或只打标签）是核验分类：都留在 open（还没处理）
             if (status.Length == 0)
             {
-                if (!string.IsNullOrEmpty(target) || verify is FindingTriage.VerifyManual or FindingTriage.VerifyPuppet)
+                if (!string.IsNullOrEmpty(target) || verify is FindingTriage.VerifyManual or FindingTriage.VerifyPuppet
+                    || verifyKind.Length > 0 || verifyGate.Length > 0)
                     status = FindingTriage.Open;
                 else if (verify == FindingTriage.VerifyFailed) status = FindingTriage.Done;
                 else if (verify == FindingTriage.VerifyPassed) status = FindingTriage.Verified;
@@ -102,9 +112,13 @@ namespace OpenLoop.Core.Tools.Builtin
             {
                 FindingTriage.Append(_workspace, id, status, note: args.Str("note"),
                     target: string.IsNullOrEmpty(target) ? null : target,
-                    verify: string.IsNullOrEmpty(verify) ? null : verify);
+                    verify: string.IsNullOrEmpty(verify) ? null : verify,
+                    verifyKind: verifyKind.Length == 0 ? null : verifyKind,
+                    verifyGate: verifyGate.Length == 0 ? null : verifyGate);
                 string shown = string.IsNullOrEmpty(target) ? status : $"{status} / {target}";
                 if (verify.Length > 0) shown += $" / {verify}";
+                if (verifyKind.Length > 0) shown += " / visual";
+                if (verifyGate.Length > 0) shown += " / versiongate";
                 return Task.FromResult(AgentToolResult.Success($"已记下 {id} → {shown}"));
             }
             catch (Exception ex)

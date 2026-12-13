@@ -52,7 +52,7 @@ namespace OpenLoop.Service.Shell
     }
 
     /// <summary>
-    /// <c>-BotMode --bot-init</c>：把「这个目录能不能当 Bot 跑」一次性体检完并落盘。
+    /// <c>-BotMode --init bot</c>：把「这个目录能不能当 Bot 跑」一次性体检完并落盘。
     /// **不建会话、不改 harness、不动 findings**——幂等、可随时跑、也可跳过
     /// （跳过时首次启动会自己做一遍，只是失败信息进日志/托盘气泡而不是控制台）。
     /// </summary>
@@ -60,10 +60,12 @@ namespace OpenLoop.Service.Shell
     {
         public const string InstallRootFile = ".openloop/install-root.txt";
 
-        /// <summary>--bot-init 的开关解析（与 ShellUpdate 的 helper 分支同一套做法）。</summary>
+        /// <summary>
+        /// `--init bot` 的开关解析：宾语解析在 <see cref="WorkspaceInit.ParseVerb"/>，
+        /// 这里只判「是不是 bot 初始化」。旧的 `--bot-init` 不再识别（以 `--init bot` 为唯一写法）。
+        /// </summary>
         public static bool IsRequested(string[] args)
-            => args != null && args.Any(a =>
-                string.Equals(a, "--bot-init", StringComparison.OrdinalIgnoreCase));
+            => string.Equals(WorkspaceInit.ParseVerb(args, out _), "bot", StringComparison.OrdinalIgnoreCase);
 
         public static bool IsPortable(string[] args)
             => args != null && args.Any(a =>

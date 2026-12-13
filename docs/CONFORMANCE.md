@@ -40,6 +40,8 @@
 | 安全审查项 | 安全回顾评估产出的条目（`security=high/medium/low`，`S-` 前缀）；单列账本「安全审查」栏，不进 harness / source 分诊 |
 | 批次（batch） | 一次演进 = 一个 batch id（`B-<时间>`）；harness 类进候选并由 Gate 裁决，源码类出 dispatch |
 | Gate | 比较现役与候选、决定是否采纳的判定器 |
+| 约定文件（AGENTS.md） | 每轮注入系统提示词的「全局约定 / 项目约定」载体。注入只认工作区根的 `AGENTS.md`（大小写不敏感：`AGENTS.md` / `agents.md` / `Agents.md`），全局那份在 `%APPDATA%\OpenLoop\AGENTS.md`；合并后上限 32000 字符，超出截断 |
+| 约定细则文件（AGENTS.2.md） | 与 `AGENTS.md` **同目录、文件名固定为 `AGENTS.2.md`** 的按需读取层：**不参与注入**，只放操作步骤、参数取值、组件细节等「不是每个会话都必读」的内容。`AGENTS.md` 用章节号（`§N`）指向它，agent 需要时用 `ReadFile(path="AGENTS.2.md", pattern="§N")` 定向读取。文件内一章一主题、一条一行；`§N` 是序号，插入/删除后按顺序重排，但同一次改动必须把 `AGENTS.md` 里的引用一起改对。实现为 Prompt 类 harness 对象（特征前缀 `prompt.agents2.`），参与直配/评测两种生效方式；设计见 `docs/DESIGN-AGENTS-LAYERED.md` |
 
 ## 3. 必须存在的子系统
 
@@ -129,12 +131,14 @@
 ```json
 {"id":"F-...","at":"...","status":"open|triaged|dispatched|processing|done|dropped|verified",
  "target":"harness|source|unknown|security","verify":"manual|puppet|passed|failed",
+ "verifyVersion":"1.2.3","verifyKind":"visual","verifyGate":"versiongate",
  "batch":"B-20261124-153000","note":"...","by":"loop"}
 ```
 
 - `findings.jsonl` 只追加不改，状态按 id 取最后一条（`target`/`verify` 缺省为不写，读取侧容忍缺失）。
 - 方向与「是否算分诊过」取历史里**最后一条带 `target` 的记录**（sticky）：不带 target 的 `processing`/`done` 不会遮蔽之前判过的方向。落账时自报的 target 只是初判。
 - `verified` 与 `verify=passed` 只对 `regression=true` 的条目有意义；`verify=failed` 要另记一条源码类 finding。
+- `verifyKind`（`visual` = 视觉核验）与 `verifyGate`（`versiongate` = 换版后核验）是回归核验条目的第 1/2 轮分类标签：只打标签不决定条目归属（归属由 `verify` 的 manual/puppet 唯一决定），sticky 同 `verifyVersion`；空值 = 默认类型（非视觉 / 可即刻核验），读取侧容忍缺失。
 - 一次演进 = 一个 `batch`：harness 类进候选并被 Gate 裁决，源码类写 `loop/dispatch/<batch>.md` 派单给下一次 Loop 会话。
 
 ### 4.5.2 系统提示词模板 `prompts/system.md`

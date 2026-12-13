@@ -31,11 +31,23 @@ namespace OpenLoop.App
                 ShellRestartUi.Run(args, restart: true);
                 return;
             }
-            // Bot 模式的体检：--bot-init 做完就退出，不开窗口（docs/DESIGN-BOT-MODE.md §12.3）
-            if (OpenLoop.Service.Shell.BotInit.IsRequested(args))
+            // 工作区初始化：--init 初始化工作区，--init bot 初始化 Bot（做完就退出，不开窗口）
+            // 设计见 docs/DESIGN-INIT.md；--init bot 直接复用 BotInit.Run
+            if (OpenLoop.Service.Shell.WorkspaceInit.IsRequested(args))
             {
-                OpenLoop.Service.Shell.BotInit.Run(
-                    BotShell.ResolveWorkspace(args), OpenLoop.Service.Shell.BotInit.IsPortable(args));
+                string workspace = BotShell.ResolveWorkspace(args);
+                string verb = OpenLoop.Service.Shell.WorkspaceInit.ParseVerb(args, out string verbError);
+                if (verb == null)
+                {
+                    Console.Error.WriteLine("✗ " + verbError);
+                    Environment.ExitCode = 2;
+                    return;
+                }
+                Environment.ExitCode = verb == "bot"
+                    ? OpenLoop.Service.Shell.BotInit.Run(
+                        workspace, OpenLoop.Service.Shell.BotInit.IsPortable(args))
+                    : OpenLoop.Service.Shell.WorkspaceInit.Run(
+                        workspace, OpenLoop.Service.Shell.WorkspaceInit.IsForce(args));
                 return;
             }
             // Bot 模式：单会话窗口 + 只拉 A（docs/DESIGN-BOT-MODE.md）

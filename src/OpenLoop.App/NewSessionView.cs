@@ -54,12 +54,12 @@ namespace OpenLoop.App
 
         internal event Action<NewSessionRequest> Submit;
 
-        /// <summary>「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）。</summary>
+        /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个新建会话页）。</summary>
         private void OnImprovePage(object sender, EventArgs e)
         {
             if (FindForm() is not MainForm main) return;
-            main.OpenImproveSession("新建会话页", "新建会话", "NewSessionView",
-                $"{nameof(NewSessionView)} → LOGO / 模型工具栏 / 输入区 / 项目行", "");
+            main.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("新建会话页", "新建会话", "NewSessionView",
+                $"{nameof(NewSessionView)} → LOGO / 模型工具栏 / 输入区 / 项目行"));
         }
 
         internal void Initialize(AppSettings settings, IEnumerable<string> projects, string defaultWorkspace)

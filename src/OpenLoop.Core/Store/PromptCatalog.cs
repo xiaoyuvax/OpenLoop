@@ -18,9 +18,14 @@ namespace OpenLoop.Core.Store
         public const string Name = "system";
         public const string AgentsName = "agents";
 
+        /// <summary>AGENTS.2.md（细则层）：与 AGENTS.md 并列的 Prompt 类对象，不被注入、只按需读取。</summary>
+        public const string AgentsNotesFeaturePrefix = "prompt.agents2.";
+        public const string AgentsNotesName = "agents2";
+
         /// <summary>TargetCentricSession 的目标种类。</summary>
         public const string SystemKind = "prompt";
         public const string AgentsKind = "agents";
+        public const string AgentsNotesKind = "agents2";
 
         public static string DirectoryPath(string workspace)
             => Path.Combine(workspace, ".openloop", "prompts");
@@ -31,6 +36,10 @@ namespace OpenLoop.Core.Store
         /// <summary>工作区约定文件（可被 TargetCentricSession 编辑的那个）。</summary>
         public static string AgentsPath(string workspace)
             => Path.Combine(workspace, "AGENTS.md");
+
+        /// <summary>约定细则文件 AGENTS.2.md（不注入，按需读取）。</summary>
+        public static string AgentsNotesPath(string workspace)
+            => Path.Combine(workspace, "AGENTS.2.md");
 
         /// <summary>候选包目录：A/B 评测模式下 prompt / agents 的暂存位置。</summary>
         public static string CandidateDirectory(string workspace)
