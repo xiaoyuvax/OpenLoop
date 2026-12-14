@@ -216,6 +216,8 @@ namespace OpenLoop.App.Tests
             public int ThrottleSkipSeconds => 0;
             public int SecurityNoticeSeq => 0;
             public string SecurityNotice => "";
+            public bool HistoryReleased { get; set; }
+            public int ReleasedTurns { get; set; }
         }
     }
 }

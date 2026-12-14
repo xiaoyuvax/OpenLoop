@@ -1,5 +1,6 @@
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Models;
+using OpenLoop.Service.Plugins;
 
 namespace OpenLoop.Service.Media
 {
@@ -82,8 +83,13 @@ namespace OpenLoop.Service.Media
         public static int AttachmentLimit(string model)
             => IsImageModel(model) ? 4 : 8;
 
-        /// <summary>当前可用模型里的生图模型（提供商清单 + OpenCode 目录 + 免费目录），按 id 去重。</summary>
-        public static List<ModelInfo> ImageModels(AppSettings settings)
+        /// <summary>
+        /// 当前可用模型里的生图模型（提供商清单 + 插件贡献 + OpenCode 目录 + 免费目录），按 id 去重。
+        /// 插件这一路与聊天下拉（<c>ModelChoices.Build</c>）同源：少了它，插件贡献的图像模型
+        /// （如 agent2api 的 a2a/raccoon-image）连生图入口都不会出现（F-bcff86c2）。
+        /// <paramref name="workspace"/> 空时用 settings.Workspace：插件清单按工作区读、全局目录兜底。
+        /// </summary>
+        public static List<ModelInfo> ImageModels(AppSettings settings, string workspace = null)
         {
             var result = new List<ModelInfo>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -101,6 +107,14 @@ namespace OpenLoop.Service.Media
                     var known = ModelCatalog.All.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
                     Add(id, known?.Name ?? id, known?.IsFree ?? LooksFree(id));
                 }
+            }
+            // 插件贡献的提供商（agent2api / ofm / dsh-free …）：与聊天下拉同一份来源。
+            // 清单不声明价格，和 ModelChoices.Build 一样一律按免费列出来（那边的 shortcut 同口径）。
+            using (var plugins = PluginCatalog.Load(
+                       string.IsNullOrWhiteSpace(workspace) ? settings?.Workspace ?? "" : workspace))
+            {
+                foreach (string id in plugins.Models())
+                    Add(id, id, true);
             }
             foreach (var model in OpenCodeHub.Models)
                 Add(model.Id, model.Name, model.IsFree);

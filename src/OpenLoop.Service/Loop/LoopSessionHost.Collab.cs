@@ -150,9 +150,13 @@ namespace OpenLoop.Service.Loop
         {
             IReadOnlyList<LoopSessionSnapshot> all;
             lock (_lock)
+            {
+                // 空闲释放过的会话：读轮次前按对话文件把历史重建回来，否则 ReadSession 只看到空表
+                foreach (var s in _sessions.Values) EnsureHistory(s);
                 // 不只限本会话工作区：/complain 的来源会话可能是别的工作区里的 Loop 会话，
                 // 读范围按 InReadScope（沿衍生关系回溯）判，不在这里按工作区裁掉（F-73bb7db9）。
                 all = _sessions.Values.Select(snapshot).ToList();
+            }
             all = all.Where(s => InReadScope(initiatorId, s.Workspace)).ToList();
             // 自己的会话也留着可查：上下文被压缩丢掉（「较早的对话已省略」）时只剩这条路能读回任务；
             // 列清单时仍不重复列出自己。

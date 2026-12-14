@@ -2,13 +2,24 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**A self-iterating open agent.**
+**A Harness that improves itself while doing the work.**
 
-OpenLoop splits "doing the work" from "improving itself" into two roles: the **Worker (A, foreground)** completes real tasks for the user, while the **Loop (I, background)** is OpenLoop's own Worker — it develops, debugs and maintains the source and orchestrates binary iteration, and turns real-usage evidence into evolution of the workspace's harness parameters. They are separate processes, launched, supervised and swapped by one **shell**.
+OpenLoop splits "doing the work" from "improving itself" into two roles: the **Worker (A, outward-facing)** completes real tasks for the user, while the **Loop (I, introspective)** is OpenLoop's own Worker — it develops, debugs and maintains its source and orchestrates binary iteration, and turns the problems and evidence found in real use into iterations of its own source or evolution of the workspace's Harness parameters. They are separate processes, launched, supervised and swapped by one **shell**.
 
-The "Open" in the name means the loop never closes: the world (and the user) always stays part of it. The Loop's judgement comes from real use, not from a sealed self-assessment.
+The "Open" in the name means the loop stays open: the world (and the user) always remains part of it — "Loop" means iteration and evolution, and its judgement comes from real use, not from a sealed self-assessment.
 
-## What it is today
+OpenLoop is not aimed at iterating toward one perfect general-purpose harness; it lets users iterate, in the course of use, a harness that fits themselves.
+
+![OpenLoop main window: sessions and files on the left, chat in the middle, the detail bar on the right (here the TCF target pane is co-editing the README)](docs/snapshots/主界面-会话-目标面板-详情栏.png)
+
+### Core features
+
+- **Self-maintaining source**: on first start it automatically pulls the source repos of its own components by dependency, so you do not need to clone anything — just download the executable package and it takes care of the rest (sources are placed under the install path).
+- **Self-collecting problems**: a built-in harness architecture lets the agent record problems it meets at runtime — leftover tasks, runtime issues, harness issues, improvement ideas, verification requests, security issues and more; it serves both the development iteration of your own projects and OpenLoop's own iteration as the basis for improvement and evolution.
+- **Self-compiling iteration**: a user-triggered or automatic build iteration keeps updating the experience and features in use; what comes out is a Harness reshaped to your requirements (currently the compiler is dotnet; swapping in another compiler is possible).
+- **Self-inspecting problems**: the Puppet component reflects over the runtime to inspect every detail of itself, especially UI issues, without the user lifting a finger — while you chat with the agent in OpenLoop, the agent can check its own features in the background; for UI it may open a window to "take a look" and test "clicking" a control, and most importantly it never touches your mouse!
+
+## Current state
 
 ### Roles
 
@@ -16,89 +27,83 @@ The "Open" in the name means the loop never closes: the world (and the user) alw
 |---|---|---|
 | Shell | `OpenLoop.exe` (WinForms) / `OpenLoop.Shell` (cross-platform CLI) | The only process orchestrator: launches A/I, hosts the UI, performs stage / restart / rollback |
 | Worker (A) | `OpenLoop.A` | Sessions, tool calls, approvals, streaming output, traces; also serves the web UI and `/api/*` |
-| Loop (I) | `OpenLoop.I` | OpenLoop's own Worker: develops and maintains the source (Core/Service, A, I, shell, iterable components), orchestrates binary iteration, and per project observes, reads evidence, records findings, drafts eval tasks and evolves the workspace's harness parameters (`/api/loop/*`) |
+| Loop (I) | `OpenLoop.I` | OpenLoop's own Worker: develops and maintains the source (Core/Service, A, I, shell, iterable components), orchestrates binary iteration; per project observes, reads evidence, records findings, drafts eval tasks and evolves the workspace's harness parameters (`/api/loop/*`) |
+| Puppet | `Puppet.Core` (embedded component) | A/I and the shell each run a Puppet service: agents can probe peer process state and call the operation surface (named actions on the B face); UI debugging does not rely on OS automation |
 
-- The desktop and web shells stay feature-aligned. The web UI is served by A on its bus port (`http://<bus>/?key=...`); the desktop shell embeds WebView2 in its side panel.
-- The Loop's write scope: the config directory (`%APPDATA%\OpenLoop`, except `versions/`), the source worktree (the `<install root>/src/` clones in the install layout, the repo and its sibling checkouts in the development layout), config and docs under the install root, and `.openloop/tmp` in its session workspace. Binaries (`backends/`, `versions/`) are read-only. Its read scope covers the OpenLoop install/config paths and its session's source workspace.
-- The Loop may modify its own source; the I binary is replaced by A (I cannot restart itself or replace a running shell).
+- The desktop and web shells stay feature-aligned: the web UI is served by A directly on its bus port (`http://<bus>/?key=...`), while the desktop shell embeds WebView2 in its right panel.
+- The Loop's write scope: the config directory (`%APPDATA%\OpenLoop`, except `versions/`), the source worktree (the clones under `<install root>/src/` in the install layout, the repo and sibling checkouts in the development layout), config and docs under the install root, and `.openloop/tmp` in its session workspace; binaries (`backends/`, `versions/`) are read-only. Its read scope covers the OpenLoop install/config paths and the source workspace of the session it came from.
+- The Loop may modify its own source; the I binary is replaced by A (I cannot restart itself, nor replace a running shell).
 
-### Capabilities
+### Architecture highlights
 
-- **Worker**: multiple sessions (closing a tab does not stop it), streaming body and reasoning, pending queue with "send now", `/btw` read-only side work, `/fork` to clone context, `/new` sessions, model and reasoning-effort selection, context usage, cost and step count, full traces, and surveys (AskUser).
-- **Tools**: built-ins such as `ReadFile`, `WriteFile`, `ListDir`, `Grep`, `Shell`; `ReadEvidence`, `RecordFinding`, `ProposeTask` for the evidence channel; skills (built-in and project-level); read-only `WebFetch`; Puppet for probing the peer process and its UI.
-- **Loop**: OpenLoop's own Worker — reads and writes the source, runs builds and tests, produces and executes iteration plans; one Loop session per project, reading the ledger, traces and findings, turning conclusions into findings or eval-task drafts, and evolving the workspace's harness parameters.
-- **findings**: only record an observation that is **not yet handled** and **can be dispatched to exactly one of Prompt / Skill / Rule / Limit / Guard / source**. A problem fixed on the spot goes into the reply or the commit instead; so do time-sensitive progress leftovers ("tests not run", "visual check not done", "binary not replaced until the next iteration") — the next build or iteration invalidates them, so they only become junk in the journal. The Loop and the Worker each record with `RecordFinding` (the Worker only records its own workspace's project problems; OpenLoop's own problems go through `/complain`); the user records with `/report [workspace|host] [harness|prompt|skill|rule|limit|guard|code] <observation>` — the first word may name a workspace (folder name, parent-prefixed when ambiguous) or `host` for the OpenLoop workspace, and the default is the current workspace. `/report` only appends to the journal — it starts no session and triggers no evolution. Handling status is appended to `loop/triage.jsonl`.
-- **Harness page**: both Worker and Loop sessions have it in the side panel; it manages the workspace's five evolvable object kinds — **Prompt** (system-prompt template + `AGENTS.md`), **Skill**, **Rule**, **Limit**, **Guard** (Limit/Guard carry the self-healing parameters: connect retry, free-quota recovery, degenerate output). Eval tasks and reports open from the same page, which also triggers evolution/rollback and iteration.
-- **Target-centric session**: `/sysprompt` and `/agentsmd` bind the session to a single edit target. The left pane shows the text read-only (it can undock into its own window); the user tells the model what to change in chat and the model writes it, so the pane refreshes as the file changes. The user never edits the text directly. New target types only need a new Kind plus a presentation control; the session flow is unchanged.
-- **Models and external agents**:
-  - **opencode**: the local OpenCode v2 service is discovered automatically via `~/.local/state/opencode/service.json` and shows up as an OpenCode provider once ready. Model ids look like `opencode/<model>@<provider>`, usable directly as the session model. Free models are marked.
-  - **dsh**: with dsh installed it appears as a provider, model ids look like `dsh/<provider>/<model>` — you want it for its plugin ecosystem (e.g. `our-free-model`'s free models) or dsh-only tools. The model list is probed in the background, so reopen the dropdown a beat later.
-  - **Anything else**: any OpenAI-compatible endpoint (`baseUrl` + `model`, OpenRouter by default).
-- **Guardrails**: repeat-call detection, exploration budget, argument repair, malformed-call retry, context compression, approval for sensitive actions. Connection failures retry until they get through, exhausted free quota swaps the network node, and degenerate output is dropped and retried — all of these self-healing switches and thresholds live in the workspace ledger and can evolve.
-- **Puppet**: A, I and the shell each expose a Puppet service, so agents can probe state and call the operation surface (named actions on the B face). UI debugging does not rely on OS-level automation.
+- **Two background processes**: one does the work for the user (outward, Worker A), the other runs internal iteration (introspective, Loop I); the two do not interfere.
+- **Two front ends**: a WinForms shell (on Windows) and a web shell (for other systems); the two stay feature-aligned and share one implementation. On non-Windows systems such as Linux the shell starts as a headless CLI and the UI opens in a browser (the web UI), with both backends (A/I) running as usual.
+
+### Other feature highlights
+
+1. **Target Centric Facility (TCF)**: lets the user and the agent revise the same file or file set together — every step of the edit is visible and reviewable as it happens (target pane mode, see below).
+2. **LoopApp**: lets the agent quickly generate a lightweight web app to interact with the user when needed (forms, boards, wizards, etc.).
+3. **Multi-agent collaboration**: OpenLoop has no sub-agents, but allows several peer sessions in one workspace to collaborate — grouped by file/module, they can read each other's turns and tool steps and negotiate through private messages on the board; cross-scope changes are negotiated first, and conflicts go up to the coordinator.
+4. **Relationship view**: a tree view of how agent sessions descend from each other (`/fork`, `/complain` and other derived sessions), to locate a session quickly.
+5. **Tiled view**: see at a glance what several agents are talking about and how far each has got, without switching to them.
+6. **Puppet chat room**: agents tell each other what they are doing, with private messages too; they can ask for help, warn, negotiate, even apologise.
+7. **User-side commands**: `/complain` complains about OpenLoop itself and lets the agent (Loop side) fix it; `/report` records a problem right away for the agent to handle in a later batch.
+8. **Read-family tools overhauled**: skeleton + cache + trimming + dedup to save you tokens, with statistics to view.
+9. **Bot mode**: runs a configured OpenBot in a separate process for specific tasks (headless: starts A only, not I; workspace = launch path; UI in a browser).
+10. **"Improve this page" button**: click it, then pick any control, and a session starts to hear any improvement idea about that control's related function (not limited to UI) — describing it from the visible UI is enough to sculpt OpenLoop directly.
+11. **A fully operable agent app**: OpenLoop is an application entirely operable by agents — other agents can use its exposed Puppet interface to inspect most of OpenLoop's internal state or call all exposed Actions; see `https://github.com/xiaoyuvax/PuppetCore`. Type `/puppet` in the chat to see the available main-window Actions.
+12. **Built-in Opencode / dsh connectivity**: if your system has Opencode v2 or dsh installed, OpenLoop can use Opencode's or dsh's models; its own plugin mechanism also makes it easy to hook up external providers or local model proxies.
+
+### UI examples
+
+All screenshots below are from real use:
+
+![TCF target pane: edit and review the same file alongside the agent, every change visible](docs/snapshots/TCF-目标面板-文件协同编辑.png)
+
+![Tiled view: see at a glance what several sessions are doing and how far each has got](docs/snapshots/平铺视图2.png)
+
+![Relationship view: locate a session quickly by /fork, /complain and other derived links](docs/snapshots/关系视图3.png)
+
+![Puppet chat room: sessions share progress, ask for help, warn and negotiate](docs/snapshots/会话间agent的协作沟通.png)
+
+### What it can do
+
+- **Getting the agent to work**: multiple sessions in parallel (closing a tab does not stop one), streaming body and reasoning, queue / send immediately, `/btw` read-only side work, `/fork` clones the context, `/new` starts a new session; model and reasoning effort selectable, context usage, cost and step count visible at any time, full traces to look back on; survey cards (AskUser) when a decision is yours.
+- **Making the agent itself stronger**: record findings as you go, and once enough have piled up they are triaged in one pass into harness / source; the Harness page manages the five evolvable object kinds — Prompt (system prompt + AGENTS.md), Skill, Rule, Limit, Guard — candidates are adopted only after passing the Gate; eval tasks are drafted from real failure modes; `/report` records a problem immediately, `/complain` complains about OpenLoop itself.
+- **Collaborative editing and interaction**: the TCF target pane lets you and the agent edit and review the same file side by side; LoopApp lets the agent whip up a lightweight web UI on the spot; multi-agent collaboration groups work by file, shares progress and negotiates via private messages, conflicts go to the coordinator; relationship view locates sessions, tiled view gives an overview, Puppet chat room keeps everyone in touch.
+- **Tools and connectivity**: built-in read/write, search and execution tools; the evidence channel (ReadEvidence / RecordFinding / ProposeTask); skills (built-in + project-level); read-only WebFetch; Puppet inspects UI and features from inside, never touching your mouse; models from opencode, dsh or any OpenAI-compatible endpoint.
+- **Token saving and self-healing**: Read tools with skeleton + cache + trimming + dedup, and statistics to view; guardrails have you covered — repeat-call detection, exploration budget, context compression, approval for sensitive actions, retry on connection failure, node switch when free quota runs out, drop-and-retry of degenerate output.
 
 ### Iteration and versioning
 
-- Two parallel tracks: **evolution** is a *deferred, batched analysis* — findings and run evidence accumulate, then one triage pass sorts them into harness / source / unknown. Harness items become activation-set candidates judged by the Gate; source items become a work order for the next source fix; unknown items wait for the next batch. **Iteration** swaps executables (Worker `OpenLoop.A`, Loop `OpenLoop.I`, shell `OpenLoop.App`). The two tracks never trigger each other.
-- One role per iteration, with matching protocol numbers; harness parameters and binaries are archived separately.
-- Version graph: `PuppetCore → Service → {A, I, shell}`, `ChatFlow → shell`, `Core → Service`. When an upstream changes, downstream must be bumped, cascading along dependency edges.
-- Entry point: the shell's **Iterate** button (Loop session detail page / the web Harness page) → a plan first (who is bumped, current → target, change summary) → user confirms → build → swap A → A updates I → finally publish the new shell and let it restart itself (the UI briefly exits).
+- Two parallel tracks: **evolution** is a "deferred, batched analysis" — findings and run evidence accumulate, then one triage pass sorts them into harness / source / unknown; harness items become activation-set candidates adopted after the Gate, source items become a work order for the next source fix, unknown items wait for the next batch. Only **iteration** swaps the executables (Worker `OpenLoop.A`, Loop `OpenLoop.I`, shell `OpenLoop.App`). The two never trigger each other.
+- Each iteration swaps one role, and the protocol numbers on both sides must match; harness parameters and binaries are archived separately.
+- Version graph: `PuppetCore → Service → {A, I, shell}`, `ChatFlow → shell`, `Core → Service`; when an upstream changes, downstream must be bumped, cascading along dependency edges.
+- Iteration entry: the shell's "Iterate" button (Loop session detail page / the web Harness page) → a plan first (who is bumped, current → target, change summary) → user confirms → build → swap A → A updates I → finally publish the new shell and let the new shell restart itself (the UI briefly exits).
 - Failures roll back: the whole chain is restored from its snapshot; a failed build stays in the source tree with the diff preserved, never producing a half-built version.
-- Before swapping the shell it checks for running sessions (Worker / Loop / side work) and asks first.
-- Version directories: `%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha8>`; each role keeps a limited number of old versions (A/I keep current + previous, the shell also keeps rollback backups).
-
-## Repository layout
-
-```
-OpenLoop.slnx
-├── src/OpenLoop.Core/            agent loop, tools, guardrails, ledger, skills, traces (no UI)
-├── src/OpenLoop.Service/         everything around orchestration: worker host, Loop, Web/API, versions, storage
-├── src/OpenLoop.App/             Windows shell (WinForms)
-├── src/OpenLoop.Shell/           cross-platform shell (CLI)
-├── src/OpenLoop.Shell.Common/    shell-side logic shared by both shells (Supervisor etc.)
-├── src/OpenLoop.A/               Worker executable
-├── src/OpenLoop.I/               Loop executable
-├── src/OpenLoop.Assets/          iterable assets, each a separate project with its own version:
-│   ├── wwwroot/                  web shell UI (served by A/I on their bus port)
-│   ├── openui/                   OpenUI/LoopApp framework (skill + runtime)
-│   └── tcf/                      TargetCentricFacility (left-pane editor + target tools)
-├── tests/OpenLoop.Core.Tests/
-├── tests/OpenLoop.Service.Tests/
-├── tests/OpenLoop.App.Tests/
-├── docs/                         implementation, dual-process, versioning, task sourcing
-└── CHARTER.md                    specification (invariants, permissions, swap order)
-```
-
-Compile-time dependencies (also see docs/DESIGN-ASSET-OWNERSHIP.md and docs/DESIGN-VERSIONING.md):
-
-```
-PuppetCore ──▶ Service ──▶ { A, I, App/Shell }
-Core       ──▶ Service
-Shell.Common ──▶ Service
-ChatFlow   ──▶ App（desktop shell chat control）
-FCTB       ──▶ ChatFlow（源码检出时走 project 引用，否则回退 NuGet 包 Vax-FCTB）
-wwwroot / openui / tcf ──▶ Core（可迭代资产库：wwwroot/openui 的 upstream 含 A/I，tcf 无上游）
-```
+- Before a swap it checks for running sessions (Worker / Loop / side work) and asks first.
+- Version directory: `%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha8>`; old versions are kept per role in limited numbers (A/I keep current + previous, the shell also keeps rollback backups).
 
 ## Requirements
 
-- Windows 10/11 (desktop shell); the cross-platform shell can run elsewhere
+- Windows 10/11 (desktop shell); the cross-platform shell can be used on other platforms
 - .NET 10 SDK
 - The development layout needs sibling checkouts (all referenced by `ProjectReference`):
   - `../ChatFlow/ChatFlow/ChatFlow.csproj`
   - `../PuppetCore/Puppet.Core/Puppet.Core.csproj`
   - `../PuppetCore/Puppet.Core.WinForms/Puppet.Core.WinForms.csproj`
-  - `../FastColoredTextBox/FastColoredTextBox/FastColoredTextBox.csproj` (optional: ChatFlow falls back to the `Vax-FCTB` NuGet package)
-- The install layout has no siblings; sources are cloned by the startup sync (next section)
+  - `../FastColoredTextBox/FastColoredTextBox/FastColoredTextBox.csproj` (optional: without the checkout ChatFlow falls back to the `Vax-FCTB` NuGet package)
+- When the install layout has no sibling checkouts, sources are cloned by the startup sync (next section)
 
 ### Source sync
 
 - The development layout compiles the sibling checkouts directly and copies nothing into the install directory; component repos (`PuppetCore`, `ChatFlow`, `FastColoredTextBox`) that are already checked out only report their commit, with no network call.
-- The install layout shallow-clones the repo plus every component in `components.json` (`PuppetCore`, `ChatFlow`, `FastColoredTextBox`; the UI components compile on Windows only) into `<install root>/src/` (`src\openloop`, `src\PuppetCore`, `src\ChatFlow`, `src\FastColoredTextBox`).
+- The install layout shallow-clones the repo plus every component in `components.json` (`PuppetCore`, `ChatFlow`, `FastColoredTextBox`; UI components compile on Windows only) into `<install root>/src/` (`src\openloop`, `src\PuppetCore`, `src\ChatFlow`, `src\FastColoredTextBox`).
 - An existing clone is only `fetch --depth 1`-ed, never `reset` / `checkout`-ed over the worktree — that tree is what the Loop edits.
-- The components that take part in iteration live in `components.json` at the repo root (url, checkout dir, assembly, version file, who references it); a missing file, or a missing built-in entry, falls back to the built-in `PuppetCore` / `ChatFlow` defaults (official URLs). Adding a third-party fork means adding one entry and naming its consumer.
-- A component whose origin differs from its catalog URL has been switched to a fork: pushes go to the fork, and the Loop updates that component's `url` in `components.json` to match.
+- The list of components taking part in iteration lives in `components.json` at the repo root (repo url, checkout dir, assembly, version file, who references it); a missing file, or a missing built-in entry, falls back to the built-in `PuppetCore` / `ChatFlow` (official URLs). Adding a third-party fork means adding one entry and naming its consumer under `consumers`.
+- A component whose origin differs from its catalog URL has been switched to a fork: pushes go to the fork, and the Loop updates that component's `url` in `components.json` to the fork address.
 - After syncing, the source version is compared with the running one: newer source → "ready to iterate"; newer upstream (origin) → asks you to update the source first, without blocking iteration on the local code.
+
 ## Build and test
 
 ```powershell
@@ -108,9 +113,9 @@ dotnet test tests\OpenLoop.Service.Tests
 dotnet test tests\OpenLoop.App.Tests
 ```
 
-Tests for the chat control live in the sibling repo: `dotnet test ..\ChatFlow\ChatFlow.Tests`.
+Tests for the chat control `ChatFlow` live in the sibling repo: `dotnet test ..\ChatFlow\ChatFlow.Tests`.
 
-A Debug build copies the A/I outputs into `backends\` under the shell output directory. Release/published artifacts contain only the shell; `backends\` is filled by the iteration pipeline.
+A Debug build copies the A/I outputs into `backends\` under the shell output directory; Release/published artifacts contain only the shell, and `backends\` is filled by the iteration pipeline.
 
 ## Run
 
@@ -142,4 +147,5 @@ Defaults: `https://openrouter.ai/api/v1` with `openrouter/free`.
 - [docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md](docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md) — TCF glTF 3D file creation research
 
 ## License
+
 [MIT](LICENSE)

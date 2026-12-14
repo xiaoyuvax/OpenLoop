@@ -8,6 +8,7 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>浏览器设置页依赖的 API 形状：鉴权、路由、WebFetch 模式的取值。</summary>
+    [Collection("peer-delivery")]
     public class SettingsApiHandlerTests
     {
         private const string Key = "test-key";

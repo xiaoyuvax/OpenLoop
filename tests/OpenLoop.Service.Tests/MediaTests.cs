@@ -123,6 +123,45 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void PluginProviderImageModelsAreOffered()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "openloop-imgplugin-" + Guid.NewGuid().ToString("N"));
+            string workspace = Path.Combine(root, "ws");
+            string global = Path.Combine(root, "global");
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(workspace, ".openloop", "plugins", "stub"));
+                Directory.CreateDirectory(global);
+                File.WriteAllText(Path.Combine(workspace, ".openloop", "plugins", "stub", "plugin.json"), """
+                {
+                  "id": "stub",
+                  "contributions": {
+                    "providers": [{
+                      "id": "stub",
+                      "name": "Stub",
+                      "baseUrl": "http://127.0.0.1:9/v1",
+                      "modelPrefix": "a2a/",
+                      "models": ["raccoon-image", "plain-chat"]
+                    }]
+                  }
+                }
+                """);
+
+                var settings = new OpenLoop.Service.Config.AppSettings { Workspace = workspace };
+                var images = MediaModels.ImageModels(settings);
+                var ids = images.Select(m => m.Id).ToList();
+
+                // 插件贡献的图像模型要进生图候选（前缀照原样保留，发给上游前才由 WireModel 剥掉）
+                Assert.Contains("a2a/raccoon-image", ids);
+                Assert.DoesNotContain("a2a/plain-chat", ids);
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        [Fact]
         public void ExifPromptIsWrittenIntoPng()
         {
             string path = Path.Combine(Path.GetTempPath(), "openloop-exif-" + Guid.NewGuid().ToString("N") + ".png");

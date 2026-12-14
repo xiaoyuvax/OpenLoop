@@ -16,6 +16,10 @@ namespace OpenLoop.Service.Models
         public static OpenCodeStatus Status => _endpoint?.Status ?? OpenCodeStatus.Absent;
         public static string Url => _endpoint?.Url ?? "";
         public static string Detail => _endpoint?.Detail ?? "";
+
+        /// <summary>实际端点来源（手动配置或 service.json 路径）；还没探测过时给默认 service.json。</summary>
+        public static string Source => string.IsNullOrWhiteSpace(_endpoint?.Source) ? OpenCodeEndpoint.ServiceFile : _endpoint.Source;
+
         public static IReadOnlyList<ModelInfo> Models => _models;
 
         /// <summary>就绪后出现在提供商下拉里的虚拟提供商；未就绪时为 null。</summary>
@@ -106,7 +110,7 @@ namespace OpenLoop.Service.Models
                     throw new InvalidOperationException($"OpenCode 没有提供这个模型：{id}");
                 }
                 if (_endpoint is { Status: OpenCodeStatus.Absent })
-                    throw new InvalidOperationException("OpenCode 服务没在运行（没有 service.json），先启动 opencode"
+                    throw new InvalidOperationException("OpenCode 服务没在运行（没有 service.json，或设置里的「OpenCode 兼容端点」没配对），先启动 opencode"
                         + (string.IsNullOrWhiteSpace(_endpoint.Detail) ? "" : $"：{_endpoint.Detail}"));
                 await Task.Delay(TimeSpan.FromSeconds(2), ct);
             }
@@ -128,7 +132,14 @@ namespace OpenLoop.Service.Models
             try
             {
                 var previous = _endpoint;
-                var endpoint = await OpenCodeEndpoint.DiscoverAsync(ct: ct);
+                var settings = AppSettings.Load();
+                var discovery = new OpenCodeDiscovery
+                {
+                    Url = settings.OpenCodeUrl ?? "",
+                    Password = AppSettings.Unprotect(settings.OpenCodePasswordProtected),
+                    FilePath = settings.OpenCodeDiscoveryFile ?? ""
+                };
+                var endpoint = await OpenCodeEndpoint.DiscoverAsync(discovery, ct);
 
                 if (endpoint.IsReady)
                 {

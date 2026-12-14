@@ -9,6 +9,7 @@ namespace OpenLoop.Service.Tests
     /// 服务型插件的地址解析不能阻塞调用方：界面刷新（提供商/模型下拉）走的是这条路径，
     /// 一旦在这里等 stdout 握手，UI 线程会僵住整个 timeoutMs（实测最长 30s）。
     /// </summary>
+    [Collection("peer-delivery")]
     public class PluginServiceWarmTests : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "openloop-svc-" + Guid.NewGuid().ToString("N"));

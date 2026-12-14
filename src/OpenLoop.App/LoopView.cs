@@ -1019,7 +1019,7 @@ namespace OpenLoop.App
             _fillingImages = true;
             try
             {
-                var images = ModelChoices.Images(_settings(), _picker.OnlyFree);
+                var images = ModelChoices.Images(_settings(), _picker.OnlyFree, _workspace);
                 _btnImage.Visible = images.Count > 0;
             }
             finally
@@ -1122,7 +1122,7 @@ namespace OpenLoop.App
                     _imageModel = model;
                     _imageProfile = profile;
                     Persist(s => s.ImageProfile = profile);
-                });
+                }, _workspace);
             _imagePicker = picker;
             picker.FormClosed += (_, _) => { if (ReferenceEquals(_imagePicker, picker)) _imagePicker = null; };
             picker.PlaceAbove(_btnImage as Control);

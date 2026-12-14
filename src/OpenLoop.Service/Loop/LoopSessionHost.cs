@@ -130,6 +130,15 @@ namespace OpenLoop.Service.Loop
         public int SecurityNoticeSeq { get; set; }
         public string SecurityNotice { get; set; }
         public List<LoopTurn> Turns { get; set; } = [];
+
+        /// <summary>
+        /// 轮次已因空闲（limit.session_idle）释放到磁盘：Turns 为空不代表没有历史，
+        /// 壳/网页据此不把空 Turns 当成「历史被删」，需要时按对话文件重建（F-37d32f82）。
+        /// </summary>
+        public bool HistoryReleased { get; set; }
+
+        /// <summary>释放前内存里有几轮（HistoryReleased 时给列表/详情显示规模用）。</summary>
+        public int ReleasedTurns { get; set; }
         public List<string> Pending { get; set; } = [];
         public List<bool> PendingAuto { get; set; } = [];
         public List<string> PendingNotice { get; set; } = [];
@@ -175,19 +184,9 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        public LoopSessionSnapshot Create(string workspace, string model, string effort,
-            Func<AppSettings> settings, string id = null, bool autoTitle = true)
+        /// <summary>按对话文件把轮次投影进 session.Turns（Create 冷启动与空闲释放后的 HydrateTurns 共用这一份）。</summary>
+        private static void AppendEntries(Session session, IReadOnlyList<ChatEntry> entries)
         {
-            var session = new Session
-            {
-                Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]) : id,
-                Workspace = workspace ?? "",
-                Model = model ?? "",
-                Effort = effort ?? "",
-                Settings = settings ?? (() => new AppSettings())
-            };
-
-            var entries = ChatHistory.Read(session.Workspace, session.Id);
             foreach (var entry in entries)
             {
                 if (entry == null) continue;
@@ -227,6 +226,26 @@ namespace OpenLoop.Service.Loop
                         .ToList()
                 });
             }
+        }
+
+        /// <summary>空闲释放后按对话文件重建轮次（EnsureHistory 调用，调用方持有 _lock）。</summary>
+        private protected override void HydrateTurns(Session session)
+            => AppendEntries(session, ChatHistory.Read(session.Workspace, session.Id));
+
+        public LoopSessionSnapshot Create(string workspace, string model, string effort,
+            Func<AppSettings> settings, string id = null, bool autoTitle = true)
+        {
+            var session = new Session
+            {
+                Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]) : id,
+                Workspace = workspace ?? "",
+                Model = model ?? "",
+                Effort = effort ?? "",
+                Settings = settings ?? (() => new AppSettings())
+            };
+
+            var entries = ChatHistory.Read(session.Workspace, session.Id);
+            AppendEntries(session, entries);
 
             string path = ChatHistory.PathFor(session.Workspace, session.Id);
             if (File.Exists(path)) session.LastSavedAt = File.GetLastWriteTimeUtc(path);
@@ -392,6 +411,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                EnsureHistory(session);
                 string previousModel = session.Model;
                 string previousEffort = session.Effort;
                 session.Model = model ?? session.Model;
@@ -469,6 +489,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                EnsureHistory(session);
                 session.Paused = false;
                 session.UserEpoch++;
                 session.Revision++;
@@ -504,6 +525,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                EnsureHistory(session);
                 if (index < 0 || index >= session.Pending.Count) return false;
                 // 正在被编辑（冻结）的条目不发：点了 ✈ 发的也是编辑前的旧正文
                 if (session.Pending[index].Held) return false;
@@ -542,6 +564,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                EnsureHistory(session);
                 if (index < 0 || index >= session.Pending.Count) return false;
                 if (session.Pending[index].Held) return false;   // 编辑冻结中，不能插队发出
 
@@ -601,6 +624,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(resolved, out var session)) return null;
+                EnsureHistory(session);
                 session.Turns.Add(new LoopTurn
                 {
                     User = text,
@@ -708,6 +732,7 @@ namespace OpenLoop.Service.Loop
             if (string.IsNullOrWhiteSpace(text) || session == null) return false;
             lock (_lock)
             {
+                EnsureHistory(session);
                 var turn = session.Turns.LastOrDefault();
                 if (turn == null) return false;
                 turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
@@ -760,7 +785,7 @@ namespace OpenLoop.Service.Loop
                 : ModelCatalog.ContextLimit(session.Model, session.Settings()),
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表与详情在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
-            TotalSteps = TotalStepsOf(session),
+            TotalSteps = TotalStepsFor(session),
             RoundSeconds = session.RoundSeconds,
             StartedAt = session.StartedAt,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
@@ -772,15 +797,6 @@ namespace OpenLoop.Service.Loop
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
         };
-
-        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与壳侧详情页/表格视图同一口径）。</summary>
-        private static int TotalStepsOf(Session session)
-        {
-            int steps = 0;
-            foreach (var turn in session.Turns)
-                if (!string.IsNullOrEmpty(turn.User) && !turn.SuppressUi) steps += turn.Steps;
-            return steps;
-        }
 
         private LoopSessionSnapshot snapshot(Session session)
         {
@@ -824,7 +840,7 @@ namespace OpenLoop.Service.Loop
             ContextOverride = session.ContextOverride,
             // 与 brief() 同口径：跑的这轮按 turn.Steps 报，否则列表/详情在跑时显示 0 步
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
-            TotalSteps = TotalStepsOf(session),
+            TotalSteps = TotalStepsFor(session),
             // 与 brief() / Worker 全量快照同口径：漏了这一项，Loop 的「工作中…」胶囊只有步数没有历时
             RoundSeconds = session.RoundSeconds,
             StartedAt = session.StartedAt,
@@ -861,6 +877,8 @@ namespace OpenLoop.Service.Loop
                 // 轮内宿主消息（后台回调 / 压缩摘要）：与 Worker 快照同口径投影，否则 Loop 会话里这些提示不显示
                 Notes = t.Notes?.ToList()
             }).ToList(),
+            HistoryReleased = session.HistoryReleased,
+            ReleasedTurns = session.HistoryReleased ? session.ReleasedTurns : 0,
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
             PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),

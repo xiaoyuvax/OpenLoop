@@ -358,6 +358,9 @@ namespace OpenLoop.App
         /// <summary>旧索引没有步数：读一次会话文件补齐（不动最后活动时间），返回 id → 步数。</summary>
         public static Dictionary<string, int> BackfillSteps() => ChatHistory.BackfillSteps();
 
+        /// <summary>显式清理 index.json 里「对话文件已不存在」的幽灵登记（只动索引、不碰正文）。</summary>
+        public static int PruneIndex() => ChatHistory.PruneIndex();
+
         /// <summary>Loop 会话的 id？<c>loop-xxxxxxxx</c>，旧版是字面量 <c>loop</c>。</summary>
         internal static bool IsLoopSessionId(string id)
             => string.Equals(id, "loop", StringComparison.OrdinalIgnoreCase)

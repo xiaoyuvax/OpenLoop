@@ -9,6 +9,7 @@ namespace OpenLoop.Service.Tests
     /// 真进程回归：用 samples/plugins/echo 跑一次 stdio 往返，再打崩它看宿主是否还活着。
     /// 没装 Node 的机器直接跳过（CI 上不为了示例插件强加运行时）。
     /// </summary>
+    [Collection("peer-delivery")]
     public class EchoPluginTests : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "openloop-echo-" + Guid.NewGuid().ToString("N"));

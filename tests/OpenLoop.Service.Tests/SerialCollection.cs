@@ -29,4 +29,28 @@ namespace OpenLoop.Service.Tests
     public sealed class AgentBookCollection
     {
     }
+
+    /// <summary>
+    /// 学到的上下文上限与挂住预算是进程级静态（<c>LearnedContextLimit</c> / <c>OpenCodeStallBudget</c>），
+    /// 且会被 <c>ModelCatalog.ContextLimit</c> 跨用例读到：同样不与任何其他集合并行。
+    /// </summary>
+    [CollectionDefinition("learned-context", DisableParallelization = true)]
+    public sealed class LearnedContextCollection
+    {
+    }
+
+    /// <summary>
+    /// 在场壳清单与 <c>puppet.endpoint</c> 是进程/共享文件级状态（<c>ShellRegistry</c> / <c>PuppetBridge.PublishShellEndpoint</c>），
+    /// 串行跑，避免与别的用例同时改写端点文件。
+    /// </summary>
+    [CollectionDefinition("shell-registry", DisableParallelization = true)]
+    public sealed class ShellRegistryCollection
+    {
+    }
+
+    /// <summary>工作区租约用例共用同一份文件约定（<c>workspace-lease.json</c>），单独成集合并串行。（此处补齐定义，避免引用了没有定义的集合名。）</summary>
+    [CollectionDefinition("workspace-lease", DisableParallelization = true)]
+    public sealed class WorkspaceLeaseCollection
+    {
+    }
 }

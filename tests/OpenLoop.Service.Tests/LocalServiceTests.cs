@@ -4,6 +4,7 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>服务型插件：从子进程 stdout 认地址，provider 用 auto 接上去。</summary>
+    [Collection("peer-delivery")]
     public class LocalServiceTests : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "openloop-svc-" + Guid.NewGuid().ToString("N"));

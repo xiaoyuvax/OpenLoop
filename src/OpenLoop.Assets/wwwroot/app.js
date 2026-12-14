@@ -48,7 +48,8 @@ const TPL = {
   '共 {n} 类 · 合计 {size} · {files} 个文件': '{n} categories · {size} total · {files} files',
   '删除选中的 {n} 个类目（约 {size}）？对应 .openloop/tmp 下的目录会整目录删除，不可恢复。': 'Delete the {n} selected categories (~{size})? Their folders under .openloop/tmp are deleted recursively; this cannot be undone.',
   '已清理 {n} 个类目，回收 {size}': 'Removed {n} categories, freed {size}',
-  '{n} / {total} 个会话': '{n} / {total} sessions'
+  '{n} / {total} 个会话': '{n} / {total} sessions',
+  '历史已收起到磁盘（{n} 轮），发消息或打开时自动恢复': 'History is offloaded to disk ({n} turns); send a message or reopen to restore',
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
@@ -156,6 +157,7 @@ const EN = {
   "操作 ▾": "Actions ▾",
   "上下文占用：": "Context usage: ",
   "暂无对话": "No messages",
+  "历史已收起到磁盘（{n} 轮），发消息或打开时自动恢复": "History is offloaded to disk ({n} turns); send a message or reopen to restore",
   "：": ": ",
   "已允许": "Allowed",
   "允许一次": "Allow once",
@@ -2434,7 +2436,10 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     !snapshot
       ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
       : (snapshot.turns || []).length === 0
-        ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
+        // 宿主把轮次释放到磁盘了（limit.session_idle）：不是「没有对话」，别再拿空 turns 当历史没了（F-37d32f82）。
+        ? (snapshot.historyReleased
+          ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: tf('历史已收起到磁盘（{n} 轮），发消息或打开时自动恢复', { n: snapshot.releasedTurns || 0 }) })
+          : h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') }))
         : (snapshot.turns || []).map((t, i) => h('div', { key: 'turnwrap' + i, className: 'ol-turnrow' },
         selectMode ? h('label', { className: 'ol-turncheck', title: t('选择') },
           h('input', { type: 'checkbox', checked: selTurns.includes(i), onChange: e =>
@@ -4376,7 +4381,7 @@ function App() {
         if (!c.worker) setActiveKey('loop');
         else {
           try {
-            const m = await api('/api/models');
+            const m = await api('/api/models' + (c.workspace ? '?ws=' + encodeURIComponent(c.workspace) : ''));
             setModels(m?.models || []);
             setImages(m?.images || []);
             setImageProfiles(m?.imageProfiles || []);
@@ -4390,7 +4395,7 @@ function App() {
 
   const reloadModels = async () => {
     try {
-      const m = await api('/api/models');
+      const m = await api('/api/models' + (caps?.workspace ? '?ws=' + encodeURIComponent(caps.workspace) : ''));
       setModels(m?.models || []);
       setImages(m?.images || []);
       setImageProfiles(m?.imageProfiles || []);

@@ -505,7 +505,8 @@ namespace OpenLoop.App
         };
 
         /// <summary>[Puppet] 行标题：青色文字 + 列表图标（与 [Puppet] 页图标一致）。</summary>
-        private static AntdUI.CellButton PuppetTitle(string title) => new(title ?? "")
+        /// <remarks>AntdUI.CellButton 的单参构造是 (string id)，文本必须走双参构造，否则只剩图标。</remarks>
+        private static AntdUI.CellButton PuppetTitle(string title) => new("puppet", title ?? "")
         {
             IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Puppet),
             IconGap = 6,
@@ -517,7 +518,7 @@ namespace OpenLoop.App
         };
 
         /// <summary>[旁路] 行标题：与 [Puppet] 同款样式（标题已带「旁路 ·」前缀），用旁路图标 + 强调色区分。</summary>
-        private static AntdUI.CellButton SideWorkTitle(string title) => new(title ?? "")
+        private static AntdUI.CellButton SideWorkTitle(string title) => new("sidework", title ?? "")
         {
             IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Accent),
             IconGap = 6,

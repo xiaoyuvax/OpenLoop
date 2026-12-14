@@ -15,7 +15,7 @@ namespace OpenLoop.Service.Media
             IReadOnlyList<string> attachments, string profile = null)
         {
             settings ??= AppSettings.Load();
-            var available = MediaModels.ImageModels(settings).Select(m => m.Id).ToList();
+            var available = MediaModels.ImageModels(settings, workspace).Select(m => m.Id).ToList();
             if (available.Count == 0) return [];
 
             string model = MediaModels.IsImageModel(selectedModel) ? selectedModel : available[0];
@@ -61,7 +61,7 @@ namespace OpenLoop.Service.Media
 
                 string model = Resolve(args.Str("modelId"), _model, _available, edit: false);
                 var result = await ImageClient.GenerateAsync(_settings, model, prompt, null, ImageProfiles.Payload(_profile),
-                    ImageProfiles.Hint(_profile), ct);
+                    ImageProfiles.Hint(_profile), ct, _workspace);
                 return Save(_workspace, model, prompt, name, result);
             }
         }
@@ -115,7 +115,7 @@ namespace OpenLoop.Service.Media
                     return AgentToolResult.Failure($"没有可用于编辑的模型（当前选择 {_model}，也没有同系列编辑模型）");
 
                 var result = await ImageClient.GenerateAsync(_settings, model, prompt, sources,
-                    ImageProfiles.Payload(_profile), ImageProfiles.Hint(_profile), ct);
+                    ImageProfiles.Payload(_profile), ImageProfiles.Hint(_profile), ct, _workspace);
                 return Save(_workspace, model, prompt, name, result);
             }
 

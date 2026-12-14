@@ -10,6 +10,8 @@ OpenLoop 把「干活」与「改进自己」拆成两个角色：**Worker（A�
 
 OpenLoop 的目的不是直接指向迭代出一套完美的通用 harness，而是允许用户在使用过程中迭代出一套适合自己的 harness。
 
+![OpenLoop 主界面：左栏会话与文件、中间对话、右侧详情栏（这里是 TCF 目标面板在协同编辑 README）](docs/snapshots/主界面-会话-目标面板-详情栏.png)
+
 ### 核心特色
 
 - **源码自维护**：初次启动会按依赖自动拉取自身组件的源码库，所以你不用克隆仓库——只需下载可执行文件包，它会自动搞定（源码会安置到安装路径下）。
@@ -50,6 +52,19 @@ OpenLoop 的目的不是直接指向迭代出一套完美的通用 harness，而
 9. **Bot 模式**：允许独立进程运行配置好的 OpenBot 来处理特定任务（无头形态，只起 A 不起 I，工作区=启动路径，界面在浏览器里）。
 10. **「改进此页」按钮**：点击后可以点选任意控件，启动一个会话，告诉你对选中控件的相关功能（不局限于 UI）的任意改进想法——从可见的 UI 入手描述，即可直观实现对 OpenLoop 的雕刻式改进。
 11. **完全可操作的 Agent 应用**：OpenLoop 是完全可被 agent 操作的应用程序——其他 agent 可以利用其暴露的 Puppet 接口来检查 OpenLoop 内部绝大部分状态或调用所有暴露的 Actions，详情请阅读 `https://github.com/xiaoyuvax/PuppetCore`。在对话窗口输入 `/puppet` 可见可用的主界面 Actions。
+12. **内建 Opencode / dsh 连接性**：如果你的系统安装了 Opencode v2 或 dsh，那么 OpenLoop 就可以利用 Opencode 或 dsh 的模型；利用自有的插件机制，还可以轻松接入外部的服务商或本地模型代理。
+
+### 界面示例
+
+以下均为实际使用截图：
+
+![TCF 目标面板：与 Agent 边改边审同一个文件，每一处改动都看得见](docs/snapshots/TCF-目标面板-文件协同编辑.png)
+
+![平铺视图：一眼看清多个会话各自在做什么、做到哪一步](docs/snapshots/平铺视图2.png)
+
+![关系视图：按 /fork、/complain 等衍生关系快速定位某个会话](docs/snapshots/关系视图3.png)
+
+![Puppet 聊天室：会话之间互通进展、求助、警告与协商](docs/snapshots/会话间agent的协作沟通.png)
 
 ### 能做什么
 

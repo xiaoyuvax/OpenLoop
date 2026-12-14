@@ -123,20 +123,34 @@ namespace OpenLoop.App
         {
             base.OnMouseMove(e);
             bool on = TableTagAt(e.Location) != null;
-            if (on != _hover)
-            {
-                _hover = on;
-                Cursor = on ? Cursors.Hand : Cursors.IBeam;
-            }
+            if (on == _hover) return;
+            _hover = on;
+            Cursor = on ? Cursors.Hand : Cursors.IBeam;
+            if (on) _tableTip.Show(TableTagTip, this, e.X + 12, e.Y + 12, 3000);
+            else _tableTip.Hide(this);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hover) { _hover = false; Cursor = Cursors.IBeam; }
+            if (!_hover) return;
+            _hover = false;
+            Cursor = Cursors.IBeam;
+            _tableTip.Hide(this);
         }
 
         private bool _hover;
+
+        /// <summary>表格标签的提示文案（与聊天区表格标签同一句）。</summary>
+        internal static string TableTagTip => Localization.T("TargetTipTableTag");
+
+        private readonly ToolTip _tableTip = new();   // 提示只挂在标签矩形上，不挂整块正文
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _tableTip.Dispose();
+            base.Dispose(disposing);
+        }
 
         /// <summary>画表格小图标：外框 + 表头分隔线 + 一条列分隔线（与 ChatFlow TableTagIcon 同形状）。</summary>
         internal static void DrawTableTagIcon(Graphics g, Rectangle r)
@@ -167,6 +181,7 @@ namespace OpenLoop.App
         private readonly System.Windows.Forms.Timer _timer;
         private (Rectangle Rect, string Table)[] _tags = [];
         private bool _hover;
+        private readonly ToolTip _tableTip = new();   // 提示只挂在标签矩形上，不挂整块正文
 
         public event Action<string> TableAppRequested;
 
@@ -181,7 +196,7 @@ namespace OpenLoop.App
             _timer = new System.Windows.Forms.Timer { Interval = 120 };
             _timer.Tick += (_, _) => RefreshTags();
             _timer.Start();
-            Disposed += (_, _) => _timer.Dispose();
+            Disposed += (_, _) => { _timer.Dispose(); _tableTip.Dispose(); };
         }
 
         public void RefreshTags() => Recompute(_source ?? "", _box.Text);
@@ -293,17 +308,20 @@ namespace OpenLoop.App
         {
             base.OnMouseMove(e);
             bool on = Hit(e.Location) != null;
-            if (on != _hover)
-            {
-                _hover = on;
-                Cursor = on ? Cursors.Hand : Cursors.Default;
-            }
+            if (on == _hover) return;
+            _hover = on;
+            Cursor = on ? Cursors.Hand : Cursors.Default;
+            if (on) _tableTip.Show(TargetTextGutterBox.TableTagTip, this, e.X + 12, e.Y + 12, 3000);
+            else _tableTip.Hide(this);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hover) { _hover = false; Cursor = Cursors.Default; }
+            if (!_hover) return;
+            _hover = false;
+            Cursor = Cursors.Default;
+            _tableTip.Hide(this);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)

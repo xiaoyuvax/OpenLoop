@@ -236,6 +236,11 @@
             _upperSplit.SplitterWidth = 8;
             _upperSplit.FixedPanel = FixedPanel.Panel2;
             _upperSplit.BackColor = UiStyle.Page;
+            // 聊天区所在的 Panel1 显式铺聊天底色：留白、resize 时新露出的那一条都要与 ChatFlow 同色。
+            // 不设的话 SplitterPanel 用系统默认 Control 色，深色主题下就是一块近黑，放大窗口时先看到它再被聊天区盖住。
+            _upperSplit.Panel1.BackColor = UiStyle.Surface;
+            // 右侧栏那一格同理：侧栏进出/收起时露出的底也是系统默认 Control 色，垫一档聊天底色
+            _upperSplit.Panel2.BackColor = UiStyle.Surface;
             // 右侧栏默认收起：详情/旁路/文件按需打开
             _upperSplit.Panel2Collapsed = true;
 
@@ -245,6 +250,8 @@
             _targetSplit.SplitterWidth = 8;
             _targetSplit.FixedPanel = FixedPanel.Panel1;
             _targetSplit.BackColor = UiStyle.Page;
+            // 与上面同理：面板自己不设底色就用系统默认 Control 色，变大时新露出的那一条会闪一下
+            _targetSplit.Panel2.BackColor = UiStyle.Page;
             _targetSplit.Panel1Collapsed = true;
             _targetSplit.Panel1MinSize = 240;
             _targetPane.Dock = DockStyle.Fill;

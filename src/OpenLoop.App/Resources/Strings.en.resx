@@ -3351,6 +3351,9 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetTipPending" xml:space="preserve">
     <value>Waiting for confirmation (the user clicks here)</value>
   </data>
+  <data name="TargetTipTableTag" xml:space="preserve">
+    <value>Click to render the table in LoopApp</value>
+  </data>
   <data name="TargetTipBack" xml:space="preserve">
     <value>Back: go to the previously opened file (asks to save/discard unsaved changes first)</value>
   </data>
@@ -3957,5 +3960,17 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   </data>
   <data name="已解除固定" xml:space="preserve">
     <value>Unpinned</value>
+  </data>
+  <data name="LedgerVerifyFilteredTab" xml:space="preserve">
+    <value>{0} of {1} shown</value>
+  </data>
+  <data name="LedgerVerifyFilteredHint" xml:space="preserve">
+    <value>(filtered: {0} of {1} shown)</value>
+  </data>
+  <data name="LedgerVerifyEmptyKind" xml:space="preserve">
+    <value>No items in this category ({0} total lack this tag or belong elsewhere)</value>
+  </data>
+  <data name="LedgerVerifyEmptyFilter" xml:space="preserve">
+    <value>No items match the current filter ({0} candidates in total)</value>
   </data>
 </root>

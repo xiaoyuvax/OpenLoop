@@ -112,7 +112,7 @@ namespace OpenLoop.Service.Worker
             string input = Input(turns);
             if (input.Length == 0) return "";
             var (baseUrl, _) = settings.EndpointFor(model);
-            if (baseUrl?.Trim().Length == 0 && !DshAcpHub.IsDsh(model)) return "";
+            if (baseUrl?.Trim().Length == 0 && !DshAcpHub.IsAcp(settings, model)) return "";
             // 免费模型必须保留原生工具表才过得去 OpenCode Zen 的门禁（deny 会被判成 free-limit），
             // 标题却只要一行字：真去调工具会被拒、正文为空，补一句「别调工具」再试一次。
             // shortcut: 模型若坚持调工具，标题仍会拿空串；等上游放宽门禁再改回 keepTools: false。

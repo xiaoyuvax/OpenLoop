@@ -21,6 +21,9 @@ namespace OpenLoop.Service.Tests
             OpenLoop.Core.Agent.LearnedContextLimit.Reset();
             // 挂住学到的上限也是进程级静态：别的用例学过 deepseek-v4.1-flash 就会把这里的 1M 压成一半。
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Reset();
+            // ModelWindows.Reported 也是进程级静态：别的测试/后台插件目录刷新把 real /models 的窗口报进来
+            // （如 deepseek-v4.1-flash=116000），这里要验的是「无声明/无报告时回退内置表」，先钉回内置值。
+            ModelWindows.Report("deepseek-v4.1-flash", 1_000_000);
         }
         [Fact]
         public void KnownTableFillsModelsWithoutProviderMetadata()

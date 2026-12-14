@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using OpenLoop.Service.Config;
+using OpenLoop.Service.Plugins;
 
 namespace OpenLoop.Service.Media
 {
@@ -24,22 +25,22 @@ namespace OpenLoop.Service.Media
 
         public static async Task<Result> GenerateAsync(AppSettings settings, string model, string prompt,
             IReadOnlyList<string> imagePaths, IReadOnlyDictionary<string, object> extra = null, string hint = "",
-            CancellationToken ct = default)
+            CancellationToken ct = default, string workspace = null)
         {
             var sources = LoadImages(imagePaths, out string loadError);
             if (sources == null) return new Result { Error = loadError };
             if (!string.IsNullOrWhiteSpace(hint)) prompt = prompt.Trim() + "\n" + hint;
 
-            var (baseUrl, key) = settings.EndpointFor(model);
+            var (baseUrl, key, wireModel) = ResolveEndpoint(settings, model, workspace);
             if (string.IsNullOrWhiteSpace(baseUrl)) return new Result { Error = "模型没有可用的接口地址" };
 
             try
             {
-                string viaChat = await ChatAsync(baseUrl, key, model, prompt, sources, extra, ct);
+                string viaChat = await ChatAsync(baseUrl, key, wireModel, prompt, sources, extra, ct);
                 if (!string.IsNullOrEmpty(viaChat)) return Decode(viaChat);
-                if (LooksDedicated(model))
+                if (LooksDedicated(wireModel))
                 {
-                    string viaImages = await ImagesAsync(baseUrl, key, model, prompt, sources, extra, ct);
+                    string viaImages = await ImagesAsync(baseUrl, key, wireModel, prompt, sources, extra, ct);
                     if (!string.IsNullOrEmpty(viaImages)) return Decode(viaImages);
                 }
                 return new Result { Error = "接口没有返回图片（模型可能不支持生图/图编辑）" };
@@ -49,6 +50,23 @@ namespace OpenLoop.Service.Media
             {
                 return new Result { Error = ex.Message };
             }
+        }
+
+        /// <summary>
+        /// 解析这次生图要用的地址/密钥/上游模型 id：插件贡献的提供商优先（与聊天链路
+        /// <c>Reasoners.Create</c> 同一口径），否则回退 <see cref="AppSettings.EndpointFor"/>。
+        /// 少了插件这一路，a2a/xxx 这类模型会照着「第一个 openrouter 提供商」的地址发出去，
+        /// 服务商是插件时永远打不通（F-bcff86c2）。
+        /// </summary>
+        private static (string BaseUrl, string Key, string WireModel) ResolveEndpoint(AppSettings settings,
+            string model, string workspace)
+        {
+            string space = string.IsNullOrWhiteSpace(workspace) ? settings?.Workspace ?? "" : workspace;
+            if (PluginCatalog.TryProvider(space, model, out var provider))
+                return (provider.BaseUrl, provider.ResolveKey(), provider.WireModel(model));
+
+            var (baseUrl, key) = settings.EndpointFor(model);
+            return (baseUrl, key, settings.BareModel(model));
         }
 
         private static async Task<string> ChatAsync(string baseUrl, string key, string model, string prompt,

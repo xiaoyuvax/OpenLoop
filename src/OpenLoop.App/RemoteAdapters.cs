@@ -64,6 +64,8 @@ namespace OpenLoop.App.Remote
         public int ThrottleSkipSeconds => _s.ThrottleSkipSeconds;
         public int SecurityNoticeSeq => _s.SecurityNoticeSeq;
         public string SecurityNotice => _s.SecurityNotice;
+        public bool HistoryReleased => _s.HistoryReleased;
+        public int ReleasedTurns => _s.HistoryReleased ? _s.ReleasedTurns : 0;
     }
 
     public sealed class WorkerRemotePrompt : IRemotePrompt
@@ -139,6 +141,8 @@ namespace OpenLoop.App.Remote
         public int ThrottleSkipSeconds => _s.ThrottleSkipSeconds;
         public int SecurityNoticeSeq => _s.SecurityNoticeSeq;
         public string SecurityNotice => _s.SecurityNotice;
+        public bool HistoryReleased => _s.HistoryReleased;
+        public int ReleasedTurns => _s.HistoryReleased ? _s.ReleasedTurns : 0;
     }
 
     public sealed class LoopRemotePrompt : IRemotePrompt

@@ -39,6 +39,7 @@ namespace OpenLoop.App
                 Localization.T("把 A/I 退回上一版本，壳保持当前版本（没有上一版本时不可用）"));
             _tips.SetToolTip(_btnPullLatest, Localization.T("AboutPullLatestHint"));
             _tips.SetToolTip(_btnRepo, Localization.T("AboutRepoHint"));
+            FitActionButtons();
             SyncButtons();
             // Readme 的四周留白用宿主 Panel 的 Padding 实现，MarkdownTextBox 按自己的客户区折行。
             // 原先用 EM_SETRECT + 关开 WordWrap 强制重排：切换 WordWrap 会重建句柄，重建又触发
@@ -137,6 +138,42 @@ namespace OpenLoop.App
         }
 
         private void SyncRollback() => _btnRollback.Enabled = !_rollingBack && RollbackTargets().Count > 0;
+
+        /// <summary>
+        /// 按钮宽度按 TextRenderer 实测：AntdUI 的 AutoSize(PSize) 用 Canvas.MeasureText 估宽，
+        /// 中文长文案（「拖最新原仓源码并迭代」）会少算一截导致文字被截。
+        /// 宽度 = 文字宽 + 图标（有 IconSvg 时）+ 左右内边距与圆角留白；高度保持 32。
+        /// </summary>
+        private void FitActionButtons()
+        {
+            FitButton(_btnRollback);
+            FitButton(_btnPullLatest);
+        }
+
+        private void FitButton(AntdUI.Button button)
+        {
+            if (button == null || button.IsDisposed) return;
+            int dpi = DeviceDpi;
+            // 大号字体档由 AppFont 在 Idle 时按档放大：构造时拿到的是 9pt，宽度要按放大后的字号量
+            float scale = AppFont.IsLarge ? AppFont.Scale : 1f;
+            button.Width = ActionButtonWidth(button.Text ?? "", button.Font, !string.IsNullOrEmpty(button.IconSvg),
+                button.Padding.Horizontal, dpi, scale);
+        }
+
+        /// <summary>按钮宽度实测值：文字实测宽 + 图标（有 IconSvg 时）+ 左右留白；最小 172。</summary>
+        internal static int ActionButtonWidth(string text, Font font, bool hasIcon, int paddingHorizontal, int dpi,
+            float fontScale = 1f)
+        {
+            font ??= SystemFonts.DefaultFont;
+            using var measuredFont = fontScale > 1.01f
+                ? new Font(font.FontFamily, font.Size * fontScale, font.Style)
+                : null;
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix;
+            Size measured = TextRenderer.MeasureText(text ?? "", measuredFont ?? font, Size.Empty, flags);
+            int icon = hasIcon ? (int)Math.Round(measured.Height * 0.7 + measured.Height * 0.25) : 0;
+            int horizontal = (int)Math.Round((paddingHorizontal + 48) * dpi / 96.0);
+            return Math.Max(172, measured.Width + icon + horizontal);
+        }
 
         private void SyncButtons()
         {

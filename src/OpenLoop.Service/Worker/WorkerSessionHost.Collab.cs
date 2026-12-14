@@ -181,6 +181,8 @@ namespace OpenLoop.Service.Worker
             {
                 if (_sessions.TryGetValue(id, out var session))
                 {
+                    // 空闲释放过的会话：按对话文件把轮次重建回来再渲染（释放期间 Turns 是空的）
+                    EnsureHistory(session);
                     workspace = session.Workspace;
                     state = session.State;
                     // 与 snapshot() 同一口径补空白正文，但只投影 ReadSession 要用的三列：
@@ -277,6 +279,8 @@ namespace OpenLoop.Service.Worker
                 if (!_sessions.TryGetValue(id ?? "", out var target)) return snapshot;
                 if (!_sessions.TryGetValue(inheritFrom, out var source)) return snapshot;
                 if (!string.Equals(source.Model, target.Model, StringComparison.OrdinalIgnoreCase)) return snapshot;
+                // 发起方已因空闲释放到磁盘：先把它的历史按对话文件重建回来再拷（否则继承出来的是空历史）
+                EnsureHistory(source);
 
                 foreach (var turn in source.Turns)
                 {

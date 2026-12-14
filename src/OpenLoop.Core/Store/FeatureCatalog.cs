@@ -48,6 +48,14 @@ namespace OpenLoop.Core.Store
 
         public const int DefaultMentionTurns = 6;
         public const int DefaultBrowserIdleMinutes = 30;
+
+        /// <summary>
+        /// 会话在 A/I 内存里空闲多少分钟后把轮次从内存释放（分钟）；0 = 关闭。
+        /// 释放前先落盘，之后发消息/读轮次按对话文件重建（F-37d32f82）。
+        /// </summary>
+        public const string SessionIdle = "limit.session_idle";
+
+        public const int DefaultSessionIdleMinutes = 30;
         public const int DefaultFlashInterval = 500;
         public const int DefaultStepsHint = 60;
 
@@ -220,6 +228,12 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = SessionIdle, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "A/I 内存里所有会话常驻全部轮次（几十个 idle 会话累积到 GB 级），闲置久了也不释放。",
+                Payload = J(new { value = DefaultSessionIdleMinutes })
+            },
+            new FeatureRecord
+            {
                 Id = FlashInterval, Kind = "limit", Source = "user", CreatedAt = Now(),
                 Problem = "工具闪现区的节拍：太快只是白刷界面，太慢用户就以为卡住了。",
                 Payload = J(new { value = DefaultFlashInterval })
@@ -326,6 +340,7 @@ namespace OpenLoop.Core.Store
                 Ref(MaxParallel, ("value", DefaultMaxParallel)),
                 Ref(MentionTurns, ("value", DefaultMentionTurns)),
                 Ref(BrowserIdle, ("value", DefaultBrowserIdleMinutes)),
+                Ref(SessionIdle, ("value", DefaultSessionIdleMinutes)),
                 Ref(FlashInterval, ("value", DefaultFlashInterval)),
                 Ref(StepsHint, ("value", DefaultStepsHint)),
                 Ref(CheckpointInterval, ("value", DefaultCheckpointSeconds)),
@@ -526,6 +541,27 @@ namespace OpenLoop.Core.Store
                 return Math.Clamp(ValueOf(ledger.Current,
                     ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
                     MentionTurns, fallback), 1, SessionQuery.MaxCount);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        /// <summary>
+        /// 会话在 A/I 内存里空闲多少分钟后释放轮次：读工作区账本 limit.session_idle，读不到用默认 30 分钟。
+        /// 0 = 关闭（不释放）；上限 1440 分钟（一天）。只读，不建目录。
+        /// </summary>
+        public static int SessionIdleMinutesOf(string workspace)
+        {
+            int fallback = DefaultSessionIdleMinutes;
+            if (string.IsNullOrWhiteSpace(workspace)) return fallback;
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                return Math.Clamp(ValueOf(ledger.Current,
+                    ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
+                    SessionIdle, fallback), 0, 1440);
             }
             catch
             {

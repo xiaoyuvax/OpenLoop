@@ -94,6 +94,15 @@ namespace OpenLoop.Service.Config
         public bool IsPlugin => !string.IsNullOrWhiteSpace(PluginDirectory);
     }
 
+    /// <summary>外部 ACP agent 条目：命令 + 参数 + 模型 id 前缀。</summary>
+    public sealed class AcpAgentEntry
+    {
+        public string Name { get; set; } = "";
+        public string Command { get; set; } = "";
+        public List<string> Args { get; set; } = [];
+        public string ModelPrefix { get; set; } = "";
+    }
+
     public sealed class AppSettings
     {
         public string BaseUrl { get; set; } = "https://openrouter.ai/api/v1";
@@ -101,11 +110,143 @@ namespace OpenLoop.Service.Config
         public string KeyProtected { get; set; } = "";
         public string Workspace { get; set; } = "";
 
+        /// <summary>
+        /// OpenCode 兼容端点（同源 fork 如 devEco code）：手动 url（空 = 按发现链找 service.json）。
+        /// </summary>
+        public string OpenCodeUrl { get; set; } = "";
+
+        /// <summary>OpenCode 兼容端点的 Basic 密码（DPAPI 保护，同 KeyProtected 口径）。</summary>
+        public string OpenCodePasswordProtected { get; set; } = "";
+
+        /// <summary>OpenCode 兼容端点的 discovery/service.json 路径（空 = 默认发现链）。</summary>
+        public string OpenCodeDiscoveryFile { get; set; } = "";
+
         /// <summary>dsh 的命令（默认 PATH 里的 <c>dsh</c>）；模型 id 以 <c>dsh/</c> 开头时走 ACP。</summary>
         public string DshCommand { get; set; } = "dsh";
 
         /// <summary>dsh 的 profile 名（默认 <c>acp</c>）。</summary>
         public string DshProfile { get; set; } = "acp";
+
+        /// <summary>
+        /// 外部 ACP agent 条目列表（每条含命令、参数与模型 id 前缀）。空 = 沿用旧的
+        /// <see cref="DshCommand"/> / <see cref="DshProfile"/> 作为默认 dsh 条目。
+        /// </summary>
+        public List<AcpAgentEntry> AcpAgents { get; set; } = [];
+
+        /// <summary>
+        /// 生效的 ACP 条目：显式列表优先；没配时由旧的 DshCommand/DshProfile 折算出一个 dsh 条目（args 含 --profile）。
+        /// 条目字段缺省时补默认值（命令 dsh、名取命令文件名、前缀 &lt;name&gt;/）。
+        /// </summary>
+        public IReadOnlyList<AcpAgentEntry> ResolveAcpAgents()
+        {
+            var entries = new List<AcpAgentEntry>();
+            foreach (var raw in AcpAgents ?? [])
+            {
+                if (raw == null) continue;
+                string command = string.IsNullOrWhiteSpace(raw.Command) ? "dsh" : raw.Command.Trim();
+                string name = string.IsNullOrWhiteSpace(raw.Name) ? CommandStem(command) : raw.Name.Trim();
+                string prefix = string.IsNullOrWhiteSpace(raw.ModelPrefix) ? name + "/" : raw.ModelPrefix.Trim();
+                if (!prefix.EndsWith('/')) prefix += "/";
+                entries.Add(new AcpAgentEntry
+                {
+                    Name = name,
+                    Command = command,
+                    Args = (raw.Args ?? []).Where(a => a != null).ToList(),
+                    ModelPrefix = prefix
+                });
+            }
+            if (entries.Count > 0) return entries;
+
+            string legacyCommand = string.IsNullOrWhiteSpace(DshCommand) ? "dsh" : DshCommand.Trim();
+            string legacyProfile = string.IsNullOrWhiteSpace(DshProfile) ? "acp" : DshProfile.Trim();
+            entries.Add(new AcpAgentEntry
+            {
+                Name = "dsh",
+                Command = legacyCommand,
+                Args = legacyProfile.Length == 0 ? [] : ["--profile", legacyProfile],
+                ModelPrefix = "dsh/"
+            });
+            return entries;
+        }
+
+        private static string CommandStem(string command)
+        {
+            try
+            {
+                string stem = Path.GetFileNameWithoutExtension(command.Trim());
+                if (!string.IsNullOrWhiteSpace(stem)) return stem;
+            }
+            catch
+            {
+            }
+            return "acp";
+        }
+
+        /// <summary>
+        /// 设置页文本格式 ↔ 条目列表：每行 <c>name | command arg1 arg2 | modelPrefix</c>（前缀可省，缺省 &lt;name&gt;/）。
+        /// 参数里需要空格时用双引号包住。空行与 # 开头的行忽略。
+        /// </summary>
+        public static string FormatAcpAgents(IEnumerable<AcpAgentEntry> entries)
+        {
+            var lines = new List<string>();
+            foreach (var entry in entries ?? [])
+            {
+                if (entry == null) continue;
+                var args = string.Join(" ", (entry.Args ?? []).Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
+                string command = string.IsNullOrWhiteSpace(args) ? entry.Command ?? "" : (entry.Command ?? "") + " " + args;
+                lines.Add($"{entry.Name} | {command} | {entry.ModelPrefix}");
+            }
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        public static List<AcpAgentEntry> ParseAcpAgents(string text)
+        {
+            var list = new List<AcpAgentEntry>();
+            if (string.IsNullOrWhiteSpace(text)) return list;
+            foreach (string rawLine in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith('#')) continue;
+                string[] parts = line.Split('|');
+                string name = parts.Length > 0 ? parts[0].Trim() : "";
+                string commandLine = parts.Length > 1 ? parts[1].Trim() : "";
+                string prefix = parts.Length > 2 ? parts[2].Trim() : "";
+                var tokens = SplitArgs(commandLine);
+                if (tokens.Count == 0) continue;
+                string command = tokens[0];
+                if (name.Length == 0) name = CommandStem(command);
+                if (prefix.Length == 0) prefix = name + "/";
+                if (!prefix.EndsWith('/')) prefix += "/";
+                list.Add(new AcpAgentEntry
+                {
+                    Name = name,
+                    Command = command,
+                    Args = tokens.Skip(1).ToList(),
+                    ModelPrefix = prefix
+                });
+            }
+            return list;
+        }
+
+        private static List<string> SplitArgs(string line)
+        {
+            var tokens = new List<string>();
+            if (string.IsNullOrWhiteSpace(line)) return tokens;
+            var current = new System.Text.StringBuilder();
+            bool quoted = false;
+            foreach (char c in line)
+            {
+                if (c == '"') { quoted = !quoted; continue; }
+                if (char.IsWhiteSpace(c) && !quoted)
+                {
+                    if (current.Length > 0) { tokens.Add(current.ToString()); current.Clear(); }
+                    continue;
+                }
+                current.Append(c);
+            }
+            if (current.Length > 0) tokens.Add(current.ToString());
+            return tokens;
+        }
 
         /// <summary>事件驱动：攒够新证据就自己开一轮演进（默认关，会花模型调用）。</summary>
         public bool AutoEvolve { get; set; }
@@ -427,6 +568,12 @@ namespace OpenLoop.Service.Config
             settings.DisabledModels ??= [];
             settings.OpenTabs ??= [];
             settings.PinnedTabs ??= [];
+            settings.AcpAgents ??= [];
+            foreach (var entry in settings.AcpAgents)
+            {
+                if (entry == null) continue;
+                entry.Args ??= [];
+            }
 
             // 旧版「窄模式」开关（NarrowMode）语义反转成「宽模式」（WideMode）：
             // 旧开（窄）→ 宽关；旧关（宽）→ 宽开；从未设置（null）→ 保持新默认（窄 = 宽关）。

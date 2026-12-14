@@ -15,7 +15,7 @@ namespace OpenLoop.Service.Models
         public static IReasoner Create(AppSettings settings, string model, string effort, string workspace = null,
             ApprovalHandler approve = null, bool? keepTools = null)
         {
-            if (DshAcpHub.IsDsh(model))
+            if (DshAcpHub.IsAcp(settings, model))
                 return DshAcpHub.Reasoner(settings, model, workspace);
 
             if (model != null && model.StartsWith(OpenCodeModelId.Prefix, StringComparison.OrdinalIgnoreCase))

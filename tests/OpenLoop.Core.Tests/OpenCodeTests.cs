@@ -733,6 +733,112 @@ public sealed class OpenCodeTests
         return Json("{\"data\":{\"id\":\"" + sessionID + "\"}}");
     }
 
+    [Fact]
+    public async Task Probe_falls_back_to_health_and_model_when_info_is_html()
+    {
+        var endpoint = new OpenCodeEndpoint { Url = "http://127.0.0.1:4873", Password = "p" };
+        var handler = new StubHandler(request =>
+        {
+            string path = request.RequestUri.AbsolutePath;
+            if (path == "/api/info")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<!doctype html><html><body>deveco</body></html>", Encoding.UTF8, "text/html")
+                };
+            if (path == "/api/health") return Json("""{"ok":true}""");
+            if (path == "/api/model") return Json("""{"data":[{"providerID":"deveco","id":"m1"}]}""");
+            return Json("{}", 404);
+        });
+        using var http = new HttpClient(handler);
+
+        var result = await OpenCodeEndpoint.ProbeAsync(endpoint, http, default);
+
+        Assert.Equal(OpenCodeStatus.Ready, result.Status);
+    }
+
+    [Fact]
+    public async Task Probe_falls_back_on_404_and_accepts_fork_model_shape()
+    {
+        var endpoint = new OpenCodeEndpoint { Url = "http://127.0.0.1:4873", Password = "p" };
+        var handler = new StubHandler(request =>
+        {
+            string path = request.RequestUri.AbsolutePath;
+            if (path == "/api/info") return Json("not found", 404);
+            if (path == "/api/health") return Json("""{"ok":true}""");
+            if (path == "/api/model") return Json("""{"data":[{"providerID":"deveco","id":"m1","name":"M1"}]}""");
+            return Json("{}", 404);
+        });
+        using var http = new HttpClient(handler);
+
+        var probed = await OpenCodeEndpoint.ProbeAsync(endpoint, http, default);
+        Assert.Equal(OpenCodeStatus.Ready, probed.Status);
+
+        // deveco /api/model 的字段是 id（不是 modelID）
+        using var client = new OpenCodeClient("http://127.0.0.1:4873", "p", handler);
+        var models = await client.ListModelsAsync();
+
+        Assert.Single(models);
+        Assert.Equal(new OpenCodeModelRef("deveco", "m1"), models[0].Ref);
+    }
+
+    [Fact]
+    public async Task Manual_discovery_config_wins_over_service_file()
+    {
+        string file = Path.GetTempFileName();
+        File.WriteAllText(file, """{"url":"http://127.0.0.1:9","password":"from-file","pid":42,"version":"2.2.2"}""");
+        try
+        {
+            var handler = new StubHandler(request =>
+                request.RequestUri.AbsolutePath == "/api/info"
+                    ? Json("""{"version":"2.2.2","pid":0}""")
+                    : Json("{}", 404));
+            using var http = new HttpClient(handler);
+            var discovery = new OpenCodeDiscovery
+            {
+                Url = "http://127.0.0.1:4873",
+                Password = "manual",
+                FilePath = file
+            };
+
+            var endpoint = await OpenCodeEndpoint.DiscoverAsync(discovery, http, default);
+
+            Assert.Equal("http://127.0.0.1:4873", endpoint.Url);
+            Assert.Equal("manual", endpoint.Password);
+            Assert.Equal(OpenCodeStatus.Ready, endpoint.Status);
+            Assert.Contains("手动配置", endpoint.Source);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task Explicit_discovery_file_is_used_when_no_manual_url()
+    {
+        string file = Path.GetTempFileName();
+        File.WriteAllText(file, """{"url":"http://127.0.0.1:9","password":"s","pid":0,"version":"2.2.2"}""");
+        try
+        {
+            var handler = new StubHandler(request =>
+                request.RequestUri.AbsolutePath == "/api/info"
+                    ? Json("""{"version":"2.2.2","pid":0}""")
+                    : Json("{}", 404));
+            using var http = new HttpClient(handler);
+            var discovery = new OpenCodeDiscovery { FilePath = file };
+
+            var endpoint = await OpenCodeEndpoint.DiscoverAsync(discovery, http, default);
+
+            Assert.Equal("http://127.0.0.1:9", endpoint.Url);
+            Assert.Equal(OpenCodeStatus.Ready, endpoint.Status);
+            Assert.Equal(file, endpoint.Source);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     private static HttpClient Http(Func<HttpRequestMessage, HttpResponseMessage> handle)
         => new(new StubHandler(request => Task.FromResult(handle(request))));
 

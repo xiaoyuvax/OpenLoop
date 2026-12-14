@@ -21,6 +21,7 @@ namespace OpenLoop.App
         private readonly TableLayoutPanel _root = new();
         private readonly Func<AppSettings> _settings;
         private readonly bool _onlyFree;
+        private readonly string _workspace;
         private readonly Action<string, string> _onApply;
         private readonly List<ModelInfo> _allModels;
         private bool _filling;
@@ -28,13 +29,17 @@ namespace OpenLoop.App
         private Control _anchor;
 
         internal ImagePickerForm(Func<AppSettings> settings, bool onlyFree, string currentModel,
-            string currentProfile, Action<string, string> onApply)
+            string currentProfile, Action<string, string> onApply, string workspace = null)
         {
             _settings = settings;
             _onlyFree = onlyFree;
             _onApply = onApply;
+            _workspace = workspace;
             var cfg = settings() ?? new AppSettings();
-            _allModels = MediaModels.ImageModels(cfg);
+            // 工作区决定读哪一份插件清单（工作区内 .openloop/plugins 优先，其次全局）：
+            // 会话工作区里有插件贡献的图像模型时，「全部提供商」才列得出来（F-bcff86c2）。
+            string space = string.IsNullOrWhiteSpace(workspace) ? cfg.Workspace : workspace;
+            _allModels = MediaModels.ImageModels(cfg, space);
 
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -70,8 +75,13 @@ namespace OpenLoop.App
 
             _provider.PlaceholderText = Localization.T("全部提供商");
             _provider.Items.Add(new AntdUI.SelectItem(Localization.T("全部提供商")) { Tag = "" });
-            foreach (var p in cfg.Providers ?? [])
-                _provider.Items.Add(new AntdUI.SelectItem(p.Name) { Tag = p.Name });
+            // 与聊天工具栏的提供商下拉同一份来源（ProviderList.All）：设置里登记的 + OpenCode + 插件贡献的。
+            // 只遍历 cfg.Providers 时，插件贡献的提供商（agent2api / ofm …）在这里永远选不到，
+            // 它们的生图模型只能靠「全部提供商」找（F-bcff86c2）。
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, _) in ProviderList.All(cfg))
+                if (!string.IsNullOrWhiteSpace(name) && names.Add(name))
+                    _provider.Items.Add(new AntdUI.SelectItem(name) { Tag = name });
             _provider.SelectedValue = "";
             _provider.SelectedValueChanged += (_, _) => { if (!_filling) FillModels(); };
 
@@ -177,12 +187,13 @@ namespace OpenLoop.App
             _filling = true;
             string provider = _provider.SelectedValue as string ?? "";
             string selected = current ?? _model.SelectedValue as string ?? "";
+            var owners = ProviderOwners();
             _model.Items.Clear();
             foreach (var m in _allModels)
             {
                 if (_onlyFree && !m.IsFree) continue;
                 if (!string.IsNullOrEmpty(provider)
-                    && !string.Equals(_settings()?.ProviderFor(m.Id)?.Name, provider, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(owners.GetValueOrDefault(m.Id, ""), provider, StringComparison.OrdinalIgnoreCase)
                     && !m.Id.EndsWith("@" + provider, StringComparison.OrdinalIgnoreCase)) continue;
                 _model.Items.Add(new AntdUI.SelectItem(m.Name ?? m.Id) { Tag = m.Id });
             }
@@ -193,6 +204,46 @@ namespace OpenLoop.App
                 if (string.Equals(item.Tag as string, selected, StringComparison.OrdinalIgnoreCase)) { chosen = selected; break; }
             if (!string.IsNullOrEmpty(chosen)) _model.SelectedValue = chosen;
             _filling = false;
+        }
+
+        /// <summary>
+        /// 模型 → 提供商名的归属表：设置里登记的优先，其次是插件清单的分组（声明 + modelsUrl 目录）。
+        /// 插件这一路不能省——插件贡献的模型不在 settings.Providers 里，只查 ProviderFor 会让它们
+        /// 在「选了某家提供商」时全被滤掉（F-bcff86c2）。
+        /// 每次重填建一次，不逐模型查（清单是文件读取，逐条查等于每开一次浮层读几十遍）。
+        /// </summary>
+        private Dictionary<string, string> ProviderOwners()
+        {
+            var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using var plugins = OpenLoop.Service.Plugins.PluginCatalog.Load(
+                    string.IsNullOrWhiteSpace(_workspace) ? _settings()?.Workspace ?? "" : _workspace);
+                foreach (var (name, models) in plugins.ProviderGroups())
+                    foreach (string id in models)
+                        owners.TryAdd(id, name);
+            }
+            catch
+            {
+                // 清单读不了就只按登记关系判断，不因为归属查询失败把整个下拉弄空
+            }
+
+            foreach (var m in _allModels)
+            {
+                string registered = _settings()?.ProviderFor(m.Id)?.Name;
+                if (!string.IsNullOrWhiteSpace(registered)) owners[m.Id] = registered;
+            }
+
+            // OpenCode / dsh 是内置虚拟提供商（不在 settings.Providers 里），归属靠它们自己的目录判断；
+            // 漏了这两路，在「提供商」里选中它们后模型列表会是空的。
+            foreach (var model in OpenCodeHub.Models)
+                if (model?.Id != null) owners.TryAdd(model.Id, "OpenCode");
+            if (_settings() is { } cfg)
+                foreach (var provider in DshAcpHub.UiProviders(cfg))
+                    foreach (string id in provider.Models ?? [])
+                        owners.TryAdd(id, provider.Name);
+
+            return owners;
         }
 
         /// <summary>浮到按钮正上方；贴到屏幕边缘时钳回工作区，不遮住按钮。</summary>

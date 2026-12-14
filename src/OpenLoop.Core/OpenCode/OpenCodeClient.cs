@@ -139,7 +139,9 @@ namespace OpenLoop.Core.OpenCode
             foreach (var item in data.EnumerateArray())
             {
                 string provider = OpenCodeEndpoint.Str(item, "providerID");
+                // OpenCode v2 是 modelID；同源 fork（deveco /api/model）字段是 id
                 string id = OpenCodeEndpoint.Str(item, "modelID");
+                if (id.Length == 0) id = OpenCodeEndpoint.Str(item, "id");
                 if (provider.Length == 0 || id.Length == 0) continue;
 
                 string name = OpenCodeEndpoint.Str(item, "name");

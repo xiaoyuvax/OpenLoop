@@ -144,7 +144,9 @@ namespace OpenLoop.App
             _btnRollback.IconSvg = UiIcons.Of(UiIcons.Undo, UiStyle.Text);
             _btnRollback.Ghost = true;
             _btnRollback.Radius = 8;
-            _btnRollback.AutoSize = true;
+            // 宽度不交给 AutoSize：AntdUI 的 PSize 用 MeasureText 估宽，中文文案会少算一截被截字。
+            // 运行时按 TextRenderer 实测（AboutForm.FitActionButtons），这里只留高度与最小宽度。
+            _btnRollback.AutoSize = false;
             _btnRollback.MinimumSize = new Size(172, 32);
             _btnRollback.Margin = new Padding(0, 0, 0, 0);
             _btnRollback.Click += OnRollback;
@@ -153,7 +155,7 @@ namespace OpenLoop.App
             _btnPullLatest.Text = Localization.T("AboutPullLatest");
             _btnPullLatest.Ghost = true;
             _btnPullLatest.Radius = 8;
-            _btnPullLatest.AutoSize = true;
+            _btnPullLatest.AutoSize = false;
             _btnPullLatest.MinimumSize = new Size(172, 32);
             _btnPullLatest.Margin = new Padding(8, 0, 0, 0);
             _btnPullLatest.Click += OnPullLatest;

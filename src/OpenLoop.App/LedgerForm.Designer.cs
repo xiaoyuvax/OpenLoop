@@ -524,6 +524,7 @@ namespace OpenLoop.App
             _filterUnknown.Margin = new Padding(0);
 
             _txtSearchSource.Size = new Size(260, 30);
+            _txtSearchSource.Name = "txtSearchSource";
             _txtSearchSource.Radius = 8;
             _txtSearchSource.BorderWidth = 1;
             _txtSearchSource.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
@@ -533,6 +534,7 @@ namespace OpenLoop.App
             _txtSearchSource.TextChanged += OnFilterChanged;
 
             _txtSearchHarness.Size = new Size(260, 30);
+            _txtSearchHarness.Name = "txtSearchHarness";
             _txtSearchHarness.Radius = 8;
             _txtSearchHarness.BorderWidth = 1;
             _txtSearchHarness.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
@@ -542,6 +544,7 @@ namespace OpenLoop.App
             _txtSearchHarness.TextChanged += OnFilterChanged;
 
             _txtSearchSecurity.Size = new Size(260, 30);
+            _txtSearchSecurity.Name = "txtSearchSecurity";
             _txtSearchSecurity.Radius = 8;
             _txtSearchSecurity.BorderWidth = 1;
             _txtSearchSecurity.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
@@ -551,6 +554,7 @@ namespace OpenLoop.App
             _txtSearchSecurity.TextChanged += OnFilterChanged;
 
             _txtSearchUnknown.Size = new Size(260, 30);
+            _txtSearchUnknown.Name = "txtSearchUnknown";
             _txtSearchUnknown.Radius = 8;
             _txtSearchUnknown.BorderWidth = 1;
             _txtSearchUnknown.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
@@ -559,6 +563,7 @@ namespace OpenLoop.App
             _txtSearchUnknown.Tag = _lstUnknown;
             _txtSearchUnknown.TextChanged += OnFilterChanged;
 
+            _cboTypeSource.Name = "cboTypeSource";
             _cboTypeSource.Width = 116;
             _cboTypeSource.Height = 30;
             _cboTypeSource.Radius = 8;
@@ -567,6 +572,7 @@ namespace OpenLoop.App
             _cboTypeSource.Tag = _lstSource;
             _cboTypeSource.SelectedValueChanged += OnFilterChanged;
 
+            _cboTypeHarness.Name = "cboTypeHarness";
             _cboTypeHarness.Width = 116;
             _cboTypeHarness.Height = 30;
             _cboTypeHarness.Radius = 8;
@@ -575,6 +581,7 @@ namespace OpenLoop.App
             _cboTypeHarness.Tag = _lstHarness;
             _cboTypeHarness.SelectedValueChanged += OnFilterChanged;
 
+            _cboTypeUnknown.Name = "cboTypeUnknown";
             _cboTypeUnknown.Width = 116;
             _cboTypeUnknown.Height = 30;
             _cboTypeUnknown.Radius = 8;
@@ -583,6 +590,7 @@ namespace OpenLoop.App
             _cboTypeUnknown.Tag = _lstUnknown;
             _cboTypeUnknown.SelectedValueChanged += OnFilterChanged;
 
+            _cboStatusSource.Name = "cboStatusSource";
             _cboStatusSource.Width = 116;
             _cboStatusSource.Height = 30;
             _cboStatusSource.Radius = 8;
@@ -591,6 +599,7 @@ namespace OpenLoop.App
             _cboStatusSource.Tag = _lstSource;
             _cboStatusSource.SelectedValueChanged += OnFilterChanged;
 
+            _cboStatusHarness.Name = "cboStatusHarness";
             _cboStatusHarness.Width = 116;
             _cboStatusHarness.Height = 30;
             _cboStatusHarness.Radius = 8;
@@ -599,6 +608,7 @@ namespace OpenLoop.App
             _cboStatusHarness.Tag = _lstHarness;
             _cboStatusHarness.SelectedValueChanged += OnFilterChanged;
 
+            _cboStatusSecurity.Name = "cboStatusSecurity";
             _cboStatusSecurity.Width = 116;
             _cboStatusSecurity.Height = 30;
             _cboStatusSecurity.Radius = 8;
@@ -607,6 +617,7 @@ namespace OpenLoop.App
             _cboStatusSecurity.Tag = _lstSecurity;
             _cboStatusSecurity.SelectedValueChanged += OnFilterChanged;
 
+            _cboStatusUnknown.Name = "cboStatusUnknown";
             _cboStatusUnknown.Width = 116;
             _cboStatusUnknown.Height = 30;
             _cboStatusUnknown.Radius = 8;
@@ -615,6 +626,7 @@ namespace OpenLoop.App
             _cboStatusUnknown.Tag = _lstUnknown;
             _cboStatusUnknown.SelectedValueChanged += OnFilterChanged;
 
+            _cboLevelSource.Name = "cboLevelSource";
             _cboLevelSource.Width = 108;
             _cboLevelSource.Height = 30;
             _cboLevelSource.Radius = 8;
@@ -623,6 +635,7 @@ namespace OpenLoop.App
             _cboLevelSource.Tag = _lstSource;
             _cboLevelSource.SelectedValueChanged += OnFilterChanged;
 
+            _cboLevelHarness.Name = "cboLevelHarness";
             _cboLevelHarness.Width = 108;
             _cboLevelHarness.Height = 30;
             _cboLevelHarness.Radius = 8;
@@ -631,6 +644,7 @@ namespace OpenLoop.App
             _cboLevelHarness.Tag = _lstHarness;
             _cboLevelHarness.SelectedValueChanged += OnFilterChanged;
 
+            _cboLevelSecurity.Name = "cboLevelSecurity";
             _cboLevelSecurity.Width = 108;
             _cboLevelSecurity.Height = 30;
             _cboLevelSecurity.Radius = 8;
@@ -639,6 +653,7 @@ namespace OpenLoop.App
             _cboLevelSecurity.Tag = _lstSecurity;
             _cboLevelSecurity.SelectedValueChanged += OnFilterChanged;
 
+            _cboLevelUnknown.Name = "cboLevelUnknown";
             _cboLevelUnknown.Width = 108;
             _cboLevelUnknown.Height = 30;
             _cboLevelUnknown.Radius = 8;
@@ -753,6 +768,10 @@ namespace OpenLoop.App
             foreach (var list in new[] { _lstSource, _lstHarness, _lstSecurity, _lstUnknown })
             {
                 list.Dock = DockStyle.Fill;
+                list.Name = list == _lstSource ? "lstSource"
+                    : list == _lstHarness ? "lstHarness"
+                    : list == _lstSecurity ? "lstSecurity"
+                    : "lstUnknown";
                 list.IntegralHeight = false;
                 // 点行任意位置即切换勾选：默认 false 时要先点一下选中、再点一次才切换
                 list.CheckOnClick = true;
@@ -1067,6 +1086,9 @@ namespace OpenLoop.App
         /// </summary>
         private void BuildVerifyPages()
         {
+            _btnClassifyVerify.Name = "btnClassifyVerify";
+            _btnManualAssist.Name = "btnManualAssist";
+            _btnVerifyStart.Name = "btnVerifyStart";
             SyncClassifyButton();
             _btnClassifyVerify.Click += OnVerifyClassify;
             _btnManualAssist.Text = Localization.T("让AI辅助我核验");
@@ -1102,8 +1124,23 @@ namespace OpenLoop.App
             AntdUI.Button refresh, AntdUI.Button primary,
             AntdUI.Select kindFilter, AntdUI.Checkbox hideVerified)
         {
+            string role = puppet ? "VerifyPuppet" : "VerifyManual";
+            tab.Name = "tab" + role;
+            page.Name = "page" + role;
+            hint.Name = "lbl" + role + "Hint";
+            filter.Name = "filter" + role;
+            bar.Name = "bar" + role;
+            left.Name = "group" + role + "Left";
+            right.Name = "group" + role + "Right";
+            selectAll.Name = "btnSelectAll" + role;
+            delete.Name = "btnDelete" + role;
+            pass.Name = "btnPass" + role;
+            refresh.Name = "btnRefresh" + role;
+            primary.Name = string.IsNullOrEmpty(primary.Name) ? "btnPrimary" + role : primary.Name;
+            hideVerified.Name = "chkHideVerified" + role;
             tab.Padding = new Padding(6);
             tab.Dock = DockStyle.Fill;
+
 
             page.Dock = DockStyle.Fill;
             page.ColumnCount = 1;

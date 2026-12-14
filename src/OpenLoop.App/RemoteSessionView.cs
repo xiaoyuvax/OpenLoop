@@ -80,6 +80,15 @@ namespace OpenLoop.App.Remote
 
         /// <summary>最近一条安全审查告知（中低等级结论）；Seq 为 0 时无意义。</summary>
         string SecurityNotice { get; }
+
+        /// <summary>
+        /// 轮次已因空闲（limit.session_idle）从宿主内存释放到磁盘：Turns 为空是「在磁盘上」而非「历史没了」。
+        /// 为真时本地镜像**不得**按空 Turns 修剪（F-37d32f82）。
+        /// </summary>
+        bool HistoryReleased { get; }
+
+        /// <summary>释放前宿主内存里有几轮（HistoryReleased 时有效；否则为 0）。</summary>
+        int ReleasedTurns { get; }
     }
 
     /// <summary>等待界面应答的审批/确认（Worker/Loop 同形状）。</summary>
@@ -229,6 +238,14 @@ namespace OpenLoop.App.Remote
             }
 
             bool structure = false;
+            // 宿主把轮次释放到磁盘了（limit.session_idle）：快照的 Turns 是空表，不代表历史没了。
+            // 绝不能拿它做对齐/修剪（会把本地镜像整段删掉），保持本地镜像原样，等宿主需要时按文件重建（F-37d32f82）。
+            if (snapshot.HistoryReleased)
+            {
+                Host.UpdateActiveModel(snapshot.ActiveModel, snapshot.ActiveEffort, snapshot.ActiveContextLimit);
+                Host.UpdateContext(snapshot.ContextTokens);
+                return false;
+            }
             var turns = (snapshot.Turns ?? [])
                 .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
             // 本地与快照同一口径：SuppressUi 轮（安全回顾/回调）映射成 User=null 但 Notice=true，

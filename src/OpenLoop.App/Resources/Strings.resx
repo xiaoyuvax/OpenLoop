@@ -3357,6 +3357,9 @@
   <data name="TargetTipPending" xml:space="preserve">
     <value>待确认保存（等用户点这里）</value>
   </data>
+  <data name="TargetTipTableTag" xml:space="preserve">
+    <value>点击用 LoopApp 渲染表格</value>
+  </data>
   <data name="TargetTipBack" xml:space="preserve">
     <value>后退：切回之前打开的文件（有未保存改动会先问保存/放弃）</value>
   </data>
@@ -3963,5 +3966,17 @@
   </data>
   <data name="已解除固定" xml:space="preserve">
     <value>已解除固定</value>
+  </data>
+  <data name="LedgerVerifyFilteredTab" xml:space="preserve">
+    <value>筛出 {0} / 共 {1} 条</value>
+  </data>
+  <data name="LedgerVerifyFilteredHint" xml:space="preserve">
+    <value>（当前筛选：筛出 {0} / 共 {1} 条）</value>
+  </data>
+  <data name="LedgerVerifyEmptyKind" xml:space="preserve">
+    <value>当前分类下没有条目（共 {0} 条未打该标签或不在本页）</value>
+  </data>
+  <data name="LedgerVerifyEmptyFilter" xml:space="preserve">
+    <value>当前筛选条件下没有条目（共 {0} 条候选）</value>
   </data>
 </root>

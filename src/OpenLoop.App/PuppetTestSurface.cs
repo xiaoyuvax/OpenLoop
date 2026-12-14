@@ -27,10 +27,12 @@ namespace OpenLoop.App
         private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         private readonly Control _ui;
+        private readonly bool _selfOnly;
 
-        public TestSurface(Control ui) => _ui = ui;
+        /// <param name="selfOnly">true = 只在本控件所属窗体里找（账本等独立 Puppet 实例的 Test 面用，避免碰到主窗/别的窗口的同名控件）。</param>
+        public TestSurface(Control ui, bool selfOnly = false) { _ui = ui; _selfOnly = selfOnly; }
 
-        /// <summary>动作分派：tree / click / clicknowait / settext / select / menu / tabs / cell / key / wheel / close / prop / call / check。</summary>
+        /// <summary>动作分派：tree / click / clicknowait / settext / select / menu / tabs / cell / key / wheel / close / prop / call / check / items。</summary>
         public object Run(string verb, string arg1 = "", string arg2 = "") => (verb ?? "").Trim().ToLowerInvariant() switch
         {
             "tree" => Tree(arg1),
@@ -47,8 +49,9 @@ namespace OpenLoop.App
             "prop" => Prop(arg1, arg2),
             "call" => Call(arg1, arg2),
             "check" => Check(arg1, arg2),
+            "items" => Items(arg1),
             var other => throw new InvalidOperationException(
-                $"未知动作 '{other}'；可用：tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/close/prop/call/check")
+                $"未知动作 '{other}'；可用：tree/click/clicknowait/settext/select/menu/tabs/cell/key/wheel/close/prop/call/check/items")
         };
 
         /// <summary>列出打开窗体里的控件：路径 | 类型 | 名称 | 文本 | 位置 | 可见/可用。filter 匹配整行。</summary>
@@ -56,7 +59,7 @@ namespace OpenLoop.App
         {
             string q = (filter ?? "").Trim();
             var lines = new List<string>();
-            foreach (var form in OpenForms())
+            foreach (var form in Roots())
                 foreach (var c in Walk(form))
                 {
                     string line = $"{PathOf(form, c)} | {c.GetType().Name} | {c.Name} | {SafeText(c)}"
@@ -66,16 +69,29 @@ namespace OpenLoop.App
             return lines.ToArray();
         });
 
+        /// <summary>读 CheckedListBox 的行（「[x] 文本」），用来核对筛选/勾选结果。</summary>
+        public string[] Items(string name) => OnUi(() =>
+        {
+            var c = Find(name);
+            if (c is not CheckedListBox list)
+                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox");
+            var rows = new string[list.Items.Count];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = (list.GetItemChecked(i) ? "[x] " : "[ ] ") + list.Items[i];
+            return rows;
+        });
+
         /// <summary>点按钮 / 勾选框 / 下拉框（按控件 Name，例如 btnNewSession、selEffort、btnModelProps）。</summary>
         public string Click(string name) => OnUi(() => ClickControl(Find(name)));
 
         /// <summary>
-        /// 给 CheckedListBox 按索引设勾选（arg2 为行号，0 起；arg3 可选 true/false，默认 true）。
+        /// 给 CheckedListBox 按索引设勾选（arg2 为行号，0 起；value 可选 true/false，默认 true）。
         /// 先置 bulk 再 SetItemChecked：ItemCheck 里没有外部 bulk 通道时，一次只设一行是安全的。
         /// </summary>
-        public string Check(string name, string index, string value = "true") => OnUi(() =>
+        public string Check(string name, string index, string value = "true") => OnUi(() => CheckOn(Find(name), name, index, value));
+
+        private static string CheckOn(Control c, string name, string index, string value)
         {
-            var c = Find(name);
             if (c is not CheckedListBox list)
                 throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox");
             if (!int.TryParse(index, out int i) || i < 0 || i >= list.Items.Count)
@@ -83,7 +99,7 @@ namespace OpenLoop.App
             bool v = value is not ("0" or "false" or "False");
             list.SetItemChecked(i, v);
             return $"row {i} -> {(list.GetItemChecked(i) ? "checked" : "unchecked")}";
-        });
+        }
 
         /// <summary>排队点一下并立刻返回（不等点击代码执行完）：专门用于会开模态窗口的按钮，随后用 close 关窗口。</summary>
         public string ClickNoWait(string name) => OnUi(() =>
@@ -280,10 +296,19 @@ namespace OpenLoop.App
                 ? action()
                 : _ui.InvokeRequired ? (T)_ui.Invoke(action) : action();
 
-        private static IEnumerable<Form> OpenForms()
+        private IEnumerable<Control> Roots()
         {
+            if (_selfOnly)
+            {
+                var self = (_ui as Form) ?? _ui?.FindForm() ?? _ui;
+                if (self != null) yield return self;
+                yield break;
+            }
+            bool any = false;
             foreach (Form form in Application.OpenForms)
-                if (!form.IsDisposed) yield return form;
+                if (!form.IsDisposed) { any = true; yield return form; }
+            // 还没显示出来的窗体（单测、初始化中）不在 OpenForms 里：退回到 _ui 所属窗体
+            if (!any && _ui != null && !_ui.IsDisposed) yield return (_ui as Form) ?? _ui.FindForm() ?? _ui;
         }
 
         private static IEnumerable<Control> Walk(Control root)
@@ -293,7 +318,7 @@ namespace OpenLoop.App
                 foreach (var c in Walk(child)) yield return c;
         }
 
-        private static string PathOf(Form form, Control control)
+        private static string PathOf(Control form, Control control)
         {
             var names = new List<string>();
             for (Control c = control; c != null && c != form; c = c.Parent)
@@ -307,38 +332,108 @@ namespace OpenLoop.App
             catch { return ""; }
         }
 
-        private static Control Find(string name)
+        /// <summary>
+        /// 定位控件：<c>name</c> 按 Name / 文本 / 类型匹配；<c>A&gt;B&gt;C</c> 按路径逐段匹配（第一段是窗体，可写 Name 或类型名，段内按 Name / 文本 / 类型）。
+        /// 多个同名候选时先在「当前选中页签的子树 + 落在窗体可视区域内」的控制里找，再按层级退回。
+        /// </summary>
+        private Control Find(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("控件名不能为空");
-            Control byName = null;
-            Control byNameHidden = null;
-            Control byText = null;
-            Control byTextHidden = null;
-            Control byType = null;
-            Control byTypeHidden = null;
-            foreach (var form in OpenForms())
-                foreach (var c in Walk(form))
+            string query = name.Trim();
+            if (query.Contains('>')) return FindByPath(query);
+
+            var roots = Roots().ToList();
+            Control best = null;
+            int bestScore = int.MaxValue;
+            foreach (var root in roots)
+                foreach (var c in Walk(root))
                 {
-                    if (string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // 池化复用的隐藏控件也会有同样的 Name：优先取可见的那个
-                        if (c.Visible) byName ??= c;
-                        else byNameHidden ??= c;
-                    }
-                    if (string.Equals((c.Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // 再按文本；池化复用的隐藏行会有同样文本，优先取可见的那个
-                        if (c.Visible) byText ??= c;
-                        else byTextHidden ??= c;
-                    }
-                    if (string.Equals(c.GetType().Name, name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (c.Visible) byType ??= c;
-                        else byTypeHidden ??= c;
-                    }
+                    int kind = string.Equals(c.Name, query, StringComparison.OrdinalIgnoreCase) ? 0
+                        : string.Equals(VisibleText(c), query, StringComparison.OrdinalIgnoreCase) ? 1
+                        : string.Equals(c.GetType().Name, query, StringComparison.OrdinalIgnoreCase) ? 2
+                        : -1;
+                    if (kind < 0) continue;
+                    // 名称 > 文本 > 类型；同种匹配里再看层级（0 最优先：在当前页签内且落在窗体可视区），
+                    // 最后把 Control.Visible=false 的池化隐藏控件排在同层之后
+                    int score = kind * 100 + Tier(c) * 2 + (c.Visible ? 0 : 1);
+                    if (score < bestScore) { best = c; bestScore = score; }
                 }
-            return byName ?? byNameHidden ?? byText ?? byTextHidden ?? byType ?? byTypeHidden
-                ?? throw new InvalidOperationException($"找不到控件 '{name}'（Name / 文本 / 类型）；先用 tree 看");
+            return best ?? throw new InvalidOperationException(
+                $"找不到控件 '{name}'（Name / 文本 / 类型）；先用 tree 看");
+        }
+
+        private Control FindByPath(string path)
+        {
+            var segments = path.Split('>', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(s => s.Length > 0 && s != "...").ToList();
+            if (segments.Count == 0) throw new ArgumentException($"路径 '{path}' 没有控件段");
+            List<Control> level = Roots().Cast<Control>().ToList();
+            for (int i = 0; i < segments.Count; i++)
+            {
+                string seg = segments[i];
+                var next = new List<Control>();
+                foreach (var node in level)
+                    foreach (var c in Walk(node))
+                    {
+                        if (i == 0 && !ReferenceEquals(c, node)) continue;
+                        if (MatchesSegment(c, seg)) next.Add(c);
+                    }
+                if (next.Count == 0)
+                    throw new InvalidOperationException(
+                        $"找不到控件路径 '{path}'：第 {i + 1} 段 '{seg}' 没命中；先用 tree 看");
+                level = next;
+            }
+            // 末段有多个候选时按层级选最靠前的
+            return level.OrderBy(Tier).First();
+        }
+
+        private static bool MatchesSegment(Control c, string seg)
+            => string.Equals(c.Name, seg, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(VisibleText(c), seg, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(c.GetType().Name, seg, StringComparison.OrdinalIgnoreCase);
+
+        private static string VisibleText(Control c)
+        {
+            try { return (c.Text ?? "").Trim(); }
+            catch { return ""; }
+        }
+
+        /// <summary>
+        /// 候选优先级（越小越好）：0 = 在当前选中页签内且落在窗体可视区域；1 = 在选中页签内但坐标在可视区外；
+        /// 2 = 不在选中页签但坐标在可视区；3 = 其余（含 Control.Visible=false 的池化隐藏控件）。
+        /// AntdUI.Tabs 的非当前页子控件 Visible 仍是 true、只是坐标被放到屏幕外，必须看页签归属 + 坐标相交两件事。
+        /// </summary>
+        private static int Tier(Control c)
+        {
+            bool inTab = InSelectedTab(c);
+            bool onScreen = OnScreen(c);
+            return inTab ? (onScreen ? 0 : 1) : (onScreen ? 2 : 3);
+        }
+
+        private static bool InSelectedTab(Control c)
+        {
+            for (Control child = c, parent = c?.Parent; parent != null; child = parent, parent = parent.Parent)
+            {
+                if (parent is AntdUI.Tabs tabs && !ReferenceEquals(tabs.SelectedTab, child))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool OnScreen(Control c)
+        {
+            if (c == null || c.Width <= 0 || c.Height <= 0) return false;
+            Control root = c;
+            int x = 0, y = 0;
+            while (root.Parent != null)
+            {
+                x += root.Left;
+                y += root.Top;
+                root = root.Parent;
+            }
+            if (root is not Form form) return true;
+            var bounds = new Rectangle(x, y, c.Width, c.Height);
+            return bounds.IntersectsWith(new Rectangle(0, 0, Math.Max(1, form.ClientSize.Width), Math.Max(1, form.ClientSize.Height)));
         }
 
         private static int ItemIndex(IList items, string item)

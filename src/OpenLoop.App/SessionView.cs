@@ -2309,7 +2309,7 @@ namespace OpenLoop.App
                     _imageModel = model;
                     _imageProfile = profile;
                     Persist(s => s.ImageProfile = profile);
-                });
+                }, Workspace);
             _imagePicker = picker;
             picker.FormClosed += (_, _) => { if (ReferenceEquals(_imagePicker, picker)) _imagePicker = null; };
             picker.PlaceAbove(_btnImage as Control);
@@ -2492,7 +2492,7 @@ namespace OpenLoop.App
             _fillingImages = true;
             try
             {
-                var images = ModelChoices.Images(_settings(), _picker.OnlyFree);
+                var images = ModelChoices.Images(_settings(), _picker.OnlyFree, Workspace);
                 _btnImage.Visible = images.Count > 0;
             }
             finally
@@ -2622,7 +2622,7 @@ namespace OpenLoop.App
             var (baseUrl, _) = settings.EndpointFor(model);
             baseUrl = baseUrl?.Trim() ?? "";
             // dsh 走 ACP（A 进程拉起），没有 HTTP 接口地址
-            if ((baseUrl.Length == 0 && !DshAcpHub.IsDsh(model)) || model.Length == 0)
+            if ((baseUrl.Length == 0 && !DshAcpHub.IsAcp(settings, model)) || model.Length == 0)
             {
                 Notify(Localization.T("缺少配置"), Localization.T("先在设置里填写接口地址与模型。"), error: true);
                 return;
@@ -2995,6 +2995,28 @@ namespace OpenLoop.App
                 ? ThinkingProgressText(turnSteps, snapshot.RoundSeconds) : "");
 
             bool structure = false;
+            // 宿主把轮次释放到磁盘了（limit.session_idle）：快照的 Turns 是空表，不代表历史没了。
+            // 保持本地镜像原样不为空表做修剪/重映射；只刷新详情页的模型与上下文（F-37d32f82）。
+            if (snapshot.HistoryReleased)
+            {
+                bool releasedRunning = string.Equals(snapshot.State, WorkerSessionHost.Running,
+                    StringComparison.OrdinalIgnoreCase);
+                string releasedModel = releasedRunning ? snapshot.ActiveModel ?? "" : "";
+                string releasedEffort = releasedRunning ? snapshot.ActiveEffort ?? "" : "";
+                int releasedLimit = releasedModel.Length > 0 ? snapshot.ActiveContextLimit : 0;
+                if (!string.Equals(releasedModel, _activeModel, StringComparison.Ordinal)
+                    || !string.Equals(releasedEffort, _activeEffort, StringComparison.Ordinal)
+                    || releasedLimit != _activeContextLimit
+                    || snapshot.ContextTokens != _ctxTokens)
+                {
+                    _activeModel = releasedModel;
+                    _activeEffort = releasedEffort;
+                    _activeContextLimit = releasedLimit;
+                    _ctxOverride = 0;
+                    UpdateContext(snapshot.ContextTokens);
+                }
+                return;
+            }
             // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，
             // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
             var turns = snapshot.Turns

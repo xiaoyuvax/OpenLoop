@@ -22,8 +22,8 @@ namespace OpenLoop.App
                     yield return (name, new ProviderConfig { Name = name, Kind = "custom", BaseUrl = "", Models = models });
             }
 
-            if (DshAcpHub.UiProvider(settings) is { } dsh)
-                yield return (dsh.Name, dsh);
+            foreach (var provider in DshAcpHub.UiProviders(settings))
+                yield return (provider.Name, provider);
         }
     }
 }

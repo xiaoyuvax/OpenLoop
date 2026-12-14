@@ -7,6 +7,7 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>上下文窗口来源：插件清单声明与服务商 /models 报值。</summary>
+    [Collection("peer-delivery")]
     public class ModelWindowsTests
     {
         [Fact]

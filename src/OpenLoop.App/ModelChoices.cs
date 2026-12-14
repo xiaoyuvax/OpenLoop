@@ -61,7 +61,7 @@ namespace OpenLoop.App
                 if (seen.Add(model.Id)) result.Add(model);
             }
 
-            if (settings != null && DshAcpHub.Installed(settings))
+            if (settings != null)
             {
                 foreach (string id in DshAcpHub.CachedModels(settings))
                 {
@@ -226,8 +226,9 @@ namespace OpenLoop.App
         public static int OverriddenLimit(string model, AppSettings settings) => ModelCatalog.OverriddenLimit(model, settings);
 
         /// <summary>工具栏的「生图模型」下拉：只在存在生图模型时显示，「只看免费」同样生效。</summary>
-        public static List<ModelInfo> Images(AppSettings settings, bool onlyFree)
-            => OpenLoop.Service.Media.MediaModels.ImageModels(settings)
+        public static List<ModelInfo> Images(AppSettings settings, bool onlyFree, string workspace = null)
+            => OpenLoop.Service.Media.MediaModels.ImageModels(
+                    settings, string.IsNullOrWhiteSpace(workspace) ? settings?.Workspace : workspace)
                 .Where(m => !onlyFree || m.IsFree).ToList();
 
         /// <summary>按提供商筛选模型；provider 为 null 表示全部。带 @提供商 的条目只归它自己的提供商。</summary>

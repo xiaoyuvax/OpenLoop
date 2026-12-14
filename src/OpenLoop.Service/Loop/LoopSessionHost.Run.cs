@@ -119,6 +119,8 @@ namespace OpenLoop.Service.Loop
             string noticeKind = null, bool suppressUi = false)
         {
             // 调用方持有 _lock
+            // 空闲释放过的会话：开轮前按对话文件把历史重建回来，否则 BuildHistory 只看到这一句
+            EnsureHistory(session);
             if (!session.HistoryPruned)
             {
                 session.HistoryPruned = true;
@@ -659,14 +661,17 @@ namespace OpenLoop.Service.Loop
                 }
                 // 空闲：回调显示回挂到「发起它的那一轮」的 Notes——界面不再另起一条独立轮堆在底部；
                 // 模型照常要收到回调（另起一条 SuppressUi 轮喂给模型，其用户行在界面隐藏）。
-                if (label != null && originTurnIndex >= 0
-                    && originTurnIndex < session.Turns.Count)
+                if (label != null && originTurnIndex >= 0)
                 {
-                    var origin = session.Turns[originTurnIndex];
-                    int step = origin.TimelineRun?.StepCount ?? origin.Steps;
-                    origin.Notes.Add(new ChatNoteEntry { Text = text, Kind = "background", Step = step });
-                    session.Revision++;
-                    RaiseChanged(id);
+                    EnsureHistory(session);
+                    if (originTurnIndex < session.Turns.Count)
+                    {
+                        var origin = session.Turns[originTurnIndex];
+                        int step = origin.TimelineRun?.StepCount ?? origin.Steps;
+                        origin.Notes.Add(new ChatNoteEntry { Text = text, Kind = "background", Step = step });
+                        session.Revision++;
+                        RaiseChanged(id);
+                    }
                 }
             }
             return EnqueueAuto(session, text, "background", suppressUi: true);
@@ -1033,6 +1038,9 @@ namespace OpenLoop.Service.Loop
         /// <summary>把会话的轮次写到 chats/（kind=loop，与壳内 Loop 会话同一个文件格式）。</summary>
         private protected override void Persist(Session session)
         {
+            // 空闲释放期间 Turns 是空的：这里写盘会把对话文件写短甚至删掉（F-37d32f82）。
+            // 任何要动历史的入口都已先 EnsureHistory，走到这里仍是释放态就说明只是快照/收尾路径，跳过。
+            if (session.HistoryReleased) return;
             List<ChatEntry> entries;
             string workspace;
             string id;
@@ -1139,6 +1147,8 @@ namespace OpenLoop.Service.Loop
             int attempts;
             lock (_lock)
             {
+                // 空闲释放过的会话：标题总结要读对话内容，先按对话文件重建历史（否则 turns 为空直接 return）
+                EnsureHistory(session);
                 // 收尾就试（不限于首轮）：失败一次（429/免费额度耗尽）之后还有机会补上，
                 // 但预算按会话计（SessionTitles.MaxAttempts），不会每轮都打一次模型。
                 // 宿主提示轮（/complain 的用户反馈、账本派单）也是这段对话的内容：

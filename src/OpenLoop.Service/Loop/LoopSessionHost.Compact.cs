@@ -49,6 +49,7 @@ namespace OpenLoop.Service.Loop
                 if (!_sessions.TryGetValue(id ?? "", out session)) return null;
                 if (session.State == Running) return new() { Error = "当前轮还在跑，先停止再压缩。" };
                 if (session.Compacting) return new() { Error = "正在压缩中，请稍候。" };
+                EnsureHistory(session);
                 history = BuildHistory(session.Turns);
                 epoch = session.UserEpoch;
                 session.Compacting = true;

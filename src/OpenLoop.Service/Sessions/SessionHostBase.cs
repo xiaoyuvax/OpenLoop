@@ -34,9 +34,147 @@ namespace OpenLoop.Service.Sessions
 
         protected SessionHostBase()
         {
-            _silenceTimer = new System.Threading.Timer(_ => SweepSilence(), null,
+            _silenceTimer = new System.Threading.Timer(_ => { SweepSilence(); SweepIdle(); }, null,
                 TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
         }
+
+        /// <summary>
+        /// 空闲释放（F-37d32f82）：会话非运行、无队列/等待中的后台/审批/压缩等动作，且闲置超过账本
+        /// <c>limit.session_idle</c>（默认 30 分钟，0 = 关闭）时，先落盘再把轮次从内存清掉，只留计数。
+        /// 之后 <see cref="EnsureHistory"/> 按对话文件重建；释放期间 <see cref="Persist"/> 由各宿主跳过，绝不写短表。
+        /// </summary>
+        private void SweepIdle()
+        {
+            List<HostSession<TTurn>> candidates = null;
+            try
+            {
+                lock (_lock)
+                {
+                    DateTime now = DateTime.UtcNow;
+                    foreach (var session in _sessions.Values)
+                    {
+                        if (session.HistoryReleased || session.Turns.Count == 0)
+                        {
+                            session.IdleSinceUtc = null;
+                            continue;
+                        }
+                        if (session.State == Running || session.Pending.Count > 0 || session.Prompts.Count > 0
+                            || session.Background.Count > 0 || session.Compacting
+                            || session.Inbox.Count > 0 || session.InboxHanded.Count > 0)
+                        {
+                            session.IdleSinceUtc = null;
+                            continue;
+                        }
+                        int minutes = FeatureCatalog.SessionIdleMinutesOf(session.Workspace);
+                        if (minutes <= 0)
+                        {
+                            session.IdleSinceUtc = null;
+                            continue;
+                        }
+                        session.IdleSinceUtc ??= now;
+                        if ((now - session.IdleSinceUtc.Value).TotalMinutes < minutes) continue;
+                        (candidates ??= []).Add(session);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("空闲释放检查失败：" + ex.Message);
+                return;
+            }
+
+            if (candidates == null) return;
+            foreach (var session in candidates)
+            {
+                try
+                {
+                    int released;
+                    lock (_lock)
+                    {
+                        if (session.HistoryReleased || session.Turns.Count == 0) continue;
+                        // 先落盘：写失败就让这次释放抛出去，下一拍再试（数据安全优先于内存）
+                        Persist(session);
+                        released = session.Turns.Count;
+                        session.ReleasedTurns = released;
+                        session.ReleasedTotalSteps = TotalStepsOf(session);
+                        session.Turns.Clear();
+                        session.HistoryReleased = true;
+                        session.IdleSinceUtc = null;
+                        session.Revision++;
+                    }
+                    AppLog.Info($"会话空闲释放：{session.Id}（{released} 轮，已落盘后清出内存）");
+                    RaiseChanged(session.Id);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("会话空闲释放失败（" + session.Id + "）：" + ex.Message);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 释放过的会话要用 Turns 之前的唯一入口：按对话文件把轮次投影回来（各宿主实现 <see cref="HydrateTurns"/>）。
+        /// 已重建或从未释放时是空操作；调用方一般已持有 <see cref="_lock"/>。
+        /// </summary>
+        private protected void EnsureHistory(HostSession<TTurn> session)
+        {
+            if (session == null || !session.HistoryReleased) return;
+            lock (_lock)
+            {
+                if (!session.HistoryReleased) return;
+                int had = session.ReleasedTurns;
+                session.Turns.Clear();
+                HydrateTurns(session);
+                session.HistoryReleased = false;
+                session.ReleasedTurns = 0;
+                session.ReleasedTotalSteps = 0;
+                session.IdleSinceUtc = null;
+                session.Revision++;
+                if (session.Turns.Count == 0 && had > 0)
+                    AppLog.Warn($"会话 {session.Id} 释放后重建历史为空（释放前 {had} 轮）：对话文件读取失败或为空");
+            }
+        }
+
+        /// <summary>按对话文件把轮次填进 <c>session.Turns</c>（由 EnsureHistory 调用，调用方持有 _lock）。</summary>
+        private protected abstract void HydrateTurns(HostSession<TTurn> session);
+
+        /// <summary>
+        /// 立即跑一次空闲释放检查（测试与诊断用；生产由 15 秒节拍定时器调 <see cref="SweepIdle"/>）。
+        /// </summary>
+        internal void SweepIdleNow() => SweepIdle();
+
+        /// <summary>给测试/诊断用：强制释放一个会话（先把轮次落盘，再清内存）。只在非运行且无队列动作时生效。</summary>
+        internal bool ReleaseHistoryNow(string id)
+        {
+            lock (_lock)
+            {
+                if (string.IsNullOrWhiteSpace(id) || !_sessions.TryGetValue(id, out var session)) return false;
+                if (session.HistoryReleased || session.Turns.Count == 0) return false;
+                if (session.State == Running) return false;
+                Persist(session);
+                session.ReleasedTurns = session.Turns.Count;
+                session.ReleasedTotalSteps = TotalStepsOf(session);
+                session.Turns.Clear();
+                session.HistoryReleased = true;
+                session.IdleSinceUtc = null;
+                session.Revision++;
+            }
+            RaiseChanged(id);
+            return true;
+        }
+
+        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算；与壳侧详情页/表格视图同一口径）。</summary>
+        private protected static int TotalStepsOf(HostSession<TTurn> session)
+        {
+            int steps = 0;
+            foreach (var turn in session.Turns)
+                if (!string.IsNullOrEmpty(turn.User) && !turn.SuppressUi) steps += turn.Steps;
+            return steps;
+        }
+
+        /// <summary>快照/列表用的累计步数：释放过的会话用释放时记下的值（Turns 已清空）。</summary>
+        private protected static int TotalStepsFor(HostSession<TTurn> session)
+            => session.HistoryReleased ? session.ReleasedTotalSteps : TotalStepsOf(session);
 
         /// <summary>开轮时把账本里的静默阈值读进会话（与 CheckpointEvery 同一口径：每轮读一次文件）。</summary>
         private protected static void BeginRound(HostSession<TTurn> session)
@@ -167,6 +305,7 @@ namespace OpenLoop.Service.Sessions
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out session)) return false;
+                EnsureHistory(session);
                 session.UserEpoch++;
                 // 用户又说话了：上一轮「停止」留下的暂停到此为止，轮后队列照常续发；
                 // 静默自愈的连续次数也从这里重新计数（自动续跑带 noticeKind，不清零）
@@ -241,6 +380,7 @@ namespace OpenLoop.Service.Sessions
             {
                 if (!_sessions.TryGetValue(id ?? "", out session)) return false;
                 if (session.State == Running) return false;
+                EnsureHistory(session);
                 int keep = Math.Clamp(keepTurns, 0, session.Turns.Count);
                 if (keep == session.Turns.Count) return true;
                 session.Turns.RemoveRange(keep, session.Turns.Count - keep);

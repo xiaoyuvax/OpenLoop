@@ -2612,8 +2612,12 @@ namespace OpenLoop.App
                 // [Loop] 列表全是打不开的空壳（F-b974e732）：启动顺手清一遍
                 int ghosts = await Task.Run(LoopIndex.PruneGhosts);
                 if (ghosts > 0) AppLog.Info("清理幽灵 Loop 登记：" + ghosts);
+                // chats/index.json 里同类的幽灵登记（对话文件早已不在、登记还留着）也一并清掉：
+                // 列表侧 SavedSessions 只是过滤不显示，索引体积与逐条 stat 的成本一直涨（F-b974e732）
+                int indexGhosts = await Task.Run(ChatStore.PruneIndex);
+                if (indexGhosts > 0) AppLog.Info("清理幽灵会话索引登记：" + indexGhosts);
                 int loops = await Task.Run(LoopIndex.BackfillSteps);
-                if (_closing || (worker.Count == 0 && loops == 0 && migrated == 0)) return;
+                if (_closing || (worker.Count == 0 && loops == 0 && migrated == 0 && indexGhosts == 0)) return;
                 foreach (var session in _sessions)
                     if (session.Steps == 0 && worker.TryGetValue(session.Id, out int steps))
                         session.Steps = steps;

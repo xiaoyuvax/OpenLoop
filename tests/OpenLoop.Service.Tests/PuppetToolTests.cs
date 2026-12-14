@@ -6,6 +6,7 @@ using Xunit;
 
 namespace OpenLoop.Service.Tests
 {
+    [Collection("peer-delivery")]
     public class PuppetToolTests
     {
         [Fact]

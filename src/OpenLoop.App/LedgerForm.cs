@@ -28,6 +28,17 @@ namespace OpenLoop.App
 
         private bool _puppetRegistered;
 
+        /// <summary>
+        /// Puppet 测试面（先例：<see cref="MainForm.Test"/>）：账本窗口自己注册成独立实例，
+        /// 窗口内的 AntdUI 自绘控件经这里定位与操作；路由到本窗专用的 TestSurface（只在本窗体子树里找）。
+        /// </summary>
+        [System.ComponentModel.Browsable(false)]
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public object Test(string verb, string arg1 = "", string arg2 = "")
+            => (_test ??= new TestSurface(this, selfOnly: true)).Run(verb, arg1, arg2);
+
+        private TestSurface _test;
+
         private static string InstanceNameOf(string workspace)
             => "LedgerForm-" + (string.IsNullOrWhiteSpace(workspace) ? "unknown" : WorkspaceNames.NameOf(workspace, null));
 
@@ -66,6 +77,8 @@ namespace OpenLoop.App
         /// <summary>全部回归核验项（不受「隐藏已核验」收窄）：筛「已核验 / 未通过」时要用它做候选。</summary>
         private readonly List<FindingEntry> _verifyAllEntries = new();
         private readonly Dictionary<CheckedListBox, int> _anchor = new();
+        // 核验两页的空结果提示（列表区盖一层居中说明）；键是各自的 CheckedListBox
+        private readonly Dictionary<CheckedListBox, Label> _emptyHint = new();
         // CheckOnClick=true 时右键点行会被 ListBox 当成选择改变而切换勾选：按右键前记原值，弹菜单前回滚
         private readonly Dictionary<CheckedListBox, (int Index, bool Checked)> _rightDown = new();
         private bool _bulkCheck;
@@ -81,6 +94,12 @@ namespace OpenLoop.App
         private bool _hideVerified = true;
         private int _initialTab = -1;
         private string _runningVersion = "";
+
+        // 筛选前的基数文案（页签标题 / 右侧说明）：Show 过滤后在其后追加「筛出 N」，筛选清空时原样还原
+        private string _tabVerifyManualBase = "";
+        private string _tabVerifyPuppetBase = "";
+        private string _hintVerifyManualBase = "";
+        private string _hintVerifyPuppetBase = "";
 
         /// <summary>页签索引（_tabs 里的加入顺序）：Harness 页的快捷入口按它定位初始页。</summary>
         internal const int TabUnknown = 0;
@@ -144,6 +163,26 @@ namespace OpenLoop.App
         public LedgerForm()
         {
             InitializeComponent();
+            BindEmptyHint(_lstVerifyManual, _pageVerifyManual);
+            BindEmptyHint(_lstVerifyPuppet, _pageVerifyPuppet);
+        }
+
+        /// <summary>在列表所在的页面上覆一层空结果提示（不改变列表控件本身；列表有行时隐藏）。</summary>
+        private void BindEmptyHint(CheckedListBox list, TableLayoutPanel page)
+        {
+            var hint = new Label
+            {
+                Name = list.Name + "EmptyHint",
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = UiStyle.Muted,
+                BackColor = Color.Transparent,
+                Visible = false
+            };
+            page.Controls.Add(hint, 0, 1);
+            hint.BringToFront();
+            _emptyHint[list] = hint;
         }
 
         internal void Initialize(string workspace, Func<AppSettings> settings,
@@ -354,6 +393,11 @@ namespace OpenLoop.App
                      && string.Equals(e.Finding.Security?.Trim(), FindingTriage.SecurityHigh,
                          StringComparison.OrdinalIgnoreCase));
             Show(_lstUnknown, _unknownEntries, _ => false);
+            // 核验两页的页签标题 / 说明先定基数，Show 在其后追加「筛出 N / 共 M 条」；筛清空则保持基数
+            _tabVerifyManualBase = TabText(Localization.T("人工核验"), verifyManual);
+            _tabVerifyPuppetBase = TabText(Localization.T("Puppet 核验"), verifyPuppet);
+            _hintVerifyManualBase = string.Format(Localization.T("LedgerVerifyManualHint"), verifyManual.Count);
+            _hintVerifyPuppetBase = string.Format(Localization.T("LedgerVerifyPuppetHint"), verifyPuppet.Count);
             Show(_lstVerifyManual, _verifyAllEntries, _ => false);
             Show(_lstVerifyPuppet, _verifyAllEntries, _ => false);
             _populated = true;
@@ -362,10 +406,6 @@ namespace OpenLoop.App
             _tabHarness.Text = TabText(Localization.T("Harness 方案"), harness);
             _tabSecurity.Text = TabText(Localization.T("LedgerSecurityTab"), security);
             _tabUnknown.Text = TabText(Localization.T("未分诊"), unknown);
-            _tabVerifyManual.Text = TabText(Localization.T("人工核验"), verifyManual);
-            _tabVerifyPuppet.Text = TabText(Localization.T("Puppet 核验"), verifyPuppet);
-            _lblVerifyManualHint.Text = string.Format(Localization.T("LedgerVerifyManualHint"), verifyManual.Count);
-            _lblVerifyPuppetHint.Text = string.Format(Localization.T("LedgerVerifyPuppetHint"), verifyPuppet.Count);
             _lblCandidate.Text = CandidateText(workspace);
             SyncTriageButton();
         }
@@ -446,15 +486,17 @@ namespace OpenLoop.App
         {
             var keep = Checked(list);
             var (query, type, status, level, kind) = FilterOf(list);
+            bool verify = ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet);
             // 核验两栏：候选是全部回归核验项，本栏归属与「隐藏已核验」在这里收窄。
             // 隐藏只在不指定状态时生效——否则「已核验 / 未通过」永远是空表，筛选框像是没反应。
-            if (ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet))
+            if (verify)
             {
                 bool puppet = ReferenceEquals(list, _lstVerifyPuppet);
                 entries = entries.Where(e => IsPuppetVerify(e) == puppet).ToList();
                 if (_hideVerified && status.Length == 0)
                     entries = entries.Where(e => !IsVerifyClosed(e)).ToList();
             }
+            int pool = entries.Count;
             _anchor.Remove(list);
             _bulkCheck = true;
             list.BeginUpdate();
@@ -473,7 +515,53 @@ namespace OpenLoop.App
                 list.EndUpdate();
                 _bulkCheck = false;
             }
+            if (verify) SyncVerifyFilterState(list, pool, kind, status, query);
         }
+
+        /// <summary>
+        /// 核验页筛选结果的可见反馈：页签计数 + 右侧说明显示「筛出 N / 共 M 条」，
+        /// 筛空时列表区给一句原因（分类命中 0 条 / 其它筛选命中 0 条），不再是一块看不出原因的白板。
+        /// </summary>
+        private void SyncVerifyFilterState(CheckedListBox list, int pool, string kind, string status, string query)
+        {
+            bool puppet = ReferenceEquals(list, _lstVerifyPuppet);
+            int shown = list.Items.Count;
+            bool filtered = kind.Length > 0 || status.Length > 0 || query.Length > 0;
+            string tabBase = puppet ? _tabVerifyPuppetBase : _tabVerifyManualBase;
+            string hintBase = puppet ? _hintVerifyPuppetBase : _hintVerifyManualBase;
+            string suffix = VerifyFilteredSuffix(filtered, shown, pool);
+            if (tabBase.Length > 0)
+            {
+                string tabText = suffix.Length > 0 ? tabBase + " · " + suffix : tabBase;
+                if (puppet) _tabVerifyPuppet.Text = tabText;
+                else _tabVerifyManual.Text = tabText;
+            }
+            if (hintBase.Length > 0)
+            {
+                string hint = suffix.Length > 0
+                    ? hintBase + " " + string.Format(Localization.T("LedgerVerifyFilteredHint"), shown, pool)
+                    : hintBase;
+                if (puppet) _lblVerifyPuppetHint.Text = hint;
+                else _lblVerifyManualHint.Text = hint;
+            }
+            if (!_emptyHint.TryGetValue(list, out var empty) || empty == null) return;
+            string message = VerifyEmptyMessage(shown, pool, kind.Length > 0, filtered);
+            empty.Text = message;
+            empty.Visible = message.Length > 0;
+            if (empty.Visible) empty.BringToFront();
+        }
+
+        /// <summary>核验页筛空的提示文案：分类下拉命中 0 条 / 其它筛选命中 0 条；有结果或没在筛时返回空串。</summary>
+        internal static string VerifyEmptyMessage(int shown, int pool, bool kindFiltered, bool anyFilter)
+        {
+            if (shown > 0 || pool <= 0 || !anyFilter) return "";
+            return string.Format(
+                Localization.T(kindFiltered ? "LedgerVerifyEmptyKind" : "LedgerVerifyEmptyFilter"), pool);
+        }
+
+        /// <summary>核验页筛选后的计数后缀（「筛出 N / 共 M 条」）；没在筛时返回空串。</summary>
+        internal static string VerifyFilteredSuffix(bool filtered, int shown, int pool)
+            => filtered ? string.Format(Localization.T("LedgerVerifyFilteredTab"), shown, pool) : "";
 
         private static bool Matches(FindingEntry entry, string query, string type, string status, string level,
             string kind = "")

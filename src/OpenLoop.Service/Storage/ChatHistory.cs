@@ -659,6 +659,47 @@ namespace OpenLoop.Service.Storage
         }
 
         /// <summary>
+        /// 显式清理索引：去掉「对话文件已不存在」的幽灵条目（只动 index.json，不碰对话正文）。
+        /// 刚登记不久的条目（UpdatedAt/CreatedAt 在 grace 内）不删：登记与首次落盘之间有窗口
+        /// （协作会话、分叉/转交），不算幽灵。沿用 Mutate 的跨进程锁与写后核验。
+        /// 返回移除条数。
+        /// </summary>
+        public static int PruneIndex(TimeSpan? grace = null, string root = null)
+        {
+            try
+            {
+                var minAge = grace ?? TimeSpan.FromMinutes(10);
+                var cutoff = DateTime.UtcNow - minAge;
+                bool HasGhost(ChatIndexEntry item)
+                    => item != null
+                       && !string.IsNullOrWhiteSpace(item.Id)
+                       && !string.IsNullOrWhiteSpace(item.Workspace)
+                       && item.UpdatedAt <= cutoff && item.CreatedAt <= cutoff
+                       && !File.Exists(PathFor(item.Workspace, item.Id, root));
+                // 先按快照看一眼：没有幽灵就不进 Mutate，省掉启动时说走就走的整表重写
+                if (!Index(root).Any(HasGhost)) return 0;
+
+                int removed = 0;
+                Mutate(all =>
+                {
+                    var kept = new List<ChatIndexEntry>(all.Count);
+                    removed = 0;
+                    foreach (var item in all)
+                    {
+                        if (HasGhost(item)) { removed++; continue; }
+                        if (item != null) kept.Add(item);
+                    }
+                    return kept;
+                }, root);
+                return removed;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>
         /// 「这份对话文件还在不在」：索引里的每一条都要 stat 一次，而 /api/sessions 每 3 秒被
         /// 壳与网页各拉一次。结果按文件缓存 5 分钟（写入/删除时顺手更新），
         /// 换版/重启后本来就是冷缓存，删会话走 Delete → Forget，不依赖这里发现。
@@ -820,6 +861,231 @@ namespace OpenLoop.Service.Storage
             {
             }
         }
+
+        // ---- 孤儿对话文件清理 ----
+        //
+        // 对话文件名是 PathFor 的哈希（工作区 + 会话 id），扫目录反查不出来；登记分散在
+        // index.json（Worker）、loops.json（Loop 小账本）、lineage.json（衍生关系）。
+        // 2026-12-13 的手工脚本用了与 PathFor 不一致的哈希规则，把 359 条登记里的 320 条真实会话
+        // 当孤儿删了、无备份（F-38052e15）。所以这里唯一的判据是「用 PathFor 自己算」：
+        // 任何登记（含已知工作区 × 已知会话的交叉组合）反查得到的文件名一律受保护，只动剩下那些。
+
+        /// <summary>PathFor 产出的文件名形状：16 位十六进制 + .json。别的名字（索引、衍生关系、任何人手写的）一律不碰。</summary>
+        private static readonly System.Text.RegularExpressions.Regex HashFileName =
+            new("^[0-9a-f]{16}\\.json$", System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                                       | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>与对话文件同目录但不属于任何会话的固定名字。</summary>
+        private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "index.json", "lineage.json", "loops.json"
+        };
+
+        /// <summary>
+        /// 清理的年龄门槛：最近还在写的文件当孤儿删掉最伤（写盘与登记是两步，
+        /// 刚写完还没 Touch 的会话在登记里查不到）。默认 30 分钟不动手。
+        /// </summary>
+        public static TimeSpan PruneGrace { get; set; } = TimeSpan.FromMinutes(30);
+
+        /// <summary>
+        /// 已知登记 → 受保护的文件名集合（纯函数，不碰磁盘）：每条登记按 <see cref="PathFor"/> 算，
+        /// 再加上「已知工作区 × 已知会话」的交叉组合——宁可多保护，不可少保护。
+        /// </summary>
+        public static HashSet<string> ProtectedFileNames(IEnumerable<(string Workspace, string Kind)> registrations)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (registrations == null) return names;
+
+            var workspaces = new List<string>();
+            var kinds = new List<string>();
+            foreach (var item in registrations)
+            {
+                string workspace = item.Workspace?.Trim();
+                string kind = item.Kind?.Trim();
+                if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(kind)) continue;
+                Add(PathFor(workspace, kind));
+                workspaces.Add(workspace);
+                kinds.Add(kind);
+            }
+
+            foreach (var workspace in workspaces)
+                foreach (var kind in kinds)
+                    Add(PathFor(workspace, kind));
+
+            return names;
+
+            void Add(string path)
+            {
+                try
+                {
+                    string name = Path.GetFileName(path);
+                    if (!string.IsNullOrWhiteSpace(name)) names.Add(name);
+                }
+                catch
+                {
+                    // 算不出来的登记不参与保护判断：它也不可能是任何一份对话文件的名字
+                }
+            }
+        }
+
+        /// <summary>
+        /// 这份文件是不是孤儿（纯函数）：必须是 <see cref="PathFor"/> 的文件名形状、
+        /// 不是固定名字、且不在受保护集合里。
+        /// </summary>
+        public static bool IsOrphanName(string fileName, IReadOnlySet<string> protectedNames)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return false;
+            if (ReservedNames.Contains(fileName)) return false;
+            if (!HashFileName.IsMatch(fileName)) return false;
+            return protectedNames == null || !protectedNames.Contains(fileName);
+        }
+
+        /// <summary>
+        /// 清理孤儿对话文件：<paramref name="dryRun"/>（默认）只列清单、不写盘不建目录；
+        /// 真正删除时把文件移到备份目录（默认 <c>&lt;chats&gt;/pruned-backup/&lt;时间戳&gt;</c>）并同步清掉
+        /// 指向它们的索引登记。登记仍在的会话一律不删。
+        /// <paramref name="registrations"/> 为 null 时自动收集 index.json + lineage.json + Loop 小账本。
+        /// </summary>
+        public static ChatPruneResult PruneOrphans(bool dryRun = true, string root = null,
+            IEnumerable<(string Workspace, string Kind)> registrations = null, string backupDir = null,
+            TimeSpan? grace = null)
+        {
+            string dir = root ?? Dir;
+            var result = new ChatPruneResult { DryRun = dryRun, Root = dir };
+            try
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return result;
+
+                var protectedNames = ProtectedFileNames(registrations ?? CollectRegistrations(root));
+                var cutoff = DateTime.UtcNow - (grace ?? PruneGrace);
+                var orphans = new List<ChatOrphanFile>();
+                var recent = new List<string>();
+                foreach (var path in Directory.GetFiles(dir, "*.json"))
+                {
+                    string name = Path.GetFileName(path);
+                    if (!IsOrphanName(name, protectedNames)) continue;
+                    FileInfo info;
+                    try
+                    {
+                        info = new FileInfo(path);
+                        if (!info.Exists) continue;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    // 刚写过的先放过：可能还没登记，下一轮再看
+                    if (info.LastWriteTimeUtc > cutoff)
+                    {
+                        recent.Add(path);
+                        continue;
+                    }
+                    orphans.Add(new ChatOrphanFile
+                    {
+                        Path = path,
+                        Name = name,
+                        Bytes = info.Length,
+                        ModifiedAt = info.LastWriteTimeUtc
+                    });
+                }
+
+                result.Orphans = orphans;
+                result.Recent = recent;
+                result.Bytes = orphans.Sum(o => o.Bytes);
+                if (dryRun || orphans.Count == 0) return result;
+
+                string backup = backupDir ?? Path.Combine(dir, "pruned-backup",
+                    DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                var deleted = new List<string>();
+                var backedUp = new List<string>();
+                var failed = new List<string>();
+                lock (WriteGate)
+                {
+                    Directory.CreateDirectory(backup);
+                    foreach (var orphan in orphans)
+                    {
+                        try
+                        {
+                            string target = Path.Combine(backup, orphan.Name);
+                            File.Move(orphan.Path, target, true);
+                            InvalidateReadCache(orphan.Path);
+                            lock (ExistsGate) ExistsCache.Remove(orphan.Path);
+                            deleted.Add(orphan.Path);
+                            backedUp.Add(target);
+                        }
+                        catch (Exception ex)
+                        {
+                            failed.Add(orphan.Path + "：" + ex.Message);
+                            AppLog.Warn($"清理孤儿对话文件失败（{orphan.Path}）：{ex.Message}");
+                        }
+                    }
+                }
+
+                result.Deleted = deleted;
+                result.BackedUp = backedUp;
+                result.Failed = failed;
+                result.BackupDir = deleted.Count > 0 ? backup : null;
+                result.RegistrationsDropped = DropIndexEntriesFor(deleted, root);
+                if (deleted.Count > 0)
+                    AppLog.Info($"清理孤儿对话文件：{deleted.Count} 份，备份到 {backup}");
+            }
+            catch (Exception ex)
+            {
+                result.Error = ex.Message;
+                AppLog.Warn("清理孤儿对话文件失败：" + ex.Message);
+            }
+            return result;
+        }
+
+        /// <summary>自动收集登记：索引 + 衍生关系 + Loop 小账本（读不到的那部分只少保护、不误删）。</summary>
+        private static List<(string Workspace, string Kind)> CollectRegistrations(string root)
+        {
+            var list = new List<(string Workspace, string Kind)>();
+            foreach (var entry in Index(root))
+                if (entry != null) list.Add((entry.Workspace, entry.Id));
+            foreach (var link in SessionLineage.All())
+                if (link != null) list.Add((link.Workspace, link.Id));
+            try
+            {
+                foreach (var item in Loop.LoopSessionHost.LoopLedgerList())
+                    list.Add((item.Workspace, item.Id));
+            }
+            catch (Exception ex)
+            {
+                // 小账本读不出来时 Loop 会话的登记就缺一块：这次清理会因此更保守（宁可漏删）
+                AppLog.Warn("读取 Loop 会话小账本失败（孤儿清理会更保守）：" + ex.Message);
+            }
+            return list;
+        }
+
+        /// <summary>删完文件后把指向它们的索引登记一并去掉（受保护规则下正常为 0，兜住调用方只传了部分登记的情况）。</summary>
+        private static int DropIndexEntriesFor(IReadOnlyCollection<string> deletedPaths, string root)
+        {
+            if (deletedPaths == null || deletedPaths.Count == 0) return 0;
+            var names = deletedPaths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int dropped = 0;
+            Mutate(all =>
+            {
+                var kept = all.Where(e => !names.Contains(FileNameOf(e?.Workspace, e?.Id, root))).ToList();
+                dropped = all.Count - kept.Count;
+                return dropped == 0 ? all : kept;
+            }, root);
+            return dropped;
+        }
+
+        private static string FileNameOf(string workspace, string kind, string root)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(kind)) return null;
+            try
+            {
+                return Path.GetFileName(PathFor(workspace, kind, root));
+            }
+            catch
+            {
+                return null;
+            }
+        }
     }
 
     /// <summary>chats/index.json 的一行：会话 id → 工作目录（哈希文件名反查用）。</summary>
@@ -838,5 +1104,50 @@ namespace OpenLoop.Service.Storage
 
         /// <summary>首次登记时间（UTC）。旧索引没有这一项，读出来是 default，调用方退回 UpdatedAt。</summary>
         public DateTime CreatedAt { get; set; }
+    }
+
+    /// <summary>一份被判成孤儿的对话文件。</summary>
+    public sealed class ChatOrphanFile
+    {
+        public string Path { get; set; }
+        public string Name { get; set; }
+        public long Bytes { get; set; }
+        public DateTime ModifiedAt { get; set; }
+    }
+
+    /// <summary>
+    /// <see cref="ChatHistory.PruneOrphans"/> 的结果：dry-run 时只填 <see cref="Orphans"/>
+    /// （清单要能原样打印给人核对：文件名、大小、最后写入时间）。
+    /// </summary>
+    public sealed class ChatPruneResult
+    {
+        public string Root { get; set; }
+
+        /// <summary>true = 只列清单，磁盘一个字节都没动。</summary>
+        public bool DryRun { get; set; }
+
+        /// <summary>判定为孤儿、本次（将要）清理的文件。</summary>
+        public IReadOnlyList<ChatOrphanFile> Orphans { get; set; } = [];
+
+        /// <summary>受保护规则放过、但最近还在写（未过宽限）的文件：不算孤儿，下一轮再看。</summary>
+        public IReadOnlyList<string> Recent { get; set; } = [];
+
+        public int Count => Orphans.Count;
+        public long Bytes { get; set; }
+
+        public IReadOnlyList<string> Deleted { get; set; } = [];
+        public IReadOnlyList<string> BackedUp { get; set; } = [];
+        public IReadOnlyList<string> Failed { get; set; } = [];
+        public string BackupDir { get; set; }
+
+        /// <summary>顺带清掉的索引登记条数（正常情况下是 0：登记还在的会话不会被判成孤儿）。</summary>
+        public int RegistrationsDropped { get; set; }
+
+        public string Error { get; set; }
+
+        public override string ToString()
+            => $"{(DryRun ? "dry-run" : "pruned")} root={Root} orphans={Orphans.Count} bytes={Bytes}"
+               + (DryRun ? "" : $" deleted={Deleted.Count} backup={BackupDir ?? "-"} dropped={RegistrationsDropped}")
+               + (string.IsNullOrEmpty(Error) ? "" : " error=" + Error);
     }
 }

@@ -110,6 +110,21 @@ namespace OpenLoop.Service.Sessions
         /// <summary>会话首次做安全统计时只登记存量（老问题不该让用户再拍一次板）。</summary>
         public bool SecuritySeeded { get; set; }
 
+        /// <summary>
+        /// 轮次已因空闲（limit.session_idle）从内存释放：Turns 为空是「在磁盘上」而不是「没有历史」。
+        /// 释放前已先 Persist；期间 Persist 一律跳过，任何要用 Turns 的入口先走 Hydrate（F-37d32f82）。
+        /// </summary>
+        public bool HistoryReleased { get; set; }
+
+        /// <summary>释放前内存里有几轮（列表/详情显示规模用）。</summary>
+        public int ReleasedTurns { get; set; }
+
+        /// <summary>释放前算出的累计步数（TotalSteps 用；释放后 Turns 为空算不出来）。</summary>
+        public int ReleasedTotalSteps { get; set; }
+
+        /// <summary>会话从什么时候起一直非运行（空闲释放计时用）；运行中或排队/等待时清空。</summary>
+        public DateTime? IdleSinceUtc { get; set; }
+
         /// <summary>宿主安全通知的序号（每发一条 +1）：界面拿它判断有没有新通知要弹。</summary>
         public int SecurityNoticeSeq { get; set; }
 

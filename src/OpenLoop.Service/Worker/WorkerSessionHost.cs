@@ -136,6 +136,15 @@ namespace OpenLoop.Service.Worker
 
         public List<WorkerTurn> Turns { get; set; } = [];
 
+        /// <summary>
+        /// 轮次已因空闲（limit.session_idle）释放到磁盘：Turns 为空不代表没有历史，
+        /// 壳/网页据此不把空 Turns 当成「历史被删」，需要时按对话文件重建（F-37d32f82）。
+        /// </summary>
+        public bool HistoryReleased { get; set; }
+
+        /// <summary>释放前内存里有几轮（HistoryReleased 时给列表/详情显示规模用）。</summary>
+        public int ReleasedTurns { get; set; }
+
         /// <summary>排队中的文本；与 <see cref="PendingAuto"/> 一一对应。</summary>
         public List<string> Pending { get; set; } = [];
 
@@ -232,24 +241,9 @@ namespace OpenLoop.Service.Worker
             }
         }
 
-        public WorkerSessionSnapshot Create(string workspace, string model, string effort, Func<AppSettings> settings,
-            string id = null, string mode = null, bool autoTitle = true)
+        /// <summary>按对话文件把轮次投影进 session.Turns（Create 冷启动与空闲释放后的 HydrateTurns 共用这一份）。</summary>
+        private static void AppendEntries(Session session, IReadOnlyList<ChatEntry> entries)
         {
-            bool bot = OpenLoop.Service.Sessions.SessionModes.IsBot(mode);
-            var session = new Session
-            {
-                Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]) : id,
-                Mode = bot ? OpenLoop.Service.Sessions.SessionModes.Bot : OpenLoop.Service.Sessions.SessionModes.Worker,
-                Workspace = workspace ?? "",
-                Model = model ?? "",
-                Effort = effort ?? "",
-                Settings = settings ?? (() => new AppSettings())
-            };
-
-            // Bot 会话的对话落盘在工作区（搬迁时整目录拷走就是全部对话），Worker 会话仍在 %APPDATA%
-            string chatRoot = bot ? ChatHistory.BotRoot(session.Workspace) : null;
-
-            var entries = ChatHistory.Read(session.Workspace, session.Id, chatRoot);
             foreach (var entry in entries)
             {
                 if (entry == null) continue;
@@ -291,6 +285,36 @@ namespace OpenLoop.Service.Worker
                         .ToList()
                 });
             }
+        }
+
+        /// <summary>空闲释放后按对话文件重建轮次（EnsureHistory 调用，调用方持有 _lock）。</summary>
+        private protected override void HydrateTurns(Session session)
+        {
+            string chatRoot = OpenLoop.Service.Sessions.SessionModes.IsBot(session.Mode)
+                ? ChatHistory.BotRoot(session.Workspace)
+                : null;
+            AppendEntries(session, ChatHistory.Read(session.Workspace, session.Id, chatRoot));
+        }
+
+        public WorkerSessionSnapshot Create(string workspace, string model, string effort, Func<AppSettings> settings,
+            string id = null, string mode = null, bool autoTitle = true)
+        {
+            bool bot = OpenLoop.Service.Sessions.SessionModes.IsBot(mode);
+            var session = new Session
+            {
+                Id = string.IsNullOrWhiteSpace(id) ? AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]) : id,
+                Mode = bot ? OpenLoop.Service.Sessions.SessionModes.Bot : OpenLoop.Service.Sessions.SessionModes.Worker,
+                Workspace = workspace ?? "",
+                Model = model ?? "",
+                Effort = effort ?? "",
+                Settings = settings ?? (() => new AppSettings())
+            };
+
+            // Bot 会话的对话落盘在工作区（搬迁时整目录拷走就是全部对话），Worker 会话仍在 %APPDATA%
+            string chatRoot = bot ? ChatHistory.BotRoot(session.Workspace) : null;
+
+            var entries = ChatHistory.Read(session.Workspace, session.Id, chatRoot);
+            AppendEntries(session, entries);
 
             // 冷启动判定用：文件最后写入时间（缓存已冷）+ 是否换了模型（前缀对不上，缓存本来也没有）。
             string path = ChatHistory.PathFor(session.Workspace, session.Id, chatRoot);
@@ -410,7 +434,7 @@ namespace OpenLoop.Service.Worker
                 : OpenLoop.Service.Models.ModelCatalog.ContextLimit(session.Model, session.EffectiveSettings()),
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Steps = session.Steps,
-            TotalSteps = TotalStepsOf(session),
+            TotalSteps = TotalStepsFor(session),
             RoundSeconds = session.RoundSeconds,
             Live = true,
             Waiting = session.Background.Count,
@@ -420,15 +444,6 @@ namespace OpenLoop.Service.Worker
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id)
         };
-
-        /// <summary>全会话累计步数：各轮工具步数之和（回调轮不算，与壳侧详情页/表格视图同一口径）。</summary>
-        private static int TotalStepsOf(Session session)
-        {
-            int steps = 0;
-            foreach (var turn in session.Turns)
-                if (!string.IsNullOrEmpty(turn.User) && !turn.SuppressUi) steps += turn.Steps;
-            return steps;
-        }
 
         public WorkerSessionSnapshot Get(string id)
         {
@@ -461,6 +476,8 @@ namespace OpenLoop.Service.Worker
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                // 空闲释放过的会话：换模型提示要读轮数、NoteHost 要落 Notes，先把历史重建回来
+                EnsureHistory(session);
                 string previousModel = session.Model;
                 string previousEffort = session.Effort;
                 session.Model = model ?? session.Model;
@@ -594,6 +611,7 @@ namespace OpenLoop.Service.Worker
                 if (!_sessions.TryGetValue(id ?? "", out session)) return null;
                 if (session.State == Running) return new() { Error = "当前轮还在跑，先停止再压缩。" };
                 if (session.Compacting) return new() { Error = "正在压缩中，请稍候。" };
+                EnsureHistory(session);
                 history = BuildHistory(session.Turns);
                 epoch = session.UserEpoch;
                 session.Compacting = true;
@@ -898,6 +916,8 @@ namespace OpenLoop.Service.Worker
             string noticeKind = null, bool suppressUi = false)
         {
             // 调用方持有 _lock
+            // 空闲释放过的会话：开轮前按对话文件把历史重建回来，否则 BuildHistory 只看到这一句
+            EnsureHistory(session);
             if (!session.HistoryPruned)
             {
                 session.HistoryPruned = true;
@@ -1509,14 +1529,17 @@ namespace OpenLoop.Service.Worker
                 }
                 // 空闲：回调显示回挂到「发起它的那一轮」的 Notes——界面不再另起一条独立轮堆在底部；
                 // 模型照常要收到回调（另起一条 SuppressUi 轮喂给模型，其用户行在界面隐藏）。
-                if (label != null && originTurnIndex >= 0
-                    && originTurnIndex < session.Turns.Count)
+                if (label != null && originTurnIndex >= 0)
                 {
-                    var origin = session.Turns[originTurnIndex];
-                    int step = origin.TimelineRun?.StepCount ?? origin.Steps;
-                    origin.Notes.Add(new ChatNoteEntry { Text = text, Kind = "background", Step = step });
-                    session.Revision++;
-                    RaiseChanged(id);
+                    EnsureHistory(session);
+                    if (originTurnIndex < session.Turns.Count)
+                    {
+                        var origin = session.Turns[originTurnIndex];
+                        int step = origin.TimelineRun?.StepCount ?? origin.Steps;
+                        origin.Notes.Add(new ChatNoteEntry { Text = text, Kind = "background", Step = step });
+                        session.Revision++;
+                        RaiseChanged(id);
+                    }
                 }
             }
             // 回调轮（用户行隐藏，模型照常收到；正文/工具步骤照常显示）
@@ -1589,6 +1612,8 @@ namespace OpenLoop.Service.Worker
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(id ?? "", out var session)) return false;
+                // 释放过的会话落 Notes 前先重建历史（否则 Notes 落在空表上会被下一次 Persist 丢掉）
+                EnsureHistory(session);
                 var turn = session.Turns.LastOrDefault();
                 if (turn != null)
                 {
@@ -1660,6 +1685,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>把会话的轮次写到 chats/（与旧版 App 同一个文件格式）。</summary>
         private protected override void Persist(Session session)
         {
+            // 空闲释放期间 Turns 是空的：这里写盘会把对话文件写短甚至删掉（F-37d32f82）。
+            // 任何要动历史的入口都已先 EnsureHistory，走到这里仍是释放态就说明只是快照/收尾路径，跳过。
+            if (session.HistoryReleased) return;
             List<ChatEntry> entries;
             string workspace;
             string id;
@@ -1742,6 +1770,8 @@ namespace OpenLoop.Service.Worker
                 : null;
             lock (_lock)
             {
+                // 空闲释放过的会话：标题总结要读对话内容，先按对话文件重建历史（否则 turns 为空直接 return）
+                EnsureHistory(session);
                 // 收尾就试（不限于首轮）：失败一次（429/免费额度耗尽）之后还有机会补上，
                 // 但预算按会话计（SessionTitles.MaxAttempts），不会每轮都打一次模型。
                 // 宿主提示轮（/complain 的用户反馈、账本派单）也是这段对话的内容：
@@ -1923,7 +1953,7 @@ namespace OpenLoop.Service.Worker
             ContextOverride = session.ContextOverride,
             // 步数取「已完成轮」与「正在跑的这轮」的较大者：列表徽标与详情页在跑时也显示真实进度
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
-            TotalSteps = TotalStepsOf(session),
+            TotalSteps = TotalStepsFor(session),
             RoundSeconds = session.RoundSeconds,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             ActivationVersion = session.ActivationVersion,
@@ -1959,6 +1989,8 @@ namespace OpenLoop.Service.Worker
                 SuppressUi = t.SuppressUi,
                 Notes = t.Notes?.ToList() ?? []
             }).ToList(),
+            HistoryReleased = session.HistoryReleased,
+            ReleasedTurns = session.HistoryReleased ? session.ReleasedTurns : 0,
             Pending = session.Pending.Select(p => p.Text).ToList(),
             PendingAuto = session.Pending.Select(p => p.Auto).ToList(),
             PendingNotice = session.Pending.Select(p => NoticeKindOf(p) ?? "").ToList(),

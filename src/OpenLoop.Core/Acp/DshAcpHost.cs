@@ -10,25 +10,41 @@ namespace OpenLoop.Core.Acp
     public sealed record AcpModel(string Id, string Value, string Name, string Group);
 
     /// <summary>
-    /// dsh 的 ACP 宿主（<c>dsh --profile acp</c>）：一个进程、按工作区缓存会话。
-    /// 模型调用发生在 dsh 里，宿主只发 prompt、收 <c>session/update</c>；
+    /// 外部 ACP agent 的宿主（如 <c>dsh --profile acp</c>、<c>deveco acp --cwd &lt;ws&gt;</c>）：
+    /// 一个进程、按工作区缓存会话。不写死 profile：命令行参数全部由条目 args 给出，模型 id 用条目的 modelPrefix。
+    /// 模型调用发生在 ACP agent 里，宿主只发 prompt、收 <c>session/update</c>；
     /// 权限按构造时给的策略回答（跟随 OpenLoop 的 FullAccess）。
     /// </summary>
     public sealed class DshAcpHost : IDisposable
     {
         private readonly AcpClient _client;
         private readonly Func<bool> _allow;
+        private readonly string _modelPrefix;
         private readonly object _gate = new();
         private readonly Dictionary<string, string> _sessionIds = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Dictionary<string, AcpModel>> _models = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _appliedModel = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Run> _runs = new(StringComparer.OrdinalIgnoreCase);
+        private string _modelDiagnostic = "";
         private bool _disposed;
         private volatile bool _initialized;
 
+        /// <summary>兼容构造：profile 非空时折成 <c>--profile &lt;name&gt;</c>，模型前缀固定 dsh/。</summary>
         public DshAcpHost(string command, IReadOnlyList<string> prefixArgs, string profile, Func<bool> allow)
+            : this(command, prefixArgs,
+                string.IsNullOrWhiteSpace(profile) ? [] : ["--profile", profile],
+                DshAcpIds.Prefix, allow)
+        {
+        }
+
+        /// <summary>按 ACP 条目构造：args 原样拼在命令后（可含或不含 --profile），模型 id 前缀用 modelPrefix。</summary>
+        public DshAcpHost(string command, IReadOnlyList<string> prefixArgs, IReadOnlyList<string> args,
+            string modelPrefix, Func<bool> allow)
         {
             _allow = allow ?? (() => false);
+            _modelPrefix = string.IsNullOrWhiteSpace(modelPrefix)
+                ? DshAcpIds.Prefix
+                : (modelPrefix.EndsWith('/') ? modelPrefix : modelPrefix + "/");
             var startInfo = new ProcessStartInfo(command)
             {
                 UseShellExecute = false,
@@ -42,16 +58,14 @@ namespace OpenLoop.Core.Acp
                 StandardErrorEncoding = Encoding.UTF8
             };
             foreach (string arg in prefixArgs ?? []) startInfo.ArgumentList.Add(arg);
-            if (!string.IsNullOrWhiteSpace(profile))
-            {
-                startInfo.ArgumentList.Add("--profile");
-                startInfo.ArgumentList.Add(profile);
-            }
+            foreach (string arg in args ?? []) startInfo.ArgumentList.Add(arg);
 
             _client = new AcpClient(startInfo, _allow);
             _client.OnPermission = DecidePermission;
             _client.Notification += OnNotification;
         }
+
+        public string ModelPrefix => _modelPrefix;
 
         private bool DecidePermission(AcpPermissionRequest request)
         {
@@ -70,9 +84,21 @@ namespace OpenLoop.Core.Acp
         public async Task<IReadOnlyList<AcpModel>> ModelsAsync(string workspace, CancellationToken ct)
         {
             string sessionId = await EnsureSessionAsync(workspace, ct).ConfigureAwait(false);
+            string diagnostic;
             lock (_gate)
-                return _models.TryGetValue(sessionId, out var map) ? map.Values.ToList() : [];
+            {
+                if (_models.TryGetValue(sessionId, out var map) && map.Count > 0)
+                    return map.Values.ToList();
+                diagnostic = _modelDiagnostic;
+            }
+            // 不静默返回空清单：options 为空、currentValue unknown/unknown 多半是 agent 未登录
+            throw new InvalidOperationException(MissingModelsMessage(diagnostic));
         }
+
+        /// <summary>ACP agent 拿不到模型清单时的可诊断提示。</summary>
+        public static string MissingModelsMessage(string diagnostic)
+            => "该 ACP agent 未返回模型清单（可能未登录），请先完成登录"
+               + (string.IsNullOrWhiteSpace(diagnostic) ? "" : $"：{diagnostic}");
 
         public async Task<CompletionResult> RunAsync(
             string workspace, string modelId, IReadOnlyList<LlmMessage> messages,
@@ -134,26 +160,37 @@ namespace OpenLoop.Core.Acp
             string sessionId = result.TryGetProperty("sessionId", out var id) ? id.GetString() ?? "" : "";
             if (sessionId.Length == 0) throw new InvalidOperationException("ACP 没有给 sessionId");
 
-            var map = ParseModels(result);
+            var map = ParseModels(result, out string diagnostic);
 
             lock (_gate)
             {
                 _sessionIds[workspace] = sessionId;
                 _models[sessionId] = map;
+                _modelDiagnostic = diagnostic;
             }
             return sessionId;
         }
 
-        private static Dictionary<string, AcpModel> ParseModels(JsonElement result)
+        private Dictionary<string, AcpModel> ParseModels(JsonElement result, out string diagnostic)
         {
+            diagnostic = "";
             var map = new Dictionary<string, AcpModel>(StringComparer.OrdinalIgnoreCase);
             if (!result.TryGetProperty("configOptions", out var options) || options.ValueKind != JsonValueKind.Array)
+            {
+                diagnostic = "session/new 没有 configOptions";
                 return map;
+            }
 
+            string current = "";
+            bool sawModelOption = false;
             foreach (var option in options.EnumerateArray())
             {
                 if (!option.TryGetProperty("id", out var optionId) ||
                     optionId.GetString() != "model") continue;
+                sawModelOption = true;
+                current = option.TryGetProperty("currentValue", out var cv)
+                    ? (cv.ValueKind == JsonValueKind.String ? cv.GetString() ?? "" : cv.ToString())
+                    : "";
                 if (!option.TryGetProperty("options", out var groups) || groups.ValueKind != JsonValueKind.Array)
                     continue;
 
@@ -169,7 +206,7 @@ namespace OpenLoop.Core.Acp
                         string name = entry.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                         if (value.Length == 0) continue;
 
-                        // 值形如 ["provider","model"]；界面 id 用 dsh/provider/model
+                        // 值形如 ["provider","model"]；界面 id 用 <modelPrefix><provider>/<model>
                         string raw = value;
                         try
                         {
@@ -179,7 +216,7 @@ namespace OpenLoop.Core.Acp
                             {
                                 string provider = doc.RootElement[0].GetString() ?? "";
                                 string model = doc.RootElement[1].GetString() ?? "";
-                                raw = $"{DshAcpIds.Prefix}{provider}/{model}";
+                                raw = $"{_modelPrefix}{provider}/{model}";
                             }
                         }
                         catch (JsonException)
@@ -191,6 +228,12 @@ namespace OpenLoop.Core.Acp
                 }
             }
 
+            if (map.Count == 0)
+            {
+                diagnostic = !sawModelOption
+                    ? "configOptions 里没有 model 项"
+                    : $"model options 为空，currentValue={current}";
+            }
             return map;
         }
 
@@ -272,7 +315,7 @@ namespace OpenLoop.Core.Acp
         }
     }
 
-    /// <summary>模型 id 的命名空间：<c>dsh/&lt;provider&gt;/&lt;model&gt;</c>。</summary>
+    /// <summary>模型 id 的命名空间：<c>dsh/&lt;provider&gt;/&lt;model&gt;</c>（旧默认条目；多条目用各自的前缀）。</summary>
     public static class DshAcpIds
     {
         public const string Prefix = "dsh/";
@@ -282,5 +325,13 @@ namespace OpenLoop.Core.Acp
 
         public static string Model(string model) =>
             IsDsh(model) ? model[Prefix.Length..] : model;
+
+        /// <summary>按条目前缀判归属（前缀不区分大小写）；空前缀不算。</summary>
+        public static bool HasPrefix(string model, string prefix)
+        {
+            if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(prefix)) return false;
+            string normalized = prefix.EndsWith('/') ? prefix : prefix + "/";
+            return model.StartsWith(normalized, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

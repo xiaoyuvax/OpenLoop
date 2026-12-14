@@ -164,7 +164,9 @@ namespace OpenLoop.Service.Web
                     models = catalog
                         .Select(m => new { id = m.Id, name = m.Name, free = m.Free, context = m.Context, provider = m.Provider })
                         .ToArray(),
-                    images = Media.MediaModels.ImageModels(settings)
+                    // 工作区照查询参数给：插件贡献的图像模型按该工作区的清单来（与 WinForms 同一份 ImageModels）
+                    images = Media.MediaModels.ImageModels(settings,
+                            string.IsNullOrWhiteSpace(Query(req, "ws")) ? settings?.Workspace : Query(req, "ws"))
                         .Select(m => new { id = m.Id, name = m.Name ?? m.Id, free = m.IsFree })
                         .ToArray(),
                     imageProfiles = Media.ImageProfiles.Options

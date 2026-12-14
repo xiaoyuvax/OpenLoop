@@ -11,6 +11,7 @@ namespace OpenLoop.Service.Tests
     /// 写当前值会让换模型前后的轮次全被记成同一个，重开时 ModelChanged 也永远判不出来。
     /// 另含免费额度自愈的连续尝试计数（自愈发「继续」本身不算用户动过会话）。
     /// </summary>
+    [Collection("peer-delivery")]
     public class TurnModelPersistTests : IDisposable
     {
         private readonly string _chats = Path.Combine(Path.GetTempPath(), "openloop-turnmodel-" + Guid.NewGuid().ToString("N"));

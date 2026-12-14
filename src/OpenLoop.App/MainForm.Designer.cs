@@ -20,7 +20,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnClose;
         private ToolTip _tips;
         private Panel _line;
-        private AntdUI.Tabs _tabs;
+        private TabStrip _tabs;
         private AntdUI.TabPage _overviewPage;
         private SessionOverview _overview;
 
@@ -50,7 +50,7 @@ namespace OpenLoop.App
             _btnMax = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
             _line = new Panel();
-            _tabs = new AntdUI.Tabs();
+            _tabs = new TabStrip();
             _overviewPage = new AntdUI.TabPage();
             _overview = new SessionOverview();
 

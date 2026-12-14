@@ -1750,6 +1750,16 @@ namespace OpenLoop.App
         private bool ResolveDirty(string action)
         {
             if (!IsDirty) return true;
+            // 持久态目标（gltf 覆盖层等）没有「未保存的缓冲」这回事：每次改动已直接写盘，
+            // 只有写盘失败才会留下脏状态。这里不该弹「保存/放弃/取消」：取消会把这次切目标
+            // 静默吞掉（/tcf 无参数在 gltf 目标上不切换，F-7c0e0e7b），保存也没意义（同一份写盘刚失败）。
+            // 再试一次写盘，仍失败就留痕后照常切换。
+            if (_spec?.Persistent == true)
+            {
+                if (!TrySavePersistent())
+                    AppLog.Warn($"目标面板持久态写入失败，{action}时丢弃未写盘的内容：{_spec?.Path}（{_lastError}）");
+                return true;
+            }
             var answer = MessageBox.Show(FindForm(),
                 string.Format(Localization.T("TargetUnsavedAsk"), Title, action),
                 Localization.T("TargetUnsavedTitle"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
