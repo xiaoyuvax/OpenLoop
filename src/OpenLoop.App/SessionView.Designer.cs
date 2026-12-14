@@ -717,9 +717,11 @@ namespace OpenLoop.App
             _toolbar.Margin = new Padding(0, 4, 0, 0);
 
             _lblPath.Name = "lblPath";
-            _lblPath.AutoSize = false;
-            _lblPath.Width = 220;
-            _lblPath.Height = 30;
+            // 按文字量宽：定宽 220 时短路径留一大块空白（窄模式下工具条因此空出半截），
+            // 长路径又会挤到右侧控件。AutoSize + 上限 220 设计单位：短名贴合文字、长名仍按省略号截断。
+            _lblPath.AutoSize = true;
+            _lblPath.MinimumSize = new Size(0, 30);   // 高度保住 30 的点击区，Anchor=Left 竖直居中
+            _lblPath.MaximumSize = new Size(220, 0);
             _lblPath.Text = "";
             _lblPath.Font = new Font("Segoe UI", 8.5F);
             _lblPath.ForeColor = UiStyle.Muted;

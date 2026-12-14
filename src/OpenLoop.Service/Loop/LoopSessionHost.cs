@@ -825,6 +825,8 @@ namespace OpenLoop.Service.Loop
             // 与 brief() 同口径：跑的这轮按 turn.Steps 报，否则列表/详情在跑时显示 0 步
             Steps = CollabStatus.EffectiveSteps(session.Steps, session.Turns.LastOrDefault()?.Steps ?? 0),
             TotalSteps = TotalStepsOf(session),
+            // 与 brief() / Worker 全量快照同口径：漏了这一项，Loop 的「工作中…」胶囊只有步数没有历时
+            RoundSeconds = session.RoundSeconds,
             StartedAt = session.StartedAt,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             Live = true,

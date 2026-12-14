@@ -29,7 +29,8 @@ namespace OpenLoop.Core.Tools.Builtin
         public string Name => "ReadEvidence";
         public string Description =>
             "只读运行态证据（账本、defs、traces、loop/findings.jsonl、loop/triage.jsonl、loop/dispatch/*.md）；考核题不可见。path 可为文件或目录。";
-        public string ParamsSchema => "path: string 可选（相对 .openloop，默认根）; offset: number 可选（起始行）; limit: number 可选（最多行数/条目，默认 200）";
+        public string ParamsSchema =>
+            "path: string 可选（相对 .openloop，默认根）; query: string 可选（子串过滤，大小写不敏感，命中行按原始行号显示）; offset: number 可选（起始行，配合 query 时是命中行的最小原始行号）; limit: number 可选（最多行数/条目，默认 200）";
         public bool IsReadOnly => true;
 
         public Task<AgentToolResult> ExecuteAsync(ToolArgs args, CancellationToken ct)
@@ -72,6 +73,45 @@ namespace OpenLoop.Core.Tools.Builtin
             string[] lines;
             try { lines = File.ReadAllLines(full, Encoding.UTF8); }
             catch (Exception ex) { return AgentToolResult.Failure($"读取失败：{ex.Message}"); }
+
+            // query 过滤：大小写不敏感子串，命中行保留原始行号；
+            // 之后 offset/limit 作用在过滤后的序列上（offset 是第几个命中，1-based）。
+            string query = args.Str("query");
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                int[] idx = Enumerable.Range(0, lines.Length)
+                                      .Where(i => lines[i].IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                                      .ToArray();
+                int qOffset = Math.Max(1, args.Int("offset", 1));
+                int qLimit = Math.Clamp(args.Int("limit", DefaultLimit), 1, 5000);
+                int qStart = Math.Min(qOffset - 1, idx.Length);
+                int qEnd = Math.Min(idx.Length, qStart + qLimit);
+                string qRelative = _scope.Relative(full);
+
+                var qSb = new StringBuilder();
+                for (int i = qStart; i < qEnd; i++)
+                    qSb.Append(idx[i] + 1).Append(": ").AppendLine(lines[idx[i]]);
+                string qText = qSb.ToString();
+
+                if (qText.Length <= ReadMaxChars)
+                {
+                    string more = qEnd < idx.Length
+                        ? $"{qRelative}（query={query} 命中 {idx.Length} 处；已显示第 {qStart + 1}-{qEnd} 处（原始行号见行首），"
+                          + $"第 {qEnd + 1}-{idx.Length} 处未显示，继续读请设 offset={qEnd + 1}）\n" + qText
+                        : $"{qRelative}（query={query} 命中 {idx.Length} 处）\n" + qText;
+                    return AgentToolResult.Success(more);
+                }
+
+                int qCut = qText.LastIndexOf('\n', ReadMaxChars);
+                if (qCut <= 0)
+                    return AgentToolResult.Success($"{qRelative}（query={query} 命中 {idx.Length} 处，单条已超字符上限）\n" + qText);
+                string qShown = qText[..(qCut + 1)];
+                int qShownLines = qShown.Count(c => c == '\n');
+                int qShownEnd = qStart + qShownLines;
+                return AgentToolResult.Success(
+                    $"{qRelative}（query={query} 命中 {idx.Length} 处；单次上限 {ReadMaxChars} 字符，"
+                    + $"第 {qShownEnd + 1}-{idx.Length} 处未显示，继续读请设 offset={qShownEnd + 1}）\n" + qShown);
+            }
 
             int offset = Math.Max(1, args.Int("offset", 1));
             int limit = Math.Clamp(args.Int("limit", DefaultLimit), 1, 5000);

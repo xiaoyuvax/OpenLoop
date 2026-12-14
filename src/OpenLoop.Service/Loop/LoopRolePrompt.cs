@@ -45,6 +45,9 @@ namespace OpenLoop.Service.Loop
             "壳的回退只有「新壳 8 秒内没进界面就还原文件」这一层，不能回退到历史版本；" +
             "无窗口的 Puppet 迭代只换 A/I，要换壳必须走壳里的「迭代」入口。",
             "回答前先看证据：用 ReadEvidence 读账本、defs、trace；考核题（eval）不可见，拿不准就用只读工具查。",
+            ".openloop 只能经 ReadEvidence 读：findings.jsonl / triage.jsonl 可能很大（数百行），Grep/ReadFile 打不开会失败；"
+            + "要按 id 定位用 ReadEvidence path=loop/findings.jsonl query=<id>（大小写不敏感子串，命中行保留原始行号，offset 从第 1 个命中起算），"
+            + "不要在无 query 时从头翻页；回复为空（中断）后下一轮先确认已读到目标再继续，不要重头再找。",
             "区分事实与推测；没有证据时直说不知道。",
             "记录经验要具体：现象、复现条件、影响、建议的改法。",
             "发现值得留痕的问题就调用 RecordFinding（summary、target=harness|source、object=prompt|skill|rule|limit|guard|code、evidence、suggestion）：" +

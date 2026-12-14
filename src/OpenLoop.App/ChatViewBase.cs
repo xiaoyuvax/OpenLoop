@@ -108,6 +108,8 @@ namespace OpenLoop.App
                 panel.SizeChanged += (_, _) => RefreshNarrow();
                 // 可见控件增减（生图引擎展开、附件标签出现）会改理想宽度
                 ToolbarFlow.Layout += (_, _) => RefreshNarrow();
+                // 定宽标签改成 AutoSize 后，宽度随文字变（换工作区、换标题），理想宽度也要跟着重算
+                Toolbar.Layout += (_, _) => RefreshNarrow();
             }
             ApplyNarrowPadding(NarrowEnabled, NarrowWidth());
         }

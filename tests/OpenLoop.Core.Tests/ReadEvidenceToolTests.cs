@@ -105,6 +105,73 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task QueryFiltersLinesAndKeepsOriginalNumbers()
+        {
+            // 400 行，只有四处含 "needle"：F-0050 / F-0150 / F-0250 / F-0350（原始行号 50/150/250/350）
+            string path = Path.Combine(_root, ".openloop", "loop", "findings.jsonl");
+            var lines = Enumerable.Range(1, 400)
+                .Select(i => $"{{\"id\":\"F-{i:d4}\",\"summary\":\"{(i % 100 == 50 ? "needle" : "x")}\"}}");
+            File.WriteAllLines(path, lines);
+            var tool = new ReadEvidenceTool(_root);
+
+            var result = await tool.ExecuteAsync(
+                Args(("path", "loop/findings.jsonl"), ("query", "needle")), default);
+
+            Assert.True(result.Ok, result.Error);
+            Assert.Contains("query=needle 命中 4 处", result.Data);
+            // 行号保留原始值，且正文是原始行
+            Assert.Contains("50: ", result.Data);
+            Assert.Contains("F-0050", result.Data);
+            Assert.Contains("150: ", result.Data);
+            Assert.Contains("F-0150", result.Data);
+            Assert.Contains("250: ", result.Data);
+            Assert.Contains("F-0250", result.Data);
+            Assert.Contains("350: ", result.Data);
+            Assert.Contains("F-0350", result.Data);
+            Assert.DoesNotContain("F-0001", result.Data);
+            Assert.DoesNotContain("F-0400", result.Data);
+        }
+
+        [Fact]
+        public async Task QueryIsCaseInsensitiveAndOffsetPaged()
+        {
+            string path = Path.Combine(_root, ".openloop", "loop", "findings.jsonl");
+            var lines = Enumerable.Range(1, 30)
+                .Select(i => $"{{\"id\":\"F-{i:d4}\",\"summary\":\"{(i % 3 == 0 ? "Needle" : "x")}\"}}");
+            File.WriteAllLines(path, lines);
+            var tool = new ReadEvidenceTool(_root);
+
+            var result = await tool.ExecuteAsync(
+                Args(("path", "loop/findings.jsonl"), ("query", "needle"), ("limit", "2")), default);
+
+            Assert.True(result.Ok, result.Error);
+            Assert.Contains("命中 10 处", result.Data);
+            Assert.Contains("offset=3", result.Data);   // 还有第 3-10 处未显示
+            Assert.Contains("F-0003", result.Data);     // 第 1 个命中是原始行 3
+            Assert.Contains("F-0006", result.Data);     // 第 2 个命中是原始行 6
+
+            var rest = await tool.ExecuteAsync(
+                Args(("path", "loop/findings.jsonl"), ("query", "needle"), ("offset", "3"), ("limit", "2")), default);
+            Assert.True(rest.Ok, rest.Error);
+            Assert.Contains("F-0009", rest.Data);
+            Assert.Contains("F-0012", rest.Data);
+        }
+
+        [Fact]
+        public async Task QueryNoMatchReturnsZeroHitHeader()
+        {
+            WriteFindings(10, 20);
+            var tool = new ReadEvidenceTool(_root);
+
+            var result = await tool.ExecuteAsync(
+                Args(("path", "loop/findings.jsonl"), ("query", "zzz-no-such")), default);
+
+            Assert.True(result.Ok, result.Error);
+            Assert.Contains("命中 0 处", result.Data);
+            Assert.DoesNotContain("F-", result.Data);
+        }
+
+        [Fact]
         public async Task EvalRemainsDenied()
         {
             Directory.CreateDirectory(Path.Combine(_root, ".openloop", "eval", "tasks"));

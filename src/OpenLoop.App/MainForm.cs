@@ -2480,6 +2480,8 @@ namespace OpenLoop.App
         /// </summary>
         private void RestoreTabs()
         {
+            // 固定记录先修剪：会话/项目删掉之后残留的键不该留到下一次启动（没有要恢复的页签也要修）
+            PrunePinnedKeys();
             if (_settings.OpenTabs.Count == 0) return;
             _restoringTabs = true;
             try
@@ -3148,6 +3150,7 @@ namespace OpenLoop.App
                 _loops.Remove(key);
                 if (_loopPage == entry.Page) { _loopPage = null; _loopView = null; }
             }
+            ForgetLoopPinned(workspace, sessionId);
             ChatStore.Delete(workspace, sessionId);
             LoopIndex.Remove(workspace, sessionId);
         }
@@ -3222,6 +3225,7 @@ namespace OpenLoop.App
                 DetachFromTiled(session);
                 session.View?.Shutdown();
                 if (session.Page != null) CloseTab(session.Page);
+                ForgetPinned(session);   // 没开页（只在平铺里）时 CloseTab 走不到，这里兜住
                 ChatStore.Delete(session.Workspace, session.Id);
                 _ = ForgetOnWorkerAsync(session.Id);
                 _sessions.Remove(session);
@@ -5070,6 +5074,82 @@ namespace OpenLoop.App
 
         /// <summary>「固定到头部」的会话键（w|会话id / l|工作区|Loop会话id），顺序即页签顺序。</summary>
         private List<string> PinnedKeys => _settings.PinnedTabs ??= [];
+
+        /// <summary>拆固定键：w|会话id → ("w","",id)、l|工作区|Loop会话id → ("l",工作区,id)；认不出的返回空串。</summary>
+        internal static (string Kind, string Workspace, string Id) ParsePinnedKey(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return ("", "", "");
+            if (key.StartsWith("w|", StringComparison.Ordinal)) return ("w", "", key[2..]);
+            if (key.StartsWith("l|", StringComparison.Ordinal))
+            {
+                var parts = key[2..].Split('|', 2);
+                if (parts.Length == 2) return ("l", parts[0], parts[1]);
+            }
+            return ("", "", "");
+        }
+
+        /// <summary>
+        /// 摘掉一段固定记录并落盘。剔除 0 条时不动设置（关闭页签是高频动作，别每次都写盘）。
+        /// </summary>
+        private void ForgetPinnedWhere(Func<string, bool> match)
+        {
+            var keys = _settings.PinnedTabs;
+            if (keys == null || keys.Count == 0) return;
+            if (keys.RemoveAll(key => match(key)) == 0) return;
+            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存固定页签失败：" + ex.Message); }
+        }
+
+        /// <summary>
+        /// 会话被真正删掉（删会话 / 删项目）时摘掉它的固定记录。
+        /// 注意：只关页签不摘——会话还在，固定是会话属性，重开该页时它本来就该回到头部。
+        /// </summary>
+        private void ForgetPinned(object owner)
+        {
+            var (kind, _, id) = ParsePinnedKey(SavedKey(owner));
+            if (kind.Length == 0) return;
+            ForgetPinnedWhere(key =>
+            {
+                var parsed = ParsePinnedKey(key);
+                return parsed.Kind == kind && string.Equals(parsed.Id, id, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        /// <summary>删掉一个 Loop 会话的固定记录：工作区按 Same 比（保存时的写法可能与调用方不同）。</summary>
+        private void ForgetLoopPinned(string workspace, string sessionId)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(sessionId)) return;
+            ForgetPinnedWhere(key =>
+            {
+                var parsed = ParsePinnedKey(key);
+                return parsed.Kind == "l" && Paths.Same(parsed.Workspace, workspace)
+                    && string.Equals(parsed.Id, sessionId, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        /// <summary>
+        /// 启动时修剪陈旧固定记录：键指向的会话 / Loop 会话已经不存在（删过项目、清过 chats、认不出的老格式）
+        /// 就摘掉。会话还在、只是当前没开页的键要保留——固定是会话属性，不是页签属性，页签回来它还得在头部。
+        /// </summary>
+        private void PrunePinnedKeys()
+        {
+            var keys = _settings.PinnedTabs;
+            if (keys == null || keys.Count == 0) return;
+            // 存在性以落盘索引为准，不看 _sessions：工作区暂时连不上（网络盘）时不至于把固定记录清掉
+            var sessions = new HashSet<string>(
+                ChatStore.SavedSessions().Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
+            var loops = LoopIndex.List().Where(l => !string.IsNullOrWhiteSpace(l.Workspace)).ToList();
+            ForgetPinnedWhere(key =>
+            {
+                var parsed = ParsePinnedKey(key);
+                return parsed.Kind switch
+                {
+                    "w" => !sessions.Contains(parsed.Id),
+                    "l" => !loops.Any(l => Paths.Same(l.Workspace, parsed.Workspace)
+                        && string.Equals(l.SessionId, parsed.Id, StringComparison.OrdinalIgnoreCase)),
+                    _ => true
+                };
+            });
+        }
 
         /// <summary>某个页签是否属于「固定到头部」的会话（视图页与「会话」页不算）。</summary>
         private bool IsPinnedTab(AntdUI.TabPage page)

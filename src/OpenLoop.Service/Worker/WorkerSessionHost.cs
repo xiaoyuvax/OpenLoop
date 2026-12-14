@@ -929,8 +929,14 @@ namespace OpenLoop.Service.Worker
             // 静默阈值同一口径：开轮读一次，快照投影与看门狗不再读账本
             BeginRound(session);
 
+            // 上一轮的 CTS 一律不 Dispose：它的令牌还握在那一轮的 Task.Run 手里——那边要等
+            // Persist（几十 MB 会话文件）与读激活集之后才取 cts.Token，这里 Dispose 会让对方
+            // 抛 ObjectDisposedException，被自己的 catch 记成 error，界面就成了
+            // 「执行失败：The CancellationTokenSource has been disposed.」
+            // （2026-12-14 实测：新消息软打断上一轮，正好撞上写盘极慢，整轮被记成失败）。
+            // CTS 不带计时器、不碰 WaitHandle，交 GC 即可。
             var cts = new CancellationTokenSource();
-            session.Cancel?.Dispose();
+            var ct = cts.Token;
             session.Cancel = cts;
             session.Interrupt = false;
 
@@ -982,8 +988,8 @@ namespace OpenLoop.Service.Worker
                 ImageModel = session.ImageModel,
                 Attachments = attachments ?? [],
                 History = history,
-                Approve = approval => Approve(session, approval, cts.Token),
-                ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", cts.Token) > 0,
+                Approve = approval => Approve(session, approval, ct),
+                ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", ct) > 0,
                 ShouldStop = () => ShouldStopRun(session),
                 // 安全动作统计：本轮攒够就收尾发一轮安全回顾（见 FinishSecurity）
                 ToolSecurity = (name, args) => TrackSecurity(session, name, args),
@@ -1197,7 +1203,7 @@ namespace OpenLoop.Service.Worker
                         AppLog.Warn("读取激活集失败：" + ex.Message);
                     }
 
-                    result = await _runner(request, cts.Token).ConfigureAwait(false);
+                    result = await _runner(request, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -1336,8 +1342,7 @@ namespace OpenLoop.Service.Worker
                 try
                 {
                     // 安全回顾评估（锁外）：本轮动过手就发一轮回顾；回顾轮自己不会再触发（防无限循环）
-                    // 传 None 不传 cts.Token：紧接着开下一轮（队列续发）会 session.Cancel?.Dispose()，
-                    // 已释放的 CTS 取 .Token 直接抛 ObjectDisposedException，把整段收尾（含额度自愈）一起吞掉
+                    // 传 None 不传本轮的 ct：这一轮收尾期间可能已续发下一轮，收尾用的令牌不该跟着新轮走
                     FinishSecurity(session, securityEvents, turn.User, result.Outcome, CancellationToken.None);
 
                     // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：

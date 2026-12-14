@@ -455,6 +455,46 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task Cancelled_run_still_exposes_the_messages_it_sent()
+        {
+            // 用户停止/异常时 AgentRunResult 拿不到（异常从状态机里抛出），
+            // 宿主只能靠 MessageSnapshot 兜底 transcript。没有它，下一轮只剩用户原话，
+            // 前面查过的工具与结果全丢，换模型后新模型会把整件事重新调查一遍（2026-12-14 实测）。
+            using var cts = new CancellationTokenSource();
+            var tool = new FakeTool
+            {
+                Handler = _ =>
+                {
+                    cts.Cancel();
+                    return AgentToolResult.Success("ok");
+                }
+            };
+            var loop = Loops.Build(tool, new ScriptedReasoner(Loops.Call("echo"), "不会到这里"));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                loop.RunAsync([], "做点事", cts.Token));
+
+            var snapshot = loop.MessageSnapshot();
+            Assert.NotNull(snapshot);
+            Assert.Contains(snapshot, m => m.Role == "user" && m.Content == "做点事");
+            Assert.Contains(snapshot, m => m.Role == "assistant" && (m.Content ?? "").Contains("tool-call:"));
+        }
+
+        [Fact]
+        public async Task MessageSnapshot_keeps_a_copy_the_host_can_mutate()
+        {
+            // 宿主会改写 transcript（压缩、冷启动整理）：拿到的必须是副本，改了不影响下一轮
+            var loop = Loops.Build(new FakeTool(), new ScriptedReasoner("完成"));
+
+            await loop.RunAsync([], "做点事");
+            var first = loop.MessageSnapshot();
+            first.Clear();
+
+            var second = loop.MessageSnapshot();
+            Assert.NotEmpty(second);
+        }
+
+        [Fact]
         public async Task Compression_that_cannot_shrink_any_further_stops_instead_of_spinning()
         {
             // 实测：最近几条自己就超过阈值时，压缩只剩「摘要的摘要」，长度不再下降，

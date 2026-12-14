@@ -7,15 +7,15 @@
 ## 1. 角色
 
 - **壳（shell）**：进程编排者（不止一个）。正式壳拉起并监督 Worker（A）与 Loop（I），负责版本 stage / 重启 / 回滚；**Bot 壳**（`-BotMode`）是同一份壳程序的另一种启动形态，只拉 A、不拉 I、单会话，见 §1 的「Bot 形态」。多个壳共存时 A 可能先被别人拉起（先认领、再拉起，拉起失败就退让），A 归第一个拉起它的壳所有、可改守护任意在场壳，退出时不主动杀 A，除非没有别的壳。
-- **Worker（A，前台）**：面向用户工作——会话、工具、审批、trace。
-- **Loop（I，后台）**：OpenLoop 自己的 Worker——它的用户是 OpenLoop 本身。负责 Core/Service、A、I、壳与可迭代组件的开发、除虫、维护，并编排二进制迭代；同时观察 A 与壳的工作状态、用户的判定，演进工作区 Harness 参数。
+- **Worker（A，外用）**：面向用户工作——会话、工具、审批、trace。
+- **Loop（I，内省）**：OpenLoop 自己的 Worker——它的用户是 OpenLoop 本身。负责 Core/Service、A、I、壳与可迭代组件的开发、除虫、维护，并编排二进制迭代；同时观察 A 与壳的工作状态、用户的判定，演进工作区 Harness 参数。
 - Loop 的工区覆盖**部署态**（安装根：`src/` 下的源码克隆、`backends/`、`versions/`）与**开发态**（源码仓库与同级组件），两种布局等效，路径一律由 `SourceSync` 解析。
 - Loop 可以改自己的源码；I 的二进制换版由 A 在收到交接单后执行（I 不能换自己，也不能在运行中替换壳）。
 - **共享优先于对称复制**：A 与 I（agent 侧）、壳侧的 Worker 与 Loop 视图，凡不涉及角色本质差异的逻辑一律共用同一份实现——服务侧收敛到同一宿主与运行管线（如 `WorkerSessionService.RunAsync`），壳侧收敛到同一视图基类（`RemoteSessionView`），Web 壳与 WinForms 壳对齐同一功能；角色差异只通过回调 / 角色件注入（权限边界、系统提示词、工具面、会话 id 前缀等），不为对称而各写一份。对齐审计见 `docs/AUDIT-PARITY.md`。
 - **演进**是「非即时集中分析」：findings 与运行证据先攒着，到点（或用户触发）才集中分诊一次，把每条观察判成 **harness / source / unknown**，再分派——harness 类出激活集候选并过 Gate，source 类写派单给源码修复，unknown 留到下一批。**迭代**才换二进制。两条线互不触发。
 - **Harness = 工作区级的七类可演进对象**：**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**、**Mcp**（Limit/Guard 含自愈：连接重试、免费额度恢复、退化输出、参数修复等）。全部按工作区生效，同一份二进制在不同工作区可以是不同形态；Hook 与 Mcp 例外——它们**全局安装、只按工作区启用**（`%APPDATA%\OpenLoop\hooks\<id>`、`mcp\<id>`），没有「工作区的版本」。右侧栏 **Harness 页**是入口：看/改这些对象、看考核题、触发演进与回滚。
 - **TargetCentricSession（目标中心会话）**：会话可以绑定一个「唯一编辑目标」。目标类型：系统提示词模板、`AGENTS.md`、任意工作区内的文本文件、整个文件夹（树形管理器），以及 svg / html / glTF 三类非文本目标（左栏「预览 / 源码」两页）。左栏呈现目标原文，用户通过聊天告诉模型怎么改，模型负责组织并落盘；用户不直接改文本，编辑只在内存、用户点保存才落盘。入口 `/sysprompt`、`/agentsmd`、`/tcf <路径>`。
-- **TargetCentricFacility（TCF）**：左栏编辑器这类「面向用户的文本多轮可视化编辑交互工具」的统称与扩展架构——性质类似内建 Tool 但不常设（内建于壳、特定任务才启用、不进提示词与常设工具表，未启用时 agent 不知道它存在）；agent 经 Puppet A/B 面的专用属性与 Action 操作编辑器本体（按区段读写/替换/插入/撤回/保存），编辑只在壳内存、实时可见，用户确认前不落盘，关闭=隐藏且有未保存内容时通知 agent 询问用户。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
+- **TargetCentricFacility（TCF）**：左栏编辑器这类「面向用户的文本多轮可视化编辑交互工具」的统称与扩展架构——性质类似内建 Tool 但不常设（内建于壳、特定任务才启用；**系统提示词只常驻「它存在、干什么用、要用户 `/tcf` 授权」这一句概念，具体动作清单与 `sessionId` 不进提示词与常设工具表，只在面板打开后经由用户消息注入**）；agent 经 Puppet A/B 面的专用属性与 Action 操作编辑器本体（按区段读写/替换/插入/撤回/保存），编辑只在壳内存、实时可见，用户确认前不落盘，关闭=隐藏且有未保存内容时通知 agent 询问用户。一次性可视化交互建议走 openui 技能（LoopApp）；TCF 未启用时 LoopApp 也可承担多轮雕塑性任务，启用 TCF 后才由它接管。设计见 `docs/DESIGN-TCF.md`。
 
 - **三种会话类型**：**Worker**（跑在 A，面向用户干活，可派生/可互读）、**Loop**（跑在 I，OpenLoop 自己的 Worker，见 §5）、**Bot**（跑在 A，`mode=bot`）。Bot 是 Worker 的**真子集**：提示词、工具协议、reasoner、审批、trace、自愈全部复用，只做减配——减会话（单会话、每次启动新建、存工作区 `.openloop/chats`）、减工具（无 `CollabStart/CollabMonitor/ReadSession/MarkFinding`）、减命令（无 `/new /fork /btw /complain /report`）、减界面（无新会话、无托盘新建）、**不拉 I**。Bot 不参与演进/迭代/评测（没有 I 就没有这三件事）。
 - **Bot 形态与租约**：`OpenLoop -BotMode`（WinForms 与跨平台壳同参数）。工作区租约 `<workspace>/.openloop/owner.json` 只硬拦一件事——**同一工作区第二个 Bot**（有效 = pid 存活 且 心跳 5 分钟内 且 `machine` 是本机；跨机器残留一律视为可接管）。**正式壳不参与租约**：Bot 与正式壳允许同时跑，配置并发写靠账本跨进程锁「逐次合并」，不靠互斥。Bot 身份登记在 `<workspace>/.openloop/bot.json`（不含 sessionId，每次启动是新会话）。设计见 `docs/DESIGN-BOT-MODE.md`。

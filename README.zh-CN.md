@@ -2,11 +2,20 @@
 
 [English](README.md) | 简体中文
 
-**一个可自我迭代的开放式 Agent。**
+**一个在干活儿的过程中自我提升的 Harness。**
 
-OpenLoop 把「干活」与「改进自己」拆成两个角色：**Worker（A，前台）** 面向用户完成真实任务；**Loop（I，后台）** 是 OpenLoop 自己的 Worker——开发、除虫、维护它的源码并编排二进制迭代，同时用真实使用中的证据演进工作区 Harness 参数。两者是独立进程，由**壳**统一拉起、监督与换版。
+OpenLoop 把「干活」与「改进自己」拆成两个角色：**Worker（A，外用）** 面向用户完成真实任务；**Loop（I，内省）** 是 OpenLoop 自己的 Worker——开发、除虫、维护它的源码并编排二进制迭代，同时用真实使用中发现的问题和证据迭代自身源码或演进工作区 Harness 参数。两者是独立进程，由**壳**统一拉起、监督与换版。
 
-名字里的「Open」指环不闭合：世界（和用户）始终是环的一部分——Loop 的判断来自真实使用，而不是一套封闭的自评。
+名字里的「Open」指环不闭合：世界（和用户）始终是环的一部分——「Loop」指迭代和演进，其判断来自真实使用，而不是一套封闭的自评。
+
+OpenLoop 的目的不是直接指向迭代出一套完美的通用 harness，而是允许用户在使用过程中迭代出一套适合自己的 harness。
+
+### 核心特色
+
+- **源码自维护**：初次启动会按依赖自动拉取自身组件的源码库，所以你不用克隆仓库——只需下载可执行文件包，它会自动搞定（源码会安置到安装路径下）。
+- **问题自搜集**：内建一套 harness 架构，允许在运行中要求 Agent 记账遇到的各种问题——遗留任务、运行问题、harness 问题、改进意见、核验需求、安全问题等等；不仅供用户自身项目的开发迭代过程利用，还可供 OpenLoop 自身迭代作为改进和演化依据。
+- **迭代自编译**：用户触发或自动启动编译迭代，在使用中不断更新体验和功能，最后产出的是按用户要求改造的一套 Harness（目前编译器是 dotnet，换成其他编译器也可行）。
+- **问题自内查**：Puppet 组件允许以反射方式在运行时从源码内部自查所有细节，尤其是界面问题，无需用户动手——你一边用 OpenLoop 跟 agent 聊天，另一边 agent 自己就能在后台检查自身功能的问题；涉及界面时有可能自动打开某个窗口「看一眼」、测试「点击」某个控件，最关键的是完全不动用户的鼠标！
 
 ## 现状
 
@@ -17,25 +26,38 @@ OpenLoop 把「干活」与「改进自己」拆成两个角色：**Worker（A�
 | 壳 | `OpenLoop.exe`（WinForms）／`OpenLoop.Shell`（跨平台 CLI） | 唯一的进程编排者：拉起 A/I、展示界面、执行 stage / 重启 / 回滚 |
 | Worker（A） | `OpenLoop.A` | 会话、工具调用、审批、流式输出、trace；同时提供 Web 界面与 `/api/*` |
 | Loop（I） | `OpenLoop.I` | OpenLoop 自己的 Worker：开发/维护源码（Core/Service、A、I、壳、可迭代组件）、编排二进制迭代；按项目观察、读证据、记录发现、起草考核题、演进工作区 Harness 参数（`/api/loop/*`） |
+| Puppet | `Puppet.Core`（内嵌组件） | A/I/壳各自带一个 Puppet 服务：agent 可探测对端进程状态、调用操作面（B 面具名 Action）；界面调试不靠 UI 自动化 |
 
 - 桌面壳与 Web 壳功能对齐：Web 界面由 A 在 bus 端口上直接提供（`http://<bus>/?key=...`），桌面壳右侧栏内嵌 WebView2。
 - Loop 的写权限：配置目录（`%APPDATA%\OpenLoop`，`versions/` 除外）、源码工作树（部署态是 `<安装根>/src/` 下的克隆，开发态是仓库与同级组件）、安装根下的配置与文档、本会话工作区的 `.openloop/tmp`；二进制（`backends/`、`versions/`）只读。读权限到 OpenLoop 安装/配置路径与本会话来源会话的工作区。
 - Loop 可以改自己的源码；I 的二进制由 A 代换（I 不能重启自己，也不替换运行中的壳）。
 
+### 架构特色
+
+- **双后台协作**：一个后台给用户干活（外用，Worker A），一个后台管内部迭代（内省，Loop I），互不干扰。
+- **双前端界面**：一个 WinForms 壳（Windows 系统），一个 Web 壳（适用其他系统）；两套界面功能对齐、共用同一份实现。Linux 等非 Windows 系统上壳以无头 CLI 形态启动，界面在浏览器里打开（Web 界面），双后端（A/I）照常运行。
+
+### 其他功能特色
+
+1. **Target Centric Facility（TCF），目标中心化设施**：允许用户跟 Agent 协同修订同一个文件或文件包，编辑过程逐点可见，边改边审核（目标面板模式，见下）。
+2. **LoopApp**：允许 agent 在必要时快速生成轻量级 Web 应用来跟用户交互（表单、看板、向导等）。
+3. **多 Agent 协作**：OpenLoop 不提供子 agent，但允许同一工作区的多个平级会话互相协作——按文件/模块分组分工、可互读轮次与工具步骤、留言板私信协商；跨范围改动先协商，冲突上报主控裁决。
+4. **关系视图**：用树状视图了解不同 agent 会话的继承关系（/fork、/complain 等衍生会话），迅速定位某个会话。
+5. **平铺视图**：一眼看多个 agent 正在聊什么、各自做到哪一步，不用切过去。
+6. **Puppet 聊天室**：agent 告诉别人自己在干什么，还有私聊；可以求助、警告、协商甚至道歉。
+7. **用户侧命令**：`/complain` 用来抱怨 OpenLoop 的问题，让 agent（Loop 侧）解决；`/report` 立即记账一条问题，以后让 agent 集中处理。
+8. **Read 类系列工具全面优化**：骨架 + 缓存 + 精简 + 去重，帮你节省 token，可以看统计。
+9. **Bot 模式**：允许独立进程运行配置好的 OpenBot 来处理特定任务（无头形态，只起 A 不起 I，工作区=启动路径，界面在浏览器里）。
+10. **「改进此页」按钮**：点击后可以点选任意控件，启动一个会话，告诉你对选中控件的相关功能（不局限于 UI）的任意改进想法——从可见的 UI 入手描述，即可直观实现对 OpenLoop 的雕刻式改进。
+11. **完全可操作的 Agent 应用**：OpenLoop 是完全可被 agent 操作的应用程序——其他 agent 可以利用其暴露的 Puppet 接口来检查 OpenLoop 内部绝大部分状态或调用所有暴露的 Actions，详情请阅读 `https://github.com/xiaoyuvax/PuppetCore`。在对话窗口输入 `/puppet` 可见可用的主界面 Actions。
+
 ### 能做什么
 
-- **Worker**：多会话（关标签不停止）、流式正文与思考区、排队/立即插入、`/btw` 只读旁路、`/fork` 复制上下文、`/new` 新会话、模型与推理强度选择、上下文占比、成本与步数、完整 trace、调查卡（AskUser）。
-- **工具**：`ReadFile`、`WriteFile`、`ListDir`、`Grep`、`Shell` 等内置工具；`ReadEvidence`、`RecordFinding`、`ProposeTask` 走证据通道；技能（内置 + 项目级）；`WebFetch` 只读抓取；Puppet 探测对端进程与界面。
-- **Loop**：OpenLoop 自己的 Worker——读写源码、跑构建与测试、出迭代计划并执行；每个项目一段 Loop 会话，读账本/trace/findings，把结论写成发现或考核题草稿，并演进工作区 Harness 参数。
-- **findings**：只记「尚未处置、且能分派到 Prompt/Skill/Rule/Limit/Guard/源码之一」的观察（当场修好的写进回复或提交；「测试未做」「视觉核对未做」「二进制未替换、等换版生效」这类有时效性的进度项也只写回复——下次构建或换版即失效，落账只会变成垃圾）。Loop 与 Worker 都用 `RecordFinding` 记（Worker 只记本工作区的项目问题，OpenLoop 自身的问题走 `/complain`）；用户用 `/report [工作区名|host] [harness|prompt|skill|rule|limit|guard|code] <观察>` 记，第一个词可指定工作区（默认文件夹名，重名时用父目录前缀区分）或 `host`（OpenLoop 工作区），默认记本工作区；`/report` 只落账，不启动会话、不触发演进。处置状态追加在 `loop/triage.jsonl`。
-- **Harness 页**：Worker 与 Loop 会话的右侧栏都有这一页，管理本工作区的五类可演进对象——**Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**（Limit/Guard 含连接重试、免费额度恢复、退化输出等自愈参数）；另有考核题与报告入口，可触发演进/回滚与迭代。
-- **目标中心会话**：`/sysprompt`、`/agentsmd` 让会话绑定一个唯一编辑目标，左栏只读呈现原文（可 undock 成独立窗口），用户用聊天告诉模型怎么改、模型落盘，文件一变左栏立刻刷新；用户不直接改文本。加新目标类型只需新 Kind + 呈现控件，不改会话主流程。
-- **模型与外部 agent**：
-  - **opencode**：本机 OpenCode v2 服务通过 `~/.local/state/opencode/service.json` 自动发现，就绪后作为 OpenCode 提供商出现；模型 id 形如 `opencode/<模型>@<提供商>`，可直接当会话模型。免费模型有标记。
-  - **dsh**：装了 dsh 就作为一个提供商出现，模型 id 形如 `dsh/<提供商>/<模型>`，用它是因为 dsh 的插件生态（如 `our-free-model` 的免费模型）或 dsh 特有工具。模型清单在后台探测，界面隔一拍重开下拉即可。
-  - **其它**：任何 OpenAI 兼容端点（`baseUrl` + `model`，默认 OpenRouter）。
-- **护栏**：重复调用检测、探索预算、参数自愈、畸形调用重试、上下文压缩、敏感操作审批；连接层失败一直重试到连上、免费额度耗尽自动换节点、退化输出丢弃后重试——这些自愈参数的开关与阈值都在工作区账本里，可演进。
-- **Puppet**：A/I/壳各自带 Puppet 服务，agent 可探测状态、调用操作面（B 面具名 Action）；界面调试不靠 UI 自动化。
+- **让 Agent 干活**：多会话并行（关标签不停止）、流式正文与思考区、排队/立即插入、`/btw` 只读旁路、`/fork` 复制上下文、`/new` 新会话；模型与推理强度可选，上下文占比、成本、步数随时可见，完整 trace 可回溯；需要你拍板时用调查卡（AskUser）提问。
+- **让 Agent 自己变强**：运行中随手记账（findings），攒够后集中分诊成 harness / 源码两类；Harness 页管理五类可演进对象——Prompt（系统提示词 + AGENTS.md）、Skill、Rule、Limit、Guard，候选过 Gate 才采纳；考核题从真实失败模式起草；`/report` 立即记账、`/complain` 抱怨 OpenLoop 自身问题。
+- **协同编辑与交互**：TCF 目标面板让你和 Agent 边改边审同一个文件；LoopApp 让 Agent 随手生成轻量 Web 界面来交互；多 Agent 协作按文件分组分工、互读进展、留言板私信协商、冲突报主控裁决；关系视图找会话、平铺视图总览全局、Puppet 聊天室互通有无。
+- **工具与连接**：内置读写、搜索、执行等工具；证据通道（ReadEvidence / RecordFinding / ProposeTask）；技能（内置 + 项目级）；只读 WebFetch；Puppet 从内部自查界面与功能，全程不动你的鼠标；模型接入 opencode、dsh 或任意 OpenAI 兼容端点。
+- **省 token 与自愈**：Read 类工具骨架 + 缓存 + 精简 + 去重，并有统计可看；护栏自动兜底——重复调用检测、探索预算、上下文压缩、敏感操作审批，连接失败重试、免费额度耗尽换节点、退化输出丢弃重试。
 
 ### 迭代与版本
 
@@ -46,39 +68,6 @@ OpenLoop 把「干活」与「改进自己」拆成两个角色：**Worker（A�
 - 失败可回退：按整条链的快照回退；构建不通过就停在源码树、保留改动，不产生半成品版本。
 - 换版前会检查是否还有在跑的会话（Worker / Loop / 旁路），有则先询问。
 - 版本目录：`%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha8>`；旧版本按角色保留有限份数（A/I 留当前 + 上一版，壳另留回退备份）。
-
-## 仓库布局
-
-```
-OpenLoop.slnx
-├── src/OpenLoop.Core/            agent 循环、工具、护栏、账本、技能、trace（不依赖 UI）
-├── src/OpenLoop.Service/         进程编排之外的全部服务：Worker 宿主、Loop、Web/API、版本、存储
-├── src/OpenLoop.App/             Windows 壳（WinForms）
-├── src/OpenLoop.Shell/           跨平台壳（CLI）
-├── src/OpenLoop.Shell.Common/    两种壳共用的壳侧逻辑（Supervisor 等）
-├── src/OpenLoop.A/               Worker 可执行文件
-├── src/OpenLoop.I/               Loop 可执行文件
-├── src/OpenLoop.Assets/          可迭代资产，各自独立工程、独立版本号：
-│   ├── wwwroot/                  Web 壳界面（由 A/I 在各自 bus 端口提供）
-│   ├── openui/                   OpenUI/LoopApp 框架（技能 + 运行时）
-│   └── tcf/                      TargetCentricFacility（左栏编辑器与目标工具）
-├── tests/OpenLoop.Core.Tests/
-├── tests/OpenLoop.Service.Tests/
-├── tests/OpenLoop.App.Tests/
-├── docs/                         实施方案、双进程、版本管理、考核题来源等
-└── CHARTER.md                    规范（不变量、权限边界、换版顺序）
-```
-
-编译期依赖（另见 docs/DESIGN-ASSET-OWNERSHIP.md 与 docs/DESIGN-VERSIONING.md）：
-
-```
-PuppetCore ──▶ Service ──▶ { A, I, App/Shell }
-Core       ──▶ Service
-Shell.Common ──▶ Service
-ChatFlow   ──▶ App（桌面壳的对话控件）
-FCTB       ──▶ ChatFlow（源码检出时走 project 引用，否则回退 NuGet 包 Vax-FCTB）
-wwwroot / openui / tcf ──▶ Core（可迭代资产库：wwwroot/openui 的上游含 A/I，tcf 无上游）
-```
 
 ## 环境要求
 
@@ -131,6 +120,9 @@ Start-Process src\OpenLoop.App\bin\Debug\net10.0-windows\OpenLoop.exe -WorkingDi
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — 双进程设计：进程形状、通道、状态归属
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — 版本图、指纹级联、迭代流程
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来
+- [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — 分层约定文件（AGENTS.md / AGENTS.2.md）设计
+- [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` 工作区初始化设计
+- [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — 语言中立的契约与测试向量
 - [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — 决策记录：可迭代资产的归属、版本管理与依赖拓扑
 - [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — 设计：OpenBot —— Bot 启动模式（通用 Bot Harness）
 - [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — 设计：OpenUI —— agent 即时生成的 Web 界面（LoopApp）
@@ -138,7 +130,6 @@ Start-Process src\OpenLoop.App\bin\Debug\net10.0-windows\OpenLoop.exe -WorkingDi
 - [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — 设计：内建 Token 节省（骨架阅读 + 工具输出压缩）
 - [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I 与 WinForms/Web 双侧对齐审计
 - [docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md](docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md) — TCF glTF 类型 3D 文件创作 —— 研究结论
-- [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — 语言中立的契约与测试向量
 
 ## 许可证
 

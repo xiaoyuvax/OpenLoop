@@ -313,7 +313,6 @@ namespace OpenLoop.Service.Worker
 
             var result = new WorkerRunResult { TraceDirectory = trace.DirectoryPath };
             string outcome = "error";
-            IReadOnlyList<LlmMessage> lastRequest = null;
             try
             {
                 int contextLimit = ModelCatalog.ContextLimit(request.Model, request.Settings);
@@ -323,7 +322,6 @@ namespace OpenLoop.Service.Worker
                         request.Delta, request.Reasoning, request.ResetStream,
                         (messages, tokens) =>
                         {
-                            lastRequest = messages;
                             request.ContextTokens?.Invoke(tokens);
                             trace.Request(messages, tokens);
                         },
@@ -374,10 +372,10 @@ namespace OpenLoop.Service.Worker
             finally
             {
                 result.NativeBackground ??= nativeBackground;
-                // 失败/中断时 run.Transcript 拿不到：退回最后一次真正发出去的消息，
+                // 失败/中断时 run.Transcript 拿不到：退回 AgentLoop 攒下的本轮消息，
                 // 否则这一轮的上下文（含前面所有历史）全都丢了，下一轮只能当新对话。
-                if (result.Transcript == null && lastRequest != null)
-                    result.Transcript = lastRequest.Select(m => new LlmMessage(m.Role, m.Content)).ToList();
+                // 兜底只有一份，在 AgentLoop.MessageSnapshot 里（Loop 侧同一处）。
+                result.Transcript ??= loop.MessageSnapshot();
 
                 try
                 {

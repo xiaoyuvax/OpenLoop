@@ -403,6 +403,8 @@ namespace OpenLoop.App
             _text.LeftPadding = Dip(16);   // 与聊天区同宽的 gutter（ChatFlowControl.FoldGutterWidth）
             _text.IndentBackColor = UiStyle.Page;
             _text.ServiceLinesColor = UiStyle.Border;
+            // 换用 gutter 版 FCTB（md 表格在 gutter 画图标，点击打开 LoopApp；行号/折叠/滚动行为不变）
+            ReplaceTextWithGutterBox();
             // Segmented 在工具条的 AutoSize 列里 Dock=Fill 量不到内容宽，列会塌到 3px（点不到也看不见）：
             // 只加 MinimumSize 也不够（AutoSize 列量的是 PreferredSize，不吃 MinimumSize），
             // 改成不自量宽、按两段文案实测宽度给尺寸，列就按这个宽度排（F-16703fcb）。
@@ -967,6 +969,7 @@ namespace OpenLoop.App
             EnsureMarkdownView(renderMd);
             if (renderMd) RenderMarkdown(Buffer);
             else DestroyMarkdownView();
+            RefreshTableTags();
             if (preview) RefreshPreview();
             else ShowBanner();
             // 视图切换按钮：md 目标 = Markdown 渲染 / 源码；web 目标（svg / html / gltf）= 预览 / 覆盖层源码。
@@ -1040,6 +1043,16 @@ namespace OpenLoop.App
                 _markdown.Resize += (_, _) => { _markdownFit.Stop(); _markdownFit.Start(); };
                 _markdownHost.Resize += (_, _) => { _markdownFit.Stop(); _markdownFit.Start(); };
                 _markdownHost.Controls.Add(_markdown);
+                // gutter 表格标签：盖在 MarkdownTextBox 左侧，识别 md 表格显示图标，点击打开 LoopApp
+                // （RichTextBox 无 gutter 钩子，overlay 自己轮询重算；竖线与图标与聊天区同一套样式）
+                _mdGutter = new TargetMarkdownGutterOverlay(_markdown)
+                {
+                    Dock = DockStyle.Left,
+                    Width = Dip(16),
+                };
+                _mdGutter.TableAppRequested += table => TableAppRequested?.Invoke(table);
+                _markdownHost.Controls.Add(_mdGutter);
+                _markdownHost.Controls.SetChildIndex(_mdGutter, 0);
             }
             // 只在「刚建好还没放进任何容器」时才挂到面板；已 undock 时 parent=独立窗体，别抢回来
             if (_markdownHost.Parent == null)
@@ -1057,6 +1070,7 @@ namespace OpenLoop.App
         {
             if (_markdownHost == null) return;
             _markdownHost.Visible = false;
+            _mdGutter?.RefreshTags();
         }
 
         private void FitMarkdown()
@@ -1064,6 +1078,20 @@ namespace OpenLoop.App
             if (_markdown == null || _markdownHost == null) return;
             Padding m = UiRichText.MarkdownMargin(DeviceDpi);
             UiRichText.ApplyMargins(_markdown, m.Left, m.Top, m.Right, m.Bottom);
+            // 滚动/重排后重算图标：overlay 自带的 120ms 定时器也会做，但 Fit 时内容刚变、立即刷一次更跟手
+            _mdGutter?.RefreshTags(_markdownText);
+        }
+
+        /// <summary>刷新源码视图的 gutter 表格标签（md 目标才挂；其它语言/空缓冲清空）。</summary>
+        private void RefreshTableTags()
+        {
+            if (_srcGutter == null || IsDisposed) return;
+            if (_spec?.IsMarkdown != true || _markdownRendered || _actual)
+            {
+                _srcGutter.RefreshTableTags("");
+                return;
+            }
+            _srcGutter.RefreshTableTags(Buffer);
         }
 
         private void RenderMarkdown(string text)
@@ -1225,11 +1253,12 @@ namespace OpenLoop.App
         internal OperationResult Append(string text)
         {
             if (!Editable(out var error)) return error;
-            int start = Buffer.Length;
+            // 追加前总行数 +1 = 新内容第一行（1-based）；空缓冲时从第 1 行起
+            int fromLine = CountLines(Buffer) + 1;
             // 同 Replace：先切回源码视图再写缓冲，省掉一次看不见的整篇重排
             if (_markdownRendered) { _markdownRendered = false; ApplyView(); }
             SetBuffer(Buffer + Normalize(text ?? ""));
-            Reveal(start, Buffer.Length - start);
+            RevealLines(fromLine, CountLines(text ?? ""));
             return OperationResult.Success(null, new Dictionary<string, object>
             {
                 ["state"] = StateObject()
@@ -1348,19 +1377,54 @@ namespace OpenLoop.App
         /// <summary>刚改的那段滚到可见并选中：面板只读，用户得一眼看到 agent 改在哪。</summary>
         private void RevealLines(int fromLine, int lineCount)
         {
-            string text = _text.Text;
-            int start = OffsetOfLine(text, fromLine);
-            int end = lineCount <= 0 ? start : OffsetOfLine(text, fromLine + lineCount);
-            Reveal(start, end - start);
+            string text = Buffer;
+            // 按行号定位（1-based），不换算字符偏移：行内字符数（含 CRLF 的 \r）由
+            // 行模型自己算，避免 LF 归一化缓冲与 FCTB 行模型在 CRLF/md 视图下的错位
+            // （F-3874fdb4：选区和字符索引错位，多行累积偏 1）。
+            var lines = text.Split('\n');
+            int startLine = Math.Clamp(fromLine - 1, 0, Math.Max(lines.Length - 1, 0));
+            int endLine;
+            if (lineCount <= 0)
+            {
+                // 从 fromLine 起到末尾
+                endLine = lines.Length - 1;
+            }
+            else
+            {
+                endLine = Math.Min(fromLine + lineCount - 1, lines.Length) - 1;
+                endLine = Math.Max(endLine, startLine);
+            }
+            // 选中整行：End 列 = 该行 LF 缓冲长度（与 FCTB 行模型的行内字符数一致；
+            // \r 若存在于缓冲已被 Normalize 去掉，行内没有 \r，长度即列数）
+            int endCol = lines[endLine].Length;
+            Reveal(startLine, 0, endLine, endCol);
         }
 
-        private void Reveal(int start, int length)
+        /// <summary>按行号区间（0-based）选中并滚动到可见：只走 Place，不碰字符偏移。</summary>
+        private void Reveal(int startLine, int startCol, int endLine, int endCol)
         {
             if (IsDisposed) return;
-            int max = _text.Text.Length;
-            start = Math.Clamp(start, 0, max);
-            _text.SelectionStart = start;
-            _text.SelectionLength = Math.Clamp(length, 0, max - start);
+            int maxLine = Math.Max(_text.LinesCount - 1, 0);
+            startLine = Math.Clamp(startLine, 0, maxLine);
+            endLine = Math.Clamp(endLine, startLine, maxLine);
+            var sel = _text.Selection;
+            sel.Start = new FastColoredTextBoxNS.Types.Place(startCol, startLine);
+            sel.End = new FastColoredTextBoxNS.Types.Place(
+                endCol == int.MaxValue ? int.MaxValue : Math.Max(endCol, 0),
+                endLine);
+            // FCTB 的 Selection.End 越界会钳制到行尾，但 DoSelectionVisible 需要非空/可见；
+            // 用 SelectionStart/Length 兜底：End 的 iChar 若超行尾，FCTB 会收拢。这里确保 End >= Start
+            if (endCol == int.MaxValue)
+            {
+                // 到末尾：整行选中（含最后一行）——直接选到文本末尾
+                _text.SelectionStart = _text.TextLength;
+                _text.SelectionLength = 0;
+            }
+            else
+            {
+                _text.SelectionStart = _text.PlaceToPosition(sel.Start);
+                _text.SelectionLength = Math.Max(0, _text.PlaceToPosition(sel.End) - _text.SelectionStart);
+            }
             _text.DoSelectionVisible();
             // 编辑刚切回源码视图时布局可能还没算完（SplitContainer 刚展开），
             // DoVisibleRectangle 会按旧 ClientSize 算滚动量、滚不到位：延后一拍补一次。
@@ -1373,19 +1437,6 @@ namespace OpenLoop.App
                 if (IsDisposed) return;
                 _text.DoSelectionVisible();
             }));
-        }
-
-        /// <summary>1-based 行号 → 字符偏移；越界给正文末尾。</summary>
-        private static int OffsetOfLine(string text, int line)
-        {
-            int offset = 0;
-            for (int i = 1; i < line; i++)
-            {
-                int next = text.IndexOf('\n', offset);
-                if (next < 0) return text.Length;
-                offset = next + 1;
-            }
-            return Math.Min(offset, text.Length);
         }
 
         /// <summary>替换块落在缓冲里的行数（末尾换行只是块分隔符，不多算一行；与 TargetText.Block 同口径）。</summary>
@@ -1420,6 +1471,7 @@ namespace OpenLoop.App
             }
             ShowBanner();
             if (_markdownRendered && _spec?.IsMarkdown == true) RenderMarkdown(Buffer);
+            RefreshTableTags();
             RefreshPreview();
             UpdateSaveButton();
         }

@@ -32,6 +32,16 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void Puppet_section_mentions_tcf_as_user_authorized_facility()
+        {
+            string prompt = SystemPromptBuilder.Build([new NamedTool("Puppet")], 10);
+            // 只说「有这个概念、要用户 /tcf 打开面板才授权」，动作清单仍靠宿主注入
+            Assert.Contains("目标编辑面", prompt);
+            Assert.Contains("/tcf", prompt);
+            Assert.DoesNotContain("TargetRead", prompt);
+        }
+
+        [Fact]
         public void Native_tool_channel_drops_the_final_marker()
         {
             string native = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10, nativeTools: true);

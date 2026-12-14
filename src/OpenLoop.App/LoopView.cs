@@ -568,6 +568,8 @@ namespace OpenLoop.App
             };
             _sideBtw.ActivatePage = () => ActivatePage?.Invoke() ?? false;
             _targetPane.CloseRequested += CloseTarget;
+            // 目标面板 gutter 表格图标：与聊天区表格标签同一条宿主直渲路径（不占主会话、不走模型）
+            _targetPane.TableAppRequested += table => OpenTableInLoopApp(table);
             // 文件夹管理器里双击/右键打开文件：换成本会话的文件目标（面板不另开）
             _targetPane.FileOpenRequested += path => OpenTarget(TargetSpec.FileKind, path);
             // 标题栏右键「改进此页」：与面板本体右键同一对象
@@ -1239,6 +1241,14 @@ namespace OpenLoop.App
             }
             // 宿主直渲：拿表格原文直接注入右侧栏浏览器（LoopAppTable 内部按 openui 模板渲染成 html 表格），
             // 不经旁路/模型，主会话不被打断。窗口默认独立（表格内容多时好读）。
+            ShowBrowser();
+            Browser.LoopAppTable(table, "float");
+        }
+
+        /// <summary>目标面板 gutter 表格图标 → 宿主直渲：与聊天区表格标签同一路径（LoopAppTable 内部按 openui 模板渲染成 html 表格）。</summary>
+        private void OpenTableInLoopApp(string table)
+        {
+            if (string.IsNullOrWhiteSpace(table)) return;
             ShowBrowser();
             Browser.LoopAppTable(table, "float");
         }

@@ -276,6 +276,8 @@ namespace OpenLoop.App
                 Browser?.LoopAppOpen(slug);
             };
             _targetPane.CloseRequested += CloseTarget;
+            // 目标面板 gutter 表格图标：与聊天区表格标签同一条宿主直渲路径（不占主会话、不走模型）
+            _targetPane.TableAppRequested += table => OpenTableInLoopApp(table);
             // 标题栏右键「改进此页」：与面板本体右键同一对象（宿主按同一个区域描述起改进会话）
             _targetPane.ImproveRequested += () =>
                 ImprovePageRequested?.Invoke(Session, "目标面板（左栏）");
@@ -662,7 +664,15 @@ namespace OpenLoop.App
             Browser.LoopAppTable(table, "float");
         }
 
-        /// <summary>「让他收尾」的固定请求：不跟随输入框、强制立即发送——运行中空文本会走 Stop，那是硬停。</summary>
+        /// <summary>目标面板 gutter 表格图标 → 宿主直渲：与聊天区表格标签同一路径（LoopAppTable 内部按 openui 模板渲染成 html 表格）。</summary>
+        private void OpenTableInLoopApp(string table)
+        {
+            if (string.IsNullOrWhiteSpace(table)) return;
+            ShowBrowser();
+            Browser.LoopAppTable(table, "float");
+        }
+
+        /// <summary>他收尾」的固定请求：不跟随输入框、强制立即发送——运行中空文本会走 Stop，那是硬停。</summary>
         internal const string ThinkingFinishText =
             "请保留已完成的工作，直接给出结论（已完成 / 还缺什么），不要继续侦察。";
 

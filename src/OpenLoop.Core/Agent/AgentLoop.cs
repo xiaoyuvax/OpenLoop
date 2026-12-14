@@ -61,7 +61,22 @@ namespace OpenLoop.Core.Agent
         /// <summary>直连通道（OpenAI 兼容 JSON）走原生工具调用；其余通道（opencode、dsh、外部进程）仍是文本协议。</summary>
         internal bool UsesNativeTools => _reasoner is OpenAiCompatibleReasoner;
 
+        /// <summary>
+        /// 宿主收尾用：本轮实际消息的副本（成功、被停止、抛异常都一样）。
+        /// 与 <see cref="LastMessages"/> 同一份来源，拷贝是因为宿主会改写它（压缩、整理历史）。
+        /// </summary>
+        public List<LlmMessage> MessageSnapshot()
+            => LastMessages?.Select(m => new LlmMessage(m.Role, m.Content)).ToList();
+
         public AgentStateMachine CreateMachine() => new(AgentPipeline.Create());
+
+        /// <summary>
+        /// 最近一次 <see cref="RunAsync"/> 带过的完整消息列表（成功、被停止、抛异常都一样）。
+        /// 被停/失败的轮次拿不到 <see cref="AgentRunResult"/>，宿主收尾时用它兜底 transcript：
+        /// 不兜底的话下一轮只剩用户原话，前面查过什么全丢——换模型后新模型会把整件事重新调查一遍
+        /// （2026-12-14 实测，Worker 与 Loop 各缺一次，现在只在这里做一份）。
+        /// </summary>
+        public IReadOnlyList<LlmMessage> LastMessages { get; private set; }
 
         public AgentState CreateState(IReadOnlyList<LlmMessage> history, string userMessage)
             => new(history, userMessage) { MaxSteps = _policy.MaxSteps };
@@ -116,9 +131,19 @@ namespace OpenLoop.Core.Agent
         {
             var state = CreateState(history, userMessage);
             var context = CreateContext(contextLimit, shouldStop, onDelta, onReasoning, onRestart, onRequest, inbox);
-            var result = await CreateMachine().RunAsync(state, context, ct);
-            result.Transcript = state.Messages;
-            return result;
+            try
+            {
+                var result = await CreateMachine().RunAsync(state, context, ct);
+                result.Transcript = state.Messages;
+                return result;
+            }
+            finally
+            {
+                // 停止/异常时 result.Transcript 根本拿不到（异常在状态机里抛出），
+                // 但 state.Messages 里已经攒着这一轮真正发出去与收回来的全部内容：
+                // 交给宿主兜底，别让下一轮把整件事当新对话重来一遍。
+                LastMessages = state.Messages;
+            }
         }
 
         internal static string BudgetText(AgentState state)

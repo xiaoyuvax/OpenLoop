@@ -147,8 +147,13 @@ namespace OpenLoop.Service.Loop
             session.CheckpointEvery = ChatHistory.CheckpointIntervalOf(session.Workspace);
             BeginRound(session);
 
+            // 上一轮的 CTS 一律不 Dispose（与 Worker 侧同一口径）：它的令牌还握在那一轮的
+            // Task.Run 手里，那边要等 Persist 与读激活集之后才取 cts.Token；这里 Dispose 会让
+            // 对方抛 ObjectDisposedException（`.Token` getter 直接抛），或者让后续 Register/
+            // Task.Delay(token) 抛「The CancellationTokenSource has been disposed.」，
+            // 被各自的 catch 记成整轮 error。CTS 不带计时器、不碰 WaitHandle，交 GC 即可。
             var cts = new CancellationTokenSource();
-            session.Cancel?.Dispose();
+            var ct = cts.Token;
             session.Cancel = cts;
             session.Interrupt = false;
             session.StopSource = null;
@@ -195,8 +200,8 @@ namespace OpenLoop.Service.Loop
                 Background = command => TrackBackground(session, command),
                 // 运行中到达的宿主消息（后台回调等）：每个 step 边界插进当前轮，不等这一轮收尾
                 Inbox = () => TakeInbox(session),
-                Approve = approval => Approve(session, approval, cts.Token),
-                ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", cts.Token) > 0,
+                Approve = approval => Approve(session, approval, ct),
+                ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", ct) > 0,
                 ShouldStop = () => ShouldStopRun(session),
                 StopSource = () =>
                 {
@@ -367,7 +372,7 @@ namespace OpenLoop.Service.Loop
                 WorkerRunResult result;
                 try
                 {
-                    result = await RunLoopAsync(session, request, text, cts.Token).ConfigureAwait(false);
+                    result = await RunLoopAsync(session, request, text, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -485,9 +490,8 @@ namespace OpenLoop.Service.Loop
                 try
                 {
                     // 安全回顾评估（锁外）：与 Worker 侧同一套，回顾轮自己不会再触发（防无限循环）
-                    // 传 None 不传 cts.Token：新一轮 Start 会 session.Cancel?.Dispose()，已释放的 CTS 取 .Token
-                    // 直接抛 ObjectDisposedException，把整段收尾（含额度自愈与判定留痕）一起吞掉
-                    // （2026-12-11 实测：日志只有「Loop 轮后处理失败：The CancellationTokenSource has been disposed.」）
+                    // 传 None 不传本轮的 ct：这一轮收尾期间可能已续发下一轮，收尾用的令牌不该跟着新轮走
+                    // （2026-12-11 实测：取已释放的 CTS .Token 会抛 ObjectDisposedException，把整段收尾一起吞掉）
                     FinishSecurity(session, securityEvents, turn.User, result.Outcome, CancellationToken.None);
 
                     // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
@@ -962,6 +966,10 @@ namespace OpenLoop.Service.Loop
             finally
             {
                 trace.Dispose();
+                // 失败/中断时 run.Transcript 拿不到：退回 AgentLoop 攒下的本轮消息，
+                // 否则这一轮的上下文（含前面所有历史）全都丢了，下一轮只能当新对话。
+                // 兜底只有一份，在 AgentLoop.MessageSnapshot 里（Worker 侧同一处）。
+                result.Transcript ??= loop.MessageSnapshot();
             }
             result.NativeBackground ??= nativeBackground;
             return result;
