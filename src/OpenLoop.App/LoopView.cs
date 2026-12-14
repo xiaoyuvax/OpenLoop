@@ -94,7 +94,7 @@ namespace OpenLoop.App
         }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        public bool Busy => _running || _sideBtw.Busy;
+        public bool Busy => AnyBusy;
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string Status => _lblStatus.Text;
@@ -354,9 +354,6 @@ namespace OpenLoop.App
 
         /// <summary>平铺视图只读最新一轮用；与会话的 Session.Book 同形。</summary>
         internal ChatTurnBook Book => _book;
-
-        /// <summary>输入框里还没发出去的内容（含附件与正在编辑的排队项）：关标签时据此决定能不能释放视图。</summary>
-        internal bool HasDraft => _txtInput.Text.Length > 0 || _attachments.Count > 0 || _editing != null;
 
         /// <summary>
         /// 内存压力下的降级（Book LRU，宿主调用）：把整份历史从内存里放下，只留轮数计数
@@ -1657,6 +1654,12 @@ namespace OpenLoop.App
         /// <summary>目标面板（TCF 的 Puppet 动作按会话 id 转发到这里）。</summary>
         internal TargetPane TargetPane => _targetPane;
 
+        /// <summary>目标编辑面板：释放判据用（有未保存编辑时不能放下视图）。</summary>
+        private protected override TargetPane TargetSlot => _targetPane;
+
+        /// <summary>右侧旁路视图：忙闲与释放判据共用。</summary>
+        protected override SideWorkView SideWorkSlot => _sideBtw;
+
         /// <summary>
         /// TargetCentricSession：左栏挂可修订目标（与 Worker 侧同一套 TargetPane 语义）。
         /// 只改本会话工作区的配置，不碰 OpenLoop 的全局提示词与 AGENTS.md。
@@ -2214,8 +2217,8 @@ namespace OpenLoop.App
 
         private void OnSendClick(object sender, EventArgs e)
         {
-            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); return; }
+            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去（已敲全的命令/参数直接发）
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text) && !ArgExact()) { _cmdPopup.Accept(); return; }
             // 免费额度撞墙后按钮是「继续」：输入框为空时点它就把继续发出去
             if (_txtInput.Text.Trim().Length == 0 && _attachments.Count == 0 && !_running && QuotaOnLastTurn)
             {
@@ -2629,7 +2632,7 @@ namespace OpenLoop.App
                     return;
                 }
             }
-            // Tab 与回车一样确认联想（/ 命令、@ 会话）；没有联想时照旧切到下一个控件
+            // Tab 与回车一样确认联想（/ 命令、命令参数、@ 会话）；没有联想时照旧切到下一个控件
             if ((e.KeyData & Keys.KeyCode) == Keys.Tab)
             {
                 e.Result = false;
@@ -2649,9 +2652,14 @@ namespace OpenLoop.App
             if (shift) { InsertSoftNewline(); return; }
             // 只挂附件、不写字也是合法消息：这里必须和 Submit 的判据一致，否则回车被静默吞掉
             if (_editing == null && _txtInput.Text.Trim().Length == 0 && _attachments.Count == 0) return;
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); return; }
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text) && !ArgExact()) { _cmdPopup.Accept(); return; }
             Submit(immediate: !ctrl);
         }
+
+        /// <summary>浮层列的是命令参数、而这一段已经写成一项：回车应当直接执行。</summary>
+        private bool ArgExact()
+            => CommandArgs.Detect(_txtInput.Text ?? "", out var fragment)
+                && CommandArgs.IsExact(fragment, _workspace);
 
 
         private void Persist(Action<AppSettings> change)

@@ -426,13 +426,7 @@ namespace OpenLoop.App
         public string Mode => _mode;
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        public bool Busy => _running;
-
-        /// <summary>主轮或右侧旁路还在跑：换 A/I 会把它们一起中断（迭代换版前要据此问用户）。</summary>
-        internal bool AnyBusy => _running || _sideBtw.Busy;
-
-        /// <summary>只有右侧旁路在跑：主轮在 A 里，壳重启不动它。</summary>
-        internal bool SideBusy => _sideBtw.Busy;
+        public bool Busy => _running;   // 与 AnyBusy 分开：宿主在多处按「主轮在跑」判，不能混入旁路
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string Status => _lblStatus.Text;
@@ -572,9 +566,6 @@ namespace OpenLoop.App
             get => _txtInput.Text;
             set => _txtInput.Text = value;
         }
-
-        /// <summary>输入框里还有没发出去的内容（草稿 / 附件）：释放视图会丢掉它们，宿主据此跳过回收。</summary>
-        internal bool HasDraft => _txtInput.Text.Length > 0 || _attachments.Count > 0;
 
         /// <summary>
         /// 宿主把新建会话页收集的附件带进会话（与附件按钮/拖放同一套上限与去重）；
@@ -895,6 +886,12 @@ namespace OpenLoop.App
 
         /// <summary>目标面板（TCF 的 Puppet 动作按会话 id 转发到这里）。</summary>
         internal TargetPane TargetPane => _targetPane;
+
+        /// <summary>目标编辑面板：释放判据用（有未保存编辑时不能放下视图）。</summary>
+        private protected override TargetPane TargetSlot => _targetPane;
+
+        /// <summary>右侧旁路视图：忙闲与释放判据共用。</summary>
+        protected override SideWorkView SideWorkSlot => _sideBtw;
 
         /// <summary>
         /// TargetCentricSession：左栏挂一个可修订目标（系统提示词模板 / AGENTS.md）。
@@ -1390,7 +1387,7 @@ namespace OpenLoop.App
                     return;
                 }
             }
-            // Tab 与回车一样确认联想（/ 命令、@ 会话）；没有联想时照旧切到下一个控件
+            // Tab 与回车一样确认联想（/ 命令、命令参数、@ 会话）；没有联想时照旧切到下一个控件
             if ((e.KeyData & Keys.KeyCode) == Keys.Tab)
             {
                 e.Result = false;
@@ -1411,10 +1408,15 @@ namespace OpenLoop.App
             if (shift) { ComposerKeys.InsertSoftNewline(_txtInput); UpdateSendButton(); return; }
             // 只挂附件、不写字也是合法消息：这里必须和 Submit 的判据一致，否则回车被静默吞掉
             if (_editing == null && _txtInput.Text.Trim().Length == 0 && _attachments.Count == 0) return;
-            // 已经敲全的命令（/compact、/new 这类无参命令）不再只补全，回车直接执行
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); return; }
+            // 已经敲全的命令（/compact、/new 这类无参命令）/ 参数（/tcf docs\plan.md）：不再只补全，回车直接执行
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text) && !ArgExact()) { _cmdPopup.Accept(); return; }
             Submit(immediate: !ctrl);
         }
+
+        /// <summary>浮层列的是命令参数、而这一整段已经写成一项：回车应当直接执行。</summary>
+        private bool ArgExact()
+            => CommandArgs.Detect(_txtInput.Text ?? "", out var fragment)
+                && CommandArgs.IsExact(fragment, Workspace);
 
         private void OnInputTextChanged(object sender, EventArgs e)
         {
@@ -1681,8 +1683,8 @@ namespace OpenLoop.App
 
         private void OnSendClick(object sender, EventArgs e)
         {
-            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去（已敲全的命令直接发）
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); return; }
+            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去（已敲全的命令/参数直接发）
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text) && !ArgExact()) { _cmdPopup.Accept(); return; }
             // 免费额度撞墙后按钮是「继续」：输入框为空时点它就把继续发出去
             if (_txtInput.Text.Trim().Length == 0 && _attachments.Count == 0 && !_running && QuotaOnLastTurn)
             {

@@ -5,6 +5,9 @@ namespace OpenLoop.Core.Agent
     /// <summary>一次路径解析的结果：命中项是文件还是文件夹、是否在工作区外。</summary>
     public sealed record TargetPathHit(string FullPath, bool IsFolder, bool OutsideWorkspace);
 
+    /// <summary>输入阶段的路径候选（相对工作区；文件夹不带尾部分隔符，由调用方决定怎么显示）。</summary>
+    public sealed record TargetPathCandidate(string Relative, bool IsFolder);
+
     /// <summary>
     /// TCF 目标的路径解析（纯函数，壳与单测共用）：
     /// 用户写 <c>plan.md</c> / <c>docs/plan.md</c> / <c>/docs/plan.md</c> / <c>./docs/plan.md</c>
@@ -86,6 +89,118 @@ namespace OpenLoop.Core.Agent
             var best = ranked[0].Entry;
             return new TargetPathHit(best.FullPath, best.IsFolder, false);
         }
+
+        /// <summary>
+        /// 输入阶段的路径候选（给输入框的自动补全用）：按「目录部分 + 名字前缀」列工作区里的一层条目。
+        /// 只列一层、不扫全树——每敲一个字都要算一次；目录部分不存在时就没有候选。
+        /// 绝对路径 / .. 这类明确指向工作区外的写法不给候选（那要走 <see cref="Resolve"/> 的精确 + 审批）。
+        /// </summary>
+        /// <param name="workspace">会话工作区（相对路径基准，也是扫描边界）。</param>
+        /// <param name="input">正在输入的路径片段（可含目录部分，如 <c>docs\pl</c>）。</param>
+        /// <param name="max">最多返回几条。</param>
+        public static IReadOnlyList<TargetPathCandidate> Candidates(string workspace, string input, int max = 8)
+        {
+            var result = new List<TargetPathCandidate>();
+            string root = NormalizeRoot(workspace);
+            if (root == null || !Directory.Exists(root)) return result;
+
+            string raw = Clean(input);
+            int cut = raw.LastIndexOf('\\');
+            string dirPart = cut < 0 ? "" : raw[..cut];
+            string prefix = cut < 0 ? raw : raw[(cut + 1)..];
+            // 有盘符 / 有点点 = 用户在往工作区外写：不给候选，别把选择器变成越界入口
+            if (raw.Contains(':') || OutsideIntent(root, dirPart.Length == 0 ? "." : dirPart)) return result;
+
+            string dir;
+            try { dir = dirPart.Length == 0 ? root : Path.GetFullPath(Path.Combine(root, dirPart)); }
+            catch { return result; }
+            if (!Inside(root, dir) || !Directory.Exists(dir)) return result;
+
+            try
+            {
+                foreach (string sub in Directory.EnumerateDirectories(dir))
+                {
+                    string name = Path.GetFileName(sub);
+                    if (Skipped.Any(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase))) continue;
+                    if (!Matches(name, prefix)) continue;
+                    result.Add(new TargetPathCandidate(Path.GetRelativePath(root, sub), true));
+                }
+                foreach (string file in Directory.EnumerateFiles(dir))
+                {
+                    if (!Matches(Path.GetFileName(file), prefix)) continue;
+                    result.Add(new TargetPathCandidate(Path.GetRelativePath(root, file), false));
+                }
+            }
+            catch (Exception)
+            {
+                // 无权限 / 枚举中途被删：有多少给多少，别让补全抛到界面上
+            }
+
+            // 文件夹排前面（先定范围再挑文件），同类型按名字长度/字典序：越像越靠前
+            result.Sort((a, b) =>
+            {
+                int byKind = b.IsFolder.CompareTo(a.IsFolder);
+                if (byKind != 0) return byKind;
+                int byLength = a.Relative.Length.CompareTo(b.Relative.Length);
+                return byLength != 0 ? byLength : string.Compare(a.Relative, b.Relative, StringComparison.OrdinalIgnoreCase);
+            });
+            return result.Count <= max ? result : result.Take(max).ToList();
+        }
+
+        /// <summary>名字前缀命中（不区分大小写）；前缀为空表示列全部。</summary>
+        private static bool Matches(string name, string prefix)
+            => prefix.Length == 0 || name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 「可能想开的文件」推荐（<c>/tcf</c> 刚敲完空格时用）：不扫全树，只看工作区根与
+        /// <c>docs</c>（再下一层）里的文档/预览类文件，按「根在前、短名在前」排。
+        /// 目录树太大时全列没有意义——用户这时还没想好开哪个，给几个常见的就够。
+        /// </summary>
+        public static IReadOnlyList<TargetPathCandidate> Recommended(string workspace, int max = 12)
+        {
+            var result = new List<TargetPathCandidate>();
+            string root = NormalizeRoot(workspace);
+            if (root == null || !Directory.Exists(root)) return result;
+
+            static bool Worth(string path, int depth) => depth == 0
+                || Path.GetExtension(path).ToLowerInvariant() is ".md" or ".txt" or ".svg" or ".html" or ".json";
+
+            void Collect(string dir, int depth)
+            {
+                try
+                {
+                    foreach (string file in Directory.EnumerateFiles(dir))
+                    {
+                        if (!Worth(file, depth)) continue;
+                        result.Add(new TargetPathCandidate(Path.GetRelativePath(root, file), false));
+                    }
+                    if (depth >= 1) return;
+                    foreach (string sub in Directory.EnumerateDirectories(dir))
+                    {
+                        if (Skipped.Any(s => string.Equals(s, Path.GetFileName(sub), StringComparison.OrdinalIgnoreCase)))
+                            continue;
+                        Collect(sub, depth + 1);
+                    }
+                }
+                catch (Exception)
+                {
+                    // 无权限 / 中途被删：有多少给多少
+                }
+            }
+
+            Collect(root, 0);
+
+            result.Sort((a, b) =>
+            {
+                int byDepth = Depth(a.Relative).CompareTo(Depth(b.Relative));
+                if (byDepth != 0) return byDepth;
+                int byLength = a.Relative.Length.CompareTo(b.Relative.Length);
+                return byLength != 0 ? byLength : string.Compare(a.Relative, b.Relative, StringComparison.OrdinalIgnoreCase);
+            });
+            return result.Count <= max ? result : result.Take(max).ToList();
+        }
+
+        private static int Depth(string relative) => relative.Count(c => c == '\\');
 
         /// <summary>工作区外的路径是否落在工作区内（含工作区根本身）。</summary>
         public static bool Inside(string workspace, string path)

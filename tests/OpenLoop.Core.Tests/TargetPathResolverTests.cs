@@ -117,5 +117,42 @@ namespace OpenLoop.Core.Tests
             var hit = TargetPathResolver.Resolve(_root, @"..\nope\plan.md", out _);
             Assert.Null(hit);
         }
+
+        [Fact]
+        public void Candidates_list_one_level_matching_the_prefix()
+        {
+            var root = TargetPathResolver.Candidates(_root, "");
+            Assert.Contains(root, c => c.IsFolder && c.Relative == "docs");
+
+            var docs = TargetPathResolver.Candidates(_root, "docs\\");
+            Assert.Contains(docs, c => !c.IsFolder && c.Relative.EndsWith("plan.md", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(docs, c => c.IsFolder && c.Relative.EndsWith("deep", StringComparison.OrdinalIgnoreCase));
+
+            var filtered = TargetPathResolver.Candidates(_root, "docs\\pl");
+            Assert.Single(filtered);
+            Assert.False(filtered[0].IsFolder);
+        }
+
+        [Fact]
+        public void Candidates_never_leave_the_workspace()
+        {
+            Assert.Empty(TargetPathResolver.Candidates(_root, "..\\"));
+            Assert.Empty(TargetPathResolver.Candidates(_root, ".."));
+            Assert.Empty(TargetPathResolver.Candidates(_root, "C:\\"));
+            Assert.Empty(TargetPathResolver.Candidates(_root, "missing\\"));
+        }
+
+        [Fact]
+        public void Recommended_lists_openable_files_root_first()
+        {
+            var items = TargetPathResolver.Recommended(_root, 12);
+            Assert.NotEmpty(items);
+            Assert.All(items, item => Assert.False(item.IsFolder));
+            Assert.Contains(items, i => i.Relative.EndsWith("README.md", StringComparison.OrdinalIgnoreCase));
+            // 工作区根的文件排在工作区内的文件之前
+            int rootIndex = items.ToList().FindIndex(i => i.Relative.EndsWith("README.md", StringComparison.OrdinalIgnoreCase));
+            int nestedIndex = items.ToList().FindIndex(i => i.Relative.Contains('\\'));
+            if (nestedIndex >= 0) Assert.True(rootIndex < nestedIndex);
+        }
     }
 }

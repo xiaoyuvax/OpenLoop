@@ -12,6 +12,8 @@ namespace OpenLoop.App
         private readonly List<(string Command, string Description)> items = [];
         private int selected;
         private int scrollOffset;
+        /// <summary>列表底下单独一行灰色提示（参数怎么填）；不参与上下键选择，只做说明。</summary>
+        private string _hint = "";
 
         /// <summary>最多同时显示多少行；超出的靠滚动查看。</summary>
         private const int MaxVisibleRows = 8;
@@ -39,10 +41,13 @@ namespace OpenLoop.App
         /// <summary>按实际高度能画几行（窗口矮时宿主会把高度压下来）。</summary>
         private int VisibleRows => Height <= Dip(8)
             ? Math.Max(1, MaxRows)
-            : Math.Max(1, Math.Min(MaxRows, (Height - Dip(8)) / RowHeight));
+            : Math.Max(1, Math.Min(MaxRows, (Height - Dip(8) - HintHeight) / RowHeight));
+
+        /// <summary>底部提示行的高度（有提示时才有）。</summary>
+        private int HintHeight => _hint.Length == 0 ? 0 : RowHeight;
 
         /// <summary>列表需要的高度；宿主用它决定浮层多高。</summary>
-        internal int PreferredHeight => Math.Max(1, MaxRows) * RowHeight + Dip(8);
+        internal int PreferredHeight => Math.Max(1, MaxRows) * RowHeight + Dip(8) + HintHeight;
 
         /// <summary>
         /// 浮到输入区正上方，宽度与输入区一致；上方空间不够就压缩，至少留一行，
@@ -84,10 +89,11 @@ namespace OpenLoop.App
             BringToFront();
         }
 
-        internal void Open(IReadOnlyList<(string Command, string Description)> matches)
+        internal void Open(IReadOnlyList<(string Command, string Description)> matches, string hint = null)
         {
             items.Clear();
             items.AddRange(matches);
+            _hint = hint ?? "";
             if (items.Count == 0)
             {
                 Close();
@@ -104,6 +110,7 @@ namespace OpenLoop.App
         {
             if (Visible) Visible = false;
             items.Clear();
+            _hint = "";
         }
 
         /// <summary>上下移动选中项；到头就停住，不绕回（配合滚动更直观）。</summary>
@@ -212,6 +219,16 @@ namespace OpenLoop.App
                 int descLeft = padX + commandSize.Width + gap;
                 TextRenderer.DrawText(g, description, Font,
                     new Rectangle(descLeft, top, Math.Max(0, Width - descLeft - padX), RowHeight), UiStyle.Muted,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
+                    | TextFormatFlags.NoPrefix);
+            }
+
+            // 底部提示行（例如参数怎么填）：不属于候选，上下键选不到，只做说明
+            if (_hint.Length > 0)
+            {
+                int top = top0 + rows * RowHeight;
+                TextRenderer.DrawText(g, _hint, Font,
+                    new Rectangle(padX, top, Math.Max(0, Width - padX * 2), RowHeight), UiStyle.Muted,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
                     | TextFormatFlags.NoPrefix);
             }

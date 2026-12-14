@@ -4308,17 +4308,17 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 会话页关掉了：把视图与轮次从内存里放下（重开时 <see cref="EnsureView"/> 按对话文件重建）。
-        /// 只在会话确实停手时做——运行中、旁路在跑、等回调、还在平铺视图里显示、正在往平铺里搬的，
-        /// 视图与 Book 都得留着，否则会打断这一轮或让方块变空。
+        /// 会话页关掉了：视图与轮次从内存里放下（重开时 <see cref="EnsureView"/> 按对话文件重建）。
+        /// 判定与 Loop 侧共用 <see cref="ChatViewBase.CanReleaseView"/>，这里只叠 Worker 特有条件。
         /// </summary>
         private void ReleaseSessionView(Session session)
         {
             if (session?.View is not { } view) return;
-            if (session.State == SessionState.Running || view.AnyBusy || view.SideBusy) return;
-            if (session.Waiting > 0 || session.CollabWaiting > 0) return;
+            // Worker 特有：会话本身的状态（A 侧仍在跑 / 等回调 / 协作）由会话行持有，视图上看不到。
+            // AnyBusy 已含主轮与旁路，这里不重复判 _running。
+            if (session.State == SessionState.Running || session.Waiting > 0 || session.CollabWaiting > 0) return;
             if (InTiled(session)) return;
-            if (view.HasDraft) return;   // 没发出去的草稿/附件会随视图一起丢，留着这一份视图
+            if (!view.CanReleaseView) return;
 
             session.ReleasedTurns = session.Book.Turns.Count;
             session.View = null;
@@ -4328,10 +4328,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// Loop 页关掉了：把视图与轮次从内存里放下（重开时 <see cref="EnsureLoop"/> 按对话文件重建，
-        /// 标题/步数仍在 loops.json 里）。只在确实停手时做——运行中、旁路在跑、还在平铺视图里显示、
-        /// 正在独立窗口里、输入框有草稿的，视图都得留着，否则会打断这一轮或丢未发送内容。
-        /// 与 <see cref="ReleaseSessionView"/> 同一口径，区别只有 Loop 轮跑在 I：壳放掉视图不影响它继续跑。
+        /// Loop 页关掉了：视图与轮次从内存里放下（重开时 <see cref="EnsureLoop"/> 按对话文件重建，
+        /// 标题/步数仍在 loops.json 里）。判定与 Worker 侧共用 <see cref="ChatViewBase.CanReleaseView"/>，
+        /// 这里只叠 Loop 特有条件（等回调、平铺方块、独立窗口）。
         /// 守卫成立时不再一走了之，而是记进 <see cref="_loopReleasePending"/> 由节拍复检（F-d31b9d5b）。
         /// </summary>
         private void ReleaseLoopView(LoopView view)
@@ -4372,18 +4371,12 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 这个 Loop 视图现在能不能放下：运行中/旁路在跑、目标面板有未保存编辑、输入框有草稿、
-        /// 摆在平铺方块或独立窗口里的，都得留着（与 <see cref="ReleaseSessionView"/> 同一口径）。
+        /// 这个 Loop 视图现在能不能放下：共用判据（忙闲/草稿/未保存的目标编辑）之外再加 Loop 特有的
+        /// 「等回调、在平铺方块里、在独立窗口里」——这些状态下壳要看它，放下就等于把它藏起来。
         /// </summary>
         private bool CanReleaseLoopView(LoopView view)
-        {
-            if (view.Busy) return false;
-            if (view.TargetPane is { IsDirty: true }) return false;   // 未保存的目标编辑在控件里，丢掉就没了
-            if (view.HasDraft) return false;
-            if (InTiled(view)) return false;
-            if (_floatingWindows.ContainsKey(view)) return false;
-            return true;
-        }
+            => view.Waiting == 0 && view.CollabWaiting == 0 && !InTiled(view)
+               && !_floatingWindows.ContainsKey(view) && view.CanReleaseView;
 
         /// <summary>
         /// 视图放下后连它的空 TabPage 一起收掉（已从标签栏移除、无父级时）：留着它等于留着一条

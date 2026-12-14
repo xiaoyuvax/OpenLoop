@@ -329,6 +329,8 @@ namespace OpenLoop.App
         private DateTime _skillsAt;
         /// <summary>浮层当前列的是 @ 会话（否则是 / 命令）：选中后替换 @token 而不是整段输入。</summary>
         private bool _mentionMode;
+        /// <summary>浮层当前列的是某条命令的参数（<c>/tcf docs\</c> 这种）：选中后只替换那个词。</summary>
+        private CommandArgs.Fragment _argFragment;
 
         /// <summary>启用中的技能也进「/」列表；30 秒内复用上次结果，避免每敲一个字都去问 I。</summary>
         protected void EnsureSkillCommands()
@@ -354,13 +356,15 @@ namespace OpenLoop.App
             });
         }
 
-        /// <summary>输入以 / 开头且还没写参数时列命令；末尾是 @token 时列同工作区其他会话。</summary>
+        /// <summary>输入以 / 开头且还没写参数时列命令；某条带参数命令后面写参数时列该词的候选；末尾是 @token 时列同工作区其他会话。</summary>
         protected void UpdateCommandPopup()
         {
             string text = ComposerInput?.Text ?? "";
             bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
             _cmdMatches.Clear();
             _mentionMode = false;
+            _argFragment = null;
+            string hint = "";
             if (want)
             {
                 EnsureSkillCommands();
@@ -372,6 +376,13 @@ namespace OpenLoop.App
                         && command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
                         _cmdMatches.Add(command);
             }
+            else if (CommandArgs.Detect(text, out var fragment))
+            {
+                var (items, argHint) = CommandArgs.Items(fragment, ComposerWorkspace);
+                _argFragment = items.Count > 0 ? fragment : null;
+                _cmdMatches.AddRange(items);
+                hint = argHint;
+            }
             else if (MentionPicker.Detect(text) is { } mention)
             {
                 _mentionMode = true;
@@ -381,21 +392,24 @@ namespace OpenLoop.App
             if (_cmdMatches.Count == 0)
             {
                 _mentionMode = false;
+                _argFragment = null;
                 CommandPopupControl.Close();
                 return;
             }
 
-            CommandPopupControl.Open(_cmdMatches);
+            CommandPopupControl.Open(_cmdMatches, hint);
             CommandPopupControl.PlaceAbove(InputArea);
         }
 
-        /// <summary>选中命令/会话：命令整段替换，@ 只替换末尾那个 token。</summary>
+        /// <summary>选中命令/会话/参数：命令整段替换，@ 与命令参数只替换对应那个词。</summary>
         protected void OnCommandAccepted(string command)
         {
-            string text = _mentionMode ? ComposerInput?.Text ?? "" : "";
+            string text = _mentionMode || _argFragment != null ? ComposerInput?.Text ?? "" : "";
             if (_mentionMode && MentionPicker.Detect(text) is { } mention) text = text[..mention.Start];
+            text = _argFragment != null ? CommandArgs.Complete(text, _argFragment, command) : text + command + " ";
             _mentionMode = false;
-            ComposerInput.Text = text + command + " ";
+            _argFragment = null;
+            ComposerInput.Text = text;
             ComposerInput.SelectionStart = ComposerInput.Text.Length;
             ComposerInput.Focus();
         }
@@ -434,6 +448,31 @@ namespace OpenLoop.App
         protected bool _running;
         /// <summary>上下文压缩进行中（同一时刻只允许一次）。</summary>
         protected bool _compacting;
+
+        /// <summary>
+        /// 关标签页时能不能把视图与轮次从内存里放下（Worker/Loop 同一套判据，宿主再叠自己的条件）：
+        /// 主轮或旁路还在跑、正在压缩、输入框有未发送的草稿/附件/正在编辑的排队项、
+        /// 目标面板有未保存编辑的，都不能放——放下就丢了，或打断正在进行的事。
+        /// </summary>
+        internal bool CanReleaseView
+            => !_running && !SideWorkSlot.Busy && !_compacting && !HasDraft && TargetSlot is not { IsDirty: true };
+
+        /// <summary>右侧旁路（/btw）视图：忙闲判断与释放判据共用。</summary>
+        protected abstract SideWorkView SideWorkSlot { get; }
+
+        /// <summary>目标编辑面板：有未保存编辑时不能放下视图（编辑内容只在控件里）。</summary>
+        private protected abstract TargetPane TargetSlot { get; }
+
+        /// <summary>
+        /// 输入框里还有没发出去的内容（草稿 / 附件 / 正在编辑的排队项）：释放视图会丢掉它们，宿主据此跳过回收。
+        /// </summary>
+        internal bool HasDraft => ComposerInput.Text.Length > 0 || _attachments.Count > 0 || _editing != null;
+
+        /// <summary>主轮或右侧旁路还在跑（换 A/I 会一起中断，释放视图也会打断旁路）。</summary>
+        internal bool AnyBusy => _running || SideWorkSlot.Busy;
+
+        /// <summary>只有右侧旁路在跑。</summary>
+        internal bool SideBusy => SideWorkSlot.Busy;
 
         /// <summary>输入框控件（设计器字段）。</summary>
         internal abstract AntdUI.Input ComposerInput { get; }

@@ -3287,6 +3287,48 @@
   <data name="TargetCommandFileDesc" xml:space="preserve">
     <value>/tcf [路径]：不带路径打开工作区文件夹；路径可模糊（plan.md、docs/plan.md 都行），文件夹进文件夹管理器、文件按类型打开；打开后直接说要求即可</value>
   </data>
+  <data name="TargetArgHint" xml:space="preserve">
+    <value>直接写路径名即可（可模糊）；Tab/回车补全，文件夹补完后接着往里写</value>
+  </data>
+  <data name="TargetPathFolderRow" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="TargetPathFileRow" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="AgentsmdArgHint" xml:space="preserve">
+    <value>/agentsmd [2|global] &lt;要求&gt;；不带参数打开编辑器</value>
+  </data>
+  <data name="AgentsmdArgNotes" xml:space="preserve">
+    <value>改 AGENTS.2.md（约定细则）</value>
+  </data>
+  <data name="AgentsmdArgGlobal" xml:space="preserve">
+    <value>改全局 AGENTS.md（跨工作区）</value>
+  </data>
+  <data name="InitArgHint" xml:space="preserve">
+    <value>/init [bot] [--force]；不带参数初始化工作区</value>
+  </data>
+  <data name="InitArgBot" xml:space="preserve">
+    <value>Bot 体检</value>
+  </data>
+  <data name="InitArgForce" xml:space="preserve">
+    <value>覆盖已存在的文件（留 .bak）</value>
+  </data>
+  <data name="NewArgHint" xml:space="preserve">
+    <value>/new [host] [首条消息]；不带参数开空会话</value>
+  </data>
+  <data name="NewArgHost" xml:space="preserve">
+    <value>开一个新的 Loop 会话</value>
+  </data>
+  <data name="ReportArgHint" xml:space="preserve">
+    <value>/report [工作区名|host] &lt;观察&gt;；不带工作区名记本工作区</value>
+  </data>
+  <data name="ReportArgTarget" xml:space="preserve">
+    <value>记到这个工作区的 findings</value>
+  </data>
+  <data name="PuppetArgHint" xml:space="preserve">
+    <value>/puppet &lt;action&gt; [参数]；不带参数打开右侧 Action 清单</value>
+  </data>
   <data name="TargetBannerFolder" xml:space="preserve">
     <value>这是文件夹目标：左栏的树随磁盘实时变化。右键可以新建 / 重命名 / 删除，也可以让 agent 经 TargetFolder* 动作操作——改动直接落盘、立即生效，没有「保存」这一步。</value>
   </data>

@@ -3281,6 +3281,48 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetCommandFileDesc" xml:space="preserve">
     <value>/tcf [path]: no path opens the workspace folder; the path can be fuzzy (plan.md, docs/plan.md both work); folders open the folder manager, files open by type; after it opens just state what you want</value>
   </data>
+  <data name="TargetArgHint" xml:space="preserve">
+    <value>Type the path directly (fuzzy is fine); Tab/Enter completes, a folder completes with a separator so you can keep typing</value>
+  </data>
+  <data name="TargetPathFolderRow" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="TargetPathFileRow" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="AgentsmdArgHint" xml:space="preserve">
+    <value>/agentsmd [2|global] &lt;request&gt;; no argument opens the editor</value>
+  </data>
+  <data name="AgentsmdArgNotes" xml:space="preserve">
+    <value>Edit AGENTS.2.md (detailed conventions)</value>
+  </data>
+  <data name="AgentsmdArgGlobal" xml:space="preserve">
+    <value>Edit the global AGENTS.md (all workspaces)</value>
+  </data>
+  <data name="InitArgHint" xml:space="preserve">
+    <value>/init [bot] [--force]; no argument initializes the workspace</value>
+  </data>
+  <data name="InitArgBot" xml:space="preserve">
+    <value>Bot checkup</value>
+  </data>
+  <data name="InitArgForce" xml:space="preserve">
+    <value>Overwrite existing files (keeps .bak)</value>
+  </data>
+  <data name="NewArgHint" xml:space="preserve">
+    <value>/new [host] [first message]; no argument opens an empty session</value>
+  </data>
+  <data name="NewArgHost" xml:space="preserve">
+    <value>Open a new Loop session</value>
+  </data>
+  <data name="ReportArgHint" xml:space="preserve">
+    <value>/report [workspace|host] &lt;observation&gt;; without a workspace it records to this one</value>
+  </data>
+  <data name="ReportArgTarget" xml:space="preserve">
+    <value>Record into this workspace's findings</value>
+  </data>
+  <data name="PuppetArgHint" xml:space="preserve">
+    <value>/puppet &lt;action&gt; [params]; no argument opens the Action list on the right</value>
+  </data>
   <data name="TargetBannerFolder" xml:space="preserve">
     <value>This is a folder target: the tree follows the disk live. Right-click to create / rename / delete, or let the agent use the TargetFolder* actions — changes are written immediately, there is no Save step.</value>
   </data>

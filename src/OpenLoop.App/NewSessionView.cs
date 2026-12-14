@@ -32,8 +32,15 @@ namespace OpenLoop.App
         private bool _gripHot;
         private readonly List<string> _attachments = [];
         private readonly List<(string Command, string Description)> _cmdMatches = [];
+        /// <summary>浮层列的是命令参数、而这一段已经写成一项：回车执行，不再只补全。</summary>
+        private bool ArgExact()
+            => CommandArgs.Detect(_txtInput.Text ?? "", out var fragment)
+                && CommandArgs.IsExact(fragment, _project);
+
         /// <summary>浮层当前列的是 @ 会话（否则是 / 命令）：选中后替换 @token 而不是整段输入。</summary>
         private bool _mentionMode;
+        /// <summary>浮层当前列的是某条命令的参数：选中后只替换那个词。</summary>
+        private CommandArgs.Fragment _argFragment;
 
         /// <summary>同工作区已有会话（宿主注入）：@ 引用候选的数据源。</summary>
         internal Func<IReadOnlyList<Session>> Sessions { get; set; }
@@ -406,8 +413,8 @@ namespace OpenLoop.App
 
         private void OnSend(object sender, EventArgs e)
         {
-            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去（已敲全的命令直接发）
-            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); return; }
+            // 联想浮层开着时点发送等同回车：先选中，不把「@…」「/…」当正文发出去（已敲全的命令/参数直接发）
+            if (_cmdPopup.IsOpen && !_cmdPopup.IsExact(_txtInput.Text) && !ArgExact()) { _cmdPopup.Accept(); return; }
             string text = _txtInput.Text?.Trim() ?? "";
             // 只挂附件、不写字也是合法消息（与对话页同一口径）
             if (text.Length == 0 && _attachments.Count == 0)
@@ -456,7 +463,7 @@ namespace OpenLoop.App
                 if (e.KeyData == Keys.Up) { _cmdPopup.MoveSelection(-1); e.Result = false; return; }
                 if (e.KeyData == Keys.Escape) { _cmdPopup.Close(); e.Result = false; return; }
                 if ((e.KeyData & Keys.KeyCode) == Keys.Tab) { _cmdPopup.Accept(); e.Result = false; return; }
-                if (e.KeyData == Keys.Enter && !_cmdPopup.IsExact(_txtInput.Text)) { _cmdPopup.Accept(); e.Result = false; return; }
+                if (e.KeyData == Keys.Enter && !_cmdPopup.IsExact(_txtInput.Text) && !ArgExact()) { _cmdPopup.Accept(); e.Result = false; return; }
             }
             if (e.KeyData == Keys.Up && ComposerKeys.MoveToFirstLineStart(_txtInput))
             {
@@ -473,19 +480,28 @@ namespace OpenLoop.App
             OnSend(sender, EventArgs.Empty);
         }
 
-        /// <summary>输入以 / 开头且还没写参数时列命令；末尾是 @token 时列同工作区其他会话。</summary>
+        /// <summary>输入以 / 开头且还没写参数时列命令；某条带参数命令后面写参数时列该词的候选；末尾是 @token 时列同工作区其他会话。</summary>
         private void UpdateCommandPopup()
         {
             string text = _txtInput.Text ?? "";
             bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
             _cmdMatches.Clear();
             _mentionMode = false;
+            _argFragment = null;
+            string hint = "";
             if (want)
             {
                 foreach (var command in SessionView.Commands)
                     if (!string.Equals(command.Command, "/bot-init", StringComparison.OrdinalIgnoreCase)
                         && command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
                         _cmdMatches.Add(command);
+            }
+            else if (CommandArgs.Detect(text, out var fragment))
+            {
+                var (items, argHint) = CommandArgs.Items(fragment, _project);
+                _argFragment = items.Count > 0 ? fragment : null;
+                _cmdMatches.AddRange(items);
+                hint = argHint;
             }
             else if (MentionPicker.Detect(text) is { } mention)
             {
@@ -496,22 +512,25 @@ namespace OpenLoop.App
             if (_cmdMatches.Count == 0)
             {
                 _mentionMode = false;
+                _argFragment = null;
                 _cmdPopup.Close();
                 return;
             }
 
-            _cmdPopup.Open(_cmdMatches);
+            _cmdPopup.Open(_cmdMatches, hint);
             _cmdPopup.PlaceAbove(_txtInput);   // 浮层挂在整页上，锚点按输入框的屏幕位置换算
             _cmdPopup.BringToFront();
         }
 
-        /// <summary>选中命令/会话：命令整段替换，@ 只替换末尾那个 token。</summary>
+        /// <summary>选中命令/会话/参数：命令整段替换，@ 与命令参数只替换对应那个词。</summary>
         private void OnCommandAccepted(string command)
         {
-            string text = _mentionMode ? _txtInput.Text ?? "" : "";
+            string text = _mentionMode || _argFragment != null ? _txtInput.Text ?? "" : "";
             if (_mentionMode && MentionPicker.Detect(text) is { } mention) text = text[..mention.Start];
+            text = _argFragment != null ? CommandArgs.Complete(text, _argFragment, command) : text + command + " ";
             _mentionMode = false;
-            _txtInput.Text = text + command + " ";
+            _argFragment = null;
+            _txtInput.Text = text;
             _txtInput.SelectionStart = _txtInput.Text.Length;
             _txtInput.Focus();
         }

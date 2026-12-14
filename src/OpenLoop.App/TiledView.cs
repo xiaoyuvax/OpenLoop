@@ -458,8 +458,9 @@ namespace OpenLoop.App
             };
             cmds.Accepted += command =>
             {
-                // 选中后把命令名补进输入框（TextChanged 会自己收起浮层），焦点留在输入框
-                input.Text = command + " ";
+                // 选中后把命令名/参数补进输入框（TextChanged 会自己收起浮层），焦点留在输入框
+                input.Text = tile.Arg != null ? CommandArgs.Complete(input.Text ?? "", tile.Arg, command) : command + " ";
+                tile.Arg = null;
                 input.SelectionStart = input.Text.Length;
                 input.Focus();
             };
@@ -576,8 +577,8 @@ namespace OpenLoop.App
                 bool ctrl = e.KeyData == (Keys.Control | Keys.Enter);
                 if (e.KeyData != Keys.Enter && !ctrl) return;
                 e.Result = false;
-                // 联想浮层开着且还没敲全命令：这一下只补全，不发送（与主输入框一致）
-                if (cmds.IsOpen && !cmds.IsExact(input.Text)) { cmds.Accept(); return; }
+                // 联想浮层开着且还没敲全命令/参数：这一下只补全，不发送（与主输入框一致）
+                if (cmds.IsOpen && !cmds.IsExact(input.Text) && !ArgExact(tile)) { cmds.Accept(); return; }
                 // 与主输入框同一套键位语义：Enter=本步后发送（软打断），Ctrl+Enter=本轮后发送（入队）
                 SendFromTile(tile, immediate: !ctrl);
             };
@@ -812,8 +813,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 方块输入框的命令联想：以 / 开头且还没写参数时列本角色的命令表 + 启用中的技能。
-        /// 列的是提示，不拦发送；确认后把命令名补进输入框（与主输入框同一套语义）。
+        /// 方块输入框的联想：以 / 开头且还没写参数时列本角色的命令表 + 启用中的技能；
+        /// 某条带参数命令后面写参数时列该词的候选（与主输入框同一套，<see cref="CommandArgs"/>）。
+        /// 列的是提示，不拦发送；确认后把命令名/参数补进输入框。
         /// </summary>
         private void UpdateCommands(TileBox tile)
         {
@@ -823,7 +825,20 @@ namespace OpenLoop.App
             bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
             if (!want)
             {
-                popup.Close();
+                if (!CommandArgs.Detect(text, out var fragment))
+                {
+                    popup.Close();
+                    return;
+                }
+                var (argItems, hint) = CommandArgs.Items(fragment, WorkspaceOf(tile.Item));
+                if (argItems.Count == 0)
+                {
+                    popup.Close();
+                    return;
+                }
+                tile.Arg = fragment;
+                popup.Open(argItems, hint);
+                PlaceCommands(tile);
                 return;
             }
 
@@ -842,6 +857,7 @@ namespace OpenLoop.App
                 popup.Close();
                 return;
             }
+            tile.Arg = null;
             popup.Open(matches);
             PlaceCommands(tile);
         }
@@ -853,6 +869,11 @@ namespace OpenLoop.App
             if (popup == null || !popup.IsOpen) return;
             popup.PlaceAbove(tile.Popup is { Visible: true } queue ? queue : tile.Input);
         }
+
+        /// <summary>浮层列的是命令参数、而这一段已经写成一项：回车应当直接发送，不再只补全。</summary>
+        private static bool ArgExact(TileBox tile)
+            => CommandArgs.Detect(tile.Input.Text ?? "", out var fragment)
+                && CommandArgs.IsExact(fragment, WorkspaceOf(tile.Item));
 
         /// <summary>本角色的命令表：Worker 与 Loop 各用自己那一份（与主输入框同源）。</summary>
         private static (string Command, string Description)[] CommandsOf(object owner) => owner switch
@@ -1283,6 +1304,8 @@ namespace OpenLoop.App
             /// <summary>标题行关闭按钮：高亮态图标转浅色。</summary>
             public AntdUI.Button Close { get; set; }
             public AntdUI.Input Input { get; set; }
+            /// <summary>浮层当前列的是命令参数时的片段（用于只替换那个词）；null = 列的是命令名。</summary>
+            public CommandArgs.Fragment Arg { get; set; }
             /// <summary>标题条（Panel）：状态高亮时背景跟着状态色一起变。</summary>
             public Panel Bar { get; set; }
             /// <summary>当前状态色（Transparent = 普通）：标题栏底色与外框高亮共用这一个值。</summary>
