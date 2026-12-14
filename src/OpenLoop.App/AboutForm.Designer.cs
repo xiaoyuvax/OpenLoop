@@ -16,6 +16,8 @@ namespace OpenLoop.App
         private AntdUI.TabPage _tabReadme;
         private AntdUI.Input _txtVersions;
         private AntdUI.Button _btnRollback;
+        private AntdUI.Button _btnPullLatest;
+        private FlowLayoutPanel _actions;
         private AntdUI.Label _lblStatus;
         private Panel _readmeHost;
         private ToolTip _tips;
@@ -50,6 +52,8 @@ namespace OpenLoop.App
             _btnRollback = new AntdUI.Button();
             _lblStatus = new AntdUI.Label();
             _readmeHost = new Panel();
+            _btnPullLatest = new AntdUI.Button();
+            _actions = new FlowLayoutPanel();
 
             SuspendLayout();
 
@@ -109,7 +113,7 @@ namespace OpenLoop.App
             _right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _right.Margin = new Padding(16, 0, 0, 0);
 
-            // 组件版本 / Readme.md 两个页签；与设置页、Harness 页同一套卡片外观
+            // 组件版本 / 自述文件两个页签；与设置页、Harness 页同一套卡片外观
             _tabs.Dock = DockStyle.Fill;
             _tabs.Type = AntdUI.TabType.Card;
             _tabs.Gap = 18;
@@ -145,6 +149,22 @@ namespace OpenLoop.App
             _btnRollback.Margin = new Padding(0, 0, 0, 0);
             _btnRollback.Click += OnRollback;
 
+            // 当前版本已经不能用时用：从 GitHub / Gitee 拉最新官方源码，再走迭代换版
+            _btnPullLatest.Text = Localization.T("AboutPullLatest");
+            _btnPullLatest.Ghost = true;
+            _btnPullLatest.Radius = 8;
+            _btnPullLatest.AutoSize = true;
+            _btnPullLatest.MinimumSize = new Size(172, 32);
+            _btnPullLatest.Margin = new Padding(8, 0, 0, 0);
+            _btnPullLatest.Click += OnPullLatest;
+
+            // 两个按钮同一行：退回在左、拉最新在右，换行由 FlowLayoutPanel 负责
+            _actions.AutoSize = true;
+            _actions.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _actions.WrapContents = false;
+            _actions.FlowDirection = FlowDirection.LeftToRight;
+            _actions.Margin = new Padding(0);
+
             _lblStatus.AutoSize = true;
             _lblStatus.Font = new Font("Segoe UI", 9F);
             _lblStatus.ForeColor = UiStyle.Muted;
@@ -169,7 +189,9 @@ namespace OpenLoop.App
             _tabs.Pages.Add(_tabReadme);
 
             _right.Controls.Add(_tabs, 0, 0);
-            _right.Controls.Add(_btnRollback, 0, 1);
+            _actions.Controls.Add(_btnRollback);
+            _actions.Controls.Add(_btnPullLatest);
+            _right.Controls.Add(_actions, 0, 1);
             _right.Controls.Add(_lblStatus, 0, 2);
 
             _root.Controls.Add(_side, 0, 0);
@@ -196,9 +218,9 @@ namespace OpenLoop.App
         {
             if (!IsHandleCreated || _btnRollback.IsDisposed || !_btnRollback.IsHandleCreated || !_btnRollback.Visible) return;
             int left = (_side.ClientSize.Width - _btnRepo.Width) / 2;
-            // 把退回按钮换算到 _side 客户区，取两者垂直中心一致（跨 TableLayoutPanel 层级，兼容高度差）。
-            var r = _side.PointToClient(_btnRollback.PointToScreen(Point.Empty));
-            int top = r.Y + (_btnRollback.Height - _btnRepo.Height) / 2;
+            // 把按钮行换算到 _side 客户区，取两者垂直中心一致（跨 TableLayoutPanel 层级，兼容高度差）。
+            var r = _side.PointToClient(_actions.PointToScreen(Point.Empty));
+            int top = r.Y + (_actions.Height - _btnRepo.Height) / 2;
             int bottomMargin = _side.ClientSize.Height - (_btnRepo.Height + (int)Math.Round(12 * DeviceDpi / 96.0));
             top = Math.Min(Math.Max(top, 0), Math.Max(0, bottomMargin));
             // 只在真的变了才设：否则在 Layout 事件里改 Location 会再触发一次布局。

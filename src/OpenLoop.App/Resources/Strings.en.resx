@@ -96,7 +96,30 @@
 Allow?</value>
   </data>
   <data name="AboutReadme" xml:space="preserve">
-    <value>Readme.md</value>
+    <value>README</value>
+  </data>
+  <data name="AboutPullLatest" xml:space="preserve">
+    <value>Pull latest source and iterate</value>
+  </data>
+  <data name="AboutPullLatestHint" xml:space="preserve">
+    <value>For when the current build no longer works: fetch the official source from GitHub (Gitee if that fails), align the working tree to it, then iterate. Local changes go to git stash and the previous HEAD keeps a backup branch</value>
+  </data>
+  <data name="AboutPullLatestAsk" xml:space="preserve">
+    <value>Force-align the local source tree to the latest official code (local changes go to git stash, previous HEAD keeps a backup branch), then open the iteration window?
+
+The running build stays unaffected until the iteration succeeds.</value>
+  </data>
+  <data name="拉取最新源码失败" xml:space="preserve">
+    <value>Failed to fetch the latest source</value>
+  </data>
+  <data name="状态: 正在拉取最新源码…" xml:space="preserve">
+    <value>Status: fetching the latest source…</value>
+  </data>
+  <data name="状态: 已拉取最新源码" xml:space="preserve">
+    <value>Status: latest source fetched, opening the iteration window</value>
+  </data>
+  <data name="状态: 拉取最新源码失败" xml:space="preserve">
+    <value>Status: fetching the latest source failed</value>
   </data>
   <data name="AboutReadmeFailed" xml:space="preserve">
     <value>Failed to read Readme: </value>

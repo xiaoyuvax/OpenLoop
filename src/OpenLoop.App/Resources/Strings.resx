@@ -99,7 +99,30 @@
     <value>需要确认</value>
   </data>
   <data name="AboutReadme" xml:space="preserve">
-    <value>Readme.md</value>
+    <value>自述文件</value>
+  </data>
+  <data name="AboutPullLatest" xml:space="preserve">
+    <value>拖最新原仓源码并迭代</value>
+  </data>
+  <data name="AboutPullLatestHint" xml:space="preserve">
+    <value>当前版本已经不能用时用：从 GitHub（拉不动就换 Gitee）拉官方最新源码对齐工作树，再走迭代换版。本机改动会存进 git stash，原 HEAD 留一个备份分支</value>
+  </data>
+  <data name="AboutPullLatestAsk" xml:space="preserve">
+    <value>把本机源码工作树强制对齐官方最新代码（本机改动存进 git stash，原 HEAD 留备份分支），随后打开迭代窗口换版？
+
+当前正在跑的程序在这次换版成功前不受影响。</value>
+  </data>
+  <data name="拉取最新源码失败" xml:space="preserve">
+    <value>拉取最新源码失败</value>
+  </data>
+  <data name="状态: 正在拉取最新源码…" xml:space="preserve">
+    <value>状态: 正在拉取最新源码…</value>
+  </data>
+  <data name="状态: 已拉取最新源码" xml:space="preserve">
+    <value>状态: 已拉取最新源码，正在打开迭代窗口</value>
+  </data>
+  <data name="状态: 拉取最新源码失败" xml:space="preserve">
+    <value>状态: 拉取最新源码失败</value>
   </data>
   <data name="AboutReadmeFailed" xml:space="preserve">
     <value>读取 Readme 失败：</value>

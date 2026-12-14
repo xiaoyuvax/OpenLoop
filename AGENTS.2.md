@@ -151,6 +151,7 @@
 - `AntdUI.Label` 带 `PrefixSvg` 时默认 `IconGap=0`，会与文字重叠，显式设 `IconGap`。
 - `AntdUI` 控件放进 `FlowLayoutPanel` 时不能设 `Dock=Fill`（没有可用宽度可依，会缩成 0 尺寸）；长说明文字不要用 `AutoSize` 单行标签（首选宽度远超可用区、被裁掉半边），给它固定宽度并允许换行。
 - 模型很多（数百个）时 `Select` 只放过滤后的列表；免费模型用绿点 + 「免费」副标题标识。
+- 已有窗口的单例入口一律走 `WindowFocus.ShowOrActivate(form, owner)`，不要只写 `Activate()`：单靠 `Activate()` 唤不回最小化/隐藏/压在后面的窗口，用户点了按钮看不到变化就以为按钮失灵（`BringToFront()` 单独用也不还原最小化）。新增「点按钮打开已存在窗口」的入口照这条写。
 - 新增 `ChatFlowControl` 必须在 `InitializeComponent()` 后、`Bind` 前显式设 `ChatFont`——它不是 `Control.Font`，字体遍历/`Font` 赋值不会自动覆盖。
 - 给 `FastColoredTextBox` 赋比例字体（雅黑/Segoe 等非等宽）前必须先设 `AllowProportionalFont = true`：FCTB 2.19.2 起构造期 `SetFont` 直接抛异常，整个视图构造失败（会话/Loop tab 打不开）；等宽代码场景（Consolas）不受影响。
 - 新控件的颜色统一从 `UiStyle` 取，不写死 `Color.X`；自绘控件跟随主题。

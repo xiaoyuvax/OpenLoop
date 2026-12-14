@@ -18,6 +18,10 @@ namespace OpenLoop.Shell
             if (ShellUpdate.IsRestartRequested(args))
                 return ShellUpdate.Restart(args);
 
+            // 命令行恢复（与 Windows 壳同一份实现）：界面/服务起不来时的两条出路
+            if (RecoveryCli.IsRequested(args))
+                return RecoveryCli.Run(args);
+
             // 更新过的版本记在 current.json：先看它，再看随包 backends/（与 Windows 壳一致）
             var store = new VersionStore();
 

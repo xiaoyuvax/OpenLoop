@@ -32,6 +32,14 @@ namespace OpenLoop.Service.Source
     }
 
     /// <summary>
+    /// 强制对齐官方最新源码的结果：成功了带上来源地址、提交号与拉到之后的源码版本；
+    /// <see cref="Backup"/> 是留在本机的原 HEAD 分支，<see cref="Stashed"/> 说明本机改动进了 stash（都能找回）。
+    /// </summary>
+    public sealed record LatestPull(
+        bool Ok, string Detail, string Url = "", string Commit = "", string Version = "",
+        string Backup = "", bool Stashed = false);
+
+    /// <summary>
     /// 启动时的源码同步：开发布局直接用同级组件仓库，安装布局才克隆/更新到 src\；
     /// 比较 OpenLoop 源码版本与运行版本（组件只报提交号）。
     /// 只 fetch 不 reset——工作树里可能有 Loop 的改动。
@@ -338,6 +346,74 @@ namespace OpenLoop.Service.Source
 
         /// <summary>计划阶段实测推送能力的超时秒数（说明文字里也用它，别写两份）。</summary>
         private const int PushVerifySeconds = 8;
+
+        /// <summary>
+        /// 官方源码地址的尝试顺序（GitHub 在前，Gitee 镜像在后）：只对「拖最新原仓源码」用，
+        /// 不受本机 origin 是 fork 的影响——这个动作要的就是官方最新代码。
+        /// </summary>
+        internal static IReadOnlyList<string> LatestCandidates()
+        {
+            var list = new List<string> { OpenLoopUrl };
+            foreach (string url in Backups(OpenLoopUrl))
+                if (!SameAddress(list[0], url)) list.Add(url);
+            return list;
+        }
+
+        /// <summary>
+        /// 把本机源码工作树强制对齐到官方最新代码（GitHub 拉不动就换 Gitee）。
+        /// 当前版本已经不能用时用它：本机改动先进 stash、原 HEAD 留一个备份分支，然后 hard reset，
+        /// 所以拉完可以完整找回；两个官方地址都拉不动才失败，且失败时不改工作树。
+        /// </summary>
+        public static async Task<LatestPull> PullLatestAsync(CancellationToken ct = default)
+        {
+            string root = SourceRoot;
+            if (!await GitOkAsync(ct))
+                return new(false, "找不到 git：装上 git 并在 PATH 里后再试");
+            if (!Directory.Exists(Path.Combine(root, ".git")))
+                return new(false, $"源码目录不是 git 工作树（{root}）：这里不动手，请重新安装或手动克隆后再试");
+
+            string fetched = "";
+            var failures = new List<string>();
+            foreach (string url in LatestCandidates())
+            {
+                var fetch = await GitAsync(["-C", root, "fetch", "--depth", "1", url, "HEAD"],
+                    ct, TimeSpan.FromMinutes(5));
+                if (fetch.Ok)
+                {
+                    fetched = url;
+                    break;
+                }
+                failures.Add($"{url}：{FirstLine(fetch.Error)}");
+            }
+            if (fetched.Length == 0)
+                return new(false, "官方最新源码拉不下来（" + string.Join("；", failures) + "）");
+
+            string backup = "openloop-backup-" + DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss");
+            string head = (await GitAsync(["-C", root, "rev-parse", "--verify", "HEAD"], ct)).Out.Trim();
+            bool hasHead = head.Length > 0;
+            if (hasHead)
+                await GitAsync(["-C", root, "branch", "-f", backup, "HEAD"], ct);
+
+            bool stashed = false;
+            var stash = await GitAsync(["-C", root, "stash", "push", "--include-untracked",
+                "-m", "拖最新源码前的本机改动"], ct, TimeSpan.FromMinutes(2));
+            if (stash.Ok && !stash.Out.Contains("No local changes", StringComparison.OrdinalIgnoreCase))
+                stashed = true;
+
+            var reset = await GitAsync(["-C", root, "reset", "--hard", "FETCH_HEAD"], ct, TimeSpan.FromMinutes(2));
+            if (!reset.Ok)
+                return new(false, "拉下来了但切不过去：" + FirstLine(reset.Error), fetched,
+                    Keep(backup, hasHead), "", Keep(backup, hasHead), stashed);
+
+            string commit = (await GitAsync(["-C", root, "rev-parse", "--short", "HEAD"], ct)).Out.Trim();
+            string version = SourceVersion(root);
+            string detail = $"已对齐 {fetched} 的 {commit}" + (version.Length > 0 ? $"（源码版本 {version}）" : "")
+                            + (stashed ? "；本机改动已存进 git stash" : "")
+                            + (hasHead ? $"；原 HEAD 备份分支 {backup}" : "");
+            return new(true, detail, fetched, commit, version, hasHead ? backup : "", stashed);
+        }
+
+        private static string Keep(string backup, bool hasHead) => hasHead ? backup : "";
 
         /// <summary>克隆或 fetch 一个仓库；失败时返回具体的失败状态，成功返回 null。</summary>
         private static async Task<SourceCheck> SyncAsync(string url, string root, CancellationToken ct)

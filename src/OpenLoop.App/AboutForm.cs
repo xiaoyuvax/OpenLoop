@@ -16,6 +16,10 @@ namespace OpenLoop.App
     public partial class AboutForm : Form
     {
         private bool _rollingBack;
+        private bool _pulling;
+
+        /// <summary>「拖最新原仓源码并迭代」已把源码对齐到官方最新：关窗后由 MainForm 接着弹出迭代窗口。</summary>
+        internal bool PullLatestRequested { get; private set; }
 
         public AboutForm()
         {
@@ -33,8 +37,9 @@ namespace OpenLoop.App
             _btnRollback.Text = Localization.T("退回上一个版本");
             _tips.SetToolTip(_btnRollback,
                 Localization.T("把 A/I 退回上一版本，壳保持当前版本（没有上一版本时不可用）"));
+            _tips.SetToolTip(_btnPullLatest, Localization.T("AboutPullLatestHint"));
             _tips.SetToolTip(_btnRepo, Localization.T("AboutRepoHint"));
-            SyncRollback();
+            SyncButtons();
             // Readme 的四周留白用宿主 Panel 的 Padding 实现，MarkdownTextBox 按自己的客户区折行。
             // 原先用 EM_SETRECT + 关开 WordWrap 强制重排：切换 WordWrap 会重建句柄，重建又触发
             // Resize → 120ms 定时器 → 再重排，成了死循环，文字与鼠标指针因此一直闪。
@@ -133,6 +138,61 @@ namespace OpenLoop.App
 
         private void SyncRollback() => _btnRollback.Enabled = !_rollingBack && RollbackTargets().Count > 0;
 
+        private void SyncButtons()
+        {
+            SyncRollback();
+            _btnPullLatest.Enabled = !_rollingBack && !_pulling;
+        }
+
+        /// <summary>
+        /// 拖最新原仓源码并迭代：当前版本已经不能用时的兜底入口。
+        /// 先把源码工作树强制对齐官方最新（GitHub → Gitee），成功就关窗并让 MainForm 弹迭代窗口；
+        /// 失败只把原因写进状态行，不动工作树、不悄悄换版。
+        /// </summary>
+        private async void OnPullLatest(object sender, EventArgs e)
+        {
+            if (_pulling || _rollingBack) return;
+            if (MessageBox.Show(this, Localization.T("AboutPullLatestAsk"),
+                    Localization.T("AboutPullLatest"),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+
+            _pulling = true;
+            SyncButtons();
+            _lblStatus.Text = Localization.T("状态: 正在拉取最新源码…");
+            try
+            {
+                var pull = await OpenLoop.Service.Source.SourceSync.PullLatestAsync();
+                if (!pull.Ok)
+                {
+                    _lblStatus.Text = Localization.T("状态: 拉取最新源码失败");
+                    AppLog.Error("拉取最新源码失败：" + pull.Detail);
+                    AppNotify.error(this, Localization.T("拉取最新源码失败"), pull.Detail,
+                        AntdUI.TAlignFrom.TR, null, 6);
+                    return;
+                }
+
+                AppLog.Info("已拉取最新源码：" + pull.Detail);
+                _lblStatus.Text = Localization.T("状态: 已拉取最新源码");
+                _txtVersions.Text = VersionSummary();
+                PullLatestRequested = true;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("拉取最新源码失败", ex);
+                _lblStatus.Text = Localization.T("状态: 拉取最新源码失败");
+                AppNotify.error(this, Localization.T("拉取最新源码失败"), ex.Message,
+                    AntdUI.TAlignFrom.TR, null, 6);
+            }
+            finally
+            {
+                _pulling = false;
+                SyncButtons();
+            }
+        }
+
         /// <summary>
         /// 项目仓库地址：优先本机 origin（开发布局下是真实仓库），读不到回退官方 GitHub 地址。
         /// git 不可用或仓库没配 origin 时不阻塞（按钮仍可用，指向官方）。
@@ -175,16 +235,16 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// Readme.md 渲染（与右侧文件预览同一个 MarkdownTextBox）：
-        /// 优先本仓库 README.md，缺了就 README.zh-CN.md，都没有就显示缺失说明（不弹错）。
+        /// Readme 渲染（与右侧文件预览同一个 MarkdownTextBox）：
+        /// 按界面语言取本仓库 README.md（英文）/ README.zh-CN.md（中文），另一种存在时兜底，都没有就显示缺失说明（不弹错）。
         /// </summary>
         private void LoadReadme()
         {
             string root = OpenLoop.Service.Source.LoopScope.SourceRoot;
-            string readme = Path.Combine(root, "README.md");
+            string readme = Path.Combine(root, Localization.IsEnglish ? "README.md" : "README.zh-CN.md");
             if (!File.Exists(readme))
             {
-                readme = Path.Combine(root, "README.zh-CN.md");
+                readme = Path.Combine(root, Localization.IsEnglish ? "README.zh-CN.md" : "README.md");
             }
             if (!File.Exists(readme))
             {
@@ -246,7 +306,7 @@ namespace OpenLoop.App
                 return;
 
             _rollingBack = true;
-            SyncRollback();
+            SyncButtons();
             _lblStatus.Text = Localization.T("状态: 正在退回…");
             try
             {
@@ -273,7 +333,7 @@ namespace OpenLoop.App
             finally
             {
                 _rollingBack = false;
-                SyncRollback();
+                SyncButtons();
                 _txtVersions.Text = VersionSummary();
             }
         }

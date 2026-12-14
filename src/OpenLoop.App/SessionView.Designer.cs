@@ -720,7 +720,7 @@ namespace OpenLoop.App
             // 按文字量宽：定宽 220 时短路径留一大块空白（窄模式下工具条因此空出半截），
             // 长路径又会挤到右侧控件。AutoSize + 上限 220 设计单位：短名贴合文字、长名仍按省略号截断。
             _lblPath.AutoSize = true;
-            _lblPath.MinimumSize = new Size(0, 30);   // 高度保住 30 的点击区，Anchor=Left 竖直居中
+            _lblPath.MinimumSize = new Size(0, 30);   // 高度保住 30 的点击区，与同行下拉/按钮同高（30）
             _lblPath.MaximumSize = new Size(220, 0);
             _lblPath.Text = "";
             _lblPath.Font = new Font("Segoe UI", 8.5F);
@@ -729,7 +729,10 @@ namespace OpenLoop.App
             _lblPath.TextAlign = ContentAlignment.MiddleLeft;
             _lblPath.AutoEllipsis = true;
             _lblPath.IconGap = 6;
-            _lblPath.Anchor = AnchorStyles.Left;
+            // Anchor 只给 Left 时表格按 AutoSize 的文字高度算居中位，MinimumSize 撑到 30 后又不再回算，
+            // 实际落点比同行控件低一截（实测 230% DPI 下 Y=22、行高 83、控件高 69，底边被裁）。
+            // Top|Left 让它与右侧下拉/按钮都贴在行顶，高度同为 30，文字基线才对得齐。
+            _lblPath.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             _lblPath.Margin = new Padding(0, 0, 6, 0);
             _lblPath.Cursor = Cursors.Hand;
             _lblPath.Click += OnOpenWorkspace;

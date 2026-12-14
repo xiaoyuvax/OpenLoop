@@ -40,12 +40,7 @@ namespace OpenLoop.App
             form.Text = Localization.T("CleanTempArtifacts");
             form.Reload();
 
-            if (!form.Visible)
-            {
-                if (owner != null && !owner.IsDisposed) form.Show(owner);
-                else form.Show();
-            }
-            form.Activate();
+            WindowFocus.ShowOrActivate(form, owner);
         }
 
         /// <summary>重新盘点并刷新列表：默认全不勾（删除不可恢复，不替用户预选）。</summary>

@@ -1530,7 +1530,8 @@ function RelationView({ nodes, workspace, onOpen, roleOf }) {
     h(Empty, { description: err }));
   if (!visible.length) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
     h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('当前工作区没有会话') }));
-  if (loading && !colored) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+  // 首帧 graph 还没拉回来（loading 仍是 false）也必须走「读取中」：否则下面直接取 colored.laid 会整页白屏
+  if (!colored) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
     h(Muted, null, t('读取中…')));
 
   const edgeLines = [];
@@ -4456,7 +4457,11 @@ function App() {
   const closeTab = key => {
     const next = tabs.filter(t => t !== key);
     setTabs(next);
-    if (tiledOpen && next.length <= 1) {
+    // 解散平铺页的判据是「还会剩几个方块」，不是 tabs 数组长度：tabs 里可能还留着已不在会话列表里的旧 id，
+    // 按 next.length 数会让只剩 1 个方块时平铺页赖着不走（与 TiledView.Dissolved 的「方块数 ≤ 1」对齐）。
+    const openKeys = new Set([...(sessions || []), ...(loopSessions || [])].map(s => s.id));
+    const nextBlocks = next.filter(t => openKeys.has(t.startsWith('loop:') ? t.slice(5) : t)).length;
+    if (tiledOpen && nextBlocks <= 1) {
       setTiledOpen(false);
       if (activeKey === 'tiled') setActiveKey('overview');
     }

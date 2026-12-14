@@ -47,6 +47,14 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void LatestCandidates_puts_github_first_then_the_gitee_mirror_once()
+        {
+            var urls = SourceSync.LatestCandidates();
+
+            Assert.Equal([SourceSync.OpenLoopUrl, SourceSync.OpenLoopBackupUrl], urls);
+        }
+
+        [Fact]
         public void Loop_reads_only_its_session_workspace_and_never_writes_other_workspaces()
         {
             string sessionRoot = Path.Combine(Path.GetTempPath(), "loop-workspace-" + Guid.NewGuid().ToString("N"));

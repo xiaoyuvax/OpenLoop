@@ -1135,7 +1135,7 @@ namespace OpenLoop.App
             hint.ForeColor = UiStyle.Muted;
             hint.Margin = new Padding(8, 0, 0, 0);
 
-            // 状态只列这一栏实际会出现的几种：核验中 / 已核验 / 未通过。人工核验是默认归属，
+            // 状态只列这一栏实际会出现的几种：待处置 / 核验中 / 已核验 / 未通过。人工核验是默认归属，
             // 「待分类」不再存在；第 1/2 轮标签由「分类」下拉筛选
             filter.AutoSize = true;
             filter.AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -1143,6 +1143,10 @@ namespace OpenLoop.App
             filter.WrapContents = false;
             filter.Margin = new Padding(0);
 
+            // 三个筛选控件都带 Name：Puppet 按文本找控件时，账本六个页签里「全部状态」这类
+            // 文本在隐藏页上重复，按文本会命错页签的控件（筛了没反应的样子）
+            string prefix = puppet ? "cboVerifyPuppet" : "cboVerifyManual";
+            search.Name = prefix + "Search";
             search.Size = new Size(260, 30);
             search.Radius = 8;
             search.BorderWidth = 1;
@@ -1153,6 +1157,7 @@ namespace OpenLoop.App
             search.TextChanged += OnFilterChanged;
 
             // 与旁边「状态」下拉同宽同高（116×30），两个筛选框在同一行看起来是一对
+            kindFilter.Name = prefix + "Kind";
             kindFilter.Width = 116;
             kindFilter.Height = 30;
             kindFilter.Radius = 8;
@@ -1167,6 +1172,7 @@ namespace OpenLoop.App
             kindFilter.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerGateNow")) { Tag = "gate:" });
             kindFilter.SelectedIndex = 0;
 
+            status.Name = prefix + "Status";
             status.Width = 116;
             status.Height = 30;
             status.Radius = 8;
@@ -1175,6 +1181,7 @@ namespace OpenLoop.App
             status.Tag = list;
             status.SelectedValueChanged += OnFilterChanged;
             status.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            status.Items.Add(new AntdUI.SelectItem(Localization.T("待处置")) { Tag = FindingTriage.Open });
             status.Items.Add(new AntdUI.SelectItem(Localization.T("核验中")) { Tag = FindingTriage.Processing });
             status.Items.Add(new AntdUI.SelectItem(Localization.T("已核验")) { Tag = VerifyStatePassed });
             status.Items.Add(new AntdUI.SelectItem(Localization.T("未通过")) { Tag = VerifyStateFailed });
@@ -1188,6 +1195,7 @@ namespace OpenLoop.App
             head.Controls.Add(hint, 1, 0);
 
             list.Dock = DockStyle.Fill;
+            list.Name = prefix + "List";
             list.IntegralHeight = false;
             // 点行任意位置即切换勾选（与三栏同一口径）
             list.CheckOnClick = true;

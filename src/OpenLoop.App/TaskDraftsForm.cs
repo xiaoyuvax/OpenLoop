@@ -45,7 +45,7 @@ namespace OpenLoop.App
             if (Instances.TryGetValue(key, out var existing) && !existing.IsDisposed)
             {
                 existing._onClosed = onClosed;
-                existing.Activate();
+                WindowFocus.ShowOrActivate(existing, owner);
                 return;
             }
 

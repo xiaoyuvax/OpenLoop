@@ -162,7 +162,7 @@ namespace OpenLoop.App
             OnUi(() =>
             {
                 if (!IsUndocked) Undock();
-                else _undocked.Activate();
+                else WindowFocus.ShowOrActivate(_undocked);
                 if (IsUndocked && width >= 480 && height >= 360)
                 {
                     _undocked.Size = new Size(Dip(width), Dip(height));

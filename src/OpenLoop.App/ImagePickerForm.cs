@@ -111,19 +111,42 @@ namespace OpenLoop.App
 
         private void AddSelect(AntdUI.Select select, int row)
         {
-            // 38 而不是工具栏的 30：这是浮层里的主控件，一行只有一个，
-            // 太扁既显得点不准、也和上方标签分不开（AutoScaleMode.Font 会再按字号档/DPI 放大）。
-            select.Height = 38;
+            // 高度不能写死物理像素：AntdUI 是自绘控件，Height 就是像素，AutoScaleMode.Font 缩放的是
+            // 设计器里的 Bounds 与字体，不缩放这里赋值的高度；而它画文字用的 caret 高随字号档与 DPI 变大。
+            // 以前固定 38，在 150% DPI 下只剩 25 DIP、大字号档（12pt）下字形又更高，上下会把文字裁掉。
+            // 这里先按 DPI 给个基线，建句柄后交给 AntdUI 自己的 PSize 校正（见 FitSelect）。
+            select.Height = Dip(select, 38);
             select.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             select.Margin = new Padding(0, 0, 0, 8);
+            // 句柄就绪前 DeviceDpi / PSize 还拿不到真值：就绪后校正一次并重贴浮层。
+            select.HandleCreated += (_, _) => { FitSelect(select); FitHeight(); };
             _root.Controls.Add(select, 0, row);
+        }
+
+        private static int Dip(Control control, int value) =>
+            Math.Max(1, (int)Math.Round(value * control.DeviceDpi / 96.0));
+
+        /// <summary>
+        /// 按 AntdUI 自己的首选高度校正控件高度：PSize = 文字行高 + 上下 paddgap + 点击波浪余量，
+        /// 已经含字号档与 DPI 的影响，比写死的像素值可靠；只升不降，不再裁剪文字。
+        /// 单独调它不会重算窗体高度，调用方负责再跑 <see cref="FitHeight"/>。
+        /// </summary>
+        private static void FitSelect(AntdUI.Select select)
+        {
+            if (select == null || !select.IsHandleCreated) return;
+            int want = Math.Max(Dip(select, 38), select.PSize.Height);
+            if (select.Height != want) select.Height = want;
         }
 
         private void AddApply(int row)
         {
-            _apply.Height = 42;
+            // 与下拉同一口径：AntdUI 是自绘控件，Height 是物理像素，AutoScaleMode.Font 只按字号比例缩放、
+            // 不跟 DPI；固定 42 在高 DPI 下会把按钮文字裁掉。
+            _apply.Height = Dip(_apply, 42);
             _apply.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _apply.Margin = new Padding(0, 14, 0, 0);
+            // 建句柄前 DeviceDpi 还拿不到真实值，句柄就绪后按真实 DPI 重算一次（只升不降）。
+            _apply.HandleCreated += (_, _) => _apply.Height = Math.Max(_apply.Height, Dip(_apply, 42));
             _root.Controls.Add(_apply, 0, row);
         }
 
@@ -134,6 +157,11 @@ namespace OpenLoop.App
         private void FitHeight()
         {
             if (_fitting) return;
+            // 先按 AntdUI 自己的首选高度校正三个下拉（幂等，已是目标高度就返回），
+            // 再算窗体高度；否则字号档换掉后下拉长高、窗体高度还按旧值算。
+            FitSelect(_provider);
+            FitSelect(_model);
+            FitSelect(_profile);
             int width = ClientSize.Width;
             int height = _root.GetPreferredSize(new Size(width, 0)).Height;
             int want = Math.Max(120, height);

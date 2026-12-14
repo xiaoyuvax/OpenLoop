@@ -177,7 +177,11 @@ namespace OpenLoop.Service.Web
 
             // Web 壳「会话」页右键 → 关系视图：前端按当前标签栏与运行态给出可见会话，
             // 后端只补 lineage 边并复用 SessionLineageGraph 的截断/去重（与 WinForms 同一份规则）。
-            if (method == "POST" && parts.Length == 2 && parts[1] == "lineage")
+            // 前端走 POST /api/sessions/lineage（挂在 sessions 下，与 turns / temp-artifacts 同一形状），
+            // 这里同时认旧的 /api/lineage，免得两处路径漂移后关系视图直接 404。
+            bool isLineage = (parts.Length == 2 && parts[1] == "lineage")
+                || (parts.Length == 3 && parts[1] == "sessions" && parts[2] == "lineage");
+            if (method == "POST" && isLineage)
             {
                 var body = ReadBody<LineageRequest>(req);
                 if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);

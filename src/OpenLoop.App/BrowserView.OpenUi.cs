@@ -254,7 +254,7 @@ namespace OpenLoop.App
             {
                 if (IsDisposed) return;
                 if (!IsUndocked) Undock();
-                else _undocked.Activate();
+                else WindowFocus.ShowOrActivate(_undocked);
                 if (!IsUndocked) return;
                 // 内容尺寸是 DIP、屏幕工作区是物理像素：换算交给纯函数（LoopAppLayout.FitWindow），避免 250% 下算错
                 var area = Screen.FromControl(_undocked).WorkingArea;

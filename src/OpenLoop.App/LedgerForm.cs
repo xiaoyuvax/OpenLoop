@@ -62,6 +62,9 @@ namespace OpenLoop.App
         private readonly List<FindingEntry> _unknownEntries = new();
         private readonly List<FindingEntry> _verifyManualEntries = new();
         private readonly List<FindingEntry> _verifyPuppetEntries = new();
+
+        /// <summary>全部回归核验项（不受「隐藏已核验」收窄）：筛「已核验 / 未通过」时要用它做候选。</summary>
+        private readonly List<FindingEntry> _verifyAllEntries = new();
         private readonly Dictionary<CheckedListBox, int> _anchor = new();
         // CheckOnClick=true 时右键点行会被 ListBox 当成选择改变而切换勾选：按右键前记原值，弹菜单前回滚
         private readonly Dictionary<CheckedListBox, (int Index, bool Checked)> _rightDown = new();
@@ -104,7 +107,7 @@ namespace OpenLoop.App
             {
                 existing._onClosed = onClosed;
                 if (initialTab > 0) existing.SelectTab(initialTab);
-                existing.Activate();
+                WindowFocus.ShowOrActivate(existing, owner);
                 return;
             }
 
@@ -341,6 +344,8 @@ namespace OpenLoop.App
             _verifyManualEntries.AddRange(verifyManual);
             _verifyPuppetEntries.Clear();
             _verifyPuppetEntries.AddRange(verifyPuppet);
+            _verifyAllEntries.Clear();
+            _verifyAllEntries.AddRange(verifyAll);
 
             Show(_lstSource, _sourceEntries, e => e.Status == FindingTriage.Open && e.Finding.Severity == "high");
             Show(_lstHarness, _harnessEntries, e => e.Status == FindingTriage.Open);
@@ -349,8 +354,8 @@ namespace OpenLoop.App
                      && string.Equals(e.Finding.Security?.Trim(), FindingTriage.SecurityHigh,
                          StringComparison.OrdinalIgnoreCase));
             Show(_lstUnknown, _unknownEntries, _ => false);
-            Show(_lstVerifyManual, _verifyManualEntries, _ => false);
-            Show(_lstVerifyPuppet, _verifyPuppetEntries, _ => false);
+            Show(_lstVerifyManual, _verifyAllEntries, _ => false);
+            Show(_lstVerifyPuppet, _verifyAllEntries, _ => false);
             _populated = true;
 
             _tabSource.Text = TabText(Localization.T("源码"), source);
@@ -399,7 +404,7 @@ namespace OpenLoop.App
         private static bool IsPuppetVerify(FindingEntry entry)
             => string.Equals(entry.Verify, FindingTriage.VerifyPuppet, StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>回归核验项的状态筛选值：核验中 / 已核验（verified）/ 未通过（done+failed）。人工核验是默认归属，不再有「待分类」。</summary>
+        /// <summary>回归核验项的状态筛选值：待处置（open）/ 核验中（processing）/ 已核验（verified）/ 未通过（done+failed）。人工核验是默认归属，不再有「待分类」。</summary>
         private static string VerifyState(FindingEntry entry)
         {
             if (string.Equals(entry.Status, FindingTriage.Processing, StringComparison.OrdinalIgnoreCase))
@@ -409,6 +414,10 @@ namespace OpenLoop.App
             if (string.Equals(entry.Status, FindingTriage.Done, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(entry.Verify, FindingTriage.VerifyFailed, StringComparison.OrdinalIgnoreCase))
                 return VerifyStateFailed;
+            // 刚记下、还没开始核验的条目（绝大多数）状态是 open：不给它一个筛选值，
+            // 选「核验中」永远是空表，看起来就像状态筛选没生效
+            if (entry.Status is null or FindingTriage.Open)
+                return FindingTriage.Open;
             return "";
         }
 
@@ -437,6 +446,15 @@ namespace OpenLoop.App
         {
             var keep = Checked(list);
             var (query, type, status, level, kind) = FilterOf(list);
+            // 核验两栏：候选是全部回归核验项，本栏归属与「隐藏已核验」在这里收窄。
+            // 隐藏只在不指定状态时生效——否则「已核验 / 未通过」永远是空表，筛选框像是没反应。
+            if (ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet))
+            {
+                bool puppet = ReferenceEquals(list, _lstVerifyPuppet);
+                entries = entries.Where(e => IsPuppetVerify(e) == puppet).ToList();
+                if (_hideVerified && status.Length == 0)
+                    entries = entries.Where(e => !IsVerifyClosed(e)).ToList();
+            }
             _anchor.Remove(list);
             _bulkCheck = true;
             list.BeginUpdate();
@@ -523,8 +541,9 @@ namespace OpenLoop.App
             => list == _lstSource ? _sourceEntries
                 : list == _lstHarness ? _harnessEntries
                 : list == _lstSecurity ? _securityEntries
-                : list == _lstVerifyManual ? _verifyManualEntries
-                : list == _lstVerifyPuppet ? _verifyPuppetEntries
+                // 核验两栏的候选是全部回归核验项：归属与「隐藏已核验」在 Show 里按当前状态收窄，
+                // 否则选「已核验 / 未通过」时隐藏已经把它们滤掉，永远筛出空表
+                : list == _lstVerifyManual || list == _lstVerifyPuppet ? _verifyAllEntries
                 : _unknownEntries;
 
         private void OnFilterChanged(object sender, EventArgs e)
@@ -1074,7 +1093,8 @@ namespace OpenLoop.App
                 Log("请先勾选要重新筛选的条目（未勾选时不处理）");
                 return;
             }
-            var entries = _verifyManualEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
+            var entries = _verifyAllEntries
+                .Where(entry => ids.Contains(entry.Finding.Id) && !IsPuppetVerify(entry)).ToList();
             if (entries.Count == 0)
             {
                 Log("勾选的条目里没有可筛选的核验项");
@@ -1256,7 +1276,7 @@ namespace OpenLoop.App
             var ids = Checked(_lstVerifyPuppet);
             var entries = ids.Count == 0
                 ? _verifyPuppetEntries.ToList()
-                : _verifyPuppetEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
+                : _verifyAllEntries.Where(entry => ids.Contains(entry.Finding.Id) && IsPuppetVerify(entry)).ToList();
             if (entries.Count == 0)
             {
                 Log("Puppet 核验栏没有条目");
@@ -1339,7 +1359,8 @@ namespace OpenLoop.App
                 Log("请先勾选要AI辅助核验的条目（未勾选时不处理）");
                 return;
             }
-            var entries = _verifyManualEntries.Where(entry => ids.Contains(entry.Finding.Id)).ToList();
+            var entries = _verifyAllEntries
+                .Where(entry => ids.Contains(entry.Finding.Id) && !IsPuppetVerify(entry)).ToList();
             if (entries.Count == 0)
             {
                 Log("勾选的条目里没有可辅助核验的核验项");

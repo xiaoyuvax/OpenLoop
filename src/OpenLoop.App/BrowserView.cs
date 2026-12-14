@@ -207,7 +207,7 @@ namespace OpenLoop.App
         {
             OnUi(() =>
             {
-                if (IsUndocked) { _undocked.Activate(); return; }
+                if (IsUndocked) { WindowFocus.ShowOrActivate(_undocked); return; }
                 // 搬进独立窗口不改变锁定状态：用户只是想放大看，不等于把控制权交给用户。
                 // LoopApp 打开时已自行解锁（LoopAppOpen / LoopAppTable）。
 

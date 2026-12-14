@@ -43,12 +43,8 @@ namespace OpenLoop.App
             form._txtDetail.SelectionStart = 0;
             form._txtDetail.SelectionLength = 0;
 
-            if (!form.Visible)
-            {
-                if (owner != null && !owner.IsDisposed) form.Show(owner);
-                else form.Show();
-            }
-            form.Activate();
+            // 已经开着且被最小化/藏到后面：一律还原并置前，否则用户点了没反应
+            WindowFocus.ShowOrActivate(form, owner);
         }
 
         /// <summary>一条条目的完整字段；多条之间空一行分隔（顺序与列表一致）。</summary>

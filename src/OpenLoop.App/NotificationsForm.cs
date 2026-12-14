@@ -12,7 +12,7 @@ namespace OpenLoop.App
         {
             if (_open != null && !_open.IsDisposed)
             {
-                _open.Activate();
+                WindowFocus.ShowOrActivate(_open, owner);
                 return;
             }
             var form = new NotificationsForm();

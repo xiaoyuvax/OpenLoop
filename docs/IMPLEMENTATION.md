@@ -198,3 +198,17 @@ A 不在线或超时（10 秒）才退回 `chats/index.json` + 对话文件。
 发布与换版由 I 执行（`/api/loop/iteration` → `versions/<role>/<ver>-<contentSha8>` → stage），不再有发布脚本：
 `POST /bus/stage`（只校验登记）+ `POST /bus/restart`（忙 409）+ 壳侧 `ApplyUpdate` / 回滚。
 顺序固定：全量构建 → 发布壳产物 → 换 A → A 启动后更新 I → 最后壳交接重启。版本规则见 `docs/DESIGN-VERSIONING.md`。
+
+### 11.1 命令行恢复（界面起不来时）
+
+壳的命令行有两个恢复开关，走 `Service/Shell/RecoveryCli.cs`，在 `OpenLoop.App/Program.cs` 与
+`OpenLoop.Shell/Program.cs` 的入口最前段（helpers 之后、窗体与单实例 Mutex 之前）分支返回——
+**不建窗体、不进消息循环、不启动 Supervisor**，这正是「WinForms 起不来就够不到『关于』窗口」的出路：
+
+| 参数 | 行为 |
+| --- | --- |
+| `--recover-rollback` | 按 `versions/previous.json` 把 A/I 退回上一版本：停掉在跑的实例 → 存档装回 `backends\` → 重新登记 → `VersionState.Forget`。没有任何可退的存档时退出码 1。 |
+| `--recover-latest` | 先 `SourceSync.PullLatestAsync`（GitHub → Gitee 强制对齐官方源码），再编译、发布 A 与 I、装进 `backends\`、发布壳并交 `LaunchRestarter` 交接重启；壳起不来时仍可用旧壳。 |
+
+两者共用：已有一个壳在跑（`OpenLoop.Shell` 互斥体被占）就拒绝（退出码 2，先结束那个壳）；
+每个动作都写 `runtime\recovery-last.txt`（WinExe 从 cmd 启动时 `AttachConsole` 也打一份，否则什么都没输出）。

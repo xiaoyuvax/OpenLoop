@@ -1010,7 +1010,7 @@ namespace OpenLoop.App
             {
                 if (_floatingWindows.TryGetValue(existing.View, out var floatForm))
                 {
-                    floatForm.Activate();
+                    WindowFocus.ShowOrActivate(floatForm, this);
                     _loopView = existing.View;
                     _loopPage = existing.Page;
                     return existing.View;
@@ -1769,7 +1769,7 @@ namespace OpenLoop.App
         {
             if (_iterationForm is { IsDisposed: false })
             {
-                _iterationForm.Activate();
+                WindowFocus.ShowOrActivate(_iterationForm, this);
                 return "";   // 窗口已经开着：激活即可，别再弹通知
             }
 
@@ -2245,10 +2245,7 @@ namespace OpenLoop.App
                 if (session != null && _floatingWindows.TryGetValue(session, out var floatForm)
                     && !floatForm.IsDisposed)
                 {
-                    floatForm.Show();
-                    if (floatForm.WindowState == FormWindowState.Minimized)
-                        floatForm.WindowState = FormWindowState.Normal;
-                    floatForm.Activate();
+                    WindowFocus.ShowOrActivate(floatForm);
                     return;
                 }
             }
@@ -2881,7 +2878,7 @@ namespace OpenLoop.App
             if (session == null) return;
             if (_floatingWindows.TryGetValue(session, out var floatForm))
             {
-                floatForm.Activate();
+                WindowFocus.ShowOrActivate(floatForm, this);
                 _lastSession = session;
                 return;
             }
@@ -3384,7 +3381,7 @@ namespace OpenLoop.App
             // 表格视图已拖出成独立窗口：把那个窗口拉到前面（页不在标签栏里，SelectTab 无从选起）
             if (_floatingWindows.TryGetValue(_grid, out var gridForm) && !gridForm.IsDisposed)
             {
-                gridForm.Activate();
+                WindowFocus.ShowOrActivate(gridForm, this);
                 return OperationResult.Success("表格视图已在独立窗口");
             }
             _tabs.SelectTab(_gridPage);
@@ -3461,7 +3458,7 @@ namespace OpenLoop.App
             // 关系图已拖出成独立窗口：把那个窗口拉到前面
             if (_floatingWindows.TryGetValue(_graph, out var graphForm) && !graphForm.IsDisposed)
             {
-                graphForm.Activate();
+                WindowFocus.ShowOrActivate(graphForm, this);
                 return OperationResult.Success("关系视图已在独立窗口");
             }
             _tabs.SelectTab(_graphPage);
@@ -5209,7 +5206,7 @@ namespace OpenLoop.App
             foreach (var (owner, form) in _floatingWindows)
                 if (owner is TiledView { IsCollab: false } && !form.IsDisposed)
                 {
-                    form.Activate();
+                    WindowFocus.ShowOrActivate(form, this);
                     return;
                 }
             OpenTiledView();
@@ -5725,6 +5722,8 @@ namespace OpenLoop.App
         {
             using var dialog = new AboutForm();
             dialog.ShowDialog(this);
+            // 「拖最新原仓源码并迭代」：源码刚对齐官方最新，接着摊开迭代窗口让用户确认换版
+            if (dialog.PullLatestRequested) _ = ShowIterationAsync(null);
         }
 
         private void ApplyLanguage(string language)
@@ -5767,10 +5766,7 @@ namespace OpenLoop.App
         {
             if (_settingsForm is { IsDisposed: false })
             {
-                if (_settingsForm.WindowState == FormWindowState.Minimized)
-                    _settingsForm.WindowState = FormWindowState.Normal;
-                _settingsForm.Activate();
-                _settingsForm.BringToFront();
+                WindowFocus.ShowOrActivate(_settingsForm, this);
                 return;
             }
 

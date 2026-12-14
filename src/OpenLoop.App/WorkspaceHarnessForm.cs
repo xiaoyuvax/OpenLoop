@@ -82,7 +82,7 @@ namespace OpenLoop.App
             if (Instances.TryGetValue(Paths.Normalize(workspace), out var existing) && !existing.IsDisposed)
             {
                 existing.SelectKind(kind);
-                existing.Activate();
+                WindowFocus.ShowOrActivate(existing, owner);
                 return;
             }
 

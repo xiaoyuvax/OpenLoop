@@ -31,6 +31,13 @@ namespace OpenLoop.App
                 ShellRestartUi.Run(args, restart: true);
                 return;
             }
+            // 命令行恢复：界面起不来时的两条出路（退回上一版本 / 拉最新官方源码迭代一版）。
+            // 必须排在窗体、单实例 Mutex 之前——正是「界面进不去」时用，不能在启动阶段拦下它。
+            if (RecoveryCli.IsRequested(args))
+            {
+                Environment.ExitCode = RecoveryCli.Run(args);
+                return;
+            }
             // 工作区初始化：--init 初始化工作区，--init bot 初始化 Bot（做完就退出，不开窗口）
             // 设计见 docs/DESIGN-INIT.md；--init bot 直接复用 BotInit.Run
             if (OpenLoop.Service.Shell.WorkspaceInit.IsRequested(args))
