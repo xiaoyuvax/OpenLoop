@@ -13,42 +13,106 @@ public sealed class CandidateStoreTests : IDisposable
         try { Directory.Delete(_root, true); } catch { }
     }
 
+    private static ActivationRecord For(ActivationRecord parent, VersionNumber version, string note = "测试候选")
+        => new()
+        {
+            Version = version,
+            At = DateTimeOffset.UtcNow.ToString("O"),
+            By = "loop",
+            Note = note,
+            Features = parent.Features.ToList()
+        };
+
     [Fact]
-    public void Package_is_single_and_summary_tracks_both_sides()
+    public void Candidates_are_stored_per_id_and_listed_by_version()
     {
         var ledger = Ledger.Open(_root);
         ledger.EnsureInitialized();
         var baseline = ledger.Current;
-        var candidate = new ActivationRecord
-        {
-            Version = baseline.Version + 1,
-            At = DateTimeOffset.UtcNow.ToString("O"),
-            By = "loop",
-            Note = "测试候选",
-            Features = baseline.Features.ToList()
-        };
-        var meta = new CandidateMeta
+
+        var first = new CandidateMeta
         {
             Id = "C-1",
-            Batch = "B-1",
-            Status = "draft",
-            BaselineVersion = baseline.Version
+            Status = CandidateStore.StatusDraft,
+            ParentVersion = baseline.Version,
+            Version = CandidateStore.NextVersion(_root, baseline.Version.Major),
+            Note = "第一条"
         };
+        CandidateStore.Save(_root, For(baseline, first.Version), first);
 
-        CandidateStore.Save(_root, candidate, meta);
-        Assert.Equal("draft", CandidateStore.ReadMeta(_root).Status);
-        Assert.Equal("候选包：等待评测", CandidateStore.Summary(_root));
+        var second = new CandidateMeta
+        {
+            Id = "C-2",
+            Status = CandidateStore.StatusDraft,
+            ParentVersion = first.Version,
+            Version = CandidateStore.NextVersion(_root, baseline.Version.Major),
+            Note = "第二条"
+        };
+        CandidateStore.Save(_root, For(baseline, second.Version, "第二条"), second);
 
-        // 重复评测只更新同一个包，不新增第二个候选
-        CandidateStore.WriteResult(_root, new EvalRoleResult { Role = "baseline", State = "done", Passed = 1, Total = 3 });
-        CandidateStore.WriteResult(_root, new EvalRoleResult { Role = "candidate", State = "done", Passed = 2, Total = 3 });
-        meta.Status = "ready";
-        CandidateStore.WriteMeta(_root, meta);
+        var list = CandidateStore.List(_root);
+        Assert.Equal(2, list.Count);
+        Assert.Equal(new VersionNumber(1, 1), list[0].Version);
+        Assert.Equal(new VersionNumber(1, 2), list[1].Version);
+        Assert.Equal("C-2", CandidateStore.Latest(_root).Id);
+        Assert.Equal("C-2", CandidateStore.Latest(_root, 1).Id);
+        Assert.Equal(first.Version, CandidateStore.ReadMeta(_root, "C-1").Version);
+        Assert.Equal("第二条", CandidateStore.ReadActivation(_root, "C-2").Note);
+        Assert.Contains("已评测", CandidateStore.Summary(new CandidateMeta
+        {
+            Id = "C-3", Version = new VersionNumber(1, 3), Status = CandidateStore.StatusEvaluated
+        }));
+    }
 
-        Assert.Contains("可采纳", CandidateStore.Summary(_root));
-        Assert.Single(Directory.GetFiles(CandidateStore.DirectoryPath(_root), "activation.json"));
-        Assert.Equal(2, CandidateStore.ReadResult(_root, "candidate").Passed);
-        Assert.Equal(candidate.Note, CandidateStore.ReadActivation(_root).Note);
+    [Fact]
+    public void Next_version_skips_taken_numbers()
+    {
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+        Assert.Equal(new VersionNumber(1, 1), CandidateStore.NextVersion(_root, 1));   // 1.0 已被种子占
+        Assert.Equal(new VersionNumber(2, 0), CandidateStore.NextVersion(_root, 2));
+
+        var meta = new CandidateMeta
+        {
+            Id = "C-9",
+            Status = CandidateStore.StatusDraft,
+            ParentVersion = new VersionNumber(1, 0),
+            Version = new VersionNumber(1, 1)
+        };
+        CandidateStore.Save(_root, For(ledger.Current, meta.Version), meta);
+        Assert.Equal(new VersionNumber(1, 2), CandidateStore.NextVersion(_root, 1));
+    }
+
+    [Fact]
+    public void Diff_lists_added_removed_and_changed_features()
+    {
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+        var parent = ledger.Current;
+        var candidate = new ActivationRecord
+        {
+            Version = new VersionNumber(1, 1),
+            At = DateTimeOffset.UtcNow.ToString("O"),
+            By = "loop",
+            Note = "diff",
+            Features = parent.Features.Where(f => f.Id != FeatureCatalog.Claim).ToList()
+        };
+        candidate.Features.Add(new FeatureRef { Id = "limit.steps" });
+
+        string diff = CandidateStore.Diff(parent, candidate);
+
+        Assert.Contains("- " + FeatureCatalog.Claim, diff);
+        // limit.steps 在种子里已有；新增必须用种子里没有的特征 id
+        var withNew = new ActivationRecord
+        {
+            Version = new VersionNumber(1, 2),
+            At = DateTimeOffset.UtcNow.ToString("O"),
+            By = "loop",
+            Note = "diff2",
+            Features = parent.Features.ToList()
+        };
+        withNew.Features.Add(new FeatureRef { Id = "rule.test_added" });
+        Assert.Contains("+ rule.test_added", CandidateStore.Diff(parent, withNew));
     }
 
     [Fact]

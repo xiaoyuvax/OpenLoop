@@ -120,7 +120,7 @@ namespace OpenLoop.Service.Worker
         public FileUndoLog Undo { get; init; }
         public string Checkpoint { get; init; }
         public string TraceDirectory { get; init; }
-        public int ActivationVersion { get; init; }
+        public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; init; }
         public int FeatureCount { get; init; }
         public int RuleCount { get; init; }
     }
@@ -269,7 +269,7 @@ namespace OpenLoop.Service.Worker
                 Undo = undo,
                 Checkpoint = checkpoint,
                 TraceDirectory = trace.DirectoryPath,
-                ActivationVersion = activation?.Version ?? 0,
+                ActivationVersion = activation?.Version ?? VersionNumber.None,
                 FeatureCount = activation?.Features.Count ?? 0,
                 RuleCount = rules.Count
             };
@@ -382,7 +382,7 @@ namespace OpenLoop.Service.Worker
                     var record = new RunRecord
                     {
                         Id = Ledger.NewId("R"),
-                        ActivationVersion = activation?.Version ?? 0,
+                        ActivationVersion = activation?.Version ?? VersionNumber.None,
                         Task = request.Text.Length <= 200 ? request.Text : request.Text[..200],
                         Outcome = outcome,
                         Steps = result.Steps,

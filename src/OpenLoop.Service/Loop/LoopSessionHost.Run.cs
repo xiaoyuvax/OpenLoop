@@ -793,7 +793,7 @@ namespace OpenLoop.Service.Loop
             if (skillProblems.Count > 0)
                 AppLog.Warn("技能不可用：" + string.Join("；", skillProblems));
 
-            // 证据类工具（ReadEvidence/RecordFinding/MarkFinding/ProposeTask）挂 OpenLoop 自身工作区的 .openloop：
+            // 证据类工具（ReadEvidence/RecordFinding/MarkFinding）挂 OpenLoop 自身工作区的 .openloop：
 // Loop 只处理 OpenLoop 的 findings。会话自己的 workspace 才是它该用的工作区（历史上被建成项目工作区的
 // 遗留会话也一样）——绝不因为会话挂错了工作区，就把 OpenLoop 的问题记到用户项目账上。
             string evidenceRoot = string.IsNullOrWhiteSpace(LoopScope.SourceRoot) ? workspace : LoopScope.SourceRoot;
@@ -814,8 +814,6 @@ namespace OpenLoop.Service.Loop
                     .Concat(CollabTools.Read(this, session.Id))
                     // LoopApp：与 Worker 同一份工具，owner 是本 Loop 会话
                     .Concat(WorkerScopeRules.LoopApp(workspace, session.Id))
-                    // 记忆账本起的评测会话要调 RunEval：没有候选包时它自己会失败，普通会话用不上
-                    .Concat(EvalTools.For(workspace))
                     // 源码过旧时的盘点入口：只出「二进制有、源码没有」的报告，改不改由 Loop 决定
                     .Concat(SelfHealTools.For(workspace))
                     // 技能目录是 harness 运行态，通用文件工具不写 .openloop；装/卸技能走专用工具（与设置页同一份实现）。

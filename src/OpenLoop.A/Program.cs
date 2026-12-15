@@ -10,7 +10,6 @@ namespace OpenLoop.A
     {
         private static int Main(string[] args)
         {
-            if (EvalRun.Wants(args)) return EvalRun.Execute(args);
             if (HeadlessHost.IsManageCommand(args))
                 return HeadlessHost.Run(BusRoles.A, "127.0.0.1:19180", args);
 

@@ -122,33 +122,24 @@ namespace OpenLoop.Service.Web
 
                         case "run":
                         {
-                            var body = ReadBody<EvalRunRequest>(req);
-                            if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
-                                return Json(req, new { ok = false, error = "invalid body" }, 400);
-                            try
-                            {
-                                return Json(req, _loop.StartEval(body.Workspace, body.Role), 202);
-                            }
-                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
-                            {
-                                return Json(req, new { ok = false, error = ex.Message }, 400);
-                            }
+                            // 旧 Gate 的整套题一侧评测已下线（docs/DESIGN-HARNESS-EVOLUTION.md §10）
+                            return Json(req, new { ok = false, error = "旧 Gate 评测已下线：改用真实任务评测（case）" }, 410);
                         }
 
                         case "stop":
                         {
-                            var body = ReadBody<EvalRunRequest>(req);
-                            if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
-                            return Json(req, new { stopped = _loop.StopEval(body.Workspace, body.Role) });
+                            return Json(req, new { ok = false, error = "旧 Gate 评测已下线：改用真实任务评测（case）" }, 410);
                         }
 
                         case "adopt":
                         {
-                            var body = ReadBody<WorkspaceRequest>(req);
-                            if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            var body = ReadBody<AdoptRequest>(req);
+                            if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                                return Json(req, new { ok = false, error = "invalid body" }, 400);
                             try
                             {
-                                return Json(req, new { ok = true, version = _loop.AdoptCandidate(body.Workspace) });
+                                var version = _loop.AdoptCandidate(body.Workspace, body.CandidateId);
+                                return Json(req, new { ok = true, version = version.Display, versionNumber = version.ToString() });
                             }
                             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
                             {
@@ -242,8 +233,12 @@ namespace OpenLoop.Service.Web
                     if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
                     try
                     {
-                        var restored = _loop.Rollback(body.Workspace, body.Version);
-                        return Json(req, new { ok = true, version = restored.Version });
+                        OpenLoop.Core.Store.VersionNumber? target = null;
+                        if (!string.IsNullOrWhiteSpace(body.Version)
+                            && OpenLoop.Core.Store.VersionNumber.TryParse(body.Version, out var parsed))
+                            target = parsed;
+                        var restored = _loop.Rollback(body.Workspace, target);
+                        return Json(req, new { ok = true, version = restored.Version.Display, versionNumber = restored.Version.ToString() });
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or IOException)
                     {
@@ -322,14 +317,10 @@ namespace OpenLoop.Service.Web
                     try
                     {
                         if (string.Equals(body.Action, "reset", StringComparison.OrdinalIgnoreCase))
-                            return Json(req, new { ok = true, version = _loop.ResetKind(body.Workspace, body.Kind) });
+                            return OkVersion(req, _loop.ResetKind(body.Workspace, body.Kind));
                         if (string.IsNullOrWhiteSpace(body.Id))
                             return Json(req, new { ok = false, error = "缺 id" }, 400);
-                        return Json(req, new
-                        {
-                            ok = true,
-                            version = _loop.SetObject(body.Workspace, body.Kind, body.Id, body.Action, body.Params)
-                        });
+                        return OkVersion(req, _loop.SetObject(body.Workspace, body.Kind, body.Id, body.Action, body.Params));
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
                     {
@@ -352,6 +343,10 @@ namespace OpenLoop.Service.Web
 
         private static string Query(WebRequest req, string name)
             => req.Queries?[name] ?? "";
+
+        /// <summary>激活版本号响应：<c>version</c> 保留旧前端读的字符串（v1.4），<c>versionNumber</c> 是机器形式（1.4）。</summary>
+        private static bool OkVersion(WebRequest req, OpenLoop.Core.Store.VersionNumber version)
+            => Json(req, new { ok = true, version = version.Display, versionNumber = version.ToString() });
 
         /// <summary>
         /// 新建 / 重连 Loop 会话时它自己的工作区。
@@ -733,7 +728,13 @@ namespace OpenLoop.Service.Web
         private sealed class RollbackRequest
         {
             public string Workspace { get; set; }
-            public int? Version { get; set; }
+            public string Version { get; set; }
+        }
+
+        private sealed class AdoptRequest
+        {
+            public string Workspace { get; set; }
+            public string CandidateId { get; set; }
         }
 
         private sealed class RuleRequest

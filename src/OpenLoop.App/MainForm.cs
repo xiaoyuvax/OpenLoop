@@ -6029,7 +6029,7 @@ namespace OpenLoop.App
             try
             {
                 using var loop = new global::OpenLoop.Service.Web.LoopApiClient();
-                int version = loop.SetObject(ws, kind, id, action, parameters);
+                string version = loop.SetObject(ws, kind, id, action, parameters);
                 return OperationResult.Success($"已生效：新激活版本 v{version}");
             }
             catch (Exception ex)
@@ -6047,7 +6047,7 @@ namespace OpenLoop.App
             try
             {
                 using var loop = new global::OpenLoop.Service.Web.LoopApiClient();
-                int version = loop.SetObject(ws, kind, "", "reset", null);
+                string version = loop.SetObject(ws, kind, "", "reset", null);
                 return OperationResult.Success($"已恢复默认：新激活版本 v{version}");
             }
             catch (Exception ex)

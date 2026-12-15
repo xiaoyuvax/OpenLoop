@@ -27,8 +27,9 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public async Task Evolve_without_tasks_fails_before_calling_a_model()
+        public async Task Evolve_no_longer_requires_eval_tasks()
         {
+            // 旧 Gate 下线（docs/DESIGN-HARNESS-EVOLUTION.md §10）：演进生成候选不再要求 eval/tasks。
             string workspace = NewWorkspace();
             try
             {
@@ -37,7 +38,7 @@ namespace OpenLoop.Service.Tests
                 var state = await WaitAsync(loop, workspace);
 
                 Assert.Equal("error", state.State);
-                Assert.Contains("没有考核题", state.Error);
+                Assert.DoesNotContain("没有考核题", state.Error ?? "");
             }
             finally
             {

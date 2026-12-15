@@ -31,7 +31,7 @@ public sealed class ActivationMergeTests : IDisposable
     {
         var ledger = Ledger.Open(_root);
         ledger.EnsureInitialized();
-        int baseline = ledger.Current.Version;
+        var baseline = ledger.Current.Version;
 
         // 两个写者各自「基于当前激活集 + 自己的一处改动」提交；ActivateWith 保证后者看见前者。
         var first = ledger.ActivateWith(current =>
@@ -51,11 +51,14 @@ public sealed class ActivationMergeTests : IDisposable
 
         Assert.NotNull(first);
         Assert.NotNull(second);
-        Assert.Equal(first.Version + 1, second.Version);
+        // 直改各自另起一线（major + 1）：两次改动都在，第二版建在第一版之上，活跃指针指向后者。
+        Assert.True(second.Version > first.Version);
+        Assert.Equal(new VersionNumber(2, 0), first.Version);
+        Assert.Equal(new VersionNumber(3, 0), second.Version);
         // 两次改动都在 —— 合并，不是覆盖。
         Assert.Contains(second.Features, r => r.Id == "limit.steps");
         Assert.Contains(second.Features, r => r.Id == "limit.poll");
-        Assert.Equal(baseline + 2, second.Version);
+        Assert.Equal(baseline.NextMajor().NextMajor(), second.Version);
     }
 
     [Fact]
@@ -63,7 +66,7 @@ public sealed class ActivationMergeTests : IDisposable
     {
         var ledger = Ledger.Open(_root);
         ledger.EnsureInitialized();
-        int before = ledger.Current.Version;
+        var before = ledger.Current.Version;
 
         var result = ledger.ActivateWith(_ => null, "test", "no-op");
 

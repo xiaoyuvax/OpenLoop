@@ -167,7 +167,7 @@ namespace OpenLoop.Core.Store
             }
             if (!changed) return candidate;
 
-            int version = candidate.Version > 0 ? candidate.Version : 1;
+            VersionNumber version = candidate.Version != VersionNumber.None ? candidate.Version : new VersionNumber(1, 0);
             return new ActivationRecord
             {
                 Version = version,

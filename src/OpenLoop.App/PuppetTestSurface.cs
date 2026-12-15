@@ -284,7 +284,10 @@ namespace OpenLoop.App
                 throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 Tabs");
             foreach (AntdUI.TabPage p in tabs.Pages)
             {
-                if (!string.Equals((p.Text ?? "").Trim(), page, StringComparison.OrdinalIgnoreCase)) continue;
+                string text = (p.Text ?? "").Trim();
+                // 页签标题带统计（「未分诊 3/6」「Puppet 核验 108/108」）：按页名匹配时容忍「页名 + 空格 + 计数」的完整标题
+                if (!string.Equals(text, page, StringComparison.OrdinalIgnoreCase)
+                    && !text.StartsWith(page + " ", StringComparison.OrdinalIgnoreCase)) continue;
                 tabs.SelectTab(p);
                 return (tabs.SelectedTab as AntdUI.TabPage)?.Text ?? "";
             }

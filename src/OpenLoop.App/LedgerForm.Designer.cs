@@ -476,6 +476,8 @@ namespace OpenLoop.App
             _tabs.Margin = new Padding(0, 4, 0, 6);
             // 页签头右键与列表右键同一份菜单（OnTabHeaderMouseUp 复用 ShowListMenu）
             _tabs.MouseUp += OnTabHeaderMouseUp;
+            // 页签数字是精简格式「待处置/总数」，悬停解释一次
+            _tips.SetToolTip(_tabs, Localization.T("LedgerTabCountHint"));
 
             _tabUnknown.Text = Localization.T("未分诊");
             _tabUnknown.Padding = new Padding(6);

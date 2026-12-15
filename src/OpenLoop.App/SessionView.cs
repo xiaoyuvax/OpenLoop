@@ -3279,7 +3279,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            // 这几个是磁盘读（账本、考核题、草稿、报告各一次）：别放在界面线程上，一轮结束会连刷几次
+            // 这几个是磁盘读（账本、候选、报告各一次）：别放在界面线程上，一轮结束会连刷几次
             _ = Task.Run(() =>
             {
                 string def, tasks, tip = null;
@@ -3287,7 +3287,7 @@ namespace OpenLoop.App
                 try
                 {
                     var ledger = Ledger.Open(workspace);
-                    var current = ledger.Activations().LastOrDefault();
+                    var current = ledger.Current;
                     if (current == null)
                     {
                         def = Localization.T("LedgerDefEmpty");
@@ -3301,9 +3301,10 @@ namespace OpenLoop.App
                                 : r.Id.StartsWith("rule.", StringComparison.Ordinal)));
                         def = $"def: v{current.Version} · {current.Features.Count} {features} · {ruleCount} {rules}  ›";
                     }
-                    tasks = tasksLabel + $": {TaskSet.Load(ledger.EvalDir).Tasks.Count} {tasksUnit}  ›";
-                    tip = Localization.T("LedgerTasksTip") + "\n" + Path.Combine(ledger.EvalDir, "tasks");
-                    drafts = TaskDrafts.PendingCount(workspace);
+                    var candidates = CandidateStore.List(workspace);
+                    tasks = tasksLabel + $": {candidates.Count} {tasksUnit}  ›";
+                    tip = Localization.T("LedgerTasksTip") + "\n" + CandidateStore.Root(workspace);
+                    drafts = candidates.Count(c => c.Status is CandidateStore.StatusDraft or CandidateStore.StatusEvaluated);
                     reports = EvalReportStore.List(workspace).Count;
                 }
                 catch (Exception ex)
@@ -3410,16 +3411,15 @@ namespace OpenLoop.App
             try
             {
                 var ledger = Ledger.Open(workspace);
-                var tasks = TaskSet.Load(ledger.EvalDir);
+                var cases = EvalCaseStore.List(workspace);
                 var sb = new StringBuilder();
-                sb.AppendLine(Localization.T("EvalTasksDir") + Path.Combine(ledger.EvalDir, "tasks"));
-                sb.AppendLine(string.Format(Localization.T("EvalTaskCount"), tasks.Tasks.Count));
-                foreach (var task in tasks.Tasks)
+                sb.AppendLine(Localization.T("EvalTasksDir") + Path.Combine(ledger.EvalDir, "cases"));
+                sb.AppendLine(string.Format(Localization.T("EvalTaskCount"), cases.Count));
+                foreach (var item in cases)
                 {
                     sb.AppendLine();
-                    sb.AppendLine(string.Format(Localization.T("EvalTaskLine"), task.Id, task.Source, task.Checks.Count));
-                    if (!string.IsNullOrWhiteSpace(task.Problem)) sb.AppendLine(task.Problem);
-                    if (!string.IsNullOrWhiteSpace(task.Prompt)) sb.AppendLine(Localization.T("EvalTaskPrompt") + task.Prompt);
+                    sb.AppendLine($"{item.Id} · v{item.ActivationAtSource} · runs {item.Runs.Count}");
+                    if (!string.IsNullOrWhiteSpace(item.Prompt)) sb.AppendLine(Localization.T("EvalTaskPrompt") + item.Prompt);
                 }
 
                 ShowText(Localization.T("EvalTasksTitle"), sb.ToString());
@@ -3455,18 +3455,6 @@ namespace OpenLoop.App
             if (owner != null) AntdUI.Modal.open(owner, title, (object)box);
         }
 
-        private void OnOpenDrafts(object sender, EventArgs e)
-        {
-            string workspace = Session.Workspace.Trim();
-            if (!Directory.Exists(workspace))
-            {
-                Notify(Localization.T("请选择工作目录"), Localization.T("工作目录不存在：") + workspace, error: true);
-                return;
-            }
-
-            TaskDraftsForm.Open(FindForm(), workspace, SmokeBaselineAsync, RefreshLedgerInfo, RefreshLedgerInfo);
-        }
-
         private void OnEditPrompt(object sender, EventArgs e) => OpenTarget(TargetSpec.PromptKind);
 
         private void OnEditAgents(object sender, EventArgs e) => OpenTarget(TargetSpec.AgentsKind);
@@ -3496,32 +3484,6 @@ namespace OpenLoop.App
             using var form = new EvalReportForm(workspace);
             form.ShowDialog(FindForm());
             RefreshLedgerInfo();
-        }
-
-        /// <summary>在某题上跑一次现役版本，判断题目是否有区分度（通过=可能过于简单）。</summary>
-        private async Task<string> SmokeBaselineAsync(EvalTask task, CancellationToken ct)
-        {
-            string workspace = Session.Workspace.Trim();
-            var settings = _settings();
-            string model = _model?.Trim() ?? "";
-            var (baseUrl, _) = settings.EndpointFor(model);
-            if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(model))
-                return Localization.T("BaselineNoEndpoint");
-
-            var ledger = Ledger.Open(workspace);
-            var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
-            var activation = ledger.Current;
-            if (activation == null) return Localization.T("BaselineNoActivation");
-
-            var runner = new AgentTaskRunner(
-                _ => Reasoners.Create(settings, model, _effort, workspace),
-                features, workspace, ledger.EvalDir, AppSettings.GlobalAgentsPath,
-                globalSkillsPath: AppSettings.GlobalSkillsPath,
-                contextLimit: ModelChoices.ContextLimit(model, settings));
-            var outcome = await runner.RunAsync(task, activation, ct);
-            return outcome.Passed
-                ? Localization.T("BaselinePassed")
-                : Localization.T("BaselineFailed");
         }
 
         /// <summary>「Harness问题」「问题分诊」「源码问题」：打开账本窗口并直接落到对应页签（findings 分诊与源码处理与评测模式无关）。</summary>
@@ -3557,16 +3519,28 @@ namespace OpenLoop.App
                 return;
             }
 
-            int currentVersion;
+            VersionNumber currentVersion;
+            VersionNumber target;
             try
             {
-                var current = Ledger.Open(workspace).Current;
-                if (current == null || current.Version <= 1)
+                var ledger = Ledger.Open(workspace);
+                var current = ledger.Current;
+                if (current == null)
+                {
+                    Notify(Localization.T("没有更早的版本"), Localization.T("当前已是最早版本。"));
+                    return;
+                }
+                var earlier = ledger.Activations()
+                    .Where(a => a.Version < current.Version)
+                    .Select(a => a.Version)
+                    .ToList();
+                if (earlier.Count == 0)
                 {
                     Notify(Localization.T("没有更早的版本"), Localization.T("当前已是最早版本。"));
                     return;
                 }
                 currentVersion = current.Version;
+                target = earlier[^1];
             }
             catch (Exception ex)
             {
@@ -3574,17 +3548,16 @@ namespace OpenLoop.App
                 return;
             }
 
-            int target = currentVersion - 1;
             if (MessageBox.Show(FindForm(),
-                    string.Format(Localization.T("RollbackAsk"), target, currentVersion + 1),
+                    string.Format(Localization.T("RollbackAsk"), $"v{target}", $"v{currentVersion}"),
                     Localization.T("回滚"), MessageBoxButtons.YesNo) != DialogResult.Yes)
                 return;
 
             try
             {
-                var version = await Loop.RollbackAsync(workspace, target);
+                var version = await Loop.RollbackAsync(workspace, target.ToString());
                 RefreshLedgerInfo();
-                _lblStatus.Text = Localization.T("Status") + string.Format(Localization.T("RolledBackTo"), target, version);
+                _lblStatus.Text = Localization.T("Status") + string.Format(Localization.T("RolledBackTo"), $"v{target}", version);
                 Notify(Localization.T("已回滚"), string.Format(Localization.T("CurrentVersion"), version));
             }
             catch (Exception ex)

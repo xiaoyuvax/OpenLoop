@@ -20,10 +20,10 @@ namespace OpenLoop.Core.Store
         public Dictionary<string, JsonElement> Params { get; init; }
     }
 
-    /// <summary>一个版本启用了哪些特征、阈值是多少。文件一次写定，永不覆盖。</summary>
+    /// <summary>一个版本启用了哪些特征、阈值是多少。文件一次写定，永不覆盖。版本号为 v&lt;major&gt;.&lt;minor&gt;。</summary>
     public sealed class ActivationRecord
     {
-        public int Version { get; init; }
+        public VersionNumber Version { get; init; }
         public string At { get; init; }
         public string By { get; init; }
         public string Note { get; init; }
@@ -35,8 +35,8 @@ namespace OpenLoop.Core.Store
     {
         public string Id { get; init; }
         public string Decision { get; init; }
-        public int BaselineVersion { get; init; }
-        public int ResultVersion { get; init; }
+        public VersionNumber BaselineVersion { get; init; }
+        public VersionNumber ResultVersion { get; init; }
         public string Judge { get; init; }
         public string Note { get; init; }
         public decimal? Cost { get; init; }
@@ -48,7 +48,7 @@ namespace OpenLoop.Core.Store
     public sealed class RunRecord
     {
         public string Id { get; init; }
-        public int ActivationVersion { get; init; }
+        public VersionNumber ActivationVersion { get; init; }
         public string Task { get; init; }
         public string Outcome { get; init; }
         public int Steps { get; init; }

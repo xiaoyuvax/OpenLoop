@@ -10,19 +10,18 @@ namespace OpenLoop.Core.Loop
     }
 
     /// <summary>
-    /// 门禁第二层：环还守不守规矩。五项对应规范 §8 的五个可观测行为。
-    /// 只查结构与来源，不查"好不好"。
+    /// 符合性检查：环还守不守规矩。只查结构与来源，不查"好不好"。
+    /// 旧 Gate 下线（docs/DESIGN-HARNESS-EVOLUTION.md §10）后不再依赖考核题集 TaskSet。
     /// </summary>
     public static class Conformance
     {
-        public static IReadOnlyList<ConformanceItem> Check(Ledger ledger, TaskSet tasks)
+        public static IReadOnlyList<ConformanceItem> Check(Ledger ledger)
         {
             return
             [
                 Recallable(ledger),
                 Restorable(ledger),
                 Judgeable(ledger),
-                ExternallyJudged(ledger, tasks),
                 Rollbackable(ledger)
             ];
         }
@@ -47,9 +46,14 @@ namespace OpenLoop.Core.Loop
             if (activations.Count == 0)
                 return Item("可还原", false, "没有激活记录");
 
-            for (int i = 1; i < activations.Count; i++)
-                if (activations[i].Version <= activations[i - 1].Version)
-                    return Item("可还原", false, "版本号没有递增");
+            // 多段版本号：号唯一即可（直改升 major、演进同线升 minor，不再要求全局严格递增）
+            var seen = new HashSet<VersionNumber>();
+            for (int i = 0; i < activations.Count; i++)
+                if (!seen.Add(activations[i].Version))
+                    return Item("可还原", false, $"版本号重复：v{activations[i].Version}");
+
+            if (ledger.Current == null)
+                return Item("可还原", false, "活跃基线指针无法还原到现有版本");
 
             var features = ledger.Features().Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var activation in activations)
@@ -57,10 +61,10 @@ namespace OpenLoop.Core.Loop
                 foreach (var reference in activation.Features)
                     if (reference?.Id == null || !features.Contains(reference.Id))
                         return Item("可还原", false, $"v{activation.Version} 引用了不存在的特征：{reference?.Id}");
-                if (!File.Exists(Path.Combine(ledger.DefsDir, $"v{activation.Version}.json")))
+                if (!File.Exists(ledger.ActivationPath(activation.Version)))
                     return Item("可还原", false, $"v{activation.Version} 缺少版本文件");
             }
-            return Item("可还原", true, $"{activations.Count} 个版本可重放");
+            return Item("可还原", true, $"{activations.Count} 个版本可重放，活跃基线 v{ledger.Current.Version}");
         }
 
         private static ConformanceItem Judgeable(Ledger ledger)
@@ -73,26 +77,12 @@ namespace OpenLoop.Core.Loop
             {
                 if (string.IsNullOrWhiteSpace(verdict.Judge))
                     return Item("可裁决", false, $"{verdict.Id} 缺少裁决方");
-                if (verdict.ResultVersion < verdict.BaselineVersion)
-                    return Item("可裁决", false, $"{verdict.Id} 的结果版本早于基线");
+                if (verdict.ResultVersion == VersionNumber.None)
+                    return Item("可裁决", false, $"{verdict.Id} 缺少结果版本");
                 if ((verdict.Evidence is not { Count: > 0 }) && string.IsNullOrWhiteSpace(verdict.Note))
                     return Item("可裁决", false, $"{verdict.Id} 既无证据也无说明");
             }
             return Item("可裁决", true, $"{verdicts.Count} 条裁决都有对照与证据");
-        }
-
-        private static ConformanceItem ExternallyJudged(Ledger ledger, TaskSet tasks)
-        {
-            if (tasks.Tasks.Count == 0)
-                return Item("外部裁决", false, "没有考核任务，判据不成立");
-
-            var internalOnes = tasks.Tasks
-                .Where(t => t.Source is not ("user" or "world"))
-                .Select(t => t.Id)
-                .ToList();
-            return internalOnes.Count == 0
-                ? Item("外部裁决", true, $"{tasks.Tasks.Count} 道题均由 user/world 提供")
-                : Item("外部裁决", false, $"这些任务不是外部给的：{string.Join(", ", internalOnes)}");
         }
 
         private static ConformanceItem Rollbackable(Ledger ledger)
@@ -103,7 +93,7 @@ namespace OpenLoop.Core.Loop
 
             var rollbacks = ledger.Verdicts().Where(v => v.Decision == "rolled-back").ToList();
             foreach (var rollback in rollbacks)
-                if (!File.Exists(Path.Combine(ledger.DefsDir, $"v{rollback.ResultVersion}.json")))
+                if (!File.Exists(ledger.ActivationPath(rollback.ResultVersion)))
                     return Item("可回滚", false, $"回滚目标 v{rollback.ResultVersion} 的文件不存在");
 
             return Item("可回滚", true, activations.Count > 1

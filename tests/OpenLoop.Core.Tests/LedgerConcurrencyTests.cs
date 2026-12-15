@@ -4,8 +4,8 @@ using Xunit;
 namespace OpenLoop.Core.Tests;
 
 /// <summary>
-/// 激活集写入的并发语义（§7.3）：两个写者同时 Activate 时是**逐次合并**，
-/// 不是覆盖、也不抛「版本已存在」。这条由「锁内重读 Current 取版本号 + 撞号重试」保证。
+/// 激活集写入的并发语义（§7.3）：两个写者同时 Activate 时各自落成独立版本（直改各开一条 major 线），
+/// 不覆盖、也不抛「版本已存在」。这条由「锁内重读 Current 取版本号 + 撞号重试」保证。
 /// </summary>
 public sealed class LedgerConcurrencyTests : IDisposable
 {
@@ -25,7 +25,7 @@ public sealed class LedgerConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public void Concurrent_activations_all_survive_as_sequential_versions()
+    public void Concurrent_activations_all_survive_as_distinct_versions()
     {
         var seed = OpenInitialized();
         var baseline = seed.Current;
@@ -35,7 +35,7 @@ public sealed class LedgerConcurrencyTests : IDisposable
         // 「Bot 壳重扫技能」并发的形状），同时写。
         const int writers = 2;
         var errors = new Exception[writers];
-        var versions = new int[writers];
+        var versions = new VersionNumber[writers];
         using var start = new Barrier(writers);
 
         var threads = Enumerable.Range(0, writers).Select(i => new Thread(() =>
@@ -58,12 +58,15 @@ public sealed class LedgerConcurrencyTests : IDisposable
 
         Assert.All(errors, e => Assert.Null(e));
 
-        // 两次写都落成了独立版本，版本号连续且互不相同 —— 合并，不是覆盖。
+        // 两次写都落成了独立版本，版本号互不相同、都是新的 major 线（直改升 major）
         Assert.Equal(writers, versions.Distinct().Count());
-        Assert.Equal(Enumerable.Range(baseline.Version + 1, writers).Order(), versions.Order());
+        Assert.All(versions, v => Assert.True(v > baseline.Version));
+        Assert.All(versions, v => Assert.Equal(0, v.Minor));
+        Assert.Equal(versions.Select(v => v.Major).Order(), versions.Select(v => v.Major).Order().OrderBy(m => m));
 
         var all = Ledger.Open(_root).Activations();
-        Assert.Equal(baseline.Version + writers, all.Count);
+        Assert.Equal(baseline.Version, all[0].Version);
         Assert.All(all, a => Assert.NotEmpty(a.Features));
+        Assert.Equal(writers + 1, all.Count);
     }
 }

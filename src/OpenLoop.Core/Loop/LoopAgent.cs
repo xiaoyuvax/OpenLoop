@@ -145,7 +145,7 @@ namespace OpenLoop.Core.Loop
 
             var candidate = new ActivationRecord
             {
-                Version = baseline.Version + 1,
+                Version = baseline.Version.NextMinor(),
                 At = DateTimeOffset.UtcNow.ToString("O"),
                 By = "loop",
                 Note = dto.Note,

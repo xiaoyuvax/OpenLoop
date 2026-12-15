@@ -52,7 +52,7 @@ namespace OpenLoop.Service.Worker
         public int Revision { get; set; }
         public bool Paused { get; set; }
         public string TraceDirectory { get; set; }
-        public int ActivationVersion { get; set; }
+        public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; set; }
         public int FeatureCount { get; set; }
         public int RuleCount { get; set; }
 

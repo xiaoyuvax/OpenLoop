@@ -116,7 +116,7 @@ public sealed class LedgerTests : IDisposable
     public void Activation_narrows_guards_and_keeps_old_version_bytes()
     {
         var ledger = NewLedger();
-        string v1Path = Path.Combine(ledger.DefsDir, "v1.json");
+        string v1Path = ledger.ActivationPath(new VersionNumber(1, 0));
         byte[] v1Before = File.ReadAllBytes(v1Path);
 
         var narrowed = ledger.Current.Features
@@ -124,7 +124,7 @@ public sealed class LedgerTests : IDisposable
             .ToList();
         var v2 = ledger.Activate(narrowed, "loop", "关掉 claim 护栏");
 
-        Assert.Equal(2, v2.Version);
+        Assert.Equal(new VersionNumber(2, 0), v2.Version);
         var policy = FeatureCatalog.PolicyFrom(v2, Map(ledger));
         Assert.False(policy.ClaimGuard);
         Assert.True(policy.PromiseGuard);
@@ -132,7 +132,7 @@ public sealed class LedgerTests : IDisposable
     }
 
     [Fact]
-    public void Rollback_appends_new_version_and_records_verdict()
+    public void Rollback_moves_the_pointer_and_records_verdict()
     {
         var ledger = NewLedger();
         var v1Ids = ledger.Current.Features.Select(f => f.Id).ToList();
@@ -141,23 +141,25 @@ public sealed class LedgerTests : IDisposable
             .Where(f => f.Id != FeatureCatalog.Exploration)
             .ToList();
         ledger.Activate(narrowed, "loop", "试验性收窄");
-        string v1Path = Path.Combine(ledger.DefsDir, "v1.json");
-        string v2Path = Path.Combine(ledger.DefsDir, "v2.json");
+        string v1Path = ledger.ActivationPath(new VersionNumber(1, 0));
+        string v2Path = ledger.ActivationPath(new VersionNumber(2, 0));
         byte[] v1Before = File.ReadAllBytes(v1Path);
         byte[] v2Before = File.ReadAllBytes(v2Path);
 
-        var restored = ledger.Rollback(1, "user", "收窄错了");
+        var restored = ledger.Rollback(new VersionNumber(1, 0), "user", "收窄错了");
 
-        Assert.Equal(3, restored.Version);
+        // 回滚只改活跃指针，不新造版本号（docs/DESIGN-HARNESS-EVOLUTION.md §5）
+        Assert.Equal(new VersionNumber(1, 0), restored.Version);
+        Assert.Equal(new VersionNumber(1, 0), ledger.Current.Version);
         Assert.Equal(v1Ids, restored.Features.Select(f => f.Id).ToList());
         Assert.Equal(v1Before, File.ReadAllBytes(v1Path));
         Assert.Equal(v2Before, File.ReadAllBytes(v2Path));
-        Assert.Equal(3, ledger.Activations().Count);
+        Assert.Equal(2, ledger.Activations().Count);
 
         var verdict = Assert.Single(ledger.Verdicts());
         Assert.Equal("rolled-back", verdict.Decision);
-        Assert.Equal(2, verdict.BaselineVersion);
-        Assert.Equal(3, verdict.ResultVersion);
+        Assert.Equal(new VersionNumber(2, 0), verdict.BaselineVersion);
+        Assert.Equal(new VersionNumber(1, 0), verdict.ResultVersion);
     }
 
     [Fact]

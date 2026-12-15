@@ -1,6 +1,6 @@
 # 设计：Harness 演进（真实任务评测 · 候选版本线 · 多段版本号）
 
-> 状态：**设计，未实现**。日期：2026-12-15。
+> 状态：**部分实现**（2026-12-15）。已落地：多段版本号 `v<major>.<minor>` + `defs/current.json` 活跃指针 + 缺号回退、多候选库 `eval/candidates/<id>/`（单线 parent / 目标号 / diff / stale 撞号判定 / 采纳改指针）、旧 Gate 与 `TaskSet`/`ProposeTask`/`RunEval`/`TaskDrafts` 下线、`EvalCaseStore`（`eval/cases/<id>.json` 的任务侧 + `runs[]`）、`EvalReport` 字段与版本字段换型。**未落地**：§6 真实任务评测（资格判定、轮末终点快照、马形 gutter 与浮窗、B 面沙箱会话、宿主评测请求）、§7.2 报告页重做、§7.3 自动采纳、§9 界面收紧（`_btnPrompt`/`_btnAgents` 仅 `!eval`）、§8 `CONFORMANCE.md` 正文同步。日期：2026-12-15。
 > 关联：`docs/CONFORMANCE.md` §2/§4.2/§5.3、`docs/ARCHITECTURE.md` §17、`docs/DESIGN-TASK-SOURCING.md`（其 Gate / 考核题部分被本文取代）。
 > 实现完成后须同步 `docs/CONFORMANCE.md` 的术语表、`defs` 契约、Gate 行为契约与测试向量。
 

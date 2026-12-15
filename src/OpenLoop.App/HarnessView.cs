@@ -88,7 +88,7 @@ namespace OpenLoop.App
             try
             {
                 var ledger = Ledger.Open(workspace);
-                var current = ledger.Activations().LastOrDefault();
+                var current = ledger.Current;
                 if (current == null)
                 {
                     _lblDef.Text = "def: " + Localization.T("HarnessDefUninitialized");
@@ -100,7 +100,7 @@ namespace OpenLoop.App
                 }
 
                 _lblTasks.Text = Localization.T("Tasks")
-                    + $": {TaskSet.Load(ledger.EvalDir).Tasks.Count} {Localization.T("TasksUnit")}  ›";
+                    + $": {CandidateStore.List(workspace).Count} {Localization.T("TasksUnit")}  ›";
             }
             catch (Exception ex)
             {
@@ -229,26 +229,6 @@ namespace OpenLoop.App
             label.Height = Math.Max(18, height + 2);
         }
 
-        private void OnOpenDrafts(object sender, EventArgs e)
-        {
-            string workspace = Workspace;
-            if (!Directory.Exists(workspace))
-            {
-                Notify(Localization.T("PickWorkspace"), Localization.T("WorkspaceMissing") + workspace, error: true);
-                return;
-            }
-
-            try
-            {
-                TaskDraftsForm.Open(FindForm(), workspace, SmokeBaselineAsync, Reload, Reload);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("打开草稿窗口失败", ex);
-                Notify(Localization.T("SessionTargetOpenFailed"), ex.Message, error: true);
-            }
-        }
-
         private void OnOpenReports(object sender, EventArgs e)
         {
             string workspace = Workspace;
@@ -263,30 +243,37 @@ namespace OpenLoop.App
             Reload();
         }
 
-        /// <summary>在某题上跑一次现役版本，判断题目是否有区分度（通过=可能过于简单）。</summary>
-        private async Task<string> SmokeBaselineAsync(EvalTask task, CancellationToken ct)
+        /// <summary>候选列表（替代旧「考核题」）：只读展示多候选/多版本 + 目标号，采纳移到报告页。</summary>
+        private void OnShowTasks(object sender, EventArgs e)
         {
             string workspace = Workspace;
-            var settings = _settings();
-            string model = Model;
-            var (baseUrl, _) = settings.EndpointFor(model);
-            if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(model))
-                return Localization.T("HarnessNoEndpointBaseline");
+            if (!Directory.Exists(workspace))
+            {
+                Notify(Localization.T("PickWorkspace"), Localization.T("WorkspaceMissing") + workspace, error: true);
+                return;
+            }
 
-            var ledger = Ledger.Open(workspace);
-            var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
-            var activation = ledger.Current;
-            if (activation == null) return Localization.T("HarnessNoActivationBaseline");
+            try
+            {
+                var candidates = CandidateStore.List(workspace);
+                var sb = new StringBuilder();
+                sb.AppendLine(Localization.T("HarnessDirLabel") + CandidateStore.Root(workspace));
+                sb.AppendLine(string.Format(Localization.T("HarnessTaskCount"), candidates.Count));
+                foreach (var meta in candidates)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine($"{meta.Id} · v{meta.Version} · {meta.Status} · parent v{meta.ParentVersion}");
+                    if (!string.IsNullOrWhiteSpace(meta.Note)) sb.AppendLine(meta.Note);
+                    if (!string.IsNullOrWhiteSpace(meta.Diff)) sb.AppendLine(meta.Diff);
+                }
 
-            var runner = new AgentTaskRunner(
-                _ => Reasoners.Create(settings, model, Effort, workspace),
-                features, workspace, ledger.EvalDir, AppSettings.GlobalAgentsPath,
-                globalSkillsPath: AppSettings.GlobalSkillsPath,
-                contextLimit: ModelChoices.ContextLimit(model, settings));
-            var outcome = await runner.RunAsync(task, activation, ct);
-            return outcome.Passed
-                ? Localization.T("BaselinePassed")
-                : Localization.T("BaselineFailed");
+                ShowText(Localization.T("HarnessTasksTitle"), sb.ToString());
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error(Localization.T("HarnessReadTasksFailed"), ex);
+                Notify(Localization.T("HarnessReadFailed"), ex.Message, error: true);
+            }
         }
 
         /// <summary>「Harness问题」：打开记忆账本，直接显示 Harness 方案页。</summary>
@@ -323,16 +310,28 @@ namespace OpenLoop.App
                 return;
             }
 
-            int currentVersion;
+            VersionNumber currentVersion;
+            VersionNumber target;
             try
             {
-                var current = Ledger.Open(workspace).Current;
-                if (current == null || current.Version <= 1)
+                var ledger = Ledger.Open(workspace);
+                var current = ledger.Current;
+                if (current == null)
+                {
+                    Notify(Localization.T("NoEarlierVersion"), Localization.T("AlreadyFirstVersion"));
+                    return;
+                }
+                var earlier = ledger.Activations()
+                    .Where(a => a.Version < current.Version)
+                    .Select(a => a.Version)
+                    .ToList();
+                if (earlier.Count == 0)
                 {
                     Notify(Localization.T("NoEarlierVersion"), Localization.T("AlreadyFirstVersion"));
                     return;
                 }
                 currentVersion = current.Version;
+                target = earlier[^1];
             }
             catch (Exception ex)
             {
@@ -340,18 +339,17 @@ namespace OpenLoop.App
                 return;
             }
 
-            int target = currentVersion - 1;
             if (MessageBox.Show(FindForm(),
-                    string.Format(Localization.T("HarnessRollbackAsk"), target, currentVersion + 1),
+                    string.Format(Localization.T("HarnessRollbackAsk"), $"v{target}", $"v{currentVersion}"),
                     Localization.T("HarnessRollbackTitle"), MessageBoxButtons.YesNo) != DialogResult.Yes)
                 return;
 
             try
             {
                 using var loop = new LoopApiClient();
-                var version = await loop.RollbackAsync(workspace, target);
+                var version = await loop.RollbackAsync(workspace, target.ToString());
                 Reload();
-                _lblStatus.Text = Localization.T("Status") + string.Format(Localization.T("StatusRolledBackTo"), target, version);
+                _lblStatus.Text = Localization.T("Status") + string.Format(Localization.T("StatusRolledBackTo"), $"v{target}", version);
                 Notify(Localization.T("RolledBack"), string.Format(Localization.T("CurrentVersion"), version));
             }
             catch (Exception ex)
@@ -417,39 +415,6 @@ namespace OpenLoop.App
             {
                 AppLog.Error("打开 Harness 配置窗口失败", ex);
                 Notify(Localization.T("SessionTargetOpenFailed"), ex.Message, error: true);
-            }
-        }
-
-        private void OnShowTasks(object sender, EventArgs e)
-        {
-            string workspace = Workspace;
-            if (!Directory.Exists(workspace))
-            {
-                Notify(Localization.T("PickWorkspace"), Localization.T("WorkspaceMissing") + workspace, error: true);
-                return;
-            }
-
-            try
-            {
-                var ledger = Ledger.Open(workspace);
-                var tasks = TaskSet.Load(ledger.EvalDir);
-                var sb = new StringBuilder();
-                sb.AppendLine(Localization.T("HarnessDirLabel") + Path.Combine(ledger.EvalDir, "tasks"));
-                sb.AppendLine(string.Format(Localization.T("HarnessTaskCount"), tasks.Tasks.Count));
-                foreach (var task in tasks.Tasks)
-                {
-                    sb.AppendLine();
-                    sb.AppendLine(string.Format(Localization.T("HarnessTaskLine"), task.Id, task.Source, task.Checks.Count));
-                    if (!string.IsNullOrWhiteSpace(task.Problem)) sb.AppendLine(task.Problem);
-                    if (!string.IsNullOrWhiteSpace(task.Prompt)) sb.AppendLine(Localization.T("HarnessPromptLabel") + task.Prompt);
-                }
-
-                ShowText(Localization.T("HarnessTasksTitle"), sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error(Localization.T("HarnessReadTasksFailed"), ex);
-                Notify(Localization.T("HarnessReadFailed"), ex.Message, error: true);
             }
         }
 

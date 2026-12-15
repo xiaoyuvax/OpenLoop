@@ -466,7 +466,7 @@ namespace OpenLoop.App
             SetBusy(true);
             try
             {
-                int version = await Loop.SetObjectAsync(_workspace, kind, "", "reset", null, cts.Token);
+                string version = await Loop.SetObjectAsync(_workspace, kind, "", "reset", null, cts.Token);
                 await ReloadKindAsync(kind);
                 if (IsDisposed) return;
                 _lblStatus.Text = string.Format(Localization.T("HarnessApplied"), version);
@@ -495,7 +495,7 @@ namespace OpenLoop.App
             var cts = new CancellationTokenSource();
             _cts = cts;
             SetBusy(true);
-            int version = 0;
+            string version = "—";
             string error = null;
             try
             {

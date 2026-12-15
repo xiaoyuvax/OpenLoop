@@ -1031,8 +1031,8 @@
   <data name="SecurityReviewLater" xml:space="preserve">
     <value>暂不处理</value>
   </data>
-  <data name="LedgerPendingCount" xml:space="preserve">
-    <value>待处置</value>
+  <data name="LedgerTabCountHint" xml:space="preserve">
+    <value>页签数字 = 待处置 / 总数</value>
   </data>
   <data name="LedgerCleanupConfirm" xml:space="preserve">
     <value>清理 {0} 栏 {1} 条已处理 findings？
@@ -4010,7 +4010,7 @@
     <value>已解除固定</value>
   </data>
   <data name="LedgerVerifyFilteredTab" xml:space="preserve">
-    <value>筛出 {0} / 共 {1} 条</value>
+    <value>筛出 {0}/{1}</value>
   </data>
   <data name="LedgerVerifyFilteredHint" xml:space="preserve">
     <value>（当前筛选：筛出 {0} / 共 {1} 条）</value>

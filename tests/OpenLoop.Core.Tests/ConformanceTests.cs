@@ -117,29 +117,58 @@ public sealed class ConformanceTests : IDisposable
     }
 
     [Fact]
-    public async Task T6_Gate_Adopts_Better_Candidate()
+    public void T6_Version_Numbers_Are_Multi_Segment_And_Unique()
     {
-        var (ledger, tasks, baseline, candidate) = PrepareGate("a", "b", "c");
-        var runner = new PassRunner((task, version) => version == 1 ? task.Id == "a" : true);
-        var gate = new Gate(ledger, tasks, ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal), runner);
+        // 旧 Gate 下线（docs/DESIGN-HARNESS-EVOLUTION.md）；T6 改验多段版本号契约：
+        // 直改升 major（另起一线）、同号不可覆盖、活跃指针可还原。
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+        var v1 = ledger.Current;
+        Assert.Equal(new VersionNumber(1, 0), v1.Version);
+        Assert.True(File.Exists(Path.Combine(ledger.DefsDir, "v1.0.json")));
 
-        var report = await gate.EvaluateAsync(baseline, candidate);
+        var refs = v1.Features.Where(f => f.Id != FeatureCatalog.Claim).ToList();
+        var v2 = ledger.Activate(refs, "test", "直改这一处");
+        Assert.Equal(new VersionNumber(2, 0), v2.Version);
+        Assert.Equal(v2.Version, ledger.Current.Version);
 
-        Assert.True(report.Adopted);
-        Assert.True(report.CandidatePassed > report.BaselinePassed);
+        var withAdopt = ledger.AdoptActivation(new ActivationRecord
+        {
+            Version = new VersionNumber(2, 1),
+            At = DateTimeOffset.UtcNow.ToString("O"),
+            By = "loop",
+            Note = "候选 v2.1",
+            Features = refs.ToList()
+        });
+        Assert.Equal(new VersionNumber(2, 1), ledger.Current.Version);
+        Assert.Equal(withAdopt.Version, ledger.Current.Version);
+
+        // 同号已存在即抛（不覆盖）
+        Assert.Throws<InvalidOperationException>(() => ledger.AdoptActivation(new ActivationRecord
+        {
+            Version = new VersionNumber(2, 1),
+            At = DateTimeOffset.UtcNow.ToString("O"),
+            By = "loop",
+            Note = "撞号",
+            Features = refs.ToList()
+        }));
+
+        // 活跃指针指回旧版本 → Current 跟着指回去，不新造版本号
+        ledger.SetCurrent(v1.Version);
+        Assert.Equal(v1.Version, ledger.Current.Version);
+        ledger.SetCurrent(v2.Version);
+        Assert.Equal(v2.Version, ledger.Current.Version);
     }
 
     [Fact]
-    public async Task T7_Gate_Keeps_Incumbent_On_Tie()
+    public async Task T7_Retired_Gate_Has_No_Adoption_Path()
     {
-        var (ledger, tasks, baseline, candidate) = PrepareGate("a", "b", "c");
-        var runner = new PassRunner((task, version) => task.Id is "a" or "b");
-        var gate = new Gate(ledger, tasks, ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal), runner);
-
-        var report = await gate.EvaluateAsync(baseline, candidate);
-
-        Assert.False(report.Adopted);
-        Assert.Equal(ledger.Current.Version, baseline.Version);
+        // T7 原为「平局判旧版」：旧 Gate 已下线（§10），确认 Core 层不再自动裁决、候选状态不因评测变 rejected。
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+        await Task.CompletedTask;
+        Assert.Null(typeof(Conformance).Assembly.GetType("OpenLoop.Core.Loop.Gate"));
+        Assert.Contains(typeof(CandidateStore).GetMethods(), m => m.Name == "List");
     }
 
     [Fact(Skip = "versions/vN 与成对替换尚未实现（docs/CONFORMANCE.md T8）")]
@@ -171,61 +200,5 @@ public sealed class ConformanceTests : IDisposable
         var direct = await tool.ExecuteAsync(Args(("path", "eval/tasks/secret.json")), default);
         Assert.False(direct.Ok);
         Assert.DoesNotContain("hidden", direct.Data + direct.Error);
-    }
-
-    private (Ledger Ledger, TaskSet Tasks, ActivationRecord Baseline, ActivationRecord Candidate) PrepareGate(params string[] ids)
-    {
-        var ledger = Ledger.Open(_root);
-        ledger.EnsureInitialized();
-        string trace = Path.Combine(_root, ".openloop", "traces", "T-1");
-        Directory.CreateDirectory(trace);
-        ledger.AppendRun(new RunRecord
-        {
-            Id = Ledger.NewId("R"),
-            ActivationVersion = 1,
-            Task = "seed",
-            Outcome = "ok",
-            Steps = 1,
-            Cost = 0.001m,
-            TraceDir = ".openloop/traces/T-1",
-            At = DateTimeOffset.UtcNow.ToString("O")
-        });
-
-        string dir = Path.Combine(_root, ".openloop", "eval", "tasks");
-        Directory.CreateDirectory(dir);
-        foreach (string id in ids)
-            File.WriteAllText(Path.Combine(dir, id + ".json"),
-                $$"""{"id":"{{id}}","prompt":"do {{id}}","checks":[{"type":"file_exists","path":"{{id}}.txt"}]}""",
-                new System.Text.UTF8Encoding(false));
-
-        var baseline = ledger.Current;
-        var candidate = new ActivationRecord
-        {
-            Version = baseline.Version + 1,
-            At = DateTimeOffset.UtcNow.ToString("O"),
-            By = "loop",
-            Note = "conformance",
-            Features = baseline.Features.Where(f => f.Id != FeatureCatalog.Claim).ToList()
-        };
-        return (ledger, TaskSet.Load(Path.Combine(_root, ".openloop", "eval")), baseline, candidate);
-    }
-
-    private sealed class PassRunner : ITaskRunner
-    {
-        private readonly Func<EvalTask, int, bool> _pass;
-        public PassRunner(Func<EvalTask, int, bool> pass) => _pass = pass;
-
-        public Task<TaskOutcome> RunAsync(EvalTask task, ActivationRecord activation, CancellationToken ct)
-        {
-            bool passed = _pass(task, activation.Version);
-            return Task.FromResult(new TaskOutcome
-            {
-                Passed = passed,
-                Detail = passed ? "ok" : "no",
-                Cost = 0.01m,
-                Steps = 1,
-                EvidenceDir = $".openloop/eval/runs/{task.Id}-v{activation.Version}"
-            });
-        }
     }
 }

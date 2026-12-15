@@ -204,7 +204,7 @@ namespace OpenLoop.Service.Sessions
 
         /// <summary>冷启动整理只做一次，之后本会话只追加、不再改写前缀。</summary>
         public bool HistoryPruned { get; set; }
-        public int ActivationVersion { get; set; }
+        public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; set; }
         public int FeatureCount { get; set; }
         public int RuleCount { get; set; }
         public string StopSource { get; set; }

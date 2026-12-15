@@ -65,8 +65,7 @@ namespace OpenLoop.Core.Tools
 
         /// <summary>
         /// Loop 的工具集：读用 read 边界、写用 write 边界，外加只读证据通道 + 发现落账。
-        /// <paramref name="findings"/> 为 false 时不给记账工具（「Agent 问题记账」关闭）：
-        /// 只留只读的 ReadEvidence / ProposeTask，证据与草稿不受影响。
+        /// <paramref name="findings"/> 为 false 时不给记账工具（「Agent 问题记账」关闭）：只留只读的 ReadEvidence。
         /// </summary>
         public static ToolRegistry Loop(
             WorkspaceScope read, WorkspaceScope write, string workspaceRoot, ApprovalHandler approve = null,
@@ -78,19 +77,14 @@ namespace OpenLoop.Core.Tools
                     readFileBoost, collectOutput, sessionId).Concat(
                 Evidence(workspaceRoot, runningVersion, findings)).Concat(extra ?? []));
 
-        /// <summary>Loop 的只读证据与落账工具；记账关闭时只留只读的那两个。</summary>
+        /// <summary>Loop 的只读证据与落账工具；记账关闭时只留 ReadEvidence。</summary>
         private static IEnumerable<ITool> Evidence(string workspaceRoot, string runningVersion, bool findings)
         {
             yield return new Builtin.ReadEvidenceTool(workspaceRoot);
-            if (!findings)
-            {
-                yield return new Builtin.ProposeTaskTool(workspaceRoot);
-                yield break;
-            }
+            if (!findings) yield break;
             yield return new Builtin.RecordFindingTool(workspaceRoot);
             yield return new Builtin.RecordRegressionTool(workspaceRoot);
             yield return new Builtin.MarkFindingTool(workspaceRoot, runningVersion);
-            yield return new Builtin.ProposeTaskTool(workspaceRoot);
         }
 
         private static IEnumerable<ITool> Common(

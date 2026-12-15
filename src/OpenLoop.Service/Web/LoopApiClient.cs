@@ -58,31 +58,20 @@ namespace OpenLoop.Service.Web
             => await SendAsync<CandidateView>(HttpMethod.Get,
                 "/api/loop/candidate?workspace=" + Uri.EscapeDataString(workspace ?? ""), null, ct).ConfigureAwait(false);
 
-        /// <summary>让 I 后台生成候选包（Loop 提议），立即返回 preparing 的元数据。</summary>
+        /// <summary>让 I 后台生成候选（Loop 提议），立即返回占位的元数据。</summary>
         public async Task<CandidateMeta> PrepareCandidateAsync(
             string workspace, string model, string effort, IEnumerable<string> findings,
             CancellationToken ct = default)
             => await PostAsync<CandidateMeta>("/api/loop/candidate/prepare",
                 new { workspace, model, effort, findings = findings?.ToList() ?? [] }, ct).ConfigureAwait(false);
 
-        /// <summary>启动一侧评测（baseline / candidate）；后台跑整套题。</summary>
-        public async Task<EvalRoleResult> StartEvalAsync(
-            string workspace, string role, CancellationToken ct = default)
-            => await PostAsync<EvalRoleResult>("/api/loop/candidate/run",
-                new { workspace, role }, ct).ConfigureAwait(false);
+        /// <summary>采纳候选（撞号由 I 标 stale 并返回错误）。返回新激活版本号 v&lt;major&gt;.&lt;minor&gt;。</summary>
+        public async Task<string> AdoptCandidateAsync(string workspace, string candidateId, CancellationToken ct = default)
+            => (await PostAsync<VersionResult>("/api/loop/candidate/adopt",
+                new { workspace, candidateId }, ct).ConfigureAwait(false))?.Version;
 
-        public async Task<bool> StopEvalAsync(
-            string workspace, string role, CancellationToken ct = default)
-            => (await PostAsync<StopResult>("/api/loop/candidate/stop",
-                new { workspace, role }, ct).ConfigureAwait(false))?.Stopped == true;
-
-        /// <summary>采纳候选包，返回新激活版本。</summary>
-        public async Task<int?> AdoptCandidateAsync(string workspace, CancellationToken ct = default)
-            => (await PostAsync<RollbackResult>("/api/loop/candidate/adopt",
-                new { workspace }, ct).ConfigureAwait(false))?.Version;
-
-        public async Task<int?> RollbackAsync(string workspace, int? version = null, CancellationToken ct = default)
-            => (await PostAsync<RollbackResult>("/api/loop/rollback", new { workspace, version }, ct).ConfigureAwait(false))?.Version;
+        public async Task<string> RollbackAsync(string workspace, string version = null, CancellationToken ct = default)
+            => (await PostAsync<VersionResult>("/api/loop/rollback", new { workspace, version }, ct).ConfigureAwait(false))?.Version;
 
         public async Task<string> AddRuleAsync(string workspace, string name, string text, CancellationToken ct = default)
             => (await PostAsync<RuleResult>("/api/loop/rule", new { workspace, name, text }, ct).ConfigureAwait(false))?.Id;
@@ -239,20 +228,20 @@ namespace OpenLoop.Service.Web
                 "/api/loop/objects?workspace=" + Uri.EscapeDataString(workspace ?? "") +
                 "&kind=" + Uri.EscapeDataString(kind ?? ""), null, ct).ConfigureAwait(false))?.Items ?? [];
 
-        /// <summary>改一件对象（enable / disable / params / default），或整类恢复默认（reset）。返回新激活版本。</summary>
-        public async Task<int> SetObjectAsync(string workspace, string kind, string id, string action,
+        /// <summary>改一件对象（enable / disable / params / default），或整类恢复默认（reset）。返回新激活版本号 v&lt;major&gt;.&lt;minor&gt;。</summary>
+        public async Task<string> SetObjectAsync(string workspace, string kind, string id, string action,
             string parameters = null, CancellationToken ct = default)
-            => (await PostAsync<ObjectResult>("/api/loop/objects",
-                new { workspace, kind, id, action, @params = parameters }, ct).ConfigureAwait(false))?.Version ?? 0;
+            => (await PostAsync<VersionResult>("/api/loop/objects",
+                new { workspace, kind, id, action, @params = parameters }, ct).ConfigureAwait(false))?.Version ?? "";
 
         private sealed class ObjectListResult
         {
             public List<HarnessItem> Items { get; set; } = [];
         }
 
-        private sealed class ObjectResult
+        private sealed class VersionResult
         {
-            public int Version { get; set; }
+            public string Version { get; set; }
         }
 
         public void SetSkill(string workspace, string name, bool enabled)
@@ -261,7 +250,7 @@ namespace OpenLoop.Service.Web
         public List<HarnessItem> ListObjects(string workspace, string kind)
             => ListObjectsAsync(workspace, kind).GetAwaiter().GetResult();
 
-        public int SetObject(string workspace, string kind, string id, string action, string parameters = null)
+        public string SetObject(string workspace, string kind, string id, string action, string parameters = null)
             => SetObjectAsync(workspace, kind, id, action, parameters).GetAwaiter().GetResult();
 
         private Task<T> PostAsync<T>(string path, object body, CancellationToken ct) where T : class
@@ -492,11 +481,6 @@ namespace OpenLoop.Service.Web
         private sealed class StopResult
         {
             public bool Stopped { get; set; }
-        }
-
-        private sealed class RollbackResult
-        {
-            public int? Version { get; set; }
         }
 
         private sealed class RuleResult

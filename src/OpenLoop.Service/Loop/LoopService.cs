@@ -46,7 +46,7 @@ namespace OpenLoop.Service.Loop
 
         public int BaselinePassed { get; set; }
         public int CandidatePassed { get; set; }
-        public int? CandidateVersion { get; set; }
+        public VersionNumber? CandidateVersion { get; set; }
         public bool Adopted { get; set; }
 
         /// <summary>未采纳的原因 / 失败原因。</summary>
@@ -151,14 +151,15 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        /// <summary>退回到上一版（或指定版本），落成新版本，旧版本文件不动。</summary>
-        public ActivationRecord Rollback(string workspace, int? target = null)
+        /// <summary>把活跃指针指回一个现存版本（不新造版本号，docs/DESIGN-HARNESS-EVOLUTION.md §5）。</summary>
+        public ActivationRecord Rollback(string workspace, VersionNumber? target = null)
         {
             var ledger = Ledger.Open(workspace);
             var current = ledger.Current ?? throw new InvalidOperationException("账本还没有激活集");
-            int version = target ?? current.Version - 1;
-            if (version < 1 || version >= current.Version)
-                throw new InvalidOperationException("没有更早的版本");
+            var all = ledger.Activations().Where(a => a.Version < current.Version).ToList();
+            VersionNumber version = target ?? (all.Count > 0 ? all[^1].Version : throw new InvalidOperationException("没有更早的版本"));
+            if (!ledger.Activations().Any(a => a.Version == version))
+                throw new InvalidOperationException($"账本里没有 v{version}");
             return ledger.Rollback(version, "user", $"手动回滚到 v{version}");
         }
 
@@ -413,12 +414,6 @@ namespace OpenLoop.Service.Loop
                 var state = AutoEvolve.Load(workspace);
                 var now = DateTimeOffset.Now;
 
-                if (TaskSet.Load(ledger.EvalDir).Tasks.Count == 0)
-                {
-                    AppLog.Info("自动演进跳过：没有考核题");
-                    return;
-                }
-
                 if (!AutoEvolve.ShouldStart(
                         settings.AutoEvolve, settings.AutoEvolveRuns,
                         settings.AutoEvolveCooldownMinutes, settings.AutoEvolvePerDay,
@@ -462,10 +457,8 @@ namespace OpenLoop.Service.Loop
                 ledger.EnsureInitialized();
                 SkillCatalog.RegisterFeatures(ledger, SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath));
 
-                var tasks = TaskSet.Load(ledger.EvalDir);
-                if (tasks.Tasks.Count == 0)
-                    throw new InvalidOperationException("没有考核题：先放进 " + Path.Combine(ledger.EvalDir, "tasks"));
-
+                // 演进只做两步：分诊派单 + 生成候选（docs/DESIGN-HARNESS-EVOLUTION.md §3）。
+                // 评测由真实任务（case）承担、采纳由用户或 AutoEvolve 决定；旧 Gate（TaskSet / Gate.EvaluateAsync）已下线。
                 var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
                 var baseline = ledger.Current ?? throw new InvalidOperationException("账本还没有激活集");
 
@@ -474,7 +467,6 @@ namespace OpenLoop.Service.Loop
                 string batch = "B-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 // 方向取「最后一次分诊改判」；自报的 target 只是初判，没分诊过的不算分类
                 var openEntries = FindingTriage.OpenEntries(workspace).Where(e => e.Triaged).ToList();
-                var openFindings = openEntries.Select(e => e.Finding).ToList();
                 var harnessFindings = openEntries
                     .Where(e => string.Equals(e.Target, FindingTriage.Harness, StringComparison.Ordinal))
                     .Select(e => e.Finding)
@@ -482,17 +474,13 @@ namespace OpenLoop.Service.Loop
                 // 源码类与考核无关：先派单。候选失败也不该把源码待办一起卡住。
                 DispatchSourceFindings(workspace, batch, openEntries);
 
-                Update(job, s =>
-                {
-                    s.TaskCount = tasks.Tasks.Count;
-                    s.Phase = "proposing";
-                });
+                Update(job, s => s.Phase = "proposing");
 
                 var loopAgent = new LoopAgent(Reasoner(settings, model, effort, workspace, ct));
                 var proposal = await loopAgent.ProposeAsync(
                     loopAgent.BuildPacket(ledger, findings: harnessFindings), baseline, features, ct);
 
-                // A/B 评测模式：Prompt / AGENTS.md 的改动暂存在候选包里，这里叠到候选激活集上一起考核。
+                // A/B 评测模式：Prompt / AGENTS.md 的改动暂存在候选包里，这里叠到候选激活集上。
                 var pending = PromptCatalog.PendingKinds(workspace);
                 ActivationRecord candidate;
                 if (proposal.Error != null)
@@ -512,7 +500,7 @@ namespace OpenLoop.Service.Loop
                     }
                     candidate = new ActivationRecord
                     {
-                        Version = baseline.Version + 1,
+                        Version = baseline.Version.NextMinor(),
                         At = DateTimeOffset.UtcNow.ToString("O"),
                         By = "user",
                         Note = "候选提示词包",
@@ -524,38 +512,40 @@ namespace OpenLoop.Service.Loop
                     candidate = proposal.Candidate;
                 }
                 candidate = PromptCatalog.OverlayPending(ledger, workspace, candidate, features);
+                var problems2 = CandidateValidator.Validate(candidate, features);
+                if (problems2.Count > 0)
+                    throw new InvalidOperationException("候选不合法：" + string.Join("；", problems2));
 
-                Update(job, s =>
+                // 单线演进：parent 固定取该线最新候选（该线还没有候选时取活跃基线），目标号取同 major 下一个空闲 minor。
+                var line = CandidateStore.Latest(workspace, baseline.Version.Major);
+                var parent = line == null
+                    ? baseline
+                    : CandidateStore.ReadActivation(workspace, line.Id) ?? baseline;
+                var meta = new CandidateMeta
                 {
-                    s.Phase = "evaluating";
-                    s.ProgressDone = 0;
-                    s.ProgressTotal = tasks.Tasks.Count * 2;
-                });
-                var runner = TaskRunner(settings, workspace, ledger, features, model, effort);
-                var report = await new Gate(ledger, tasks, features, runner).EvaluateAsync(
-                    baseline, candidate, ct, harnessFindings.Select(f => f.Id).ToList(),
-                    (done, total, task) => Update(job, s =>
-                    {
-                        s.ProgressDone = done;
-                        s.ProgressTotal = total;
-                        s.ProgressTask = task;
-                    }));
-                if (report.Adopted && pending.Count > 0)
-                    PromptCatalog.CommitPending(workspace);
-                TriageAfterGate(workspace, batch, openFindings, report);
+                    Id = "C-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4],
+                    CreatedAt = DateTimeOffset.UtcNow.ToString("O"),
+                    Status = CandidateStore.StatusDraft,
+                    ParentVersion = parent.Version,
+                    Version = CandidateStore.NextVersion(workspace, baseline.Version.Major),
+                    Model = model,
+                    Effort = effort ?? "",
+                    Note = candidate.Note,
+                    At = DateTimeOffset.UtcNow.ToString("O"),
+                    Diff = CandidateStore.Diff(parent, candidate),
+                    Findings = harnessFindings.Select(f => f.Id).ToList()
+                };
+                CandidateStore.Save(workspace, candidate, meta);
+                AppLog.Info($"演进生成候选：{workspace}（{meta.Id} v{meta.Version}，parent v{meta.ParentVersion}，{meta.Findings.Count} 条 findings）");
 
                 Finish(job, s =>
                 {
                     s.State = "done";
-                    s.Adopted = report.Adopted;
-                    s.CandidatePassed = report.CandidatePassed;
-                    s.BaselinePassed = report.BaselinePassed;
-                    s.CandidateVersion = report.CandidateVersion;
-                    s.TaskCount = report.Tasks.Count;
-                    s.Detail = report.Adopted ? null : report.Reason;
+                    s.Adopted = false;
+                    s.CandidateVersion = meta.Version;
+                    s.TaskCount = meta.Findings.Count;
+                    s.Detail = "候选已生成：" + meta.Id + "（目标 v" + meta.Version + "）";
                 });
-
-                // 演进只改激活集：二进制由自动迭代按源码提交另外换，两者不再互相触发
             }
             catch (OperationCanceledException)
             {
@@ -592,24 +582,6 @@ namespace OpenLoop.Service.Loop
                 FindingTriage.Append(workspace, entry.Finding.Id, FindingTriage.Dispatched, batch, "已写源码待办");
         }
 
-        /// <summary>
-        /// 门禁跑完后的分派：harness 类只有被采纳才算处置完（未采纳留在 open，下一批再试），
-        /// unknown 不动。
-        /// </summary>
-        private static void TriageAfterGate(
-            string workspace, string batch, IReadOnlyList<FindingRecord> findings, GateReport report)
-        {
-            if (!report.Adopted) return;
-            foreach (var finding in findings)
-            {
-                if (string.Equals(finding.Target, FindingTriage.Harness, StringComparison.Ordinal))
-                {
-                    FindingTriage.Append(workspace, finding.Id, FindingTriage.Done, batch,
-                        $"随 v{report.CandidateVersion} 采纳");
-                }
-            }
-        }
-
         private static IReasoner Reasoner(AppSettings settings, string model, string effort, string workspace, CancellationToken ct)
         {
             var command = settings.LoopCommand;
@@ -621,37 +593,6 @@ namespace OpenLoop.Service.Loop
                     Notice = text => { if (!string.IsNullOrEmpty(text)) OpenLoop.Service.Logging.AppLog.Info("演进：" + text); },
                     ShouldStop = () => ct.IsCancellationRequested
                 });
-        }
-
-        /// <summary>
-        /// 考核要考被演进的那个二进制：A 与 I 版本不一致时把题目交给
-        /// <c>OpenLoop.A.exe --eval-run</c> 跑，版本一致就进程内跑（快，且不依赖 A 在跑）。
-        /// </summary>
-        private static ITaskRunner TaskRunner(AppSettings settings, string workspace, Ledger ledger,
-            IReadOnlyDictionary<string, FeatureRecord> features, string model, string effort)
-        {
-            string exe = DivergedWorkerExe();
-            if (exe != null)
-                return new ProcessTaskRunner(exe, workspace, ledger.EvalDir, features, model, effort);
-
-            return new AgentTaskRunner(
-                _ => Reasoners.Create(settings, model, effort, workspace),
-                features, workspace, ledger.EvalDir, AppSettings.GlobalAgentsPath, settings.UseAgentsMd,
-                AppSettings.GlobalSkillsPath, ModelCatalog.ContextLimit(model, settings),
-                extraTools: null,
-                webFetch: settings.WebFetchMode,
-                puppetTools: max => OpenLoop.Service.Web.PuppetTools.For(max));
-        }
-
-        private static string DivergedWorkerExe()
-        {
-            var worker = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(BusRoles.A));
-            var self = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(BusRoles.I));
-            if (worker is not { IsAlive: true } || string.IsNullOrWhiteSpace(worker.Dir)) return null;
-            if (string.Equals(worker.Version, self?.Version, StringComparison.OrdinalIgnoreCase)) return null;
-
-            string exe = Path.Combine(worker.Dir, OperatingSystem.IsWindows() ? "OpenLoop.A.exe" : "OpenLoop.A");
-            return File.Exists(exe) ? exe : null;
         }
 
         private static void Update(Job job, Action<LoopEvolveState> change)

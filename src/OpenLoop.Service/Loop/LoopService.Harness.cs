@@ -45,7 +45,7 @@ namespace OpenLoop.Service.Loop
         /// 每次都写一个新的激活版本——激活集只追加，旧版本永远可回滚。
         /// 参数非法或对象不在激活集里则抛 InvalidOperationException（界面直接显示原因）。
         /// </summary>
-        public int SetObject(string workspace, string kind, string id, string action, string paramsText)
+        public VersionNumber SetObject(string workspace, string kind, string id, string action, string paramsText)
         {
             var ledger = Ledger.Open(workspace);
             ledger.EnsureInitialized();
@@ -59,7 +59,7 @@ namespace OpenLoop.Service.Loop
                 if (act is not ("enable" or "disable"))
                     throw new InvalidOperationException("技能只有启用与停用两种操作");
                 SkillCatalog.SetEnabled(ledger, catalog, skill.Name, act == "enable");
-                return ledger.Current?.Version ?? 0;
+                return ledger.Current?.Version ?? VersionNumber.None;
             }
 
             var feature = ledger.FindFeature(id) ?? throw new InvalidOperationException($"没有这个对象：{id}");
@@ -117,7 +117,7 @@ namespace OpenLoop.Service.Loop
         /// <summary>
         /// 某一类整体恢复默认：规则/限制/护栏换回种子集里的同类条目；技能没有出厂默认。
         /// </summary>
-        public int ResetKind(string workspace, string kind)
+        public VersionNumber ResetKind(string workspace, string kind)
         {
             if (string.Equals(kind, HarnessObjects.Skill, StringComparison.Ordinal))
                 throw new InvalidOperationException("技能没有出厂默认，只能逐个启用或停用");

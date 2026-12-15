@@ -83,6 +83,15 @@ namespace OpenLoop.App.Tests
         }
 
         [Fact]
+        public void TabText_uses_compact_pending_over_total_form()
+        {
+            // 页签标题用精简格式「未分诊 10/80」（待处置/总数），七个页签才排得进一行
+            Assert.Equal("未分诊 10/80", LedgerForm.TabText("未分诊", 10, 80));
+            Assert.Equal("记忆 0/12", LedgerForm.TabText("记忆", 0, 12));
+            Assert.Equal("源码 3/3", LedgerForm.TabText("源码", 3, 3));
+        }
+
+        [Fact]
         public void Verify_page_filter_suffix_and_empty_hint_describe_the_filtered_state()
         {
             // 没在筛：不追加后缀

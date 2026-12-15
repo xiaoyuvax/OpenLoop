@@ -101,7 +101,84 @@ namespace OpenLoop.Core.Store
 
                 // 种子激活集也要抢版本号：两个进程同时首次初始化时，后到的那个重试写 v2 而不是抛
                 if (Activations().Count == 0) WriteActivation(FeatureCatalog.SeedActivation());
+                EnsureCurrentPointer();
             });
+        }
+
+        /// <summary>活跃基线指针：&lt;workspace&gt;/.openloop/defs/current.json（docs/DESIGN-HARNESS-EVOLUTION.md §4.1）。</summary>
+        public string CurrentPath => Path.Combine(DefsDir, "current.json");
+
+        /// <summary>活跃版本号，已解析成现有版本记录；指针缺失/悬空时回退到现存最高号。</summary>
+        public ActivationRecord Current
+        {
+            get
+            {
+                var all = ActivationsCached();
+                if (all.Count == 0) return null;
+                var pointer = ReadCurrentPointer();
+                if (pointer is { } version)
+                {
+                    var hit = all.FirstOrDefault(a => a.Version == version);
+                    if (hit != null) return hit;
+                }
+                return all[^1];
+            }
+        }
+
+        private VersionNumber? ReadCurrentPointer()
+        {
+            try
+            {
+                if (!File.Exists(CurrentPath)) return null;
+                using var doc = JsonDocument.Parse(File.ReadAllText(CurrentPath, Encoding.UTF8));
+                if (doc.RootElement.TryGetProperty("version", out var value))
+                {
+                    if (value.ValueKind == JsonValueKind.String && VersionNumber.TryParse(value.GetString(), out var v))
+                        return v;
+                    if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int legacy))
+                        return new VersionNumber(legacy, 0);
+                }
+            }
+            catch
+            {
+                // 损坏的指针按缺失处理（回退现存最高号，下次写入口会自愈）
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 自愈活跃指针：缺失/悬空时指向现存最高号；没有版本时不动。返回是否发生了写入。
+        /// 只在写入口（EnsureInitialized / SetCurrent）调用；读路径（<see cref="Current"/>）不写盘。
+        /// </summary>
+        public bool EnsureCurrentPointer()
+        {
+            var all = Activations();
+            if (all.Count == 0) return false;
+            var pointer = ReadCurrentPointer();
+            if (pointer is { } version && all.Any(a => a.Version == version)) return false;
+            WriteCurrentPointer(all[^1].Version);
+            return true;
+        }
+
+        /// <summary>把活跃指针指向一个现存版本（采纳候选 / 回滚共用）。版本文件必须已存在。</summary>
+        public void SetCurrent(VersionNumber version)
+        {
+            Write(() =>
+            {
+                if (!Activations().Any(a => a.Version == version))
+                    throw new InvalidOperationException($"版本 v{version} 不存在，不能设为活跃基线");
+                WriteCurrentPointer(version);
+            });
+        }
+
+        private void WriteCurrentPointer(VersionNumber version)
+        {
+            Directory.CreateDirectory(DefsDir);
+            byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { version = version.ToString() }, Json));
+            string temp = CurrentPath + "." + Guid.NewGuid().ToString("N")[..6] + ".tmp";
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, CurrentPath, true);
+            InvalidateActivationCache();
         }
 
         public IReadOnlyList<FeatureRecord> Features()
@@ -172,8 +249,6 @@ namespace OpenLoop.Core.Store
 
         private IReadOnlyList<ActivationRecord> _activations;
         private DateTime _activationsAt = DateTime.MinValue;
-
-        public ActivationRecord Current => ActivationsCached().LastOrDefault();
 
         public void AppendFeature(FeatureRecord feature)
         {
@@ -268,19 +343,18 @@ namespace OpenLoop.Core.Store
         }
 
         /// <summary>
-        /// 写下一个激活版本：锁内重读 <see cref="Current"/> 取版本号，撞号就重读重试。
-        /// 这样两个写者同时 Activate 时是「逐次合并」（后写者建在前者之上），不是覆盖、也不抛异常。
+        /// 写下一个激活版本（直改）：锁内重读 <see cref="Current"/>，另起一条 major 线（现有最大 major + 1，minor 0），
+        /// 撞号就重读重试。并发写者各自成版（后写者成为新的活跃基线），不覆盖、不抛异常。
         /// </summary>
         private ActivationRecord WriteNextActivation(
-            string by, string note, List<FeatureRef> features, int? baselineVersion = null)
+            string by, string note, List<FeatureRef> features, VersionNumber? version = null)
         {
             const int MaxAttempts = 8;
             for (int attempt = 1; ; attempt++)
             {
-                var current = Current;
                 var record = new ActivationRecord
                 {
-                    Version = (current?.Version ?? 0) + 1,
+                    Version = version ?? NextMajorVersion(),
                     At = Now(),
                     By = by ?? "user",
                     Note = note,
@@ -289,15 +363,27 @@ namespace OpenLoop.Core.Store
                 try
                 {
                     WriteActivation(record);
+                    WriteCurrentPointer(record.Version);
                     return record;
                 }
-                catch (InvalidOperationException) when (attempt < MaxAttempts)
+                catch (InvalidOperationException) when (attempt < MaxAttempts && version == null)
                 {
                     // 撞版本号：别的写者刚建了同一版。丢掉本进程的激活集缓存，重读后重试。
                     InvalidateActivationCache();
                 }
             }
         }
+
+        /// <summary>直改另起一线：现存最大 major + 1，minor 0（还没有版本时是 1.0）。</summary>
+        public VersionNumber NextMajorVersion()
+        {
+            var all = Activations();
+            return all.Count == 0 ? new VersionNumber(1, 0) : all[^1].Version.NextMajor();
+        }
+
+        /// <summary>缺陷修复：版本文件名统一 v&lt;major&gt;.&lt;minor&gt;.json（旧 vN.json 仍可读）。</summary>
+        public string ActivationPath(VersionNumber version)
+            => Path.Combine(DefsDir, $"v{version}.json");
 
         private void InvalidateActivationCache()
         {
@@ -308,8 +394,12 @@ namespace OpenLoop.Core.Store
             }
         }
 
+        /// <summary>
+        /// 回滚（旧 Gate 流程的名字，保留作兼容入口）：把活跃指针指回一个现存版本，不新造版本号
+        /// （docs/DESIGN-HARNESS-EVOLUTION.md §5「不新造基线号」）。旧签名返回一个与新版本同形的记录。
+        /// </summary>
         public ActivationRecord Rollback(
-            int version, string by = "user", string note = null,
+            VersionNumber version, string by = "user", string note = null,
             IReadOnlyList<string> evidence = null)
         {
             return Write(() =>
@@ -317,21 +407,19 @@ namespace OpenLoop.Core.Store
                 var target = Activations().FirstOrDefault(a => a.Version == version)
                     ?? throw new ArgumentException($"账本里没有 v{version}", nameof(version));
                 var current = Current;
-
-                var record = WriteNextActivation(by, note ?? $"回滚到 v{version}", target.Features.ToList());
-
+                WriteCurrentPointer(target.Version);
                 AppendVerdict(new VerdictRecord
                 {
                     Id = NewId("V"),
                     Decision = "rolled-back",
-                    BaselineVersion = current.Version,
-                    ResultVersion = record.Version,
-                    Judge = by,
-                    Note = record.Note,
+                    BaselineVersion = current?.Version ?? VersionNumber.None,
+                    ResultVersion = target.Version,
+                    Judge = by ?? "user",
+                    Note = note ?? $"回滚到 v{target.Version}",
                     Evidence = evidence?.ToList() ?? [],
                     At = Now()
                 });
-                return record;
+                return target;
             });
         }
 
@@ -394,11 +482,28 @@ namespace OpenLoop.Core.Store
             return Path.GetRelativePath(Workspace, path).Replace('\\', '/');
         }
 
+        /// <summary>写一个新的激活版本文件（候选采纳用）：版本号由调用方指定，同号已存在即抛。</summary>
+        public ActivationRecord AdoptActivation(ActivationRecord record)
+        {
+            if (record == null) throw new ArgumentNullException(nameof(record));
+            if (record.Version == VersionNumber.None) throw new ArgumentException("激活记录必须有版本号", nameof(record));
+            return Write(() =>
+            {
+                var known = Features().Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var feature in record.Features ?? [])
+                    if (feature?.Id == null || !known.Contains(feature.Id))
+                        throw new InvalidOperationException($"激活引用了不存在的特征：{feature?.Id}");
+                WriteActivation(record);
+                WriteCurrentPointer(record.Version);
+                return record;
+            });
+        }
+
         public static string NewId(string prefix) => $"{prefix}-{Guid.NewGuid():N}";
 
         private void WriteActivation(ActivationRecord record)
         {
-            string path = Path.Combine(DefsDir, $"v{record.Version}.json");
+            string path = ActivationPath(record.Version);
             Directory.CreateDirectory(DefsDir);
             // 先写临时文件再 Move：两个进程同时抢同一版本号时，输家的 Move 会失败（不覆盖别人的），
             // 而不是双方都往同一个文件里写半份内容。临时名带 pid + 随机段，避免互相顶掉。

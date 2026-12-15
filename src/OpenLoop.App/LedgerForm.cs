@@ -401,7 +401,7 @@ namespace OpenLoop.App
                          StringComparison.OrdinalIgnoreCase));
             Show(_lstUnknown, _unknownEntries, _ => false);
             Show(_lstMemory, _memoryEntries, _ => false);
-            // 核验两页的页签标题 / 说明先定基数，Show 在其后追加「筛出 N / 共 M 条」；筛清空则保持基数
+            // 核验两页的页签标题 / 说明先定基数，Show 在其后追加「筛出 N/M」；筛清空则保持基数
             _tabVerifyManualBase = TabText(Localization.T("人工核验"), verifyManual);
             _tabVerifyPuppetBase = TabText(Localization.T("Puppet 核验"), verifyPuppet);
             _hintVerifyManualBase = string.Format(Localization.T("LedgerVerifyManualHint"), verifyManual.Count);
@@ -478,18 +478,18 @@ namespace OpenLoop.App
         private static string RunningVersion()
             => OpenLoop.Service.Source.SourceSync.RunningVersion();
 
-        private static string Count(string label, List<FindingEntry> entries)
-        {
-            int open = entries.Count(e => e.Status is null or FindingTriage.Open or FindingTriage.Processing);
-            return $"{entries.Count} · {Localization.T("LedgerPendingCount")} {open}";
-        }
-
         /// <summary>
-        /// 页签标题带统计（「源码 N · 待处置 M」）：AntdUI.Tabs 的选中态由控件自己按主题绘制，
-        /// 不再自绘页签（系统 TabControl 的页签条底色不认主题，深色主题下右侧留一条系统浅灰，F-c20573d9）。
+        /// 页签标题带统计（「源码 3/26」= 待处置 / 总数）：页签头一行排七个页签，长文案会把「记忆」挤出可见区。
+        /// AntdUI.Tabs 的选中态由控件自己按主题绘制，不再自绘页签（系统 TabControl 的页签条底色不认主题，深色主题下右侧留一条系统浅灰，F-c20573d9）。
         /// </summary>
         private static string TabText(string label, List<FindingEntry> entries)
-            => $"{label} {Count(label, entries)}";
+        {
+            int pending = entries.Count(e => e.Status is null or FindingTriage.Open or FindingTriage.Processing);
+            return TabText(label, pending, entries.Count);
+        }
+
+        internal static string TabText(string label, int pending, int total)
+            => $"{label} {pending}/{total}";
 
         private void Show(CheckedListBox list, List<FindingEntry> entries, Func<FindingEntry, bool> defaultCheck)
         {
@@ -528,7 +528,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 核验页筛选结果的可见反馈：页签计数 + 右侧说明显示「筛出 N / 共 M 条」，
+        /// 核验页筛选结果的可见反馈：页签计数 + 右侧说明显示「筛出 N/M」，
         /// 筛空时列表区给一句原因（分类命中 0 条 / 其它筛选命中 0 条），不再是一块看不出原因的白板。
         /// </summary>
         private void SyncVerifyFilterState(CheckedListBox list, int pool, string kind, string status, string query)
@@ -568,7 +568,7 @@ namespace OpenLoop.App
                 Localization.T(kindFiltered ? "LedgerVerifyEmptyKind" : "LedgerVerifyEmptyFilter"), pool);
         }
 
-        /// <summary>核验页筛选后的计数后缀（「筛出 N / 共 M 条」）；没在筛时返回空串。</summary>
+        /// <summary>核验页筛选后的计数后缀（「筛出 N/M」）；没在筛时返回空串。</summary>
         internal static string VerifyFilteredSuffix(bool filtered, int shown, int pool)
             => filtered ? string.Format(Localization.T("LedgerVerifyFilteredTab"), shown, pool) : "";
 
@@ -2388,20 +2388,14 @@ async function assist(r) {
             return sb.ToString();
         }
 
-        /// <summary>Harness 类：先生成候选包（Loop 提议），再开两个可见会话各跑一侧评测。</summary>
+        /// <summary>Harness 类：基于当前演进线生成候选（Loop 提议）。生成后由真实任务评测（case）与报告页采纳。</summary>
         private async void OnEvalStart(object sender, EventArgs e)
         {
             if (_busy) return;
             string model = _model;
             if (model.Length == 0)
             {
-                Log("没有配置模型，无法启动评测");
-                return;
-            }
-            var host = Host;
-            if (host == null)
-            {
-                Log("无法启动评测：宿主窗体不可用");
+                Log("没有配置模型，无法生成候选");
                 return;
             }
 
@@ -2412,36 +2406,37 @@ async function assist(r) {
             {
                 using var client = new LoopApiClient(timeout: TimeSpan.FromMinutes(2));
                 Log(ids.Count == 0
-                    ? "开始生成候选包（未勾选，按全部待处置 Harness findings）…"
-                    : $"开始生成候选包（{ids.Count} 条 findings）…");
-                var meta = await client.PrepareCandidateAsync(
-                    _workspace, model, _effort, ids);
-                while (meta != null && meta.Status == "preparing")
+                    ? "开始生成候选（未勾选，按全部待处置 Harness findings）…"
+                    : $"开始生成候选（{ids.Count} 条 findings）…");
+                var meta = await client.PrepareCandidateAsync(_workspace, model, _effort, ids);
+                // 准备中的占位：draft 且还没有 activation.json → 等它写完（或失败）
+                while (meta != null && meta.Status == CandidateStore.StatusDraft
+                       && CandidateStore.ReadActivation(_workspace, meta.Id) == null
+                       && string.IsNullOrWhiteSpace(meta.Error))
                 {
                     await Task.Delay(3000);
                     var view = await client.CandidateAsync(_workspace);
-                    meta = view?.Meta;
+                    meta = view?.Candidates?.FirstOrDefault(c => c.Id == meta.Id) ?? view?.Meta;
                 }
 
                 if (meta == null)
                 {
-                    Log("候选包生成失败：I 没有返回状态");
+                    Log("候选生成失败：I 没有返回状态");
                     return;
                 }
-                if (meta.Status == "failed")
+                if (!string.IsNullOrWhiteSpace(meta.Error))
                 {
-                    Log("候选包生成失败：" + (meta.Error ?? "未知原因"));
+                    Log("候选生成失败：" + meta.Error);
                     return;
                 }
 
-                Log("候选包已生成" + (string.IsNullOrWhiteSpace(meta.Note) ? "" : "：" + meta.Note)
-                    + "；启动两个评测会话（基线 / 候选）…");
-                host.OpenLedgerEvalSessions(_workspace, model, _effort);
-                Log("已启动评测会话；两侧都返回后这里会显示是否可采纳。");
+                Log($"候选已生成：{meta.Id}（目标 v{meta.Version}，parent v{meta.ParentVersion}）"
+                    + (string.IsNullOrWhiteSpace(meta.Note) ? "" : "：" + meta.Note));
+                Log("评测改用真实任务（case）：在 Worker 会话里对合格轮点马形图标发起；采纳在评估报告页。");
             }
             catch (Exception ex)
             {
-                Log("启动评测失败：" + ex.Message);
+                Log("生成候选失败：" + ex.Message);
             }
             finally
             {
@@ -2454,14 +2449,19 @@ async function assist(r) {
             }
         }
 
-        /// <summary>候选包两侧都跑完且严格更好时，采纳成新的激活版本。</summary>
+        /// <summary>采纳当前最新候选（报告页是主入口；这里保留记账本页的快捷采纳，需有有效评测报告）。</summary>
         private async void OnAdopt(object sender, EventArgs e)
         {
-            var meta = CandidateStore.ReadMeta(_workspace);
-            if (meta == null || meta.Status != "ready")
+            var meta = CandidateStore.Latest(_workspace);
+            if (meta == null || meta.Status == CandidateStore.StatusStale || meta.Status == CandidateStore.StatusDropped)
             {
                 string summary = CandidateStore.Summary(_workspace);
-                Log("没有可采纳的候选包：" + (string.IsNullOrEmpty(summary) ? "先点「启动评测」" : summary));
+                Log("没有可采纳的候选：" + (string.IsNullOrEmpty(summary) ? "先生成候选" : summary));
+                return;
+            }
+            if (meta.Status == CandidateStore.StatusDraft)
+            {
+                Log("候选还没评测：先在 Worker 会话用真实任务（case）评过再采纳");
                 return;
             }
             if (MessageBox.Show(this, Localization.T("LedgerAdoptConfirm"), Localization.T("LedgerAdoptTitle"),
@@ -2471,7 +2471,7 @@ async function assist(r) {
             try
             {
                 using var client = new LoopApiClient(timeout: TimeSpan.FromMinutes(1));
-                var version = await client.AdoptCandidateAsync(_workspace);
+                var version = await client.AdoptCandidateAsync(_workspace, meta.Id);
                 Log($"已采纳候选包 → 激活集 v{version}");
                 _notify?.Invoke("演进", $"已采纳候选包 v{version}", false);
                 Reload();

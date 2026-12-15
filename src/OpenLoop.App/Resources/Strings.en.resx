@@ -1025,8 +1025,8 @@ Iterate with the local code anyway?</value>
   <data name="SecurityReviewLater" xml:space="preserve">
     <value>Not now</value>
   </data>
-  <data name="LedgerPendingCount" xml:space="preserve">
-    <value>pending</value>
+  <data name="LedgerTabCountHint" xml:space="preserve">
+    <value>Tab numbers = pending / total</value>
   </data>
   <data name="LedgerCleanupConfirm" xml:space="preserve">
     <value>Clean up {1} done finding(s) in the {0} tab?
@@ -4004,7 +4004,7 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
     <value>Unpinned</value>
   </data>
   <data name="LedgerVerifyFilteredTab" xml:space="preserve">
-    <value>{0} of {1} shown</value>
+    <value>{0}/{1} shown</value>
   </data>
   <data name="LedgerVerifyFilteredHint" xml:space="preserve">
     <value>(filtered: {0} of {1} shown)</value>

@@ -437,7 +437,7 @@ namespace OpenLoop.App
             _btnDrafts.Width = 236;
             _btnDrafts.IconSvg = UiIcons.Of(UiIcons.Plus, UiStyle.Text);
             _btnDrafts.Margin = new Padding(0, 0, 0, 8);
-            _btnDrafts.Click += OnOpenDrafts;
+            _btnDrafts.Click += OnShowTasks;
 
             _btnReport.Name = "btnReport";
             _btnReport.Text = Localization.T("EvalReports");

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Core.Store;
 
 namespace OpenLoop.Core.Loop
 {
@@ -25,8 +26,8 @@ namespace OpenLoop.Core.Loop
         public string Id { get; set; }
         public string At { get; set; }
         public string Binary { get; set; }
-        public int BaselineVersion { get; set; }
-        public int? CandidateVersion { get; set; }
+        public VersionNumber BaselineVersion { get; set; }
+        public VersionNumber? CandidateVersion { get; set; }
         public bool Adopted { get; set; }
         public string Reason { get; set; }
         public int BaselinePassed { get; set; }
