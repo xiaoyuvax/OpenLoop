@@ -146,9 +146,6 @@ namespace OpenLoop.App
             return _chat.JumpToHit(turn, step, query);
         }
 
-        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        public BrowserView Browser => _browser;
-
         /// <summary>会话语境（由宿主注入）：调查卡插到哪个会话、锚定第几轮。</summary>
         public Func<(string Id, int Turn)> SessionTarget { get; set; }
 

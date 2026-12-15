@@ -3746,7 +3746,7 @@ namespace OpenLoop.App
         {
             if (view == null || page == null) return;
             if (_tabs.Pages.Contains(page)) _tabs.Pages.Remove(page);
-            if (page.Tag is Session session) session.View?.CloseBrowserPage();
+            CloseBrowserOf(page.Tag);
             view.Add(page.Tag, page);
             UpdateTabIcon(page);
         }
@@ -4247,6 +4247,17 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 关掉一个会话（Worker 或 Loop）右侧栏的「网页」页：关标签/收进平铺时统一走这里，
+        /// Worker 与 Loop 同一口径——WebView2 销毁、重开页面时由 ShowBrowser 重建。
+        /// </summary>
+        private static void CloseBrowserOf(object owner) => (owner switch
+        {
+            Session session => (ChatViewBase)session.View,
+            LoopView loop => loop,
+            _ => null
+        })?.CloseBrowserPage();
+
         private void CloseTab(AntdUI.TabPage page, bool releaseView = true)
         {
             // 关平铺视图 = 把里面的会话还原成普通标签页
@@ -4294,11 +4305,11 @@ namespace OpenLoop.App
                 if (!string.IsNullOrEmpty(entry.Key)) _puppets.Remove(entry.Key);
                 puppet.Shutdown();
             }
-            else if (page.Tag is Session session)
+            else
             {
-                // 会话页关掉就释放 WebView2（页面重开时由 ShowBrowser 重建）
-                session.View?.CloseBrowserPage();
-                if (releaseView) ReleaseSessionView(session);
+                // 会话页关掉就释放 WebView2（页面重开时由 ShowBrowser 重建）；Worker 与 Loop 同一口径
+                CloseBrowserOf(page.Tag);
+                if (page.Tag is Session session && releaseView) ReleaseSessionView(session);
             }
 
             // 关掉当前页就回到它左边那一页（前一页）；没有前一页（关的是最左一张）才回「会话」总览。
@@ -4842,7 +4853,7 @@ namespace OpenLoop.App
                 if (items.Count == 0) continue;
                 foreach (var item in items)
                 {
-                    if (item.Owner is Session session) session.View?.CloseBrowserPage();
+                    CloseBrowserOf(item.Owner);
                     tiled.Remove(item);
                 }
             }

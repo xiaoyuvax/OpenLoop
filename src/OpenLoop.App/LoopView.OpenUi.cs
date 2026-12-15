@@ -8,19 +8,18 @@ namespace OpenLoop.App
     /// </summary>
     public partial class LoopView
     {
-        /// <summary>把新建的浏览器接成这个 Loop 会话的 LoopApp 宿主。</summary>
-        protected override void AttachLoopApp(BrowserView browser)
+        /// <summary>把新建的浏览器接成这个 Loop 会话的 LoopApp 宿主；接线本体在 <see cref="ChatViewBase.AttachBrowser"/>。</summary>
+        protected override string BrowserOwnerId => _sessionId;
+        protected override string BrowserWorkspace => _workspace;
+        protected override string BrowserTitle => Title;
+        protected override string BrowserModel => _model;
+        protected override int BrowserQueueLength => _queue.Count;
+        protected override string SubmitFromBrowserPage(string text) => Send(text, immediate: true);
+        protected override bool StopFromBrowserPage()
         {
-            if (browser == null) return;
-            browser.Configure(_sessionId, OpenLoop.Assets.LoopAppPaths.Root(_workspace));
-            browser.StateProvider = () => new LoopAppSessionState(Busy, _model, Title, _queue.Count);
-            browser.StopHandler = () => { Stop(); return true; };
-            // 任务做完收起（LoopApp 自己按内容决定停靠/独立窗口）；收起的实例闲置到点才销毁
-            browser.CollapseRequested = CollapseBrowserPage;
-            browser.IdleExpired = CloseBrowserPage;
-            // 页面点按钮 = 用户点发送，而且是一次确认：走「立即」，本轮在下一个 step 前收尾后先发这一条。
-            // 用「等本轮」在长轮次里等于没反馈（用户点了确认，会话里半天没动静，2026-11-29 实测）。
-            browser.SubmitHandler = text => Send(text, immediate: true);
+            if (!_running) return false;
+            Stop();
+            return true;
         }
 
         /// <summary>页面能看到的队列长度（与队列控件同一口径）。</summary>

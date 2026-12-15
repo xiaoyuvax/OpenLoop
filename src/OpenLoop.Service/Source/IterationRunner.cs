@@ -237,8 +237,7 @@ namespace OpenLoop.Service.Source
         /// <summary>
         /// 冷启动判据（state 缺席的节点）：把「正在跑的那份二进制发布时的源码树」与「当前工作树
         /// 对应 SourceDir 的条目集合」对比，变了说明源码动过。发布时的源码树由 <see cref="Iteration.PinSource"/>
-        /// 留在版本目录的 source-ref.txt 里（tree 行）；没有发布登记（没迭代过 / current.json 缺失 /
-        /// 目录被清）时返回 false，退回只看声明号。库与外部组件没有自己的二进制，不传此判据。
+        /// 留在版本目录的 source-ref.txt 里（tree 行）；找不到发布登记时返回 false，退回只看声明号。
         /// </summary>
         internal static bool PublishedSourceChanged(
             VersionNode node, string role, VersionStore store = null, VersionScan scan = null)
@@ -246,11 +245,10 @@ namespace OpenLoop.Service.Source
             try
             {
                 if (node == null) return false;
-                store ??= new VersionStore();
-                var current = store.Current(role);
-                if (string.IsNullOrWhiteSpace(current?.Dir) || !Directory.Exists(current.Dir)) return false;
+                string publishedDir = PublishedDir(role, store);
+                if (string.IsNullOrWhiteSpace(publishedDir)) return false;
 
-                string refFile = Path.Combine(current.Dir, "source-ref.txt");
+                string refFile = Path.Combine(publishedDir, "source-ref.txt");
                 if (!File.Exists(refFile)) return false;
                 string publishedTree = null;
                 foreach (string line in File.ReadAllLines(refFile))
@@ -277,6 +275,36 @@ namespace OpenLoop.Service.Source
             catch
             {
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 角色的发布存档目录：优先 current.json 的登记；壳没有登记（current.json 只记 A/I，
+        /// 壳是 helper 覆盖安装根、从不 Activate）就从 versions/&lt;role&gt;/ 里挑版本号与运行二进制
+        /// 一致、且带 source-ref.txt 的最新目录——没有登记不等于没有发布过（F-7f6eb519 复发）。
+        /// </summary>
+        internal static string PublishedDir(string role, VersionStore store = null)
+        {
+            try
+            {
+                store ??= new VersionStore();
+                var entry = store.Current(role);
+                if (!string.IsNullOrWhiteSpace(entry?.Dir) && Directory.Exists(entry.Dir)) return entry.Dir;
+
+                string running = role == "shell" ? ExeVersion(RunningShellExe()) : RoleVersion(role);
+                if (string.IsNullOrWhiteSpace(running)) return "";
+
+                string root = Path.Combine(store.Root, role);
+                if (!Directory.Exists(root)) return "";
+                return Directory.GetDirectories(root)
+                    .Where(d => Directory.Exists(Path.Combine(d, "source-ref.txt")))
+                    .Where(d => Path.GetFileName(d).StartsWith(running + "-", StringComparison.Ordinal))
+                    .OrderByDescending(Directory.GetLastWriteTimeUtc)
+                    .FirstOrDefault() ?? "";
+            }
+            catch
+            {
+                return "";
             }
         }
 

@@ -605,9 +605,6 @@ namespace OpenLoop.App
         /// <summary>平铺方块里点了 markdown 表格标签：同上，挂回普通标签页后照常走 /loopapp 流程。</summary>
         internal void OpenTableFromTile(ChatTableAppClickedEventArgs e) => OnChatTableAppClicked(_chat, e);
 
-        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        public BrowserView Browser => _browser;
-
         protected override void UpdateSideVisibility(int index)
             => UiTiming.Measure("侧栏切页", () => UpdateSideVisibilityCore(index));
 

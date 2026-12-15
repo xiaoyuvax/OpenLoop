@@ -70,8 +70,24 @@ namespace OpenLoop.App
         /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述，= 被右击的侧栏页名）。</summary>
         protected abstract void RequestImproveSidePage(string region);
 
-        /// <summary>把新建的浏览器接成这个会话的 LoopApp 宿主（两侧 owner 与队列落点不同）。</summary>
-        protected abstract void AttachLoopApp(BrowserView browser);
+        /// <summary>本会话「网页」页的内嵌浏览器（还没开过这页时为 null）；Worker 与 Loop 共用同一份取法。</summary>
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public BrowserView Browser => BrowserSlot;
+
+        public void AttachBrowser(BrowserView browser)
+        {
+            if (browser == null) return;
+            browser.Configure(BrowserOwnerId, OpenLoop.Assets.LoopAppPaths.Root(BrowserWorkspace));
+            browser.StateProvider = () => new LoopAppSessionState(
+                _running, BrowserModel, BrowserTitle, BrowserQueueLength);
+            browser.StopHandler = StopFromBrowserPage;
+            // 任务做完收起（LoopApp 自己按内容决定停靠/独立窗口）；收起的实例闲置到点才销毁
+            browser.CollapseRequested = CollapseBrowserPage;
+            browser.IdleExpired = CloseBrowserPage;
+            // 页面点按钮 = 用户点发送，而且是一次确认：走「立即」，本轮在下一个 step 前收尾后先发这一条。
+            // 用「等本轮」在长轮次里等于没反馈（用户点了确认，会话里半天没动静，2026-11-29 实测）。
+            browser.SubmitHandler = SubmitFromBrowserPage;
+        }
 
         protected abstract void UpdateSideVisibility(int index);
         protected abstract void OnToggleSide(object sender, EventArgs e);
@@ -247,7 +263,7 @@ namespace OpenLoop.App
             if (BrowserSlot == null)
             {
                 BrowserSlot = new BrowserView { Dock = DockStyle.Fill, Visible = false };
-                AttachLoopApp(BrowserSlot);
+                AttachBrowser(BrowserSlot);
                 SideHost.Controls.Add(BrowserSlot);
                 SideTabs.Items.Insert(BrowserPage, new AntdUI.SegmentedItem { Text = Localization.T("网页") });
                 if (_filePage >= BrowserPage) _filePage++;
@@ -462,6 +478,17 @@ namespace OpenLoop.App
 
         /// <summary>目标编辑面板：有未保存编辑时不能放下视图（编辑内容只在控件里）。</summary>
         private protected abstract TargetPane TargetSlot { get; }
+
+        /// <summary>内嵌浏览器（「网页」页）读到的本会话状态：Worker 与 Loop 各自给出取值落点，接线共用 <see cref="AttachBrowser"/>。</summary>
+        protected abstract string BrowserOwnerId { get; }
+        protected abstract string BrowserWorkspace { get; }
+        protected abstract string BrowserTitle { get; }
+        protected abstract string BrowserModel { get; }
+        protected abstract int BrowserQueueLength { get; }
+        /// <summary>页面提交的数据作为一条用户消息发出去（立即：运行中收尾后先发）；返回一句给页面看的结果说明。</summary>
+        protected abstract string SubmitFromBrowserPage(string text);
+        /// <summary>停止本会话当前轮；返回是否本来在跑。</summary>
+        protected abstract bool StopFromBrowserPage();
 
         /// <summary>
         /// 输入框里还有没发出去的内容（草稿 / 附件 / 正在编辑的排队项）：释放视图会丢掉它们，宿主据此跳过回收。

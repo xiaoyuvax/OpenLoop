@@ -833,6 +833,15 @@ namespace OpenLoop.App
 
         internal void Shutdown()
         {
+            // 独立窗口里还挂着正文/工具栏：一起关掉（不走用户关闭语义、不再触发 CloseRequested），
+            // 否则面板 Dispose 后留下一个装着编辑器的孤儿窗口（BrowserView.Dispose 同一处理）
+            var undocked = _undocked;
+            _undocked = null;
+            if (undocked != null && !undocked.IsDisposed)
+            {
+                _docking = true;   // 别让 FormClosed 把这次关窗当成用户动作再去收左栏
+                undocked.Close();
+            }
             _watcher?.Dispose();
             _watcher = null;
             _debounce?.Stop();
@@ -1809,6 +1818,7 @@ namespace OpenLoop.App
             {
                 bool userClosed = !_docking;   // 用户点窗体的 X：独立窗口消失即收起左栏
                 _docking = false;
+                if (!ReferenceEquals(_undocked, form)) return;   // Shutdown 已收走：别再碰面板状态
                 _undocked = null;
                 if (IsDisposed) return;
                 Controls.Add(_text);
