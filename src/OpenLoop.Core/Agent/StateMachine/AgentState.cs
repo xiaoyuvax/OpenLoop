@@ -35,6 +35,9 @@ namespace OpenLoop.Core.Agent
         /// <summary>下一次「已跑 N 分钟」提示的墙钟时间（UTC）；到点提醒一次后按间隔往后推。</summary>
         public DateTime? StepHintElapsedAt { get; set; }
 
+        /// <summary>本轮开始推理的时刻（UTC）：工具结果附注「已跑 M 分钟」以它为起点。</summary>
+        public DateTime? RunStartedAt { get; set; }
+
         public int MaxSteps { get; set; } = new AgentPolicy().MaxSteps;
 
         /// <summary>MaxSteps ≤ 0 表示不设上限；到限判断只走这一处。</summary>

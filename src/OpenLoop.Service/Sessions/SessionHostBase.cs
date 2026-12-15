@@ -4,6 +4,7 @@ using System.Linq;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Safety;
 using OpenLoop.Core.Store;
+using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Media;
 
@@ -644,6 +645,63 @@ namespace OpenLoop.Service.Sessions
                     if (!string.IsNullOrWhiteSpace(entry.Finding.Id)) session.SecurityKnown.Add(entry.Finding.Id);
                 session.SecuritySeeded = true;
             }
+        }
+
+        /// <summary>
+        /// 收尾后自动起标题并写回（Worker 写 chats 索引、Loop 写 loops.json）：已有真标题与用户手动改过的
+        /// 不动，占位标题与空标题可以覆盖；失败按会话预算（<see cref="Worker.SessionTitles.MaxAttempts"/>）
+        /// 记一次，用尽后落首条需求兜底。角色差异只有两处，经回调注入：<paramref name="hasTitle"/> 看当前
+        /// 有没有真标题（Worker 读索引、Loop 读 loops.json），<paramref name="apply"/> 负责把标题写回各自
+        /// 的索引并通知留言板；会话本身的 Title/Revision 在这里更新。
+        /// </summary>
+        /// <param name="settings">调用方给的生效设置（Worker 叠工作区覆盖层，Loop 用注入的那份）。</param>
+        /// <param name="useModel">false = 本轮不值得打标题模型（额度类错误）：只落兜底标题，下个成功轮再正常生成。</param>
+        private protected void AutoTitle(HostSession<TTurn> session, AppSettings settings, bool useModel,
+            Func<bool> hasTitle, Action<string> apply)
+        {
+            if (session == null) return;
+            string model;
+            List<(string User, string Assistant)> turns;
+            int attempts;
+            lock (_lock)
+            {
+                // 空闲释放过的会话：标题总结要读对话内容，先按对话文件重建历史（否则 turns 为空直接 return）
+                EnsureHistory(session);
+                // 收尾就试（不限于首轮）：失败一次（429、额度耗尽）之后还有机会补上，
+                // 但预算按会话计（SessionTitles.MaxAttempts），不会每轮都打一次模型。
+                // 宿主提示轮（/complain 的用户反馈、账本派单）也是这段对话的内容：
+                // 这类会话常常只有一轮提示，按「只取普通轮」筛就永远没有可总结的输入。
+                turns = Worker.SessionTitles.Dialog(session.Turns.Select(t => (t.User, t.Assistant ?? "", t.Notice)));
+                attempts = session.TitleAttempts;
+                if (turns.Count == 0 || (useModel && attempts >= Worker.SessionTitles.MaxAttempts)) return;
+                model = session.Model;
+                // 一次收尾只记一次：记满会让一波 429 窗口烧掉整个会话的预算，之后每轮都直接放弃
+                if (useModel) session.TitleAttempts = attempts + 1;
+            }
+
+            Action<string> write = title =>
+            {
+                lock (_lock)
+                {
+                    session.Title = title;
+                    session.Revision++;
+                }
+                apply(title);
+            };
+
+            if (!useModel)
+            {
+                // 额度类错误时不打模型，但标题不能一直空着：只落兜底标题，成功轮再正常生成
+                string fallback = Worker.SessionTitles.Fallback(turns);
+                if (fallback.Length == 0 || hasTitle()) return;
+                write(fallback);
+                return;
+            }
+
+            bool started = Worker.SessionTitles.TryAuto(settings, session.Workspace, model, turns, hasTitle, write,
+                Worker.SessionTitles.MaxAttempts - attempts);
+            // 已有标题时不算一次尝试：把预算还回去
+            if (!started) lock (_lock) session.TitleAttempts = attempts;
         }
 
         /// <summary>

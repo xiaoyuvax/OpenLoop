@@ -279,6 +279,7 @@ namespace OpenLoop.Core.Agent
                     new SetFinalAnswerEffect(AgentLoop.OutputBudgetText(state, outputBudget)));
             }
 
+            state.RunStartedAt ??= context.UtcNow();
             state.Step++;
 
             // 上下文占用优先用上一轮实测的输入 token（上游 usage.prompt_tokens，比本地估算准）：
@@ -707,6 +708,14 @@ namespace OpenLoop.Core.Agent
             state.ProgressChecked = false;
 
             if (notes.Count > 0) payloads.AddRange(notes);
+            // 每批结果附一行进度事实：模型不必等 40 步/10 分钟一次的提示就知道自己花了多少步、过了多久
+            if (context.Policy.StepNote)
+            {
+                int minutes = state.RunStartedAt is { } started
+                    ? Math.Max(0, (int)(context.UtcNow() - started).TotalMinutes)
+                    : 0;
+                payloads.Add($"（系统提示）已用 {state.Step} 步 · 已跑 {minutes} 分钟。");
+            }
             // 图片走附件通道：不进正文, 不计截断
             var attachments = executed.SelectMany(e => e.Result.Attachments ?? []).ToList();
             effects.Add(new AppendMessageEffect("user", string.Join("\n", payloads), attachments));
@@ -979,7 +988,7 @@ namespace OpenLoop.Core.Agent
             DateTime now = context.UtcNow();
             // 首次运行先初始化计时起点（本轮从此刻起算），不立即提醒；到点后再推下一次。
             if (elapsedMinutes > 0 && state.StepHintElapsedAt == null)
-                state.StepHintElapsedAt = now.AddMinutes(elapsedMinutes);
+                state.StepHintElapsedAt = (state.RunStartedAt ?? now).AddMinutes(elapsedMinutes);
             bool elapsedDue = elapsedMinutes > 0 && now >= state.StepHintElapsedAt.Value;
 
             if (!stepDue && !elapsedDue)

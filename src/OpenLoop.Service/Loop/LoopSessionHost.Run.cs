@@ -1139,56 +1139,19 @@ namespace OpenLoop.Service.Loop
         /// </summary>
         private void MaybeAutoTitle(Session session, bool useModel = true)
         {
-            string workspace;
-            string sid;
-            string model;
-            AppSettings settings;
-            List<(string User, string Assistant)> turns;
-            int attempts;
-            lock (_lock)
-            {
-                // 空闲释放过的会话：标题总结要读对话内容，先按对话文件重建历史（否则 turns 为空直接 return）
-                EnsureHistory(session);
-                // 收尾就试（不限于首轮）：失败一次（429/免费额度耗尽）之后还有机会补上，
-                // 但预算按会话计（SessionTitles.MaxAttempts），不会每轮都打一次模型。
-                // 宿主提示轮（/complain 的用户反馈、账本派单）也是这段对话的内容：
-                // 这类会话常常只有一轮提示，按「只取普通轮」筛就永远没有可总结的输入。
-                turns = SessionTitles.Dialog(session.Turns
-                    .Select(t => (t.User, t.Assistant ?? "", t.Notice)));
-                attempts = session.TitleAttempts;
-                if (turns.Count == 0 || (useModel && attempts >= SessionTitles.MaxAttempts)) return;
-                workspace = session.Workspace;
-                sid = string.IsNullOrWhiteSpace(session.Id) ? "loop" : session.Id;
-                model = session.Model;
-                settings = session.Settings();
-                // 一次收尾只记一次：记满会让一波 429 窗口烧掉整个会话的预算，之后每轮都直接放弃
-                if (useModel) session.TitleAttempts = attempts + 1;
-            }
+            // 共用实现在 SessionHostBase.AutoTitle（与 Worker 同一份）：这里只注入 Loop 的两处角色差异——
+            // 标题存在 loops.json（Seed 标记开轮兜底标题，不算真标题），写回后按 Loop 身份通知留言板。
+            string workspace = session.Workspace;
+            string sid = string.IsNullOrWhiteSpace(session.Id) ? "loop" : session.Id;
             Func<bool> hasTitle = () => LoopLedgerList().Any(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
                 && string.Equals(i.Id, sid, StringComparison.Ordinal)
                 && !i.Seed && !SessionTitles.NeedsTitle(i.Title));
-            Action<string> apply = title =>
+            AppSettings settings = session.Settings();
+            AutoTitle(session, settings, useModel, hasTitle, title =>
             {
-                lock (_lock)
-                {
-                    session.Title = title;
-                    session.Revision++;
-                }
                 LoopLedgerTouch(workspace, sid, null, title);
                 OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdForLoop(sid, workspace), title);
-            };
-            if (!useModel)
-            {
-                // 免费额度耗尽时不打模型，但标题不能一直空着：只落兜底标题，成功轮再正常生成
-                string fallback = SessionTitles.Fallback(turns);
-                if (fallback.Length == 0 || hasTitle()) return;
-                apply(fallback);
-                return;
-            }
-            bool started = SessionTitles.TryAuto(settings, workspace, model, turns, hasTitle, apply,
-                SessionTitles.MaxAttempts - attempts);
-            // 已有标题时不算一次尝试：把预算还回去
-            if (!started) lock (_lock) session.TitleAttempts = attempts;
+            });
         }
 
         /// <summary>loops.json 的 Service 侧读写（与 App 的 LoopIndex 同一文件、同一形状）。</summary>

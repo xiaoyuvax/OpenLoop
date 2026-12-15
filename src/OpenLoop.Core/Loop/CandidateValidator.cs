@@ -115,6 +115,9 @@ namespace OpenLoop.Core.Loop
                     case FeatureCatalog.StepsHint:
                         CheckNumber(problems, reference, feature, "value", 0, 500);
                         break;
+                    case FeatureCatalog.StepsHintMinutes:
+                        CheckNumber(problems, reference, feature, "value", 0, 600);
+                        break;
                     case FeatureCatalog.CheckpointInterval:
                         CheckNumber(problems, reference, feature, "value", 5, 600);
                         break;
@@ -135,6 +138,8 @@ namespace OpenLoop.Core.Loop
                         CheckNumber(problems, reference, feature, "warn", 0, 500);
                         CheckNumber(problems, reference, feature, "soft", 0, 500);
                         CheckNumber(problems, reference, feature, "hard", 0, 500);
+                        break;
+                    case FeatureCatalog.StepNote:
                         break;
                     case FeatureCatalog.RefocusOnFail:
                         CheckNumber(problems, reference, feature, "max", 0, 10);
@@ -182,7 +187,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.FlashInterval or FeatureCatalog.BrowserIdle or FeatureCatalog.CheckpointInterval
                 or FeatureCatalog.SessionIdle
                 or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel or FeatureCatalog.SilenceSleep
-                or FeatureCatalog.StepsHint
+                or FeatureCatalog.StepsHint or FeatureCatalog.StepsHintMinutes
                 => ["value"],
             _ => ["enabled"]
         };

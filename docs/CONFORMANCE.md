@@ -5,6 +5,7 @@
 
 > **2026-12-11 对照实现复核**：本文件按 `src/OpenLoop.Core` / `src/OpenLoop.Service` 的现状校正过——账本行格式、triage/reviews/surveys 字段、Gate 判据（严格大于）、默认步数上限（0=不限）、trace 目录名与字段、`versions/vN.json`（未落地）都以实现为准。凡与代码冲突处，代码是准，本文随代码改。
 > 复核依据的文件：`Store/Ledger.cs`、`Store/Findings.cs`、`Store/FindingTriage.cs`、`Store/Reviews.cs`、`Store/Surveys.cs`、`Store/EvalTask.cs`、`Trace/TraceWriter.cs`、`Loop/Gate.cs`、`Agent/AgentPolicy.cs`、`Safety/Snapshots.cs`、`Tools/WorkspaceScope.cs`、`Service/Shell/VersionStore.cs`。
+> **设计变更（未实现）**：`docs/DESIGN-HARNESS-EVOLUTION.md` 决定以「真实任务评测 + 候选版本线 + 多段版本号（`v<major>.<minor>`）」取代本文 §2 的 Gate/候选定义、§4.4 考核题主导的流程、§5.3 Gate 与测试向量 T6/T7；实现落地时同步改正文，当前正文仍描述已实现状态。
 
 ## 1. 判定方式
 

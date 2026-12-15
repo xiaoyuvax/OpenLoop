@@ -1761,34 +1761,13 @@ namespace OpenLoop.Service.Worker
         /// </summary>
         private void MaybeAutoTitle(Session session, bool useModel = true)
         {
-            string workspace;
-            string id;
-            string model;
-            AppSettings settings;
-            List<(string User, string Assistant)> turns;
-            int attempts;
+            // 共用实现在 SessionHostBase.AutoTitle（与 Loop 同一份）：这里只注入 Worker 的两处角色差异——
+            // 标题存在 chats 索引（Bot 是工作区独立索引），写回后按 Worker 身份通知留言板。
             string chatRoot = OpenLoop.Service.Sessions.SessionModes.IsBot(session.Mode)
                 ? ChatHistory.BotRoot(session.Workspace)
                 : null;
-            lock (_lock)
-            {
-                // 空闲释放过的会话：标题总结要读对话内容，先按对话文件重建历史（否则 turns 为空直接 return）
-                EnsureHistory(session);
-                // 收尾就试（不限于首轮）：失败一次（429/免费额度耗尽）之后还有机会补上，
-                // 但预算按会话计（SessionTitles.MaxAttempts），不会每轮都打一次模型。
-                // 宿主提示轮（/complain 的用户反馈、账本派单）也是这段对话的内容：
-                // 这类会话常常只有一轮提示，按「只取普通轮」筛就永远没有可总结的输入。
-                turns = SessionTitles.Dialog(session.Turns
-                    .Select(t => (t.User, t.Assistant ?? "", t.Notice)));
-                attempts = session.TitleAttempts;
-                if (turns.Count == 0 || (useModel && attempts >= SessionTitles.MaxAttempts)) return;
-                workspace = session.Workspace;
-                id = session.Id;
-                model = session.Model;
-                settings = session.EffectiveSettings();
-                // 一次收尾只记一次：记满会让一波 429 窗口烧掉整个会话的预算，之后每轮都直接放弃
-                if (useModel) session.TitleAttempts = attempts + 1;
-            }
+            string workspace = session.Workspace;
+            string id = session.Id;
             Func<bool> hasTitle = () =>
             {
                 // 占位标题（「转交 09:05」「分叉 11:20」「HarnessConfigPrompt 10:00」）不算已有标题：
@@ -1796,28 +1775,12 @@ namespace OpenLoop.Service.Worker
                 var entry = ChatHistory.Index(chatRoot).FirstOrDefault(e => e.Id == id);
                 return entry != null && (entry.TitleManual || !SessionTitles.NeedsTitle(entry.Title));
             };
-            Action<string> apply = title =>
+            AppSettings settings = session.EffectiveSettings();
+            AutoTitle(session, settings, useModel, hasTitle, title =>
             {
-                lock (_lock)
-                {
-                    session.Title = title;
-                    session.Revision++;
-                }
                 ChatHistory.Touch(workspace, id, title, root: chatRoot);
                 OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdFor("A", id), title);
-            };
-            if (!useModel)
-            {
-                // 免费额度耗尽时不打模型，但标题不能一直空着：只落兜底标题，成功轮再正常生成
-                string fallback = SessionTitles.Fallback(turns);
-                if (fallback.Length == 0 || hasTitle()) return;
-                apply(fallback);
-                return;
-            }
-            bool started = SessionTitles.TryAuto(settings, workspace, model, turns, hasTitle, apply,
-                SessionTitles.MaxAttempts - attempts);
-            // 已有标题时不算一次尝试：把预算还回去
-            if (!started) lock (_lock) session.TitleAttempts = attempts;
+            });
         }
 
         private ApprovalDecision Approve(Session session, ApprovalRequest request, CancellationToken ct)

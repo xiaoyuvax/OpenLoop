@@ -46,6 +46,9 @@ namespace OpenLoop.Core.Store
         /// <summary>步数提示间隔：每跑到这个步数就提醒模型一次「已用 N 步」，同时是壳里「让他收尾」按钮的出现阈值；0 = 关闭。</summary>
         public const string StepsHint = "limit.steps_hint";
 
+        /// <summary>耗时提示间隔（分钟）：跑满这么多分钟提醒模型一次「本轮已跑 N 分钟」；0 = 关闭。</summary>
+        public const string StepsHintMinutes = "limit.steps_hint_minutes";
+
         public const int DefaultMentionTurns = 6;
         public const int DefaultBrowserIdleMinutes = 30;
 
@@ -58,12 +61,16 @@ namespace OpenLoop.Core.Store
         public const int DefaultSessionIdleMinutes = 30;
         public const int DefaultFlashInterval = 500;
         public const int DefaultStepsHint = 60;
+        public const int DefaultStepsHintMinutes = 10;
 
         /// <summary>无新信息停滞：连续多少批工具结果与历史重复就算停滞（与写不写代码无关）。</summary>
         public const string StaleProbe = "guard.stale_probe";
 
         /// <summary>按总步数的收尾检查点：warn / soft 两档提示，hard 档只收写操作（0 = 关闭该档）。</summary>
         public const string StepCheckpoint = "guard.step_checkpoint";
+
+        /// <summary>每批工具结果末尾附一行「已用 N 步 · 已跑 M 分钟」：模型每步都看得见，不必等步数提示。</summary>
+        public const string StepNote = "guard.step_note";
 
         /// <summary>工具调用失败后让模型复述目标再继续（防止「核验对象被偷换」）。</summary>
         public const string RefocusOnFail = "guard.refocus_on_fail";
@@ -246,6 +253,12 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = StepsHintMinutes, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "长工具卡住时步数不涨，模型不知道已经过了多久，一路等下去。",
+                Payload = J(new { value = DefaultStepsHintMinutes })
+            },
+            new FeatureRecord
+            {
                 Id = CheckpointInterval, Kind = "limit", Source = "user", CreatedAt = Now(),
                 Problem = "一轮跑十几二十分钟却只在收尾落盘：进程崩了就整段丢失。快照太频繁又白写几十 MB 的对话文件。",
                 Payload = J(new { value = DefaultCheckpointSeconds })
@@ -284,6 +297,12 @@ namespace OpenLoop.Core.Store
                     soft = DefaultCheckpointSoft,
                     hard = DefaultCheckpointHard
                 })
+            },
+            new FeatureRecord
+            {
+                Id = StepNote, Kind = "guard", Source = "user", CreatedAt = Now(),
+                Problem = "模型看不到自己花了多少步、过了多久，只靠 40 步/10 分钟一次的提示才知道；工具结果里带一行事实更及时。",
+                Payload = J(new { enabled = true })
             },
             new FeatureRecord
             {
@@ -343,12 +362,14 @@ namespace OpenLoop.Core.Store
                 Ref(SessionIdle, ("value", DefaultSessionIdleMinutes)),
                 Ref(FlashInterval, ("value", DefaultFlashInterval)),
                 Ref(StepsHint, ("value", DefaultStepsHint)),
+                Ref(StepsHintMinutes, ("value", DefaultStepsHintMinutes)),
                 Ref(CheckpointInterval, ("value", DefaultCheckpointSeconds)),
                 Ref(WebFetches, ("value", DefaultWebFetches)),
                 Ref(SilenceSleep, ("value", DefaultSilenceSleepSeconds)),
                 Ref(SilenceRecover, ("enabled", true), ("after", DefaultSilenceRecoverSeconds), ("max", DefaultMaxSilenceRecoveries)),
                 Ref(StaleProbe, ("enabled", true), ("max", DefaultMaxStaleBatches)),
                 Ref(StepCheckpoint, ("warn", DefaultCheckpointWarn), ("soft", DefaultCheckpointSoft), ("hard", DefaultCheckpointHard)),
+                Ref(StepNote, ("enabled", true)),
                 Ref(RefocusOnFail, ("enabled", true), ("max", DefaultMaxRefocusNudges)),
                 Ref("rule.read_before_write"),
                 Ref("rule.answer_first"),
@@ -368,6 +389,7 @@ namespace OpenLoop.Core.Store
                 ArgRepair = false,
                 MalformedRetry = false,
                 StaleProbe = false,
+                StepNote = false,
                 RefocusOnFail = false,
                 StepCheckpointWarn = 0,
                 StepCheckpointSoft = 0,
@@ -436,12 +458,18 @@ namespace OpenLoop.Core.Store
                         policy.StepCheckpointSoft = Number(reference, feature, "soft", DefaultCheckpointSoft);
                         policy.StepCheckpointHard = Number(reference, feature, "hard", DefaultCheckpointHard);
                         break;
+                    case StepNote:
+                        policy.StepNote = Flag(reference, feature, "enabled");
+                        break;
                     case RefocusOnFail:
                         policy.RefocusOnFail = Flag(reference, feature, "enabled");
                         policy.MaxRefocusNudges = Number(reference, feature, "max", policy.MaxRefocusNudges);
                         break;
                     case StepsHint:
                         policy.StepHintEvery = Number(reference, feature, "value", policy.StepHintEvery);
+                        break;
+                    case StepsHintMinutes:
+                        policy.StepHintElapsedMinutes = Number(reference, feature, "value", policy.StepHintElapsedMinutes);
                         break;
                     case ToolResultLimit:
                         policy.ToolResultLimit = Number(reference, feature, "value", policy.ToolResultLimit);

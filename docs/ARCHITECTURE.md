@@ -294,7 +294,7 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 - **证据与分诊**：`Findings`（F- 普通 / V- 回归核验 / S- 安全审查 / M- 记忆类）与 `FindingTriage`（追加式 triage，按 id 取最后一条）、`Reviews`、`Surveys`、`LedgerCleanup`、`FindingReports`；`RecordFinding` / `RecordRegression` / `MarkFinding` / `ReadEvidence` 工具；源码类 findings 写 `loop/dispatch/<batch>.md` 给下次 Loop 会话。
 - **会话记忆（设计已立、部分落地）**：`DESIGN-MEMORY.md`——findings 作索引层（M-，`RecordFinding(memory=true, topic=…)`）、AGENTS 分层定稿、用户驱动的整理会话；`RecordFindingTool` 已有 `memory`/`topic` 参数。
 
-设计见 `docs/DESIGN-VERSIONING.md`（版本与迭代）、`docs/DESIGN-TASK-SOURCING.md`（题目来源）、`docs/DESIGN-MEMORY.md`、`docs/DESIGN-AGENTS-LAYERED.md`。
+设计见 `docs/DESIGN-VERSIONING.md`（版本与迭代）、`docs/DESIGN-TASK-SOURCING.md`（题目来源）、`docs/DESIGN-MEMORY.md`、`docs/DESIGN-AGENTS-LAYERED.md`。Harness 演进的新设计（真实任务评测、候选版本线、多段版本号，未实现）见 `docs/DESIGN-HARNESS-EVOLUTION.md`，它取代 `DESIGN-TASK-SOURCING.md` 的 Gate/考核题部分（旧 Gate 下线）。
 
 ---
 

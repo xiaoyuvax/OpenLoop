@@ -364,6 +364,29 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task StepNote_IsAppendedToToolResult_AndOffWhenDisabled()
+        {
+            var tool = new FakeTool { IsReadOnly = true };
+            var reasoner = new ScriptedReasoner(Loops.Call("echo", "{\"x\":\"a\"}"), "好了");
+            var loop = new AgentLoop(new ToolRegistry([tool]), reasoner,
+                new AgentPolicy { StepHintEvery = 0, StepCheckpointWarn = 0, StepCheckpointSoft = 0, StepCheckpointHard = 0 });
+
+            await loop.RunAsync([], "做点事");
+
+            var feedback = Assert.Single(reasoner.Calls[1], m => m.Content.Contains("tool-result:"));
+            Assert.Contains("（系统提示）已用 1 步 · 已跑 0 分钟。", feedback.Content);
+
+            var offReasoner = new ScriptedReasoner(Loops.Call("echo", "{\"x\":\"a\"}"), "好了");
+            var offLoop = new AgentLoop(new ToolRegistry([tool]), offReasoner,
+                new AgentPolicy { StepNote = false, StepHintEvery = 0, StepCheckpointWarn = 0, StepCheckpointSoft = 0, StepCheckpointHard = 0 });
+
+            await offLoop.RunAsync([], "做点事");
+
+            var offFeedback = Assert.Single(offReasoner.Calls[1], m => m.Content.Contains("tool-result:"));
+            Assert.DoesNotContain("已用 1 步", offFeedback.Content);
+        }
+
+        [Fact]
         public async Task HardCheckpoint_RefusesReadOnlyCalls()
         {
             var tool = new FakeTool { IsReadOnly = true };
