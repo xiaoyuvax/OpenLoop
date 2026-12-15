@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace OpenLoop.Core.Store
 {
-    /// <summary>一条可清理的账本条目（问题账本里已标记删除 = dropped）。</summary>
+    /// <summary>一条可清理的账本条目（记忆账本里已标记删除 = dropped）。</summary>
     public sealed class LedgerCleanupItem
     {
         /// <summary>条目属于哪个工作区（跨工作区盘点时用来分组清理）。</summary>

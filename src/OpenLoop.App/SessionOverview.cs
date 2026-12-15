@@ -90,11 +90,11 @@ namespace OpenLoop.App
         internal event Action<string> NewSessionRequested;
         internal event Action<IReadOnlyList<Session>> DeleteRequested;
         internal event Action<string> RemoveProjectRequested;
-        /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口。</summary>
+        /// <summary>项目行右键「记忆账本」：打开该工作区的记忆账本窗口。</summary>
         internal event Action<string> LedgerRequested;
         /// <summary>[Loop] 入口右键「迭代」：对 OpenLoop 自身工作区出迭代计划并换版（与 Loop 页「迭代」按钮同一入口）。</summary>
         internal event Action LoopIterateRequested;
-        /// <summary>[Loop] 入口右键「问题账本」：打开 OpenLoop 自身工作区的问题账本窗口。</summary>
+        /// <summary>[Loop] 入口右键「记忆账本」：打开 OpenLoop 自身工作区的记忆账本窗口。</summary>
         internal event Action LoopLedgerRequested;
         /// <summary>项目行 / [Loop] 入口右键「打开活动会话」：把该工作区全部正在跑的会话摆回标签栏。</summary>
         internal event Action<string> OpenActiveSessionsRequested;
@@ -115,6 +115,9 @@ namespace OpenLoop.App
             };
             // 会话行按 SearchRows（全文搜索命中）展开子行；命中折叠/展开由控件自己记
             _colTitle.SetTree(nameof(Session.SearchRows));
+            // [Puppet] / [旁路] 的标题列渲染成 CellButton：AntdUI 点中 CellLink 后只发
+            // CellButtonClick 并 return，不会冒到 CellClick，不接这一路点了标题没反应
+            _table.CellButtonClick += OnCellButtonClick;
             _table.RowHeight = 44;
             _table.SortModeChanged += OnSortModeChanged;
             _table.DataSource = _rows;
@@ -562,7 +565,7 @@ namespace OpenLoop.App
 
         private void OnLoopOverview(object sender, EventArgs e) => SelectLoop();
 
-        /// <summary>[Loop] 入口右键：打开活动会话 / 迭代 / 问题账本（都是 OpenLoop 自身工作区的动作）。</summary>
+        /// <summary>[Loop] 入口右键：打开活动会话 / 迭代 / 记忆账本（都是 OpenLoop 自身工作区的动作）。</summary>
         private void OnLoopButtonMouseUp(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Right) return;
@@ -571,7 +574,7 @@ namespace OpenLoop.App
                 new AntdUI.ContextMenuStripItem(Localization.T("打开活动会话")) { ID = "openactive" },
                 new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("迭代")) { ID = "iterate" },
-                new AntdUI.ContextMenuStripItem(Localization.T("问题账本")) { ID = "ledger" }
+                new AntdUI.ContextMenuStripItem(Localization.T("记忆账本")) { ID = "ledger" }
             };
             AntdUI.ContextMenuStrip.open(_btnLoop, item =>
             {
@@ -586,7 +589,7 @@ namespace OpenLoop.App
 
         private void OnPuppetOverview(object sender, EventArgs e) => SelectPuppet();
 
-        /// <summary>项目行右键：打开活动会话 / 打开工作区路径 / 复制路径 / 新建会话 / 问题账本 / 删除项目。</summary>
+        /// <summary>项目行右键：打开活动会话 / 打开工作区路径 / 复制路径 / 新建会话 / 记忆账本 / 删除项目。</summary>
         private void OnProjectItemClick(object sender, AntdUI.MenuItemEventArgs e)
         {
             if (e?.Button != MouseButtons.Right || e.Item?.Tag is not string path) return;
@@ -599,7 +602,7 @@ namespace OpenLoop.App
                 new AntdUI.ContextMenuStripItem(Localization.T("复制路径")) { ID = "copy" },
                 new AntdUI.ContextMenuStripItem(Localization.T("新建会话")) { ID = "new" },
                 new AntdUI.ContextMenuStripItemDivider(),
-                new AntdUI.ContextMenuStripItem(Localization.T("问题账本")) { ID = "ledger" },
+                new AntdUI.ContextMenuStripItem(Localization.T("记忆账本")) { ID = "ledger" },
                 new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("删除项目")) { ID = "delete" }
             };
@@ -690,6 +693,14 @@ namespace OpenLoop.App
             })).ToList();
             _rows.Clear();
             _rows.AddRange(sorted);
+        }
+
+        private void OnCellButtonClick(object sender, AntdUI.TableButtonEventArgs e)
+        {
+            // 标题列用 CellButton 的行（[Puppet] / [旁路]）：点标题等同点行，打开会话
+            if (e?.Record is not Session session || e.Btn == null) return;
+            if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;
+            OpenOwner(session);
         }
 
         private void OnCellClick(object sender, AntdUI.TableClickEventArgs e)

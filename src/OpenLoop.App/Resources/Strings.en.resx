@@ -152,13 +152,13 @@ The running build stays unaffected until the iteration succeeds.</value>
     <value>Auto evolve</value>
   </data>
   <data name="EnableFindings" xml:space="preserve">
-    <value>Agent problem ledger</value>
+    <value>Agent memory ledger</value>
   </data>
   <data name="EnableFindingsHint" xml:space="preserve">
     <value>Gives sessions the findings tools (workspace project issues, security-review entries, regression items) and their operating rules; turning it off removes those tools, leaving evolution and verification without evidence</value>
   </data>
   <data name="AutoEvolveHint" xml:space="preserve">
-    <value>Changes behavior versions: Prompt / Skill / Rule / Limit / Guard; generates a candidate package once enough untriaged findings accumulate (evaluate and adopt from the Problem Ledger)</value>
+    <value>Changes behavior versions: Prompt / Skill / Rule / Limit / Guard; generates a candidate package once enough untriaged findings accumulate (evaluate and adopt from the Memory Ledger)</value>
   </data>
   <data name="AutoIterate" xml:space="preserve">
     <value>Auto iterate</value>
@@ -1014,7 +1014,7 @@ Iterate with the local code anyway?</value>
     <value>Security review</value>
   </data>
   <data name="SecurityReviewNoticeBody" xml:space="preserve">
-    <value>A security review finding was recorded. Handle it in the Security tab of the problem ledger when convenient.</value>
+    <value>A security review finding was recorded. Handle it in the Security tab of the memory ledger when convenient.</value>
   </data>
   <data name="SecurityReviewAskTitle" xml:space="preserve">
     <value>Handle this security issue now?</value>
@@ -1565,7 +1565,7 @@ The originals in findings.jsonl and triage.jsonl are removed and cannot be resto
     <value>Cannot clean the ledger</value>
   </data>
   <data name="LedgerCleanNote" xml:space="preserve">
-    <value>Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing. Cleaning here removes the dropped lines entirely, so the ledger files actually shrink.</value>
+    <value>Delete and clean up done in the memory ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing. Cleaning here removes the dropped lines entirely, so the ledger files actually shrink.</value>
   </data>
   <data name="ExtensionAddTitle" xml:space="preserve">
     <value>New extension</value>
@@ -3616,8 +3616,8 @@ Cancel = do not {1}</value>
   <data name="错误：" xml:space="preserve">
     <value>error: </value>
   </data>
-  <data name="问题账本" xml:space="preserve">
-    <value>Issue ledger</value>
+  <data name="记忆账本" xml:space="preserve">
+    <value>Memory Ledger</value>
   </data>
   <data name="隐藏已处理" xml:space="preserve">
     <value>Hide done</value>
@@ -4014,5 +4014,26 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   </data>
   <data name="LedgerVerifyEmptyFilter" xml:space="preserve">
     <value>No items match the current filter ({0} candidates in total)</value>
+  </data>
+  <data name="记忆" xml:space="preserve">
+    <value>Memory</value>
+  </data>
+  <data name="整理记忆" xml:space="preserve">
+    <value>Organize memory</value>
+  </data>
+  <data name="整理课题占位" xml:space="preserve">
+    <value>Topic (optional; empty = default flow over recent sessions)</value>
+  </data>
+  <data name="LedgerStatusActive" xml:space="preserve">
+    <value>Active</value>
+  </data>
+  <data name="LedgerStatusExpired" xml:space="preserve">
+    <value>Expired</value>
+  </data>
+  <data name="标记过期" xml:space="preserve">
+    <value>Mark expired</value>
+  </data>
+  <data name="恢复有效" xml:space="preserve">
+    <value>Restore active</value>
   </data>
 </root>

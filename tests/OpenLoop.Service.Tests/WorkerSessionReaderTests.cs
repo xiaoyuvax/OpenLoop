@@ -184,6 +184,27 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Rows_skip_loop_sessions_that_leaked_into_worker_index()
+        {
+            // 旧版 /fork 把 Loop 分叉会话（I-xxx）误写进 Worker 索引：它属于 loops.json，不该出现在 Worker 会话清单里
+            ChatHistory.Write(_workspace, "I-leaked1", [new ChatEntry { User = "分叉" }]);
+            var items = new List<ChatIndexEntry>
+            {
+                new() { Id = "I-leaked1", Workspace = _workspace, Title = "分叉 10:00",
+                    UpdatedAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow }
+            };
+            File.WriteAllText(ChatHistory.IndexPath,
+                System.Text.Json.JsonSerializer.Serialize(items, new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                }));
+
+            var rows = new WorkerSessionReader(new FakeSource()).Rows();
+
+            Assert.DoesNotContain(rows, r => r.Id == "I-leaked1");
+        }
+
+        [Fact]
         public void Rows_merge_index_entries_a_does_not_know()
         {
             ChatHistory.Write(_workspace, "w-index", [new ChatEntry { User = "历史会话" }]);

@@ -314,10 +314,10 @@ namespace OpenLoop.Service.Config
         /// <summary>最近用过的模型 id，最近在前（下拉置顶用）。</summary>
         public List<string> RecentModels { get; set; } = [];
 
-        /// <summary>登记为决策模型的模型 id（问题账本「决策引擎」下拉的候选；空 = 没有候选，分诊回落文本模型）。</summary>
+        /// <summary>登记为决策模型的模型 id（记忆账本「决策引擎」下拉的候选；空 = 没有候选，分诊回落文本模型）。</summary>
         public List<string> DecisionModels { get; set; } = [];
 
-        /// <summary>问题账本分诊用的决策模型（用户手动选过的最后一次选择；空 = 没选过，走程序默认）。</summary>
+        /// <summary>记忆账本分诊用的决策模型（用户手动选过的最后一次选择；空 = 没选过，走程序默认）。</summary>
         public string DecisionModel { get; set; } = "";
 
         /// <summary>取一个模型的覆盖项（id 不区分大小写）；没有则返回 null。</summary>

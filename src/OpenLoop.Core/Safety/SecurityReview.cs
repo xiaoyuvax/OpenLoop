@@ -307,7 +307,7 @@ namespace OpenLoop.Core.Safety
             if (list.Count == 0) return "";
             string ids = string.Join("、", list.Select(f => f.Id));
             string summary = list.Count == 1 ? list[0].Summary : list[0].Summary + " 等 " + list.Count + " 条";
-            return $"安全回顾：已存档 {ids}（{summary}）。到问题账本「安全审查」栏适时处置。";
+            return $"安全回顾：已存档 {ids}（{summary}）。到记忆账本「安全审查」栏适时处置。";
         }
 
         private static string FirstLine(string text)

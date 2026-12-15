@@ -1,7 +1,7 @@
 # 版本管理设计
 
 > 状态：**已实现**。本文只记设计——版本号是什么、指纹怎么算、升版算法、依赖模式与一致性强制、快照与提交规则。
-> 实施顺序与逐阶段实测记录已删除（历史在 git 里）；当前结构见 `docs/IMPLEMENTATION.md`，双进程设计见 `docs/DESIGN-DUAL-PROCESS.md`。
+> 实施顺序与逐阶段实测记录已删除（历史在 git 里）；当前结构见 `docs/ARCHITECTURE.md`，双进程设计见 `docs/DESIGN-DUAL-PROCESS.md`。
 > 本文取代 `DESIGN-DUAL-PROCESS.md` 中「更新通道的生产者 = `scripts/publish-role.ps1`」与
 > 「壳覆盖由独立重启脚本执行」两处描述（那两处已改写为历史记录）。
 

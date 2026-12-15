@@ -130,6 +130,19 @@ namespace OpenLoop.App
         private AntdUI.Select _cboKindVerifyPuppet;
         private AntdUI.Checkbox _chkHideVerifiedManual;
         private AntdUI.Checkbox _chkHideVerifiedPuppet;
+        private AntdUI.TabPage _tabMemory;
+        private TableLayoutPanel _pageMemory;
+        private FlowLayoutPanel _filterMemory;
+        private AntdUI.Input _txtSearchMemory;
+        private AntdUI.Select _cboStatusMemory;
+        private CheckedListBox _lstMemory;
+        private TableLayoutPanel _barMemory;
+        private FlowLayoutPanel _groupMemoryLeft;
+        private FlowLayoutPanel _groupMemoryRight;
+        private AntdUI.Button _btnSelectAllMemory;
+        private AntdUI.Button _btnDeleteMemory;
+        private AntdUI.Button _btnMemoryRefresh;
+        private AntdUI.Button _btnMemoryOrganize;
 
         protected override void Dispose(bool disposing)
         {
@@ -203,6 +216,19 @@ namespace OpenLoop.App
             _cboKindVerifyPuppet = new AntdUI.Select();
             _chkHideVerifiedManual = new AntdUI.Checkbox();
             _chkHideVerifiedPuppet = new AntdUI.Checkbox();
+            _tabMemory = new AntdUI.TabPage();
+            _pageMemory = new TableLayoutPanel();
+            _filterMemory = new FlowLayoutPanel();
+            _txtSearchMemory = new AntdUI.Input();
+            _cboStatusMemory = new AntdUI.Select();
+            _lstMemory = new CheckedListBox();
+            _barMemory = new TableLayoutPanel();
+            _groupMemoryLeft = new FlowLayoutPanel();
+            _groupMemoryRight = new FlowLayoutPanel();
+            _btnSelectAllMemory = new AntdUI.Button();
+            _btnDeleteMemory = new AntdUI.Button();
+            _btnMemoryRefresh = new AntdUI.Button();
+            _btnMemoryOrganize = new AntdUI.Button();
             _pageSource = new TableLayoutPanel();
             _pageHarness = new TableLayoutPanel();
             _pageSecurity = new TableLayoutPanel();
@@ -294,7 +320,7 @@ namespace OpenLoop.App
             _header.Margin = new Padding(0);
 
             _lblTitle.Dock = DockStyle.Fill;
-            _lblTitle.Text = Localization.T("问题账本");
+            _lblTitle.Text = Localization.T("记忆账本");
             _lblTitle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
             _lblTitle.ForeColor = UiStyle.Text;
             _lblTitle.TextAlign = ContentAlignment.MiddleLeft;
@@ -1051,12 +1077,126 @@ namespace OpenLoop.App
             _tabHarness.Controls.Add(_pageHarness);
             _tabSecurity.Controls.Add(_pageSecurity);
 
+            _tabMemory.Text = Localization.T("记忆");
+            _tabMemory.Padding = new Padding(6);
+            _tabMemory.Dock = DockStyle.Fill;
+
+            _pageMemory.Dock = DockStyle.Fill;
+            _pageMemory.ColumnCount = 1;
+            _pageMemory.RowCount = 3;
+            _pageMemory.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _pageMemory.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+            _pageMemory.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _pageMemory.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _pageMemory.Margin = new Padding(0);
+
+            _filterMemory.Dock = DockStyle.Fill;
+            _filterMemory.FlowDirection = FlowDirection.LeftToRight;
+            _filterMemory.WrapContents = false;
+            _filterMemory.Margin = new Padding(0);
+
+            _txtSearchMemory.Size = new Size(260, 30);
+            _txtSearchMemory.Name = "txtSearchMemory";
+            _txtSearchMemory.Radius = 8;
+            _txtSearchMemory.BorderWidth = 1;
+            _txtSearchMemory.PrefixSvg = UiIcons.Of(UiIcons.Search, UiStyle.Muted);
+            _txtSearchMemory.PlaceholderText = Localization.T("搜索编号 / 摘要 / 证据");
+            _txtSearchMemory.Margin = new Padding(0, 4, 8, 0);
+            _txtSearchMemory.Tag = _lstMemory;
+            _txtSearchMemory.TextChanged += OnFilterChanged;
+
+            _cboStatusMemory.Name = "cboStatusMemory";
+            _cboStatusMemory.Width = 116;
+            _cboStatusMemory.Height = 30;
+            _cboStatusMemory.Radius = 8;
+            _cboStatusMemory.ListAutoWidth = true;
+            _cboStatusMemory.Margin = new Padding(0, 4, 8, 0);
+            _cboStatusMemory.Tag = _lstMemory;
+            _cboStatusMemory.SelectedValueChanged += OnFilterChanged;
+            _cboStatusMemory.Items.Add(new AntdUI.SelectItem(Localization.T("全部状态")) { Tag = "" });
+            _cboStatusMemory.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerStatusActive")) { Tag = FindingTriage.Open });
+            _cboStatusMemory.Items.Add(new AntdUI.SelectItem(Localization.T("LedgerStatusExpired")) { Tag = FindingTriage.Expired });
+            _cboStatusMemory.SelectedIndex = 0;
+
+            _filterMemory.Controls.Add(_txtSearchMemory);
+            _filterMemory.Controls.Add(_cboStatusMemory);
+
+            _lstMemory.Dock = DockStyle.Fill;
+            _lstMemory.Name = "lstMemory";
+            _lstMemory.IntegralHeight = false;
+            _lstMemory.CheckOnClick = true;
+            _lstMemory.Font = new Font("Segoe UI", 9F);
+            _lstMemory.BorderStyle = BorderStyle.FixedSingle;
+            _lstMemory.Margin = new Padding(0);
+            _lstMemory.ItemCheck += OnItemCheck;
+            _lstMemory.MouseDown += OnListMouseDown;
+            _lstMemory.MouseUp += OnListMouseUp;
+
+            _barMemory.Dock = DockStyle.Fill;
+            _barMemory.ColumnCount = 3;
+            _barMemory.RowCount = 1;
+            _barMemory.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _barMemory.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _barMemory.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _barMemory.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            _barMemory.Margin = new Padding(0);
+
+            foreach (var group in new[] { _groupMemoryLeft, _groupMemoryRight })
+            {
+                group.AutoSize = true;
+                group.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                group.WrapContents = false;
+                group.Margin = new Padding(0);
+            }
+            _groupMemoryLeft.FlowDirection = FlowDirection.LeftToRight;
+            _groupMemoryRight.FlowDirection = FlowDirection.RightToLeft;
+
+            _btnSelectAllMemory.Text = Localization.T("全选");
+            _btnSelectAllMemory.Radius = 8;
+            _btnSelectAllMemory.Size = new Size(72, 32);
+            _btnSelectAllMemory.Margin = new Padding(0, 6, 8, 0);
+            _btnSelectAllMemory.Tag = _lstMemory;
+            _btnSelectAllMemory.Click += OnSelectAll;
+
+            _btnDeleteMemory.Text = Localization.T("删除");
+            _btnDeleteMemory.Radius = 8;
+            _btnDeleteMemory.Size = new Size(72, 32);
+            _btnDeleteMemory.Margin = new Padding(0, 6, 8, 0);
+            _btnDeleteMemory.Tag = _lstMemory;
+            _btnDeleteMemory.Click += OnDelete;
+
+            _btnMemoryRefresh.Text = Localization.T("刷新状态");
+            _btnMemoryRefresh.Radius = 8;
+            _btnMemoryRefresh.Size = new Size(110, 32);
+            _btnMemoryRefresh.Margin = new Padding(0, 6, 8, 0);
+            _btnMemoryRefresh.Click += OnRefresh;
+
+            _btnMemoryOrganize.Type = AntdUI.TTypeMini.Primary;
+            _btnMemoryOrganize.Text = Localization.T("整理记忆");
+            _btnMemoryOrganize.Radius = 8;
+            _btnMemoryOrganize.Size = new Size(120, 32);
+            _btnMemoryOrganize.Margin = new Padding(8, 6, 0, 0);
+            _btnMemoryOrganize.Click += OnMemoryOrganize;
+
+            _groupMemoryLeft.Controls.Add(_btnSelectAllMemory);
+            _groupMemoryLeft.Controls.Add(_btnDeleteMemory);
+            _groupMemoryLeft.Controls.Add(_btnMemoryRefresh);
+            _groupMemoryRight.Controls.Add(_btnMemoryOrganize);
+            _barMemory.Controls.Add(_groupMemoryLeft, 0, 0);
+            _barMemory.Controls.Add(_groupMemoryRight, 2, 0);
+
+            _pageMemory.Controls.Add(_filterMemory, 0, 0);
+            _pageMemory.Controls.Add(_lstMemory, 0, 1);
+            _pageMemory.Controls.Add(_barMemory, 0, 2);
+            _tabMemory.Controls.Add(_pageMemory);
+
             _tabs.Pages.Add(_tabUnknown);
             _tabs.Pages.Add(_tabSource);
             _tabs.Pages.Add(_tabHarness);
             _tabs.Pages.Add(_tabSecurity);
             _tabs.Pages.Add(_tabVerifyManual);
             _tabs.Pages.Add(_tabVerifyPuppet);
+            _tabs.Pages.Add(_tabMemory);
             BuildVerifyPages();
 
             _root.Controls.Add(_header, 0, 0);
@@ -1074,7 +1214,7 @@ namespace OpenLoop.App
             // 决策引擎那一行（含末尾提示文字）约 830 DIP；窗口再窄两组会叠在一起、提示文字被裁，最小宽度按后者给足
             MinimumSize = new Size(900, 520);
             StartPosition = FormStartPosition.CenterParent;
-            Text = Localization.T("问题账本");
+            Text = Localization.T("记忆账本");
 
             Controls.Add(_root);
             ResumeLayout(false);

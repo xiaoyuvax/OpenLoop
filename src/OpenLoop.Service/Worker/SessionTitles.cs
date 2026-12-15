@@ -34,18 +34,31 @@ namespace OpenLoop.Service.Worker
         /// </summary>
         public const int MaxAttempts = 3;
 
-        /// <summary>给标题模型的输入：最近几轮问答，正文截断；宿主消息（User 为空）不是对话内容。</summary>
+        /// <summary>
+        /// 给标题模型的输入：首轮 + 最近几轮问答，正文截断。
+        /// 首轮是整段会话的主题锚点：只取最近几轮时，补标题那次撞上中间一句短消息（「继续」「按钮宽度不够」），
+        /// 标题就只概括那句话（实测「chatflow在resize」这类）。
+        /// </summary>
         public static string Input(IReadOnlyList<(string User, string Assistant)> turns)
         {
             if (turns == null || turns.Count == 0) return "";
             var sb = new StringBuilder();
-            foreach (var (user, assistant) in turns.Skip(Math.Max(0, turns.Count - MaxTurns)))
+            foreach (var (user, assistant) in Pick(turns))
             {
                 if (user == null) continue;
                 sb.Append("用户：").AppendLine(Clip(user));
                 sb.Append("助手：").AppendLine(Clip(assistant));
             }
             return sb.ToString();
+        }
+
+        /// <summary>首轮 + 末 MaxTurns-1 轮（不足 MaxTurns 时全部）；首轮已含在末段时不重复。</summary>
+        private static IEnumerable<(string User, string Assistant)> Pick(IReadOnlyList<(string User, string Assistant)> turns)
+        {
+            if (turns.Count <= MaxTurns) return turns;
+            var picked = new List<(string User, string Assistant)>(MaxTurns) { turns[0] };
+            picked.AddRange(turns.Skip(turns.Count - (MaxTurns - 1)));
+            return picked;
         }
 
         private static string Clip(string text)
@@ -55,7 +68,7 @@ namespace OpenLoop.Service.Worker
         /// 截到标题长度上限：优先切在标点/空格后（半句也比半截标识符像标题），
         /// 但只在切掉的尾巴很短时才让位给标点（否则「对 Loop 表现不满：标题自动总结失效」
         /// 会被砍成「对 Loop 表现不满」）；再退到英文词边界。实测兜底标题落成
-        /// 「用户在「问题账本」里选择了这些源码类 f」。
+        /// 「用户在「记忆账本」里选择了这些源码类 f」。
         /// </summary>
         private static string ClipTitle(string line)
         {
@@ -159,7 +172,11 @@ namespace OpenLoop.Service.Worker
             foreach (var (user, _) in turns)
             {
                 if (string.IsNullOrWhiteSpace(user)) continue;
-                foreach (string raw in user.Replace("\r", "\n").Split('\n'))
+                // 消息前面的宿主说明块（「[目标编辑面] 用户正看着左栏…」）不是用户的需求：
+                // 有用户正文时只取正文，只有说明块时取它的抬头；落成「用户正看着左栏「README.」等于没标题
+                string text = Topic(user);
+                if (text.Length == 0) continue;
+                foreach (string raw in text.Replace("\r", "\n").Split('\n'))
                 {
                     string line = raw.Trim();
                     if (line.Length == 0) continue;
@@ -181,6 +198,24 @@ namespace OpenLoop.Service.Worker
         }
 
         /// <summary>
+        /// 一条用户消息的「主题文本」：去掉前面挂的宿主说明块（技能展开、TCF 提示）只留用户正文；
+        /// 只有说明块时取抬头前的主题名（「改进此页（关于）」）。空串 = 这条不该拿去起标题
+        /// （整条都是协议/宿主说明，没有可概括的内容）。
+        /// </summary>
+        public static string Topic(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            var (host, body) = OpenLoop.Core.Agent.HostPrompt.Split(text);
+            if (host.Length > 0) return body.Length > 0 ? body : OpenLoop.Core.Agent.HostPrompt.Headline(host);
+            // 以说明块开头但没有空行分界（只有说明块）：取抬头，没有抬头就不算内容
+            if (OpenLoop.Core.Agent.HostPrompt.IsHostLed(text))
+                return OpenLoop.Core.Agent.HostPrompt.Headline(text);
+            // 「改进此页（关于）：请定位…」这类宿主提示的抬头才是主题，后面整段说明不是
+            return OpenLoop.Core.Agent.HostPrompt.Headline(text) is { Length: > 0 } head
+                   && text.StartsWith("改进此页", StringComparison.Ordinal) ? head : text;
+        }
+
+        /// <summary>
         /// 参与总结的问答对。宿主提示轮（/complain 的用户反馈、账本派单、环境自足提示）也是这段对话的
         /// 内容：这类会话常常只有一轮提示、没有普通用户轮，按「只取普通轮」筛就永远没有可总结的输入。
         /// 有普通轮次时仍只取普通轮次，别让宿主提示把主题带偏。
@@ -190,11 +225,26 @@ namespace OpenLoop.Service.Worker
         {
             var all = (turns ?? []).Where(t => !string.IsNullOrWhiteSpace(t.User)).ToList();
             var real = all.Where(t => !t.Notice).ToList();
-            return (real.Count > 0 ? real : all)
-                // 失败轮/占位说明不是模型说的话（「执行失败：…」「（本轮提前收尾）」），
-                // 喂给标题模型只会把主题带偏
-                .Select(t => (t.User, ServerNotice.IsNotice(t.Assistant) ? "" : t.Assistant ?? ""))
+            var picked = (real.Count > 0 ? real : all)
+                .Select(t => (User: Topic(t.User),
+                    Assistant: ServerNotice.IsNotice(t.Assistant) ? "" : t.Assistant ?? ""))
+                // 消息前面挂的宿主说明块（「[目标编辑面] 用户正看着左栏…」「使用技能「…」」）不是用户说的话：
+                // 有用户正文就只取正文，只有说明块时取它的抬头（「改进此页（关于）」）；都没有就不算内容
+                .Where(t => t.User.Length > 0)
                 .ToList();
+            // 有普通轮次时首轮的宿主提示（「改进此页（生图模型…）」这类）不进用户轮，
+            // 但它交代了整段会话是从哪个页面起的：留着当主题背景，否则标题只跟着中间那句短话走
+            if (real.Count > 0 && all[0].Notice && Topic(all[0].User) is { Length: > 0 } lead
+                && lead.StartsWith("改进此页", StringComparison.Ordinal))
+            {
+                string head = lead;
+                int colon = lead.IndexOf('：');
+                if (colon < 0) colon = lead.IndexOf(':');
+                if (colon > 0) head = lead[..colon].Trim();
+                if (picked.All(t => !string.Equals(t.User, head, StringComparison.Ordinal)))
+                    picked.Insert(0, (head, ""));
+            }
+            return picked;
         }
 
         /// <summary>

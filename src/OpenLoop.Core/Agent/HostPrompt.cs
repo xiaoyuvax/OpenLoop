@@ -35,6 +35,25 @@ namespace OpenLoop.Core.Agent
             return body.Length == 0 || at == 0 ? ("", text) : (text[..at].TrimEnd('\r', '\n'), body);
         }
 
+        /// <summary>是否以宿主说明块开头（技能展开、TCF 提示）。</summary>
+        public static bool IsHostLed(string text)
+            => !string.IsNullOrEmpty(text)
+               && Array.Exists(Leads, lead => text.StartsWith(lead, StringComparison.Ordinal));
+
+        /// <summary>
+        /// 只有宿主说明块时的主题名：说明块首行冒号前的抬头（「改进此页（关于）」）。
+        /// 说明块本身不是主题，别拿它的正文首行（「用户正看着左栏…」）当标题。
+        /// </summary>
+        public static string Headline(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            int end = text.IndexOfAny(['\r', '\n']);
+            string first = (end < 0 ? text : text[..end]).Trim();
+            int colon = first.IndexOf('：');
+            if (colon < 0) colon = first.IndexOf(':');
+            return colon > 0 ? first[..colon].Trim() : "";
+        }
+
         /// <summary>首个空行（两个连续换行）之后的偏移；没有返回 -1。CRLF/LF 都认。</summary>
         private static int BlankLineEnd(string text)
         {

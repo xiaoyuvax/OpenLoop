@@ -5,7 +5,7 @@ namespace OpenLoop.Core.Tools.Builtin
 {
     /// <summary>
     /// Loop 与 Worker 共用：回写本工作区一条 finding 的处置状态。
-    /// 问题账本起的处理会话靠它把「已修 / 不做」记进 triage.jsonl，账本窗口刷新就能看到。
+    /// 记忆账本起的处理会话靠它把「已修 / 不做」记进 triage.jsonl，账本窗口刷新就能看到。
     /// 回归核验项还用它分类（manual/puppet）与回写核验结果（passed/failed）。
     /// </summary>
     public sealed class MarkFindingTool : ITool
@@ -20,7 +20,7 @@ namespace OpenLoop.Core.Tools.Builtin
         private static readonly string[] Statuses =
         [
             FindingTriage.Done, FindingTriage.Dropped, FindingTriage.Open,
-            FindingTriage.Processing, FindingTriage.Verified
+            FindingTriage.Processing, FindingTriage.Verified, FindingTriage.Expired
         ];
 
         private static readonly string[] Targets =
@@ -47,9 +47,10 @@ namespace OpenLoop.Core.Tools.Builtin
             "分诊时用 target 改判方向；处理会话修完或决定不做时用 status，账本窗口刷新后才能反映出来。" +
             "回归核验条目用 verify 分类（manual=必须人工 / puppet=可自动核验），" +
             "用 verifyKind 打视觉标签（visual=视觉核验）、verifyGate 打换版门槛标签（versiongate=换版后核验；都只是标签不改归属）；" +
-            "核验通过用 status=verified（或 verify=passed），未通过用 status=done + verify=failed 并另记一条源码问题。";
+            "核验通过用 status=verified（或 verify=passed），未通过用 status=done + verify=failed 并另记一条源码问题；" +
+            "记忆类条目（M-xxxx）用 status=expired 标记过期（不再纳入摘要，记录保留；恢复用 status=open）。";
         public string ParamsSchema =>
-            "id: string（F-xxxx 普通项 / V-xxxx 回归核验项 / S-xxxx 安全审查项）; status: string 可选（done|dropped|open|processing|verified；" +
+            "id: string（F-xxxx 普通项 / V-xxxx 回归核验项 / S-xxxx 安全审查项 / M-xxxx 记忆类）; status: string 可选（done|dropped|open|processing|verified|expired；" +
             "只改方向时省略，留在 open）; " +
             "target: string 可选（harness|source|unknown，分诊改判方向）; " +
             "verify: string 可选（manual|puppet|passed|failed，只用于回归核验条目）; " +
@@ -102,7 +103,7 @@ namespace OpenLoop.Core.Tools.Builtin
             }
             if (!Statuses.Contains(status))
                 return Task.FromResult(AgentToolResult.Failure(
-                    "status 只能是 done / dropped / open / processing / verified"));
+                    "status 只能是 done / dropped / open / processing / verified / expired"));
             if (!string.IsNullOrEmpty(target) && !Targets.Contains(target))
                 return Task.FromResult(AgentToolResult.Failure("target 只能是 harness / source / unknown"));
 

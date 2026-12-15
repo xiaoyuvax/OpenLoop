@@ -4,7 +4,7 @@ using OpenLoop.Core.Tools;
 namespace OpenLoop.Service.Web
 {
     /// <summary>
-    /// 问题账本起的评测会话用它跑一侧考核：真正执行在 I 里，这里只启动 + 轮询进度。
+    /// 记忆账本起的评测会话用它跑一侧考核：真正执行在 I 里，这里只启动 + 轮询进度。
     /// 会话可见、留历史；账本窗口与 Harness 页读同一份候选包状态。
     /// </summary>
     public sealed class RunEvalTool : ITool
@@ -16,7 +16,7 @@ namespace OpenLoop.Service.Web
         public string Name => "RunEval";
         public string Description =>
             "跑候选评测的一侧：role=baseline 用基线激活集，role=candidate 用候选包。" +
-            "整套考核题在 I 里执行，这里等结果返回；只在「问题账本」启动的评测会话里用，不要自己读题或改账本。";
+            "整套考核题在 I 里执行，这里等结果返回；只在「记忆账本」启动的评测会话里用，不要自己读题或改账本。";
         public string ParamsSchema => "role: string（baseline|candidate）";
         public bool IsReadOnly => false;
 

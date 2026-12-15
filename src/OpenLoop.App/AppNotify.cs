@@ -33,7 +33,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 安全审查有中低等级结论：只告知、不弹「是/否」，用户到问题账本「安全审查」栏处置。
+        /// 安全审查有中低等级结论：只告知、不弹「是/否」，用户到记忆账本「安全审查」栏处置。
         /// 与限流通知同一套（记录保留，不带「打开会话」跳转）。
         /// </summary>
         public static void Security(Form owner, string source, string text)

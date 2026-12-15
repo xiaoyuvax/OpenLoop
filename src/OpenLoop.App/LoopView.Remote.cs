@@ -116,7 +116,7 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 投递到 I，会话在 I 侧还不存在时先登记再重投一次。
-        /// 壳里刚建、从没发过消息的 Loop 页（/complain、设置助手、问题账本起的会话都是）在 I 上还没有会话，
+        /// 壳里刚建、从没发过消息的 Loop 页（/complain、设置助手、记忆账本起的会话都是）在 I 上还没有会话，
         /// /notice、/messages、/defer 一律 404；客户端把 404 折成 null，静默丢掉就等于「只开空会话、没有内容」。
         /// </summary>
         private async Task<LoopSessionSnapshot> PostEnsuringSessionAsync(Func<Task<LoopSessionSnapshot>> post)
@@ -256,7 +256,7 @@ namespace OpenLoop.App
             _chat.SetThinkingProgress(SessionView.ThinkingProgressText(steps, seconds));
         }
 
-        /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在问题账本「安全审查」栏。</summary>
+        /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在记忆账本「安全审查」栏。</summary>
         void IRemoteViewHost.OnSecurityNotice(string text)
         {
             var form = FindForm();

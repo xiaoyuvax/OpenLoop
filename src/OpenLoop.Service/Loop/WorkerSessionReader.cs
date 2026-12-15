@@ -136,6 +136,8 @@ namespace OpenLoop.Service.Loop
                 foreach (var entry in ChatHistory.Index())
                 {
                     if (string.IsNullOrEmpty(entry?.Id) || !seen.Add(entry.Id)) continue;
+                    // Loop 会话不是 Worker 会话（ReadSession 自己查 loops/会话表），别从索引里补进来
+                    if (AgentIdentity.IsLoopSessionId(entry.Id)) continue;
                     if (string.IsNullOrWhiteSpace(entry.Workspace) || !ChatHistory.WorkspaceExists(entry.Workspace)) continue;
                     if (!ChatHistory.Exists(entry.Workspace, entry.Id)) continue;
                     rows.Add(new WorkerSessionSnapshot

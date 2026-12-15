@@ -224,7 +224,7 @@ namespace OpenLoop.Service.Shell
             sb.Append("- **新增约定怎么落笔**：先问「这个会话不知道它就一定做错吗？」\r\n");
             sb.Append("  - **是**（红线、判断口径、角色边界、跨文件总原则）→ 写进本文件，一条一句、写成可执行的原则，不写实现细节。\r\n");
             sb.Append("  - **否**（操作步骤、参数取值、API/字段契约、组件或工具细节、易踩的坑、某个功能的具体行为）→ 写进 `AGENTS.2.md` 的对应章节（一条一行），本文件只在已有条目后补一句 `§N` 指针；没有合适章节就新开一章并重排后续编号。\r\n");
-            sb.Append("  - 涉及某个专题的设计取舍、验收记录、历史沿革 → 写进 `docs/DESIGN-*` / `PLAN-*` / `IMPLEMENTATION.md`，`AGENTS.2.md` 只留指针。\r\n");
+            sb.Append("  - 涉及某个专题的设计取舍、验收记录、历史沿革 → 写进 `docs/DESIGN-*` / `PLAN-*` / `ARCHITECTURE.md`，`AGENTS.2.md` 只留指针。\r\n");
             sb.Append("  - **同一次改动必须同时完成两边**：细则落进 `AGENTS.2.md` 与引用它的 `§N` 要一起写好。\r\n");
             sb.Append("- **为什么**：本文件每轮注入，细节堆进来会挤占每个会话的上下文预算，且合并后超过上限（32000 字符）会被截断、末尾内容静默丢失。\r\n\r\n");
             sb.Append("## 怎么读 AGENTS.2.md\r\n\r\n");
@@ -237,7 +237,7 @@ namespace OpenLoop.Service.Shell
             sb.Append("- 密钥不进源码 / 文档 / 日志 / 命令历史，只经运行时环境变量或凭据文件注入。\r\n\r\n");
             sb.Append("## 指针\r\n\r\n");
             sb.Append("- 细则：`AGENTS.2.md`（按 `§N` 查）。\r\n");
-            sb.Append("- 专题文档：`docs/IMPLEMENTATION.md`、`docs/DESIGN-*.md`、`docs/PLAN-*.md`（有就按需查）。\r\n");
+            sb.Append("- 专题文档：`docs/ARCHITECTURE.md`、`docs/DESIGN-*.md`、`docs/PLAN-*.md`（有就按需查）。\r\n");
             return sb.ToString();
         }
 

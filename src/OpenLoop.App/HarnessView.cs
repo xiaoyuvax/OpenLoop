@@ -135,7 +135,7 @@ namespace OpenLoop.App
         /// 「Harness问题」也只属于评测：harness 类 finding 只能走演进比选后再更新，直配下没有这条路。
         /// 对象编辑入口（编辑系统提示词 / 编辑 AGENTS.md / Harness 配置）两种模式都保留：
         /// 直配下改正式文件立刻生效，评测下编辑面自动换成候选包。
-        /// 问题账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
+        /// 记忆账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
@@ -289,7 +289,7 @@ namespace OpenLoop.App
                 : Localization.T("BaselineFailed");
         }
 
-        /// <summary>「Harness问题」：打开问题账本，直接显示 Harness 方案页。</summary>
+        /// <summary>「Harness问题」：打开记忆账本，直接显示 Harness 方案页。</summary>
         private void OnEvolve(object sender, EventArgs e) => OpenLedger(LedgerForm.TabHarness);
 
         /// <summary>「问题分诊」「源码问题」：同一个账本窗口，直接落到对应页签。</summary>

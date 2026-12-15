@@ -58,6 +58,48 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Touch_ignores_loop_session_ids()
+        {
+            // Loop 会话只登记 loops.json：id 以 I- / loop- 开头的不许进 Worker 索引，否则壳会把它当 Worker 会话恢复、在项目列表里多一个用 Worker 启动的分叉
+            ChatHistory.Touch(@"C:\work", "I-81b428a9");
+            ChatHistory.Touch(@"C:\work", "loop-81b428a9");
+
+            Assert.Empty(ChatHistory.Index());
+        }
+
+        [Fact]
+        public void Prune_drops_loop_session_entries_even_when_fresh()
+        {
+            // 旧版 /fork 误写进 Worker 索引的 I- 条目（分叉会话同时在 loops.json 里）：不受宽限期保护，启动清理直接摘掉
+            ChatHistory.Write(@"C:\work", "I-81b428a9", [new ChatEntry { User = "u" }]);
+            ChatHistory.Touch(@"C:\work", "A-worker");
+            // 绕过 Touch 的过滤直接把一条 I- 登记写进索引文件，模拟旧版落盘的历史数据
+            var items = System.Text.Json.JsonSerializer.Deserialize<List<ChatIndexEntry>>(
+                File.ReadAllText(ChatHistory.IndexPath),
+                new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                }) ?? [];
+            items.Add(new ChatIndexEntry
+            {
+                Id = "I-81b428a9", Workspace = @"C:\work", Title = "分叉 10:00",
+                UpdatedAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow
+            });
+            File.WriteAllText(ChatHistory.IndexPath,
+                System.Text.Json.JsonSerializer.Serialize(items, new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                }));
+
+            int removed = ChatHistory.PruneIndex();
+
+            Assert.Equal(1, removed);
+            Assert.DoesNotContain(ChatHistory.Index(), e => e.Id == "I-81b428a9");
+            // 正文不动
+            Assert.Single(ChatHistory.Read(@"C:\work", "I-81b428a9"));
+        }
+
+        [Fact]
         public void Prune_is_a_noop_when_every_registration_has_a_file()
         {
             ChatHistory.Write(@"C:\work", "a", [new ChatEntry { User = "u" }]);

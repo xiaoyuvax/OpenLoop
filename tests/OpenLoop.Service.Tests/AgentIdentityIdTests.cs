@@ -35,6 +35,18 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Loop_id_shape_covers_all_three_generations()
+        {
+            Assert.True(AgentIdentity.IsLoopSessionId("I-81b428a9"));
+            Assert.True(AgentIdentity.IsLoopSessionId("i-81b428a9"));
+            Assert.True(AgentIdentity.IsLoopSessionId("loop-81b428a9"));
+            Assert.True(AgentIdentity.IsLoopSessionId("loop"));
+            Assert.False(AgentIdentity.IsLoopSessionId("A-81b428a9"));
+            Assert.False(AgentIdentity.IsLoopSessionId("81b428a9"));
+            Assert.False(AgentIdentity.IsLoopSessionId(""));
+        }
+
+        [Fact]
         public void Loop_legacy_singleton_id_gets_workspace_hash()
         {
             string id = AgentIdentity.IdForLoop("loop", "D:\\ws");

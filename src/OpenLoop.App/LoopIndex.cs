@@ -239,10 +239,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>Loop 会话 id 的形状：旧版字面量 loop、旧哈希 loop-xxx、新版板身份 I-xxx。</summary>
-        private static bool IsLoopId(string id)
-            => string.Equals(id, LoopRef.LegacyId, StringComparison.OrdinalIgnoreCase)
-               || id.StartsWith("loop-", StringComparison.OrdinalIgnoreCase)
-               || id.StartsWith("I-", StringComparison.Ordinal);
+        private static bool IsLoopId(string id) => OpenLoop.Core.Agent.AgentIdentity.IsLoopSessionId(id);
 
         private static DateTime MtimeOf(string workspace, string id)
         {

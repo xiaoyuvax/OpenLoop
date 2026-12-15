@@ -11,7 +11,7 @@ using Puppet.Core;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 问题账本：findings 按源码 / Harness 方案 / 未分诊三栏列出，
+    /// 记忆账本：findings 按源码 / Harness 方案 / 未分诊三栏列出，
     /// 用户勾选后启动处理会话或评测，候选包可采纳后在这里「演进一轮」。
     /// 只是流程设施：所有动作都能由用户手工完成，这里只把它们串起来。
     /// </summary>
@@ -73,6 +73,7 @@ namespace OpenLoop.App
         private readonly List<FindingEntry> _unknownEntries = new();
         private readonly List<FindingEntry> _verifyManualEntries = new();
         private readonly List<FindingEntry> _verifyPuppetEntries = new();
+        private readonly List<FindingEntry> _memoryEntries = new();
 
         /// <summary>全部回归核验项（不受「隐藏已核验」收窄）：筛「已核验 / 未通过」时要用它做候选。</summary>
         private readonly List<FindingEntry> _verifyAllEntries = new();
@@ -108,14 +109,16 @@ namespace OpenLoop.App
         internal const int TabSecurity = 3;
         internal const int TabVerifyManual = 4;
         internal const int TabVerifyPuppet = 5;
+        // 记忆类与其它类型差异大，排在最后
+        internal const int TabMemory = 6;
 
-        /// <summary>每个工作区只开一个问题账本（key = 归一化工作区路径），开过就激活已有实例，不重复开。</summary>
+        /// <summary>每个工作区只开一个记忆账本（key = 归一化工作区路径），开过就激活已有实例，不重复开。</summary>
         private static readonly Dictionary<string, LedgerForm> Instances = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>最近一次打开时的关闭回调（覆盖式：重复打开只认最后一次），FormClosed 触发一次后清空。</summary>
         private Action _onClosed;
 
-        /// <summary>打开（或激活）某工作区的问题账本：非模态、每工作区单例。</summary>
+        /// <summary>打开（或激活）某工作区的记忆账本：非模态、每工作区单例。</summary>
         internal static void Open(Form owner, string workspace, Func<AppSettings> settings,
             Func<string> model, Func<string> effort, Action<string, string, bool> notify,
             int initialTab = -1, Action onClosed = null)
@@ -206,7 +209,7 @@ namespace OpenLoop.App
             _initialTab = initialTab;
             if (_initialTab > 0) Shown += OnLedgerShown;
             Icon = UiIcons.App;
-            _lblTitle.Text = Localization.T("问题账本") + " · " + _workspace;
+            _lblTitle.Text = Localization.T("记忆账本") + " · " + _workspace;
             _picker.OnlyFree = _settings?.Invoke()?.OnlyFreeModels ?? true;
             _picker.SelectEffort(_effort);
             // 处理会话用的模型（来自当前会话/设置）可能属于某个提供商：先填好提供商列表，再按模型反查选中，
@@ -315,7 +318,7 @@ namespace OpenLoop.App
             if (Host == null) return;
             var page = _tabs.SelectedTab as AntdUI.TabPage;
             string pageName = page?.Text ?? "";
-            Host.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("问题账本页签", pageName, "问题账本窗体",
+            Host.BeginImprovePick(sender as Control ?? _btnImprove, new ImproveTarget("记忆账本页签", pageName, "记忆账本窗体",
                 $"{nameof(LedgerForm)} → AntdUI.Tabs[{_tabs.Pages.IndexOf(page)}] 页签（{_workspace}）"));
         }
 
@@ -325,7 +328,7 @@ namespace OpenLoop.App
             string workspace = _workspace;
             if (!Directory.Exists(workspace))
             {
-                _lblTitle.Text = Localization.T("问题账本") + " · " + Localization.T("WorkspaceMissing") + workspace;
+                _lblTitle.Text = Localization.T("记忆账本") + " · " + Localization.T("WorkspaceMissing") + workspace;
                 _btnTriageStart.Enabled = false;
                 return;
             }
@@ -359,6 +362,8 @@ namespace OpenLoop.App
             var harness = findings.Where(e => e.Triaged && IsTarget(e, FindingTriage.Harness)).ToList();
             var unknown = findings.Where(e => !e.Triaged).ToList();
             var security = entries.Where(e => !e.Finding.Regression && FindingTriage.IsSecurityEntry(e)).ToList();
+            // 记忆类（M-）：独立一栏，不进未分诊 / 源类 / Harness 栏
+            var memory = entries.Where(e => FindingTriage.IsMemory(e.Finding)).ToList();
 
             // 核验已通过（verified）或未通过已收尾（done）的条目默认隐藏（「隐藏已核验」开）；
             // 非视觉核验是默认类型，未打标签的都按人工核验归「人工核验」栏
@@ -385,6 +390,8 @@ namespace OpenLoop.App
             _verifyPuppetEntries.AddRange(verifyPuppet);
             _verifyAllEntries.Clear();
             _verifyAllEntries.AddRange(verifyAll);
+            _memoryEntries.Clear();
+            _memoryEntries.AddRange(memory);
 
             Show(_lstSource, _sourceEntries, e => e.Status == FindingTriage.Open && e.Finding.Severity == "high");
             Show(_lstHarness, _harnessEntries, e => e.Status == FindingTriage.Open);
@@ -393,6 +400,7 @@ namespace OpenLoop.App
                      && string.Equals(e.Finding.Security?.Trim(), FindingTriage.SecurityHigh,
                          StringComparison.OrdinalIgnoreCase));
             Show(_lstUnknown, _unknownEntries, _ => false);
+            Show(_lstMemory, _memoryEntries, _ => false);
             // 核验两页的页签标题 / 说明先定基数，Show 在其后追加「筛出 N / 共 M 条」；筛清空则保持基数
             _tabVerifyManualBase = TabText(Localization.T("人工核验"), verifyManual);
             _tabVerifyPuppetBase = TabText(Localization.T("Puppet 核验"), verifyPuppet);
@@ -406,6 +414,7 @@ namespace OpenLoop.App
             _tabHarness.Text = TabText(Localization.T("Harness 方案"), harness);
             _tabSecurity.Text = TabText(Localization.T("LedgerSecurityTab"), security);
             _tabUnknown.Text = TabText(Localization.T("未分诊"), unknown);
+            _tabMemory.Text = TabText(Localization.T("记忆"), memory);
             _lblCandidate.Text = CandidateText(workspace);
             SyncTriageButton();
         }
@@ -605,7 +614,9 @@ namespace OpenLoop.App
                             ? (_txtSearchVerifyManual, null, _cboStatusVerifyManual, null)
                             : list == _lstVerifyPuppet
                                 ? (_txtSearchVerifyPuppet, null, _cboStatusVerifyPuppet, null)
-                                : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
+                                : list == _lstMemory
+                                    ? (_txtSearchMemory, null, _cboStatusMemory, null)
+                                    : (_txtSearchUnknown, _cboTypeUnknown, _cboStatusUnknown, _cboLevelUnknown);
             var kind = ReferenceEquals(list, _lstVerifyManual) ? _cboKindVerifyManual
                 : ReferenceEquals(list, _lstVerifyPuppet) ? _cboKindVerifyPuppet
                 : null;
@@ -629,6 +640,7 @@ namespace OpenLoop.App
             => list == _lstSource ? _sourceEntries
                 : list == _lstHarness ? _harnessEntries
                 : list == _lstSecurity ? _securityEntries
+                : list == _lstMemory ? _memoryEntries
                 // 核验两栏的候选是全部回归核验项：归属与「隐藏已核验」在 Show 里按当前状态收窄，
                 // 否则选「已核验 / 未通过」时隐藏已经把它们滤掉，永远筛出空表
                 : list == _lstVerifyManual || list == _lstVerifyPuppet ? _verifyAllEntries
@@ -683,6 +695,7 @@ namespace OpenLoop.App
             TabSource => _lstSource,
             TabHarness => _lstHarness,
             TabSecurity => _lstSecurity,
+            TabMemory => _lstMemory,
             TabVerifyManual => _lstVerifyManual,
             TabVerifyPuppet => _lstVerifyPuppet,
             _ => _lstUnknown
@@ -730,6 +743,7 @@ namespace OpenLoop.App
             bool harness = ReferenceEquals(list, _lstHarness);
             bool source = ReferenceEquals(list, _lstSource);
             bool security = ReferenceEquals(list, _lstSecurity);
+            bool memory = ReferenceEquals(list, _lstMemory);
             bool verify = ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet);
 
             var items = new List<AntdUI.IContextMenuStripItem>
@@ -768,6 +782,13 @@ namespace OpenLoop.App
             else if (security)
             {
                 // 安全审查项不进分诊：不提供「转为源码类 / 转为 Harness 方案类」，也不清理（处置走处理会话）
+            }
+            else if (memory)
+            {
+                // 记忆类：可标过期 / 恢复（只改摘要纳入，不删记录）
+                items.Add(new AntdUI.ContextMenuStripItemDivider());
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("标记过期")) { ID = "memoryexpire" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("恢复有效")) { ID = "memoryrestore" });
             }
             else
             {
@@ -852,6 +873,12 @@ namespace OpenLoop.App
                     break;
                 case "verifyversion":
                     SetVerifyVersion(list);
+                    break;
+                case "memoryexpire":
+                    SetMemoryStatus(list, FindingTriage.Expired);
+                    break;
+                case "memoryrestore":
+                    SetMemoryStatus(list, FindingTriage.Open);
                     break;
                 case "triagestart":
                     OnTriageStart(list, EventArgs.Empty);
@@ -1057,6 +1084,93 @@ namespace OpenLoop.App
                 FindingTriage.Append(_workspace, id, status: null, verify: verify,
                     note: "用户手动分类", by: "user");
             Log($"已分类 {ids.Count} 条为{(verify == FindingTriage.VerifyPuppet ? "Puppet 核验" : "人工核验")}：{string.Join("、", ids)}");
+            Reload();
+        }
+
+        /// <summary>
+        /// 记忆栏：起一个整理记忆的会话（宿主提示自带去重、四问筛选与 AGENTS 分层规则）。
+        /// 用户可给一个课题；没给就按默认流程整理近期会话。
+        /// </summary>
+        private void OnMemoryOrganize(object sender, EventArgs e)
+        {
+            string model = _model;
+            if (model.Length == 0)
+            {
+                Log("没有配置模型，无法启动整理会话");
+                return;
+            }
+            var host = Host;
+            if (host == null)
+            {
+                Log("无法启动会话：宿主窗体不可用");
+                return;
+            }
+            var input = new AntdUI.Input
+            {
+                Text = "",
+                Width = 420,
+                Height = 34,
+                Radius = 8,
+                BorderWidth = 1,
+                PlaceholderText = Localization.T("整理课题占位")
+            };
+            if (AntdUI.Modal.open(this, Localization.T("整理记忆"), input) != DialogResult.OK) return;
+            string topic = (input.Text ?? "").Trim();
+            string title = Localization.T("整理记忆") + " " + DateTime.Now.ToString("HH:mm");
+            string prompt = BuildMemoryPrompt(_workspace, topic);
+            StartSession(host, title, model, prompt);
+            Log($"已启动整理记忆会话：{(topic.Length > 0 ? "课题「" + topic + "」" : "默认流程")}；{(IsHostWorkspace ? "Loop" : "Worker")} 会话");
+        }
+
+        private static string BuildMemoryPrompt(string workspace, string topic)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("用户在「记忆账本 → 记忆」栏点了「整理记忆」。这是一个整理会话：按下面的流程，把会话历史里值得长期记住的内容整理成记忆条目（M-），并整理 AGENTS.md / AGENTS.2.md。");
+            sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(topic))
+            {
+                sb.AppendLine("## 用户课题");
+                sb.AppendLine(topic.Trim());
+                sb.AppendLine();
+                sb.AppendLine("先按课题定向提取，再走下面的默认流程。");
+                sb.AppendLine();
+            }
+            sb.AppendLine("## 默认流程（没有用户指导也照此执行）");
+            sb.AppendLine("1. 候选来源：本工作区近期会话（ReadSession 不给 session 列清单；可按关键词 query 定位）。");
+            sb.AppendLine("2. 逐条筛（四问，任一不过不记）：");
+            sb.AppendLine("   ① 当前现场能恢复吗（读代码/配置/文档就得）→ 不记；");
+            sb.AppendLine("   ② 有该被改变的对象吗（待修/待派单/待核验）→ 走 RecordFinding / RecordRegression / 安全审查，不是 M-；");
+            sb.AppendLine("   ③ 一句话自含吗（不依赖翻会话就能用）→ 写成「见会话 X」的不算；");
+            sb.AppendLine("   ④ 将来谁会因为不知道它而做错/多走弯路？说不出场景 → 不记。");
+            sb.AppendLine("   硬规则（不知道就必然做错）不进 M-，直接进 AGENTS.md / AGENTS.2.md。");
+            sb.AppendLine("3. 查重：先 ReadEvidence path=loop/findings.jsonl 或 ReadEvidence 读现有 M- 摘要；已有相同/近似的，不新写——用 MarkFinding(note=新证据) 更新或跳过，同一事实只留一条 M-。");
+            sb.AppendLine("4. 写入：RecordFinding(memory=true, topic=…, summary=…, evidence=…, suggestion=…)；evidence 指回 session:<id>#turnN 或 文件:行号。");
+            sb.AppendLine("5. 淘汰：被推翻/合并的旧条目 MarkFinding(id, status=\"expired\", note=…)；不确定的保留，不改状态。");
+            sb.AppendLine("6. 整理 AGENTS（见本节规则）：直接对 AGENTS.md / AGENTS.2.md 做分层——");
+            sb.AppendLine("   判据：「这个会话不知道它就一定做错吗？」是 → AGENTS.md（原则层，守 8000 字符目标）；否 → AGENTS.2.md（细则层，一章一主题、一条一行）。");
+            sb.AppendLine("   AGENTS.md 只留 §N 指针；§N 插入/删除后重排，同一次改动把 AGENTS.md 里全部 §N 引用改对（grep -o '§[0-9]*' AGENTS.md 回查）。UTF-8 无 BOM、CRLF。");
+            sb.AppendLine("   既把 M- 里反复出现/被确认/硬规则的条目并入 AGENTS，也把 AGENTS.md 里膨胀的细则下沉到 AGENTS.2.md（原则层压回 8000 字符以内）。");
+            sb.AppendLine("   过时（代码现状矛盾）→ 改写或删。");
+            sb.AppendLine("7. 收尾：回复里列出新增/过期/合并的 M- id、AGENTS 的新增/下沉/改写/删除条目与理由；别只报「已完成」。");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 记忆类：标过期（不再纳入摘要，记录保留）/ 恢复有效。
+        /// </summary>
+        private void SetMemoryStatus(CheckedListBox list, string status)
+        {
+            var ids = Checked(list);
+            if (ids.Count == 0 && _menuEntry != null) ids.Add(_menuEntry.Finding.Id);
+            if (ids.Count == 0)
+            {
+                Log("没有勾选要标记的记忆条目");
+                return;
+            }
+            foreach (string id in ids)
+                FindingTriage.Append(_workspace, id, status,
+                    note: status == FindingTriage.Expired ? "用户标记过期" : "用户恢复有效", by: "user");
+            Log($"已{(status == FindingTriage.Expired ? "标记过期" : "恢复有效")} {ids.Count} 条：{string.Join("、", ids)}");
             Reload();
         }
 
@@ -1404,7 +1518,7 @@ namespace OpenLoop.App
         private static string BuildVerifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」的「Puppet 核验」栏选了这些回归核验项，逐条自动核验。");
+            sb.AppendLine("用户在「记忆账本」的「Puppet 核验」栏选了这些回归核验项，逐条自动核验。");
             sb.AppendLine("它们都是「改动已落盘、结果还没验证」的观察点：要构建、换版、真实操作或多轮会话之后才能看到结果。");
             sb.AppendLine();
             foreach (var entry in entries)
@@ -1646,7 +1760,7 @@ async function assist(r) {
         private static string BuildManualAssistPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」的「人工核验」页点了「让AI辅助我核验」。这些是回归核验项（改动已落盘、结果还没验证）。");
+            sb.AppendLine("用户在「记忆账本」的「人工核验」页点了「让AI辅助我核验」。这些是回归核验项（改动已落盘、结果还没验证）。");
             sb.AppendLine("宿主正在右侧栏打开一张可勾选的核验表格（每条有「核销」勾选框和「AI辅助」按钮）。表格由宿主在创建本会话之后同步打开，可能还没就绪：先用 `LoopApp(action=\"state\", name=\"人工核验辅助\")` 轮询，确认表格已就绪再开工；state 显示尚未创建时等几秒重试，不要因为一次没看到就以为没生成，也不要反复 list/state/open 试探。用户提交的内容会作为消息发到本会话。");
             sb.AppendLine();
             foreach (var entry in entries)
@@ -1671,7 +1785,7 @@ async function assist(r) {
         private static string BuildVerifyClassifyPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」里勾选了这些回归核验项并点了「筛选可Puppet核验项」：分三轮逐条分类，一条一组 MarkFinding 调用（已分类的也要重判——判据变了就要能整体翻新）：");
+            sb.AppendLine("用户在「记忆账本」里勾选了这些回归核验项并点了「筛选可Puppet核验项」：分三轮逐条分类，一条一组 MarkFinding 调用（已分类的也要重判——判据变了就要能整体翻新）：");
             sb.AppendLine("第 1 轮核验类型：MarkFinding(id, verifyKind=\"visual\")（视觉核验）或不带参数跳过（非视觉是默认类型，不落标签）——");
             sb.AppendLine("  " + VerifyCriteriaKind[FindingTriage.VerifyKindVisual]);
             sb.AppendLine("第 2 轮换版门槛：已设换版目标版本号的一律 MarkFinding(id, verifyGate=\"versiongate\")（换版后核验）；未设的按内容判断——");
@@ -1825,7 +1939,7 @@ async function assist(r) {
         {
             Reload();
             Log($"已刷新：源码 {_lstSource.Items.Count} · Harness {_lstHarness.Items.Count} · 安全审查 {_lstSecurity.Items.Count}"
-                + $" · 未分诊 {_lstUnknown.Items.Count}"
+                + $" · 未分诊 {_lstUnknown.Items.Count} · 记忆 {_lstMemory.Items.Count}"
                 + $" · 人工核验 {_lstVerifyManual.Items.Count} · Puppet 核验 {_lstVerifyPuppet.Items.Count}");
         }
 
@@ -1937,7 +2051,7 @@ async function assist(r) {
         private static string BuildSecurityPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本 → 安全审查」栏里选择了这些安全审查项，逐条处置（一条一个对象，不要合并成一次含糊的改动）：");
+            sb.AppendLine("用户在「记忆账本 → 安全审查」栏里选择了这些安全审查项，逐条处置（一条一个对象，不要合并成一次含糊的改动）：");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -1992,7 +2106,7 @@ async function assist(r) {
         private static string BuildProcessPrompt(IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」里选择了这些源码类 findings，逐条处理（一条一个对象，不要合并成一次含糊的改动）：");
+            sb.AppendLine("用户在「记忆账本」里选择了这些源码类 findings，逐条处理（一条一个对象，不要合并成一次含糊的改动）：");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -2230,7 +2344,7 @@ async function assist(r) {
         private static string BuildTriagePrompt(string workspace, IReadOnlyList<FindingEntry> entries, bool loop)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("用户在「问题账本」里勾选了这些 findings 要求分诊（还没正式分类，或只是落账时的自报），逐条判方向，一条一个对象：");
+            sb.AppendLine("用户在「记忆账本」里勾选了这些 findings 要求分诊（还没正式分类，或只是落账时的自报），逐条判方向，一条一个对象：");
             sb.AppendLine();
             foreach (var entry in entries)
             {
@@ -2414,6 +2528,17 @@ async function assist(r) {
                         ? " · " + Localization.T("LedgerFrozenTag") : "";
                     return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{kindTag}{gateTag}{verifyStatus}{frozenTag} · {summary}";
                 }
+                if (FindingTriage.IsMemory(finding))
+                {
+                    string memStatus = Entry.Status switch
+                    {
+                        FindingTriage.Expired => Localization.T("LedgerStatusExpired"),
+                        FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
+                        _ => Localization.T("LedgerStatusActive")
+                    };
+                    string topic = string.IsNullOrWhiteSpace(finding.Topic) ? "" : $" · {finding.Topic}";
+                    return $"{finding.Id}{topic} · [{Localization.T("记忆")}·{memStatus}] · {summary}";
+                }
                 if (FindingTriage.IsSecurity(finding))
                 {
                     string grade = (finding.Security ?? "").Trim().ToLowerInvariant() switch
@@ -2439,6 +2564,7 @@ async function assist(r) {
                     FindingTriage.Triaged => Localization.T("LedgerStatusTriaged"),
                     FindingTriage.Done => Localization.T("LedgerStatusDone"),
                     FindingTriage.Dropped => Localization.T("LedgerStatusDropped"),
+                    FindingTriage.Expired => Localization.T("LedgerStatusExpired"),
                     _ => Entry.Status ?? ""
                 };
                 string direction = Entry.Triaged ? ""

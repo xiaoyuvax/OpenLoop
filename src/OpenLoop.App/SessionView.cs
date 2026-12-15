@@ -1238,7 +1238,7 @@ namespace OpenLoop.App
         /// 「Harness问题」也只属于评测：harness 类 finding 只能走演进比选后再更新，直配下没有这条路。
         /// 反过来，对象编辑入口（编辑系统提示词 / 编辑 AGENTS.md / Harness 配置）是直配的主路径：
         /// 直配下改正式文件立刻生效，评测下这些改动要走候选包，入口收起（改由演进比选）。
-        /// 问题账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
+        /// 记忆账本本身两种模式下都要能开：findings 分诊与源码处理与评测模式无关。
         /// </summary>
         private void ApplyModeVisibility(bool eval)
         {
@@ -1567,9 +1567,21 @@ namespace OpenLoop.App
                 }, "生成标题", force, Notify);
         }
 
-        /// <summary>标题输入用的问答对：宿主消息（User 为空）不是对话内容。</summary>
+        /// <summary>
+        /// 标题输入用的问答对：宿主消息（User 为空）不是对话内容；消息前面挂的宿主说明块
+        /// （「用户正看着左栏…」）只取用户自己写的正文（UserBody），否则标题落成说明块的首行。
+        /// 与 Service 的 <c>SessionTitles.Dialog</c> 同一口径：有普通轮时只取普通轮。
+        /// </summary>
         private static List<(string User, string Assistant)> Turns(IReadOnlyList<ChatTurn> turns)
-            => turns.Where(t => t.User != null).Select(t => (t.UserText, t.AssistantText)).ToList();
+        {
+            var all = turns.Where(t => t.User != null)
+                .Select(t => (User: OpenLoop.Service.Worker.SessionTitles.Topic(t.UserText),
+                    Assistant: t.Notice ? "" : t.AssistantText, t.Notice))
+                .Where(t => t.User.Length > 0)
+                .ToList();
+            var real = all.Where(t => !t.Notice).ToList();
+            return (real.Count > 0 ? real : all).Select(t => (t.User, t.Assistant)).ToList();
+        }
 
         /// <summary>提交输入框。immediate=true 时运行中会打断本轮，收尾后立刻发这一条（Enter 的语义）。</summary>
         private (bool Ok, string Message) Submit(bool immediate = false)
@@ -2239,7 +2251,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 宿主自己写的一条提示（问题账本起的处理/分诊会话、Harness 辅助配置）：
+        /// 宿主自己写的一条提示（记忆账本起的处理/分诊会话、Harness 辅助配置）：
         /// 交给 A 的 /notice 端点入 Pending（空闲直接开跑、运行中排队），界面按宿主提示折行。
         /// </summary>
         internal void PostNotice(string text, string kind = "host")
@@ -3246,7 +3258,7 @@ namespace OpenLoop.App
             AppNotify.Throttled(form, Session.Title, model, perMinute, waitedMs);
         }
 
-        /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在问题账本「安全审查」栏。</summary>
+        /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在记忆账本「安全审查」栏。</summary>
         private void NotifySecurity(string text)
         {
             var form = FindForm();

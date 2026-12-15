@@ -134,6 +134,19 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void Candidates_match_names_in_subfolders_when_no_directory_is_typed()
+        {
+            // 只写文件名（/tcf DESIGN）也要命中 docs 里的文件，不能只列当前一层
+            var hit = TargetPathResolver.Candidates(_root, "plan");
+            Assert.Contains(hit, c => !c.IsFolder && c.Relative.EndsWith("plan.md", StringComparison.OrdinalIgnoreCase)
+                && c.Relative.Contains('\\'));
+            // 写全了目录就不往下找别的目录
+            var docsOnly = TargetPathResolver.Candidates(_root, "docs\\plan");
+            Assert.Single(docsOnly);
+            Assert.False(docsOnly[0].IsFolder);
+        }
+
+        [Fact]
         public void Candidates_never_leave_the_workspace()
         {
             Assert.Empty(TargetPathResolver.Candidates(_root, "..\\"));

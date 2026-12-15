@@ -33,7 +33,7 @@
 | 特征（feature） | 账本 `feature` 行登记的一个可开关对象（guard / limit / rule / prompt / skill / hook / mcp）；id 永不复用，改内容必须新增 id |
 | 激活集（activation） | 一版 `defs/vN.json`：一组特征引用 + 该版的阈值覆盖；现役 = version 最大者 |
 | 候选（candidate） | 未采纳的激活集改动，落 `.openloop/eval/candidates/`；过 Gate（候选通过数严格多于基线）才采纳 |
-| findings | 尚未处置、且能分派到某个可改进对象的观察，记 `loop/findings.jsonl`；id 前缀 `F-` 普通 / `V-` 回归核验 / `S-` 安全审查 |
+| findings | 尚未处置、且能分派到某个可改进对象的观察，记 `loop/findings.jsonl`；id 前缀 `F-` 普通 / `V-` 回归核验 / `S-` 安全审查 / `M-` 记忆类（`memory=true`，可寻址记忆索引） |
 | triage | 对 findings 的方向判定（harness / source / unknown / security），追加记 `loop/triage.jsonl`；最后一条带 `target` 的记录为准 |
 | dispatch | 源码类 findings 的派单批次文件 `loop/dispatch/<batch>.md`；按批次从旧到新，由下一次 Loop 会话处理 |
 | regression（回归核验项） | 改动已落盘、结果要构建 / 换版 / 真实操作后才能观察的条目（`regression=true`，`V-` 前缀）；只在账本「人工核验 / Puppet 核验」两栏排队，不进演进分诊 |
@@ -116,12 +116,14 @@
  "target":"harness|source|unknown","object":"prompt|skill|rule|limit|guard|code|other",
  "kind":"access|claim|quality|other","severity":"info|warn|high",
  "security":"high|medium|low","regression":false,
+ "memory":false,"topic":"...",
  "summary":"...","evidence":"trace/<id>#4","suggestion":"..."}
 ```
 
 - `security` 非空 = 安全回顾评估产出的安全审查项，单列进账本「安全审查」栏，**不进** harness/source 分诊。
 - `regression=true` = 回归核验项（改动已落盘、结果要构建/换版/真实操作后才能观察），不进演进分诊与派单，只在账本的「人工核验 / Puppet 核验」两栏排队。
-- id 前缀区分三类：`F-` 普通 findings、`V-` 回归核验项、`S-` 安全审查项。
+- `memory=true` = 记忆类（M-）：长期记住、现场查不到的事实/决策/经验，`topic` 为可选短标签；单列进账本「记忆」栏，不进 harness/source 分诊、不进未分诊栏。
+- id 前缀区分四类：`F-` 普通 findings、`V-` 回归核验项、`S-` 安全审查项、`M-` 记忆类；**读取端靠 `regression`/`security`/`memory` 字段判类型，不认前缀**。
 - 旧行没有 `source/target/object` 时按 `loop/unknown/other` 读。
 
 写入入口：Loop 的 `RecordFinding`（只记 OpenLoop 工作区）、Worker 的 `RecordFinding`（只记本工作区项目）与 `ReportHost`（涉及 OpenLoop 自身的改进呈递给 OpenLoop 工作区，与用户渠道 `/complain`、`/report host` 平行），以及用户命令 `/report`（默认本工作区；`/report <工作区名>` 指定，`/report host` = OpenLoop 工作区；WinForms 与 Web 同一落账入口 `FindingTriage.Report`）。
@@ -129,7 +131,7 @@
 ### 4.5.1 `loop/triage.jsonl`（处置状态，追加式）
 
 ```json
-{"id":"F-...","at":"...","status":"open|triaged|dispatched|processing|done|dropped|verified",
+{"id":"F-...","at":"...","status":"open|triaged|dispatched|processing|done|dropped|verified|expired",
  "target":"harness|source|unknown|security","verify":"manual|puppet|passed|failed",
  "verifyVersion":"1.2.3","verifyKind":"visual","verifyGate":"versiongate",
  "batch":"B-20261124-153000","note":"...","by":"loop"}
@@ -138,6 +140,7 @@
 - `findings.jsonl` 只追加不改，状态按 id 取最后一条（`target`/`verify` 缺省为不写，读取侧容忍缺失）。
 - 方向与「是否算分诊过」取历史里**最后一条带 `target` 的记录**（sticky）：不带 target 的 `processing`/`done` 不会遮蔽之前判过的方向。落账时自报的 target 只是初判。
 - `verified` 与 `verify=passed` 只对 `regression=true` 的条目有意义；`verify=failed` 要另记一条源码类 finding。
+- `expired` 目前用于记忆类（`memory=true`）：只从摘要纳入里消失，不删记录；可恢复为 `open`（用户右键或 `MarkFinding`）。
 - `verifyKind`（`visual` = 视觉核验）与 `verifyGate`（`versiongate` = 换版后核验）是回归核验条目的第 1/2 轮分类标签：只打标签不决定条目归属（归属由 `verify` 的 manual/puppet 唯一决定），sticky 同 `verifyVersion`；空值 = 默认类型（非视觉 / 可即刻核验），读取侧容忍缺失。
 - 一次演进 = 一个 `batch`：harness 类进候选并被 Gate 裁决，源码类写 `loop/dispatch/<batch>.md` 派单给下一次 Loop 会话。
 

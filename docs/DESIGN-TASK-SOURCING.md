@@ -216,4 +216,4 @@ Loop 会话（观察）
 - UI：Worker 会话与 Harness 页在 eval 模式下显示「题目候选 N」「评估报告 N」；候选对话框支持预览、JSON 编辑、采纳、丢弃、采纳后试跑基线；报告对话框按历史列表展示报告明细并可打开证据目录。
 - 测试：见 §9；核心为 `TaskDraftsTests`（草稿/去重/采纳/工具注册/报告读写）+ `Gate_writes_human_readable_report`。
 - 契约：`docs/CONFORMANCE.md` §5.5 已允许 Loop 写 `loop/task-drafts`，仍禁止直接写 `eval/tasks`。
-- 未做：结构化字段编辑器（现为 JSON 编辑）、跨工作区题库、Loop 读取 eval 报告；「自动触发演进」部分实现——`AutoEvolve`（`LoopService.cs:391-441`）会在攒够新观察后**只自动生成候选包**，评测与采纳仍由用户在问题账本里发起，不会自动采纳/激活。
+- 未做：结构化字段编辑器（现为 JSON 编辑）、跨工作区题库、Loop 读取 eval 报告；「自动触发演进」部分实现——`AutoEvolve`（`LoopService.cs:391-441`）会在攒够新观察后**只自动生成候选包**，评测与采纳仍由用户在记忆账本里发起，不会自动采纳/激活。

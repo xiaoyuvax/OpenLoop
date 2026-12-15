@@ -905,6 +905,11 @@ namespace OpenLoop.App
             if (e?.Record is not Row row) return;
             switch (e.Btn?.Id)
             {
+                // 标题/状态列渲染成 CellButton（CellLink）：AntdUI 在 MouseUpBtn 命中 CellLink 后
+                // 只发 CellButtonClick 并 return，不会再冒 CellClick，所以这里要补上打开会话。
+                case "title":
+                    if ((ModifierKeys & (Keys.Control | Keys.Shift)) == 0) OpenRow(row);
+                    break;
                 case "open": OpenWorkspace(row.Workspace); break;
                 case "stop": StopRow(row); break;
                 case "go": OpenRow(row); break;

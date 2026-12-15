@@ -91,9 +91,11 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>
-        /// 输入阶段的路径候选（给输入框的自动补全用）：按「目录部分 + 名字前缀」列工作区里的一层条目。
-        /// 只列一层、不扫全树——每敲一个字都要算一次；目录部分不存在时就没有候选。
-        /// 绝对路径 / .. 这类明确指向工作区外的写法不给候选（那要走 <see cref="Resolve"/> 的精确 + 审批）。
+        /// 输入阶段的路径候选（给输入框的自动补全用）：按「目录部分 + 名字前缀」在工作区里找。
+        /// 只写一个名字（<c>DESIGN</c>）时也往下找（只扫到 <see cref="CandidateDepth"/> 层）——
+        /// 用户常常不写目录，只记得文件名；只列当前一层会让「敲第一个字符就无候选」。
+        /// 目录部分写成存在的目录时，只在该目录下找。绝对路径 / .. 这类明确指向工作区外的写法不给候选
+        /// （那要走 <see cref="Resolve"/> 的精确 + 审批）。
         /// </summary>
         /// <param name="workspace">会话工作区（相对路径基准，也是扫描边界）。</param>
         /// <param name="input">正在输入的路径片段（可含目录部分，如 <c>docs\pl</c>）。</param>
@@ -116,29 +118,59 @@ namespace OpenLoop.Core.Agent
             catch { return result; }
             if (!Inside(root, dir) || !Directory.Exists(dir)) return result;
 
-            try
+            // 按层向外找（BFS）：先当前层，再往下最多 CandidateDepth 层。
+            // 用户常常不写目录、只记得文件名（/tcf DESIGN → docs\DESIGN-TCF.md），
+            // 只看当前一层就会出现「敲第一个字符起就一条候选都没有」。
+            // BFS 而不是 DFS：扫描预算先花在浅层，不会被某个大目录（src 等）吃光。
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var level = new List<string> { dir };
+            int visited = 0;
+            for (int depth = 0; depth <= CandidateDepth && level.Count > 0 && visited < CandidateScanLimit; depth++)
             {
-                foreach (string sub in Directory.EnumerateDirectories(dir))
+                var next = new List<string>();
+                foreach (string current in level)
                 {
-                    string name = Path.GetFileName(sub);
-                    if (Skipped.Any(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase))) continue;
-                    if (!Matches(name, prefix)) continue;
-                    result.Add(new TargetPathCandidate(Path.GetRelativePath(root, sub), true));
+                    List<string> subs;
+                    List<string> files;
+                    try
+                    {
+                        subs = Directory.EnumerateDirectories(current).ToList();
+                        files = Directory.EnumerateFiles(current).ToList();
+                    }
+                    catch (Exception)
+                    {
+                        continue;   // 无权限 / 枚举中途被删：有多少给多少，别让补全抛到界面上
+                    }
+                    visited += subs.Count + files.Count;
+
+                    foreach (string sub in subs)
+                    {
+                        string name = Path.GetFileName(sub);
+                        if (Skipped.Any(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase))) continue;
+                        if (Matches(name, prefix))
+                        {
+                            string rel = Path.GetRelativePath(root, sub);
+                            if (seen.Add(rel)) result.Add(new TargetPathCandidate(rel, true));
+                        }
+                        // 不管目录名是否命中都要往下找：不写目录时（/tcf DESIGN）要找的正是别的目录里的文件。
+                        // 只写了「docs\」（前缀为空）时只看这一层，别再往下铺满
+                        if (depth < CandidateDepth && prefix.Length > 0) next.Add(sub);
+                    }
+                    foreach (string file in files)
+                    {
+                        if (!Matches(Path.GetFileName(file), prefix)) continue;
+                        string rel = Path.GetRelativePath(root, file);
+                        if (seen.Add(rel)) result.Add(new TargetPathCandidate(rel, false));
+                    }
                 }
-                foreach (string file in Directory.EnumerateFiles(dir))
-                {
-                    if (!Matches(Path.GetFileName(file), prefix)) continue;
-                    result.Add(new TargetPathCandidate(Path.GetRelativePath(root, file), false));
-                }
-            }
-            catch (Exception)
-            {
-                // 无权限 / 枚举中途被删：有多少给多少，别让补全抛到界面上
+                level = next;
             }
 
-            // 文件夹排前面（先定范围再挑文件），同类型按名字长度/字典序：越像越靠前
+            // 浅层在前（先定范围再挑文件），文件夹在浅层内排前面，再按名字长度/字典序
             result.Sort((a, b) =>
             {
+                int byDepth = Depth(a.Relative).CompareTo(Depth(b.Relative));
+                if (byDepth != 0) return byDepth;
                 int byKind = b.IsFolder.CompareTo(a.IsFolder);
                 if (byKind != 0) return byKind;
                 int byLength = a.Relative.Length.CompareTo(b.Relative.Length);
@@ -146,6 +178,12 @@ namespace OpenLoop.Core.Agent
             });
             return result.Count <= max ? result : result.Take(max).ToList();
         }
+
+        /// <summary>没写目录时往下找几层：够覆盖 docs/ 这类常见布局，又不会为每个字符组合扫全树。</summary>
+        private const int CandidateDepth = 2;
+
+        /// <summary>枚举到这么多个文件就停手（大仓库里每敲一个字都要算一次）。</summary>
+        private const int CandidateScanLimit = 4000;
 
         /// <summary>名字前缀命中（不区分大小写）；前缀为空表示列全部。</summary>
         private static bool Matches(string name, string prefix)

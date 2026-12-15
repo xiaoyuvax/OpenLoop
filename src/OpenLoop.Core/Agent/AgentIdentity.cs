@@ -54,6 +54,16 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>
+        /// 这个会话 id 是 Loop 会话？旧版字面量 loop、旧哈希 loop-xxx、新版板身份 I-xxx。
+        /// Worker 的会话清单与索引过滤共用这一份判据：Loop 会话只登记 loops.json，
+        /// 漏进 chats/index.json 也不能被当成 Worker 会话列出/恢复。
+        /// </summary>
+        public static bool IsLoopSessionId(string id)
+            => string.Equals(id, "loop", StringComparison.OrdinalIgnoreCase)
+               || id?.StartsWith("loop-", StringComparison.OrdinalIgnoreCase) == true
+               || id?.StartsWith("I-", StringComparison.OrdinalIgnoreCase) == true;
+
+        /// <summary>
         /// Loop 会话的留言板 id（I-会话id）：新会话 id 已是 I- 形态（原样返回）；
         /// 旧 loop- 前缀剥掉——角色前缀 I- 已经念过一遍，不再重复（I-loop-… 是服务侧化时漏掉的老缺陷）；
         /// 老的单例会话 id 固定为 "loop"，用工作区散列区分。

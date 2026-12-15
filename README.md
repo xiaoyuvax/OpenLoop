@@ -131,12 +131,13 @@ Defaults: `https://openrouter.ai/api/v1` with `openrouter/free`.
 ## Documentation
 
 - [CHARTER.md](CHARTER.md) — roles, permission boundaries, versioning and swap order (Chinese)
-- [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — architecture and milestones (Chinese)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — global architecture: modules, data flow, subsystem index (Chinese)
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — dual-process design: process shapes, channels, state ownership (Chinese)
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — version graph, fingerprint cascade, iteration flow (Chinese)
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — where eval tasks come from (Chinese)
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — AGENTS.md / AGENTS.2.md layering (Chinese)
 - [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` workspace initialisation (Chinese)
+- [docs/DESIGN-MEMORY.md](docs/DESIGN-MEMORY.md) — session memory: findings as index, AGENTS layering, user-driven organise session (Chinese)
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — language-neutral contracts and test vectors
 - [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — iterable assets: ownership, versioning, dependency topology (Chinese)
 - [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — OpenBot headless startup mode (Chinese)

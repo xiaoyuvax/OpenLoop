@@ -53,7 +53,7 @@ namespace OpenLoop.Service.Web
         public async Task<bool> StopEvolveAsync(string workspace, CancellationToken ct = default)
             => (await PostAsync<StopResult>("/api/loop/evolve/stop", new { workspace }, ct).ConfigureAwait(false))?.Stopped == true;
 
-        /// <summary>候选包状态：元数据 + 两侧评测进度（问题账本窗口轮询）。</summary>
+        /// <summary>候选包状态：元数据 + 两侧评测进度（记忆账本窗口轮询）。</summary>
         public async Task<CandidateView> CandidateAsync(string workspace, CancellationToken ct = default)
             => await SendAsync<CandidateView>(HttpMethod.Get,
                 "/api/loop/candidate?workspace=" + Uri.EscapeDataString(workspace ?? ""), null, ct).ConfigureAwait(false);

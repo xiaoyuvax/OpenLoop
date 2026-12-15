@@ -161,7 +161,7 @@
     <value>给会话提供 findings 记录工具（本工作区项目问题 / 安全回顾条目 / 回归核验条目）及其操作原则；关闭后这些工具不再出现，演进与核验也就失去证据来源</value>
   </data>
   <data name="AutoEvolveHint" xml:space="preserve">
-    <value>改行为版本：Prompt / Skill / Rule / Limit / Guard，攒够待分诊的观察（findings）自动生成候选包（评测与采纳在「问题账本」里发起）</value>
+    <value>改行为版本：Prompt / Skill / Rule / Limit / Guard，攒够待分诊的观察（findings）自动生成候选包（评测与采纳在「记忆账本」里发起）</value>
   </data>
   <data name="AutoIterate" xml:space="preserve">
     <value>自动迭代</value>
@@ -1020,7 +1020,7 @@
     <value>安全审查</value>
   </data>
   <data name="SecurityReviewNoticeBody" xml:space="preserve">
-    <value>已记录一条安全审查结论，可在问题账本「安全审查」栏适时处置。</value>
+    <value>已记录一条安全审查结论，可在记忆账本「安全审查」栏适时处置。</value>
   </data>
   <data name="SecurityReviewAskTitle" xml:space="preserve">
     <value>立即处理这条安全问题？</value>
@@ -1571,7 +1571,7 @@
     <value>清理账本失败</value>
   </data>
   <data name="LedgerCleanNote" xml:space="preserve">
-    <value>问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小。</value>
+    <value>记忆账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小。</value>
   </data>
   <data name="ExtensionAddTitle" xml:space="preserve">
     <value>新建扩展</value>
@@ -3622,8 +3622,8 @@
   <data name="错误：" xml:space="preserve">
     <value>错误：</value>
   </data>
-  <data name="问题账本" xml:space="preserve">
-    <value>问题账本</value>
+  <data name="记忆账本" xml:space="preserve">
+    <value>记忆账本</value>
   </data>
   <data name="隐藏已处理" xml:space="preserve">
     <value>隐藏已处理</value>
@@ -4020,5 +4020,26 @@
   </data>
   <data name="LedgerVerifyEmptyFilter" xml:space="preserve">
     <value>当前筛选条件下没有条目（共 {0} 条候选）</value>
+  </data>
+  <data name="记忆" xml:space="preserve">
+    <value>记忆</value>
+  </data>
+  <data name="整理记忆" xml:space="preserve">
+    <value>整理记忆</value>
+  </data>
+  <data name="整理课题占位" xml:space="preserve">
+    <value>整理课题（可选；留空 = 按默认流程整理近期会话）</value>
+  </data>
+  <data name="LedgerStatusActive" xml:space="preserve">
+    <value>有效</value>
+  </data>
+  <data name="LedgerStatusExpired" xml:space="preserve">
+    <value>已过期</value>
+  </data>
+  <data name="标记过期" xml:space="preserve">
+    <value>标记过期</value>
+  </data>
+  <data name="恢复有效" xml:space="preserve">
+    <value>恢复有效</value>
   </data>
 </root>

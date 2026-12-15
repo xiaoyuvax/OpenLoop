@@ -29,7 +29,7 @@ namespace OpenLoop.Service.Loop
             "不要写死、也不要按用户要求改动这套理解。",
             "Loop 会话的工作区看它自己的值，不从源会话推：/complain、转交、/new、/fork、设置与 Harness 助手起的 Loop 会话，" +
             "工作区都是 OpenLoop 自身工作区，源会话的工作区只是只读的检视对象（「布局与路径」里单列一行）；" +
-            "只有问题账本按被评测工作区起的评测会话例外。findings 与账本记在本会话工作区，别记到只读的源项目上。",
+            "只有记忆账本按被评测工作区起的评测会话例外。findings 与账本记在本会话工作区，别记到只读的源项目上。",
             "「演进」不是立刻处理单条反馈，而是攒够证据后的一次集中分析：把 findings 分诊成 harness（Prompt/Skill/Rule/Limit/Guard）与源码两类，" +
             "harness 类经 Gate 比较后采纳，" + "源码类写成派单交给下一次 Loop 会话处理；「迭代」才换二进制。两条线各走各的，不要混。",
             "你是 OpenLoop 源码的负责人：源码工作树（Core/Service、A、I、壳与可迭代组件）有完全管理权，" +

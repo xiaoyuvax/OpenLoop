@@ -133,7 +133,7 @@ namespace OpenLoop.App
             _btnEvolve.Margin = new Padding(0, 0, 0, 8);
             _btnEvolve.Click += OnEvolve;
 
-            // 「问题分诊」「源码问题」：打开问题账本并直接落到对应页签（未分诊 / 源码）。
+            // 「问题分诊」「源码问题」：打开记忆账本并直接落到对应页签（未分诊 / 源码）。
             // 不随 Harness 模式切换隐藏，且归入隔线下方——与对象编辑入口同属两种模式都有的固定入口
             _btnTriage.Name = "btnTriage";
             _btnTriage.Text = Localization.T("LedgerTriage");

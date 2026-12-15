@@ -1,5 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
 using ChatFlow;
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.Messages;
 using OpenLoop.Service.Storage;
 
@@ -361,10 +362,8 @@ namespace OpenLoop.App
         /// <summary>显式清理 index.json 里「对话文件已不存在」的幽灵登记（只动索引、不碰正文）。</summary>
         public static int PruneIndex() => ChatHistory.PruneIndex();
 
-        /// <summary>Loop 会话的 id？<c>loop-xxxxxxxx</c>，旧版是字面量 <c>loop</c>。</summary>
-        internal static bool IsLoopSessionId(string id)
-            => string.Equals(id, "loop", StringComparison.OrdinalIgnoreCase)
-               || id?.StartsWith("loop-", StringComparison.OrdinalIgnoreCase) == true;
+        /// <summary>Loop 会话的 id？旧版 <c>loop-xxxxxxxx</c> / 字面量 <c>loop</c>，新版板身份 <c>I-xxxx</c>（与 AgentIdentity 同一份判据）。</summary>
+        internal static bool IsLoopSessionId(string id) => AgentIdentity.IsLoopSessionId(id);
 
         /// <summary>有会话文件的已存会话；最近活动的在前。开始时间与最后活动时间都取自索引。</summary>
         public static List<SavedSession> SavedSessions()

@@ -547,7 +547,7 @@ const EN = {
   "清理失败": "Cleanup failed",
   "清理失败：": "Cleanup failed: ",
   "部分类目未清理：": "Some categories were not removed: ",
-  "问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。": "Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing.",
+  "记忆账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。": "Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing.",
   "这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。": "Cleaning here removes the dropped lines entirely, so the ledger files actually shrink; this cannot be undone.",
   "改进此页（点目标控件；再点本按钮 = 改进整页）": "Improve this page (click a control; click this button again = whole page)",
   "点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消": "Click the control to improve; to improve the whole page instead, click the Improve button again; Esc cancels",
@@ -3761,7 +3761,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
               h(Muted, { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 row.summary || ''))))),
       h(SettingHint, { key: 'note' },
-        t('问题账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。')
+        t('记忆账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。')
         + t('这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。'))
     ];
   })();

@@ -53,7 +53,7 @@ namespace OpenLoop.App
 
         /// <summary>
         /// 探测决策模型（只发 GET /models 与 /systemone 的小请求，不跑 chat）。
-        /// 打开问题账本、在设置页选中模型都会触发；30 秒内的重复触发直接复用上一次结果，
+        /// 打开记忆账本、在设置页选中模型都会触发；30 秒内的重复触发直接复用上一次结果，
         /// 正在探测时返回同一个任务——调用方等它完成再刷新下拉，不会拿到「已跳过」的空结果。
         /// </summary>
         public static Task DetectAsync(AppSettings settings, bool force = false)

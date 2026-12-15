@@ -6,7 +6,7 @@ using OpenLoop.Service.Logging;
 
 namespace OpenLoop.Service.Loop
 {
-    /// <summary>候选包的状态投影（问题账本窗口与 Harness 页轮询这个）。</summary>
+    /// <summary>候选包的状态投影（记忆账本窗口与 Harness 页轮询这个）。</summary>
     public sealed class CandidateView
     {
         public CandidateMeta Meta { get; set; }
@@ -370,7 +370,7 @@ namespace OpenLoop.Service.Loop
                 .Replace('\\', '/');
 
             var adopted = ledger.Activate(candidate.Features, "user",
-                string.IsNullOrWhiteSpace(candidate.Note) ? "问题账本采纳候选包" : candidate.Note,
+                string.IsNullOrWhiteSpace(candidate.Note) ? "记忆账本采纳候选包" : candidate.Note,
                 [evidence]);
 
             ledger.AppendVerdict(new VerdictRecord
@@ -413,7 +413,7 @@ namespace OpenLoop.Service.Loop
                 BaselineVersion = meta.BaselineVersion,
                 CandidateVersion = version,
                 Adopted = true,
-                Reason = meta.Reason ?? "问题账本采纳",
+                Reason = meta.Reason ?? "记忆账本采纳",
                 BaselinePassed = baseline?.Passed ?? 0,
                 CandidatePassed = candidate?.Passed ?? 0,
                 Cost = (baseline?.Cost ?? 0) + (candidate?.Cost ?? 0),

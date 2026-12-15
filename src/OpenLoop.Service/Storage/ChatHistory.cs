@@ -595,6 +595,8 @@ namespace OpenLoop.Service.Storage
             bool? manual = null, string root = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(kind)) return;
+            // Loop 会话只登记 loops.json，不进这张 Worker 索引：写进来会被当 Worker 会话列出/恢复
+            if (root == null && AgentIdentity.IsLoopSessionId(kind)) return;
             string full = Path.GetFullPath(workspace.Trim());
             Mutate(all =>
             {
@@ -673,9 +675,11 @@ namespace OpenLoop.Service.Storage
                 bool HasGhost(ChatIndexEntry item)
                     => item != null
                        && !string.IsNullOrWhiteSpace(item.Id)
-                       && !string.IsNullOrWhiteSpace(item.Workspace)
-                       && item.UpdatedAt <= cutoff && item.CreatedAt <= cutoff
-                       && !File.Exists(PathFor(item.Workspace, item.Id, root));
+                       // Loop 会话 id 落进 Worker 索引（旧版 /fork 误写）：不受宽限期保护，一律清掉
+                       && ((root == null && AgentIdentity.IsLoopSessionId(item.Id))
+                           || (!string.IsNullOrWhiteSpace(item.Workspace)
+                               && item.UpdatedAt <= cutoff && item.CreatedAt <= cutoff
+                               && !File.Exists(PathFor(item.Workspace, item.Id, root))));
                 // 先按快照看一眼：没有幽灵就不进 Mutate，省掉启动时说走就走的整表重写
                 if (!Index(root).Any(HasGhost)) return 0;
 

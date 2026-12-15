@@ -39,7 +39,7 @@ namespace OpenLoop.Service.Source
             {
                 sb.AppendLine($"- 本 Loop 会话工作区 = {workspace}：findings/triage/dispatch、harness 激活集与候选、prompts 都在 {Path.Combine(workspace, ".openloop")} 下；临时产物在 {tempRoot}。");
                 if (!SamePath(workspace, root))
-                    sb.AppendLine("- 上面这一行的值不是源码根：一种是「问题账本」按被评测工作区起的评测会话，另一种是旧版本遗留的派生会话"
+                    sb.AppendLine("- 上面这一行的值不是源码根：一种是「记忆账本」按被评测工作区起的评测会话，另一种是旧版本遗留的派生会话"
                         + "（旧版会把 /complain 等派生会话建在源会话的工作区）。处理遗留会话时按 OpenLoop 工作区（源码根 / 配置目录）读证据、记 findings，"
                         + "不要往这个项目的账上记；要彻底纠正就用 [Loop] 页新建一条会话重来。");
                 if (!SamePath(source, workspace))

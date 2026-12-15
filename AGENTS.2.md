@@ -131,7 +131,7 @@
 - 无论用户是否授权都要回顾：审批放行、自动审批、完全许可都不取消这一步。
 - 模型结论用 `RecordFinding(security="high"|"medium"|"low")` 落账，`target` 恒为 `security`：单列进账本「安全审查」栏，不进 harness/source 分诊与派单（`FindingTriage.IsSecurityEntry` / `OpenEntries` 已排除）。`high` = 数据外泄/凭据暴露/不可逆破坏/越权写入工作区外；`medium` = 范围或权限超出必要、留下敏感残留；`low` = 流程瑕疵。
 - 高等级立即问用户：收尾时宿主把本轮新增的 high 项开一张 `category=security` 的确认（`ApprovalGate`），用户选「处理」→ 宿主再发一条 `noticeKind=security` 消息，要求评估影响、给出立即止损与后续加固两套方案，这一轮不改文件；选「暂不处理」→ 只发通知。
-- 中低等级只发通知：`AppNotify`（Web 侧为页内通知）提示已存档，到问题账本「安全审查」栏适时处置。
+- 中低等级只发通知：`AppNotify`（Web 侧为页内通知）提示已存档，到记忆账本「安全审查」栏适时处置。
 - 安全审查栏的处置流程与源码栏同一套：勾选后「启动处理会话」按工作区归属起 Loop / Worker 会话（提示词带安全等级与处置要求），处理完 `MarkFinding` 回写 done/dropped。
 
 ## §11 UI 规则（AntdUI / DPI / 聊天区）
@@ -160,7 +160,7 @@
 - 聊天区 markdown 表格标签（`ChatMarkdown.FindTables` + `ChatMessageRow` 的 gutter 标签）：标签只画在左侧边条（行号 gutter 那条竖线壳里），不在文本区浮动；判据要严（表头与分隔线都含 `|`、列数相同、至少两列、跳过围栏与 4 格缩进代码块），渲染后定位还要「整行表头各格 + 下一行分隔线」双判据。点击回传的是被点的那一张表（`ChatTableAppClickedEventArgs.Text`），宿主不要再对整条正文调 `ExtractFirstTable`。提示只跟着标签矩形走，不给整个正文控件挂 tooltip。
 - 工具闪现区（`ChatFlow`）：没有正文、也没有正在执行的工具行时，按节拍把思维链尾部半行（`ChatFlowControl.TailHalfLine`，按真实排版宽度截到半行宽）刷进正文 FCTB；正文出来或工具有行就立刻让位，回合结束清空。节拍取账本 `limit.flash_interval`（毫秒，300–5000，默认 500，`SessionView.FlashIntervalMs` 读、`ChatFlowControl.FlashInterval` 注入），Worker / Loop / 旁路三处绑定时都要设。
 - 平铺视图（`TiledView`）：方块输入框与主输入框同一套命令语义——`/` 唤出命令联想浮层（`CommandPopup`，复用 `SessionView.Commands` / `LoopView.Commands` 与启用中的技能）、Tab/回车确认、上下键选择、Esc 关闭；**带参数命令的参数联想**（`CommandArgs`，见下条）也走同一份浮层。任何要展开侧栏或开新标签页的动作（`ShowSidePage`/`ShowBrowser`/`ShowPuppetActions`/目标编辑/旁路/聊天区链接与表格、会开侧栏的 `/` 命令）一律先把该会话摘出平铺视图、挂回普通标签页并激活，再执行原逻辑（`NeedsFullView` → `PromoteFromTiled`，延后到消息循环下一轮，别在方块的按键/点击派发里拆方块）。
-- 命令参数联想（`CommandArgs`，Worker / Loop / 平铺方块 / 新建会话页共用）：命令名后写参数时弹同一份 `CommandPopup`，底部多一行灰色参数提示（`CommandPopup.Open(matches, hint)`），Tab/回车补全、只替换正在写的那个词、文件夹补完带尾部分隔符接着往里写。覆盖面：`/tcf` 路径（`TargetPathResolver.Candidates` 只列一层；只敲空格时用 `Recommended` 推荐可能想开的文件）、`/agentsmd` 的 `2|global`、`/init` 的 `bot|--force`、`/new` 的 `host`、`/report` 的工作区名（设置里的项目目录名 + `host`）、`/puppet` 的 action 名（用 `PuppetActions.Cached`）。判据在 `CommandArgs.Detect/Items/Complete/IsExact` 四个纯函数里，浮层与输入控件不各自复制逻辑；该词已经写成一项时（`IsExact`）回车直接执行、不再补全。
+- 命令参数联想（`CommandArgs`，Worker / Loop / 平铺方块 / 新建会话页共用）：命令名后写参数时弹同一份 `CommandPopup`，底部多一行灰色参数提示（`CommandPopup.Open(matches, hint)`），Tab/回车补全、只替换正在写的那个词、文件夹补完带尾部分隔符接着往里写。覆盖面：`/tcf` 路径（`TargetPathResolver.Candidates` 按层向外走：先当前层，再往下最多 2 层且只在前缀非空时下探，所以 `/tcf DESIGN` 能命中 `docs\DESIGN-*.md`；只敲空格时用 `Recommended` 推荐可能想开的文件）、`/agentsmd` 的 `2|global`、`/init` 的 `bot|--force`、`/new` 的 `host`、`/report` 的工作区名（设置里的项目目录名 + `host`）、`/puppet` 的 action 名（用 `PuppetActions.Cached`）。判据在 `CommandArgs.Detect/Items/Complete/IsExact` 四个纯函数里，浮层与输入控件不各自复制逻辑；该词已经写成一项时（`IsExact`）回车直接执行、不再补全。
 - 页签栏滚轮只作用于页签头：主窗体的 `_tabs` 用 `TabStrip : AntdUI.Tabs`（`src\OpenLoop.App\TabStrip.cs`），`OnMouseWheel` 对「落点在选中页内容区（Y 在页签下沿以下）」直接吞掉，不进 `base`——AntdUI 的 Tabs 不看指针位置，页内容（输入框、输入区灰底、聊天区）没消费的 `WM_MOUSEWHEEL` 冒泡到 Tabs 会横滚页签条或切页签。页签头区域的滚轮行为照旧。其它窗口的 `AntdUI.Tabs`（设置页等）未走这条，遇到同样反馈再换。
 - 页签「固定到头部」（`AppSettings.PinnedTabs`，键 `w|会话id` / `l|工作区|Loop会话id`，`MainForm.NormalizeTabOrder` 排序）是**会话属性**：只关页签不摘记录（重开还在头部），只有会话真被删（`DeleteSessions` / `DeleteLoopSession`）才摘；启动时 `RestoreTabs` 先 `PrunePinnedKeys()` 清掉指向已不存在会话的键（存在性看 `ChatStore.SavedSessions` / `LoopIndex`，不看 `_sessions`）。平铺方块的「固定到首位」（`TiledItem.Pinned`）是纯内存态，不落盘，不随重启恢复。
 - 平铺方块标题栏悬停的「会话信息」（工作区/模型/强度/上下文/轮数/步数）用自绘浮窗 `InfoTipWindow`（`src\OpenLoop.App\InfoTipWindow.cs`）：贴指针右下 14 DIP、出屏翻到另一侧、11 DIP 字号、主题色描边、`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW` 且 `ShowWithoutActivation`。**不要换回 WinForms `ToolTip`**：它没有字体属性（只能吃系统 9pt）且成块多行文本会被系统挪到离指针很远的空白处——这正是它被换掉的两个原因。标题 `AntdUI.Label` 同时 `ShowTooltip = false`，免得它的全文 tooltip（按控件矩形定位）与浮窗打架。
@@ -198,7 +198,7 @@
 - 长命令一律走 `Shell background=true`（宿主回调）：`BackgroundCommand` 起进程、输出落 `.openloop/tmp/background`，宿主盯到结束或 `timeoutSeconds`（默认 600，最大 3600）后把结果（成败/耗时/输出尾部；超时则说明仍在跑、PID 与日志路径、不会再自动回来）作为宿主消息送回会话。
 - 后台回调落点看会话状态：正在跑这一轮就插进当前轮（`WorkerRunRequest.Inbox` → `AgentRunContext.Inbox` → 状态机 `InboxStep`，每个 step 边界取一次），只有空闲才另起一轮（`EnqueueAuto`）；等这一轮收尾再另起一轮会让结果过期（实测 48 秒的测试回调排了 12 分钟、之后又白跑一整轮）。已交给本轮、却没换来下一次请求的消息由收尾路径 `RequeueUnsent` 放回队列，不许静默丢弃。
 - 会话空闲但还有命令在跑时 `Waiting>0`：标签页换成等待时钟图标（`UiIcons.Wait`），会话列表状态徽标显示橙色「等待」，Web 壳同一语义。运行时（OpenCode）原生 shell 移到后台的进程随本轮结束被清理，`NativeBackground` 检测到后提醒模型改用这个模式。没有回调通道的会话（旁路等）传 `background=true` 直接失败，不静默退回前台。
-- 模型选择控件共用 `ModelPicker`（`src/OpenLoop.App/ModelPicker.cs`）：提供商 / 模型 / 只看免费 / 推理强度的填表、过滤与程序性选中只在这一份，Worker、Loop、新建会话、问题账本各自只留布局和「选中后做什么」；新增用到这组控件的页面直接复用，不要再抄一份 FillModels。
+- 模型选择控件共用 `ModelPicker`（`src/OpenLoop.App/ModelPicker.cs`）：提供商 / 模型 / 只看免费 / 推理强度的填表、过滤与程序性选中只在这一份，Worker、Loop、新建会话、记忆账本各自只留布局和「选中后做什么」；新增用到这组控件的页面直接复用，不要再抄一份 FillModels。
 - 读写分离：只读方法不得写盘/建目录（判据：让它返回空，程序还能不能跑——能跑就不该「确保存在」）；「确保存在」由显式写入口承担。
 - 请求体构建抽成 `internal` 纯函数并单测，不在 async 方法里内联拼字典；可空字段条件写入（`JsonIgnoreCondition.WhenWritingNull` 不作用于 `Dictionary` 的值）。
 - WinForms 菜单不要在 `Closed` 里同步 `Dispose`（`ModalMenuFilter` 还会访问句柄，抛 `ObjectDisposedException` 崩进程），用 `BeginInvoke` 延后销毁。

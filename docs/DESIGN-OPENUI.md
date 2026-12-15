@@ -154,7 +154,7 @@ public interface ILoopAppHost {
 
 任务做完（用户点提交 → `ui.submit`）页面会**立即**收起，而不是等这一轮 agent 跑完：
 
-- `SessionSubmit(text, tag, collapse=true)` 在提交成功后调 `CollapseAfterSubmit`（`BrowserView.OpenUi.cs:91/109`）：约 250 ms 后 `HideAndCollapse()` → 关掉独立窗口 → 收起「网页」标签。这是实测修正——长轮次里等轮次收尾再收，用户点完会看到"窗口不关、会话没动静"，以为接线坏了（`:104-107` 注释）。需要页面常开的场景（如问题账本人工核验）传 `collapse:false`，壳不会自动收（`LedgerForm.cs:1379`）。
+- `SessionSubmit(text, tag, collapse=true)` 在提交成功后调 `CollapseAfterSubmit`（`BrowserView.OpenUi.cs:91/109`）：约 250 ms 后 `HideAndCollapse()` → 关掉独立窗口 → 收起「网页」标签。这是实测修正——长轮次里等轮次收尾再收，用户点完会看到"窗口不关、会话没动静"，以为接线坏了（`:104-107` 注释）。需要页面常开的场景（如记忆账本人工核验）传 `collapse:false`，壳不会自动收（`LedgerForm.cs:1379`）。
 - 收起的实例由 `BrowserView.Layout` 的计时器盯着：看不见（且不在独立窗口）超过限定分钟就 `IdleExpired` → 宿主走与右键「关闭网页」同一条路销毁（`BrowserView.cs:251`、`BrowserView.Layout.cs`）。
 - 限定分钟数来自本工作区账本的 `limit.browser_idle`（默认 30，可配可演化；`LoopAppLayout.IdleMinutes`），Web 壳快照里也有 `browserIdleMinutes`（`wwwroot/app.js:1754`）。
 - `LoopApp(close)` 用于纯展示页（从没提交过）主动走同一条收起路径。提交过就不必再 `close`——提交即收尾（SKILL.md:72）。

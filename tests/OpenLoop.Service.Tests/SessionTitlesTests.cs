@@ -45,11 +45,68 @@ namespace OpenLoop.Service.Tests
         public void Fallback_cuts_on_a_clause_boundary_not_mid_token()
         {
             string title = SessionTitles.Fallback(
-                [("用户在「问题账本」里选择了这些源码类 findings，逐条处理（一条一个对象）", "")]);
+                [("用户在「记忆账本」里选择了这些源码类 findings，逐条处理（一条一个对象）", "")]);
 
             Assert.DoesNotContain("find", title);
             Assert.True(title.Length <= SessionTitles.MaxLength);
             Assert.EndsWith("源码类", title);
+        }
+
+        [Fact]
+        public void Input_keeps_the_first_turn_as_the_topic_anchor()
+        {
+            var turns = new List<(string User, string Assistant)>
+            {
+                ("给壳的关于窗口加一个退回上一版本的按钮", "改好了"),
+                ("a", "b"), ("c", "d"), ("e", "f"),
+                ("按钮宽度不够", "调宽了")
+            };
+
+            string input = SessionTitles.Input(turns);
+
+            Assert.Contains("关于窗口", input);
+            Assert.Contains("按钮宽度不够", input);
+            Assert.DoesNotContain("用户：a", input);
+        }
+
+        [Fact]
+        public void Host_block_in_a_user_message_does_not_become_the_title()
+        {
+            string text = "[目标编辑面] 用户正看着左栏「README.md」面板，本会话的唯一编辑目标是这个文件：\r\n路径："
+                + "D:\\PUB\\OpenLoop\\src\\openloop\\README.md\r\n\r\ngutter图标上没有tooltip说明";
+
+            Assert.Equal("gutter图标上没有tooltip说明", SessionTitles.Topic(text));
+            Assert.Equal("gutter图标上没有tooltip说明", SessionTitles.Fallback([(text, "")]));
+            var turns = SessionTitles.Dialog([(text, "", false)]);
+            Assert.Equal("gutter图标上没有tooltip说明", Assert.Single(turns).User);
+        }
+
+        [Fact]
+        public void Host_only_message_uses_its_headline_not_the_block_body()
+        {
+            string text = "改进此页（关于）：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。\r\n\r\n- 类型：窗体";
+
+            Assert.Equal("改进此页（关于）", SessionTitles.Topic(text));
+        }
+
+        [Fact]
+        public void Host_notice_lead_still_anchors_the_topic_when_real_turns_exist()
+        {
+            var turns = SessionTitles.Dialog(
+            [
+                ("改进此页（关于）：请定位下面的界面元素对应源码，不要做任何动作。\r\n\r\n- 类型：窗体", "", true),
+                ("标题改为“自述文件”", "改好了", false),
+                ("继续", "已完成", false)
+            ]);
+
+            Assert.Equal(3, turns.Count);
+            Assert.Equal("改进此页（关于）", turns[0].User);
+            Assert.Equal("标题改为“自述文件”", turns[1].User);
+
+            string input = SessionTitles.Input(turns);
+            Assert.Contains("改进此页（关于）", input);
+            Assert.Contains("标题改为“自述文件”", input);
+            Assert.DoesNotContain("请定位下面的界面元素", input);
         }
 
         [Fact]

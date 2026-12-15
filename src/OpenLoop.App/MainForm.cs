@@ -455,14 +455,14 @@ namespace OpenLoop.App
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool EvolveEnabled => Active?.View?.EvolveEnabled ?? false;
 
-        [PuppetAction(Desc = "打开该会话工作区的「问题账本」窗口（分诊 findings / 启动评测 / 采纳候选包）")]
+        [PuppetAction(Desc = "打开该会话工作区的「记忆账本」窗口（分诊 findings / 启动评测 / 采纳候选包）")]
         public OperationResult StartEvolve()
         {
             var view = Active?.View;
             if (view == null) return OperationResult.Failure("没有打开的会话");
-            if (!view.EvolveEnabled) return OperationResult.Failure("问题账本不可用：需要存在的工作区与已配置的模型端点");
+            if (!view.EvolveEnabled) return OperationResult.Failure("记忆账本不可用：需要存在的工作区与已配置的模型端点");
             view.StartEvolve();
-            return OperationResult.Success("已打开问题账本");
+            return OperationResult.Success("已打开记忆账本");
         }
 
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -2926,7 +2926,8 @@ namespace OpenLoop.App
             string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             // 分叉沿用源 Loop 会话的模型与强度
             ChatStore.Save(workspace, ForkTurns(source.Turns, upTo).Select(CloneTurn).ToList(), id, source.Model, source.Effort);
-            ChatStore.Touch(workspace, id, Localization.T("分叉 ") + DateTime.Now.ToString("HH:mm"));
+            // Loop 会话只登记在 loops.json：写 chats/index.json 会让它被当成 Worker 会话恢复出来、出现在项目列表并用 Worker 启动
+            LoopIndex.Rename(workspace, id, Localization.T("分叉 ") + DateTime.Now.ToString("HH:mm"), seed: true);
             var forked = EnsureLoop(workspace, select: true, sessionId: id, model: source.Model, effort: source.Effort,
                 sourceWorkspace: source.Workspace);
             if (forked == null) return;
@@ -3000,7 +3001,7 @@ namespace OpenLoop.App
             else view.Send(request);
         }
 
-        /// <summary>问题账本：起一个同工作区的 Loop 会话（评测用；OpenLoop 自身工作区的源码 findings 处理也走这里）。返回会话 id。</summary>
+        /// <summary>记忆账本：起一个同工作区的 Loop 会话（评测用；OpenLoop 自身工作区的源码 findings 处理也走这里）。返回会话 id。</summary>
         internal string OpenLedgerSession(string workspace, string title, string model, string effort, string prompt)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return "";
@@ -3012,7 +3013,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 在本工作区起一个 Worker 会话干工作区内部的事（问题账本的分诊/源码处理、Harness 配置辅助）：
+        /// 在本工作区起一个 Worker 会话干工作区内部的事（记忆账本的分诊/源码处理、Harness 配置辅助）：
         /// 这些操作都属于该工作区项目，与 OpenLoop 自身无关；OpenLoop 自身工作区走 OpenLedgerSession（Loop）。
         /// 返回会话 id。
         /// </summary>
@@ -3033,7 +3034,7 @@ namespace OpenLoop.App
             return session.Id;
         }
 
-        /// <summary>问题账本：候选包生成后开两个可见会话，各跑一侧评测。</summary>
+        /// <summary>记忆账本：候选包生成后开两个可见会话，各跑一侧评测。</summary>
         internal void OpenLedgerEvalSessions(string workspace, string model, string effort)
         {
             string stamp = DateTime.Now.ToString("HH:mm");
@@ -3042,7 +3043,7 @@ namespace OpenLoop.App
         }
 
         private static string LedgerEvalPrompt(string role) => $"""
-            你在「问题账本」启动的评测会话里，负责 {(role == "baseline" ? "基线" : "候选")} 一侧。
+            你在「记忆账本」启动的评测会话里，负责 {(role == "baseline" ? "基线" : "候选")} 一侧。
             只做一件事：调用 RunEval(role="{role}")，等它返回。
             不要自己读考核题、不要改题、不要改账本、不要改源码、不要开始迭代。
             返回后用一两句话汇报通过数与未通过的题目。
@@ -3174,15 +3175,15 @@ namespace OpenLoop.App
             RemoveProject(workspace);
         }
 
-        /// <summary>项目行右键「问题账本」：打开该工作区的问题账本窗口（每工作区单例、非模态）。
+        /// <summary>项目行右键「记忆账本」：打开该工作区的记忆账本窗口（每工作区单例、非模态）。
         /// public 是为了让 Puppet A 面能调它——账本核验条目（V-4fa347a0）把它当可自动执行的验证步骤。
         /// 返回 void 属范式外，[PuppetAction] 把它收录进 B 面清单，否则用户 Agent 的 describe 里看不到。</summary>
-        [PuppetAction(Desc = "打开某个工作区的「问题账本」窗口（每工作区单例、非模态）；workspace 是工作区绝对路径")]
+        [PuppetAction(Desc = "打开某个工作区的「记忆账本」窗口（每工作区单例、非模态）；workspace 是工作区绝对路径")]
         public void OpenLedgerForWorkspace(string workspace)
         {
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
             {
-                AppNotify.error(this, Localization.T("问题账本"),
+                AppNotify.error(this, Localization.T("记忆账本"),
                     Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.TR, null, 6);
                 return;
             }

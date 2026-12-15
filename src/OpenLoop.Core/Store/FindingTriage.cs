@@ -43,7 +43,7 @@ namespace OpenLoop.Core.Store
         public string By { get; init; }
     }
 
-    /// <summary>一条 finding 加上它最后的处置状态（问题账本列表用）。</summary>
+    /// <summary>一条 finding 加上它最后的处置状态（记忆账本列表用）。</summary>
     public sealed class FindingEntry
     {
         public FindingRecord Finding { get; init; }
@@ -86,6 +86,9 @@ namespace OpenLoop.Core.Store
 
         /// <summary>回归核验项通过后的终态（只用于 Regression 条目）。</summary>
         public const string Verified = "verified";
+
+        /// <summary>记忆类（M-）过期：不再纳入摘要，但不删记录；可恢复为 open。</summary>
+        public const string Expired = "expired";
 
         public const string VerifyManual = "manual";
         public const string VerifyPuppet = "puppet";
@@ -142,6 +145,10 @@ namespace OpenLoop.Core.Store
         /// <summary>这条 finding 是不是安全审查项。</summary>
         public static bool IsSecurity(FindingRecord finding)
             => !string.IsNullOrWhiteSpace(finding?.Security);
+
+        /// <summary>这条 finding 是不是记忆类条目（M-）。</summary>
+        public static bool IsMemory(FindingRecord finding)
+            => finding?.Memory == true;
 
         /// <summary>安全审查等级是否合法（空 = 不是安全审查项，也接受）。</summary>
         public static bool IsSecurityLevel(string level)
@@ -233,7 +240,7 @@ namespace OpenLoop.Core.Store
                 .ToList();
         }
 
-        /// <summary>全部 findings 加上各自最后状态（问题账本窗口直接列这个）。</summary>
+        /// <summary>全部 findings 加上各自最后状态（记忆账本窗口直接列这个）。</summary>
         public static IReadOnlyList<FindingEntry> Entries(string workspace)
         {
             var latest = new Dictionary<string, TriageRecord>(StringComparer.Ordinal);
@@ -293,11 +300,11 @@ namespace OpenLoop.Core.Store
                 .ToList();
 
         /// <summary>
-        /// 普通 finding（F-）：不是回归核验项（V-），也不是安全审查项（S-）。
+        /// 普通 finding（F-）：不是回归核验项（V-）、安全审查项（S-），也不是记忆类（M-）。
         /// 「未分诊」栏与「启动分诊」只处理这一类，两处共用本判据。
         /// </summary>
         public static bool IsFinding(FindingEntry entry)
-            => entry != null && !entry.Finding.Regression && !IsSecurityEntry(entry);
+            => entry != null && !entry.Finding.Regression && !IsMemory(entry.Finding) && !IsSecurityEntry(entry);
 
         /// <summary>这条账本条目是安全审查项（落账带 security 等级，或方向被改判成 security）。</summary>
         public static bool IsSecurityEntry(FindingEntry entry)

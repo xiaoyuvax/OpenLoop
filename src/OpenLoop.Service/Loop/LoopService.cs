@@ -437,7 +437,7 @@ namespace OpenLoop.Service.Loop
                     Evidence = evidence
                 });
                 AppLog.Info($"自动演进生成候选包：{workspace}（{evidence} 条待分诊观察）");
-                // 只自动提议：评测与采纳都由用户在「问题账本」里发起（两个可见会话各跑一侧）
+                // 只自动提议：评测与采纳都由用户在「记忆账本」里发起（两个可见会话各跑一侧）
                 PrepareCandidate(workspace, settings.Model, "", []);
             }
             catch (Exception ex)

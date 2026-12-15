@@ -46,6 +46,13 @@ namespace OpenLoop.Core.Store
         /// 不能核验、不能改状态（可删除放弃），直到换版达标才解冻。空 = 没有版本门槛。
         /// </summary>
         public string VerifyVersion { get; init; }
+
+        /// <summary>
+        /// 记忆类条目（M-）：finding 作为可寻址的记忆索引（见 docs/DESIGN-MEMORY.md）。
+        /// 不参与 harness/source 分诊，也不进「未分诊」栏；topic 是可选短标签。
+        /// </summary>
+        public bool Memory { get; init; }
+        public string Topic { get; init; }
     }
 
     /// <summary>
@@ -118,16 +125,18 @@ namespace OpenLoop.Core.Store
             string source = "loop", string target = "unknown", string objectKind = "other",
             string kind = "other", string severity = "info",
             string evidence = null, string suggestion = null, bool regression = false,
-            string security = null, string verifyVersion = null)
+            string security = null, string verifyVersion = null,
+            bool memory = false, string topic = null)
         {
             if (string.IsNullOrWhiteSpace(workspace))
                 throw new ArgumentException("工作区不能为空", nameof(workspace));
             if (string.IsNullOrWhiteSpace(summary))
                 throw new ArgumentException("发现摘要不能为空", nameof(summary));
 
-            // 前缀区分三类，避免账本里混在一起：F=普通 findings、V=回归核查项、S=安全回顾项。
-            // 读取端靠 Regression / Security 字段判类型，不认前缀，旧记录里 F- 开头的核查/安全项照常可用。
-            string kindPrefix = !string.IsNullOrWhiteSpace(security) ? "S-"
+            // 前缀区分四类，避免账本里混在一起：F=普通 findings、V=回归核查项、S=安全回顾项、M=记忆类。
+            // 读取端靠 Regression / Security / Memory 字段判类型，不认前缀，旧记录照常可用。
+            string kindPrefix = memory ? "M-"
+                : !string.IsNullOrWhiteSpace(security) ? "S-"
                 : regression ? "V-" : "F-";
             string id = kindPrefix + Guid.NewGuid().ToString("N")[..8];
             string line = JsonSerializer.Serialize(new
@@ -144,7 +153,9 @@ namespace OpenLoop.Core.Store
                 suggestion = suggestion?.Trim(),
                 regression,
                 verifyVersion = string.IsNullOrWhiteSpace(verifyVersion) ? null : verifyVersion.Trim(),
-                security = string.IsNullOrWhiteSpace(security) ? null : security.Trim().ToLowerInvariant()
+                security = string.IsNullOrWhiteSpace(security) ? null : security.Trim().ToLowerInvariant(),
+                memory,
+                topic = string.IsNullOrWhiteSpace(topic) ? null : topic.Trim()
             }, Json);
 
             lock (Gate)

@@ -379,6 +379,8 @@ namespace OpenLoop.Service.Worker
                 foreach (var entry in ChatHistory.Index())
                 {
                     if (string.IsNullOrEmpty(entry?.Id)) continue;
+                    // Loop 会话归 loops.json 管：漏进这份索引（旧版 /fork 误写）也不能当 Worker 会话列出
+                    if (AgentIdentity.IsLoopSessionId(entry.Id)) continue;
                     var row = rows.FirstOrDefault(r => r.Id == entry.Id);
                     if (row != null)
                     {

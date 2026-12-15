@@ -458,7 +458,7 @@ namespace OpenLoop.Service.Worker
             // Worker 只操作本工作区技能库，全局技能库由 OpenLoop 自身会话（Loop）管理
             yield return new OpenLoop.Core.Tools.Builtin.ManageSkillTool(workspace, approve);
 
-            // 问题账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）；Bot 不处置，不给
+            // 记忆账本起的处理/分诊会话靠它回写状态（与 Loop 侧同一个工具、同一份账本）；Bot 不处置，不给
             if (!Sessions.SessionModes.IsBot(mode))
                 yield return new OpenLoop.Core.Tools.Builtin.MarkFindingTool(workspace);
         }

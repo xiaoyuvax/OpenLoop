@@ -814,7 +814,7 @@ namespace OpenLoop.Service.Loop
                     .Concat(CollabTools.Read(this, session.Id))
                     // LoopApp：与 Worker 同一份工具，owner 是本 Loop 会话
                     .Concat(WorkerScopeRules.LoopApp(workspace, session.Id))
-                    // 问题账本起的评测会话要调 RunEval：没有候选包时它自己会失败，普通会话用不上
+                    // 记忆账本起的评测会话要调 RunEval：没有候选包时它自己会失败，普通会话用不上
                     .Concat(EvalTools.For(workspace))
                     // 源码过旧时的盘点入口：只出「二进制有、源码没有」的报告，改不改由 Loop 决定
                     .Concat(SelfHealTools.For(workspace))

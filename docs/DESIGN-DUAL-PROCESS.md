@@ -1,7 +1,7 @@
 # 阴阳双进程架构 · 设计
 
 > 状态：**已实现**。本文只记设计——为什么拆、拆成什么样、各子系统怎么接、以及取舍与被否方案。
-> 逐里程碑的实施记录与实测验收已删除（历史在 git 里）；当前结构见 `docs/IMPLEMENTATION.md`，版本规则见 `docs/DESIGN-VERSIONING.md`。
+> 逐里程碑的实施记录与实测验收已删除（历史在 git 里）；当前结构见 `docs/ARCHITECTURE.md`，版本规则见 `docs/DESIGN-VERSIONING.md`。
 > 与设计的实施偏差记在 §3 末尾。
 
 ---

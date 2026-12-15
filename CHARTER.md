@@ -94,7 +94,7 @@ Shell 多一层——`cwd` 必须在边界内，参数里的绝对路径一旦�
 ## 5. Loop 会话
 
 - Loop 会话属于 OpenLoop 自身，不按用户项目分：同一工作区（OpenLoop 源码工作树）下可以有多段 Loop 会话（id `I-<8位hex>`，会话板 `@I`），讨论的都是 OpenLoop 自身的改进；要看某个项目，就用 `/complain`、转交把那个项目带进来当只读来源。
-- **Loop 会话的工作区恒为 OpenLoop 自身工作区**（`LoopScope.SessionWorkspace` = 源码工作树）：`/complain`、`/new`、`/fork`、转交、设置与 Harness 助手起的 Loop 会话都建在这里。衍生会话属于哪个工作区只看它自己的 `workspace`，**不从源会话推**——源会话的工作区只是**只读**的检视对象（写只写的它的 `.openloop/tmp`）。例外只有显式点名工作区的入口（问题账本的评测会话按被评测工作区建）。
+- **Loop 会话的工作区恒为 OpenLoop 自身工作区**（`LoopScope.SessionWorkspace` = 源码工作树）：`/complain`、`/new`、`/fork`、转交、设置与 Harness 助手起的 Loop 会话都建在这里。衍生会话属于哪个工作区只看它自己的 `workspace`，**不从源会话推**——源会话的工作区只是**只读**的检视对象（写只写的它的 `.openloop/tmp`）。例外只有显式点名工作区的入口（记忆账本的评测会话按被评测工作区建）。
 - `/complain` 起的 Loop 会话建在 OpenLoop 工作区，来源会话的工作区只读；Loop 只写 OpenLoop 自身工作区（全局配置许可除外），也只处理本会话工作区的 findings。
 - 会话右侧栏的 **Harness 页**管理与该工作区相关的可演进对象：**七类** = **Prompt**（系统提示词模板 + `AGENTS.md`）、**Skill**、**Rule**、**Limit**、**Guard**、**Hook**（工具调用前后的挂钩程序）、**Mcp**（MCP 服务端）；另有考核题草稿与评估报告，可触发演进/回滚。Harness 配置窗体按 Skill / Rule / Limit / Guard / Hook / MCP 六页管理启停与参数（Prompt 走目标会话，不在该窗体里）。Hook 与 Mcp 是**全局安装、按工作区启用**（`%APPDATA%\OpenLoop\hooks\<id>`、`mcp\<id>`，装不等于用）。Worker 与 Loop 会话各挂一份，入口与文案一致。
 - 会话里可以读证据、读源码、**写配置/源码/安装路径**；写路径之外一律按审批处理。

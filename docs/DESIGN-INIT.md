@@ -87,7 +87,7 @@
 2. **分层规则**：本文只写原则；细节写进 `AGENTS.2.md` 并留 `§N` 指针；同一次改动两边一起完成。判据写全：「这个会话不知道它就一定做错吗？」
 3. `AGENTS.2.md` 的**使用方式**：怎么按章节号检索（`ReadFile(path="AGENTS.2.md", pattern="§7")`）、`§N` 是序号可重排但引用必须同步改、一条一行。
 4. 构建与测试命令（按技术栈取模板，不认识则留空待填）
-5. 指向 `charter.md` / `docs/CONFORMANCE.md` / `docs/IMPLEMENTATION.md` 的指针
+5. 指向 `charter.md` / `docs/CONFORMANCE.md` / `docs/ARCHITECTURE.md` 的指针
 
 ## 6. 覆盖与备份
 

@@ -363,7 +363,7 @@ Bot 里是启动时 + 手动 + 可选周期。
 - 顶栏只留：会话标题 / 模型选择 / 设置 / 托盘 / X（= 隐藏）。
 - 菜单（`BuildMainMenu`，`MainForm.cs:4340`）删：新建会话、会话列表、Loop、「改进此页」；
   加：`打开工作区目录`、`重扫技能`、`复制会话 ID`。主题/语言保留（纯本地偏好）。
-- 去掉的入口：迭代窗口（`IterationForm`）、Harness 页的演进/回滚/评测、问题账本窗口
+- 去掉的入口：迭代窗口（`IterationForm`）、Harness 页的演进/回滚/评测、记忆账本窗口
   （`LedgerForm` 会按工作区起处理/评测会话 → 需要 I）、Loop 页。
 
 **启动流程**（`App/BotShell.cs`）：
@@ -473,7 +473,7 @@ Bot 壳保留设置窗口，作为工作区 `settings.json` 的对接 UI：
 `HarnessView` 已按 `HarnessMode` 分「直配 / 评测」两态（`HarnessView.cs:132-148`）。Bot 形态：
 
 - 只显示直配部分：编辑 `AGENTS.md`、系统提示词模板、技能启停、Rule/Limit/Guard 编辑入口；
-- 隐藏：演进、回滚、考核题、问题账本入口（都需要 I 或演进设施）；
+- 隐藏：演进、回滚、考核题、记忆账本入口（都需要 I 或演进设施）；
 - 「Harness 配置」窗体（`WorkspaceHarnessForm`）保留——纯文件编辑。
 
 ---
@@ -971,7 +971,7 @@ Bot 会话：        <workspace>\.openloop\chats\<hash>.json        （新）
 - **实现**：`ChatHistory` 的 `PathFor / Read / Write / Touch / Delete / Exists / Index / Mutate`
   加一个可选 `root` 参数，默认 `%APPDATA%\OpenLoop\chats`（`ChatHistory.Dir`，`ChatHistory.cs:175`）。
   Bot 会话一律传 `<workspace>/.openloop/chats`。**改动是"加参数"，不是"改默认值"**，
-  Worker / Loop / 问题账本的既有路径零改动。
+  Worker / Loop / 记忆账本的既有路径零改动。
 - **索引**：Bot 会话有自己的 `index.json`。因为 A 重启后是按 `ChatHistory.Index()` 恢复会话的
   （`WorkerSessionHost.cs:323-341`），Bot 会话不进全局索引，就必须进自己的索引，否则重启后"消失"。
   全局索引里**不登记** Bot 会话——正式壳的会话列表因此天然看不到它们（你已接受）。

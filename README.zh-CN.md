@@ -131,12 +131,13 @@ Start-Process src\OpenLoop.App\bin\Debug\net10.0-windows\OpenLoop.exe -WorkingDi
 ## 文档
 
 - [CHARTER.md](CHARTER.md) — 规范：角色、权限边界、版本与换版顺序
-- [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — 架构与里程碑
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 全局架构：模块、数据流、子系统索引
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — 双进程设计：进程形状、通道、状态归属
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — 版本图、指纹级联、迭代流程
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — 分层约定文件（AGENTS.md / AGENTS.2.md）设计
 - [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` 工作区初始化设计
+- [docs/DESIGN-MEMORY.md](docs/DESIGN-MEMORY.md) — 会话记忆：findings 作索引层 + AGENTS 分层 + 用户驱动的整理会话
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — 语言中立的契约与测试向量
 - [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — 决策记录：可迭代资产的归属、版本管理与依赖拓扑
 - [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — 设计：OpenBot —— Bot 启动模式（通用 Bot Harness）
