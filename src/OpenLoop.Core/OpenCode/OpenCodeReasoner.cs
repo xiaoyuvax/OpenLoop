@@ -200,7 +200,7 @@ namespace OpenLoop.Core.OpenCode
         internal static bool LooksLikeProbeLoop(IReadOnlyList<OpenCodeNativeTool> native, string text)
             => IsProbeStep(native, text) && native.Count(IsProbeCall) >= ProbeLoopLimit;
 
-        /// <summary>宿主拒绝原生调用（<see cref="OpenCodeClient.NativeToolHint"/>）连撞几次就打断本步。</summary>
+        /// <summary>同一次调用里被宿主拒绝的原生调用攒到几次才打断本步（单次不打断，先让模型看到拒绝原因）。</summary>
         internal const int RejectedLoopLimit = 3;
 
         /// <summary>原生调用被宿主拒绝后的纠正提示：这类调用在本会话永远不会生效，重试只是烧步。</summary>
@@ -217,12 +217,6 @@ namespace OpenLoop.Core.OpenCode
             => tool is { Ok: false }
                && ((tool.Output ?? "").Contains("工具由调用方执行", StringComparison.Ordinal)
                    || (tool.Output ?? "").Contains("No tool named", StringComparison.Ordinal));
-
-        /// <summary>原生 shell/bash：本会话里它永远跑不了，被拒一次就纠正，不用攒到三次。</summary>
-        internal static bool IsNativeShellCall(OpenCodeNativeTool tool)
-            => tool?.Name is { } name
-               && (name.Equals("shell", StringComparison.OrdinalIgnoreCase)
-                   || name.Equals("bash", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// 这一步撞了宿主拒绝、又没有发出文本协议调用：单步只有一次也要计入跨步累计。
@@ -283,15 +277,15 @@ namespace OpenLoop.Core.OpenCode
             // 空转探针攒到 3 次就在本轮内收尾：等整轮回来再补提示，38 步已经烧完、额度也可能耗尽。
             int probes = 0;
             bool probeStop = false;
-            // 被宿主拒绝的原生调用同样在单次调用内就打断：每次投递都要一次模型往返，几十步全是白烧。
+            // 被宿主拒绝的原生调用攒到阈值才打断：单次拒绝不打断，否则模型看不到拒绝原因
+            // （NativeToolHint 就写着改用文本协议），正要改正的那一步被砍掉，整轮只剩空正文被判收尾。
             int rejected = 0;
             bool rejectedStop = false;
             Action<OpenCodeNativeTool> nativeSink = tool =>
             {
                 native.Add(tool);
                 if (IsProbeCall(tool) && ++probes >= ProbeLoopLimit) probeStop = true;
-                // 原生 shell 被拒一次就打断：本会话实测连撞三次、每次白烧一步（文件类工具仍按累计阈值）。
-                if (IsRejectedCall(tool) && (IsNativeShellCall(tool) || ++rejected >= RejectedLoopLimit))
+                if (IsRejectedCall(tool) && ++rejected >= RejectedLoopLimit)
                 {
                     probeStop = true;
                     rejectedStop = true;
@@ -299,7 +293,33 @@ namespace OpenLoop.Core.OpenCode
                 OnNativeTool?.Invoke(new NativeToolCall(tool.Name, tool.Input, tool.Ok, tool.Output, tool.Status, tool.DurationMs));
             };
             bool HostStopped() => ShouldStop?.Invoke() == true || probeStop;
-            var turn = await Call(prompt);
+            // 一次调用里可能投递多次（被拒重发、空回复重发、纠正提示重发）：前几次的原生结果与中间正文
+            // 也是这一轮的历史。只留最后一次会把已经做过的活丢掉，模型下一轮只能重做一遍
+            // （2026-12-16 实测：原生 shell 被拒一次就打断，之前原生 read 到的文件内容全没了）。
+            var delivered = new List<OpenCodeTurn>();
+            async Task<OpenCodeTurn> Deliver(string text)
+            {
+                var next = await Call(text);
+                delivered.Add(next);
+                if (delivered.Count == 1) return next;
+                // 合并多次投递：消息全留，用量累加（输出预算与费用统计别只算最后一次）
+                decimal? cost = null;
+                int? tokensIn = null, tokensOut = null;
+                foreach (var t in delivered)
+                {
+                    if (t.Cost is { } c) cost = (cost ?? 0) + c;
+                    if (t.TokensIn is { } i) tokensIn = (tokensIn ?? 0) + i;
+                    if (t.TokensOut is { } o) tokensOut = (tokensOut ?? 0) + o;
+                }
+                return next with
+                {
+                    Messages = delivered.SelectMany(t => t.Messages ?? []).ToList(),
+                    Cost = cost,
+                    TokensIn = tokensIn,
+                    TokensOut = tokensOut
+                };
+            }
+            var turn = await Deliver(prompt);
             // 刚才那一次是被拒调用打断的：这一轮没拿到任何有效动作，补纠正提示再问一次。
             bool rejectedTurn = rejectedStop;
             // 跨步累计：这一步只发了探针就记一笔，出现文本协议调用或真实动作即清零。
@@ -308,18 +328,18 @@ namespace OpenLoop.Core.OpenCode
                 : 0;
             // 只调了原生工具、没有正文是免费模型的常态：有原生结果就不要再整轮重发一次。
             if (rejectedTurn && ShouldStop?.Invoke() != true)
-                turn = await Call(prompt + RejectedHint);
+                turn = await Deliver(prompt + RejectedHint);
             else if (string.IsNullOrWhiteSpace(turn.Text) && string.IsNullOrWhiteSpace(turn.Reasoning)
                 && native.Count == 0 && ShouldStop?.Invoke() != true)
-                turn = await Call(prompt + RetryHint);
+                turn = await Deliver(prompt + RetryHint);
             // F-48a2b91a：只调了 Code Mode 的 execute、没有文本协议调用——补纠正提示重发一次。
             else if (_keepTools && ShouldStop?.Invoke() != true
                 && LooksLikeCodeModeLoop(native, turn.Text))
-                turn = await Call(prompt + CodeModeHint);
+                turn = await Deliver(prompt + CodeModeHint);
             // 同类退化的另一种形态：用 echo/return 空转试探工具面、或每步撞一次宿主拒绝，真正要发的调用一直没发出。
             else if (_keepTools && ShouldStop?.Invoke() != true
                 && (LooksLikeProbeLoop(native, turn.Text) || ShouldNudgeProbeSteps(_probeSteps)))
-                turn = await Call(prompt + (IsRejectedStep(native, turn.Text) ? RejectedHint : ProbeHint));
+                turn = await Deliver(prompt + (IsRejectedStep(native, turn.Text) ? RejectedHint : ProbeHint));
 
             async Task<OpenCodeTurn> Call(string text)
             {
@@ -359,6 +379,9 @@ namespace OpenLoop.Core.OpenCode
                     Text = string.IsNullOrEmpty(turn.Text) ? recovered : turn.Text + "\n" + recovered
                 };
 
+            // 合并后的全部原生调用：被拒重发会多投递一次，只看最后一次会漏掉前面跑成的活。
+            var tools = (turn.Messages ?? []).SelectMany(message => message.NativeTools ?? []).ToList();
+
             return new CompletionResult
             {
                 Content = turn.Text,
@@ -369,10 +392,11 @@ namespace OpenLoop.Core.OpenCode
                 ExtraMessages = BuildExtraMessages(turn.Messages),
                 // 上游本轮自己压过上下文：摘要回灌给宿主替换更早的历史，否则下一轮又带着同样的超长前缀重发。
                 Compaction = OpenCodeClient.LastCompaction(turn.Messages),
-                NativeToolSucceeded = native.Any(tool => tool.Ok),
+                // 按合并后的全部投递判定：前一次（被拒重发前）跑成的原生工具也算「这一轮干过活」
+                NativeToolSucceeded = tools.Any(tool => tool.Ok),
                 // 原生工具被拒、调用被宿主收住、工具被中止时这一轮常常只剩空正文：这是打断，不是模型空回复
                 Interrupted = probeStop || ShouldStop?.Invoke() == true
-                    || (string.IsNullOrWhiteSpace(turn.Text) && native.Any(WasAborted)),
+                    || (string.IsNullOrWhiteSpace(turn.Text) && tools.Any(WasAborted)),
                 FinishReason = "stop"
             };
         }

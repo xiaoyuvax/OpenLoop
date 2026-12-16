@@ -33,6 +33,20 @@ namespace OpenLoop.Core.Tests
         }
     }
 
+    /// <summary>首次调用的原生工具被拒、只剩空正文，之后正常收尾。</summary>
+    internal sealed class InterruptedOnceReasoner : IReasoner
+    {
+        public int Calls { get; private set; }
+
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(Calls == 1
+                ? new CompletionResult { Content = "", Interrupted = true }
+                : new CompletionResult { Content = "接着做完了" });
+        }
+    }
+
     /// <summary>返回一段原生工具历史（ExtraMessages），用于验证追加顺序。</summary>
     internal sealed class ExtraMessagesReasoner : IReasoner
     {
@@ -51,6 +65,22 @@ namespace OpenLoop.Core.Tests
                     new LlmMessage("user", "tool-result: {\"ok\":true,\"data\":\"FILE\"}")
                 ]
             });
+        }
+    }
+
+    /// <summary>按脚本返回带标志的补全结果（原生工具成功 / 被宿主收住等），用于验证护栏的计数与复位。</summary>
+    internal sealed class ResultScriptReasoner : IReasoner
+    {
+        private readonly Queue<CompletionResult> _script;
+
+        public ResultScriptReasoner(params CompletionResult[] script) => _script = new Queue<CompletionResult>(script);
+
+        public int Calls { get; private set; }
+
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(_script.Count > 0 ? _script.Dequeue() : new CompletionResult { Content = "完成" });
         }
     }
 

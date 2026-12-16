@@ -212,10 +212,25 @@ namespace OpenLoop.App
         }
 
         public static void Save(string workspace, IEnumerable<ChatTurn> turns, string kind = null,
-            string model = null, string effort = null)
+            string model = null, string effort = null, bool allowShrink = false)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
-            ChatHistory.Write(workspace, kind, Entries(turns, model, effort));
+            var entries = Entries(turns, model, effort);
+            // 壳只是 A 的镜像：镜像比磁盘旧（少几轮）时整表覆盖会把 A 已落盘的末尾轮次截掉
+            // （2026-12-16 反馈：会话末尾记录丢失）。除明确删除/撤回（allowShrink）外不允许变短。
+            if (!allowShrink)
+            {
+                var disk = ChatHistory.Read(workspace, kind);
+                if (entries.Count < disk.Count && IsPrefix(entries, disk)) return;
+            }
+            ChatHistory.Write(workspace, kind, entries);
+        }
+
+        private static bool IsPrefix(IReadOnlyList<ChatEntry> shorter, IReadOnlyList<ChatEntry> longer)
+        {
+            for (int i = 0; i < shorter.Count; i++)
+                if (!string.Equals(shorter[i]?.User, longer[i]?.User, StringComparison.Ordinal)) return false;
+            return true;
         }
 
         /// <summary>

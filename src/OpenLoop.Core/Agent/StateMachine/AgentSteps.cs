@@ -439,6 +439,11 @@ namespace OpenLoop.Core.Agent
             state.PendingCalls = calls.ToList();
             state.PendingFinal = calls.Count == 0;
 
+            // 原生工具这一轮真跑过就是「在干活」：空正文不能按「模型没说话」处理。
+            // 模型一旦给出正文或文本协议调用，原生步数重新起算。
+            state.PendingNativeSucceeded = completion?.NativeToolSucceeded == true;
+            if (calls.Count > 0 || !string.IsNullOrWhiteSpace(content)) state.NativeOnlyRetries = 0;
+
             // 原生工具成功执行过，就不算「没调用工具就宣称完成」。
             if (completion?.NativeToolSucceeded == true) state.AnyToolSucceeded = true;
 
@@ -718,6 +723,14 @@ namespace OpenLoop.Core.Agent
             bool batchMadeProgress = calls.Any(c => context.Tools.Find(c.Tool)?.IsReadOnly != true)
                 && executed.Any(e => e.Result.Ok && e.Result.Pending == false);
             state.StepsSinceProgress = batchMadeProgress ? 0 : state.StepsSinceProgress + 1;
+
+            // 真干成了一批活：早先「没有正文 / 被原生工具打断 / 只发原生工具」的追问计数从这里重新起算，
+            // 别让它们把还在推进的会话推到收尾（2026-12-16 实测：中间用文本协议跑过 ListDir/ReadFile，计数仍累到上限）。
+            if (executed.Any(e => e.Result.Ok))
+            {
+                state.EmptyRetries = 0;
+                state.NativeOnlyRetries = 0;
+            }
             state.LastBatchTool = calls[0].Tool;
             state.LastBatchCount = calls.Count;
             state.LastActionWasTools = true;
@@ -1104,6 +1117,12 @@ namespace OpenLoop.Core.Agent
 
     internal sealed class ResponseGuardStep : IAgentStep
     {
+        /// <summary>被原生工具打断的空正文追问几次再收尾（共用 <see cref="AgentState.EmptyRetries"/> 的步数预算）。</summary>
+        private const int InterruptedRetries = 2;
+
+        /// <summary>连续几步只发原生工具（模型自己执行 read/grep）、不写正文时，追问几次再收尾。</summary>
+        private const int NativeOnlyLimit = 6;
+
         public string Name => "response";
 
         public Task<AgentStepResult> RunAsync(AgentState state, AgentRunContext context, CancellationToken ct)
@@ -1115,10 +1134,12 @@ namespace OpenLoop.Core.Agent
             string content = state.PendingContent;
             string finishReason = state.PendingFinishReason;
             bool interrupted = state.PendingInterrupted;
+            bool nativeSucceeded = state.PendingNativeSucceeded;
             state.PendingContent = null;
             state.PendingReasoning = null;
             state.PendingFinishReason = null;
             state.PendingInterrupted = false;
+            state.PendingNativeSucceeded = false;
 
             // 安全回顾轮：允许空正文（模型该写一句结论，宿主收尾才兜底补），
             // 也不许把「回顾结论」当承诺/完成声明再纠一次——这一轮只做复核。
@@ -1141,11 +1162,45 @@ namespace OpenLoop.Core.Agent
             if (contentEmpty && context.ShouldStop?.Invoke() == true)
                 return Task.FromResult(AgentStepResult.Pass);
 
-            // 原生工具被拒/调用被宿主收住（连接被打断一类）：同样是打断，不是模型空回复。
-            // 不再追问模型，只把这一轮按「提前收尾」交回，并说清是被什么收住的——再问一次只会撞同一堵墙（用户反馈 2026-12-16）。
+            // 原生工具这一轮真跑过（OpenCode 自己执行 read/grep，结果已作为 native: 步骤回灌历史）：
+            // 模型是在干活，不是「没有返回正文」。按空正文追问/收尾会把还在推进的会话掐掉
+            // （2026-12-16 实测：靠原生 read 读了一串 csproj 的会话被判「没有返回正文」后收尾，
+            // 用户看到的是「还没有执行任何工具」）。只提醒它宿主工具要走文本协议，另算一份预算。
+            if (contentEmpty && nativeSucceeded)
+            {
+                if (state.NativeOnlyRetries < NativeOnlyLimit && !state.StepLimitReached)
+                {
+                    state.NativeOnlyRetries++;
+                    return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                        "（系统提示）你这一步只用了原生工具，没有写出正文（原生结果已作为 native: 步骤在上面）。"
+                        + "原生工具只覆盖读/搜索；宿主自己的工具（写文件、跑命令、会话与账本）只在文本协议里，"
+                        + "要调用就输出一行 tool-call: {\"tool\":\"<名称>\",\"args\":{...}}；"
+                        + "要接着做下一步就写正文说明。")));
+                }
+
+                return Task.FromResult(AgentStepResult.Complete(
+                    new SetFinalAnswerEffect(GuardStopText.NativeOnly(state)), new SetGuardedStopEffect()));
+            }
+
+            // 原生工具被拒/调用被宿主收住（连接被打断一类）：不是模型空回复，但也不能一步就结束整轮。
+            // 被拒的原生调用与其结果已作为 native: 的 tool-call/tool-result 回灌历史，模型看到拒绝原因
+            // 通常就会改用文本协议接上；追问两次后仍只有空正文，才按「提前收尾」交回
+            // （用户反馈 2026-12-16：opencode 会话只撞了一次原生 shell 就被判收尾，任务停在半路）。
             if (contentEmpty && interrupted)
+            {
+                if (state.EmptyRetries < InterruptedRetries && !state.StepLimitReached)
+                {
+                    state.EmptyRetries++;
+                    state.Result.Guards.EmptyRetries++;
+                    return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                        "（系统提示）你上一步只调用了宿主不执行的原生工具（拒绝结果已在上面），没有写出正文，这一轮还在继续。"
+                        + "请改用文本协议接着做：需要读写文件/跑命令就输出一行 tool-call: {\"tool\":\"<名称>\",\"args\":{...}} 并等 tool-result；"
+                        + "不需要工具就直接给出答案。")));
+                }
+
                 return Task.FromResult(AgentStepResult.Complete(
                     new SetFinalAnswerEffect(GuardStopText.Interrupted(state)), new SetGuardedStopEffect()));
+            }
 
             if (AgentToolCallParser.LooksLikeToolCallAttempt(content))
             {

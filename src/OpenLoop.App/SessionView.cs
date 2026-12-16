@@ -3267,9 +3267,25 @@ namespace OpenLoop.App
             // 快照里它 User 非空会被 turns 计入；local 若不把 Notice 轮算进去，每帧快照都会
             // 把紧跟其后的那条用户轮当「未追加」重复补一条（安全回顾轮后输入显示两次）。
             var local = Session.Book.Turns.Where(t => t.User != null || t.Notice).ToList();
-            while (local.Count < turns.Count)
+            // 按「用户正文锚点」对齐（RemoteTurnAligner，与 Loop 视图同一份实现）：此前按条数位置对齐，
+            // 本地镜像与 A 差一轮就整体错位——新轮内容写进上一轮气泡（用户消息消失）、旧轮被覆盖，
+            // 随后整表落盘把 A 的历史截短（F-2cccc087 同类的 Worker 侧遗漏）。
+            var (matched, stale) = RemoteTurnAligner.Plan(local, turns.Select(t => t.User).ToList());
+            if (stale.Count > 0)
             {
-                var remote = turns[local.Count];
+                foreach (var turn in stale)
+                {
+                    _rawAnswers.Remove(turn);
+                    _attachedTranscripts.Remove(turn);
+                    _turnCheckpoints.Remove(turn);
+                }
+                Session.Book.RemoveTurns(stale);
+                structure = true;
+            }
+            for (int ri = 0; ri < turns.Count; ri++)
+            {
+                if (matched[ri] != null) { matched[ri].RemoteIndex = ri; continue; }
+                var remote = turns[ri];
                 var added = new ChatTurn
                 {
                     // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），
@@ -3284,13 +3300,21 @@ namespace OpenLoop.App
                     EvalEligible = remote.EvalEligible,
                     EvalTurnIndex = remote.EvalTurnIndex,
                     Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
-                    ThinkingExpanded = _settings().ThinkingExpandedByDefault
+                    ThinkingExpanded = _settings().ThinkingExpandedByDefault,
+                    RemoteIndex = ri
                 };
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
                 if (added.User != null)
                     added.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(added.UserText).Host;
-                Session.Book.AddTurn(added);
-                local.Add(added);
+                // 位置 = 远端前 ri 轮里最后一个仍在 Book 的已匹配轮之后（跳过高位修剪掉的 stale 轮）
+                int pos = 0;
+                for (int k = 0; k < ri; k++)
+                {
+                    int idx = Session.Book.IndexOf(matched[k]);
+                    if (idx >= 0) pos = idx + 1;
+                }
+                Session.Book.InsertTurn(pos, added);
+                matched[ri] = added;
                 if (!string.IsNullOrEmpty(remote.Checkpoint)) _turnCheckpoints[added] = remote.Checkpoint;
                 structure = true;
             }
@@ -3298,7 +3322,7 @@ namespace OpenLoop.App
             for (int i = 0; i < turns.Count; i++)
             {
                 var remote = turns[i];
-                var turn = local[i];
+                var turn = matched[i];
                 turn.ReasoningText = remote.Reasoning ?? "";
                 turn.ToolCallLines = remote.ToolLines ?? "";
                 turn.ToolDetails.Clear();
@@ -4005,7 +4029,7 @@ namespace OpenLoop.App
             Session.Book.RemoveTurns(remove);
             foreach (var turn in remove) _turnCheckpoints.Remove(turn);
             _chat.SelectTurns(_ => false);
-            ChatStore.Save(Session.Workspace, Session.Book.Turns, Session.Id);
+            ChatStore.Save(Session.Workspace, Session.Book.Turns, Session.Id, allowShrink: true);
             RefreshChat();
             _chat.EnsureLastTurnVisible(true);
         }
@@ -4057,7 +4081,7 @@ namespace OpenLoop.App
             var remove = new HashSet<ChatTurn>(turns.Skip(index));
             Session.Book.RemoveTurns(remove);
             foreach (var turn in remove) _turnCheckpoints.Remove(turn);
-            ChatStore.Save(Session.Workspace, Session.Book.Turns, Session.Id, _model, _effort);
+            ChatStore.Save(Session.Workspace, Session.Book.Turns, Session.Id, _model, _effort, allowShrink: true);
             _chat.EnsureLastTurnVisible(true);
 
             string undone = selected.UserText?.Trim() ?? "";

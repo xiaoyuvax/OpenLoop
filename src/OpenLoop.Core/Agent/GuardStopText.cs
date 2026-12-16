@@ -61,7 +61,28 @@ namespace OpenLoop.Core.Agent
             sb.Append(OpenLoop.Core.Messages.ServerNotice.GuardStopped);
             sb.Append("模型这一步只调用了宿主不执行（或已被中止）的原生工具，没有写出正文，已就地收住。");
             sb.Append("这不是任务失败：说清下一步要做什么就能接着做；模型下一步应改用文本协议，一行 tool-call: {\"tool\":\"<名称>\",\"args\":{...}}。");
-            sb.Append("\n\n").Append(Progress(state));
+            // 原生工具不进步骤表：步骤表为空时说「还没有执行任何工具」是错的（用户据此以为会话啥也没干）
+            sb.Append("\n\n").Append(state?.Result?.Steps is { Count: > 0 }
+                ? Progress(state)
+                : "步骤表里没有文本协议步骤（原生工具的调用不计入步骤表）；说「继续」就接着做。");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 模型连续多步只发原生工具（自己执行 read/grep）、既不写正文也不走文本协议时的收尾：
+        /// 说清它做了什么，以及宿主工具只走文本协议。
+        /// </summary>
+        public static string NativeOnly(AgentState state)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(OpenLoop.Core.Messages.ServerNotice.GuardStopped);
+            sb.Append("模型连续多步只用了原生工具，没有写出正文，已就地收住。");
+            sb.Append("原生工具只覆盖读/搜索；宿主自己的工具（写文件、跑命令等）只走文本协议，"
+                    + "一行 tool-call: {\"tool\":\"<名称>\",\"args\":{...}}。");
+            // 原生步骤不进步骤表：没有文本协议步骤时不能说「还没有执行任何工具」
+            sb.Append("\n\n").Append(state?.Result?.Steps is { Count: > 0 }
+                ? Progress(state)
+                : "原生工具的读取/搜索没有计入步骤表；说「继续」就接着做。");
             return sb.ToString();
         }
 

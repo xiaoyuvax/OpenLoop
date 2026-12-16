@@ -67,20 +67,93 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
-        public async Task Empty_Content_After_Interrupted_Call_Is_Not_Nudged()
+        public async Task Interrupted_Empty_Content_Is_Nudged_Before_Guarding_Stop()
         {
-            // 原生工具被拒/调用被宿主收住后只剩空正文：这是打断，不是模型空回复，不要再追问。
+            // 原生工具被拒/调用被宿主收住后只剩空正文：被拒结果已回灌历史，先追问两次再收尾，
+            // 不要一步就结束整轮（用户反馈 2026-12-16：opencode 会话只撞了一次原生 shell 就被判收尾）。
             var reasoner = new InterruptedEmptyReasoner();
             var loop = Loops.Build(new FakeTool(), reasoner);
 
             var result = await loop.RunAsync([], "hi");
 
-            Assert.Equal(0, result.Guards.EmptyRetries);
-            Assert.Equal(1, reasoner.Calls);
-            // 不能只回一句「（已停止）」：用户分不清是自己点了停止还是模型撞了原生工具（2026-12-16 实测会话被判成「静默停止」）
+            Assert.Equal(3, reasoner.Calls);
+            Assert.Equal(2, result.Guards.EmptyRetries);
+            // 追问用尽也不能只回一句「（已停止）」：用户分不清是自己点了停止还是模型撞了原生工具（2026-12-16 实测会话被判成「静默停止」）
             Assert.NotEqual(ServerNotice.Stopped, result.FinalAnswer);
             Assert.StartsWith(ServerNotice.GuardStopped, result.FinalAnswer);
             Assert.Contains("tool-call", result.FinalAnswer);
+            // 原生工具不进步骤表：不能说「还没有执行任何工具」（2026-12-16 实测会话就是这么被误报的）
+            Assert.DoesNotContain("还没有执行任何工具", result.FinalAnswer);
+        }
+
+        [Fact]
+        public async Task Interrupted_Empty_Content_Continues_When_Model_Recovers()
+        {
+            // 模型看到被拒结果后改用文本协议：这一轮要接着跑完，而不是在第一步就收尾。
+            var reasoner = new InterruptedOnceReasoner();
+            var loop = Loops.Build(new FakeTool(), reasoner);
+
+            var result = await loop.RunAsync([], "hi");
+
+            Assert.Equal(2, reasoner.Calls);
+            Assert.Equal("接着做完了", result.FinalAnswer);
+            Assert.Equal(1, result.Guards.EmptyRetries);
+        }
+
+        [Fact]
+        public async Task Native_Tool_Steps_Are_Not_Counted_As_Empty_Replies()
+        {
+            // 免费模型常整步只调原生 read/grep（OpenCode 自己执行，结果回灌历史）：那是在干活，
+            // 不能按「没有返回正文」追问并收尾（2026-12-16 实测：靠原生 read 读了一串 csproj 的会话被判收尾）。
+            var native = new CompletionResult
+            {
+                Content = "",
+                NativeToolSucceeded = true,
+                ExtraMessages = [new LlmMessage("assistant", "tool-call: {\"tool\":\"native:read\",\"args\":{\"path\":\"a.cs\"}}")]
+            };
+            var reasoner = new ResultScriptReasoner(native, native, native, native,
+                new CompletionResult { Content = "读完继续" });
+            var loop = Loops.Build(new FakeTool(), reasoner);
+
+            var result = await loop.RunAsync([], "hi");
+
+            Assert.Equal("读完继续", result.FinalAnswer);
+            Assert.Equal(0, result.Guards.EmptyRetries);
+            Assert.Equal(5, reasoner.Calls);
+        }
+
+        [Fact]
+        public async Task Native_Only_Round_Stops_With_Text_Protocol_Hint()
+        {
+            // 一直只发原生工具、不写正文也不走文本协议：追问有上限，收尾要说清宿主工具只走文本协议。
+            var native = new CompletionResult { Content = "", NativeToolSucceeded = true };
+            var reasoner = new ResultScriptReasoner(Enumerable.Repeat(native, 10).ToArray());
+            var loop = Loops.Build(new FakeTool(), reasoner);
+
+            var result = await loop.RunAsync([], "hi");
+
+            Assert.Equal(7, reasoner.Calls);
+            Assert.Contains("原生工具", result.FinalAnswer);
+            Assert.Contains("tool-call", result.FinalAnswer);
+        }
+
+        [Fact]
+        public async Task Tool_Progress_Resets_Interrupted_Nudges()
+        {
+            // 中间用文本协议跑成功过一步，早先「被原生工具打断」的追问计数要重新起算，
+            // 否则还在推进的会话会被两次打断的累计推到收尾（2026-12-16 实测）。
+            var interrupted = new CompletionResult { Content = "", Interrupted = true };
+            var reasoner = new ResultScriptReasoner(
+                interrupted, interrupted,
+                new CompletionResult { Content = Loops.Call("echo", "{\"x\":\"1\"}") },
+                interrupted,
+                new CompletionResult { Content = "接着做完了" });
+            var loop = Loops.Build(new FakeTool(), reasoner);
+
+            var result = await loop.RunAsync([], "hi");
+
+            Assert.Equal("接着做完了", result.FinalAnswer);
+            Assert.Equal(5, reasoner.Calls);
         }
 
         [Fact]

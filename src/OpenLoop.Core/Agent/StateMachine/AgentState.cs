@@ -125,6 +125,12 @@ namespace OpenLoop.Core.Agent
         /// <summary>这一次模型调用是被宿主侧收住的（用户停止、原生工具被拒/取消），不是模型自己没说话。</summary>
         public bool PendingInterrupted { get; set; }
 
+        /// <summary>这一次模型调用里原生工具真的跑成功了（OpenCode 自己执行 read/grep 之类，结果经 ExtraMessages 回灌）。</summary>
+        public bool PendingNativeSucceeded { get; set; }
+
+        /// <summary>连续几步只发原生工具、既没正文也没文本协议调用；模型给出正文或协议调用就清零。</summary>
+        public int NativeOnlyRetries { get; set; }
+
         public bool LastActionWasTools { get; set; }
         public bool ProgressChecked { get; set; }
         public string LastBatchTool { get; set; }
