@@ -84,6 +84,16 @@ namespace OpenLoop.Service.Web
         public async Task SetSkillAsync(string workspace, string name, bool enabled, CancellationToken ct = default)
             => await PostAsync<OkResult>("/api/loop/skills", new { workspace, name, enabled }, ct).ConfigureAwait(false);
 
+        /// <summary>自动采纳检查（§7.3）：同线候选达标时自动采纳并返回候选 id；没有则返回空串。</summary>
+        public async Task<string> AutoAdoptAsync(string workspace, CancellationToken ct = default)
+            => (await PostAsync<AutoAdoptResult>("/api/loop/candidate/autoadopt",
+                new { workspace }, ct).ConfigureAwait(false))?.Adopted ?? "";
+
+        private sealed class AutoAdoptResult
+        {
+            public string Adopted { get; set; }
+        }
+
         /// <summary>把 A 投在 spool 里的运行记录并进账本。</summary>
         public async Task<int> DrainSpoolAsync(string workspace, CancellationToken ct = default)
             => (await PostAsync<DrainResult>("/api/loop/spool/drain", new { workspace }, ct).ConfigureAwait(false))?.Drained ?? 0;

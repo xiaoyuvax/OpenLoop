@@ -164,8 +164,9 @@ namespace OpenLoop.App
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
-            // 对象编辑入口两种模式都保留：直配改正式文件，评测改候选包（TargetPane 已按 EditingPath 绑定）
-            _btnPrompt.Visible = _btnAgents.Visible = _btnWorkspaceConfig.Visible = true;
+            // AGENTS.md / 系统提示词入口只在直配模式显示（A/B 模式隐藏，§9）；Harness 配置窗体两种模式都保留
+            _btnPrompt.Visible = _btnAgents.Visible = !eval;
+            _btnWorkspaceConfig.Visible = true;
             // 隔线上下都有内容（上：对象编辑 / 演进，下：账本入口），两种模式都保留
             _sepLedger.Visible = true;
         }

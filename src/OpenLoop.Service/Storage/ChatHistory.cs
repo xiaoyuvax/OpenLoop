@@ -68,6 +68,18 @@ namespace OpenLoop.Service.Storage
         /// 旧文件没有该字段（null = 该轮不可撤回，壳重启后仍如此）。
         /// </summary>
         public string Checkpoint { get; set; }
+
+        /// <summary>本轮各工具调用次数（评测统计用，§6.6）；旧文件没有该字段。</summary>
+        public Dictionary<string, int> ToolCounts { get; set; }
+
+        /// <summary>本轮成本（评测统计用）；旧文件没有该字段。</summary>
+        public decimal? Cost { get; set; }
+
+        /// <summary>本轮收尾结果（评测资格判定用，§6.1）；旧文件没有该字段。</summary>
+        public string Outcome { get; set; }
+
+        /// <summary>本轮是否弹过审批/确认（§6.1）；旧文件没有该字段。</summary>
+        public bool Prompted { get; set; }
     }
 
     public sealed class ChatMessageEntry
@@ -176,6 +188,24 @@ namespace OpenLoop.Service.Storage
                     ? "\n\n较早的对话已被丢弃（上游没有给出压缩摘要）：已提示模型用 ReadSession(session=\"self\") 读回本会话历史。"
                     : "")
                 + (string.IsNullOrWhiteSpace(summary) ? "" : "\n\n" + summary.Trim());
+
+        /// <summary>
+        /// 护栏注入的「（系统提示）…」消息（步数/耗时提醒、检查点强制提示等）只进 transcript，
+        /// 界面看不到，用户以为从未触发（F-68ad7d3b）。轮末把 transcript 里这类 user 消息折成
+        /// 一条宿主提示行（Kind=host，界面标签「宿主提示」）挂到轮次 Notes：落盘后重开也在。
+        /// </summary>
+        public static void AppendSystemHintNotes(List<ChatNoteEntry> notes, IReadOnlyList<OpenLoop.Core.Messages.LlmMessage> transcript)
+        {
+            if (notes == null || transcript == null || transcript.Count == 0) return;
+            foreach (var message in transcript)
+            {
+                if (message == null || !string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)) continue;
+                string text = message.Content ?? "";
+                if (!text.StartsWith("（系统提示", StringComparison.Ordinal)) continue;
+                if (notes.Any(n => string.Equals(n.Text, text, StringComparison.Ordinal))) continue;
+                notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
+            }
+        }
 
         public static string Dir => Root ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenLoop", "chats");
@@ -1108,6 +1138,10 @@ namespace OpenLoop.Service.Storage
 
         /// <summary>首次登记时间（UTC）。旧索引没有这一项，读出来是 default，调用方退回 UpdatedAt。</summary>
         public DateTime CreatedAt { get; set; }
+
+        /// <summary>评测会话标记（§6.5）：B 面评测会话带它，资格检查直接排除，不靠标题判断。</summary>
+        public string EvalRole { get; set; }
+        public string EvalCaseId { get; set; }
     }
 
     /// <summary>一份被判成孤儿的对话文件。</summary>

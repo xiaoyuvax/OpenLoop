@@ -84,12 +84,15 @@ namespace OpenLoop.Core.Tools.Builtin
             if (!finding.Regression && (status == FindingTriage.Verified || verify.Length > 0 || verifyKind.Length > 0 || verifyGate.Length > 0))
                 return Task.FromResult(AgentToolResult.Failure($"verified / verify / verifyKind / verifyGate 只用于回归核验条目：{id}"));
 
-            // 换版目标版本号冻结：当前运行版本低于条目设定的目标版本时，不能核验、不能改状态；
+            // 换版目标版本号冻结：当前运行版本低于条目设定的目标版本时，不能核验、不能推进状态；
             // 只有 dropped（放弃核验 = 删除）放行。换版达标（当前版本 ≥ 目标版本）后自动解冻。
-            if (finding.Regression && status != FindingTriage.Dropped
-                && FindingTriage.FrozenByVersion(finding.VerifyVersion ?? VerifyVersionOf(_workspace, id), _runningVersion))
+            // 冻结期只拦结果回写（显式 status 或 verify=passed/failed）；分类标签（verify=manual/puppet、
+            // verifyKind、verifyGate）与 note/target 回写放行，否则账本窗口的三轮分类对未换版条目永远缺标签。
+            bool frozen = finding.Regression && status != FindingTriage.Dropped
+                && FindingTriage.FrozenByVersion(finding.VerifyVersion ?? VerifyVersionOf(_workspace, id), _runningVersion);
+            if (frozen && (status.Length > 0 || verify is FindingTriage.VerifyPassed or FindingTriage.VerifyFailed))
                 return Task.FromResult(AgentToolResult.Failure(
-                    $"回归核验项 {id} 被换版目标版本冻结：需要换版到 {finding.VerifyVersion ?? VerifyVersionOf(_workspace, id)} 之后才能核验（当前运行版本 {_runningVersion ?? "未知"}）。删除（dropped）可放弃核验。"));
+                    $"回归核验项 {id} 被换版目标版本冻结：需要换版到 {finding.VerifyVersion ?? VerifyVersionOf(_workspace, id)} 之后才能核验（当前运行版本 {_runningVersion ?? "未知"}）。删除（dropped）可放弃核验；分类标签（verify=manual/puppet、verifyKind、verifyGate）仍可写入。"));
 
             // 只给 target 是分诊改判、只给 verify（或只打标签）是核验分类：都留在 open（还没处理）
             if (status.Length == 0)
@@ -99,7 +102,8 @@ namespace OpenLoop.Core.Tools.Builtin
                     status = FindingTriage.Open;
                 else if (verify == FindingTriage.VerifyFailed) status = FindingTriage.Done;
                 else if (verify == FindingTriage.VerifyPassed) status = FindingTriage.Verified;
-                else status = FindingTriage.Done;
+                // 冻结期的纯 note/target 回写不能顺手把状态推到 done（否则等于绕过冻结）
+                else status = frozen ? FindingTriage.Open : FindingTriage.Done;
             }
             if (!Statuses.Contains(status))
                 return Task.FromResult(AgentToolResult.Failure(

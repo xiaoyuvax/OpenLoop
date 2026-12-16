@@ -409,6 +409,9 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="HarnessSystemPrompt" xml:space="preserve">
     <value>System prompt</value>
   </data>
+  <data name="HarnessPromptEditReadOnlyInEval" xml:space="preserve">
+    <value>A/B eval mode is on: /sysprompt and /agentsmd are read-only (switch to direct mode to edit)</value>
+  </data>
   <data name="HarnessModeDirect" xml:space="preserve">
     <value>Mode: direct (applies to the next session)</value>
   </data>
@@ -2352,7 +2355,7 @@ Click Unlock above to use it yourself</value>
     <value>Click to open Harness config</value>
   </data>
   <data name="点击查看考核题" xml:space="preserve">
-    <value>Click to view tasks</value>
+    <value>Click to view candidates</value>
   </data>
   <data name="网页" xml:space="preserve">
     <value>Page</value>
@@ -2738,8 +2741,8 @@ Restore failed</value>
   <data name="Harness 只改当前工作区的可演进对象（Prompt / Skill / Rule / Limit / Guard）；" xml:space="preserve">
     <value>Harness only changes this workspace's evolvable objects (Prompt / Skill / Rule / Limit / Guard); </value>
   </data>
-  <data name="系统提示词与 AGENTS.md 经目标会话由模型落盘；考核题 A/B 更好才采纳。" xml:space="preserve">
-    <value>the system prompt and AGENTS.md are written by the model through the target session; a task is adopted only if A/B shows it is better.</value>
+  <data name="系统提示词与 AGENTS.md 经目标会话由模型落盘；候选由真实任务评测对比后采纳。" xml:space="preserve">
+    <value>the system prompt and AGENTS.md are written by the model through the target session; a candidate is adopted after real-task evaluation compares it.</value>
   </data>
   <data name="在右侧栏用当前上下文跑一个只读旁路任务" xml:space="preserve">
     <value>Run a read-only side task in the right panel with the current context</value>

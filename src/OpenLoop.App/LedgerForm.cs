@@ -1260,20 +1260,23 @@ namespace OpenLoop.App
                 + "截图只能给人看，不能当自动判据。「想留张截图给人看」不改变归属：该条目仍是人工。"
         };
 
-        /// <summary>第 1 轮「核验类型」判据（决策引擎与回落会话共用）。</summary>
-        private static readonly IReadOnlyDictionary<string, string> VerifyCriteriaKind = new Dictionary<string, string>
+        /// <summary>第 1 轮「核验类型」判据（决策引擎与回落会话共用）。选项名不能为空：System One 的 option 名就是返回 choice 的取值。</summary>
+        internal static readonly IReadOnlyDictionary<string, string> VerifyCriteriaKind = new Dictionary<string, string>
         {
             [FindingTriage.VerifyKindVisual] =
                 "视觉核验：结论只能来自人眼看图像——像素/颜色/圆角/图标形状/排版美观/动画流畅度的主观判断；"
-                + "控件树/公开属性/DOM/命令输出能判定的都是非视觉（默认，不落标签）。"
+                + "自动化读不到或读到了也代替不了肉眼观感。",
+            ["nonvisual"] =
+                "非视觉核验（默认，不落标签）：靠控件树/公开属性/DOM/命令输出/日志就能判定，或虽要打开界面但读结构就够。"
         };
 
-        /// <summary>第 2 轮「换版门槛」判据（决策引擎与回落会话共用）。</summary>
-        private static readonly IReadOnlyDictionary<string, string> VerifyCriteriaGate = new Dictionary<string, string>
+        /// <summary>第 2 轮「换版门槛」判据（决策引擎与回落会话共用）。选项名不能为空：System One 的 option 名就是返回 choice 的取值。</summary>
+        internal static readonly IReadOnlyDictionary<string, string> VerifyCriteriaGate = new Dictionary<string, string>
         {
             [FindingTriage.VerifyGateVersion] =
-                "换版后核验：要重新构建/发布/替换二进制之后才能观察到结果，当前运行中的程序看不到效果；"
-                + "当前环境跑命令/读文件/读状态就能看到的是可即刻核验（默认，不落标签）。"
+                "换版后核验：要重新构建/发布/替换二进制之后才能观察到结果，当前运行中的程序看不到效果。",
+            ["now"] =
+                "可即刻核验（默认，不落标签）：在当前环境跑命令/读文件/读状态就能看到结果。"
         };
 
         /// <summary>
@@ -1420,16 +1423,9 @@ namespace OpenLoop.App
         /// <summary>第 1 轮决策：这条核验项是不是「视觉核验」（只能靠截图/观感判断）。判非视觉返回 null（默认不落标签）。</summary>
         private static async Task<string> AskKind(AppSettings settings, string model, string state, CancellationToken ct)
         {
-            var criteria = new Dictionary<string, string>
-            {
-                [FindingTriage.VerifyKindVisual] =
-                    "视觉核验：结论只能来自人眼看图像——像素/颜色/圆角/图标形状/排版美观/动画流畅度的主观判断，"
-                    + "自动化读不到或读到了也代替不了肉眼观感。",
-                [""] = "非视觉核验（默认）：靠控件树/公开属性/DOM/命令输出/日志就能判定，或虽要打开界面但读结构就够。"
-            };
             var answer = await DecisionEngine.AskAsync(settings, model, state,
                 "这条待回归核验项是否属于「视觉核验」（只能靠人眼看截图/渲染效果判断）？读控件树/属性/DOM/命令输出能判定的都是非视觉。",
-                ct, criteria);
+                ct, VerifyCriteriaKind);
             return string.Equals(answer.Choice, FindingTriage.VerifyKindVisual, StringComparison.OrdinalIgnoreCase)
                 ? FindingTriage.VerifyKindVisual : null;
         }
@@ -1443,15 +1439,9 @@ namespace OpenLoop.App
             FindingEntry entry, CancellationToken ct)
         {
             if (!string.IsNullOrWhiteSpace(entry.VerifyVersion)) return FindingTriage.VerifyGateVersion;
-            var criteria = new Dictionary<string, string>
-            {
-                [FindingTriage.VerifyGateVersion] =
-                    "换版后核验：改动涉及界面/壳/二进制或要重新构建发布后才能观察到结果，当前运行中的程序看不到效果。",
-                [""] = "可即刻核验（默认）：在当前环境跑命令/读文件/读状态就能看到结果。"
-            };
             var answer = await DecisionEngine.AskAsync(settings, model, state,
                 "这条待回归核验项是否要等换版（重新构建/发布/替换二进制）之后才能核验？当前环境就能观察到的判可即刻。",
-                ct, criteria);
+                ct, VerifyCriteriaGate);
             return string.Equals(answer.Choice, FindingTriage.VerifyGateVersion, StringComparison.OrdinalIgnoreCase)
                 ? FindingTriage.VerifyGateVersion : null;
         }

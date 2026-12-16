@@ -260,6 +260,18 @@ namespace OpenLoop.Service.Config
         /// <summary>每个工作区每天最多自动跑几轮。</summary>
         public int AutoEvolvePerDay { get; set; } = 3;
 
+        /// <summary>自动采纳阈值（§7.3）：候选有效评测数下限。</summary>
+        public int AutoAdoptMinEvals { get; set; } = 5;
+
+        /// <summary>自动采纳阈值（§7.3）：胜率下限（胜/(胜+负)）。</summary>
+        public double AutoAdoptWinRate { get; set; } = 0.70;
+
+        /// <summary>两次自动采纳之间的冷却分钟数（§7.3）。</summary>
+        public int AutoAdoptCooldownMinutes { get; set; } = 60;
+
+        /// <summary>每个工作区每天最多自动采纳几次（§7.3）。</summary>
+        public int AutoAdoptPerDay { get; set; } = 1;
+
         /// <summary>
         /// 自动迭代：源码提交攒够、工作树干净时，壳在启动安定后提示并倒计时换 A/I（有会话在跑先问）。
         /// 对象是二进制，和只改激活集的 <see cref="AutoEvolve"/> 是两件事；默认关，会中断正在跑的会话。

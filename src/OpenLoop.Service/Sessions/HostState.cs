@@ -17,6 +17,14 @@ namespace OpenLoop.Service.Sessions
         /// （见 docs/DESIGN-BOT-MODE.md §3）。写进快照与会话索引，供界面区分第三种会话类型。
         /// </summary>
         public string Mode { get; init; } = SessionModes.Worker;
+
+        /// <summary>评测会话标记（docs/DESIGN-HARNESS-EVOLUTION.md §6.5）：B 面 Worker 会话带它，资格判定直接排除，不靠标题判断。</summary>
+        public string EvalRole { get; set; }
+        public string EvalCaseId { get; set; }
+        public bool EvalVerdictRequested { get; set; }
+
+        /// <summary>B 面会话的来源工作区（case / 报告 / findings 都写在真实工作区，沙箱里写不到）。</summary>
+        public string EvalWorkspace { get; set; }
         public string Workspace { get; init; }
         public string Model { get; set; }
         public string Effort { get; set; }
@@ -207,6 +215,9 @@ namespace OpenLoop.Service.Sessions
         public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; set; }
         public int FeatureCount { get; set; }
         public int RuleCount { get; set; }
+
+        /// <summary>本轮是否弹过审批/确认（§6.1「无交互」的判据之一）：开轮清零，Ask 置位。</summary>
+        public bool PromptedThisTurn { get; set; }
         public string StopSource { get; set; }
         public CancellationTokenSource Cancel { get; set; }
     }

@@ -37,7 +37,16 @@ namespace OpenLoop.Service.Plugins
                && ((manifest.Contributions?.Tools?.Count ?? 0) > 0
                    || (manifest.Contributions?.Providers?.Count ?? 0) > 0);
 
-        public static string GlobalRoot => Path.Combine(AppPaths.DataRoot, "plugins");
+        public static string GlobalRoot
+        {
+            get
+            {
+                string custom = Environment.GetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT");
+                return string.IsNullOrWhiteSpace(custom)
+                    ? Path.Combine(AppPaths.DataRoot, "plugins")
+                    : Path.GetFullPath(custom);
+            }
+        }
 
         public static PluginCatalog Load(string workspace, string globalRoot = null)
         {

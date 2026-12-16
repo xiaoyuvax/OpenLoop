@@ -20,6 +20,20 @@ namespace OpenLoop.I
             loop.Iteration = iteration;
             // 自动迭代：启动就先看一次源码攒了多少提交（壳起来后读这份判据）
             _ = Task.Run(() => iteration.RefreshAutoIterateAsync());
+            // 评测快照清理（§6.2）：启动时对默认工作区跑一次（后台、节流；不占启动路径）
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    string workspace = OpenLoop.Service.Source.LoopScope.SourceRoot;
+                    if (!string.IsNullOrWhiteSpace(workspace))
+                        OpenLoop.Service.Eval.EvalCleanup.RunThrottled(workspace);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("启动时评测快照清理失败：" + ex.Message);
+                }
+            });
             // 共享投递箱：Bot / 成品部署报上来的宿主观察，启动时并入 OpenLoop 自身工作区账本
             _ = Task.Run(() =>
             {
@@ -41,6 +55,8 @@ namespace OpenLoop.I
                 Loop = loop,
                 WorkerSessions = new WorkerApiSessionSource()
             };
+            // 快照清理按引用保留内存中活动会话的 Checkpoint（F-5540e2be）：这里没有构造函数可挂，走属性
+            OpenLoop.Service.Eval.EvalCleanup.RegisterMemoryCheckpoints(sessions, sessions.ActiveCheckpoints);
             // 自动核验要起可见的核验 Loop 会话：把会话宿主挂给 LoopService
             loop.Sessions = sessions;
             startup.SetDeliver((id, text, tag) => sessions.EnqueueAuto(id, text, tag));

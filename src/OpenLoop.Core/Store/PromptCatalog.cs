@@ -8,7 +8,7 @@ namespace OpenLoop.Core.Store
     /// 工作区的 Prompt 类 Harness 对象：系统提示词模板（.openloop/prompts/system.md）与 AGENTS.md。
     /// 文件是编辑面，内容按内容哈希登记进账本（kind=prompt，id 带哈希），激活即生效。
     /// 直配模式文件改了就登记；A/B 评测模式改的是候选包（.openloop/eval/candidates/pending/），
-    /// 只有考核题严格更好、被采纳后才覆盖正式文件。
+    /// 只有被采纳后才覆盖正式文件。
     /// 只读方法不建目录；首次落盘由显式编辑入口承担。
     /// </summary>
     public static class PromptCatalog

@@ -264,6 +264,28 @@ namespace OpenLoop.Service.Web
                 return true;
             }, ct);
 
+        /// <summary>真实任务评测（§6.4/§6.5）：从 A 轮快照建 case 并起 B 面沙箱会话。</summary>
+        public async Task<(bool Ok, string CaseId, string BSessionId, string Error)> StartEvalAsync(
+            string sourceSession, int turn, string candidateId, string model, string effort, CancellationToken ct = default)
+        {
+            using var response = await _http.PostAsJsonAsync("/api/eval/start",
+                new { sourceSession, turn, candidateId, model, effort }, BusProtocol.Json, ct);
+            EvalStartResult body = null;
+            try { body = await response.Content.ReadFromJsonAsync<EvalStartResult>(BusProtocol.Json, ct); }
+            catch { }
+            return body is { Ok: true }
+                ? (true, body.CaseId, body.BSessionId, null)
+                : (false, null, null, body?.Error ?? $"请求失败（{(int)response.StatusCode}）");
+        }
+
+        private sealed class EvalStartResult
+        {
+            public bool Ok { get; set; }
+            public string CaseId { get; set; }
+            public string BSessionId { get; set; }
+            public string Error { get; set; }
+        }
+
         public async Task<WorkerSessionSnapshot> ResumeAsync(string id, CancellationToken ct = default)
             => await PostAsync(Path(id) + "/resume", new { }, ct);
 

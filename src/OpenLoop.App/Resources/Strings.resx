@@ -415,6 +415,9 @@
   <data name="HarnessSystemPrompt" xml:space="preserve">
     <value>系统提示词</value>
   </data>
+  <data name="HarnessPromptEditReadOnlyInEval" xml:space="preserve">
+    <value>A/B 评测模式下 /sysprompt、/agentsmd 只读（切回直配模式再改）</value>
+  </data>
   <data name="HarnessModeDirect" xml:space="preserve">
     <value>模式：直配（下一个会话生效）</value>
   </data>
@@ -470,7 +473,7 @@
     <value>点击打开 Harness 配置</value>
   </data>
   <data name="HarnessTipTasks" xml:space="preserve">
-    <value>点击查看考核题</value>
+    <value>点击查看候选列表</value>
   </data>
   <data name="Install" xml:space="preserve">
     <value>安装…</value>
@@ -1643,10 +1646,10 @@
     <value>工具</value>
   </data>
   <data name="TaskDrafts" xml:space="preserve">
-    <value>题目候选</value>
+    <value>候选列表</value>
   </data>
   <data name="Tasks" xml:space="preserve">
-    <value>考核题</value>
+    <value>候选</value>
   </data>
   <data name="TasksUnit" xml:space="preserve">
     <value>道</value>
@@ -2358,7 +2361,7 @@
     <value>点击打开 Harness 配置</value>
   </data>
   <data name="点击查看考核题" xml:space="preserve">
-    <value>点击查看考核题</value>
+    <value>点击查看候选列表</value>
   </data>
   <data name="网页" xml:space="preserve">
     <value>网页</value>
@@ -2744,8 +2747,8 @@
   <data name="Harness 只改当前工作区的可演进对象（Prompt / Skill / Rule / Limit / Guard）；" xml:space="preserve">
     <value>Harness 只改当前工作区的可演进对象（Prompt / Skill / Rule / Limit / Guard）；</value>
   </data>
-  <data name="系统提示词与 AGENTS.md 经目标会话由模型落盘；考核题 A/B 更好才采纳。" xml:space="preserve">
-    <value>系统提示词与 AGENTS.md 经目标会话由模型落盘；考核题 A/B 更好才采纳。</value>
+  <data name="系统提示词与 AGENTS.md 经目标会话由模型落盘；候选由真实任务评测对比后采纳。" xml:space="preserve">
+    <value>系统提示词与 AGENTS.md 经目标会话由模型落盘；候选由真实任务评测对比后采纳。</value>
   </data>
   <data name="在右侧栏用当前上下文跑一个只读旁路任务" xml:space="preserve">
     <value>在右侧栏用当前上下文跑一个只读旁路任务</value>
@@ -3123,7 +3126,7 @@
     <value>已分诊</value>
   </data>
   <data name="LedgerTasksTip" xml:space="preserve">
-    <value>点击查看考核题</value>
+    <value>点击查看候选列表</value>
   </data>
   <data name="Loop「{0}」" xml:space="preserve">
     <value>Loop「{0}」</value>

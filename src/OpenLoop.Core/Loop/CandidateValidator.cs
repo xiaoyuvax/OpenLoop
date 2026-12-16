@@ -121,6 +121,9 @@ namespace OpenLoop.Core.Loop
                     case FeatureCatalog.CheckpointInterval:
                         CheckNumber(problems, reference, feature, "value", 5, 600);
                         break;
+                    case FeatureCatalog.EvalSnapshotDays:
+                        CheckNumber(problems, reference, feature, "value", 0, 90);
+                        break;
                     case FeatureCatalog.WebFetches:
                         CheckNumber(problems, reference, feature, "value", 1, 100);
                         break;
@@ -185,6 +188,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.PuppetResultLimit
                 or FeatureCatalog.OutputTokenRatio or FeatureCatalog.MentionTurns
                 or FeatureCatalog.FlashInterval or FeatureCatalog.BrowserIdle or FeatureCatalog.CheckpointInterval
+                or FeatureCatalog.EvalSnapshotDays
                 or FeatureCatalog.SessionIdle
                 or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel or FeatureCatalog.SilenceSleep
                 or FeatureCatalog.StepsHint or FeatureCatalog.StepsHintMinutes

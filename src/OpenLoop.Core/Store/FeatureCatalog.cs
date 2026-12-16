@@ -84,6 +84,11 @@ namespace OpenLoop.Core.Store
         /// <summary>中途快照的节流间隔（秒）：整轮跑很久时按它落一次盘，崩溃最多丢这一段进度。</summary>
         public const string CheckpointInterval = "limit.checkpoint_interval";
 
+        /// <summary>评测快照时间窗（天）：超过且不被 case 引用的 eval 快照 ref 清理（docs/DESIGN-HARNESS-EVOLUTION.md §6.2）。</summary>
+        public const string EvalSnapshotDays = "limit.eval_snapshot_days";
+
+        public const int DefaultEvalSnapshotDays = 7;
+
         public const int DefaultCheckpointSeconds = 60;
 
         /// <summary>一轮 WebFetch 的抓取次数上限：查外部资料密集的任务（库源码、文档比对）8 次很快用满。</summary>
@@ -265,6 +270,12 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = EvalSnapshotDays, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "真实任务评测的终点快照（refs/openloop/eval/*）过期该留多久：太久占 git 对象，太短没法从历史重提评测。",
+                Payload = J(new { value = DefaultEvalSnapshotDays })
+            },
+            new FeatureRecord
+            {
                 Id = WebFetches, Kind = "limit", Source = "user", CreatedAt = Now(),
                 Problem = "查外部资料密集的任务（查库源码、比对文档）一轮 8 次很快用满，被迫中断改道；写死在源码里也没法按工作区配置与演化。",
                 Payload = J(new { value = DefaultWebFetches })
@@ -364,6 +375,7 @@ namespace OpenLoop.Core.Store
                 Ref(StepsHint, ("value", DefaultStepsHint)),
                 Ref(StepsHintMinutes, ("value", DefaultStepsHintMinutes)),
                 Ref(CheckpointInterval, ("value", DefaultCheckpointSeconds)),
+                Ref(EvalSnapshotDays, ("value", DefaultEvalSnapshotDays)),
                 Ref(WebFetches, ("value", DefaultWebFetches)),
                 Ref(SilenceSleep, ("value", DefaultSilenceSleepSeconds)),
                 Ref(SilenceRecover, ("enabled", true), ("after", DefaultSilenceRecoverSeconds), ("max", DefaultMaxSilenceRecoveries)),
@@ -533,6 +545,24 @@ namespace OpenLoop.Core.Store
                 return Math.Clamp(ValueOf(ledger.Current,
                     ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
                     StepsHint, fallback), 0, 500);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        /// <summary>评测快照时间窗（天）：读工作区账本 limit.eval_snapshot_days，读不到用默认 7（只读，不建目录）。</summary>
+        public static int EvalSnapshotDaysOf(string workspace)
+        {
+            int fallback = DefaultEvalSnapshotDays;
+            if (string.IsNullOrWhiteSpace(workspace)) return fallback;
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                return Math.Clamp(ValueOf(ledger.Current,
+                    ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal),
+                    EvalSnapshotDays, fallback), 0, 90);
             }
             catch
             {

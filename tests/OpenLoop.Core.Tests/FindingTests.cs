@@ -294,7 +294,8 @@ public sealed class FindingTests : IDisposable
     {
         string id = FindingsLog.Append(_root, "换版后核验", regression: true, verifyVersion: "9.0.0");
 
-        // 运行版本 1.0.0 低于目标 9.0.0：核验通过 / 未通过 / 分类都被拒
+        // 运行版本 1.0.0 低于目标 9.0.0：核验结果回写（verified / failed）被拒，
+        // 分类标签（verify=manual/puppet、verifyKind、verifyGate）放行且不改状态
         var tool = new MarkFindingTool(_root, runningVersion: "1.0.0");
         var pass = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>
         {
@@ -312,7 +313,10 @@ public sealed class FindingTests : IDisposable
         {
             ["id"] = id, ["verify"] = "puppet"
         }), default);
-        Assert.False(classify.Ok);
+        Assert.True(classify.Ok, classify.Error);
+        var entry = Assert.Single(FindingTriage.Entries(_root), e => e.Finding.Regression);
+        Assert.Equal(FindingTriage.Open, entry.Status);
+        Assert.Equal(FindingTriage.VerifyPuppet, entry.Verify);
 
         // 删除（dropped = 放弃核验）放行
         var drop = await tool.ExecuteAsync(new ToolArgs(new Dictionary<string, object>

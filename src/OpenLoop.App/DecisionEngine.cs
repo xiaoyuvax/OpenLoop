@@ -288,6 +288,20 @@ namespace OpenLoop.App
         public sealed record DecisionAnswer(string Choice, double? Confidence, IReadOnlyDictionary<string, double> Probabilities);
 
         /// <summary>
+        /// System One 的 choice 选项名不能为空（远端对空 option name 直接 400「option names must be non-empty」）：
+        /// 调用前先在本机拦下并给出可定位的错误，免得每条都打一遍注定失败的请求。
+        /// 选项名都非空时原样返回。
+        /// </summary>
+        internal static IReadOnlyDictionary<string, string> ValidateCriteria(IReadOnlyDictionary<string, string> criteria)
+        {
+            if (criteria == null) return null;
+            foreach (string name in criteria.Keys)
+                if (string.IsNullOrWhiteSpace(name))
+                    throw new InvalidOperationException("决策问题的选项名不能为空（System One 要求非空 option name）");
+            return criteria;
+        }
+
+        /// <summary>
         /// 决策分诊：把一条 finding 当一个 state，问它该归哪一类（默认 choice：harness / source / unknown）。
         /// criteria 可换一套可选值（回归核验分类用 manual / puppet）。
         /// 返回 null = 该模型/端点不支持决策调用（调用方回落文本模型）。
@@ -297,6 +311,7 @@ namespace OpenLoop.App
             IReadOnlyDictionary<string, string> criteria = null,
             TimeSpan? timeout = null)
         {
+            criteria = ValidateCriteria(criteria);
             TimeSpan limit = timeout ?? AskTimeout;
             var (baseUrl, key) = settings.EndpointFor(model);
             string endpoint = baseUrl?.Trim()?.TrimEnd('/') + "/systemone";

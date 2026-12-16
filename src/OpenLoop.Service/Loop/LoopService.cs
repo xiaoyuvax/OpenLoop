@@ -176,7 +176,26 @@ namespace OpenLoop.Service.Loop
         /// 不再依赖 I 在线。
         /// </summary>
         public ActivationPayload LoadActivation(string workspace)
-            => LocalActivation.Sync(workspace);
+        {
+            // 缺号自愈（§4.3）：只在真正写激活集的入口跑（LoadActivation 由界面/API 读激活集也会调，
+            // 每次全量扫候选/报告/账本太贵），见 SelfHeal(workspace)。
+            return LocalActivation.Sync(workspace);
+        }
+
+        /// <summary>缺号自愈（§4.3）：清掉引用缺失版本的候选/报告、回退悬空指针。写入口调用，读路径不跑。</summary>
+        public void SelfHeal(string workspace)
+        {
+            try
+            {
+                var heal = OpenLoop.Core.Eval.EvalSelfHeal.Sweep(workspace);
+                if (heal.Changed || heal.Messages.Count > 0)
+                    foreach (string message in heal.Messages) AppLog.Warn("缺号自愈：" + message);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("缺号自愈失败：" + ex.Message);
+            }
+        }
 
         /// <summary>启用/停用技能：写一个新的激活版本。</summary>
         public void SetSkill(string workspace, string name, bool enabled)
@@ -228,6 +247,8 @@ namespace OpenLoop.Service.Loop
                 RunSpool.Remove(path);
             }
             if (drained > 0) TryAutoEvolve(ledger.Workspace);
+            // 自动采纳（§7.3）：评测报告落盘后看一眼同线候选是否达标（冷却/每日上限在 TryAutoAdopt 里判）
+            if (drained > 0) TryAutoAdopt(ledger.Workspace);
             // Bot / 成品部署投进共享投递箱的观察：并入 OpenLoop 工作区账本
             // （只有 OpenLoop 自身工作区的调用者是「宿主」，别的工作区并入会串味）
             try
@@ -244,6 +265,8 @@ namespace OpenLoop.Service.Loop
             // 自动核验：每次证据入账都看一眼「可 Puppet 核验的回归项攒够没有」
             //（回归项经 RecordRegression 直接落账，不投 spool，不能只挂在 drained>0 上）
             TryAutoVerify(ledger.Workspace);
+            // 真实任务评测快照清理（§6.2）：节流（默认 6 小时一次），过期 eval ref + 历史 refs/openloop/<stamp>
+            OpenLoop.Service.Eval.EvalCleanup.RunThrottled(ledger.Workspace);
             // 源码可能在这期间攒了新提交：顺手更新自动迭代的判据（壳轮询它）
             if (drained > 0 && Iteration != null) _ = Task.Run(() => Iteration.RefreshAutoIterateAsync());
             return drained;

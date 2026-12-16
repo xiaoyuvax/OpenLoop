@@ -53,6 +53,19 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Fallback_does_not_cut_inside_unclosed_nested_quotes()
+        {
+            // F-28514200：截断点落在嵌套的「（会话「…」）」里时不能留下未闭合的半截
+            string title = SessionTitles.Fallback(
+                [("[用户反馈] 对 Loop 表现不满（会话「对 Loop 表现很不满的那条长反馈」）：标题自动总结失效", "")]);
+
+            Assert.DoesNotContain("（会话「对", title);
+            Assert.DoesNotContain("「对」", title);
+            Assert.True(title.Length <= SessionTitles.MaxLength);
+            Assert.Equal("对 Loop 表现不满", title);
+        }
+
+        [Fact]
         public void Input_keeps_the_first_turn_as_the_topic_anchor()
         {
             var turns = new List<(string User, string Assistant)>

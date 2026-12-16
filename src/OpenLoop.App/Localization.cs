@@ -33,8 +33,6 @@ namespace OpenLoop.App
             ("预算用尽", "Budget exhausted"),
             ("本次执行到达步数上限。", "Step limit reached."),
             ("执行失败", "Run failed"),
-            ("没有考核题", "No eval tasks"),
-            ("先把考核题放进 ", "Put eval tasks into "),
             ("候选失败", "Proposal failed"),
             ("候选生成失败", "Proposal failed"),
             ("演进失败", "Evolve failed"),

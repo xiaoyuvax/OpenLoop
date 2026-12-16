@@ -494,6 +494,7 @@ namespace OpenLoop.App
             _chat.UndoRequested += OnChatUndo;
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
+            _chat.SessionTitle = id => (FindForm() as MainForm)?.SessionTitleById(id);
             _chat.TableAppClicked += OnChatTableAppClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;
             _chat.ThinkingActionClicked += (_, _) => SendThinking(SessionView.ThinkingFinishText);
@@ -1350,6 +1351,15 @@ namespace OpenLoop.App
                 if (!Browser.Navigate(e.Target, out string urlError)) Notify(Localization.T("无法打开网址"), urlError, error: true);
                 return;
             }
+            if (e.Kind == ChatTextStyler.ChatLinkKind.Session)
+            {
+                if (FindForm() is MainForm main)
+                {
+                    if (!main.OpenSessionById(e.Target))
+                        Notify(Localization.T("找不到会话"), e.Target, error: true);
+                }
+                return;
+            }
 
             if (ChatPathActions.HandleClick(this, e.Target, _workspace)) return;
             ShowFilePage(e.Target);
@@ -1814,9 +1824,15 @@ namespace OpenLoop.App
             }
 
             // /sysprompt、/agentsmd（/agentsmd global 改全局 AGENTS.md，原 /globalagents 并入）：打开左栏目标面板；
-            // 带要求时把要求当普通消息发给本会话，由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）
+            // 带要求时把要求当普通消息发给本会话，由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）。
+            // A/B 模式下编辑面只走直配（§9 界面收紧）：命令只读，不打开编辑面、不落盘。
             if (SessionView.TargetCommand(text, out string targetKind, out string request))
             {
+                if (HarnessMode.IsEval(Workspace ?? ""))
+                {
+                    Notify(Localization.T("HarnessModeTitle"), Localization.T("HarnessPromptEditReadOnlyInEval"));
+                    return;
+                }
                 OpenTarget(targetKind);
                 if (request.Length == 0)
                 {

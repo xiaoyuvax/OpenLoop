@@ -44,6 +44,9 @@ namespace OpenLoop.Service.Sessions
         public bool Streaming { get; set; }
         public bool Failed { get; set; }
 
+        /// <summary>本轮各工具调用次数（评测统计用，§6.6）；运行时累计，随 Persist 落盘。</summary>
+        public Dictionary<string, int> ToolCounts { get; set; } = new(StringComparer.Ordinal);
+
         /// <summary>这一轮实际调用的模型与强度（开轮时从会话抄下来）：中途改模型只影响下一轮，
         /// 详情页靠它显示正在跑的那一轮真正在用的参数。</summary>
         public string Model { get; set; } = "";
@@ -57,6 +60,22 @@ namespace OpenLoop.Service.Sessions
 
         /// <summary>这一轮开始前的 git 快照 id，界面「撤回对话」用它恢复文件。</summary>
         public string Checkpoint { get; set; }
+
+        /// <summary>本轮收尾结果（ok/budget/stopped/error）；评测资格判定用（§6.1「正常收尾」）。</summary>
+        public string Outcome { get; set; } = "";
+
+        /// <summary>本轮成本（评测统计用）。</summary>
+        public decimal? Cost { get; set; }
+
+        /// <summary>真实任务评测（§6.3）：本轮合格且有终点快照 → gutter 显示马形图标；
+        /// 按轮次实时算出，不进聊天历史。点击由宿主按 TurnIndex 打开浮窗。</summary>
+        public bool EvalEligible { get; set; }
+
+        /// <summary>本轮在会话轮次里的下标（0 起；-1 = 未知）。宿主按它定位 case 的 sourceTurn。</summary>
+        public int EvalTurnIndex { get; set; } = -1;
+
+        /// <summary>本轮是否弹过审批/确认（§6.1「无交互」）；Ask 置位、开轮清零。</summary>
+        public bool Prompted { get; set; }
 
         /// <summary>模型结束原因（content_filter 等），界面据此解释空回复。</summary>
         public string FinishReason { get; set; }

@@ -17,6 +17,15 @@ namespace OpenLoop.Service.Loop
 
         /// <summary>上次触发时的待分诊 findings 条数，用来数「新证据」。</summary>
         public int Evidence { get; set; }
+
+        /// <summary>上次自动采纳时间（O 格式，§7.3 冷却）。</summary>
+        public string AdoptAt { get; set; }
+
+        /// <summary>自动采纳当日计数（与 Day 同一天）。</summary>
+        public int AdoptCount { get; set; }
+
+        /// <summary>上次自动采纳的候选 id。</summary>
+        public string AdoptCandidateId { get; set; }
     }
 
     /// <summary>

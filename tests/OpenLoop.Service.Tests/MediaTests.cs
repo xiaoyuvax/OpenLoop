@@ -4,6 +4,7 @@ using Xunit;
 
 namespace OpenLoop.Service.Tests
 {
+    [Collection("plugin-root")]
     public class MediaTests
     {
         [Fact]
@@ -93,23 +94,37 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void ImageToolsAreInjectedOnlyWhenAnImageModelExists()
         {
-            var settings = new OpenLoop.Service.Config.AppSettings
+            // 空设置也要没有生图模型：插件清单按工作区 + 全局根读，全局根里装着本机插件时会把它们带进来
+            string iso = Path.Combine(Path.GetTempPath(), "openloop-noplugins-" + Guid.NewGuid().ToString("N"));
+            string oldRoot = Environment.GetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT");
+            Directory.CreateDirectory(iso);
+            Environment.SetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT", iso);
+            try
             {
-                Providers =
-                [
-                    new OpenLoop.Service.Config.ProviderConfig
-                    {
-                        Name = "X", Kind = "custom",
-                        Models = ["seedream-v5-pro", "deepseek-v4-flash"]
-                    }
-                ]
-            };
-            var names = ImageTools.For(Path.GetTempPath(), settings, "seedream-v5-pro", [])
-                .Select(t => t.Name).ToList();
-            Assert.Contains("image_generate", names);
-            Assert.Contains("image_edit", names);
+                var settings = new OpenLoop.Service.Config.AppSettings
+                {
+                    Providers =
+                    [
+                        new OpenLoop.Service.Config.ProviderConfig
+                        {
+                            Name = "X", Kind = "custom",
+                            Models = ["seedream-v5-pro", "deepseek-v4-flash"]
+                        }
+                    ]
+                };
+                var names = ImageTools.For(Path.GetTempPath(), settings, "seedream-v5-pro", [])
+                    .Select(t => t.Name).ToList();
+                Assert.Contains("image_generate", names);
+                Assert.Contains("image_edit", names);
 
-            Assert.Empty(ImageTools.For(Path.GetTempPath(), new OpenLoop.Service.Config.AppSettings(), "", []));
+                // 空设置 + 隔离插件根：不应注入生图工具
+                Assert.Empty(ImageTools.For(Path.GetTempPath(), new OpenLoop.Service.Config.AppSettings(), "", []));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT", oldRoot);
+                if (Directory.Exists(iso)) Directory.Delete(iso, true);
+            }
         }
 
         [Fact]

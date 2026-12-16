@@ -10,9 +10,11 @@ namespace OpenLoop.App
         private TableLayoutPanel _header;
         private AntdUI.Label _lblTitle;
         private AntdUI.Label _lblStatus;
+        private AntdUI.Label _lblSummary;
         private TextBox _txtPreview;
         private FlowLayoutPanel _buttons;
         private AntdUI.Button _btnOpenFolder;
+        private AntdUI.Button _btnAdopt;
         private AntdUI.Button _btnClose;
 
         protected override void Dispose(bool disposing)
@@ -31,9 +33,11 @@ namespace OpenLoop.App
             _header = new TableLayoutPanel();
             _lblTitle = new AntdUI.Label();
             _lblStatus = new AntdUI.Label();
+            _lblSummary = new AntdUI.Label();
             _txtPreview = new TextBox();
             _buttons = new FlowLayoutPanel();
             _btnOpenFolder = new AntdUI.Button();
+            _btnAdopt = new AntdUI.Button();
             _btnClose = new AntdUI.Button();
 
             SuspendLayout();
@@ -55,9 +59,10 @@ namespace OpenLoop.App
 
             _detail.Dock = DockStyle.Fill;
             _detail.ColumnCount = 1;
-            _detail.RowCount = 3;
+            _detail.RowCount = 4;
             _detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _detail.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            _detail.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
             _detail.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _detail.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
             _detail.Margin = new Padding(0);
@@ -86,6 +91,12 @@ namespace OpenLoop.App
 
             _header.Controls.Add(_lblTitle, 0, 0);
             _header.Controls.Add(_lblStatus, 0, 1);
+
+            _lblSummary.Dock = DockStyle.Fill;
+            _lblSummary.Font = new Font("Segoe UI", 8.5F);
+            _lblSummary.ForeColor = UiStyle.Text;
+            _lblSummary.TextAlign = ContentAlignment.TopLeft;
+            _lblSummary.Margin = new Padding(0, 0, 0, 6);
 
             _txtPreview.Dock = DockStyle.Fill;
             _txtPreview.Multiline = true;
@@ -116,11 +127,20 @@ namespace OpenLoop.App
             _btnOpenFolder.Click += OnOpenFolder;
 
             _buttons.Controls.Add(_btnClose);
+            _buttons.Controls.Add(_btnAdopt);
             _buttons.Controls.Add(_btnOpenFolder);
 
+            _btnAdopt.Text = Localization.T("LedgerAdoptTitle");
+            _btnAdopt.Radius = 8;
+            _btnAdopt.Size = new Size(150, 32);
+            _btnAdopt.Margin = new Padding(8, 6, 0, 0);
+            _btnAdopt.Enabled = false;
+            _btnAdopt.Click += OnAdopt;
+
             _detail.Controls.Add(_header, 0, 0);
-            _detail.Controls.Add(_txtPreview, 0, 1);
-            _detail.Controls.Add(_buttons, 0, 2);
+            _detail.Controls.Add(_lblSummary, 0, 1);
+            _detail.Controls.Add(_txtPreview, 0, 2);
+            _detail.Controls.Add(_buttons, 0, 3);
 
             _root.Controls.Add(_lstReports, 0, 0);
             _root.Controls.Add(_detail, 1, 0);

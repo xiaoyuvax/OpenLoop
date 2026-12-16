@@ -131,7 +131,8 @@ namespace OpenLoop.Service.Worker
         {
             Session initiator = null;
             lock (_lock) _sessions.TryGetValue(initiatorId ?? "", out initiator);
-            string workspace = initiator?.Workspace ?? AppSettings.Load()?.Workspace ?? "";
+            // 评测会话（B 面）的工作区是沙箱：ReadSession 要能读回源会话（真实工作区）
+            string workspace = initiator?.EvalWorkspace ?? initiator?.Workspace ?? AppSettings.Load()?.Workspace ?? "";
 
             var rows = List(summary: true)
                 .Where(s => string.Equals(s.Workspace, workspace, StringComparison.OrdinalIgnoreCase))

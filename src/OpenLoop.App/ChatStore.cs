@@ -224,7 +224,8 @@ namespace OpenLoop.App
         /// </summary>
         public static List<ChatEntry> Entries(IEnumerable<ChatTurn> turns, string model = null, string effort = null)
             => EntriesFromSnapshot(
-                (turns ?? []).Select(t => (Turn: t, Transcript: Transcript(t))).ToList(), model, effort);
+                (turns ?? []).Select(t => (Turn: t, Transcript: Transcript(t))).ToList(), model, effort,
+                checkpoint: Checkpoint);
 
         /// <summary>
         /// 从浅引用快照投影（给后台写盘线程用）：UI 线程只取各字段的当前引用，深拷贝全部挪到后台。

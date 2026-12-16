@@ -161,6 +161,78 @@ namespace OpenLoop.Core.Safety
             }
         }
 
+        /// <summary>把给定 tree 还原到一个独立的目录（沙箱用：不碰真实工作区与索引）。</summary>
+        public static bool ExportTree(string workspace, string tree, string targetDir)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(tree)
+                || string.IsNullOrWhiteSpace(targetDir)) return false;
+            string index = TempIndexPath();
+            try
+            {
+                Directory.CreateDirectory(targetDir);
+                return RunGitCore(workspace, index, targetDir, ["read-tree", tree]) != null
+                    && RunGitCore(workspace, index, targetDir, ["checkout-index", "-a", "-f", "--prefix", targetDir + Path.DirectorySeparatorChar]) != null;
+            }
+            finally
+            {
+                TryDelete(index);
+            }
+        }
+
+        /// <summary>ref 是否存在（<c>rev-parse --verify --quiet</c>）。</summary>
+        public static bool RefExists(string workspace, string refName)
+            => !string.IsNullOrWhiteSpace(workspace) && !string.IsNullOrWhiteSpace(refName)
+               && RunGit(workspace, "rev-parse", "--verify", "--quiet", refName) != null;
+
+        /// <summary>按前缀列 ref 的（name, tree sha）；前缀只认 <c>refs/...</c>。</summary>
+        public static List<(string Ref, string Tree)> ListRefs(string workspace, string prefix)
+        {
+            var list = new List<(string, string)>();
+            string output = RunGit(workspace, "for-each-ref", "--format=%(refname)%09%(objectname)", prefix ?? "");
+            if (string.IsNullOrEmpty(output)) return list;
+            foreach (string raw in output.Split('\n'))
+            {
+                string line = raw.Trim();
+                int tab = line.IndexOf('\t');
+                if (tab <= 0) continue;
+                string name = line[..tab];
+                string sha = line[(tab + 1)..].Trim();
+                if (name.Length > 0 && sha.Length > 0) list.Add((name, sha));
+            }
+            return list;
+        }
+
+        /// <summary>删除一个 ref（git update-ref -d）；成功返回 true。</summary>
+        public static bool DeleteRef(string workspace, string refName)
+            => !string.IsNullOrWhiteSpace(workspace) && !string.IsNullOrWhiteSpace(refName)
+               && RunGit(workspace, "update-ref", "-d", refName) != null;
+
+        /// <summary>ref 文件最近更新时间（UTC，取 .git/&lt;ref&gt; 或 packed-refs 的 mtime）；取不到返回 null。</summary>
+        public static DateTime? RefUpdatedUtc(string workspace, string refName)
+        {
+            try
+            {
+                string gitDir = RunGit(workspace, "rev-parse", "--git-dir")?.Trim();
+                if (string.IsNullOrEmpty(gitDir)) return null;
+                string full = Path.IsPathRooted(gitDir) ? gitDir : Path.Combine(workspace, gitDir);
+                string loose = Path.Combine(full, refName.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(loose)) return File.GetLastWriteTimeUtc(loose);
+                string packed = Path.Combine(full, "packed-refs");
+                if (File.Exists(packed)) return File.GetLastWriteTimeUtc(packed);
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
+        /// <summary>读 tree 里某个 blob 的文本内容；读不到返回 null。</summary>
+        public static string ReadBlob(string workspace, string sha)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(sha)) return null;
+            return RunGit(workspace, "cat-file", "blob", sha);
+        }
+
         /// <summary>用临时索引把工作树写成 tree（git add -A 天然跳过 .gitignore）。</summary>
         private static string CaptureTree(string workspace)
         {
@@ -212,14 +284,20 @@ namespace OpenLoop.Core.Safety
             => RunGitCore(workspace, null, args);
 
         private static string RunGitWithIndex(string workspace, string indexFile, params string[] args)
-            => RunGitCore(workspace, indexFile, args);
+            => RunGitCore(workspace, indexFile, null, args);
+
+        private static string RunGitAt(string workspace, string workDir, params string[] args)
+            => RunGitCore(workspace, null, workDir, args);
 
         private static string RunGitCore(string workspace, string indexFile, string[] args)
+            => RunGitCore(workspace, indexFile, null, args);
+
+        private static string RunGitCore(string workspace, string indexFile, string workDir, string[] args)
         {
             var psi = new ProcessStartInfo
             {
                 FileName = "git",
-                WorkingDirectory = workspace,
+                WorkingDirectory = workDir ?? workspace ?? "",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,

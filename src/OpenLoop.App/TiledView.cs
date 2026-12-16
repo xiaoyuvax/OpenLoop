@@ -77,6 +77,12 @@ namespace OpenLoop.App
         /// </summary>
         internal Func<object, bool> HostPromote { get; set; }
 
+        /// <summary>宿主注入：按会话 id 查标题（会话 id 链接悬停提示用）。</summary>
+        internal Func<string, string> SessionTitle { get; set; }
+
+        /// <summary>宿主注入：按会话 id 切到对应会话，返回是否找到。</summary>
+        internal Func<string, bool> OpenSessionById { get; set; }
+
         /// <summary>启用中的技能命令（按工作区缓存 30 秒，与主输入框同一份来源）。</summary>
         private static readonly Dictionary<string, (DateTime At, IReadOnlyList<(string Command, string Description)> Items)>
             SkillCache = new(StringComparer.OrdinalIgnoreCase);
@@ -398,6 +404,7 @@ namespace OpenLoop.App
                 BackColor = UiStyle.Surface
             };
             chat.ChatFont = AppFont.Chat();
+            chat.SessionTitle = id => SessionTitle?.Invoke(id);
             chat.FlashInterval = SessionView.FlashIntervalMs(WorkspaceOf(item));
             // 先把渲染压住再 Bind：Bind 会整表重建一次，此刻方块的尺寸还没定下来（没排过版），
             // 那一趟渲染纯属白做。布局停手时由 ReleaseHold 按最终尺寸一次性渲染。
@@ -405,7 +412,15 @@ namespace OpenLoop.App
             chat.Bind(tile.Mirror);
             // 方块正文里的链接/表格都要在侧栏里展示：方块放不下侧栏，先挂回普通标签页再交给原视图处理
             // （延后一轮：别在方块自己的事件派发里把方块拆了）
-            chat.LinkClicked += (_, e) => FromTile(item, v => v.OpenLinkFromTile(e), l => l.OpenLinkFromTile(e));
+            chat.LinkClicked += (_, e) =>
+            {
+                if (e.Kind == ChatTextStyler.ChatLinkKind.Session)
+                {
+                    if (!(OpenSessionById?.Invoke(e.Target) ?? false)) NotifyUnhandled(Localization.T("找不到会话") + "：" + e.Target);
+                    return;
+                }
+                FromTile(item, v => v.OpenLinkFromTile(e), l => l.OpenLinkFromTile(e));
+            };
             chat.TableAppClicked += (_, e) => FromTile(item, v => v.OpenTableFromTile(e), l => l.OpenTableFromTile(e));
             // 「工作中…」胶囊的右键菜单（催促 / 让他收尾）：菜单要弹在用户眼前，先挂回标签页再交给真实视图
             chat.ThinkingMenuRequested += (_, _) => FromTile(item, v => v.ShowThinkingMenu(), l => l.ShowThinkingMenu());

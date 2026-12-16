@@ -29,5 +29,30 @@ namespace OpenLoop.App.Tests
         public void OtherShapeMightWork_only_when_the_other_state_shape_is_asked_for(
             int code, string body, bool sentObject, bool expected)
             => Assert.Equal(expected, DecisionEngine.OtherShapeMightWork(code, body, sentObject));
+
+        [Fact]
+        public void ValidateCriteria_rejects_empty_option_names_before_the_call()
+        {
+            // 空选项名会被远端 400「option names must be non-empty」拒掉（筛选可Puppet核验项曾整体失败）
+            var bad = new Dictionary<string, string> { ["visual"] = "视觉", [""] = "非视觉" };
+            var ex = Assert.Throws<InvalidOperationException>(() => DecisionEngine.ValidateCriteria(bad));
+            Assert.Contains("非空", ex.Message);
+
+            var ok = new Dictionary<string, string> { ["visual"] = "视觉", ["nonvisual"] = "非视觉" };
+            Assert.Same(ok, DecisionEngine.ValidateCriteria(ok));
+            Assert.Null(DecisionEngine.ValidateCriteria(null));
+        }
+
+        [Fact]
+        public void Verify_criteria_have_non_empty_option_names()
+        {
+            // 第 1/2 轮判据的选项名就是返回的 choice 取值，必须非空
+            foreach (var name in LedgerForm.VerifyCriteriaKind.Keys)
+                Assert.False(string.IsNullOrWhiteSpace(name), "VerifyCriteriaKind 有空选项名");
+            foreach (var name in LedgerForm.VerifyCriteriaGate.Keys)
+                Assert.False(string.IsNullOrWhiteSpace(name), "VerifyCriteriaGate 有空选项名");
+            Assert.Same(LedgerForm.VerifyCriteriaKind, DecisionEngine.ValidateCriteria(LedgerForm.VerifyCriteriaKind));
+            Assert.Same(LedgerForm.VerifyCriteriaGate, DecisionEngine.ValidateCriteria(LedgerForm.VerifyCriteriaGate));
+        }
     }
 }

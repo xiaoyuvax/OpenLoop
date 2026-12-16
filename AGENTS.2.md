@@ -87,7 +87,7 @@
 ## §6 Hook / Mcp 扩展
 
 - 安装层：`%APPDATA%\OpenLoop\hooks\<id>\hook.json`（`command` / `args` / `timeoutMs`）与 `%APPDATA%\OpenLoop\mcp\<id>\mcp.json`（`url` 或 `command`/`args`、`keyEnv`/`keyFile`、`timeoutMs`），各一份独立清单，不写在 `plugin.json` 里。
-- 读写走 `ExtensionStore`，运行时装载走 `ExtensionCatalog`（`src\OpenLoop.Service\Plugins\`）；根路径由 `AppPaths.HooksRoot` / `McpRoot` 给出（可用 `OPENLOOP_HOOKS_ROOT` / `OPENLOOP_MCP_ROOT` 覆盖）。
+- 读写走 `ExtensionStore`，运行时装载走 `ExtensionCatalog`（`src\OpenLoop.Service\Plugins\`）；根路径由 `AppPaths.HooksRoot` / `McpRoot` 给出（可用 `OPENLOOP_HOOKS_ROOT` / `OPENLOOP_MCP_ROOT` 覆盖）。插件清单的全局根 `PluginCatalog.GlobalRoot` 同样可用 `OPENLOOP_PLUGINS_ROOT` 覆盖（测试隔离用）。
 - 激活层：账本特征 `hook.<id>` / `mcp.<id>`，与 skill 同一套「在不在激活集」语义。Worker（`WorkerSessionService`）与 Loop（`LoopSessionHost.Run`）开轮都按激活集装载，没激活的一个都不接；拿不到激活集时与其余 harness 同口径（全部关闭）。
 - 装不等于用：`ListObjects` 时按安装现状登记特征并清掉已卸载的引用（`RegisterFeatures` / `Prune`），但新装的不自动启用。
 - 界面：设置页「挂钩」「MCP」两页管安装（全局，无工作区副本）；Harness 配置窗口的「挂钩」「MCP」两页管本工作区启停，没有参数与恢复默认（参数在安装清单里）。
@@ -192,6 +192,7 @@
 - ReadSession 跨进程读 Worker 会话：`LoopSessionHost.ReadSession` 经 `WorkerSessions`（`IWorkerSessionSource`，`src\OpenLoop.Service\Loop\WorkerSessionReader.cs`）先读 A 的 `/api/sessions` 实时快照（运行中轮次、状态、步数都是最新的），A 不在线或超时（10 秒）才退回 `chats/index.json` + 对话文件。读边界仍按 `LoopScope`（本会话工作区 + 沿 `SessionLineage` 回溯的来源工作区 + 安装/配置路径），范围外只给标题。壳内 Loop（`LoopView.ReadSessions`）用同一份 `WorkerSessionReader`。新增会话查阅路径一律走它。
 - 宿主拼的首条提示一律按宿主消息落进会话：会话由用户触发、但首条文本是宿主写的（账本「启动处理会话/启动分诊」、Harness 辅助配置、Loop 的 `/review` 清单、协作派活 brief 等），必须走 `noticeKind`（壳侧 `SessionView.PostNotice`、Service 侧 `Send(..., noticeKind:)`），界面按「宿主提示/协作提示」折成一行、淡黄底；用户自己敲的内容仍走普通用户消息。
 - 会话标题只由 `SessionTitles` 生成，触发点在 A/I 的收尾与懒建会话：`SessionTitles.TryAuto`（提示词、输入挑选 `Dialog`、清洗 `Clean`、兜底 `Fallback`、预算 `MaxAttempts`）一份逻辑，Worker（写 `chats/index.json`）与 Loop（写 `loops.json`）各自只给「怎么回显、怎么落盘」。
+- findings 处理会话回写 `done` 前必须给证据链：引用提交号或 `git diff` 行号证明改动真的在工作树/HEAD；只确认「代码里存在」不算数——还要验证该代码真的拦得住原始 case（F-7f6eb519 曾被判据被 `store.Current` 空值短路而失效，done 与效果脱节后复发）。接手同一 finding 先读上一条 triage note，避免处理会话互相覆盖。
 - 宿主提示轮（`/complain` 的用户反馈、账本派单）也是对话内容——单轮提示会话常常没有普通用户轮，按「只取普通轮」筛就永远没有输入；占位标题（`IsPlaceholder`：短前缀 + 空格 + 时:分）不算已有标题，失败按预算重试、用尽后用首条需求兜底。新增标题相关入口一律走这套。
 - 宿主接线层共用 `ReasonerWiring`（Service/Models）：OnNotice / OnNativeTool / OnProgress / ShouldStop 接线与原生工具步骤记录只在这一份；Worker、Loop、旁路、演进 runner 都经 `ReasonerWiring.Attach`。新增通知通道只改这里。
 - 进程内 Puppet 调用与端口请求走同一条分发路径：`PuppetWebServer.ProcessWebRequest` 是唯一的分发瀑布，`PuppetHub` 只是它的 typed 门面——B 面 `/appagent/*`、A 面 `/agent/*` 与进程内 `Puppet(target=self)` 共用同一套路由、鉴权、实例级串行与审计，不存在第二套执行器。新增 Puppet 能力只加在 Hub 这一条路上。

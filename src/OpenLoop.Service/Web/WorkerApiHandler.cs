@@ -206,6 +206,31 @@ namespace OpenLoop.Service.Web
                 });
             }
 
+            // 真实任务评测（§6.4/§6.5）：从 A 轮快照建 case 并起 B 面沙箱会话；清理过期快照 ref
+            if (parts.Length >= 2 && parts[1] == "eval")
+            {
+                if (method == "POST" && parts.Length == 3 && parts[2] == "start")
+                {
+                    var body = ReadBody<EvalStartRequest>(req);
+                    if (body == null || string.IsNullOrWhiteSpace(body.SourceSession))
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var (caseId, bSessionId) = _host.StartEvalCase(
+                        body.SourceSession, body.Turn, body.CandidateId ?? "", body.Model, body.Effort, out string error);
+                    if (string.IsNullOrWhiteSpace(caseId) || string.IsNullOrWhiteSpace(bSessionId))
+                        return Json(req, new { ok = false, error = error ?? "建 case 失败" }, 400);
+                    return Json(req, new { ok = true, caseId, bSessionId }, 200);
+                }
+                if (method == "POST" && parts.Length == 3 && parts[2] == "cleanup")
+                {
+                    var body = ReadBody<WorkspaceRequest>(req);
+                    if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    var result = OpenLoop.Service.Eval.EvalCleanup.Run(body.Workspace);
+                    return Json(req, new { ok = true, removedEvalRefs = result.RemovedEvalRefs, removedHistoryRefs = result.RemovedHistoryRefs }, 200);
+                }
+                return NotFound(req);
+            }
+
             // 别的路径一律不认（/api/loop/* 由反代处理器接走），交给后面的处理器
             if (parts.Length < 2 || parts[1] != "sessions") return false;
 
@@ -647,6 +672,20 @@ namespace OpenLoop.Service.Web
 
             /// <summary>会话类型：worker（默认）| bot。Bot 壳建会话时传 bot（落盘到工作区、裁工具）。</summary>
             public string Mode { get; set; }
+        }
+
+        private sealed class EvalStartRequest
+        {
+            public string SourceSession { get; set; }
+            public int Turn { get; set; }
+            public string CandidateId { get; set; }
+            public string Model { get; set; }
+            public string Effort { get; set; }
+        }
+
+        private sealed class WorkspaceRequest
+        {
+            public string Workspace { get; set; }
         }
 
         private sealed class ModelRequest

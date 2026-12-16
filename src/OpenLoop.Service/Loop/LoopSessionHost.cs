@@ -184,6 +184,20 @@ namespace OpenLoop.Service.Loop
             }
         }
 
+        /// <summary>内存中活动会话的轮次 Checkpoint（快照清理时按引用保留，F-5540e2be）。</summary>
+        public IEnumerable<string> ActiveCheckpoints()
+        {
+            lock (_lock)
+            {
+                foreach (var session in _sessions.Values)
+                {
+                    if (session.HistoryReleased) continue;
+                    foreach (var turn in session.Turns)
+                        if (!string.IsNullOrWhiteSpace(turn.Checkpoint)) yield return turn.Checkpoint;
+                }
+            }
+        }
+
         /// <summary>按对话文件把轮次投影进 session.Turns（Create 冷启动与空闲释放后的 HydrateTurns 共用这一份）。</summary>
         private static void AppendEntries(Session session, IReadOnlyList<ChatEntry> entries)
         {
@@ -204,6 +218,8 @@ namespace OpenLoop.Service.Loop
                     SuppressUi = entry.SuppressUi,
                     // 轮内宿主消息（后台回调 / 压缩摘要）随对话落盘：不读回来，重开 Loop 会话后这段回调就整段消失
                     Notes = entry.Notes ?? [],
+                    // 撤回快照：读回来才能撤回重启前的旧轮（F-5540e2be）
+                    Checkpoint = entry.Checkpoint ?? "",
                     Reasoning = entry.Reasoning ?? "",
                     ToolLines = entry.ToolLines ?? "",
                     ToolDetails = entry.ToolDetails?.ToList() ?? [],

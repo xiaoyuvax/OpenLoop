@@ -5,7 +5,7 @@ namespace OpenLoop.Core.Store
     /// <summary>
     /// 工作区的 Harness 生效方式（.openloop/loop/harness.json）：
     /// direct = 用户直配，改动下一个会话直接生效；
-    /// eval = A/B 评测，Prompt / AGENTS.md 的改动先暂存为候选包，过考核题并严格更好才激活。
+    /// eval = A/B 评测：Prompt / AGENTS.md 的改动先暂存为候选包，由真实任务评测（case）对比后采纳。
     /// </summary>
     public static class HarnessMode
     {

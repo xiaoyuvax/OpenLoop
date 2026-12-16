@@ -160,7 +160,9 @@ public sealed class ReasonerTests
         {
             StreamIdleTimeout = TimeSpan.FromMilliseconds(200),
             StreamStallLimit = 2,
-            FirstResponseTimeout = TimeSpan.FromSeconds(5)
+            FirstResponseTimeout = TimeSpan.FromSeconds(5),
+            // 退避起步调小：并行全量跑时 1s 起步会让第二次重发落在 3 秒窗口外（F-f35c9c3a）
+            RetryBaseDelayMs = 50
         };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 
@@ -183,7 +185,9 @@ public sealed class ReasonerTests
         {
             FirstResponseTimeout = TimeSpan.FromMilliseconds(200),
             StreamIdleTimeout = TimeSpan.FromMilliseconds(200),
-            StreamStallLimit = 2
+            StreamStallLimit = 2,
+            // 退避起步调小：并行全量跑时 1s 起步 + 2s 第二档会把第二次重发推到 3 秒窗口外（F-f35c9c3a）
+            RetryBaseDelayMs = 50
         };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 

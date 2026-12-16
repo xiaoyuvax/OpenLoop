@@ -48,6 +48,12 @@ namespace OpenLoop.Core.Reasoning
         public int TransientRetryLimit { get; set; } = 8;
 
         /// <summary>
+        /// 正文/首包类重试退避的起步间隔（毫秒）：默认 1000（1s、2s、4s…按 <see cref="BackoffDelayMs(int)"/> 封顶 30s）。
+        /// 只给计时用例调小用：并行全量跑时 3 秒窗口等不到第二次退避（F-f35c9c3a），别靠加长断言阈值掩盖。
+        /// </summary>
+        public int RetryBaseDelayMs { get; set; } = 1000;
+
+        /// <summary>
         /// 模型把聊天模板标记泄进正文并退化成复读时的提示。这种输出是确定性的，重发只会再来一遍。
         /// </summary>
         internal const string DegenerateMessage =
@@ -434,7 +440,7 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>重试前先报进度，再按指数退避等待；等待期间每秒刷新剩余秒数。只有取消令牌能中断。</summary>
         private async Task RetryLaterAsync(int attempt, string reason, CancellationToken ct, TimeSpan? delay = null)
         {
-            var deadline = DateTime.UtcNow + (delay ?? TimeSpan.FromMilliseconds(BackoffDelayMs(attempt)));
+            var deadline = DateTime.UtcNow + (delay ?? TimeSpan.FromMilliseconds(BackoffDelayMs(attempt, RetryBaseDelayMs)));
             while (true)
             {
                 TimeSpan left = deadline - DateTime.UtcNow;
@@ -484,8 +490,12 @@ namespace OpenLoop.Core.Reasoning
         }
 
         /// <summary>指数退避：1s、2s、4s…封顶 30s。</summary>
-        internal static int BackoffDelayMs(int attempt)
-            => (int)Math.Min(30_000, 1000d * Math.Pow(2, Math.Clamp(attempt - 1, 0, 5)));
+        internal static int BackoffDelayMs(int attempt, int baseMs = 1000)
+        {
+            int basis = Math.Max(1, baseMs);
+            double delay = basis * Math.Pow(2, Math.Clamp(attempt - 1, 0, 5));
+            return (int)Math.Min(Math.Min(30_000, basis * 32d), delay);
+        }
 
         private static InvalidOperationException ApiError(int code, string phrase, string body)
             => new($"模型接口返回 {code} {phrase}：{ErrorBriefWithType(body)}");

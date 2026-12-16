@@ -74,10 +74,49 @@ namespace OpenLoop.Service.Worker
         {
             if (string.IsNullOrEmpty(line) || line.Length <= MaxLength) return line ?? "";
             for (int i = MaxLength - 1; i >= MaxLength - 6; i--)
-                if (ClauseBreaks.Contains(line[i])) return line[..i].TrimEnd();
+                if (ClauseBreaks.Contains(line[i])) return Balance(line[..i].TrimEnd());
             int cut = MaxLength;
             while (cut > 0 && IsWordChar(line[cut - 1])) cut--;
-            return (cut > 0 ? line[..cut] : line[..MaxLength]).TrimEnd();
+            return Balance((cut > 0 ? line[..cut] : line[..MaxLength]).TrimEnd());
+        }
+
+        /// <summary>
+        /// 截断后括号/引号未闭合（「对 Loop 表现不满（会话「对」）就退回最外层未闭合的开括号之前，
+        /// 别把半截嵌套引号留在标题里（F-28514200）。
+        /// </summary>
+        private static string Balance(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+            var stack = new List<(char Open, int At)>();
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (OpenOf(c)) stack.Add((c, i));
+                else if (CloseOf(c, out char open))
+                {
+                    if (stack.Count > 0 && stack[^1].Open == open) stack.RemoveAt(stack.Count - 1);
+                    else if (stack.Count > 0) return text[..stack[0].At].TrimEnd();
+                }
+            }
+            if (stack.Count == 0) return text;
+            string head = text[..stack[0].At].TrimEnd();
+            return head.Length > 0 ? head : text;
+        }
+
+        private static bool OpenOf(char c) => c is '（' or '「' or '“' or '‘' or '(' or '[';
+
+        private static bool CloseOf(char c, out char open)
+        {
+            open = c switch
+            {
+                '）' or ')' => c == '）' ? '（' : '(',
+                '」' => '「',
+                '”' => '“',
+                '’' => '‘',
+                ']' => '[',
+                _ => '\0'
+            };
+            return open != '\0';
         }
 
         private const string ClauseBreaks = "，、；：,;:。 ";

@@ -100,8 +100,8 @@ namespace OpenLoop.Core.OpenCode
             "[protocol]\nThe host's tools are reached only through the text protocol: print one line " +
             "tool-call: {\"tool\":\"<name>\",\"args\":{...}} and the application executes it and sends you " +
             "tool-result: {...} as the next message. Native tool calls, where this session has them, are a narrower " +
-            "runtime surface (file read/search/shell) and never reach the host's own tools — ProposeTask, " +
-            "RecordFinding, ReadEvidence, AskUser and the rest exist only as text-protocol lines. Never claim " +
+            "runtime surface (file read/search/shell) and never reach the host's own tools — RecordFinding, " +
+            "ReadEvidence, AskUser and the rest exist only as text-protocol lines. Never claim " +
             "that tools are unavailable, and never mention a rejected native call in your answer.\n" +
             "Where this call has native tools, file read/search is fine; other native results are disposable: the " +
             "runtime session is deleted when it ends, so a native command moved to the background never reports " +

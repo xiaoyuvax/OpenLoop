@@ -195,12 +195,16 @@ namespace OpenLoop.Service.Loop
 
             lock (CandidateGate)
             {
+                SelfHeal(workspace);
                 var meta = CandidateStore.ReadMeta(workspace, candidateId)
                            ?? throw new InvalidOperationException("候选不存在：" + candidateId);
                 if (meta.Status is CandidateStore.StatusAdopted or CandidateStore.StatusDropped)
                     throw new InvalidOperationException($"候选 {meta.Id} 状态为 {meta.Status}，不能采纳");
                 if (meta.Status == CandidateStore.StatusStale)
                     throw new InvalidOperationException($"候选 {meta.Id} 已过期（目标号被占用），请基于当前线重新生成");
+                // §7.2：任何有有效评测报告的候选才能采纳
+                if (EvalReportStore.ForCandidate(workspace, meta.Id).Count == 0)
+                    throw new InvalidOperationException($"候选 {meta.Id} 还没有有效评测报告，不能采纳");
 
                 var candidate = CandidateStore.ReadActivation(workspace, candidateId)
                                 ?? throw new InvalidOperationException("候选文件缺失：" + candidateId);

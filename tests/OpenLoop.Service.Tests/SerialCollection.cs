@@ -53,4 +53,10 @@ namespace OpenLoop.Service.Tests
     public sealed class WorkspaceLeaseCollection
     {
     }
+
+    /// <summary>插件清单全局根可用环境变量 <c>OPENLOOP_PLUGINS_ROOT</c> 覆盖（进程级）：改它的用例串行跑，免得彼此或别的插件用例互相看到对方的根。</summary>
+    [CollectionDefinition("plugin-root", DisableParallelization = true)]
+    public sealed class PluginRootCollection
+    {
+    }
 }

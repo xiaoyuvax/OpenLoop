@@ -281,11 +281,12 @@ namespace OpenLoop.App
         /// <summary>关掉「网页」页：销毁 WebView2 实例释放内存，再用时由 ShowBrowser 重建。</summary>
         public void CloseBrowserPage()
         {
-            if (BrowserSlot == null) return;
+            // 视图已被 Dispose（关标签时先释放视图再关浏览器）：控件树已随视图销毁，别再碰侧栏控件
+            if (IsDisposed || BrowserSlot == null) return;
             int selected = SideTabs.SelectIndex;
             // 标签已经被收起（实例还留着）时不再摘一次，否则删掉的是别人
-            if (SideTabs.Items.Count > BrowserPage) SideTabs.Items.RemoveAt(BrowserPage);
-            if (_filePage > BrowserPage) _filePage--;
+            if (!_browserTabHidden && SideTabs.Items.Count > BrowserPage) SideTabs.Items.RemoveAt(BrowserPage);
+            if (!_browserTabHidden && _filePage > BrowserPage) _filePage--;
             var browser = BrowserSlot;
             BrowserSlot = null;
             SideHost.Controls.Remove(browser);

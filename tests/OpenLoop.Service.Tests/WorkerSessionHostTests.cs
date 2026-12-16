@@ -653,6 +653,41 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public async Task Turn_checkpoint_and_system_hint_notes_survive_reopen()
+        {
+            // F-5540e2be：撤回快照 sha 随对话落盘，重开（进程重启）后旧轮仍能撤回；
+            // F-68ad7d3b：护栏注入的「（系统提示）」消息要落成一条宿主提示行（Notes），界面才看得见。
+            var host = NewHost((request, ct) =>
+            {
+                request.Started?.Invoke(new WorkerRunContext { Checkpoint = "abc123" });
+                return Task.FromResult(new WorkerRunResult
+                {
+                    Outcome = "ok",
+                    FinalAnswer = "done",
+                    Steps = 1,
+                    Transcript =
+                    [
+                        new LlmMessage("user", "hi"),
+                        new LlmMessage("user", "（系统提示）已用 30 步。先用一句话写下「现在能回答什么、还缺什么」；缺的不是必需信息就直接收尾。"),
+                        new LlmMessage("assistant", "done")
+                    ]
+                });
+            });
+            var session = host.Create(_workspace, "m", "", () => new AppSettings(), "ckpt01");
+            host.Send(session.Id, "task", "hi");
+            await WaitAsync(() => ChatHistory.Read(_workspace, "ckpt01") is [var saved] && saved.Assistant == "done");
+            var entry = Assert.Single(ChatHistory.Read(_workspace, "ckpt01"));
+            Assert.Equal("abc123", entry.Checkpoint);
+            Assert.Contains(entry.Notes, n => n.Kind == "host" && n.Text.StartsWith("（系统提示）"));
+
+            var reopened = NewHost((_, _) => Task.FromResult(new WorkerRunResult { Outcome = "ok" }))
+                .Create(_workspace, "m", "", () => new AppSettings(), "ckpt01");
+            var turn = Assert.Single(reopened.Turns);
+            Assert.Equal("abc123", turn.Checkpoint);
+            Assert.Contains(turn.Notes, n => n.Kind == "host" && n.Text.StartsWith("（系统提示）"));
+        }
+
+        [Fact]
         public async Task A_running_turn_is_on_disk_before_it_finishes()
         {
             var gate = new TaskCompletionSource<WorkerRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);

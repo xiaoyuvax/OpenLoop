@@ -167,7 +167,9 @@ namespace OpenLoop.App
             _chat.UndoRequested += OnChatUndo;
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
+            _chat.SessionTitle = id => (FindForm() as MainForm)?.SessionTitleById(id);
             _chat.TableAppClicked += OnChatTableAppClicked;
+            _chat.EvalTagClicked += OnChatEvalTagClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;
             _chat.ThinkingActionClicked += (_, _) => SendThinking(ThinkingFinishText);
             _chat.ThinkingMenuRequested += OnChatThinkingMenu;
@@ -245,7 +247,7 @@ namespace OpenLoop.App
             _tips.SetToolTip(_lblDef, Localization.T("点击打开Harness配置"));
             _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
             _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
-            _tips.SetToolTip(_lblTasks, Localization.T("点击查看考核题"));
+            _tips.SetToolTip(_lblTasks, Localization.T("点击查看候选列表"));
             _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteWorkspaceHint"));
             _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveWorkspaceHint"));
             _tips.SetToolTip(_switchDSecurityReview, Localization.T("SecurityReviewWorkspaceHint"));
@@ -652,6 +654,197 @@ namespace OpenLoop.App
             Browser.LoopAppTable(table, "float");
         }
 
+        /// <summary>本轮已自动弹过一次浮窗的轮次（按轮次下标记，不持 turn 引用，避免长期会话留着一串旧轮；用户点忽略也记在这里）。</summary>
+        private readonly HashSet<int> _evalOffered = [];
+
+        /// <summary>首次侦测到合格轮：自动弹浮窗征询（§6.3）；忽略后不再弹，图标仍在、点图标可再开。</summary>
+        private void OfferEvalPopupIfNeeded()
+        {
+            var turns = Session?.Book?.Turns;
+            if (turns == null || turns.Count == 0) return;
+            // 末尾倒扣到最近一条用户轮：绝大多数情况就是最后一条，免得整表 LINQ 扫描
+            ChatTurn turn = null;
+            int index = -1;
+            for (int i = turns.Count - 1; i >= 0; i--)
+            {
+                if (turns[i]?.User != null) { turn = turns[i]; index = i; break; }
+            }
+            if (turn == null || !turn.EvalEligible) return;
+            int key = turn.EvalTurnIndex >= 0 ? turn.EvalTurnIndex : index;
+            if (key < 0 || !_evalOffered.Add(key)) return;
+            BeginInvoke(new Action(() => OnChatEvalTagClicked(this, new ChatEvalTagClickedEventArgs(
+                new ChatFlowItem(turn, ChatFlowItemKind.User)))));
+        }
+
+        /// <summary>点击轮次 gutter 马形图标（§6.3）：贴图标弹出候选选择浮层（无标题栏/无任务栏、跟随图标坐标、失焦即关）。</summary>
+        private void OnChatEvalTagClicked(object sender, ChatEvalTagClickedEventArgs e)
+        {
+            var turn = e?.Item?.Turn;
+            if (turn == null) return;
+            string workspace = Session?.Workspace ?? "";
+            if (!Directory.Exists(workspace)) return;
+            var candidates = CandidateStore.List(workspace)
+                .Where(c => c.Status is not (CandidateStore.StatusStale or CandidateStore.StatusDropped or CandidateStore.StatusAdopted))
+                .ToList();
+            if (candidates.Count == 0)
+            {
+                Notify(Localization.T("真实任务评测"), Localization.T("还没有候选：先在记忆账本 Harness 页生成"), error: true);
+                return;
+            }
+            ShowEvalCandidatePopup(workspace, candidates, EvalIconAnchor(turn), picked => _ = StartEvalForTurnAsync(turn, picked));
+        }
+
+        /// <summary>浮层确认后：调 /api/eval/start 从该轮快照建 case 并起 B 面会话。</summary>
+        private async Task StartEvalForTurnAsync(ChatTurn turn, string candidateId)
+        {
+            int index = turn.EvalTurnIndex >= 0 ? turn.EvalTurnIndex : IndexOfTurn(turn);
+            try
+            {
+                var (ok, caseId, bSessionId, error) = await Client.StartEvalAsync(
+                    Session.Id, index, candidateId, _model, _effort);
+                if (!ok)
+                {
+                    Notify(Localization.T("真实任务评测"), error ?? Localization.T("发起失败"), error: true);
+                    return;
+                }
+                Notify(Localization.T("真实任务评测"), string.Format(Localization.T("已发起评测：case {0}，B 会话 {1}"), caseId, bSessionId));
+            }
+            catch (Exception ex)
+            {
+                Notify(Localization.T("真实任务评测"), ex.Message, error: true);
+            }
+        }
+
+        /// <summary>Book 里某轮的引用下标（IReadOnlyList 没有 IndexOf；找不到返回 -1）。</summary>
+        private int IndexOfTurn(ChatTurn turn)
+        {
+            var turns = Session?.Book?.Turns;
+            if (turns == null) return -1;
+            for (int i = 0; i < turns.Count; i++)
+                if (ReferenceEquals(turns[i], turn)) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// 浮层：默认该线最新候选，可改选该线任一候选；每个候选显示「有效评测 n · 胜 a / 负 b / 平 c」，
+        /// 样本少标「样本不足」；按钮「开始评测」「忽略」。贴 anchor（屏幕坐标，马形图标位置）弹出：
+        /// 无标题栏、不进任务栏、失焦即关；关闭即隐藏本次（图标仍在，点图标可再开）。
+        /// </summary>
+        private void ShowEvalCandidatePopup(string workspace, List<CandidateMeta> candidates, Point anchor, Action<string> onPick)
+        {
+            CloseEvalPopup();
+            var popup = new Form
+            {
+                Text = Localization.T("选择候选"),
+                StartPosition = FormStartPosition.Manual,
+                FormBorderStyle = FormBorderStyle.None,
+                MinimizeBox = false,
+                MaximizeBox = false,
+                ShowInTaskbar = false,
+                TopMost = true,
+                ClientSize = new Size(480, 320),
+                BackColor = UiStyle.Surface
+            };
+            var list = new ListBox
+            {
+                Dock = DockStyle.Fill,
+                IntegralHeight = false,
+                Font = new Font("Segoe UI", 9F)
+            };
+            // 报告只读一次目录：候选多时别每个候选都把全部报告反序列化一遍（UI 线程）
+            var allReports = EvalReportStore.List(workspace);
+            foreach (var meta in candidates)
+            {
+                var reports = EvalReportStore.ForCandidate(allReports, meta.Id);
+                var (wins, losses, ties) = OpenLoop.Service.Loop.AutoAdopt.Tally(reports);
+                int valid = reports.Count;
+                string sample = valid < 5 ? " · " + Localization.T("样本不足") : "";
+                list.Items.Add($"{meta.Id} · v{meta.Version} · {meta.Status} · 有效评测 {valid} · 胜 {wins} / 负 {losses} / 平 {ties}{sample}");
+            }
+            list.SelectedIndex = candidates.Count - 1;
+            var buttons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 44,
+                FlowDirection = FlowDirection.RightToLeft,
+                Padding = new Padding(8, 6, 8, 6)
+            };
+            string picked = null;
+            var ignore = new AntdUI.Button { Text = Localization.T("忽略"), Radius = 8, Size = new Size(80, 32) };
+            var ok = new AntdUI.Button { Text = Localization.T("开始评测"), Radius = 8, Size = new Size(96, 32), Margin = new Padding(8, 0, 0, 0) };
+            ignore.Click += (_, _) => popup.Close();
+            ok.Click += (_, _) =>
+            {
+                if (list.SelectedIndex >= 0) picked = candidates[list.SelectedIndex].Id;
+                popup.Close();
+            };
+            list.DoubleClick += (_, _) =>
+            {
+                if (list.SelectedIndex >= 0) picked = candidates[list.SelectedIndex].Id;
+                popup.Close();
+            };
+            popup.KeyPreview = true;
+            popup.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) popup.Close(); };
+            buttons.Controls.Add(ignore);
+            buttons.Controls.Add(ok);
+            popup.Controls.Add(list);
+            popup.Controls.Add(buttons);
+            popup.Deactivate += (_, _) => popup.Close();
+            // 贴马形图标坐标：优先放图标右侧，出屏翻到左侧并钳回屏幕工作区
+            var work = Screen.FromPoint(anchor).WorkingArea;
+            var size = popup.Size;
+            int x = anchor.X + 12;
+            if (x + size.Width > work.Right) x = Math.Max(work.Left, anchor.X - 12 - size.Width);
+            int y = Math.Clamp(anchor.Y, work.Top, Math.Max(work.Top, work.Bottom - size.Height));
+            popup.Location = new Point(Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - size.Width)), y);
+            popup.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_evalPopup, popup)) _evalPopup = null;
+                if (picked != null) onPick?.Invoke(picked);
+            };
+            _evalPopup = popup;
+            popup.Show(FindForm());
+        }
+
+        /// <summary>当前打开的评测候选浮层（同一时刻只开一个；失焦/忽略/确认都会关掉）。</summary>
+        private Form _evalPopup;
+
+        private void CloseEvalPopup()
+        {
+            if (_evalPopup == null || _evalPopup.IsDisposed) { _evalPopup = null; return; }
+            var popup = _evalPopup;
+            _evalPopup = null;
+            popup.Close();
+            popup.Dispose();
+        }
+
+        /// <summary>
+        /// 马形图标的屏幕锚点（§6.3「跟随图标坐标」）：ChatFlow 的点击事件只带条目不带坐标，
+        /// 在聊天控件左侧 gutter 列上按 y 扫描 HitTest，找到该轮条目所在行的顶部；找不到退回聊天控件左下角。
+        /// </summary>
+        private Point EvalIconAnchor(ChatTurn turn)
+        {
+            try
+            {
+                if (_chat.IsHandleCreated && _chat.Visible && turn != null)
+                {
+                    int step = Math.Max(4, (int)Math.Round(_chat.DeviceDpi / 96.0 * 4));
+                    for (int y = 0; y < _chat.ClientSize.Height; y += step)
+                    {
+                        var screen = _chat.PointToScreen(new Point(8, y));
+                        var hit = _chat.HitTest(screen);
+                        if (hit?.Turn != null && ReferenceEquals(hit.Turn, turn)) return screen;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return _chat.IsHandleCreated
+                ? _chat.PointToScreen(new Point(8, Math.Max(0, _chat.ClientSize.Height - 24)))
+                : Cursor.Position;
+        }
+
         /// <summary>目标面板 gutter 表格图标 → 宿主直渲：与聊天区表格标签同一路径（LoopAppTable 内部按 openui 模板渲染成 html 表格）。</summary>
         private void OpenTableInLoopApp(string table)
         {
@@ -760,9 +953,25 @@ namespace OpenLoop.App
                 if (!Browser.Navigate(e.Target, out string urlError)) Notify(Localization.T("无法打开网址"), urlError, error: true);
                 return;
             }
+            if (e.Kind == ChatTextStyler.ChatLinkKind.Session)
+            {
+                OpenSessionLink(e.Target);
+                return;
+            }
 
             if (ChatPathActions.HandleClick(this, e.Target, Session?.Workspace ?? "")) return;
             ShowFilePage(e.Target);
+        }
+
+        /// <summary>会话 id 链接：交给宿主按 id 切到对应会话（Worker 或 Loop）。</summary>
+        private void OpenSessionLink(string sessionId)
+        {
+            if (FindForm() is MainForm main)
+            {
+                if (!main.OpenSessionById(sessionId))
+                    Notify(Localization.T("找不到会话"), sessionId, error: true);
+                return;
+            }
         }
 
         /// <summary>把本地文件显示在右侧「文件」页（聊天区链接、后台日志路径都走这里）；读不了再问是否用系统程序打开。</summary>
@@ -1246,8 +1455,9 @@ namespace OpenLoop.App
             _btnRollback.Visible = eval;
             _btnRule.Visible = eval;   // 新增规则与演进同组：直配下规则走「Harness 配置」窗体
             _lblCandidate.Visible = eval;
-            // 对象编辑入口两种模式都保留：直配改正式文件，评测改候选包（TargetPane 已按 EditingPath 绑定）
-            _btnPrompt.Visible = _btnAgents.Visible = _btnWorkspaceConfig.Visible = true;
+            // AGENTS.md / 系统提示词入口只在直配模式显示（A/B 模式隐藏，§9）；Harness 配置窗体两种模式都保留
+            _btnPrompt.Visible = _btnAgents.Visible = !eval;
+            _btnWorkspaceConfig.Visible = true;
             // 隔线上下都有内容（上：对象编辑 / 演进，下：账本入口），两种模式都保留
             _sepLedger.Visible = true;
         }
@@ -1634,9 +1844,12 @@ namespace OpenLoop.App
             }
 
             // /sysprompt、/agentsmd（/agentsmd global 改全局 AGENTS.md）：打开左栏目标面板；
-            // 带要求时把要求当普通消息发给本会话，由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）
+            // 带要求时把要求当普通消息发给本会话，由本会话的模型经 Target* 动作逐条改（不再另起旁路会话）。
+            // A/B 模式下编辑面只走直配（§9 界面收紧）：命令只读，不打开编辑面、不落盘。
             if (TargetCommand(text, out string kind, out string request))
             {
+                if (HarnessMode.IsEval(Session?.Workspace ?? ""))
+                    return (false, Localization.T("HarnessPromptEditReadOnlyInEval"));
                 OpenTarget(kind);
                 if (request.Length == 0)
                 {
@@ -3050,6 +3263,8 @@ namespace OpenLoop.App
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
                     Notice = remote.Notice,
                     NoticeKind = remote.NoticeKind ?? "",
+                    EvalEligible = remote.EvalEligible,
+                    EvalTurnIndex = remote.EvalTurnIndex,
                     Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
                     ThinkingExpanded = _settings().ThinkingExpandedByDefault
                 };
@@ -3079,6 +3294,8 @@ namespace OpenLoop.App
                 turn.ToolStepCount = remote.Steps;
                 turn.ToolTotalMs = remote.Ms;
                 turn.Streaming = remote.Streaming;
+                turn.EvalEligible = remote.EvalEligible;
+                turn.EvalTurnIndex = remote.EvalTurnIndex;
                 // 轮内宿主消息（后台回调）：多了一条就要重建聊天区，否则回调只留在工具行里
                 if (turn.Notes.Count != (remote.Notes?.Count ?? 0))
                 {
@@ -3105,6 +3322,7 @@ namespace OpenLoop.App
             }
 
             if (structure) RefreshChat();
+            OfferEvalPopupIfNeeded();
             var last = Session.Book.Turns.LastOrDefault();
             if (last != null) _chat.UpdateStreamingMessage(last, last.AssistantText, force: structure);
             // 详情页的模型/强度/上下文以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮。

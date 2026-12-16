@@ -434,6 +434,7 @@ namespace OpenLoop.Service.Loop
                     turn.Failed = result.Outcome == "error";
                     turn.FinishReason = result.FinishReason;
                     turn.Transcript = result.Transcript?.ToList();
+                    ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript);
                     // 本轮自动压缩过：在轮次末尾留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）
                     if (result.Compaction is { } compaction)
                         turn.Notes.Add(new ChatNoteEntry
@@ -1078,6 +1079,8 @@ namespace OpenLoop.Service.Loop
                     Effort = t.Effort,
                     // 中途快照：这一轮还在跑，读回来据此区分「跑到一半崩了」与「真的什么都没产出」
                     Streaming = t.Streaming,
+                    // 撤回快照：随对话落盘，进程重启后旧轮仍能还原（F-5540e2be）
+                    Checkpoint = t.Checkpoint ?? "",
                     Messages = t.Transcript?
                         .Select(m => new ChatMessageEntry { Role = m.Role, Content = m.Content })
                         .ToList()

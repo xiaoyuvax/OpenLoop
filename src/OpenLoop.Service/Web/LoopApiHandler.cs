@@ -147,6 +147,22 @@ namespace OpenLoop.Service.Web
                             }
                         }
 
+                        case "autoadopt":
+                        {
+                            var body = ReadBody<WorkspaceRequest>(req);
+                            if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                                return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            try
+                            {
+                                string adopted = _loop.TryAutoAdopt(body.Workspace);
+                                return Json(req, new { ok = true, adopted = adopted ?? "" });
+                            }
+                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+                            {
+                                return Json(req, new { ok = false, error = ex.Message }, 400);
+                            }
+                        }
+
                         default:
                             return NotFound(req);
                     }

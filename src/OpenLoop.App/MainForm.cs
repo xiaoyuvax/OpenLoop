@@ -558,6 +558,63 @@ namespace OpenLoop.App
             return OperationResult.Success($"已切到会话「{session.Title}」", session.Id);
         }
 
+        /// <summary>按会话 id（A-xxxxxxxx / I-xxxxxxxx，旧 loop- 形态也认）切到对应会话：Worker 打开它的标签页，Loop 交给 EnsureLoop。</summary>
+        internal bool OpenSessionById(string sessionId)
+        {
+            if (string.IsNullOrWhiteSpace(sessionId)) return false;
+            string id = sessionId.Trim();
+            string key = SessionKey(id);
+            if (key.Length == 0) return false;
+
+            bool looksLoop = id.StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+                             || id.StartsWith("loop-", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(id, LoopRef.LegacyId, StringComparison.OrdinalIgnoreCase);
+            if (looksLoop)
+            {
+                var live = _loops.Values.FirstOrDefault(e => e.View != null && IsSameSession(e.View.SessionId, e.View.Workspace, id));
+                if (live.View != null)
+                    return EnsureLoop(live.View.Workspace, select: true, sessionId: live.View.SessionId) != null;
+                var entry = LoopIndex.List().FirstOrDefault(l => IsSameSession(l.SessionId, l.Workspace, id));
+                return entry != null && EnsureLoop(entry.Workspace, select: true, sessionId: entry.SessionId) != null;
+            }
+
+            var session = _sessions.FirstOrDefault(s => SessionKey(s.Id) == key);
+            if (session != null)
+            {
+                ShowSession(session);
+                return true;
+            }
+            // 当前壳没登记的已存 Worker 会话（旧索引/别的壳起的）：按对话索引找回来再打开
+            var saved = ChatStore.SavedSessions().FirstOrDefault(s => SessionKey(s.Id) == key);
+            if (saved == null) return false;
+            session = CreateSession(saved.Workspace, saved.Id, saved.Title, saved.StartedAt, saved.LastActiveAt,
+                saved.Steps, saved.TitleManual);
+            ShowSession(session);
+            return true;
+        }
+
+        /// <summary>按会话 id 查标题（会话 id 链接的悬停提示用）：内存里的 Worker/Loop 优先，再退回索引；查不到返回 null。</summary>
+        internal string SessionTitleById(string sessionId)
+        {
+            if (string.IsNullOrWhiteSpace(sessionId)) return null;
+            string id = sessionId.Trim();
+            string key = SessionKey(id);
+            if (key.Length == 0) return null;
+
+            var session = _sessions.FirstOrDefault(s => SessionKey(s.Id) == key);
+            if (session != null) return session.Title;
+
+            foreach (var e in _loops.Values)
+                if (e.View != null && IsSameSession(e.View.SessionId, e.View.Workspace, id))
+                    return DisplayTitle(e.View);
+
+            var loop = LoopIndex.List().FirstOrDefault(l => IsSameSession(l.SessionId, l.Workspace, id));
+            if (loop != null) return Session.ComposeTitle(loop.Workspace, loop.Title);
+
+            var saved = ChatStore.SavedSessions().FirstOrDefault(s => SessionKey(s.Id) == key);
+            return saved != null ? Session.ComposeTitle(saved.Workspace, saved.Title) : null;
+        }
+
         [PuppetAction(Desc = "关闭会话页（只是移除标签页，会话与正在跑的任务继续）")]
         public OperationResult CloseSession(string title)
         {
@@ -3034,21 +3091,6 @@ namespace OpenLoop.App
             return session.Id;
         }
 
-        /// <summary>记忆账本：候选包生成后开两个可见会话，各跑一侧评测。</summary>
-        internal void OpenLedgerEvalSessions(string workspace, string model, string effort)
-        {
-            string stamp = DateTime.Now.ToString("HH:mm");
-            OpenLedgerSession(workspace, "评测 基线 " + stamp, model, effort, LedgerEvalPrompt("baseline"));
-            OpenLedgerSession(workspace, "评测 候选 " + stamp, model, effort, LedgerEvalPrompt("candidate"));
-        }
-
-        private static string LedgerEvalPrompt(string role) => $"""
-            你在「记忆账本」启动的评测会话里，负责 {(role == "baseline" ? "基线" : "候选")} 一侧。
-            只做一件事：调用 RunEval(role="{role}")，等它返回。
-            不要自己读考核题、不要改题、不要改账本、不要改源码、不要开始迭代。
-            返回后用一两句话汇报通过数与未通过的题目。
-            """;
-
         /// <summary>
         /// Loop 页「转给 worker」：先把选中的对话落成新会话的历史，
         /// Worker 首次 Create 时会读这份历史当初始上下文；再开这个会话让用户接着追问。
@@ -3873,6 +3915,8 @@ namespace OpenLoop.App
             view.HostEnsureView = session => EnsureView(session);
             // 方块输入的命令要展开左右侧栏时：先把会话摘出平铺视图、挂回普通标签页并激活
             view.HostPromote = PromoteOwner;
+            view.SessionTitle = SessionTitleById;
+            view.OpenSessionById = OpenSessionById;
             var page = new AntdUI.TabPage
             {
                 Text = title,
@@ -4296,8 +4340,14 @@ namespace OpenLoop.App
             // Loop 标签关掉：停手且没有草稿的视图与 Book 一起放下（重开时 EnsureLoop 按对话文件重建），
             // 否则关过的每个 Loop 页都把整份历史留在壳内存里（F-20fb218a：30 个 Loop 视图 = 数百 MB）。
             // Loop 轮跑在 I，壳只是轮询视图，放掉视图不影响正在跑的会话。
-            if (releaseView && page.Tag is LoopView loop) ReleaseLoopView(loop);
-            if (page.Tag is LoopView) _loopBookTouch.Remove((LoopView)page.Tag);
+            // Loop 标签关掉与 Session 同一口径：先摘掉右侧「网页」页（WebView2 立即销毁，重开由 ShowBrowser 重建），
+            // 再按守卫决定是否放下视图（守卫不成立时视图留着，浏览器也已释放）。
+            if (page.Tag is LoopView loop)
+            {
+                CloseBrowserOf(loop);
+                if (releaseView) ReleaseLoopView(loop);
+                _loopBookTouch.Remove(loop);
+            }
 
             if (page.Tag is PuppetView puppet)
             {
@@ -4308,7 +4358,8 @@ namespace OpenLoop.App
             else
             {
                 // 会话页关掉就释放 WebView2（页面重开时由 ShowBrowser 重建）；Worker 与 Loop 同一口径
-                CloseBrowserOf(page.Tag);
+                // （Loop 已在上面那段里关掉浏览器，这里只处理 Session）
+                if (page.Tag is not LoopView) CloseBrowserOf(page.Tag);
                 if (page.Tag is Session session && releaseView) ReleaseSessionView(session);
             }
 

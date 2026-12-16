@@ -415,7 +415,7 @@ namespace OpenLoop.App
             _lblEvolveHint.Width = 236;
             _lblEvolveHint.Height = 60;
             _lblEvolveHint.Text = Localization.T("Harness 只改当前工作区的可演进对象（Prompt / Skill / Rule / Limit / Guard）；")
-                + Localization.T("系统提示词与 AGENTS.md 经目标会话由模型落盘；考核题 A/B 更好才采纳。");
+                + Localization.T("系统提示词与 AGENTS.md 经目标会话由模型落盘；候选由真实任务评测对比后采纳。");
             _lblEvolveHint.Font = new Font("Segoe UI", 8F);
             _lblEvolveHint.ForeColor = UiStyle.Muted;
             // 放在按钮组下方：与上方按钮留一段距离，别贴着

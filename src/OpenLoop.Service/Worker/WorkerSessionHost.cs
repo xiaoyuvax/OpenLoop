@@ -42,6 +42,13 @@ namespace OpenLoop.Service.Worker
         public string Model { get; set; }
         public string Effort { get; set; }
 
+        /// <summary>B 面会话的来源真实工作区（case/报告/findings 写在真实工作区，§6.5）。</summary>
+        public string EvalWorkspace { get; set; }
+
+        /// <summary>这条是评测会话的 B 面（§6.5）：标题前缀「评测：」+ 马形图标，资格判定排除。</summary>
+        public string EvalRole { get; set; }
+        public string EvalCaseId { get; set; }
+
         /// <summary>正在跑的那一轮实际调用的模型/强度/上下文窗口；不在跑时为空。详情页在跑时以它为准，
         /// 不能显示模型下拉里刚改却被下一轮才采用的值。</summary>
         public string ActiveModel { get; set; } = "";
@@ -222,6 +229,21 @@ namespace OpenLoop.Service.Worker
             _runner = runner ?? ((request, ct) => new WorkerSessionService().RunAsync(request, ct));
             _compactor = compactor ?? CompactWithModel;
             _loop = loop;
+            OpenLoop.Service.Eval.EvalCleanup.RegisterMemoryCheckpoints(this, ActiveCheckpoints);
+        }
+
+        /// <summary>内存中活动会话的轮次 Checkpoint（快照清理时按引用保留，F-5540e2be）。</summary>
+        private IEnumerable<string> ActiveCheckpoints()
+        {
+            lock (_lock)
+            {
+                foreach (var session in _sessions.Values)
+                {
+                    if (session.HistoryReleased) continue;
+                    foreach (var turn in session.Turns)
+                        if (!string.IsNullOrWhiteSpace(turn.Checkpoint)) yield return turn.Checkpoint;
+                }
+            }
         }
 
         private static async Task<List<LlmMessage>> CompactWithModel(WorkerCompactRequest request, CancellationToken ct)
@@ -267,6 +289,8 @@ namespace OpenLoop.Service.Worker
                     NoticeKind = entry.NoticeKind ?? "",
                     SuppressUi = entry.SuppressUi,
                     Notes = entry.Notes ?? [],
+                    // 撤回快照：读回来才能撤回重启前的旧轮（F-5540e2be）
+                    Checkpoint = entry.Checkpoint ?? "",
                     Phases = entry.Phases?.Select(p => new WorkerPhase
                     {
                         Step = p?.Step ?? 0,
@@ -276,6 +300,9 @@ namespace OpenLoop.Service.Worker
                     }).ToList() ?? [],
                     Steps = entry.Steps,
                     Ms = entry.Ms,
+                    ToolCounts = entry.ToolCounts is { Count: > 0 }
+                        ? new Dictionary<string, int>(entry.ToolCounts, StringComparer.Ordinal)
+                        : new Dictionary<string, int>(StringComparer.Ordinal),
                     // 这一轮当时用的模型/强度：读回来才能原样再落盘，也让 ModelChanged 判得准
                     Model = entry.Model ?? "",
                     Effort = entry.Effort ?? "",
@@ -940,6 +967,7 @@ namespace OpenLoop.Service.Worker
                 SuppressUi = suppressUi
             };
             session.Turns.Add(turn);
+            session.PromptedThisTurn = false;   // 本轮是否弹过审批/确认（§6.1 资格判据）
             session.ThrottleHitThisTurn = false;   // 限流提示只在本轮内保持（F-4923475c）
             // 普通轮开跑：上一轮留下的「回顾待跑」标记到此作废，免得把普通轮误当成回顾轮而漏掉回顾
             if (!IsSecurityReviewRound(text)) session.SecurityReviewPending = false;
@@ -1173,6 +1201,8 @@ namespace OpenLoop.Service.Worker
                         turn.Ms += step.DurationMs;
                         string line = step.DisplayLine;
                         turn.ToolLines = string.IsNullOrEmpty(turn.ToolLines) ? line : turn.ToolLines + "\n" + line;
+                        turn.ToolCounts ??= new(StringComparer.Ordinal);
+                        turn.ToolCounts[step.Tool ?? ""] = turn.ToolCounts.GetValueOrDefault(step.Tool ?? "") + 1;
                         turn.AddToolDetail(step.DetailLine);
                         (turn.TimelineRun ??= new RunTimeline()).Tool(line);
                         // 一批工具收尾：正文区的执行中提示整批清除（并行批次也是一起清）
@@ -1296,6 +1326,7 @@ namespace OpenLoop.Service.Worker
                     turn.Failed = result.Outcome == "error";
                     turn.FinishReason = result.FinishReason;
                     turn.Transcript = result.Transcript as List<LlmMessage> ?? result.Transcript?.ToList();
+                    ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript);
                     // 本轮自动压缩过：在轮次末尾留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）
                     if (result.Compaction is { } compaction)
                         turn.Notes.Add(new ChatNoteEntry
@@ -1388,6 +1419,12 @@ namespace OpenLoop.Service.Worker
                 // 免费额度自愈已在本轮收尾最前面处理（见上）
                 RaiseChanged(id);
                 Persist(session);
+
+                // 真实任务评测（docs/DESIGN-HARNESS-EVOLUTION.md §6.2）：只在 A/B 模式 + 本轮合格时，
+                // 轮末后台异步拍终点快照；不阻塞收尾、不打扰用户。
+                TryEvalEndSnapshot(session, turn, result.Outcome);
+                // B 面（评测会话）：首轮完成后投评测请求，评测轮完成后解析结论写报告（§6.6）
+                AfterEvalTurn(session, turn, result.Outcome);
 
                 // 连续失败到阈值：在失败轮落一条宿主提示建议换模型（不新开一轮，避免再撞同一堵墙）。
                 if (suggestSwitch)
@@ -1736,7 +1773,10 @@ namespace OpenLoop.Service.Worker
                     Streaming = t.Streaming,
                     Messages = t.Transcript?
                         .Select(m => new ChatMessageEntry { Role = m.Role, Content = m.Content })
-                        .ToList()
+                        .ToList(),
+                    ToolCounts = t.ToolCounts is { Count: > 0 } ? new Dictionary<string, int>(t.ToolCounts, StringComparer.Ordinal) : null,
+                    Cost = t.Cost,
+                    Checkpoint = t.Checkpoint
                 }).ToList();
             }
 
@@ -1820,6 +1860,7 @@ namespace OpenLoop.Service.Worker
             lock (_lock)
             {
                 session.Prompts.Add(prompt);
+                session.PromptedThisTurn = true;
                 session.Revision++;
             }
             RaiseChanged(session.Id);
@@ -1895,6 +1936,9 @@ namespace OpenLoop.Service.Worker
         {
             Id = session.Id,
             Mode = session.Mode,
+            EvalRole = session.EvalRole,
+            EvalCaseId = session.EvalCaseId,
+            EvalWorkspace = session.EvalWorkspace,
             Workspace = session.Workspace,
             BrowserIdleMinutes = LoopAppLayout.IdleMinutes(session.Workspace),
             StepsHint = OpenLoop.Core.Store.FeatureCatalog.StepsHintOf(session.Workspace),
@@ -1930,30 +1974,8 @@ namespace OpenLoop.Service.Worker
             BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
-            Turns = session.Turns.Select(t => new WorkerTurn
-            {
-                User = t.User,
-                // 与壳侧（ChatStore.Save）同一口径：空白正文补一句可操作的说明，正在跑的轮次留原样；
-                // 被「立即」消息顶替的轮次与协作提示轮留空（用户只看思考区），不补说明。
-                Assistant = t.Streaming || t.Superseded || t.Notice ? t.Assistant : ChatHistory.AssistantFor(t.Assistant, t.Steps),
-                Superseded = t.Superseded,
-                Reasoning = t.Reasoning,
-                ToolLines = t.ToolLines,
-                ToolDetails = t.ToolDetails?.ToList() ?? [],
-                Timeline = t.TimelineRun?.Render() ?? t.Timeline,
-                Phases = PhasesOf(t, RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle)),
-                Steps = t.Steps,
-                Ms = t.Ms,
-                Streaming = t.Streaming,
-                Failed = t.Failed,
-                Status = t.Status,
-                Checkpoint = t.Checkpoint,
-                FinishReason = t.FinishReason,
-                Notice = t.Notice,
-                NoticeKind = t.NoticeKind,
-                SuppressUi = t.SuppressUi,
-                Notes = t.Notes?.ToList() ?? []
-            }).ToList(),
+            // 评测资格的快照级输入只在会话级算一次（HarnessMode 读盘、eval ref 列表一次 for-each-ref），与轮数无关
+            Turns = EvalTurnsOf(session),
             HistoryReleased = session.HistoryReleased,
             ReleasedTurns = session.HistoryReleased ? session.ReleasedTurns : 0,
             Pending = session.Pending.Select(p => p.Text).ToList(),
