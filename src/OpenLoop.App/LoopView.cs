@@ -495,6 +495,7 @@ namespace OpenLoop.App
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.SessionTitle = id => (FindForm() as MainForm)?.SessionTitleById(id);
+            _chat.SessionMention = title => (FindForm() as MainForm)?.SessionMentionTarget(title);
             _chat.FindingTip = id => (FindForm() as MainForm)?.FindingTipById(id, _workspace);
             _chat.TableAppClicked += OnChatTableAppClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;

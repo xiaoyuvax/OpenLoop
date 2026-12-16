@@ -165,6 +165,17 @@ public class OpenCodeCodeModeTests
     {
         Assert.Contains("rejected", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
         Assert.Contains("Shell tool", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+        // 工具表里 shell/bash 仍然列着：提示必须先承认这点，否则模型必然去试一次（I-cb334b69）
+        Assert.Contains("listed in your tool table", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Native_shell_call_is_recognized_for_immediate_stop()
+    {
+        Assert.True(OpenCodeReasoner.IsNativeShellCall(Call("shell", "{\"command\":\"git status\"}")));
+        Assert.True(OpenCodeReasoner.IsNativeShellCall(Call("Bash", "{}")));
+        Assert.False(OpenCodeReasoner.IsNativeShellCall(Call("read", "{\"path\":\"a.cs\"}")));
+        Assert.False(OpenCodeReasoner.IsNativeShellCall(null));
     }
 
     private static OpenCodeMessage Message(params OpenCodeNativeTool[] tools)

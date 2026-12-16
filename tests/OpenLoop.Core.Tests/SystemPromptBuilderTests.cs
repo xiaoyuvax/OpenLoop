@@ -53,6 +53,20 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void Text_protocol_prompt_warns_about_the_runtime_shell()
+        {
+            // 运行时自带的 shell/bash/execute 与宿主 Shell 不是一回事：提示词必须提前点名（I-cb334b69 整轮在撞）。
+            // 措辞不写「一律被拒」：ACP 完全许可下运行时 shell 会真的跑，只强调没有宿主兜底。
+            string text = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10);
+            Assert.Contains("只有它带超时", text);
+            Assert.Contains("不要调用它们试探工具面", text);
+
+            // 直连通道的原生工具就是宿主工具本身，不能一起劝退
+            string native = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10, nativeTools: true);
+            Assert.DoesNotContain("不要调用它们试探工具面", native);
+        }
+
+        [Fact]
         public void Windows_environment_note_only_on_windows()
         {
             string prompt = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10, workspace: ".");

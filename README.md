@@ -128,6 +128,19 @@ Configuration lives in `%APPDATA%\OpenLoop\settings.json` (`baseUrl`, `model`, e
 
 Defaults: `https://openrouter.ai/api/v1` with `openrouter/free`.
 
+## If the shell won't start
+
+When OpenLoop never reaches its window, run one of the recovery switches from a console (cmd / PowerShell), then start OpenLoop normally. They open no window and start no Supervisor — they exit when done, and also write the result to `%APPDATA%\OpenLoop\runtime\recovery-last.txt`.
+
+```powershell
+OpenLoop.exe --recover-rollback
+OpenLoop.exe --recover-latest
+```
+
+- `--recover-rollback` — put A/I back to the previous version (the shell stays as is).
+- `--recover-latest` — force-align the official latest source (GitHub first, Gitee fallback), then build and iterate a new version; `--workspace <path>` picks the workspace.
+- The two flags are mutually exclusive, and both refuse to run while a shell is already running (exit code 2 — close it first).
+
 ## Documentation
 
 - [CHARTER.md](CHARTER.md) — roles, permission boundaries, versioning and swap order (Chinese)

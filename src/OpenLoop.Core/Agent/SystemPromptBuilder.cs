@@ -187,6 +187,12 @@ namespace OpenLoop.Core.Agent
             sb.AppendLine("正例：tool-call: {\"tool\":\"ListDir\",\"args\":{\"path\":\".\",\"recursive\":false}}");
             sb.AppendLine("反例（都会被判为格式错误并回退纠正）：写在代码围栏里、前后带解释、JSON 用单引号、tool-call 不在行首。");
             sb.AppendLine("禁止输出模型原生的工具标记格式（XML 风格的特殊标签、特殊 token 包裹的调用块）；工具只能用单行 tool-call: {json} 协议。");
+            // 运行时自带的 shell/bash/execute 与宿主 Shell 不是一回事：撞一次就是白烧一步（I-cb334b69 整轮在撞）。
+            // 不写「一律被拒」：opencode 是硬拒（OpenCodeReasoner.ShellBlockedHint 另有强说法），
+            // ACP 跟随 settings.FullAccess，完全许可下运行时 shell 真会跑，只是没有宿主兜底。
+            if (!nativeTools)
+                sb.AppendLine("本会话若运行时还另外列出自己的 shell/bash/execute 工具，命令仍只用下面的 Shell 工具"
+                    + "（tool-call 的 Shell）：只有它带超时、后台与输出上限。不要调用它们试探工具面。");
             // 调度格式只在这里定义一次：模板正文只说「见协议一节」，不再重复写并行上限。
             sb.AppendLine($"多个相互独立的只读调用可各占一行连续输出，一轮最多 {maxParallel} 个；含写操作的调用一轮只发一个——"
                 + "同一批里的写操作会串行执行，你在这一轮看不到前一次的结果，先做一步、看过结果再决定下一步。");

@@ -194,11 +194,14 @@ namespace OpenLoop.Service.Storage
         /// 界面看不到，用户以为从未触发（F-68ad7d3b）。轮末把 transcript 里这类 user 消息折成
         /// 一条宿主提示行（Kind=host，界面标签「宿主提示」）挂到轮次 Notes：落盘后重开也在。
         /// </summary>
-        public static void AppendSystemHintNotes(List<ChatNoteEntry> notes, IReadOnlyList<OpenLoop.Core.Messages.LlmMessage> transcript)
+        /// <param name="from">本轮新增消息的起点（开轮时带进来的历史条数）：transcript 里带着整段历史，
+        /// 从 0 扫会把前几轮已经折过的提示再折一遍，界面就出现两条一模一样的「没有返回正文」。</param>
+        public static void AppendSystemHintNotes(List<ChatNoteEntry> notes, IReadOnlyList<OpenLoop.Core.Messages.LlmMessage> transcript, int from = 0)
         {
             if (notes == null || transcript == null || transcript.Count == 0) return;
-            foreach (var message in transcript)
+            for (int i = Math.Max(0, Math.Min(from, transcript.Count)); i < transcript.Count; i++)
             {
+                var message = transcript[i];
                 if (message == null || !string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)) continue;
                 string text = message.Content ?? "";
                 if (!text.StartsWith("（系统提示", StringComparison.Ordinal)) continue;

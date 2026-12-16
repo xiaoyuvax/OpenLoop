@@ -16,6 +16,15 @@ namespace OpenLoop.Service.Host
 
         public static int Run(string role, string defaultEndpoint, string[] args, Action<BusHost> configure = null)
         {
+            // Wima 的序列化统一走 System.Text.Json：json.net 依赖运行时反射/动态代码，NativeAOT 里整体失效，
+            // 托管形态也没必要走两套。开关是进程级静态属性，必须在任何 Wima 调用之前设置
+            // （此处是 A/I 最早的统一入口，--info/--write-manifest 也经过这里）。
+            Wima.Core.Utils.UseJsonDotNet = false;
+            // Wima 的 STJ 路径要先有全局 TypeInfoResolver（没有时 CreateJsonSerializeOptions 返回 null，
+            // 带转换器的响应会 NPE）；反射解析器在 AOT 下靠 Directory.Build.props 的反射开关与 partial 裁剪兜住。
+            Wima.Core.SystemJsonExtention.SetGlobalTypeResolver(
+                new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver());
+
             if (TryManage(args, role, out int exitCode)) return exitCode;
 
             int parent = IntArg(args, "--parent");

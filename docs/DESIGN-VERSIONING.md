@@ -143,6 +143,13 @@ fingerprint(node) = SHA256(
   写进现有 `runtime/update-log.jsonl`。
 - **回撤是显式操作**：把 `<Version>` 改回旧号 + 记一条 `revert` 日志；不做自动回退，不改写历史。
 - 版本号只增不减；失败不产生「未登记的二进制」（发布失败即没有产物目录）。
+- 发布形态（迭代窗口/网页的「形态」）：`framework`（默认，共享系统 .NET）、`selfcontained`（三个 exe 各带运行时）、
+  `aot`（壳按自带框架发，A/I 传 `-p:OpenLoopAot=true` 编成 NativeAOT）。开关只有一处：根 `Directory.Build.props`
+  的 `OpenLoopAot`（默认 false），A/I 的 csproj 据此打开 `PublishAot`/`IsAotCompatible`；壳是 WinForms，不参与 AOT。
+- 序列化只走 System.Text.Json（两种形态都一样，不分托管/AOT）：① A/I 在 `HeadlessHost.Run` 首行无条件置
+  `Wima.Core.Utils.UseJsonDotNet = false`——NuGet 版 Wima 按非 AOT 编、默认走 json.net；
+  ② Puppet.Core 已全量改到 System.Text.Json（自建 `Serialization/Json.cs` + `JsonPath`），不再引用 json.net——
+  Newtonsoft 13.0.4 在 NativeAOT 下 POCO 序列化成 `{}`、`JObject.FromObject` 取不到属性。
 
 ## 6. 依赖模式与一致性强制
 

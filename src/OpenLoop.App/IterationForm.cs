@@ -223,7 +223,12 @@ namespace OpenLoop.App
                 // 迭代由 I 执行：这里只提交、轮询、显示；换 I 期间请求会短暂断开
                 using var client = new LoopApiClient();
                 string mode = _selMode.SelectedValue as string ?? Iteration.FrameworkMode;
-                Log(Localization.T("IterModeLabel") + (mode == Iteration.SelfContainedMode ? Localization.T("IterSelfContained") : Localization.T("IterFrameworkDependent")));
+                Log(Localization.T("IterModeLabel") + Localization.T(mode switch
+                {
+                    Iteration.SelfContainedMode => "IterSelfContained",
+                    Iteration.AotMode => "IterAot",
+                    _ => "IterFrameworkDependent"
+                }));
                 if (shellOnly) Log(Localization.T("IterShellOnlyLog"));
                 await client.StartIterationAsync(_workspace, true, mode, _cts.Token, shellOnly);
                 var updating = shellOnly ? _plan.Where(p => p.Role == "shell" && p.Update) : _plan.Where(p => p.Update);

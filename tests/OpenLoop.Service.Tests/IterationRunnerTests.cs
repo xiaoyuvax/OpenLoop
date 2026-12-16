@@ -431,6 +431,23 @@ namespace OpenLoop.Service.Tests
             Assert.Matches("^[a-z]+(-[a-z0-9]+)+$", Iteration.RuntimeIdentifier);
         }
 
+        [Fact]
+        public void Aot_mode_switches_only_a_and_i_to_native_aot()
+        {
+            string[] aot = Iteration.PublishArgs(Iteration.AotMode, "out", role: "a");
+            Assert.Contains("-p:OpenLoopAot=true", aot);
+            Assert.Equal("true", ArgAfter(aot, "--self-contained"));
+            // AOT 不能关裁剪，产物本身就是原生可执行文件
+            Assert.DoesNotContain("-p:PublishTrimmed=false", aot);
+            Assert.DoesNotContain("-p:PublishSingleFile=true", aot);
+
+            // 壳是 WinForms，不能 AOT：同一形态下仍按自带框架发布
+            string[] shell = Iteration.PublishArgs(Iteration.AotMode, "out", role: "shell");
+            Assert.DoesNotContain("-p:OpenLoopAot=true", shell);
+            Assert.Contains("-p:PublishSingleFile=true", shell);
+            Assert.Equal("true", ArgAfter(shell, "--self-contained"));
+        }
+
         private static string ArgAfter(string[] args, string name)
         {
             int index = Array.IndexOf(args, name);

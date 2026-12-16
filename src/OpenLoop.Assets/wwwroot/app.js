@@ -274,6 +274,7 @@ const EN = {
   "形态": "Form",
   "框架依赖（需装 .NET）": "Framework-dependent (needs .NET)",
   "自带框架": "Self-contained",
+  "壳自带框架 + A/I 本机代码（AOT）": "Self-contained shell + native AOT for A/I",
   "账本": "Ledger",
   "技能": "Skills",
   " 个启用": " enabled",
@@ -3154,7 +3155,8 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
               disabled: iteration?.state === 'running',
               options: [
                 { value: 'framework', label: t('框架依赖（需装 .NET）') },
-                { value: 'selfcontained', label: t('自带框架') }
+                { value: 'selfcontained', label: t('自带框架') },
+                { value: 'aot', label: t('壳自带框架 + A/I 本机代码（AOT）') }
               ]
             }))),
         h(Muted, { style: { display: 'block', marginBottom: 8 } }, iterationText),

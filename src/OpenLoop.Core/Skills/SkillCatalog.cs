@@ -157,6 +157,18 @@ namespace OpenLoop.Core.Skills
         public static string FeatureId(SkillInfo skill)
             => FeaturePrefix + skill.Name + "@" + (skill.Sha256 ?? "")[..Math.Min(8, skill.Sha256?.Length ?? 0)];
 
+        /// <summary>
+        /// Harness 配置页的技能行：只留当前装着的版本。技能特征 id 带内容哈希，
+        /// 内容每改一次账本就多一条旧版本特征，不过滤同一个技能会显示成好几行。
+        /// </summary>
+        public static IReadOnlyList<HarnessItem> CurrentRows(
+            IReadOnlyList<SkillInfo> catalog, IReadOnlyList<HarnessItem> items)
+        {
+            var installed = new HashSet<string>(
+                (catalog ?? []).Select(FeatureId), StringComparer.Ordinal);
+            return (items ?? []).Where(item => installed.Contains(item.Id)).ToList();
+        }
+
         /// <summary>把发现的技能登记为休眠特征（不激活）。已存在的 id 跳过。</summary>
         public static void RegisterFeatures(Ledger ledger, IReadOnlyList<SkillInfo> skills)
         {

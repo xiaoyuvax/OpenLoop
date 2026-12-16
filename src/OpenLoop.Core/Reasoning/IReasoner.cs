@@ -39,6 +39,10 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>推理通道自己压过上下文时给出的历史摘要（OpenCode 的 compaction 消息）。
         /// 非空表示它可以替换更早的历史，宿主不必再调模型写摘要；null 表示本轮没压过。</summary>
         public string Compaction { get; init; }
+
+        /// <summary>本次调用是宿主侧收住的（用户停止、原生工具被拒/取消），不是模型自己没说话：
+        /// 空正文时不要再按「模型空回复」追问，否则打断会被当成一次模型失败。</summary>
+        public bool Interrupted { get; init; }
     }
 
     /// <summary>模型在推理通道里绕过宿主直接执行的一次工具调用（名字、入参原文、状态与结果）。</summary>

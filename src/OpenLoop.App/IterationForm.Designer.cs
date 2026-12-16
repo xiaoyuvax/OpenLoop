@@ -126,19 +126,22 @@
             _lblStatus.ForeColor = UiStyle.Muted;
             _lblStatus.Margin = new Padding(0, 2, 0, 6);
 
-            // 发布形态：框架依赖（默认，三个 exe 共享系统那一份框架）或自带框架（各自带运行时）
+            // 发布形态：框架依赖（默认，三个 exe 共享系统那一份框架）／自带框架（各自带运行时）／
+            // 壳自带框架 + A/I AOT（壳托管自带运行时，A/I 编成原生可执行文件）
             _modeRow.Dock = DockStyle.Top;
             _modeRow.AutoSize = true;
             _modeRow.WrapContents = false;
             _modeRow.Margin = new Padding(0, 0, 0, 4);
 
-            _selMode.Width = 420;
+            _selMode.Width = 560;
             _selMode.Height = 32;
             _selMode.Margin = new Padding(0, 4, 0, 0);
             _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeFramework"))
                 { Tag = global::OpenLoop.Service.Source.Iteration.FrameworkMode });
             _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeSelfContained"))
                 { Tag = global::OpenLoop.Service.Source.Iteration.SelfContainedMode });
+            _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeAot"))
+                { Tag = global::OpenLoop.Service.Source.Iteration.AotMode });
             _selMode.SelectedIndex = 0;
 
             _modeRow.Controls.Add(_selMode);

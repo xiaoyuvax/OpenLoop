@@ -21,6 +21,18 @@ namespace OpenLoop.Core.Tests
         }
     }
 
+    /// <summary>调用被宿主侧收住后只剩空正文（原生工具被拒 / 连接被打断）。</summary>
+    internal sealed class InterruptedEmptyReasoner : IReasoner
+    {
+        public int Calls { get; private set; }
+
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new CompletionResult { Content = "", Interrupted = true });
+        }
+    }
+
     /// <summary>返回一段原生工具历史（ExtraMessages），用于验证追加顺序。</summary>
     internal sealed class ExtraMessagesReasoner : IReasoner
     {

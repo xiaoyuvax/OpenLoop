@@ -122,6 +122,9 @@ namespace OpenLoop.Core.Agent
         public List<AgentToolCall> PendingCalls { get; set; } = [];
         public bool PendingFinal { get; set; }
 
+        /// <summary>这一次模型调用是被宿主侧收住的（用户停止、原生工具被拒/取消），不是模型自己没说话。</summary>
+        public bool PendingInterrupted { get; set; }
+
         public bool LastActionWasTools { get; set; }
         public bool ProgressChecked { get; set; }
         public string LastBatchTool { get; set; }

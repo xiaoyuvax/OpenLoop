@@ -130,6 +130,23 @@ public sealed class SkillTests : IDisposable
     }
 
     [Fact]
+    public void CurrentRows_Drops_Ledger_Versions_Of_The_Same_Skill()
+    {
+        WriteSkill("demo", "demo-skill", "做演示", "# 正文\n步骤一");
+        var catalog = SkillCatalog.Load(_root);
+        string current = SkillCatalog.FeatureId(Assert.Single(catalog));
+
+        var rows = new[]
+        {
+            new HarnessItem { Id = "skill.demo-skill@00000000", Kind = "skill", Name = "demo-skill" },
+            new HarnessItem { Id = current, Kind = "skill", Name = "demo-skill" }
+        };
+
+        var kept = Assert.Single(SkillCatalog.CurrentRows(catalog, rows));
+        Assert.Equal(current, kept.Id);
+    }
+
+    [Fact]
     public async Task ReadSkill_Reads_Reference_Files_Inside_Skill_Only()
     {
         WriteSkill("demo", "demo-skill", "做演示", "# 正文\n步骤一");

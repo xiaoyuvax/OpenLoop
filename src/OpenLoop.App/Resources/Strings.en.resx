@@ -559,11 +559,17 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="IterFrameworkDependent" xml:space="preserve">
     <value>Framework-dependent</value>
   </data>
+  <data name="IterAot" xml:space="preserve">
+    <value>Native AOT</value>
+  </data>
   <data name="IterLog" xml:space="preserve">
     <value>Progress</value>
   </data>
   <data name="IterModeFramework" xml:space="preserve">
     <value>Framework-dependent: the target needs .NET 10; the three exes share one framework</value>
+  </data>
+  <data name="IterModeAot" xml:space="preserve">
+    <value>Self-contained shell + native AOT for A/I: the shell carries its runtime, A and I become native single files</value>
   </data>
   <data name="IterModeLabel" xml:space="preserve">
     <value>Build form</value>

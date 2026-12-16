@@ -1,0 +1,29 @@
+<Project>
+
+  <!--
+    公共开关：A/I 是否按 NativeAOT 编译与发布。
+    - 日常构建/托管发布：false（默认）。
+    - 迭代选「壳自带框架 + A/I 本机代码（AOT）」：发布参数带 -p:OpenLoopAot=true。
+    壳是 WinForms，不能 AOT，不消费这个开关（迭代里壳恒按托管发布）。
+  -->
+  <PropertyGroup>
+    <OpenLoopAot Condition="'$(OpenLoopAot)' == ''">false</OpenLoopAot>
+  </PropertyGroup>
+
+  <!--
+    AOT 产物默认关掉 STJ 的反射序列化，代码里所有 JsonSerializer<T> 调用都会在运行时抛
+    InvalidOperationException（实测 A 的 write-manifest 第一个调用就崩）。本项目还没迁到源生成，
+    先开回反射序列化让 AOT 能跑；要真正减体积、去掉 IL2026/IL3050 警告，得逐步换成
+    JsonSerializerContext。
+  -->
+  <PropertyGroup Condition="'$(OpenLoopAot)' == 'true'">
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!--
+      反射序列化要读到 POCO 的属性元数据：AOT 默认裁剪会把没人静态引用的属性剪掉，
+      写清单会静默输出空对象（实测）。partial 只裁显式标了 IsTrimmable 的程序集，
+      OpenLoop.* 与 Puppet.Core 都保留元数据；代价是原生二进制更大。
+    -->
+    <TrimMode>partial</TrimMode>
+  </PropertyGroup>
+
+</Project>

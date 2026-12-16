@@ -104,7 +104,10 @@ namespace OpenLoop.Core.OpenCode
             "tool-call: {\"tool\":\"<name>\",\"args\":{...}} and the application executes it and sends you " +
             "tool-result: {...} as the next message. Native tool calls, where this session has them, are a narrower " +
             "runtime surface (file read/search) and never reach the host's own tools — RecordFinding, " +
-            "ReadEvidence, AskUser and the rest exist only as text-protocol lines. Never claim " +
+            "ReadEvidence, AskUser and the rest exist only as text-protocol lines. A `bash`/`shell` entry in that " +
+            "native table is not the host's Shell: every command it would run is rejected, and no approval can " +
+            "enable it — host commands exist only as a `tool-call: {\"tool\":\"Shell\",\"args\":{\"command\":...}}` line. " +
+            "Never claim " +
             "that tools are unavailable, and never mention a rejected native call in your answer.\n" +
             "Where this call has native tools, file read/search is fine; other native results are disposable: the " +
             "runtime session is deleted when it ends, so a native command moved to the background never reports " +
@@ -133,9 +136,14 @@ namespace OpenLoop.Core.OpenCode
 
         // 原生 shell/bash 默认被宿主拒绝（OpenCodePermissions.IsBlockedAction）：提前说清，
         // 省掉「先撞一次拒绝再换路」的往返（I-84bd0ff5 实测一轮里白撞了两次原生 shell）。
+        // 免费模型的工具表里 shell/bash 仍然列着，只说「未连接」会与工具表矛盾、模型必然去试一次，
+        // 所以要承认它列着、并点名它是被宿主每次拒绝（I-cb334b69：提示词里没有这句，模型整轮在撞）。
         internal const string ShellBlockedHint =
-            "\n[system]\nNative shell/bash calls are rejected by the host in this session: run commands through " +
-            "the host's Shell tool (text protocol) instead.\n";
+            "\n[system]\nThe native `bash`/`shell` tool is listed in your tool table, but every call is rejected by the " +
+            "host before it runs: no command ever executes and no approval can enable it. Do not call it once to " +
+            "check; that only wastes a step. The native `execute` (Code Mode) sandbox has no shell or filesystem " +
+            "either. The only way to run a command is the host's Shell tool through the text protocol: print exactly " +
+            "one line `tool-call: {\"tool\":\"Shell\",\"args\":{\"command\":\"<command>\"}}` and wait for tool-result.\n";
 
         // F-48a2b91a：模型滑进 native:execute（Code Mode）死胡同后误判「宿主没有文件工具」而拒绝任务。
         // 命中判定时追加这条纠正提示重发一次，把它从 Code Mode 拉回文本协议。
@@ -210,6 +218,12 @@ namespace OpenLoop.Core.OpenCode
                && ((tool.Output ?? "").Contains("工具由调用方执行", StringComparison.Ordinal)
                    || (tool.Output ?? "").Contains("No tool named", StringComparison.Ordinal));
 
+        /// <summary>原生 shell/bash：本会话里它永远跑不了，被拒一次就纠正，不用攒到三次。</summary>
+        internal static bool IsNativeShellCall(OpenCodeNativeTool tool)
+            => tool?.Name is { } name
+               && (name.Equals("shell", StringComparison.OrdinalIgnoreCase)
+                   || name.Equals("bash", StringComparison.OrdinalIgnoreCase));
+
         /// <summary>
         /// 这一步撞了宿主拒绝、又没有发出文本协议调用：单步只有一次也要计入跨步累计。
         /// 实测（I-2d41c1d6）每步一次被拒原生调用，单步阈值永远不触发，一轮烧掉近百步。
@@ -276,7 +290,8 @@ namespace OpenLoop.Core.OpenCode
             {
                 native.Add(tool);
                 if (IsProbeCall(tool) && ++probes >= ProbeLoopLimit) probeStop = true;
-                if (IsRejectedCall(tool) && ++rejected >= RejectedLoopLimit)
+                // 原生 shell 被拒一次就打断：本会话实测连撞三次、每次白烧一步（文件类工具仍按累计阈值）。
+                if (IsRejectedCall(tool) && (IsNativeShellCall(tool) || ++rejected >= RejectedLoopLimit))
                 {
                     probeStop = true;
                     rejectedStop = true;
@@ -355,8 +370,22 @@ namespace OpenLoop.Core.OpenCode
                 // 上游本轮自己压过上下文：摘要回灌给宿主替换更早的历史，否则下一轮又带着同样的超长前缀重发。
                 Compaction = OpenCodeClient.LastCompaction(turn.Messages),
                 NativeToolSucceeded = native.Any(tool => tool.Ok),
+                // 原生工具被拒、调用被宿主收住、工具被中止时这一轮常常只剩空正文：这是打断，不是模型空回复
+                Interrupted = probeStop || ShouldStop?.Invoke() == true
+                    || (string.IsNullOrWhiteSpace(turn.Text) && native.Any(WasAborted)),
                 FinishReason = "stop"
             };
+        }
+
+        /// <summary>
+        /// 原生工具被中止（用户停止、运行时取消）：结果里只剩一句 aborted，不是模型的动作。
+        /// 只在这一轮没有任何正文时用来判定「打断」，正常返回里出现这些词不算。
+        /// </summary>
+        private static bool WasAborted(OpenCodeNativeTool tool)
+        {
+            string text = (tool?.Status ?? "") + " " + (tool?.Output ?? "");
+            return text.Contains("abort", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("interrupt", StringComparison.OrdinalIgnoreCase);
         }
 
         private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);

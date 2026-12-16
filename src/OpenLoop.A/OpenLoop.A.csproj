@@ -8,10 +8,16 @@
     <LangVersion>13</LangVersion>
     <AssemblyName>OpenLoop.A</AssemblyName>
     <RootNamespace>OpenLoop.A</RootNamespace>
-    <Version>0.1.147</Version>
+    <Version>0.1.148</Version>
     <!-- Server GC：A 是常驻的 HTTP 服务，会话快照/响应序列化产生大量 LOH 大对象，
          Server GC 对多核机器回收更积极，减少大对象滞留（F-ba2e9cab） -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <!-- 公共开关 OpenLoopAot（Directory.Build.props）：迭代的 AOT 形态把它打开，编成原生可执行文件。 -->
+  <PropertyGroup Condition="'$(OpenLoopAot)' == 'true'">
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
   <ItemGroup>

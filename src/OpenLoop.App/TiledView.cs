@@ -80,6 +80,9 @@ namespace OpenLoop.App
         /// <summary>宿主注入：按会话 id 查标题（会话 id 链接悬停提示用）。</summary>
         internal Func<string, string> SessionTitle { get; set; }
 
+        /// <summary>宿主注入：把 @会话标题 解析成会话 id（方块正文里的 @标题 链接用）。</summary>
+        internal Func<string, string> SessionMention { get; set; }
+
         /// <summary>宿主注入：按会话 id 切到对应会话，返回是否找到。</summary>
         internal Func<string, bool> OpenSessionById { get; set; }
 
@@ -411,6 +414,7 @@ namespace OpenLoop.App
             };
             chat.ChatFont = AppFont.Chat();
             chat.SessionTitle = id => SessionTitle?.Invoke(id);
+            chat.SessionMention = title => SessionMention?.Invoke(title);
             chat.FindingTip = id => FindingTip?.Invoke(id);
             chat.FlashInterval = SessionView.FlashIntervalMs(WorkspaceOf(item));
             // 先把渲染压住再 Bind：Bind 会整表重建一次，此刻方块的尺寸还没定下来（没排过版），

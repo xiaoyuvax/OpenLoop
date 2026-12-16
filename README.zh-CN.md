@@ -128,6 +128,19 @@ Start-Process src\OpenLoop.App\bin\Debug\net10.0-windows\OpenLoop.exe -WorkingDi
 
 默认：`https://openrouter.ai/api/v1` + `openrouter/free`。
 
+## 壳起不来怎么办
+
+界面进不去时，在控制台（cmd / PowerShell）里跑一条恢复命令，再正常启动 OpenLoop。它们不建窗体、不启动 Supervisor，处理完就退出，结果同时写到 `%APPDATA%\OpenLoop\runtime\recovery-last.txt`。
+
+```powershell
+OpenLoop.exe --recover-rollback
+OpenLoop.exe --recover-latest
+```
+
+- `--recover-rollback`：把 A/I 退回上一版本（壳不动）。
+- `--recover-latest`：强制对齐官方最新源码（GitHub 优先、Gitee 兜底），再编译迭代一版；`--workspace <路径>` 指定工作目录。
+- 两个开关互斥；已有壳在跑时都会被拒绝（退出码 2，先结束那个壳）。
+
 ## 文档
 
 - [CHARTER.md](CHARTER.md) — 规范：角色、权限边界、版本与换版顺序

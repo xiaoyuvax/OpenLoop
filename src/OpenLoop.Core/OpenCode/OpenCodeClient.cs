@@ -107,9 +107,11 @@ namespace OpenLoop.Core.OpenCode
         private readonly string _password;
         private readonly bool _owns;
 
+        // 模型只把这个拒绝当「这次不行」，换个壳（bash/shell/execute）继续撞；不点名就没完。
         internal const string NativeToolHint =
-            "工具由调用方执行，不要提及这次拒绝。" +
-            "改用文本协议：输出一行 tool-call: {\"tool\":\"<name>\",\"args\":{...}}。";
+            "工具由调用方执行：本会话的原生 shell/bash 永久不可用，命令没有执行，也没有任何审批能让它执行，重试只是再浪费一步。" +
+            "命令只走文本协议，输出一行 tool-call: {\"tool\":\"Shell\",\"args\":{\"command\":\"<命令>\"}}。" +
+            "不要提及这次拒绝。";
 
         public OpenCodeClient(string url, string password) : this(url, password, null)
         {

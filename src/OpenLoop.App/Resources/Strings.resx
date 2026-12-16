@@ -565,11 +565,17 @@
   <data name="IterFrameworkDependent" xml:space="preserve">
     <value>框架依赖</value>
   </data>
+  <data name="IterAot" xml:space="preserve">
+    <value>本机 AOT</value>
+  </data>
   <data name="IterLog" xml:space="preserve">
     <value>进度</value>
   </data>
   <data name="IterModeFramework" xml:space="preserve">
     <value>框架依赖：目标机需装 .NET 10，三个 exe 共享一份框架</value>
+  </data>
+  <data name="IterModeAot" xml:space="preserve">
+    <value>壳自带框架 + A/I 本机代码（AOT）：壳带运行时，A/I 编成原生单文件</value>
   </data>
   <data name="IterModeLabel" xml:space="preserve">
     <value>发布形态</value>

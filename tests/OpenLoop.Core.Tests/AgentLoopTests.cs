@@ -66,6 +66,37 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task Empty_Content_After_Interrupted_Call_Is_Not_Nudged()
+        {
+            // 原生工具被拒/调用被宿主收住后只剩空正文：这是打断，不是模型空回复，不要再追问。
+            var reasoner = new InterruptedEmptyReasoner();
+            var loop = Loops.Build(new FakeTool(), reasoner);
+
+            var result = await loop.RunAsync([], "hi");
+
+            Assert.Equal(0, result.Guards.EmptyRetries);
+            Assert.Equal(1, reasoner.Calls);
+        }
+
+        [Fact]
+        public async Task Empty_Content_Does_Not_Repeat_Yesterdays_Nudge()
+        {
+            // 额度/连接失败后宿主自动续跑：模型又空时不要连着发同一条「没有返回正文」（用户反馈 2026-12-16）。
+            var reasoner = new ScriptedReasoner("", "完成");
+            var loop = Loops.Build(new FakeTool(), reasoner);
+            var history = new List<OpenLoop.Core.Messages.LlmMessage>
+            {
+                new("user", "hi"),
+                new("user", "（系统提示）你上一轮没有返回正文（只有安全判定或空内容）。请直接重写完整答案，不要输出安全判定。")
+            };
+
+            var result = await loop.RunAsync(history, "继续");
+
+            Assert.Equal(0, result.Guards.EmptyRetries);
+            Assert.Single(reasoner.Calls);
+        }
+
+        [Fact]
         public async Task Empty_Answer_After_Tool_Steps_Keeps_Progress()
         {
             // 空正文常发生在几十步之后：收尾文案要带上已执行步骤，不能只说「没有返回正文」

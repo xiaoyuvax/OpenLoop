@@ -36,6 +36,29 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void System_hints_from_history_are_not_folded_again()
+        {
+            // transcript 里带着整段历史：前几轮折过的「（系统提示）…」不能再折一遍，
+            // 否则界面上同一条「你上一轮没有返回正文」会重复出现（用户反馈 2026-12-16）。
+            var history = new List<OpenLoop.Core.Messages.LlmMessage>
+            {
+                new("user", "第一句"),
+                new("user", "（系统提示）你上一轮没有返回正文（只有安全判定或空内容）。")
+            };
+            var transcript = new List<OpenLoop.Core.Messages.LlmMessage>(history)
+            {
+                new("user", "继续"),
+                new("user", "（系统提示）已用 3 步 · 已跑 1 分钟。")
+            };
+            var notes = new List<ChatNoteEntry>();
+
+            ChatHistory.AppendSystemHintNotes(notes, transcript, history.Count);
+
+            var note = Assert.Single(notes);
+            Assert.Contains("已用 3 步", note.Text);
+        }
+
+        [Fact]
         public void Mismatched_timeline_is_kept_instead_of_dropped()
         {
             // 分段与 timeline 不同步（界面中途更新过）：宁可多存，也不能把晚到的内容丢掉

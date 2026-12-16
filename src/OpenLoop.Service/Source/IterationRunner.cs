@@ -698,7 +698,7 @@ namespace OpenLoop.Service.Source
             try
             {
                 var (ok, output) = await Iteration.ExecAsync("dotnet",
-                    ["publish", project, .. Iteration.PublishArgs(publishMode, temp, properties)],
+                    ["publish", project, .. Iteration.PublishArgs(publishMode, temp, properties, "shell")],
                     root, ct);
                 if (!ok) return new("publish shell", false, Iteration.Tail(output, 12));
 

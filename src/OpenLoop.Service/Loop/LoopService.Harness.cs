@@ -24,9 +24,12 @@ namespace OpenLoop.Service.Loop
             if (string.Equals(kind, HarnessObjects.Skill, StringComparison.Ordinal))
             {
                 // 技能要先发现：项目里新装的技能也得出现在这一页
-                SkillCatalog.Sync(ledger,
-                    SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath), out _,
+                var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath);
+                SkillCatalog.Sync(ledger, catalog, out _,
                     SkillStore.LoadDisabled(AppSettings.GlobalSkillsStatePath));
+
+                // 技能特征 id 带内容哈希：账本里留着旧版本特征，这一页只列当前装着的版本
+                return SkillCatalog.CurrentRows(catalog, HarnessObjects.List(ledger, kind));
             }
 
             // 挂钩 / MCP 是全局安装的：先按安装现状登记特征、清掉已卸载的引用，再列

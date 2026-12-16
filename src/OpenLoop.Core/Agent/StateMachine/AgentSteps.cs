@@ -433,6 +433,7 @@ namespace OpenLoop.Core.Agent
             state.PendingContent = content;
             state.PendingReasoning = completion?.Reasoning;
             state.PendingFinishReason = completion?.FinishReason;
+            state.PendingInterrupted = completion?.Interrupted == true;
             state.PendingCalls = calls.ToList();
             state.PendingFinal = calls.Count == 0;
 
@@ -1098,9 +1099,11 @@ namespace OpenLoop.Core.Agent
             state.PendingFinal = false;
             string content = state.PendingContent;
             string finishReason = state.PendingFinishReason;
+            bool interrupted = state.PendingInterrupted;
             state.PendingContent = null;
             state.PendingReasoning = null;
             state.PendingFinishReason = null;
+            state.PendingInterrupted = false;
 
             // 安全回顾轮：允许空正文（模型该写一句结论，宿主收尾才兜底补），
             // 也不许把「回顾结论」当承诺/完成声明再纠一次——这一轮只做复核。
@@ -1118,10 +1121,16 @@ namespace OpenLoop.Core.Agent
 
             bool contentEmpty = LlmTextSanitizer.StripSafetyLines(content ?? "").Trim().Length == 0;
 
-            // 用户已经点了停止（或队列里有要立即发的下一条）时的空正文是打断的副产物，不是模型没说话：
+            // 用户点了停止、插队了「立即发送」时的空正文是打断的副产物，不是模型没说话：
             // 不再追「你上一轮没有返回正文」，交给后面的 StopStep 收尾（用户反馈 2026-12-16）。
             if (contentEmpty && context.ShouldStop?.Invoke() == true)
                 return Task.FromResult(AgentStepResult.Pass);
+
+            // 原生工具被拒/调用被宿主收住（连接被打断一类）：同样是打断，不是模型空回复。
+            // 不再追问模型，只把这一轮按「已停止」交回——再问一次只会撞同一堵墙（用户反馈 2026-12-16）。
+            if (contentEmpty && interrupted)
+                return Task.FromResult(AgentStepResult.Complete(
+                    new SetFinalAnswerEffect(ServerNotice.Stopped), new SetGuardedStopEffect()));
 
             if (AgentToolCallParser.LooksLikeToolCallAttempt(content))
             {
@@ -1205,7 +1214,10 @@ namespace OpenLoop.Core.Agent
                         : "（系统提示·强制）最后一次：本条回复必须要么是 tool-call，要么是完整答案，禁止再出现「稍候/我将/让我看看」这类占位话术。")));
             }
 
-            if (state.EmptyRetries < 3 && !state.StepLimitReached && contentEmpty)
+            // 这一轮刚开跑就又空：上一轮已经追问过同一件事（额度/连接失败后宿主自动续跑就是这种形态），
+            // 同一条宿主提示连着发只会继续干扰模型，不再追问（用户反馈 2026-12-16）。
+            if (state.EmptyRetries < 3 && !state.StepLimitReached && contentEmpty
+                && !(state.EmptyRetries == 0 && NudgedRecently(state)))
             {
                 state.EmptyRetries++;
                 state.Result.Guards.EmptyRetries++;
@@ -1226,6 +1238,24 @@ namespace OpenLoop.Core.Agent
         /// （<see cref="AgentState.SilentRound"/>），不按措辞猜、也不被轮内插入的工具结果带偏。
         /// </summary>
         internal static bool IsSilentRound(AgentState state) => state?.SilentRound == true;
+
+        /// <summary>
+        /// 最近几条消息里已经追问过「空正文」：只看消息尾部（相当于「短时间、短步数内」），
+        /// 隔了很久再空仍然照常提醒——去重不是永久关闭这条护栏。
+        /// </summary>
+        private static bool NudgedRecently(AgentState state)
+        {
+            int from = Math.Max(0, state.Messages.Count - 6);
+            for (int i = state.Messages.Count - 1; i >= from; i--)
+            {
+                var message = state.Messages[i];
+                if (message?.Role != "user" || message.Content == null) continue;
+                if (message.Content.StartsWith("（系统提示）你上一轮没有返回正文", StringComparison.Ordinal)
+                    || message.Content.StartsWith("（系统提示·强制）又一次空正文", StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>
         /// 坏 JSON 重试/停机消息的附加提示：模型在 PowerShell 单行 -Command 里拼多层引号最容易翻车。

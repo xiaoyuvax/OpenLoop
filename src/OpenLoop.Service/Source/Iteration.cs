@@ -27,6 +27,12 @@ namespace OpenLoop.Service.Source
         /// <summary>自带框架：每个 exe 各带一份运行时，目标机不用装 .NET。</summary>
         public const string SelfContainedMode = "selfcontained";
 
+        /// <summary>
+        /// AOT 形态：壳自带框架，A/I 发布成本机原生可执行文件（NativeAOT，不开运行时）。
+        /// 开关落在公共配置 Directory.Build.props 的 OpenLoopAot 上，发布参数传 -p:OpenLoopAot=true。
+        /// </summary>
+        public const string AotMode = "aot";
+
         /// <summary>当前机器的可移植 RID（win-x64 / linux-x64 / osx-arm64 …），自带框架发布要用它。</summary>
         public static string RuntimeIdentifier
         {
@@ -39,38 +45,52 @@ namespace OpenLoop.Service.Source
         }
 
         /// <summary>
-        /// 发布参数集：两套都是单文件，差别只在「要不要自带框架」。
+        /// 发布参数集：都是单文件，差别在「要不要自带框架」与「A/I 是否 AOT」。
         /// 单文件必须显式给 RID（否则 SDK 报 NETSDK1191）；自带框架才带压缩
         /// ——框架依赖 + 压缩会被 SDK 拒绝（NETSDK1176）。
         /// 壳把 A/I 当建序引用（ReferenceOutputAssembly=false），单文件 + RID 会让它们
         /// 被算成自包含，框架依赖发布就撞 NETSDK1151；这个校验对建序引用没有意义，关掉。
+        /// AOT 只对 A/I 生效（壳是 WinForms，不能 AOT）：AOT 形态下壳按自带框架发。
         /// </summary>
         internal static string[] PublishArgs(
-            string publishMode, string output, IReadOnlyDictionary<string, string> properties = null)
+            string publishMode, string output, IReadOnlyDictionary<string, string> properties = null,
+            string role = null)
         {
+            bool isAotRole = string.Equals(role, BusRoles.A, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, BusRoles.I, StringComparison.OrdinalIgnoreCase);
+            bool aot = isAotRole && string.Equals(publishMode, AotMode, StringComparison.OrdinalIgnoreCase);
+            bool bundled = aot || string.Equals(publishMode, SelfContainedMode, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(publishMode, AotMode, StringComparison.OrdinalIgnoreCase);
+
             var args = new List<string>
             {
                 "-c", "Release", "-o", output, "--nologo", "-v", "q",
                 "-r", RuntimeIdentifier,
-                "-p:PublishSingleFile=true",
                 "-p:PublishReadyToRun=false",
-                "-p:PublishTrimmed=false",
-                "-p:DebugType=embedded",
-                "-p:DebugSymbols=false",
                 "-p:ValidateExecutableReferencesMatchSelfContained=false"
             };
 
             args.AddRange(PropertyArgs(properties));
 
-            if (string.Equals(publishMode, SelfContainedMode, StringComparison.OrdinalIgnoreCase))
+            if (aot)
             {
-                args.AddRange(["--self-contained", "true",
-                    "-p:IncludeNativeLibrariesForSelfExtract=true",
-                    "-p:EnableCompressionInSingleFile=true"]);
+                // AOT 自带运行时，且不能关裁剪；单文件是产物形态本身，不用再传 PublishSingleFile
+                args.AddRange(["--self-contained", "true", "-p:OpenLoopAot=true"]);
             }
             else
             {
-                args.AddRange(["--self-contained", "false"]);
+                args.AddRange(["-p:PublishSingleFile=true", "-p:PublishTrimmed=false",
+                    "-p:DebugType=embedded", "-p:DebugSymbols=false"]);
+                if (bundled)
+                {
+                    args.AddRange(["--self-contained", "true",
+                        "-p:IncludeNativeLibrariesForSelfExtract=true",
+                        "-p:EnableCompressionInSingleFile=true"]);
+                }
+                else
+                {
+                    args.AddRange(["--self-contained", "false"]);
+                }
             }
 
             return [.. args];
@@ -172,7 +192,7 @@ namespace OpenLoop.Service.Source
             {
                 var (ok, output) = await ExecAsync("dotnet",
                     ["publish", Path.Combine("src", "OpenLoop." + role.ToUpperInvariant()),
-                        .. PublishArgs(publishMode, temp, properties)], root, ct);
+                        .. PublishArgs(publishMode, temp, properties, role)], root, ct);
                 if (!ok) return new("publish " + role, false, Tail(output, 12));
 
                 string exe = VersionStore.ExePath(temp, role);
@@ -338,6 +358,10 @@ namespace OpenLoop.Service.Source
                 CreateNoWindow = true
             };
             foreach (string arg in args) start.ArgumentList.Add(arg);
+            // NativeAOT 的 ILC 用 $(OS) 判目标平台；调用方环境缺这个变量会把本机发布误判成跨 OS 并直接失败
+            if (OperatingSystem.IsWindows() &&
+                (!start.Environment.TryGetValue("OS", out string osName) || string.IsNullOrEmpty(osName)))
+                start.Environment["OS"] = "Windows_NT";
 
             try
             {

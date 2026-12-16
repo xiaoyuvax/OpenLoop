@@ -615,6 +615,64 @@ namespace OpenLoop.App
             return saved != null ? Session.ComposeTitle(saved.Workspace, saved.Title) : null;
         }
 
+        /// <summary>@会话标题 → 会话 id（聊天里 @标题 链接的解析）；标题认不出唯一会话时返回 null，不渲染链接。</summary>
+        internal string SessionMentionTarget(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return null;
+            return SessionMentionMap().TryGetValue(title.Trim(), out string id) ? id : null;
+        }
+
+        private (DateTime At, Dictionary<string, string> Map) _mentionMap;
+
+        /// <summary>标题 → 会话 id：完整标题与内容简述都认，重名标题一律不认（点哪个都不对）。
+        /// shortcut: 每 5 秒才重建一次索引，新会话的标题最多晚 5 秒才能被 @ 识别。</summary>
+        private Dictionary<string, string> SessionMentionMap()
+        {
+            if (_mentionMap.Map != null && (DateTime.UtcNow - _mentionMap.At).TotalSeconds < 5)
+                return _mentionMap.Map;
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var duplicate = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string id, string text)
+            {
+                if (string.IsNullOrWhiteSpace(text)) return;
+                string key = text.Trim();
+                if (duplicate.Contains(key)) return;
+                if (map.TryGetValue(key, out string existing))
+                {
+                    // 同一会话的完整标题与简述撞在一起：仍是它，不是重名
+                    if (string.Equals(existing, id, StringComparison.OrdinalIgnoreCase)) return;
+                    map.Remove(key);
+                    duplicate.Add(key);
+                    return;
+                }
+                map[key] = id;
+            }
+
+            foreach (var s in _sessions)
+            {
+                string id = global::OpenLoop.Core.Agent.AgentIdentity.IdFor("A", s.Id);
+                Add(id, s.Title);
+                Add(id, s.CustomTitle);
+            }
+            foreach (var e in _loops.Values)
+            {
+                if (e.View == null) continue;
+                string id = global::OpenLoop.Core.Agent.AgentIdentity.IdForLoop(e.View.SessionId, e.View.Workspace);
+                Add(id, DisplayTitle(e.View));
+                Add(id, e.View.Title);
+            }
+            foreach (var l in LoopIndex.List())
+                Add(global::OpenLoop.Core.Agent.AgentIdentity.IdForLoop(l.SessionId, l.Workspace),
+                    Session.ComposeTitle(l.Workspace, l.Title));
+            foreach (var s in ChatStore.SavedSessions())
+                Add(global::OpenLoop.Core.Agent.AgentIdentity.IdFor("A", s.Id),
+                    Session.ComposeTitle(s.Workspace, s.Title));
+
+            _mentionMap = (DateTime.UtcNow, map);
+            return map;
+        }
+
         /// <summary>findings 编号提示缓存：workspace →（账本文件签名, id→详情文本）。账本不变时不重复读盘解析。</summary>
         private readonly Dictionary<string, (string Sig, Dictionary<string, string> Map)> _findingTips = new(StringComparer.OrdinalIgnoreCase);
 
@@ -4021,6 +4079,7 @@ namespace OpenLoop.App
             // 方块输入的命令要展开左右侧栏时：先把会话摘出平铺视图、挂回普通标签页并激活
             view.HostPromote = PromoteOwner;
             view.SessionTitle = SessionTitleById;
+            view.SessionMention = SessionMentionTarget;
             view.OpenSessionById = OpenSessionById;
             view.FindingTip = id => FindingTipById(id, null);
             view.OpenFindingById = id => OpenFindingById(id, null);

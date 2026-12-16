@@ -1326,7 +1326,8 @@ namespace OpenLoop.Service.Worker
                     turn.Failed = result.Outcome == "error";
                     turn.FinishReason = result.FinishReason;
                     turn.Transcript = result.Transcript as List<LlmMessage> ?? result.Transcript?.ToList();
-                    ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript);
+                    // 只折这一轮新产生的提示：transcript 前面是整段历史，从 0 扫会把前几轮折过的再折一遍
+                    ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript, request.History.Count);
                     // 本轮自动压缩过：在轮次末尾留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）
                     if (result.Compaction is { } compaction)
                         turn.Notes.Add(new ChatNoteEntry
