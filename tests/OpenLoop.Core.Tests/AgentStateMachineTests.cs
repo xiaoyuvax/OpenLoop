@@ -427,6 +427,55 @@ namespace OpenLoop.Core.Tests
                 AgentState state, AgentRunContext context, CancellationToken ct)
                 => Task.FromResult(_run(state, context));
         }
+        /// <summary>
+        /// 「长时间无输出」但 prompt 远低于窗口：不当成上下文超限去丢中段（额度排队也长这样），按原始异常交回。
+        /// </summary>
+        [Fact]
+        public async Task StalledTurn_Below_Threshold_Keeps_History()
+        {
+            var messages = Enumerable.Range(0, 4)
+                .Select(_ => new LlmMessage("user", new string('話', 1_000)))
+                .ToList();
+            var reasoner = new StallOnceReasoner();
+            var state = new AgentState(messages, "");
+            var context = new AgentRunContext
+            {
+                Reasoner = reasoner,
+                ContextLimit = 1_000_000,
+                Policy = new AgentPolicy()
+            };
+
+            await Assert.ThrowsAsync<OpenLoop.Core.OpenCode.OpenCodeStalledException>(
+                () => new InferenceStep().RunAsync(state, context, CancellationToken.None));
+
+            Assert.Equal(1, reasoner.Calls.Count);          // 没有为摘要再打一次模型
+            Assert.Null(state.Result?.Compaction);
+        }
+
+        /// <summary>prompt 已到压缩阈值时，「长时间无输出」才按规模处理：丢中段并留记录。</summary>
+        [Fact]
+        public async Task StalledTurn_At_Threshold_Drops_Middle()
+        {
+            var messages = Enumerable.Range(0, 12)
+                .Select(_ => new LlmMessage("user", new string('話', 2_000)))
+                .ToList();
+            var reasoner = new StallOnceReasoner();
+            var state = new AgentState(messages, "") { LastPromptTokens = 900_000 };
+            var context = new AgentRunContext
+            {
+                Reasoner = reasoner,
+                ContextLimit = 1_000_000,
+                Policy = new AgentPolicy()
+            };
+
+            var result = await new InferenceStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.True(result.Applied);
+            Assert.Contains(result.Effects, effect => effect is ReplaceMessagesEffect);
+            Assert.True(state.Result.Compaction?.Omitted);
+            Assert.Equal(1, reasoner.Calls.Count);
+        }
+
         /// <summary>压缩后几乎没降（压后 ≥ 压前 × 0.8）时闸门 Pass，不重入本步、不再打模型。</summary>
         [Fact]
         public async Task CompressionStep_Does_Not_Reenter_When_Reduction_Is_Tiny()

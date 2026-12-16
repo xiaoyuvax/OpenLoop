@@ -1,4 +1,5 @@
 using OpenLoop.Core.Agent;
+using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Tools;
 using Xunit;
@@ -76,6 +77,10 @@ namespace OpenLoop.Core.Tests
 
             Assert.Equal(0, result.Guards.EmptyRetries);
             Assert.Equal(1, reasoner.Calls);
+            // 不能只回一句「（已停止）」：用户分不清是自己点了停止还是模型撞了原生工具（2026-12-16 实测会话被判成「静默停止」）
+            Assert.NotEqual(ServerNotice.Stopped, result.FinalAnswer);
+            Assert.StartsWith(ServerNotice.GuardStopped, result.FinalAnswer);
+            Assert.Contains("tool-call", result.FinalAnswer);
         }
 
         [Fact]

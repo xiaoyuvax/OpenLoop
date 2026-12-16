@@ -330,7 +330,9 @@ namespace OpenLoop.Core.Agent
                             context.Policy.CompressKeepMessages, tailTokens);
                         fromSummary = compressed != null;
                     }
-                    if (compressed == null)
+                    // 只有 prompt 真到了本地压缩阈值，才把「长时间无输出」当成规模问题去丢中段：
+                    // 额度排队/上游自己卡住同样表现为长时间无输出，按规模处理只会白丢历史（I-08d89289 实测 38k 上下文窗口 1M 也照丢）。
+                    if (compressed == null && StallLikelyOversize(state, context))
                         compressed = AgentContext.DropMiddle(state.Messages,
                             context.Policy.CompressKeepMessages, tailTokens);
                     droppedMiddle = compressed != null && !fromSummary;
@@ -463,6 +465,19 @@ namespace OpenLoop.Core.Agent
             effects.Add(new AppendMessageEffect("assistant", content));
             effects.Add(new RecordUsageEffect(completion?.Cost));
             return AgentStepResult.Continue(effects.ToArray());
+        }
+
+        /// <summary>
+        /// 「长时间无输出」是否是规模问题：prompt 已到本地压缩阈值才算。阈值内挂住多半是排队/额度，
+        /// 丢中段既压不下来也不是原因。不知道窗口时保持原行为（按规模处理）。
+        /// </summary>
+        internal static bool StallLikelyOversize(AgentState state, AgentRunContext context)
+        {
+            if (context.ContextLimit <= 0) return true;
+            int tokens = state.LastPromptTokens is { } last && last > 0
+                ? last
+                : AgentContext.EstimateTokens(state.Messages);
+            return tokens >= context.ContextLimit * context.Policy.CompressAt;
         }
 
         /// <summary>
@@ -1127,10 +1142,10 @@ namespace OpenLoop.Core.Agent
                 return Task.FromResult(AgentStepResult.Pass);
 
             // 原生工具被拒/调用被宿主收住（连接被打断一类）：同样是打断，不是模型空回复。
-            // 不再追问模型，只把这一轮按「已停止」交回——再问一次只会撞同一堵墙（用户反馈 2026-12-16）。
+            // 不再追问模型，只把这一轮按「提前收尾」交回，并说清是被什么收住的——再问一次只会撞同一堵墙（用户反馈 2026-12-16）。
             if (contentEmpty && interrupted)
                 return Task.FromResult(AgentStepResult.Complete(
-                    new SetFinalAnswerEffect(ServerNotice.Stopped), new SetGuardedStopEffect()));
+                    new SetFinalAnswerEffect(GuardStopText.Interrupted(state)), new SetGuardedStopEffect()));
 
             if (AgentToolCallParser.LooksLikeToolCallAttempt(content))
             {

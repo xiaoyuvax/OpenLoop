@@ -50,6 +50,21 @@ namespace OpenLoop.Core.Agent
             return text;
         }
 
+        /// <summary>
+        /// 原生工具被拒/空转探针打断、模型又没写正文时的收尾：说清发生了什么。
+        /// 只回一句「（已停止）」，用户分不清是自己点了停止还是模型撞了原生工具
+        /// （2026-12-16 实测：会话连续两轮只看到「（已停止）」，误以为会话「静默停止」）。
+        /// </summary>
+        public static string Interrupted(AgentState state)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(OpenLoop.Core.Messages.ServerNotice.GuardStopped);
+            sb.Append("模型这一步只调用了宿主不执行（或已被中止）的原生工具，没有写出正文，已就地收住。");
+            sb.Append("这不是任务失败：说清下一步要做什么就能接着做；模型下一步应改用文本协议，一行 tool-call: {\"tool\":\"<名称>\",\"args\":{...}}。");
+            sb.Append("\n\n").Append(Progress(state));
+            return sb.ToString();
+        }
+
         /// <summary>已执行进度：用户判断「值不值得继续」靠它，不能只丢一句「已停止」。</summary>
         public static string Progress(AgentState state)
         {

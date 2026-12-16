@@ -31,9 +31,11 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>同一会话连续自动恢复的次数（用户动过会话就清零）：连续换不回可用节点，得有个头。</summary>
         /// <remarks>
-        /// Epoch 记的是「我们自己那次继续所产生的计数」，不是失败那一刻的计数：
-        /// 自愈发「继续」本身会走 Send、把 UserEpoch 加一，拿失败时的计数当基准，
-        /// 下一次失败就会把它当成「用户动过会话」而清零，上限永远到不了。
+        /// Epoch 记的是「上一次算进这条链的失败」的计数。我们那条「继续」发出去之后，
+        /// 用 <see cref="RememberSent"/> 把链条改记到发送后的计数上——只有「发出去之后计数没再变」
+        /// 才说明下一次失败还是同一条自愈链。
+        /// 不能像以前那样在失败时直接预记 epoch + 1：用户手动发的消息同样只加一，
+        /// 会被当成我们自己的「继续」，两次手动重试就把配额烧光（2026-12-16 实测）。
         /// </remarks>
         private static readonly Dictionary<string, (int Count, int? Epoch)> Attempts = new(StringComparer.OrdinalIgnoreCase);
 
@@ -142,8 +144,7 @@ namespace OpenLoop.Service.Worker
 
         /// <summary>
         /// 同一会话连续自动恢复的次数与上限（用户动过会话就清零）：
-        /// 只做计数判定，不触发任何恢复动作——自愈发「继续」本身会把 UserEpoch 加一，
-        /// 那不能被当成「用户动过会话」而清零，否则上限永远到不了。
+        /// 只做计数判定，不触发任何恢复动作。
         /// 返回 true = 到上限了，别再自愈。
         /// </summary>
         internal static bool CountAttempt(string key, Func<int?> userEpoch)
@@ -152,13 +153,27 @@ namespace OpenLoop.Service.Worker
             if (epoch == null) return true;
             lock (Gate)
             {
-                // 上一次自愈发「继续」时会把计数推到 epoch + 1，所以「还连着」的判据是等于它；
-                // 用户动过会话计数会更大，自然就清零重来。
+                // 计数变了 = 用户动过会话（我们自己的「继续」由 RememberSent 提前对齐），清零重来。
                 if (!Attempts.TryGetValue(key, out var record) || record.Epoch != epoch)
                     record = (0, epoch);
                 if (record.Count >= MaxAutoAttempts) return true;
-                Attempts[key] = (record.Count + 1, epoch + 1);
+                Attempts[key] = (record.Count + 1, epoch);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 我们那条「继续」已经发出：把这条链记到发送后的计数上。
+        /// 不预记在失败那一刻，否则用户手动发的消息（同样只加一）会被误判成我们自己的继续。
+        /// </summary>
+        internal static void RememberSent(string key, Func<int?> userEpoch)
+        {
+            int? epoch = userEpoch();
+            if (epoch == null) return;
+            lock (Gate)
+            {
+                int count = Attempts.TryGetValue(key, out var record) ? record.Count : 0;
+                Attempts[key] = (count, epoch.Value);
             }
         }
 
@@ -192,6 +207,7 @@ namespace OpenLoop.Service.Worker
                             if (waited == WaitResult.Ready)
                             {
                                 bool sent = sendContinue("继续");
+                                if (sent) RememberSent(key, userEpoch);
                                 AppLog.Info(sent
                                     ? "免费额度恢复：节点已就绪，已发「继续」"
                                     : "免费额度恢复：节点已就绪，但会话已不存在，没发「继续」");
