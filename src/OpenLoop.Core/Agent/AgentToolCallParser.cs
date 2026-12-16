@@ -110,7 +110,7 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>包装型工具名：模型把真实调用塞进 args 里、再用 tool_call/function_call 当工具名。</summary>
-        private static bool IsWrapperToolName(string tool)
+        internal static bool IsWrapperToolName(string tool)
         {
             if (string.IsNullOrEmpty(tool)) return false;
             string normalized = tool.Replace("_", "").Replace("-", "").Trim();

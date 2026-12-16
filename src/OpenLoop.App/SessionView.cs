@@ -168,6 +168,7 @@ namespace OpenLoop.App
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.SessionTitle = id => (FindForm() as MainForm)?.SessionTitleById(id);
+            _chat.FindingTip = id => (FindForm() as MainForm)?.FindingTipById(id, Session?.Workspace);
             _chat.TableAppClicked += OnChatTableAppClicked;
             _chat.EvalTagClicked += OnChatEvalTagClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;
@@ -958,9 +959,25 @@ namespace OpenLoop.App
                 OpenSessionLink(e.Target);
                 return;
             }
+            if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
+            {
+                OpenFindingLink(e.Target);
+                return;
+            }
 
             if (ChatPathActions.HandleClick(this, e.Target, Session?.Workspace ?? "")) return;
             ShowFilePage(e.Target);
+        }
+
+        /// <summary>findings 编号链接：打开它所在工作区的记忆账本。</summary>
+        private void OpenFindingLink(string findingId)
+        {
+            if (FindForm() is MainForm main)
+            {
+                if (!main.OpenFindingById(findingId, Session?.Workspace))
+                    Notify(Localization.T("找不到账本条目"), findingId, error: true);
+                return;
+            }
         }
 
         /// <summary>会话 id 链接：交给宿主按 id 切到对应会话（Worker 或 Loop）。</summary>
@@ -3700,6 +3717,10 @@ namespace OpenLoop.App
             }
 
             using var form = new EvalReportForm(workspace);
+            // issue 双击跳账本：账本挂在报告页名下（报告页是模态的，挂主窗会跟着被禁用）
+            form.OpenFinding = _ => LedgerForm.Open(form, workspace, _settings,
+                () => _model?.Trim() ?? "", () => _effort ?? "", Notify,
+                LedgerForm.TabHarness, onClosed: RefreshLedgerInfo);
             form.ShowDialog(FindForm());
             RefreshLedgerInfo();
         }

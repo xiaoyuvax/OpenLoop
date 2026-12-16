@@ -17,7 +17,6 @@ namespace OpenLoop.App
         private readonly AntdUI.Select _provider = new();
         private readonly AntdUI.Select _model = new();
         private readonly AntdUI.Select _profile = new();
-        private readonly AntdUI.Button _apply = new();
         private readonly TableLayoutPanel _root = new();
         private readonly Func<AppSettings> _settings;
         private readonly bool _onlyFree;
@@ -59,8 +58,8 @@ namespace OpenLoop.App
             _root.BackColor = UiStyle.Surface;
             _root.ColumnCount = 1;
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _root.RowCount = 7;
-            // 行高全交给内容自己（标签随字体、下拉与按钮是固定高），不再按行距常数摆 Left/Top
+            _root.RowCount = 6;
+            // 行高全交给内容自己（标签随字体、下拉是固定高），不再按行距常数摆 Left/Top
             for (int i = 0; i < _root.RowCount; i++)
                 _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _root.Padding = new Padding(12, 10, 12, 10);
@@ -71,7 +70,6 @@ namespace OpenLoop.App
             AddSelect(_model, 3);
             AddLabel("生图参数", 4);
             AddSelect(_profile, 5);
-            AddApply(6);
 
             _provider.PlaceholderText = Localization.T("全部提供商");
             _provider.Items.Add(new AntdUI.SelectItem(Localization.T("全部提供商")) { Tag = "" });
@@ -83,19 +81,15 @@ namespace OpenLoop.App
                 if (!string.IsNullOrWhiteSpace(name) && names.Add(name))
                     _provider.Items.Add(new AntdUI.SelectItem(name) { Tag = name });
             _provider.SelectedValue = "";
-            _provider.SelectedValueChanged += (_, _) => { if (!_filling) FillModels(); };
+            _provider.SelectedValueChanged += (_, _) => { if (!_filling) { FillModels(); ApplyCurrent(); } };
 
             foreach (var option in ImageProfiles.Options)
                 _profile.Items.Add(new AntdUI.SelectItem(Localization.T(option.Label)) { Tag = option.Key });
             _profile.SelectedValue = ImageProfiles.Find(currentProfile) == null ? "auto" : currentProfile;
 
-            _apply.Text = Localization.T("应用");
-            _apply.Type = AntdUI.TTypeMini.Primary;
-            _apply.Click += (_, _) =>
-            {
-                _onApply?.Invoke(_model.SelectedValue as string ?? "", _profile.SelectedValue as string ?? "");
-                Close();
-            };
+            _profile.SelectedValueChanged += (_, _) => ApplyCurrent();
+            // 不做「应用」按钮：选即生效（与 Web 壳同一个口径），改完点空白处即收起浮层。
+            _model.SelectedValueChanged += (_, _) => ApplyCurrent();
 
             Controls.Add(_root);
             _root.Layout += (_, _) => FitHeight();
@@ -148,20 +142,15 @@ namespace OpenLoop.App
             if (select.Height != want) select.Height = want;
         }
 
-        private void AddApply(int row)
+        /// <summary>把当前选中的模型与档位立刻写回（选即生效，不落盘就不算选中）。</summary>
+        private void ApplyCurrent()
         {
-            // 与下拉同一口径：AntdUI 是自绘控件，Height 是物理像素，AutoScaleMode.Font 只按字号比例缩放、
-            // 不跟 DPI；固定 42 在高 DPI 下会把按钮文字裁掉。
-            _apply.Height = Dip(_apply, 42);
-            _apply.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            _apply.Margin = new Padding(0, 14, 0, 0);
-            // 建句柄前 DeviceDpi 还拿不到真实值，句柄就绪后按真实 DPI 重算一次（只升不降）。
-            _apply.HandleCreated += (_, _) => _apply.Height = Math.Max(_apply.Height, Dip(_apply, 42));
-            _root.Controls.Add(_apply, 0, row);
+            if (_filling) return;
+            _onApply?.Invoke(_model.SelectedValue as string ?? "", _profile.SelectedValue as string ?? "");
         }
 
         /// <summary>
-        /// 让窗体高度贴住内容：标签行随字体长高（大字号档），下拉与按钮行是固定高，
+        /// 让窗体高度贴住内容：标签行随字体长高（大字号档），下拉行是固定高，
         /// 合计由布局自己算，不写死 240，否则小字号下多出一截空白、大字号下会压行。
         /// </summary>
         private void FitHeight()

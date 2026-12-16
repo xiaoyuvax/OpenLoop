@@ -1110,6 +1110,24 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="OpenFolder" xml:space="preserve">
     <value>Open report folder</value>
   </data>
+  <data name="打开 A 会话" xml:space="preserve">
+    <value>Open session A</value>
+  </data>
+  <data name="打开 B 会话" xml:space="preserve">
+    <value>Open session B</value>
+  </data>
+  <data name="全部候选" xml:space="preserve">
+    <value>All candidates</value>
+  </data>
+  <data name="这份报告没有记录会话：" xml:space="preserve">
+    <value>This report records no session: </value>
+  </data>
+  <data name="已打开会话：" xml:space="preserve">
+    <value>Opened session: </value>
+  </data>
+  <data name="找不到会话：" xml:space="preserve">
+    <value>Session not found: </value>
+  </data>
   <data name="OpenPluginFolder" xml:space="preserve">
     <value>Open folder</value>
   </data>
@@ -2221,6 +2239,69 @@ The whole folder will be deleted and cannot be restored:
   <data name="EvalPassedLine" xml:space="preserve">
     <value>Passed: baseline {0}/{1}, candidate {2}/{3}</value>
   </data>
+  <data name="EvalAdoptButton" xml:space="preserve">
+    <value>Adopt as new baseline</value>
+  </data>
+  <data name="EvalAdoptTitle" xml:space="preserve">
+    <value>Adopt candidate</value>
+  </data>
+  <data name="EvalAdoptConfirm" xml:space="preserve">
+    <value>Adopt candidate {0} (v{1}) as the new baseline? A new active version is written (rollback is available).</value>
+  </data>
+  <data name="EvalValid" xml:space="preserve">
+    <value>valid</value>
+  </data>
+  <data name="EvalInvalid" xml:space="preserve">
+    <value>invalid</value>
+  </data>
+  <data name="EvalWinnerCandidate" xml:space="preserve">
+    <value>candidate wins</value>
+  </data>
+  <data name="EvalWinnerBaseline" xml:space="preserve">
+    <value>baseline wins</value>
+  </data>
+  <data name="EvalWinnerTie" xml:space="preserve">
+    <value>tie</value>
+  </data>
+  <data name="EvalSampleInsufficient" xml:space="preserve">
+    <value>insufficient samples</value>
+  </data>
+  <data name="EvalCandidateSummary" xml:space="preserve">
+    <value>Candidates</value>
+  </data>
+  <data name="EvalCandidateSummaryLine" xml:space="preserve">
+    <value>{0} · based on {1} · win {2} / loss {3} / tie {4} · valid {5}{6}</value>
+  </data>
+  <data name="EvalTaskConclusion" xml:space="preserve">
+    <value>Candidate {0} (v{1}) · baseline v{2} · verdict: {3} · status: {4} · {5}</value>
+  </data>
+  <data name="EvalTaskManifest" xml:space="preserve">
+    <value>Activation at source v{0} · case {1}{2}</value>
+  </data>
+  <data name="EvalActivationDiffers" xml:space="preserve">
+    <value> (differs from candidate baseline)</value>
+  </data>
+  <data name="EvalReportRow" xml:space="preserve">
+    <value>Candidate {0} (v{1}) · based on v{2} · {3} · {4} · {5}</value>
+  </data>
+  <data name="EvalIssues" xml:space="preserve">
+    <value>Issues (double-click to open the ledger)</value>
+  </data>
+  <data name="EvalCompareEmpty" xml:space="preserve">
+    <value>No comparison data</value>
+  </data>
+  <data name="EvalCompareItem" xml:space="preserve">
+    <value>Item</value>
+  </data>
+  <data name="EvalCompareBaseline" xml:space="preserve">
+    <value>Baseline</value>
+  </data>
+  <data name="EvalCompareCandidate" xml:space="preserve">
+    <value>Candidate</value>
+  </data>
+  <data name="EvalCompareNote" xml:space="preserve">
+    <value>Note</value>
+  </data>
   <data name="PendingCount" xml:space="preserve">
     <value>Pending {0}</value>
   </data>
@@ -2347,6 +2428,9 @@ Click Unlock above to use it yourself</value>
   </data>
   <data name="添加附件（也可拖放或粘贴文件/图片）" xml:space="preserve">
     <value>Add attachments (drag-drop or paste files/images)</value>
+  </data>
+  <data name="鼠标拖拽可扩大文本窗口" xml:space="preserve">
+    <value>Drag to enlarge the text box</value>
   </data>
   <data name="（点击在资源管理器中打开）" xml:space="preserve">
     <value> (click to open in Explorer)</value>
@@ -2980,11 +3064,23 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   <data name="HarnessObjectsEmpty" xml:space="preserve">
     <value>Nothing of this kind yet</value>
   </data>
+  <data name="HarnessObjectsFilteredEmpty" xml:space="preserve">
+    <value>No matching items</value>
+  </data>
+  <data name="搜索名称 / 参数 / 说明" xml:space="preserve">
+    <value>Search name / parameters / note</value>
+  </data>
   <data name="HarnessEditParams" xml:space="preserve">
     <value>Edit parameters</value>
   </data>
   <data name="HarnessResetDefault" xml:space="preserve">
     <value>Reset parameters</value>
+  </data>
+  <data name="复制对象名" xml:space="preserve">
+    <value>Copy object name</value>
+  </data>
+  <data name="复制参数值" xml:space="preserve">
+    <value>Copy parameters</value>
   </data>
   <data name="HarnessResetKind" xml:space="preserve">
     <value>Reset this kind</value>
@@ -3084,7 +3180,10 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value>Evolve</value>
   </data>
   <data name="LedgerCandidateNoneHint" xml:space="preserve">
-    <value>Candidate: none (click "Start evaluation" to create one)</value>
+    <value>Current candidate: none</value>
+  </data>
+  <data name="LedgerCandidateVersion" xml:space="preserve">
+    <value>Current candidate: {0}</value>
   </data>
   <data name="LedgerDefEmpty" xml:space="preserve">
     <value>def: — (initialized on first run)</value>
@@ -3519,6 +3618,9 @@ Cancel = do not {1}</value>
   </data>
   <data name="启动处理会话" xml:space="preserve">
     <value>Start fix session</value>
+  </data>
+  <data name="处理并生成候选集" xml:space="preserve">
+    <value>Process and generate candidates</value>
   </data>
   <data name="启动评测" xml:space="preserve">
     <value>Start evaluation</value>

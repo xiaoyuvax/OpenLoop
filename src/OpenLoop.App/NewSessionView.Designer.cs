@@ -75,7 +75,7 @@ namespace OpenLoop.App
             _root.ColumnCount = 3;
             _root.RowCount = 3;
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 960F));
+            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 800F));
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             _root.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
             _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -115,7 +115,7 @@ namespace OpenLoop.App
 
             _composer.Dock = DockStyle.Fill;
             _composer.BackColor = UiStyle.Page;
-            _composer.Padding = new Padding(16, 14, 16, 12);
+            _composer.Padding = new Padding(12, 14, 12, 12);
             _composer.Margin = new Padding(0);
 
             _grip.Name = "gripComposer";
@@ -164,41 +164,41 @@ namespace OpenLoop.App
             _toolbarLeft.Margin = new Padding(0);
 
             _selProvider.Name = "selProvider";
-            _selProvider.Width = 140;
+            _selProvider.Width = 120;
             _selProvider.Height = 34;
             _selProvider.Radius = 8;
             _selProvider.ListAutoWidth = true;
             _selProvider.PlaceholderText = Localization.T("Provider");
-            _selProvider.Margin = new Padding(0, 0, 8, 0);
+            _selProvider.Margin = new Padding(0, 0, 6, 0);
             _selProvider.SelectedValueChanged += OnProviderChanged;
 
             _selModel.Name = "selModel";
-            _selModel.Width = 196;
+            _selModel.Width = 160;
             _selModel.Height = 34;
             _selModel.Radius = 8;
             _selModel.ListAutoWidth = true;
             _selModel.PrefixSvg = UiIcons.Of(UiIcons.Model, UiStyle.Muted);
             _selModel.PlaceholderText = Localization.T("模型");
-            _selModel.Margin = new Padding(0, 0, 8, 0);
+            _selModel.Margin = new Padding(0, 0, 6, 0);
 
             _freeSwitch.Name = "freeSwitch";
             _freeSwitch.Width = 40;
             _freeSwitch.Height = 22;
             _freeSwitch.Checked = true;
-            _freeSwitch.Margin = new Padding(4, 6, 0, 0);
+            _freeSwitch.Margin = new Padding(2, 6, 0, 0);
             _freeSwitch.CheckedChanged += OnFreeToggle;
 
             _lblFree.Name = "lblFree";
             // AutoSize 关掉：FlowLayoutPanel 给 AutoSize 标签的槽位与 AntdUI 实测宽度会错位
             // （实测「只看免费」与强度下拉之间留出 ~88 DIP 空档），固定宽度 + 省略号更稳
             _lblFree.AutoSize = false;
-            _lblFree.Width = 64;
+            _lblFree.Width = 56;
             _lblFree.Height = 18;
             _lblFree.AutoEllipsis = true;
             _lblFree.Text = Localization.T("FreeOnly");
             _lblFree.Font = new Font("Segoe UI", 9F);
             _lblFree.ForeColor = UiStyle.Muted;
-            _lblFree.Margin = new Padding(0, 9, 8, 0);
+            _lblFree.Margin = new Padding(0, 9, 6, 0);
 
             _selEffort.Name = "selEffort";
             // 只放得下前缀图标 + 一个字的强度值，展开列表靠 ListAutoWidth 显示全称（与 Worker 页同一口径）
@@ -230,7 +230,7 @@ namespace OpenLoop.App
             _btnAttach.Ghost = true;
             _btnAttach.Radius = 8;
             _btnAttach.IconSvg = UiIcons.Of(UiIcons.Attach, UiStyle.Muted);
-            _btnAttach.Margin = new Padding(4, 4, 4, 0);
+            _btnAttach.Margin = new Padding(2, 4, 2, 0);
             _btnAttach.MaxCount = 20;
             _btnAttach.SelectedValueChanged += OnAttachMenu;
 
@@ -244,11 +244,11 @@ namespace OpenLoop.App
             _lblAttach.TextAlign = ContentAlignment.MiddleLeft;
             _lblAttach.AutoEllipsis = true;
             _lblAttach.Visible = false;
-            _lblAttach.Margin = new Padding(0, 4, 4, 0);
+            _lblAttach.Margin = new Padding(0, 4, 2, 0);
 
             //「改进此页」：对新建会话页起改进 Loop 会话（宿主是 MainForm 时才可用）。
             // 放在项目行最右列（第 4 列）：Dock=Right 贴该列右缘，Margin 上下 5 使按钮与「工作区」行垂直居中，
-            // 右缘 16 与上方工具栏（_composer 右内边距 16）的「开始」按钮右对齐
+            // 右缘 12 与上方工具栏（_composer 右内边距 12）的「开始」按钮右对齐
             _btnImprove.Name = "btnImprove";
             _btnImprove.Width = 30;
             _btnImprove.Height = 36;
@@ -256,18 +256,18 @@ namespace OpenLoop.App
             _btnImprove.Radius = 8;
             _btnImprove.IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Muted);
             _btnImprove.Dock = DockStyle.Right;
-            _btnImprove.Margin = new Padding(16, 5, 16, 5);
+            _btnImprove.Margin = new Padding(8, 5, 12, 5);
             _btnImprove.Click += OnImprovePage;
             _tips.SetToolTip(_btnImprove, Localization.T("MenuImprovePage"));
 
             _btnSend.Name = "btnSend";
             _btnSend.Type = AntdUI.TTypeMini.Primary;
             _btnSend.Radius = 8;
-            _btnSend.Width = 96;
+            _btnSend.Width = 84;
             _btnSend.Height = 36;
             _btnSend.Text = Localization.T("Start");
             _btnSend.IconSvg = UiIcons.Of(UiIcons.Send, Color.White);
-            _btnSend.Margin = new Padding(8, 4, 0, 4);
+            _btnSend.Margin = new Padding(6, 4, 0, 4);
             _btnSend.Click += OnSend;
 
             // 右组：从右到左 = 开始（附件与改进已移到别处）
@@ -287,7 +287,7 @@ namespace OpenLoop.App
             _composer.Controls.Add(_composerLayout);
 
             _projectRow.Dock = DockStyle.Top;
-            // 高度按最右列按钮（36 DIP + 上下 5）与下拉（38 DIP + 上下 3）里较高的那个留足：
+            // 高度按最高控件留足：按钮 36 DIP + 上下 5，下拉固定 38 DIP；行内垂直居中由各控件锚定决定
             // 固定 46 DIP 在 250% 下会压扁下拉（行高 106px，下拉只分到 92px，而它要 99px）
             _projectRow.Height = 52;
             // 4 列：改进此页按钮单独占第 4 列。与「工作区」标签挤在同一格 (0,0) 时，
@@ -295,28 +295,31 @@ namespace OpenLoop.App
             _projectRow.ColumnCount = 4;
             _projectRow.RowCount = 1;
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380F));
+            _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280F));
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _projectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _projectRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             // 与上方控件左对齐：项目行整体留出与 _composer.Padding.Left 相同的左边距（body 无内边距）
-            _projectRow.Margin = new Padding(16, 0, 0, 0);
+            _projectRow.Margin = new Padding(12, 0, 0, 0);
 
             _lblProject.AutoSize = true;
             _lblProject.Text = Localization.T("Workspace");
             _lblProject.Font = new Font("Segoe UI", 9F);
             _lblProject.ForeColor = UiStyle.Muted;
-            // 左 margin 0：与上方工具栏控件（_composer 左内边距 16）左对齐
-            _lblProject.Margin = new Padding(0, 9, 10, 0);
+            // 只锚左边：TableLayoutPanel 对未锚定上/下的控件自动垂直居中
+            _lblProject.Anchor = AnchorStyles.Left;
+            // 左 margin 0：与上方工具栏控件（_composer 左内边距 12）左对齐
+            _lblProject.Margin = new Padding(0, 0, 10, 0);
 
             _selProject.Name = "selProject";
-            _selProject.Dock = DockStyle.Fill;
+            // 左右锚定、不锚上下：宽度跟列走，高度保持 38 并在行内垂直居中（Dock=Fill 会拉满行高）
+            _selProject.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _selProject.Height = 38;
             _selProject.Radius = 8;
             _selProject.ListAutoWidth = true;
             _selProject.PrefixSvg = UiIcons.Of(UiIcons.Folder, UiStyle.Muted);
             _selProject.PlaceholderText = Localization.T("PickProject");
-            _selProject.Margin = new Padding(0, 3, 12, 3);
+            _selProject.Margin = new Padding(0, 3, 8, 3);
             _selProject.SelectedValueChanged += OnProjectChanged;
 
             _lblPath.Dock = DockStyle.Fill;

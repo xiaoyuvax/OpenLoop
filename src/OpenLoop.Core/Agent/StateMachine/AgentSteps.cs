@@ -1118,6 +1118,11 @@ namespace OpenLoop.Core.Agent
 
             bool contentEmpty = LlmTextSanitizer.StripSafetyLines(content ?? "").Trim().Length == 0;
 
+            // 用户已经点了停止（或队列里有要立即发的下一条）时的空正文是打断的副产物，不是模型没说话：
+            // 不再追「你上一轮没有返回正文」，交给后面的 StopStep 收尾（用户反馈 2026-12-16）。
+            if (contentEmpty && context.ShouldStop?.Invoke() == true)
+                return Task.FromResult(AgentStepResult.Pass);
+
             if (AgentToolCallParser.LooksLikeToolCallAttempt(content))
             {
                 // 被输出上限截断的坏调用不是「写坏」：重发同一条只会再截一次，

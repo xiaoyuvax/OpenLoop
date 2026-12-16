@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.OpenCode;
 using Xunit;
 
@@ -157,5 +158,102 @@ public class OpenCodeCodeModeTests
         // 工具自己执行失败不算
         Assert.False(OpenCodeReasoner.IsRejectedStep([new OpenCodeNativeTool(
             "call_1", "shell", "{}", Ok: false, Output: "exit code 1", Status: "error", DurationMs: 5)], ""));
+    }
+
+    [Fact]
+    public void Shell_blocked_hint_points_at_the_host_shell_tool()
+    {
+        Assert.Contains("rejected", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+        Assert.Contains("Shell tool", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+    }
+
+    private static OpenCodeMessage Message(params OpenCodeNativeTool[] tools)
+        => new("", "", [], tools);
+
+    [Fact]
+    public void Protocol_line_wrapped_in_native_tool_is_recovered()
+    {
+        // 实测（I-84bd0ff5）：模型把协议行当成原生工具调用，运行时回 "No tool named tool-call"，
+        // 宿主什么也没收到，编译和回归记录都做不了。
+        var wrapped = new OpenCodeNativeTool("call_1", "Tool-call",
+            "{\"content\":\"{\\\"tool\\\":\\\"Shell\\\",\\\"args\\\":{\\\"command\\\":\\\"git status --short\\\"}}\"}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+
+        string line = OpenCodeReasoner.RecoverProtocolCalls([Message(wrapped)], "");
+
+        Assert.True(AgentToolCallParser.TryParse(line, out var call));
+        Assert.Equal("Shell", call.Tool);
+        Assert.Equal("git status --short", call.Args["command"].ToString());
+
+        // 整行协议连同 marker 一起塞进 content
+        var marked = new OpenCodeNativeTool("call_2", "tool-call",
+            "{\"content\":\"tool-call: {\\\"tool\\\":\\\"Shell\\\",\\\"args\\\":{\\\"command\\\":\\\"git status\\\"}}\"}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+        string markedLine = OpenCodeReasoner.RecoverProtocolCalls([Message(marked)], "");
+        Assert.True(AgentToolCallParser.TryParse(markedLine, out var markedCall));
+        Assert.Equal("Shell", markedCall.Tool);
+    }
+
+    [Fact]
+    public void Wrapper_native_tool_with_direct_protocol_json_is_recovered()
+    {
+        var wrapped = new OpenCodeNativeTool("call_1", "tool_call",
+            "{\"tool\":\"ReadFile\",\"args\":{\"path\":\"a.cs\"}}",
+            Ok: false, Output: "No tool named tool_call", Status: "error", DurationMs: 5);
+
+        string line = OpenCodeReasoner.RecoverProtocolCalls([Message(wrapped)], "");
+
+        Assert.True(AgentToolCallParser.TryParse(line, out var call));
+        Assert.Equal("ReadFile", call.Tool);
+    }
+
+    [Fact]
+    public void Real_native_tools_are_not_turned_into_protocol_calls()
+    {
+        var read = new OpenCodeNativeTool("call_1", "read", "{\"path\":\"a.cs\"}",
+            Ok: true, Output: "x", Status: "completed", DurationMs: 5);
+        var shell = new OpenCodeNativeTool("call_2", "shell", "{\"command\":\"git status\"}",
+            Ok: false, Output: "permission.rejected", Status: "error", DurationMs: 5);
+
+        Assert.Equal("", OpenCodeReasoner.RecoverProtocolCalls([Message(read, shell)], ""));
+        // 包装名但参数解析不出协议 JSON：不还原，避免拿空参数执行
+        var broken = new OpenCodeNativeTool("call_3", "tool-call", "{\"content\":\"not json\"}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+        Assert.Equal("", OpenCodeReasoner.RecoverProtocolCalls([Message(broken)], ""));
+    }
+
+    [Fact]
+    public void Recovered_call_is_not_duplicated_when_text_already_has_it()
+    {
+        var wrapped = new OpenCodeNativeTool("call_1", "tool-call",
+            "{\"tool\":\"Shell\",\"args\":{\"command\":\"git status\"}}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+
+        Assert.Equal("", OpenCodeReasoner.RecoverProtocolCalls(
+            [Message(wrapped)], "tool-call: {\"tool\":\"Shell\",\"args\":{\"command\":\"git status\"}}"));
+        // 正文里同一调用的空白排布不同也算已写
+        Assert.Equal("", OpenCodeReasoner.RecoverProtocolCalls(
+            [Message(wrapped)], "tool-call: { \"tool\": \"Shell\", \"args\": { \"command\": \"git status\" } }"));
+    }
+
+    [Fact]
+    public void Runtime_no_such_native_tool_is_recognized_as_rejected()
+    {
+        // 模型把协议行塞进原生通道时运行时回的是这句，不是模拟器那句「工具由调用方执行」：
+        // 同样要计入被拒累计，避免坏 JSON 时原地重试烧完整轮。
+        var wrapped = new OpenCodeNativeTool("call_1", "tool-call", "{\"content\":\"not json\"}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+        Assert.True(OpenCodeReasoner.IsRejectedCall(wrapped));
+        Assert.True(OpenCodeReasoner.IsRejectedStep([wrapped], ""));
+    }
+
+    [Fact]
+    public void Wrapper_native_calls_are_left_out_of_history()
+    {
+        var wrapped = new OpenCodeNativeTool("call_1", "tool-call",
+            "{\"tool\":\"Shell\",\"args\":{\"command\":\"git status\"}}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+
+        Assert.Empty(OpenCodeReasoner.BuildExtraMessages([Message(wrapped)]));
     }
 }

@@ -54,6 +54,7 @@ namespace OpenLoop.App
             Load += OnViewLoad;
             Resize += OnViewResize;
             _tips.SetToolTip(_btnAttach, Localization.T("添加附件（也可拖放或粘贴文件/图片）"));
+            _tips.SetToolTip(_grip, Localization.T("鼠标拖拽可扩大文本窗口"));
             AttachmentsUi.EnableDrop(_composer, AddDroppedFiles);
             _txtInput.TextChanged += (_, _) => UpdateCommandPopup();
             UpdateAttachments();
@@ -330,15 +331,32 @@ namespace OpenLoop.App
             }
         }
 
+        private int _bodyBase;
+
         private void OnViewLoad(object sender, EventArgs e)
         {
             if (_composerBase > 0) return;
             _composerBase = ComposerHeight;
+            _bodyBase = (int)Math.Round(_root.ColumnStyles[1].Width);
+            FitBodyWidth();
+        }
+
+        /// <summary>小屏 / 窄窗口把主体列收窄到可视宽度，避免定宽列把项目行和工具条挤出屏幕。</summary>
+        private void FitBodyWidth()
+        {
+            if (_bodyBase <= 0) return;
+            float fit = Width - Dip(24);
+            if (fit <= 0) return;
+            float want = Math.Min(_bodyBase, fit);
+            if (Math.Abs(_root.ColumnStyles[1].Width - want) < 0.5f) return;
+            _root.ColumnStyles[1].Width = want;
+            _root.PerformLayout();
         }
 
         /// <summary>窗口变矮时把拉高的输入区收回到可视范围内（_body 会随行高长高，别把项目行顶出屏幕）。</summary>
         private void OnViewResize(object sender, EventArgs e)
         {
+            FitBodyWidth();
             if (_composerBase <= 0) return;
             SetComposerHeight(ComposerHeight);
             if (_cmdPopup.IsOpen) _cmdPopup.PlaceAbove(_txtInput);

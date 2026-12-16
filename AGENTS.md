@@ -58,7 +58,7 @@
 - **读写分离**：只读方法不得写盘/建目录；「确保存在」由显式写入口承担。
 - **临时文件**一律放 `.openloop/tmp/`，禁止写到仓库根、`%TEMP%`、用户目录或其它位置；要留档的写进 docs/ 或代码注释。
 - **数据契约**：`.openloop/` 是跨实现交换证据的基础；改账本 / trace / triage / findings / reviews / surveys、Gate 判据或版本登记前先读 `docs/CONFORMANCE.md`，改完同步它，冲突以代码为准。它的 §2 是本仓库权威词汇表。
-- **WinForms/AntdUI**：每个面向用户的窗体都有「改进此页」入口；控件放 `TableLayoutPanel`/`FlowLayoutPanel` 的尺寸陷阱、250% DPI 缩放规则、颜色从 `UiStyle` 取——具体约束见 `AGENTS.2.md` §11，改界面前必读。
+- **WinForms/AntdUI**：每个面向用户的窗体都有「改进此页」入口；控件放 `TableLayoutPanel`/`FlowLayoutPanel` 的尺寸陷阱、250% DPI 缩放规则、颜色从 `UiStyle` 取；控件布局尽量 `AutoSize` 以适应 resize，同一行控件按逻辑左右分组、左右对齐并垂直居中——具体约束见 `AGENTS.2.md` §11，改界面前必读。
 - 外部组件与换版（`components.json`、`versions/<role>/`、可迭代资产节点）见 `AGENTS.2.md` §12。
 
 ## 文档分工

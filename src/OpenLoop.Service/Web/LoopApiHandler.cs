@@ -242,6 +242,26 @@ namespace OpenLoop.Service.Web
                     return Json(req, new { ok = true, enabled = settings.AutoEvolve });
                 }
 
+                // §4.3 显式删旧版本：删 defs/v<x.y>.json，指针悬空回退现存最高号，引用缺失版本的候选/报告清理、verdict 记日志
+                case "version":
+                {
+                    if (method != "POST" || parts.Length != 4 || parts[3] != "delete") return NotFound(req);
+                    var body = ReadBody<RollbackRequest>(req);
+                    if (body == null || string.IsNullOrWhiteSpace(body.Workspace)
+                        || string.IsNullOrWhiteSpace(body.Version)
+                        || !OpenLoop.Core.Store.VersionNumber.TryParse(body.Version, out var target))
+                        return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    try
+                    {
+                        var active = _loop.DeleteVersion(body.Workspace, target);
+                        return Json(req, new { ok = true, deleted = target.Display, version = active.Display, versionNumber = active.ToString() });
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException)
+                    {
+                        return Json(req, new { ok = false, error = ex.Message }, 400);
+                    }
+                }
+
                 case "rollback":
                 {
                     if (method != "POST") return NotFound(req);

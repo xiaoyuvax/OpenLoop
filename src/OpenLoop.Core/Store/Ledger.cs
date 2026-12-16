@@ -160,6 +160,35 @@ namespace OpenLoop.Core.Store
             return true;
         }
 
+        /// <summary>
+        /// 显式删一个旧版本（docs/DESIGN-HARNESS-EVOLUTION.md §4.3）：删掉它的 defs 版本文件（旧 vN.json 也能认）。
+        /// 指针回退与引用清理由调用方接（<see cref="EnsureCurrentPointer"/> / EvalSelfHeal）。
+        /// </summary>
+        public bool DeleteActivation(VersionNumber version)
+        {
+            return Write(() =>
+            {
+                if (!Directory.Exists(DefsDir)) return false;
+                foreach (string file in Directory.GetFiles(DefsDir, "v*.json"))
+                {
+                    ActivationRecord record;
+                    try
+                    {
+                        record = JsonSerializer.Deserialize<ActivationRecord>(File.ReadAllText(file, Encoding.UTF8), Json);
+                    }
+                    catch (JsonException)
+                    {
+                        continue;
+                    }
+                    if (record == null || record.Version != version) continue;
+                    File.Delete(file);
+                    InvalidateActivationCache();
+                    return true;
+                }
+                return false;
+            });
+        }
+
         /// <summary>把活跃指针指向一个现存版本（采纳候选 / 回滚共用）。版本文件必须已存在。</summary>
         public void SetCurrent(VersionNumber version)
         {

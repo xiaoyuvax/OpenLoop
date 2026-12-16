@@ -615,6 +615,111 @@ namespace OpenLoop.App
             return saved != null ? Session.ComposeTitle(saved.Workspace, saved.Title) : null;
         }
 
+        /// <summary>findings 编号提示缓存：workspace →（账本文件签名, id→详情文本）。账本不变时不重复读盘解析。</summary>
+        private readonly Dictionary<string, (string Sig, Dictionary<string, string> Map)> _findingTips = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>按 findings 账本编号（F-/V-/S-/M-xxxxxxxx）查详情文本（编号链接悬停提示用）；找不到返回 null。</summary>
+        internal string FindingTipById(string findingId, string workspace = null)
+        {
+            if (string.IsNullOrWhiteSpace(findingId)) return null;
+            string id = findingId.Trim();
+            foreach (string ws in FindingWorkspaces(workspace))
+            {
+                var map = FindingTipMap(ws);
+                if (map != null && map.TryGetValue(id, out string text)) return text;
+            }
+            return null;
+        }
+
+        /// <summary>按 findings 账本编号打开它所在工作区的记忆账本；找不到返回 false。</summary>
+        internal bool OpenFindingById(string findingId, string workspace = null)
+        {
+            if (string.IsNullOrWhiteSpace(findingId)) return false;
+            string id = findingId.Trim();
+            foreach (string ws in FindingWorkspaces(workspace))
+            {
+                var map = FindingTipMap(ws);
+                if (map == null || !map.ContainsKey(id)) continue;
+                OpenLedgerForWorkspace(ws);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>可能记着这条 finding 的工作区：当前会话的工作区在前，再是项目列表与 OpenLoop 自身工作区。</summary>
+        private IEnumerable<string> FindingWorkspaces(string workspace)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(workspace)) seen.Add(Paths.Normalize(workspace));
+            foreach (string p in _settings.Projects)
+                if (!string.IsNullOrWhiteSpace(p)) seen.Add(Paths.Normalize(p));
+            string host = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
+            if (!string.IsNullOrWhiteSpace(host)) seen.Add(Paths.Normalize(host));
+            return seen.Where(Directory.Exists);
+        }
+
+        /// <summary>读某工作区的 findings + triage 建成 id→详情文本；文件签名没变时走缓存。</summary>
+        private Dictionary<string, string> FindingTipMap(string workspace)
+        {
+            string findingsPath = global::OpenLoop.Core.Store.FindingsLog.FilePath(workspace);
+            string triagePath = global::OpenLoop.Core.Store.FindingTriage.FilePath(workspace);
+            if (!File.Exists(findingsPath)) return null;
+            string sig;
+            try
+            {
+                var f = new FileInfo(findingsPath);
+                var t = new FileInfo(triagePath);
+                sig = f.Length + "|" + f.LastWriteTimeUtc.Ticks + "|"
+                      + (t.Exists ? t.Length + "|" + t.LastWriteTimeUtc.Ticks : "-");
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            if (_findingTips.TryGetValue(workspace, out var cached) && cached.Sig == sig) return cached.Map;
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var entry in global::OpenLoop.Core.Store.FindingTriage.Entries(workspace))
+                    if (!string.IsNullOrWhiteSpace(entry.Finding?.Id))
+                        map[entry.Finding.Id] = FindingTipText(entry);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("读取 findings 账本失败：" + ex.Message);
+            }
+            _findingTips[workspace] = (sig, map);
+            return map;
+        }
+
+        /// <summary>编号悬停提示的文本：类型/状态/级别 + 摘要、证据（截断）。</summary>
+        private static string FindingTipText(OpenLoop.Core.Store.FindingEntry entry)
+        {
+            var f = entry.Finding;
+            string kind = f.Regression ? "回归核验"
+                : global::OpenLoop.Core.Store.FindingTriage.IsSecurity(f) ? "安全审查"
+                : global::OpenLoop.Core.Store.FindingTriage.IsMemory(f) ? "记忆"
+                : "finding";
+            string status = entry.Status ?? "open";
+            var sb = new System.Text.StringBuilder();
+            sb.Append(f.Id).Append(" · ").Append(kind).Append(" · ").Append(status);
+            if (!string.IsNullOrWhiteSpace(f.Severity)) sb.Append(" · ").Append(f.Severity);
+            if (!string.IsNullOrWhiteSpace(f.Object)) sb.Append(" · ").Append(f.Object);
+            sb.AppendLine();
+            sb.AppendLine(ClipTip(f.Summary, 240));
+            if (!string.IsNullOrWhiteSpace(f.Evidence)) sb.Append("证据：").AppendLine(ClipTip(f.Evidence, 160));
+            if (!string.IsNullOrWhiteSpace(f.Suggestion)) sb.Append("建议：").AppendLine(ClipTip(f.Suggestion, 160));
+            if (!string.IsNullOrWhiteSpace(entry.Note)) sb.Append("备注：").Append(ClipTip(entry.Note, 120));
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string ClipTip(string text, int max)
+        {
+            string s = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace('\n', ' ').Trim();
+            return s.Length <= max ? s : s[..max] + "…";
+        }
+
         [PuppetAction(Desc = "关闭会话页（只是移除标签页，会话与正在跑的任务继续）")]
         public OperationResult CloseSession(string title)
         {
@@ -3917,6 +4022,8 @@ namespace OpenLoop.App
             view.HostPromote = PromoteOwner;
             view.SessionTitle = SessionTitleById;
             view.OpenSessionById = OpenSessionById;
+            view.FindingTip = id => FindingTipById(id, null);
+            view.OpenFindingById = id => OpenFindingById(id, null);
             var page = new AntdUI.TabPage
             {
                 Text = title,

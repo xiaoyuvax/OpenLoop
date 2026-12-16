@@ -240,6 +240,9 @@ namespace OpenLoop.App
             }
 
             using var form = new EvalReportForm(workspace);
+            // issue 双击跳账本：账本挂在报告页名下（报告页是模态的，挂主窗会跟着被禁用）
+            form.OpenFinding = _ => LedgerForm.Open(form, workspace, _settings, () => Model, () => Effort, Notify,
+                LedgerForm.TabHarness);
             form.ShowDialog(FindForm());
             Reload();
         }

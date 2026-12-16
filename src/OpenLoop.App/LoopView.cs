@@ -495,6 +495,7 @@ namespace OpenLoop.App
             _chat.CopyRequested += OnChatCopy;
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.SessionTitle = id => (FindForm() as MainForm)?.SessionTitleById(id);
+            _chat.FindingTip = id => (FindForm() as MainForm)?.FindingTipById(id, _workspace);
             _chat.TableAppClicked += OnChatTableAppClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;
             _chat.ThinkingActionClicked += (_, _) => SendThinking(SessionView.ThinkingFinishText);
@@ -1357,6 +1358,15 @@ namespace OpenLoop.App
                 {
                     if (!main.OpenSessionById(e.Target))
                         Notify(Localization.T("找不到会话"), e.Target, error: true);
+                }
+                return;
+            }
+            if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
+            {
+                if (FindForm() is MainForm main)
+                {
+                    if (!main.OpenFindingById(e.Target, _workspace))
+                        Notify(Localization.T("找不到账本条目"), e.Target, error: true);
                 }
                 return;
             }

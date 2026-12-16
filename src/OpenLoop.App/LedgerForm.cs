@@ -12,7 +12,7 @@ namespace OpenLoop.App
 {
     /// <summary>
     /// 记忆账本：findings 按源码 / Harness 方案 / 未分诊三栏列出，
-    /// 用户勾选后启动处理会话或评测，候选包可采纳后在这里「演进一轮」。
+    /// 用户勾选后启动处理会话，或由「处理并生成候选集」生成候选版本（评测与采纳在评估报告页）。
     /// 只是流程设施：所有动作都能由用户手工完成，这里只把它们串起来。
     /// </summary>
     internal sealed partial class LedgerForm : Form, IPuppet
@@ -432,10 +432,24 @@ namespace OpenLoop.App
             _btnTriageStart.Type = running ? AntdUI.TTypeMini.Error : AntdUI.TTypeMini.Primary;
         }
 
+        /// <summary>当前候选集版本（与「处理并生成候选集」同一判据：活跃基线同 major 线上最新候选，跳过 stale/dropped）。</summary>
         private static string CandidateText(string workspace)
         {
-            string summary = CandidateStore.Summary(workspace);
-            return string.IsNullOrEmpty(summary) ? Localization.T("LedgerCandidateNoneHint") : summary;
+            try
+            {
+                var baseline = Ledger.Open(workspace).Current;
+                var candidates = CandidateStore.List(workspace)
+                    .Where(c => c.Status is not (CandidateStore.StatusStale or CandidateStore.StatusDropped));
+                if (baseline != null) candidates = candidates.Where(c => c.Version.Major == baseline.Version.Major);
+                var latest = candidates.OrderByDescending(c => c.Version).FirstOrDefault();
+                return latest == null
+                    ? Localization.T("LedgerCandidateNoneHint")
+                    : string.Format(Localization.T("LedgerCandidateVersion"), latest.Version.Display);
+            }
+            catch
+            {
+                return Localization.T("LedgerCandidateNoneHint");
+            }
         }
 
         /// <summary>有效方向：最后一次分诊改判优先，否则用 finding 落账时自报的 target。</summary>
@@ -2378,8 +2392,8 @@ async function assist(r) {
             return sb.ToString();
         }
 
-        /// <summary>Harness 类：基于当前演进线生成候选（Loop 提议）。生成后由真实任务评测（case）与报告页采纳。</summary>
-        private async void OnEvalStart(object sender, EventArgs e)
+        /// <summary>Harness 类：「处理并生成候选集」——基于当前演进线生成候选（Loop 提议）。生成后由真实任务评测（case）与报告页采纳。</summary>
+        private async void OnGenerate(object sender, EventArgs e)
         {
             if (_busy) return;
             string model = _model;
@@ -2391,7 +2405,7 @@ async function assist(r) {
 
             var ids = Checked(_lstHarness);
             _busy = true;
-            _btnEvalStart.Enabled = false;
+            _btnGenerate.Enabled = false;
             try
             {
                 using var client = new LoopApiClient(timeout: TimeSpan.FromMinutes(2));
@@ -2433,42 +2447,9 @@ async function assist(r) {
                 _busy = false;
                 if (!IsDisposed)
                 {
-                    _btnEvalStart.Enabled = true;
+                    _btnGenerate.Enabled = true;
                     Reload();
                 }
-            }
-        }
-
-        /// <summary>采纳当前最新候选（报告页是主入口；这里保留记账本页的快捷采纳，需有有效评测报告）。</summary>
-        private async void OnAdopt(object sender, EventArgs e)
-        {
-            var meta = CandidateStore.Latest(_workspace);
-            if (meta == null || meta.Status == CandidateStore.StatusStale || meta.Status == CandidateStore.StatusDropped)
-            {
-                string summary = CandidateStore.Summary(_workspace);
-                Log("没有可采纳的候选：" + (string.IsNullOrEmpty(summary) ? "先生成候选" : summary));
-                return;
-            }
-            if (meta.Status == CandidateStore.StatusDraft)
-            {
-                Log("候选还没评测：先在 Worker 会话用真实任务（case）评过再采纳");
-                return;
-            }
-            if (MessageBox.Show(this, Localization.T("LedgerAdoptConfirm"), Localization.T("LedgerAdoptTitle"),
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                return;
-
-            try
-            {
-                using var client = new LoopApiClient(timeout: TimeSpan.FromMinutes(1));
-                var version = await client.AdoptCandidateAsync(_workspace, meta.Id);
-                Log($"已采纳候选包 → 激活集 v{version}");
-                _notify?.Invoke("演进", $"已采纳候选包 v{version}", false);
-                Reload();
-            }
-            catch (Exception ex)
-            {
-                Log("采纳失败：" + ex.Message);
             }
         }
 

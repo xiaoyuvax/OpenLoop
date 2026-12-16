@@ -73,6 +73,10 @@ namespace OpenLoop.Service.Web
         public async Task<string> RollbackAsync(string workspace, string version = null, CancellationToken ct = default)
             => (await PostAsync<VersionResult>("/api/loop/rollback", new { workspace, version }, ct).ConfigureAwait(false))?.Version;
 
+        /// <summary>显式删旧版本（§4.3）：返回删除后的活跃版本号；接口失败抛。</summary>
+        public async Task<string> DeleteVersionAsync(string workspace, string version, CancellationToken ct = default)
+            => (await PostAsync<VersionResult>("/api/loop/version/delete", new { workspace, version }, ct).ConfigureAwait(false))?.Version;
+
         public async Task<string> AddRuleAsync(string workspace, string name, string text, CancellationToken ct = default)
             => (await PostAsync<RuleResult>("/api/loop/rule", new { workspace, name, text }, ct).ConfigureAwait(false))?.Id;
 

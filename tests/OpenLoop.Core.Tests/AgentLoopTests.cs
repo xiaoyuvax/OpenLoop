@@ -48,6 +48,24 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task Empty_Content_After_User_Stop_Is_Not_Nudged()
+        {
+            // 用户打断正在跑的一轮：流被中止后正文为空，这是停止的副产物。
+            // 不能再补一句「你上一轮没有返回正文」，否则停止看上去像模型失败（用户反馈 2026-12-16）。
+            var reasoner = new ScriptedReasoner("", "不该再问模型");
+            var loop = Loops.Build(new FakeTool(), reasoner);
+            bool stop = false;
+
+            var result = await loop.RunAsync([], "hi", shouldStop: () => stop,
+                onRequest: (_, _) => stop = true);
+
+            Assert.True(result.StoppedByUser);
+            Assert.Equal(0, result.Guards.EmptyRetries);
+            Assert.Single(reasoner.Calls);
+            Assert.Null(result.FinalAnswer);
+        }
+
+        [Fact]
         public async Task Empty_Answer_After_Tool_Steps_Keeps_Progress()
         {
             // 空正文常发生在几十步之后：收尾文案要带上已执行步骤，不能只说「没有返回正文」

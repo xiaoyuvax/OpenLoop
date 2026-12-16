@@ -87,8 +87,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnSourceRefresh;
         private AntdUI.Button _btnSecurityStart;
         private AntdUI.Button _btnSecurityRefresh;
-        private AntdUI.Button _btnEvalStart;
-        private AntdUI.Button _btnAdopt;
+        private AntdUI.Button _btnGenerate;
         private AntdUI.Button _btnHarnessRefresh;
         private AntdUI.Button _btnUnknownRefresh;
         private AntdUI.Button _btnTriageStart;
@@ -284,8 +283,7 @@ namespace OpenLoop.App
             _btnSourceRefresh = new AntdUI.Button();
             _btnSecurityStart = new AntdUI.Button();
             _btnSecurityRefresh = new AntdUI.Button();
-            _btnEvalStart = new AntdUI.Button();
-            _btnAdopt = new AntdUI.Button();
+            _btnGenerate = new AntdUI.Button();
             _btnHarnessRefresh = new AntdUI.Button();
             _btnUnknownRefresh = new AntdUI.Button();
             _btnTriageStart = new AntdUI.Button();
@@ -814,7 +812,7 @@ namespace OpenLoop.App
             }
 
             // 底部操作条：贴列表左右边界各一组。左组 = 次要操作与状态（全选 / 删除 / 隐藏已处理 / 清理已处理 / 刷新状态），
-            // 右组 = 主操作（启动处理会话 / 启动评测 / 演进一轮 / 启动分诊），中间是弹性空档（Harness 栏放候选包状态）。
+            // 右组 = 主操作（启动处理会话 / 处理并生成候选集 / 启动分诊），中间是弹性空档（Harness 栏显示当前候选集版本）。
             // 每栏都是三格：左组（AutoSize）· 中间弹性空档 · 右组（AutoSize）。
             foreach (var bar in new[] { _barSource, _barHarness, _barSecurity, _barUnknown })
             {
@@ -905,7 +903,8 @@ namespace OpenLoop.App
             _chkHideDoneSource.Text = Localization.T("隐藏已处理");
             _chkHideDoneSource.AutoSize = false;
             _chkHideDoneSource.Width = 110;
-            _chkHideDoneSource.Height = 30;
+            // 与同排按钮同高（32）：原先 30 比按钮矮 2 DIP，整条上下不齐
+            _chkHideDoneSource.Height = 32;
             _chkHideDoneSource.ForeColor = UiStyle.Muted;
             _chkHideDoneSource.Margin = new Padding(0, 6, 8, 0);
             _chkHideDoneSource.Tag = _lstSource;
@@ -916,7 +915,8 @@ namespace OpenLoop.App
             _chkHideDoneHarness.Text = Localization.T("隐藏已处理");
             _chkHideDoneHarness.AutoSize = false;
             _chkHideDoneHarness.Width = 110;
-            _chkHideDoneHarness.Height = 30;
+            // 与同排按钮同高（32）：原先 30 比按钮矮 2 DIP，文字/勾选框整体偏上
+            _chkHideDoneHarness.Height = 32;
             _chkHideDoneHarness.ForeColor = UiStyle.Muted;
             _chkHideDoneHarness.Margin = new Padding(0, 6, 8, 0);
             _chkHideDoneHarness.Tag = _lstHarness;
@@ -965,18 +965,11 @@ namespace OpenLoop.App
             _btnSecurityRefresh.Margin = new Padding(0, 6, 8, 0);
             _btnSecurityRefresh.Click += OnRefresh;
 
-            _btnEvalStart.Text = Localization.T("启动评测");
-            _btnEvalStart.Radius = 8;
-            _btnEvalStart.Size = new Size(120, 32);
-            _btnEvalStart.Margin = new Padding(0, 6, 8, 0);
-            _btnEvalStart.Click += OnEvalStart;
-
-            _btnAdopt.Type = AntdUI.TTypeMini.Primary;
-            _btnAdopt.Text = Localization.T("演进一轮");
-            _btnAdopt.Radius = 8;
-            _btnAdopt.Size = new Size(110, 32);
-            _btnAdopt.Margin = new Padding(0, 6, 8, 0);
-            _btnAdopt.Click += OnAdopt;
+            _btnGenerate.Type = AntdUI.TTypeMini.Primary;
+            _btnGenerate.Text = Localization.T("处理并生成候选集");
+            _btnGenerate.Radius = 8;
+            _btnGenerate.Size = new Size(168, 32);
+            _btnGenerate.Click += OnGenerate;
 
             _btnHarnessRefresh.Text = Localization.T("刷新状态");
             _btnHarnessRefresh.Radius = 8;
@@ -1005,7 +998,8 @@ namespace OpenLoop.App
             _lblCandidate.TextAlign = ContentAlignment.MiddleLeft;
             _lblCandidate.Font = new Font("Segoe UI", 8.5F);
             _lblCandidate.ForeColor = UiStyle.Text;
-            _lblCandidate.Margin = new Padding(8, 0, 0, 0);
+            // 上下留 6，与同排按钮（高 32、上边距 6）同一垂直带，文字垂直居中对齐
+            _lblCandidate.Margin = new Padding(8, 6, 0, 6);
 
             _txtLog.Dock = DockStyle.Fill;
             _txtLog.Multiline = true;
@@ -1034,8 +1028,7 @@ namespace OpenLoop.App
             _groupHarnessLeft.Controls.Add(_chkHideDoneHarness);
             _groupHarnessLeft.Controls.Add(_btnCleanupHarness);
             _groupHarnessLeft.Controls.Add(_btnHarnessRefresh);
-            _groupHarnessRight.Controls.Add(_btnAdopt);
-            _groupHarnessRight.Controls.Add(_btnEvalStart);
+            _groupHarnessRight.Controls.Add(_btnGenerate);
             _barHarness.Controls.Add(_groupHarnessLeft, 0, 0);
             _barHarness.Controls.Add(_lblCandidate, 1, 0);
             _barHarness.Controls.Add(_groupHarnessRight, 2, 0);
@@ -1055,7 +1048,7 @@ namespace OpenLoop.App
             _barUnknown.Controls.Add(_groupUnknownRight, 2, 0);
 
             // 右组从右往左排，间距要放在左边（右组最外侧贴边，不留空）
-            foreach (var button in new[] { _btnSourceStart, _btnSecurityStart, _btnAdopt, _btnEvalStart, _btnTriageStart })
+            foreach (var button in new[] { _btnSourceStart, _btnSecurityStart, _btnGenerate, _btnTriageStart })
                 button.Margin = new Padding(8, 6, 0, 0);
 
             _pageSource.Controls.Add(_filterSource, 0, 0);
@@ -1212,7 +1205,7 @@ namespace OpenLoop.App
             AutoScaleMode = AutoScaleMode.Font;
             BackColor = UiStyle.Surface;
             ClientSize = new Size(1000, 720);
-            // Harness 栏左侧组（全选/删除/隐藏/清理/刷新 约 514 DIP）+ 右侧组（演进/评测 约 246 DIP）合计约 760 DIP，
+            // Harness 栏左侧组（全选/删除/隐藏/清理/刷新 约 514 DIP）+ 右侧组（处理并生成候选集 约 176 DIP）合计约 690 DIP，
             // 决策引擎那一行（含末尾提示文字）约 830 DIP；窗口再窄两组会叠在一起、提示文字被裁，最小宽度按后者给足
             MinimumSize = new Size(900, 520);
             StartPosition = FormStartPosition.CenterParent;
@@ -1435,7 +1428,8 @@ namespace OpenLoop.App
             hideVerified.Text = Localization.T("LedgerHideVerified");
             hideVerified.AutoSize = false;
             hideVerified.Width = 110;
-            hideVerified.Height = 30;
+            // 与同排按钮同高（32），与账本各栏「隐藏已处理」同一口径
+            hideVerified.Height = 32;
             hideVerified.ForeColor = UiStyle.Muted;
             hideVerified.Margin = new Padding(0, 6, 8, 0);
             // 默认勾选：已核验（通过/未通过）的条目不占列表，取消勾选可回看

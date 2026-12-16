@@ -163,6 +163,28 @@ namespace OpenLoop.Service.Loop
             return ledger.Rollback(version, "user", $"手动回滚到 v{version}");
         }
 
+        /// <summary>
+        /// 显式删旧版本（docs/DESIGN-HARNESS-EVOLUTION.md §4.3）：删 defs/v&lt;x.y&gt;.json；
+        /// 活跃指针指向它就回退到现存最高号；引用它的候选/报告按缺号自愈同一口径清理（verdict 只记日志）。
+        /// 返回删除后的活跃版本。最后一个版本不允许删（否则账本退回未初始化）。
+        /// </summary>
+        public VersionNumber DeleteVersion(string workspace, VersionNumber version)
+        {
+            lock (CandidateGate)
+            {
+                var ledger = Ledger.Open(workspace);
+                var all = ledger.Activations();
+                if (!all.Any(a => a.Version == version)) throw new InvalidOperationException($"账本里没有 v{version}");
+                if (all.Count <= 1) throw new InvalidOperationException("不能删除最后一个版本");
+                if (!ledger.DeleteActivation(version)) throw new InvalidOperationException($"版本文件 v{version} 无法删除");
+                ledger.EnsureCurrentPointer();
+                SelfHeal(workspace);
+                var current = ledger.Current?.Version ?? version;
+                AppLog.Info($"已删除旧版本：{workspace} v{version}（活跃指针 = v{current}）");
+                return current;
+            }
+        }
+
         public FeatureRecord AddRule(string workspace, string name, string text)
         {
             var ledger = Ledger.Open(workspace);

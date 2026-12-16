@@ -25,6 +25,8 @@ namespace OpenLoop.Core.OpenCode
         private bool _keepTools;
         private readonly Func<CancellationToken, Task<(OpenCodeClient Client, OpenCodeModelRef Model)>> _resolve;
         private readonly Func<bool> _keepToolsNow;
+        /// <summary>设置页放开了原生 shell（关掉「禁用原生Shell」）时才为 true；默认拒绝。</summary>
+        private readonly bool _nativeShellAllowed;
         /// <summary>连续多久没有新输出就判挂住；同模型挂过一次后按学到的更短上限起步。</summary>
         private int _idleSeconds = 600;
         /// <summary>连续多少步只发了空转探针（reasoner 每轮建一次，跨步有效）。</summary>
@@ -59,6 +61,7 @@ namespace OpenLoop.Core.OpenCode
             _workspace = string.IsNullOrWhiteSpace(workspace) ? Environment.CurrentDirectory : workspace;
             _decide = OpenCodePermissions.Decider(_workspace, approve, allowNativeShell);
             _keepTools = keepTools;
+            _nativeShellAllowed = allowNativeShell;
             int learned = OpenCodeStallBudget.IdleSeconds(modelId);
             if (learned > 0) _idleSeconds = Math.Min(_idleSeconds, learned);
         }
@@ -100,18 +103,22 @@ namespace OpenLoop.Core.OpenCode
             "[protocol]\nThe host's tools are reached only through the text protocol: print one line " +
             "tool-call: {\"tool\":\"<name>\",\"args\":{...}} and the application executes it and sends you " +
             "tool-result: {...} as the next message. Native tool calls, where this session has them, are a narrower " +
-            "runtime surface (file read/search/shell) and never reach the host's own tools — RecordFinding, " +
+            "runtime surface (file read/search) and never reach the host's own tools — RecordFinding, " +
             "ReadEvidence, AskUser and the rest exist only as text-protocol lines. Never claim " +
             "that tools are unavailable, and never mention a rejected native call in your answer.\n" +
             "Where this call has native tools, file read/search is fine; other native results are disposable: the " +
             "runtime session is deleted when it ends, so a native command moved to the background never reports " +
             "back — never promise a later result for it. Run anything that can take more than a few seconds " +
             "(build, test, publish, long search) through the host's Shell tool, with background=true for long " +
-            "ones: the host runs it and sends the result back to this session. Never spawn native subagents — the " +
+            "ones: the host runs it and sends the result back to this session. If the host answers that background " +
+            "is unavailable in this session, rerun the same command in the foreground instead of giving up. " +
+            "Never spawn native subagents — the " +
             "host cannot see their progress and the turn stalls; use CollabStart when it is offered, otherwise do " +
             "the work yourself.\n" +
             "If you catch yourself sending probe calls (echo, no-op reads) instead of the call you meant to make, " +
             "stop probing: print that tool-call line as your whole reply, or give the final answer.\n" +
+            "Never wrap this line in a native tool call: there is no native tool named tool-call, the runtime only " +
+            "answers \"No tool named tool-call\" and the host never sees the call. It is plain text, not a function.\n" +
             "History may contain tool-call lines whose tool name starts with native:. They were already executed by the " +
             "runtime that wraps you; use them as facts and never emit a native: call yourself. " +
             "In particular, the native `execute` tool is a sandboxed Code Mode with NO filesystem, shell or file access — " +
@@ -123,6 +130,12 @@ namespace OpenLoop.Core.OpenCode
         private const string RetryHint =
             "\n[system]\nYour previous reply contained no text. Send your tool call again as one line: " +
             "tool-call: {\"tool\":\"<name>\",\"args\":{...}}; otherwise answer in plain text.\n";
+
+        // 原生 shell/bash 默认被宿主拒绝（OpenCodePermissions.IsBlockedAction）：提前说清，
+        // 省掉「先撞一次拒绝再换路」的往返（I-84bd0ff5 实测一轮里白撞了两次原生 shell）。
+        internal const string ShellBlockedHint =
+            "\n[system]\nNative shell/bash calls are rejected by the host in this session: run commands through " +
+            "the host's Shell tool (text protocol) instead.\n";
 
         // F-48a2b91a：模型滑进 native:execute（Code Mode）死胡同后误判「宿主没有文件工具」而拒绝任务。
         // 命中判定时追加这条纠正提示重发一次，把它从 Code Mode 拉回文本协议。
@@ -185,13 +198,17 @@ namespace OpenLoop.Core.OpenCode
         /// <summary>原生调用被宿主拒绝后的纠正提示：这类调用在本会话永远不会生效，重试只是烧步。</summary>
         public const string RejectedHint =
             "\n[system]\nYour native tool calls were rejected by the host: native shell/read/write calls are not " +
-            "executed in this session, retrying them can never succeed. Do not call native tools again. Print " +
+            "executed in this session, retrying them can never succeed. Do not call native tools again, and do " +
+            "not pass the text protocol line as a native tool named tool-call: the runtime only answers " +
+            "\"No tool named tool-call\" and the host never sees it. Print " +
             "exactly one line `tool-call: {\"tool\":\"<name>\",\"args\":{...}}` and wait for tool-result, or answer " +
             "in plain text.\n";
 
-        /// <summary>这一步的这次原生调用被宿主当场拒绝（不是工具自己执行失败）。</summary>
+        /// <summary>这一步的这次原生调用被宿主/运行时当场拒绝（不是工具自己执行失败）。</summary>
         internal static bool IsRejectedCall(OpenCodeNativeTool tool)
-            => tool is { Ok: false } && (tool.Output ?? "").Contains("工具由调用方执行", StringComparison.Ordinal);
+            => tool is { Ok: false }
+               && ((tool.Output ?? "").Contains("工具由调用方执行", StringComparison.Ordinal)
+                   || (tool.Output ?? "").Contains("No tool named", StringComparison.Ordinal));
 
         /// <summary>
         /// 这一步撞了宿主拒绝、又没有发出文本协议调用：单步只有一次也要计入跨步累计。
@@ -235,6 +252,7 @@ namespace OpenLoop.Core.OpenCode
                 OnNotice?.Invoke(null);
             }
             string prompt = Flatten(messages);
+            if (!_nativeShellAllowed || _decide == null) prompt += ShellBlockedHint;
             // 附件随当轮 prompt 的 files 发给上游：只认最后一条消息（刚产生的 tool-result），
             // 不从更早的历史里捞——否则同一张图会在后面每一轮重复上传。
             IReadOnlyList<ToolAttachment> attachments = messages?.LastOrDefault()?.Attachments;
@@ -316,6 +334,15 @@ namespace OpenLoop.Core.OpenCode
                     throw;
                 }
             }
+
+            // 模型把协议行塞进原生工具通道（原生工具名 tool-call、参数是 {"tool":…,"args":…}）：
+            // 运行时只回一句 "No tool named tool-call"，宿主什么也收不到。还原成协议行，按正常调用执行。
+            string recovered = RecoverProtocolCalls(turn.Messages, turn.Text);
+            if (recovered.Length > 0)
+                turn = turn with
+                {
+                    Text = string.IsNullOrEmpty(turn.Text) ? recovered : turn.Text + "\n" + recovered
+                };
 
             return new CompletionResult
             {
@@ -452,6 +479,65 @@ namespace OpenLoop.Core.OpenCode
                 : "接口限流";
 
         /// <summary>
+        /// 还原被塞进原生工具通道的协议调用：原生工具名是 tool-call/tool_call 之类，参数里装的才是
+        /// {"tool":…,"args":…}（实测包在单个字符串参数 content 里）。解析不出就返回空，交给正常流程。
+        /// </summary>
+        internal static string RecoverProtocolCalls(IReadOnlyList<OpenCodeMessage> messages, string text)
+        {
+            var lines = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var message in messages ?? [])
+                foreach (var tool in message.NativeTools)
+                {
+                    if (!AgentToolCallParser.IsWrapperToolName(tool.Name)) continue;
+                    if (!TryInnerCall(tool.Input, out string json) || !seen.Add(json)) continue;
+                    // 正文里已经写了同一条：别再执行一次（Shell/WriteFile 会做两遍），空白差异不算不同的调用
+                    if (SameJson(text, json)) continue;
+                    lines.Add("tool-call: " + json);
+                }
+            return string.Join("\n", lines);
+        }
+
+        private static bool SameJson(string text, string json)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            if (text.Contains(json, StringComparison.Ordinal)) return true;
+            static string Flat(string value) => string.Concat(value.Where(c => !char.IsWhiteSpace(c)));
+            return Flat(text).Contains(Flat(json), StringComparison.Ordinal);
+        }
+
+        private static bool TryInnerCall(string input, out string json)
+        {
+            json = "";
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            // 模型可能把整行协议（tool-call: {…}）连同 marker 一起塞进来：从第一个 { 起再解析
+            int brace = input.IndexOf('{');
+            if (brace > 0) input = input[brace..];
+            try
+            {
+                using var doc = JsonDocument.Parse(input);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.String) return TryInnerCall(root.GetString(), out json);
+                if (root.ValueKind != JsonValueKind.Object) return false;
+                if (root.TryGetProperty("tool", out var name) && name.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(name.GetString()))
+                {
+                    json = root.GetRawText();
+                    return true;
+                }
+                // 原生工具只有一个字符串参数时，协议 JSON 装在它里面
+                var properties = root.EnumerateObject().ToList();
+                if (properties.Count == 1 && properties[0].Value.ValueKind == JsonValueKind.String)
+                    return TryInnerCall(properties[0].Value.GetString(), out json);
+                return false;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 把一次调用里的原生工具与中间正文还原成历史消息：每次原生调用补一行 tool-call 和一行
         /// tool-result，最终正文留给 Content。推理通道（Reasoning）不进历史，它只用于展示。
         /// </summary>
@@ -471,6 +557,8 @@ namespace OpenLoop.Core.OpenCode
                 foreach (var tool in message.NativeTools)
                 {
                     if (tool.Status is "running" or "streaming" or "pending") continue;
+                    // 协议行被塞进原生通道的：已由 RecoverProtocolCalls 还原成正文里的调用，历史由宿主写
+                    if (AgentToolCallParser.IsWrapperToolName(tool.Name)) continue;
                     extras.Add(new LlmMessage("assistant", CallLine(tool)));
                     extras.Add(new LlmMessage("user", ResultLine(tool)));
                 }

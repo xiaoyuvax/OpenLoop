@@ -1116,6 +1116,24 @@
   <data name="OpenFolder" xml:space="preserve">
     <value>打开报告目录</value>
   </data>
+  <data name="打开 A 会话" xml:space="preserve">
+    <value>打开 A 会话</value>
+  </data>
+  <data name="打开 B 会话" xml:space="preserve">
+    <value>打开 B 会话</value>
+  </data>
+  <data name="全部候选" xml:space="preserve">
+    <value>全部候选</value>
+  </data>
+  <data name="这份报告没有记录会话：" xml:space="preserve">
+    <value>这份报告没有记录会话：</value>
+  </data>
+  <data name="已打开会话：" xml:space="preserve">
+    <value>已打开会话：</value>
+  </data>
+  <data name="找不到会话：" xml:space="preserve">
+    <value>找不到会话：</value>
+  </data>
   <data name="OpenPluginFolder" xml:space="preserve">
     <value>打开目录</value>
   </data>
@@ -2227,6 +2245,69 @@
   <data name="EvalPassedLine" xml:space="preserve">
     <value>通过: 基线 {0}/{1}，候选 {2}/{3}</value>
   </data>
+  <data name="EvalAdoptButton" xml:space="preserve">
+    <value>采纳该候选为新基线</value>
+  </data>
+  <data name="EvalAdoptTitle" xml:space="preserve">
+    <value>采纳候选</value>
+  </data>
+  <data name="EvalAdoptConfirm" xml:space="preserve">
+    <value>采纳候选 {0}（v{1}）为新基线？会写入新的激活版本（可回滚）。</value>
+  </data>
+  <data name="EvalValid" xml:space="preserve">
+    <value>有效</value>
+  </data>
+  <data name="EvalInvalid" xml:space="preserve">
+    <value>无效</value>
+  </data>
+  <data name="EvalWinnerCandidate" xml:space="preserve">
+    <value>候选胜</value>
+  </data>
+  <data name="EvalWinnerBaseline" xml:space="preserve">
+    <value>基线胜</value>
+  </data>
+  <data name="EvalWinnerTie" xml:space="preserve">
+    <value>平</value>
+  </data>
+  <data name="EvalSampleInsufficient" xml:space="preserve">
+    <value>样本不足</value>
+  </data>
+  <data name="EvalCandidateSummary" xml:space="preserve">
+    <value>候选汇总</value>
+  </data>
+  <data name="EvalCandidateSummaryLine" xml:space="preserve">
+    <value>{0} · 基于 {1} · 胜 {2} / 负 {3} / 平 {4} · 有效 {5}{6}</value>
+  </data>
+  <data name="EvalTaskConclusion" xml:space="preserve">
+    <value>候选 {0}（v{1}） · 基线 v{2} · 结论：{3} · 状态：{4} · {5}</value>
+  </data>
+  <data name="EvalTaskManifest" xml:space="preserve">
+    <value>A 运行激活 v{0} · case {1}{2}</value>
+  </data>
+  <data name="EvalActivationDiffers" xml:space="preserve">
+    <value>（与候选基线不同）</value>
+  </data>
+  <data name="EvalReportRow" xml:space="preserve">
+    <value>候选 {0}（v{1}） · 基于 v{2} · {3} · {4} · {5}</value>
+  </data>
+  <data name="EvalIssues" xml:space="preserve">
+    <value>发现的问题（双击跳到账本）</value>
+  </data>
+  <data name="EvalCompareEmpty" xml:space="preserve">
+    <value>暂无对比数据</value>
+  </data>
+  <data name="EvalCompareItem" xml:space="preserve">
+    <value>项目</value>
+  </data>
+  <data name="EvalCompareBaseline" xml:space="preserve">
+    <value>基线</value>
+  </data>
+  <data name="EvalCompareCandidate" xml:space="preserve">
+    <value>候选</value>
+  </data>
+  <data name="EvalCompareNote" xml:space="preserve">
+    <value>说明</value>
+  </data>
   <data name="PendingCount" xml:space="preserve">
     <value>待发送 {0}</value>
   </data>
@@ -2353,6 +2434,9 @@
   </data>
   <data name="添加附件（也可拖放或粘贴文件/图片）" xml:space="preserve">
     <value>添加附件（也可拖放或粘贴文件/图片）</value>
+  </data>
+  <data name="鼠标拖拽可扩大文本窗口" xml:space="preserve">
+    <value>鼠标拖拽可扩大文本窗口</value>
   </data>
   <data name="（点击在资源管理器中打开）" xml:space="preserve">
     <value>（点击在资源管理器中打开）</value>
@@ -2986,11 +3070,23 @@
   <data name="HarnessObjectsEmpty" xml:space="preserve">
     <value>这一类还没有对象</value>
   </data>
+  <data name="HarnessObjectsFilteredEmpty" xml:space="preserve">
+    <value>没有匹配的条目</value>
+  </data>
+  <data name="搜索名称 / 参数 / 说明" xml:space="preserve">
+    <value>搜索名称 / 参数 / 说明</value>
+  </data>
   <data name="HarnessEditParams" xml:space="preserve">
     <value>改参数</value>
   </data>
   <data name="HarnessResetDefault" xml:space="preserve">
     <value>参数恢复默认</value>
+  </data>
+  <data name="复制对象名" xml:space="preserve">
+    <value>复制对象名</value>
+  </data>
+  <data name="复制参数值" xml:space="preserve">
+    <value>复制参数值</value>
   </data>
   <data name="HarnessResetKind" xml:space="preserve">
     <value>恢复这一类默认值</value>
@@ -3090,7 +3186,10 @@
     <value>演进一轮</value>
   </data>
   <data name="LedgerCandidateNoneHint" xml:space="preserve">
-    <value>候选包：无（点「启动评测」生成）</value>
+    <value>当前候选集：无</value>
+  </data>
+  <data name="LedgerCandidateVersion" xml:space="preserve">
+    <value>当前候选集：{0}</value>
   </data>
   <data name="LedgerDefEmpty" xml:space="preserve">
     <value>def: —（首次运行后初始化）</value>
@@ -3525,6 +3624,9 @@
   </data>
   <data name="启动处理会话" xml:space="preserve">
     <value>启动处理会话</value>
+  </data>
+  <data name="处理并生成候选集" xml:space="preserve">
+    <value>处理并生成候选集</value>
   </data>
   <data name="启动评测" xml:space="preserve">
     <value>启动评测</value>

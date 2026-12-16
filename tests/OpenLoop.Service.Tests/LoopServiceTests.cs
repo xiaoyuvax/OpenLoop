@@ -1,3 +1,4 @@
+using OpenLoop.Core.Loop;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Storage;
@@ -55,6 +56,68 @@ namespace OpenLoop.Service.Tests
                 Ledger.Open(workspace).EnsureInitialized();
                 var error = Assert.Throws<InvalidOperationException>(() => new LoopService().Rollback(workspace));
                 Assert.Contains("没有更早的版本", error.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(workspace, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DeleteVersion_removes_defs_retargets_pointer_and_cleans_referrers()
+        {
+            string workspace = NewWorkspace();
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                ledger.EnsureInitialized();
+                var v1 = ledger.Current.Version;
+                // 直改出新版本 v(major+1).0 并成为活跃基线
+                var v2 = ledger.Activate(ledger.Current.Features, "test", "直改").Version;
+                ledger.SetCurrent(v2);
+                Assert.Equal(v2, ledger.Current.Version);
+
+                // 引用 v2 的候选与报告（parent/baseline 都指向 v2）
+                var meta = new CandidateMeta
+                {
+                    Id = "C-delver", Status = CandidateStore.StatusEvaluated,
+                    ParentVersion = v2, Version = v2.NextMajor()
+                };
+                CandidateStore.Save(workspace, ledger.Current, meta);
+                EvalReportStore.Save(workspace, new EvalReport
+                {
+                    Id = "r-delver", Kind = "task-eval", CandidateId = "C-delver", Status = "valid", Winner = "B",
+                    BaselineVersion = v2, CandidateVersion = v2.NextMajor()
+                });
+
+                var loop = new LoopService();
+                var active = loop.DeleteVersion(workspace, v2);
+
+                Assert.Equal(v1, active);                                 // 指针指向被删版本 → 回退现存最高号
+                Assert.Equal(v1, Ledger.Open(workspace).Current.Version);
+                Assert.DoesNotContain(Ledger.Open(workspace).Activations(), a => a.Version == v2);
+                Assert.Null(CandidateStore.ReadMeta(workspace, "C-delver"));   // 引用它的候选用缺号自愈口径清理
+                Assert.DoesNotContain(EvalReportStore.List(workspace), r => r.Id == "r-delver");
+            }
+            finally
+            {
+                try { Directory.Delete(workspace, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void DeleteVersion_refuses_unknown_and_last_version()
+        {
+            string workspace = NewWorkspace();
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                ledger.EnsureInitialized();
+                var loop = new LoopService();
+
+                Assert.Throws<InvalidOperationException>(() => loop.DeleteVersion(workspace, new VersionNumber(9, 9)));
+                var error = Assert.Throws<InvalidOperationException>(() => loop.DeleteVersion(workspace, ledger.Current.Version));
+                Assert.Contains("最后一个版本", error.Message);
             }
             finally
             {
