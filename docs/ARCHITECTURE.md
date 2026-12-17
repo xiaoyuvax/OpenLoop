@@ -357,8 +357,8 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 | 题目草稿 / 评测 | `Core/Store/TaskDrafts.cs`、`Core/Loop/AgentTaskRunner.cs`、`Service/Worker/EvalRun.cs`、`Service/Web/EvalTools.cs` | `DESIGN-TASK-SOURCING.md` |
 | 记忆 | `Core/Store/Findings.cs`、`RecordFindingTool.cs` | `DESIGN-MEMORY.md` |
 | 模型与推理 | `Service/Models/`、`Core/Reasoning/`、`Core/Acp/`、`Core/OpenCode/` | — |
-| Bus / HTTP API / Web 壳 | `Service/Bus/`、`Service/Web/`、`OpenLoop.Assets/wwwroot/` | `DESIGN-DUAL-PROCESS.md` §6；迁壳设计 `DESIGN-WEB-SHELL.md`（P1–P4 已落盘，P4 待换版验证） |
-| 设置读写 | `Service/Config/{SettingsMan,SettingsWrites,AppSettings,WorkspaceSettings}.cs` | `DESIGN-SETTINGS.md`（SettingsMan 已落地；S4 清理待做） |
+| Bus / HTTP API / Web 壳 | `Service/Bus/`、`Service/Web/`、`OpenLoop.Assets/wwwroot/` | `DESIGN-DUAL-PROCESS.md` §6；迁壳设计 `DESIGN-WEB-SHELL.md`（P1–P5 已换版验证） |
+| 设置读写 | `Service/Config/{SettingsMan,SettingsWrites,AppSettings,WorkspaceSettings}.cs` | `DESIGN-SETTINGS.md`（S1–S4 已落地并换版验证） |
 | 插件 / Hook / MCP | `Service/Plugins/`、`Core/Tools/IToolHook.cs` | `AGENTS.2.md` §6 |
 | 技能 | `Core/Skills/`、`Core/Tools/Builtin/ReadSkillTool.cs` | `DESIGN-OPENUI.md`（openui 技能） |
 | OpenUI / LoopApp | `Service/OpenUI/`、`OpenLoop.App/MainForm.OpenUi.cs`、`BrowserView.OpenUi.cs`、`LoopAppView.cs`、`Assets/openui/` | `DESIGN-OPENUI.md` |

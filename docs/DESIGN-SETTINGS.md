@@ -1,6 +1,6 @@
 # 设计：SettingsMan —— 壳侧统一设置读写（settings 代理）
 
-> 状态：**S1/S2 已实现（工作树，未提交）**，S3/S4 未做。日期：2026-12-17。
+> 状态：**S1–S4 已落盘并换版验证**（S4 的 WinForms 设置页与 Bot 壳写入路径待人工核验，见 `V-57a21a39`）。日期：2026-12-17。
 > 前提：先完成/并行推进 `docs/DESIGN-WEB-SHELL.md`（Web 宿主迁到壳进程）；本文的「配置写者」按该前提归壳。
 > 关联：`docs/DESIGN-WEB-SHELL.md`、`docs/DESIGN-DUAL-PROCESS.md` §5/§6、`docs/DESIGN-BOT-MODE.md` §4.4/§5.4、`docs/DESIGN-STATE-HISTORY.md`（状态存档）。
 > 范围：`%APPDATA%\OpenLoop\settings.json`（全局）与 `<workspace>/.openloop\settings.json`（工作区覆盖层）的唯一读写入口。插件清单 `plugin.json`、账本、技能库不在 SettingsMan 内（见 §6.6）。
@@ -239,7 +239,7 @@ event Action<SettingsScope> Changed;   // 成功写入后触发（进程内）
 | S1 | 新增 `SettingsMan` 核心（Service/Config）：Global/Workspace scope、严格读取、命名锁、字段补丁/键级/集合 revision、原子写、损坏先查状态存档恢复（无存档/存档不可解析则拒绝）、Changed 事件；旧 `Save` 暂留待迁移 | Service.Tests：并发不同字段不丢；损坏+有效存档恢复并留损坏备份；损坏+无/坏存档返回 Corrupt 且文件字节不变；工作区锁并发不丢；集合冲突返回 Conflict；路径规范化 |
 | S2 | 壳 UI 逐点迁移：`MainForm` 长期副本、`SettingsForm` 补丁/删 Result 白名单重建、`DecisionEngine` 增量、SessionView/LoopView/NewSessionView/LedgerForm/`SetSetting`/`ConfigureProvider`；Bot scope 走 Workspace 且只读全局区 | 单测 + WinForms 手工/自动：并发改不同字段都保留；保存设置不动窗口/标签/RecentModels/ImageProfile；Bot 设置保存不改全局文件。**2026-12-17 已实现**：`SettingsWrites`（读快照→副本改→差量 patch→Update）、`SettingsForm.Patch`（删整对象 Result 写回）、`_settings` 改为 Changed 事件刷新的只读快照、`ClearScalar`；App.Tests 66 / Service.Tests(SettingsMan\|WorkspaceSettings) 18 通过 |
 | S3（与 Web 迁壳 P2 同步） | `SettingsApiHandler`/Worker/Loop 设置副作用改由壳调用 SettingsMan；Bot 白名单/`ModelProps` 决策；A/I 回退 handler 同版改调 SettingsMan | Web API 测试：正式全局、Bot 覆盖层；并发保存不丢；无活壳 Web 时回退仍安全；Bot 全局 mtime 不变 |
-| S4（已落盘，未换版验证） | 删除 `AppSettings.Save`/`WorkspaceSettings.Save` 公开写入口与 `WorkspaceSettings.Capture`；Unix 0600 权限收敛移到 `SettingsMan.TryWriteAtomic`；文档同步（`ARCHITECTURE.md` §10/§13、`DESIGN-DUAL-PROCESS.md` §5） | grep 全仓无 `settings.Save()`/`overlay.Save`/`Capture(`；Release 构建 exit=0、相关测试 79 通过 |
+| S4（已换版验证，Web 侧） | 删除 `AppSettings.Save`/`WorkspaceSettings.Save` 公开写入口与 `WorkspaceSettings.Capture`；Unix 0600 权限收敛移到 `SettingsMan.TryWriteAtomic`；文档同步（`ARCHITECTURE.md` §10/§13、`DESIGN-DUAL-PROCESS.md` §5） | grep 全仓无 `settings.Save()`/`overlay.Save`/`Capture(`；Release 构建 exit=0、相关测试 79 通过 |
 
 ## 8. 已拍板（2026-12-17）
 
@@ -251,5 +251,5 @@ event Action<SettingsScope> Changed;   // 成功写入后触发（进程内）
 
 ## 9. 备注
 
-- 2026-12-17 现状：S1（`SettingsMan` 核心）、S2（壳 UI 逐点迁移）、S3（Web 设置写归壳）、S4（删除 `Save`/`Capture` 公开写入口）均已落盘；S2/S3 已随换版验证，S4 待换版验证。行号以 2026-12-17 工作树读码为准。
+- 2026-12-17 现状：S1（`SettingsMan` 核心）、S2（壳 UI 逐点迁移）、S3（Web 设置写归壳）、S4（删除 `Save`/`Capture` 公开写入口）均已落盘；S2/S3/S4 已随换版验证（S4 的 Web 侧已实测只改目标字段并恢复原样；WinForms 设置页与 Bot 壳覆盖层写入待人工核验）。行号以 2026-12-17 工作树读码为准。
 - 相关既有 finding：`F-ab1240cc`（settings 无锁/损坏清空）、`F-112c4fe3`（壳长期副本整对象保存）；本轮新确认 H1–H3 与 C 清单待记账。
