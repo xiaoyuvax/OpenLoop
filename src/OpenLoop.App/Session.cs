@@ -122,6 +122,85 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 工作区在标题里的展示前缀（「OpenLoop」/ 文件夹名）：重命名框只编辑标题主体，
+        /// 这半截由宿主自动补，不给用户改，也不让用户重复输入。
+        /// </summary>
+        internal static string TitlePrefix(string workspace, bool loop = false)
+        {
+            string folder = "";
+            try
+            {
+                string trimmed = (workspace ?? "").TrimEnd('\\', '/');
+                if (trimmed.Length > 0) folder = Path.GetFileName(trimmed);
+            }
+            catch
+            {
+                // 非法路径按无标题处理
+            }
+            // 工作区文件夹名的展示规格：openloop 显示为 OpenLoop（与 DetailRows.WorkspaceName 同一套）
+            string shown = string.Equals(folder, "openloop", StringComparison.OrdinalIgnoreCase)
+                ? "OpenLoop" : folder;
+            return loop ? Localization.T("Loop工作区") + (shown.Length == 0 ? "" : " · " + shown) : shown;
+        }
+
+        /// <summary>
+        /// 宿主自动拼在标题两端的部分（前缀=工作区展示名/「旁路」、后缀=标签页运行统计）不算用户可编辑的标题主体：
+        /// 重命名框只给用户编辑主体，完整标题切出主体的位置统一从这里算，别在别处各写一套。
+        /// 返回的是 <paramref name="full"/> 里主体的 [Start, End) 区间。
+        /// </summary>
+        internal static (int Start, int End) TitleBodyBounds(string full, string prefix, bool sideWork = false)
+        {
+            string text = full ?? "";
+            int startShift = 0;
+            if (sideWork)
+            {
+                string side = Localization.T("旁路");
+                if (text.StartsWith(side, StringComparison.Ordinal))
+                {
+                    startShift = side.Length;
+                    text = text[startShift..];
+                }
+            }
+            int end = StartOfTitleTail(text);
+            text = text[..end];
+            if (prefix != null && prefix.Length > 0 && text.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                string rest = text[prefix.Length..].TrimStart(' ', '·', '\u00b7');
+                int start = text.Length - rest.Length;
+                return (startShift + start, startShift + text.Length);
+            }
+            return (startShift, startShift + text.Length);
+        }
+
+        /// <summary>标签页标题里的自动后缀（运行统计，不是用户标题的一部分）：待答问卷 ● / 后台 N / 协作 N。</summary>
+        internal static string TitleTail(int surveyPending, int waiting, int collabWaiting)
+        {
+            string tail = "";
+            if (surveyPending > 0) tail += "  ●";
+            if (waiting > 0) tail += string.Format(Localization.T("  · 后台 {0}"), waiting);
+            if (collabWaiting > 0) tail += string.Format(Localization.T("  · 协作 {0}"), collabWaiting);
+            return tail;
+        }
+
+        /// <summary>自动后缀在标题里的起点（找不到返回整段长度）。后缀都是本地化文案拼出来的，按当前语言现拼去认。</summary>
+        private static int StartOfTitleTail(string text)
+        {
+            int cut = text.Length;
+            int survey = text.LastIndexOf("  ●", StringComparison.Ordinal);
+            if (survey >= 0) cut = Math.Min(cut, survey);
+            foreach (string fmt in new[] { Localization.T("  · 后台 {0}"), Localization.T("  · 协作 {0}") })
+            {
+                string head = fmt.Split('{')[0];
+                if (head.Length == 0) continue;
+                int at = text.LastIndexOf(head, StringComparison.Ordinal);
+                if (at < 0) continue;
+                string digits = text[(at + head.Length)..].Split('}')[0];
+                if (digits.Length > 0 && digits.All(c => c >= '0' && c <= '9')) cut = Math.Min(cut, at);
+            }
+            return cut;
+        }
+
         /// <summary>标题规格：Worker = 工作区文件夹名 · 内容简述；Loop = Loop工作区 · 工作区文件夹名 · 内容简述。</summary>
         internal static string ComposeTitle(string workspace, string summary, bool loop = false)
         {

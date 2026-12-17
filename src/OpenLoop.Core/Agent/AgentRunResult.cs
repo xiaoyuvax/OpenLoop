@@ -51,6 +51,9 @@ namespace OpenLoop.Core.Agent
         public int ClaimNudges { get; set; }
         public int PromiseNudges { get; set; }
         public int MarkerNudges { get; set; }
+
+        /// <summary>文本协议通道最终回答漏写 [final]、被宿主追问一次的次数。</summary>
+        public int FinalMarkerNudges { get; set; }
         public int EmptyRetries { get; set; }
         public int MalformedRetries { get; set; }
 

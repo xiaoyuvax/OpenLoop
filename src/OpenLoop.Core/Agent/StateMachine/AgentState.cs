@@ -86,6 +86,9 @@ namespace OpenLoop.Core.Agent
         public int PromiseNudges { get; set; }
         public int ClaimNudges { get; set; }
         public int MarkerNudges { get; set; }
+
+        /// <summary>文本协议通道漏写 [final] 时已追问的次数（每轮最多一次）。</summary>
+        public int FinalMarkerNudges { get; set; }
         public bool AnyToolSucceeded { get; set; }
 
         /// <summary>

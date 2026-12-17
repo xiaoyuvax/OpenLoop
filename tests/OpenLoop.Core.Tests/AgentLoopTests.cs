@@ -973,6 +973,33 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public async Task Missing_Final_Marker_On_Text_Protocol_Is_Nudged_Once_Then_Closes()
+        {
+            var reasoner = new ScriptedReasoner("做完了，结果在上面。", "做完了，结果在上面。\n[final]");
+            var loop = Loops.Build(new FakeTool(), reasoner, new AgentPolicy { FinalMarkerGuard = true });
+
+            var result = await loop.RunAsync([], "跑一下构建");
+
+            Assert.Equal(1, result.Guards.FinalMarkerNudges);
+            Assert.Equal("做完了，结果在上面。", result.FinalAnswer);
+            Assert.Equal(2, reasoner.Calls.Count);
+            Assert.Contains("缺少收尾标记", reasoner.Calls[1][^1].Content);
+        }
+
+        [Fact]
+        public async Task Missing_Final_Marker_Is_Nudged_At_Most_Once_Per_Turn()
+        {
+            var reasoner = new ScriptedReasoner("做完了。", "还是做完了。");
+            var loop = Loops.Build(new FakeTool(), reasoner, new AgentPolicy { FinalMarkerGuard = true });
+
+            var result = await loop.RunAsync([], "跑一下构建");
+
+            Assert.Equal(1, result.Guards.FinalMarkerNudges);
+            Assert.Equal("还是做完了。", result.FinalAnswer);
+            Assert.Equal(2, reasoner.Calls.Count);
+        }
+
+        [Fact]
         public async Task Final_Marker_Suppresses_Promise_Nudge_And_Is_Stripped()
         {
             var reasoner = new ScriptedReasoner("接下来我会继续检查其他文件。\n[final]");

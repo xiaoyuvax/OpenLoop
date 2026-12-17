@@ -39,6 +39,12 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>「将要执行但未调用工具」的最大纠正次数（超过即按最终答案收尾）。</summary>
         public int MaxPromiseNudges { get; set; } = 2;
+
+        /// <summary>
+        /// 文本协议通道的最终回答漏写 [final] 时追问一次（每轮最多一次）。默认关闭，
+        /// 真会话由 <see cref="Store.FeatureCatalog.PolicyOf"/> 打开：状态机单测直接 new 策略时不干扰既有脚本。
+        /// </summary>
+        public bool FinalMarkerGuard { get; set; }
         public bool ArgRepair { get; set; } = true;
         public bool MalformedRetry { get; set; } = true;
         public int MaxMalformedRetries { get; set; } = 3;

@@ -278,6 +278,36 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Decide_rebuilds_shell_when_its_published_source_changed_even_with_a_baseline()
+        {
+            var harness = new PlanHarness();
+            harness.Plan();
+            harness.Promote();                     // 有基准，指纹与声明号都没变
+
+            harness.PublishedChanged["shell"] = true;
+            var plans = harness.Plan();
+
+            Assert.True(plans.Single(p => p.Role == "shell").Update);
+            Assert.Equal("0.1.1", plans.Single(p => p.Role == "shell").Target);
+        }
+
+        [Fact]
+        public void Decide_bumps_shell_even_when_the_last_plan_left_a_same_number_in_pending()
+        {
+            // 2026-12-17 卡住的现场：壳不在 state.json，上一轮判「不变」也把 0.1.0 写进 pending，
+            // 下一轮源码变了却被当成「已计划过同号」原地不动，迭代窗口永远空转。
+            var harness = new PlanHarness();
+            harness.Binary["shell"] = "0.1.0";
+            harness.Plan();                       // 不 Promote：pending 里留下 shell 0.1.0
+
+            harness.PublishedChanged["shell"] = true;
+            var plans = harness.Plan();
+
+            Assert.True(plans.Single(p => p.Role == "shell").Update);
+            Assert.Equal("0.1.1", plans.Single(p => p.Role == "shell").Target);
+        }
+
+        [Fact]
         public void Decide_cold_start_ignores_nodes_without_publish_record()
         {
             var harness = new PlanHarness();
@@ -288,6 +318,28 @@ namespace OpenLoop.Service.Tests
 
             Assert.False(plans.Single(p => p.Role == "shell").Update);
             Assert.Empty(harness.Written);
+        }
+
+        [Fact]
+        public void FindPublishedDir_picks_the_dir_with_source_ref_matching_the_running_version()
+        {
+            string root = Temp();
+            try
+            {
+                string shell = Path.Combine(root, "shell");
+                string matching = Dir(shell, "0.1.174-abc12345");
+                string other = Dir(shell, "0.1.173-deadbeef");
+                Dir(shell, "rollback-20261217-171556");
+                File.WriteAllText(Path.Combine(matching, "source-ref.txt"), "tree deadbeef");
+                File.WriteAllText(Path.Combine(other, "source-ref.txt"), "tree deadbeef");
+
+                Assert.Equal(matching, IterationRunner.FindPublishedDir(root, "shell", "0.1.174"));
+                Assert.Equal("", IterationRunner.FindPublishedDir(root, "shell", "9.9.9"));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         /// <summary>把 Decide 接到内存里的节点图上：不碰磁盘，但保留「用上游本轮目标版本算指纹」的语义。</summary>
@@ -354,7 +406,12 @@ namespace OpenLoop.Service.Tests
                     node => PublishedChanged.TryGetValue(node.Id, out var changed) && changed);
             }
 
-            public void Promote() => State = new Dictionary<string, NodeState>(Pending, StringComparer.OrdinalIgnoreCase);
+            public void Promote()
+            {
+                // 真实现是 File.Move(pending, state)：提升后 pending 文件就不在了
+                State = new Dictionary<string, NodeState>(Pending, StringComparer.OrdinalIgnoreCase);
+                Pending.Clear();
+            }
         }
 
         /// <summary>

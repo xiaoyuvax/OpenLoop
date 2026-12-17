@@ -1321,6 +1321,19 @@ namespace OpenLoop.Core.Agent
                         : "（系统提示·强制）最后一次：本条回复必须要么是 tool-call，要么是完整答案，禁止再出现「稍候/我将/让我看看」这类占位话术。")));
             }
 
+            // 文本协议通道靠 [final] 认收尾（原生通道靠上游 finish_reason）：漏写时以宿主消息追问一次。
+            // 不追问的话模型写完一句进度话就停，用户看到的是「静默停止」（2026-12-17 I-5224e191 实测两轮）。
+            if (context.Policy.FinalMarkerGuard && !markedFinal && !contentEmpty
+                && state.FinalMarkerNudges < 1 && !state.StepLimitReached
+                && context.Reasoner is not OpenAiCompatibleReasoner)
+            {
+                state.FinalMarkerNudges++;
+                state.Result.Guards.FinalMarkerNudges++;
+                return Task.FromResult(AgentStepResult.Continue(new AppendMessageEffect("user",
+                    "（系统提示）这条回复末尾缺少收尾标记。任务还没做完就接着输出下一行 tool-call；"
+                    + "确实做完了就重写最终回答，并在最后一行单独输出 [final]。")));
+            }
+
             // 这一轮刚开跑就又空：上一轮已经追问过同一件事（额度/连接失败后宿主自动续跑就是这种形态），
             // 同一条宿主提示连着发只会继续干扰模型，不再追问（用户反馈 2026-12-16）。
             if (state.EmptyRetries < 3 && !state.StepLimitReached && contentEmpty

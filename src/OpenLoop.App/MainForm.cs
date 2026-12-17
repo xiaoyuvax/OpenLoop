@@ -4109,9 +4109,12 @@ namespace OpenLoop.App
         private (DateTime At, Dictionary<string, global::OpenLoop.Service.Storage.SessionLink> ByChild,
             HashSet<string> Masters) _relationCache;
 
-        private string RelationText(string id)
+        /// <summary>
+        /// 刷新（1 秒内复用）；<see cref="TabKindPrefix"/> 也走它，页签 tooltip 与关系列同一份判据。
+        /// </summary>
+        private (DateTime At, Dictionary<string, global::OpenLoop.Service.Storage.SessionLink> ByChild,
+            HashSet<string> Masters) RelationCache()
         {
-            if (string.IsNullOrWhiteSpace(id)) return "";
             var now = DateTime.UtcNow;
             if (_relationCache.At == default || (now - _relationCache.At).TotalSeconds > 1)
             {
@@ -4128,8 +4131,13 @@ namespace OpenLoop.App
                 }
                 _relationCache = (now, byChild, masters);
             }
+            return _relationCache;
+        }
 
-            var cache = _relationCache;
+        private string RelationText(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return "";
+            var cache = RelationCache();
             // 协作主控优先：它是别的协作会话的发起方（本会话 id 就是主控 id）
             if (cache.Masters.Contains(id)) return Localization.T("协作主控") + id;
             if (!cache.ByChild.TryGetValue(id, out var link)) return "";
@@ -4142,6 +4150,40 @@ namespace OpenLoop.App
                     StringComparison.OrdinalIgnoreCase)) return Localization.T("分叉自") + src;
             if (string.Equals(link.Purpose, global::OpenLoop.Service.Storage.SessionLineage.Complain,
                     StringComparison.OrdinalIgnoreCase)) return Localization.T("发起自") + src;
+            return "";
+        }
+
+        /// <summary>
+        /// 页签 tooltip 的会话类型前缀（«前缀：id»）：普通会话返回 ""（只显示裸 id）。
+        /// 判据与 <see cref="RelationText"/> 共用同一份 lineage 缓存与 Purpose 词表。
+        /// </summary>
+        private string TabKindPrefix(object owner, string id)
+        {
+            if (owner == null || string.IsNullOrWhiteSpace(id)) return "";
+            if (owner is Session s && s.IsBot) return Localization.T("Bot") + ": ";
+            if (owner is Session side && side.IsSideWork) return Localization.T("旁路") + ": ";
+            // 主控 = collab 发起方：被别人 collab 引用为源，或正在等协作回调（CollabWaiting > 0）
+            var cache = RelationCache();
+            if (cache.Masters.Contains(id) || CollabWaitingOf(owner) > 0) return Localization.T("主控") + ": ";
+            if (cache.ByChild.TryGetValue(id, out var link))
+            {
+                var p = link.Purpose ?? "";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.Collab, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("协作") + ": ";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.Btw, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("旁路") + ": ";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.Fork, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("分叉") + ": ";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.Transfer, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("转交") + ": ";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.Complain, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("发起自") + ": ";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.New, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("新建") + ": ";
+                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.TargetEdit, StringComparison.OrdinalIgnoreCase))
+                    return Localization.T("目标编辑") + ": ";
+            }
+            // 其余：Loop 会话 / Worker 会话本身不算「类型前缀」，普通会话只显示裸 id
             return "";
         }
 
@@ -4480,10 +4522,11 @@ namespace OpenLoop.App
                 _tips.Hide(_tabs);
                 return;
             }
+            string tip = TabKindPrefix(page?.Tag, id) + id;
             // 显式 Show：同一控件（Tabs）换页签时 SetToolTip 改文本不会重弹，会把上一个页签的 id 留在屏幕上。
             // 显式 Show 的 tooltip 不随鼠标离开自动消失，duration 定短一些，别在移开窗口后还挂着。
             var at = _tabs.PointToClient(screen);
-            _tips.Show(id, _tabs, at.X + Dip(12), at.Y + Dip(18), 4000);
+            _tips.Show(tip, _tabs, at.X + Dip(12), at.Y + Dip(18), 4000);
         }
 
         /// <summary>HoveredTabAt 的实现（主窗体构造时把自己的 _tabs 转出来）。</summary>
@@ -5289,6 +5332,9 @@ namespace OpenLoop.App
             SaveOpenTabs();
         }
 
+        /// <summary>工作区在标题里的展示名（「OpenLoop」/ 文件夹名），与 ComposeTitle 的规格同一套。</summary>
+        private static string WorkspaceTitlePrefix(string workspace, bool loop) => Session.TitlePrefix(workspace, loop);
+
         private void RenameTab(AntdUI.TabPage page)
         {
             if (page?.Tag is SessionGrid or SessionGraphView) return;   // 总览页/关系图标题固定，不给重命名
@@ -5301,9 +5347,18 @@ namespace OpenLoop.App
             else if (loop != null && loop.Turns.Count > 0)
                 suggest = () => loop.SuggestTitleForRename();
 
+            // 重命名框只编辑标题主体：标签页文本里的自动前缀（工作区名 / 「旁路 ·」）与自动后缀
+            // （「 · 协作 N」「 · 后台 N」「 ●」、空标题补的 id 尾段）不在输入框里，免得用户改了出现
+            // 「OpenLoop · OpenLoop · …」「… · 协作 1 · 协作 1」。完整标题才进输入框时，就按显示出来的切。
+            string prefix = session != null
+                ? WorkspaceTitlePrefix(session.Workspace, session.IsLoop)
+                : loop != null ? WorkspaceTitlePrefix(loop.Workspace, false) : "";
+            string current = page.Text ?? "";
+            string body = TitleBody(current, prefix, session?.IsSideWork == true);
+
             var input = new AntdUI.Input
             {
-                Text = session != null ? session.CustomTitle ?? page.Text : page.Text,
+                Text = body,
                 Width = 320,
                 Height = 34,
                 Radius = 8,
@@ -5367,7 +5422,7 @@ namespace OpenLoop.App
 
             if (AntdUI.Modal.open(AntdUI.Modal.config(this, Localization.T("重命名"), content)) != DialogResult.OK) return;
 
-            string name = input.Text?.Trim() ?? "";
+            string name = TitleBody(input.Text, prefix, session?.IsSideWork == true);
             if (name.Length == 0) return;
 
             if (session != null)
@@ -5377,7 +5432,8 @@ namespace OpenLoop.App
                 ChatStore.Touch(session.Workspace, session.Id, name, manual: true);
                 global::OpenLoop.Service.Web.SessionBoard.TitleChanged(
                     global::OpenLoop.Core.Agent.AgentIdentity.IdFor("A", session.Id), name, remote: true);
-                page.Text = session.Title;
+                // 标签页文本带运行统计后缀（协作 N 等）：手动改完也走同一套拼接，别把后缀抹掉
+                UpdateTabText(session);
                 if (_floatingWindows.TryGetValue(session, out var form) && !form.IsDisposed) form.Text = page.Text;
             }
             else if (loop != null)
@@ -5762,15 +5818,16 @@ namespace OpenLoop.App
             return id;
         }
 
+        /// <summary>标签页标题里交给用户编辑的标题主体：自动拼的前缀/后缀一律不在里面。</summary>
+        private static string TitleBody(string fullTitle, string prefix, bool sideWork)
+        {
+            (int Start, int End) = Session.TitleBodyBounds(fullTitle, prefix, sideWork);
+            return fullTitle[Start..End].Trim();
+        }
+
         /// <summary>会话标签页标题：标题 + 待答问卷 ● + 后台命令数 + 协作会话数（都可共存）。</summary>
         private static string TabText(Session session)
-        {
-            string text = session.Title;
-            if (session.SurveyPending > 0) text += "  ●";
-            if (session.Waiting > 0) text += string.Format(Localization.T("  · 后台 {0}"), session.Waiting);
-            if (session.CollabWaiting > 0) text += string.Format(Localization.T("  · 协作 {0}"), session.CollabWaiting);
-            return text;
-        }
+            => session.Title + Session.TitleTail(session.SurveyPending, session.Waiting, session.CollabWaiting);
 
         private void UpdateTabText(Session session)
         {
@@ -5822,8 +5879,7 @@ namespace OpenLoop.App
         {
             if (entry.Page == null) return;
             string text = LoopTabText(entry.View.Workspace, entry.View.SessionId)
-                + (entry.View.Waiting > 0 ? string.Format(Localization.T("  · 后台 {0}"), entry.View.Waiting) : "")
-                + (entry.View.CollabWaiting > 0 ? string.Format(Localization.T("  · 协作 {0}"), entry.View.CollabWaiting) : "");
+                + Session.TitleTail(0, entry.View.Waiting, entry.View.CollabWaiting);
             if (!string.Equals(entry.Page.Text, text, StringComparison.Ordinal)) entry.Page.Text = text;
             if (_floatingWindows.TryGetValue(entry.View, out var form) && !form.IsDisposed) form.Text = text;
         }

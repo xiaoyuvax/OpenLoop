@@ -4041,6 +4041,12 @@
   <data name="发起自" xml:space="preserve">
     <value>发起自</value>
   </data>
+  <data name="主控" xml:space="preserve">
+    <value>主控</value>
+  </data>
+  <data name="Bot" xml:space="preserve">
+    <value>Bot</value>
+  </data>
   <data name="表格视图" xml:space="preserve">
     <value>表格视图</value>
   </data>

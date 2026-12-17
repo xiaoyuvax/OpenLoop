@@ -197,21 +197,32 @@ namespace OpenLoop.Service.Source
                 }
 
                 // 冷启动（state 缺席）的节点只看「运行二进制号 vs 声明号」，源码改了但没升号时
-                // 永远判「没变」，迭代窗口无内容可迭代（F-7f6eb519）。对这类节点补一条源码内容判据：
-                // 当前 SourceDir 的 git 条目集合与「上次发布时 PinSource 记录的那份源码树」对比，
-                // 条目变了就说明源码动过，按污染处理（会走 VersionBump：声明号没升就在当前号上 +1）。
-                // 没有发布登记（current.json / source-ref.txt 缺失）的节点退回原逻辑，只信声明号。
-                if (!polluted && !known && publishedChangedOf?.Invoke(node) == true)
+                // 永远判「没变」，迭代窗口无内容可迭代（F-7f6eb519）。对这类节点补两条不依赖基准的判据：
+                // ① 当前 SourceDir 的 git 条目集合与「上次发布时 PinSource 记录的那份源码树」对比，
+                // 条目变了就说明源码动过；② 壳另有「运行壳号 vs 声明号」——壳由壳自己异步覆盖安装根，
+                // 换版没成功时只有它能纠回来（2026-12-17：P5 改了 MainForm，三次计划里壳都是「不变」，
+                // 窗口停在原地不重启）。没有发布登记（current.json / source-ref.txt 缺失）退回只信声明号。
+                if (!polluted && (!known || node.Id == "shell") && publishedChangedOf?.Invoke(node) == true)
                     polluted = true;
+                if (!polluted && node.Id == "shell")
+                {
+                    string running = binaryOf?.Invoke(node) ?? "";
+                    if (running.Length > 0 && declared.Length > 0 && !SourceSync.SameVersion(running, declared))
+                        polluted = true;
+                }
 
                 string target = declared;
                 if (polluted)
                 {
-                    // 上一轮计划过、但还没发布成功：沿用同一个号重试，不再往上跳
+                    // 上一轮计划过、但还没发布成功：沿用同一个号重试，不再往上跳。
+                    // 「还没发布成功」指那个号还没出现在运行中的二进制上：上一轮判「不变」的节点也会把
+                    // 运行版本写进 pending，只看号与声明号相同会让它原地不动（2026-12-17 实测）。
+                    string running = binaryOf?.Invoke(node) ?? "";
                     bool retry = planned != null
                                  && planned.TryGetValue(node.Id, out var earlier) && earlier != null
                                  && string.Equals(earlier.Fingerprint, fingerprint.Value, StringComparison.Ordinal)
-                                 && SourceSync.SameVersion(earlier.Version, declared);
+                                 && SourceSync.SameVersion(earlier.Version, declared)
+                                 && !SourceSync.SameVersion(earlier.Version, running);
                     if (!retry)
                     {
                         target = VersionBump.NextVersion(declared, current) ?? declared;
@@ -263,10 +274,17 @@ namespace OpenLoop.Service.Source
 
                 string repo = SourceSync.SourceRoot;
                 scan ??= new VersionScan();
-                var after = scan.SourceEntries(node);
+                // 版本文件每轮都会被改写：拿它比内容会让「源码动过」永远成立，壳就会一轮一版地升
+                string versionPath = (Path.IsPathRooted(node.VersionFile)
+                        ? Path.GetRelativePath(node.RepoRoot, node.VersionFile)
+                        : node.VersionFile)
+                    .Replace('\\', '/').Trim('/');
+                var after = scan.SourceEntries(node)
+                    .Where(e => !string.Equals(e.Path, versionPath, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (after.Count == 0) return false;
 
-                var before = OpenLoop.Core.Safety.Snapshots.ListTree(repo, publishedTree, node.SourceDir ?? "");
+                var before = OpenLoop.Core.Safety.Snapshots.ListTree(repo, publishedTree, node.SourceDir ?? "")
+                    .Where(e => !string.Equals(e.Path, versionPath, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (before.Count != after.Count) return true;
                 var map = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var (sha, path) in before) map.Add(sha + " " + path);
@@ -292,12 +310,24 @@ namespace OpenLoop.Service.Source
                 if (!string.IsNullOrWhiteSpace(entry?.Dir) && Directory.Exists(entry.Dir)) return entry.Dir;
 
                 string running = role == "shell" ? ExeVersion(RunningShellExe()) : RoleVersion(role);
-                if (string.IsNullOrWhiteSpace(running)) return "";
+                return FindPublishedDir(store.Root, role, running);
+            }
+            catch
+            {
+                return "";
+            }
+        }
 
-                string root = Path.Combine(store.Root, role);
+        /// <summary>versions/&lt;role&gt;/ 里挑版本号与运行二进制一致、且带 source-ref.txt 的最新目录（F-7f6eb519 复发根因：这里曾用 Directory.Exists 判文件恒为 false）。</summary>
+        internal static string FindPublishedDir(string storeRoot, string role, string running)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(running)) return "";
+                string root = Path.Combine(storeRoot ?? "", role ?? "");
                 if (!Directory.Exists(root)) return "";
                 return Directory.GetDirectories(root)
-                    .Where(d => Directory.Exists(Path.Combine(d, "source-ref.txt")))
+                    .Where(d => File.Exists(Path.Combine(d, "source-ref.txt")))
                     .Where(d => Path.GetFileName(d).StartsWith(running + "-", StringComparison.Ordinal))
                     .OrderByDescending(Directory.GetLastWriteTimeUtc)
                     .FirstOrDefault() ?? "";

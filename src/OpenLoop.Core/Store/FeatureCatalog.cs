@@ -405,7 +405,8 @@ namespace OpenLoop.Core.Store
                 RefocusOnFail = false,
                 StepCheckpointWarn = 0,
                 StepCheckpointSoft = 0,
-                StepCheckpointHard = 0
+                StepCheckpointHard = 0,
+                FinalMarkerGuard = true
             };
             if (activation == null) return policy;
 
@@ -521,7 +522,7 @@ namespace OpenLoop.Core.Store
         /// <summary>按工作区账本取运行时策略；账本缺失或读失败用默认（只读，不建目录）。</summary>
         public static AgentPolicy PolicyOf(string workspace)
         {
-            if (string.IsNullOrWhiteSpace(workspace)) return new AgentPolicy();
+            if (string.IsNullOrWhiteSpace(workspace)) return new AgentPolicy { FinalMarkerGuard = true };
             try
             {
                 var ledger = Ledger.Open(workspace);
@@ -530,7 +531,7 @@ namespace OpenLoop.Core.Store
             }
             catch
             {
-                return new AgentPolicy();
+                return new AgentPolicy { FinalMarkerGuard = true };
             }
         }
 
