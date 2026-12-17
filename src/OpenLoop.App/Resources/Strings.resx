@@ -878,6 +878,21 @@
   <data name="MenuImprovePage" xml:space="preserve">
     <value>改进此页</value>
   </data>
+  <data name="MenuOpenWeb" xml:space="preserve">
+    <value>在浏览器打开</value>
+  </data>
+  <data name="MenuCopyWebUrl" xml:space="preserve">
+    <value>复制 Web 地址</value>
+  </data>
+  <data name="WebUrlCopied" xml:space="preserve">
+    <value>Web 地址已复制（含访问密钥，不要贴进日志）</value>
+  </data>
+  <data name="WebPage" xml:space="preserve">
+    <value>Web 页面</value>
+  </data>
+  <data name="WebStartFailed" xml:space="preserve">
+    <value>Web 页面未启动：端口池已被占满，关闭占用端口的程序后重启壳可恢复</value>
+  </data>
   <data name="点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消" xml:space="preserve">
     <value>点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消</value>
   </data>

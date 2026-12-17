@@ -160,7 +160,7 @@ GET  /api/loop/ledger?workspace=...
 
 ## 6. Web 界面
 
-> 后续设计（已落盘，未换版验证）：Web 宿主迁到壳进程，WinForms 壳与无头壳共用 `WebShellHost`，A/I 不再宿主 Web/设置写；见 `docs/DESIGN-WEB-SHELL.md`。下面「两个宿主」描述的是迁移前已落地的旧实现，换版后只剩壳宿主。
+> 现状（已换版验证，2026-12-17）：Web 宿主迁到壳进程，WinForms 壳与无头壳共用 `WebShellHost`，A/I 不再宿主 Web/设置写，只剩壳宿主；见 `docs/DESIGN-WEB-SHELL.md`。下面「两个宿主」描述的是迁移前已落地的旧实现，已被取代。
 
 **一套 `wwwroot`，两个宿主。** 界面构成基本相同，差异只在能力位，不做两份前端：
 

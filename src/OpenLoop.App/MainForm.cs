@@ -2409,6 +2409,7 @@ namespace OpenLoop.App
                 {
                     _webShell.Dispose();
                     _webShell = null;
+                    AppNotify.Show(this, Localization.T("WebPage"), Localization.T("WebStartFailed"), error: true);
                     return;
                 }
                 ShellRegistry.Heartbeat(PuppetHost.Endpoint, BotMode ? "bot" : "shell",
@@ -2419,6 +2420,29 @@ namespace OpenLoop.App
                 AppLog.Warn("Web 宿主启动异常：" + ex.Message);
                 _webShell = null;
             }
+        }
+
+        private string WebShellUrl()
+            => _webShell == null ? "" : "http://" + _webShell.Endpoint + "/?key=" + Uri.EscapeDataString(_webShell.Key);
+
+        private void OpenWebShell()
+        {
+            string url = WebShellUrl();
+            if (url.Length == 0) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception ex) { AppNotify.Show(this, Localization.T("MenuOpenWeb"), ex.Message, error: true); }
+        }
+
+        private void CopyWebShellUrl()
+        {
+            string url = WebShellUrl();
+            if (url.Length == 0) return;
+            try
+            {
+                Clipboard.SetText(url);
+                AppNotify.info(this, Localization.T("MenuCopyWebUrl"), Localization.T("WebUrlCopied"), AntdUI.TAlignFrom.BR, null, 2);
+            }
+            catch (Exception ex) { AppNotify.Show(this, Localization.T("MenuCopyWebUrl"), ex.Message, error: true); }
         }
 
         /// <summary>
@@ -5942,6 +5966,15 @@ namespace OpenLoop.App
                 {
                     ID = "notifications", IconSvg = UiIcons.Of(UiIcons.Bell, UiStyle.Text)
                 },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuOpenWeb"))
+                {
+                    ID = "web", IconSvg = UiIcons.Of(UiIcons.External, UiStyle.Text),
+                    Enabled = _webShell != null
+                },
+                new AntdUI.ContextMenuStripItem(Localization.T("MenuCopyWebUrl"))
+                {
+                    ID = "weburl", Enabled = _webShell != null
+                },
                 new AntdUI.ContextMenuStripItemDivider(),
                 new AntdUI.ContextMenuStripItem(Localization.T("MenuLoop"))
                 {
@@ -5993,6 +6026,8 @@ namespace OpenLoop.App
                     case "new": OpenNewSessionTab(""); break;
                     case "list": ShowOverview(); break;
                     case "notifications": NotificationsForm.ShowLog(this); break;
+                    case "web": OpenWebShell(); break;
+                    case "weburl": CopyWebShellUrl(); break;
                     case "loop": OpenLoop(); break;
                     case "theme-light": ApplyTheme("light"); break;
                     case "theme-dark": ApplyTheme("dark"); break;
