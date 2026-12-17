@@ -118,6 +118,33 @@ namespace OpenLoop.Core.Serialization
     }
 
     /// <summary>
+    /// AOT 读/写器对自定义 JSON 转换器的落地接口。
+    /// STJ 的 <see cref="JsonConverter{T}"/> 读方法收 <c>ref Utf8JsonReader</c>（ref struct），反射无法调用，
+    /// 所以有自定义转换器的类型在 AOT 下改由转换器自己按 <see cref="JsonElement"/> 读写。
+    /// </summary>
+    internal interface IAotJsonConverter
+    {
+        object ReadAot(JsonElement element, JsonSerializerOptions options);
+        void WriteAot(Utf8JsonWriter writer, object value, JsonSerializerOptions options);
+    }
+
+    /// <summary>
+    /// AOT 读/写器的转换器表：STJ 的 <see cref="JsonConverter{T}"/> 读方法收 <c>ref Utf8JsonReader</c>（ref struct），
+    /// 反射调不了；带自定义转换器的类型登记在这里，AOT 下按 <see cref="JsonElement"/> 读写。
+    /// 静态登记同时保证 NativeAOT 保留转换器实例化路径（不能靠反射造）。
+    /// </summary>
+    internal static class AotJsonConverters
+    {
+        private static readonly Dictionary<Type, IAotJsonConverter> Converters = new()
+        {
+            [typeof(OpenLoop.Core.Store.VersionNumber)] = OpenLoop.Core.Store.VersionNumberJson.Instance,
+        };
+
+        public static IAotJsonConverter For(Type type)
+            => Converters.TryGetValue(type, out IAotJsonConverter converter) ? converter : null;
+    }
+
+    /// <summary>
     /// NativeAOT 下的 JSON 写出器：直接用 <see cref="Utf8JsonWriter"/> + 反射读公共属性，
     /// 不实例化任何 STJ 泛型转换器。
     /// 注：Puppet.Core 里有一份带过滤规则的同源实现——两个仓库互不引用（方向不允许），只能各留一份。
@@ -175,6 +202,8 @@ namespace OpenLoop.Core.Serialization
             }
 
             Type type = value.GetType();
+            IAotJsonConverter converter = AotJsonConverters.For(type);
+            if (converter != null) { converter.WriteAot(w, value, options); return; }
             if (type.IsEnum) { w.WriteNumberValue(Convert.ToInt64(value)); return; }
 
             if (!type.IsValueType && !path.Add(value)) { w.WriteNullValue(); return; }
@@ -293,6 +322,9 @@ namespace OpenLoop.Core.Serialization
 
             Type nullable = Nullable.GetUnderlyingType(type);
             if (nullable != null) type = nullable;
+
+            IAotJsonConverter converter = AotJsonConverters.For(type);
+            if (converter != null) return converter.ReadAot(el, options);
 
             if (type == typeof(object) || type == typeof(JsonElement)) return el.Clone();
             if (type == typeof(JsonNode)) return JsonNode.Parse(el.GetRawText());

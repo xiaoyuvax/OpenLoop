@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OpenLoop.Core.Serialization;
 
 namespace OpenLoop.Core.Store
 {
@@ -56,8 +57,10 @@ namespace OpenLoop.Core.Store
     }
 
     /// <summary>版本号在 JSON 里写字符串 <c>"1.4"</c>，读时兼容旧整数（按 <c>N.0</c>）。</summary>
-    public sealed class VersionNumberJson : JsonConverter<VersionNumber>
+    public sealed class VersionNumberJson : JsonConverter<VersionNumber>, IAotJsonConverter
     {
+        internal static readonly VersionNumberJson Instance = new();
+
         public override VersionNumber Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int legacy))
@@ -72,5 +75,17 @@ namespace OpenLoop.Core.Store
 
         public override void Write(Utf8JsonWriter writer, VersionNumber value, JsonSerializerOptions options)
             => writer.WriteStringValue(value.ToString());
+
+        object IAotJsonConverter.ReadAot(JsonElement element, JsonSerializerOptions options)
+        {
+            if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int legacy))
+                return new VersionNumber(legacy, 0);
+            if (element.ValueKind == JsonValueKind.String && VersionNumber.TryParse(element.GetString(), out var version))
+                return version;
+            throw new JsonException("无法解析版本号：" + element.ValueKind);
+        }
+
+        void IAotJsonConverter.WriteAot(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => writer.WriteStringValue(((VersionNumber)value).ToString());
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OpenLoop.Core.Serialization;
+using OpenLoop.Core.Store;
 using Xunit;
 
 namespace OpenLoop.Core.Tests;
@@ -9,6 +10,30 @@ public sealed class AotJsonShimTests
     private sealed class Nested
     {
         public int[] Values { get; set; }
+    }
+
+    private sealed class Versioned
+    {
+        public VersionNumber Version { get; set; }
+    }
+
+    [Fact]
+    public void Reader_honours_custom_converter()
+    {
+        var current = AotJsonReader.Read<Versioned>("{\"Version\":\"1.4\"}", new JsonSerializerOptions());
+        Assert.Equal(new VersionNumber(1, 4), current.Version);
+
+        var legacy = AotJsonReader.Read<Versioned>("{\"Version\":3}", new JsonSerializerOptions());
+        Assert.Equal(new VersionNumber(3, 0), legacy.Version);
+    }
+
+    [Fact]
+    public void Writer_honours_custom_converter()
+    {
+        string json = AotJsonWriter.Write(new Versioned { Version = new VersionNumber(1, 4) },
+            new JsonSerializerOptions());
+
+        Assert.Equal("{\"Version\":\"1.4\"}", json);
     }
 
     [Fact]
