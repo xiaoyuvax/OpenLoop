@@ -1903,6 +1903,9 @@
   <data name="旁路任务进行中" xml:space="preserve">
     <value>旁路任务进行中</value>
   </data>
+  <data name="等当前旁路任务结束后再关闭。" xml:space="preserve">
+    <value>等当前旁路任务结束后再关闭。</value>
+  </data>
   <data name="工作区目录不存在：" xml:space="preserve">
     <value>工作区目录不存在：</value>
   </data>
@@ -4161,5 +4164,20 @@
   </data>
   <data name="恢复有效" xml:space="preserve">
     <value>恢复有效</value>
+  </data>
+  <data name="IdleRecycle" xml:space="preserve">
+    <value>闲置对象回收</value>
+  </data>
+  <data name="IdleRecycle5" xml:space="preserve">
+    <value>5 分钟</value>
+  </data>
+  <data name="IdleRecycle15" xml:space="preserve">
+    <value>15 分钟</value>
+  </data>
+  <data name="IdleRecycle30" xml:space="preserve">
+    <value>30 分钟</value>
+  </data>
+  <data name="IdleRecycleNever" xml:space="preserve">
+    <value>不回收</value>
   </data>
 </root>

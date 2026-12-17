@@ -425,7 +425,8 @@ Web/文件夹目标返回时还有：`editor`（text|svg|html|gltf|tree|list）�
 - 面板 30 分钟无动作 → 关闭面板并销毁 WebView2 实例（真正释放内存），不是只折叠。
 - 「动作」= 任一 `Target*` 动作成功、面板上的界面交互（切页 / 保存 / undock / dock / 关闭）、
   外部文件 watcher 触发的刷新；页面内相机拖动不算（页面无回传通道，宿主看不到）。
-- 计时值复用账本 `limit.browser_idle`（默认 30，`FeatureCatalog.DefaultBrowserIdleMinutes`，
+- 计时值优先取设置页「闲置对象回收」（`AppSettings.IdleRecycleMinutes`，5/15/30/0=不回收），
+  未设置时复用账本 `limit.browser_idle`（默认 30，`FeatureCatalog.DefaultBrowserIdleMinutes`，
   经 `LoopAppLayout.IdleMinutes(workspace)` 读取，按会话工作区取值），不新增 limit key：
   两类设施回收的都是壳内 WebView2，共用同一份策略。
 - 例外（数据安全优先）：有未保存改动时到期不销毁，计时清零、状态标 `idleBlocked=dirty`；

@@ -5490,15 +5490,14 @@ namespace OpenLoop.App
         /// 旁路跑完/关窗：结果落进会话历史（标题硬标「旁路」，会话列表/历史里找得到、可继续对话），
         /// 但**不打开标签页**——旁路结果就留在所属会话右侧栏的「旁路」页里，用户要翻再去会话历史点开。
         /// </summary>
-        private void OnSideWorkEvicted(string workspace, IReadOnlyList<ChatTurn> turns,
+        private string OnSideWorkEvicted(string workspace, IReadOnlyList<ChatTurn> turns,
             string model = null, string effort = null, string sourceId = null)
         {
-            if (turns == null || turns.Count == 0) return;
+            if (turns == null || turns.Count == 0) return null;
             // OpenLoop 自身工作区的旁路属于 Loop（它才是 OpenLoop 的 Worker）：落成 Loop 会话
             if (Paths.Same(workspace, global::OpenLoop.Service.Source.LoopScope.SessionWorkspace))
             {
-                EvictSideWorkToLoop(workspace, turns, model, effort, sourceId);
-                return;
+                return EvictSideWorkToLoop(workspace, turns, model, effort, sourceId);
             }
             int steps = turns[^1].ToolStepCount;
             if (_closing)
@@ -5509,7 +5508,7 @@ namespace OpenLoop.App
                 ChatStore.Touch(workspace, id, Localization.T("旁路"), steps, manual: true);
                 LinkSession(id, "worker", workspace,
                     sourceId, "worker", workspace, SessionLineage.Btw);
-                return;
+                return id;
             }
             // 只登记元数据（会话列表/历史里一行），不挂标签页：页面在用户点开时才由 EnsureView 按需建
             var session = CreateSession(workspace, steps: steps, isSideWork: true, titleManual: true);
@@ -5518,6 +5517,7 @@ namespace OpenLoop.App
             LinkSession(session.Id, "worker", session.Workspace,
                 sourceId, "worker", workspace, SessionLineage.Btw);
             RefreshOverview();
+            return session.Id;
         }
 
         /// <summary>标题以「旁路」开头 = 旁路跑完落成的会话（恢复/同步时都要按旁路会话登记，图标与标题才一致）。</summary>
@@ -5528,11 +5528,11 @@ namespace OpenLoop.App
         /// OpenLoop 自身工作区的旁路落成 Loop 会话（Loop 才是 OpenLoop 的 Worker）：
         /// 历史写进 LoopIndex，[Loop] 列表里找得到，用户点开时才建视图、可继续对话——不主动开标签页。
         /// </summary>
-        private void EvictSideWorkToLoop(string workspace, IReadOnlyList<ChatTurn> turns,
+        private string EvictSideWorkToLoop(string workspace, IReadOnlyList<ChatTurn> turns,
             string model, string effort, string sourceId)
         {
             string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
-            if (string.IsNullOrWhiteSpace(target)) return;
+            if (string.IsNullOrWhiteSpace(target)) return null;
             string id = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
             ChatStore.Save(target, turns.Select(CloneTurn).ToList(), id, model, effort);
             LoopIndex.Rename(target, id, Localization.T("旁路"), seed: true);
@@ -5542,6 +5542,7 @@ namespace OpenLoop.App
             LinkSession(id, "loop", target, sourceId, role, workspace, SessionLineage.Btw);
             // [Loop] 列表立刻出现这一条（不建标签页，用户点开时才建视图）
             if (!_closing) RefreshOverview();
+            return id;
         }
 
         /// <summary>会话标签页标题：标题 + 待答问卷 ● + 后台命令数 + 协作会话数（都可共存）。</summary>

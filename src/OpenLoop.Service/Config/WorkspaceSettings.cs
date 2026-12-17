@@ -70,7 +70,8 @@ namespace OpenLoop.Service.Config
             string path = PathFor(workspace);
             if (path == null) throw new ArgumentException("工作区不能为空", nameof(workspace));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            string temp = path + ".tmp";
+            // 正式壳与 Bot 壳可能同时保存同一个工作区的覆盖层：临时名不能共用
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(this, Json), new UTF8Encoding(false));
             File.Move(temp, path, overwrite: true);
         }

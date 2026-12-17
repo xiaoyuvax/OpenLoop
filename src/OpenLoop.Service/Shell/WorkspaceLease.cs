@@ -135,7 +135,7 @@ namespace OpenLoop.Service.Shell
             {
                 string path = PathFor(workspace);
                 Directory.CreateDirectory(Path.GetDirectoryName(path) ?? "");
-                string temp = path + ".tmp";
+                string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllText(temp, JsonSerializer.Serialize(record, Json));
                 File.Move(temp, path, overwrite: true);
             }

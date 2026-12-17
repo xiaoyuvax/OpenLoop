@@ -111,6 +111,8 @@ namespace OpenLoop.App
             _cboLanguage.SelectedValue = _source.Language ?? "";
             _cboTheme.SelectedValue = string.IsNullOrWhiteSpace(_source.Theme) ? "light" : _source.Theme;
             _cboFontScale.SelectedValue = string.Equals(_source.UiFontScale, "large", StringComparison.OrdinalIgnoreCase) ? "large" : "default";
+            int idleMinutes = _source.IdleRecycleMinutes ?? 30;
+            _cboIdleRecycle.SelectedValue = idleMinutes <= 0 ? 0 : idleMinutes <= 10 ? 5 : idleMinutes <= 20 ? 15 : 30;
             _switchFullAccess.Checked = _source.FullAccess;
             _switchAutoApprove.Checked = _source.AutoApprove;
             _cboWebFetch.SelectedValue = string.IsNullOrWhiteSpace(_source.WebFetchMode) ? "allow" : _source.WebFetchMode;
@@ -1152,6 +1154,7 @@ namespace OpenLoop.App
                 StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle,
                 MarkdownMaxChars = _source.MarkdownMaxChars,
                 WideMode = _switchNarrow.Checked,
+                IdleRecycleMinutes = _cboIdleRecycle.SelectedValue is int idle ? idle : _source.IdleRecycleMinutes,
                 EnableFindings = _switchEnableFindings.Checked,
                 AutoEvolve = _switchAutoEvolve.Checked,
                 AutoIterate = _switchAutoIterate.Checked,

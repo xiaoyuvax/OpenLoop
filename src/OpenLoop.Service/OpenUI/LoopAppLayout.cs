@@ -180,9 +180,20 @@ namespace OpenLoop.Service.OpenUI
             return workspace.Length == 0 ? "" : workspace;
         }
 
-        /// <summary>壳收起来的实例闲置多久销毁 WebView2：账本 limit.browser_idle 覆盖默认值。</summary>
+        /// <summary>壳收起来的实例闲置多久销毁 WebView2：设置页「闲置对象回收」优先（0=不回收），
+        /// 未设置时按账本 limit.browser_idle 覆盖默认值。</summary>
         public static int IdleMinutes(string workspace)
         {
+            try
+            {
+                int? configured = Config.AppSettings.Load().IdleRecycleMinutes;
+                if (configured.HasValue)
+                    return configured.Value <= 0 ? 0 : Math.Clamp(configured.Value, 1, 1440);
+            }
+            catch (Exception)
+            {
+                // 设置读不到就退回账本：这是回收策略，不该把界面带崩
+            }
             if (string.IsNullOrWhiteSpace(workspace)) return FeatureCatalog.DefaultBrowserIdleMinutes;
             try
             {

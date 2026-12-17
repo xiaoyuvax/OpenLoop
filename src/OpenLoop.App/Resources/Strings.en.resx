@@ -1897,6 +1897,9 @@ The whole folder will be deleted and cannot be restored:
   <data name="旁路任务进行中" xml:space="preserve">
     <value>A side task is running</value>
   </data>
+  <data name="等当前旁路任务结束后再关闭。" xml:space="preserve">
+    <value>Wait for the current side task to finish before closing.</value>
+  </data>
   <data name="工作区目录不存在：" xml:space="preserve">
     <value>Workspace directory does not exist: </value>
   </data>
@@ -4155,5 +4158,20 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   </data>
   <data name="恢复有效" xml:space="preserve">
     <value>Restore active</value>
+  </data>
+  <data name="IdleRecycle" xml:space="preserve">
+    <value>Idle recycling</value>
+  </data>
+  <data name="IdleRecycle5" xml:space="preserve">
+    <value>5 minutes</value>
+  </data>
+  <data name="IdleRecycle15" xml:space="preserve">
+    <value>15 minutes</value>
+  </data>
+  <data name="IdleRecycle30" xml:space="preserve">
+    <value>30 minutes</value>
+  </data>
+  <data name="IdleRecycleNever" xml:space="preserve">
+    <value>Never</value>
   </data>
 </root>

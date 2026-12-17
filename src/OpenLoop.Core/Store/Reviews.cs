@@ -85,14 +85,26 @@ namespace OpenLoop.Core.Store
         {
             string path = PendingPath(workspace);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(items, Json));
+            // 整份覆盖：中途崩掉会留下半截 JSON、下次读回空表（待审问题整批消失）
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(items, Json));
+                File.Move(temp, path, true);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
         }
 
         private static void AppendLog(string workspace, object record)
         {
             string path = LogPath(workspace);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, JsonSerializer.Serialize(record) + Environment.NewLine);
+            // 壳与 I 可能同时追加（回答判定 / 复盘）：同一把跨进程锁串起来，别让一方抛共享冲突丢行
+            using (LedgerFileLock.Acquire(Path.GetDirectoryName(path)))
+                File.AppendAllText(path, JsonSerializer.Serialize(record) + Environment.NewLine);
         }
     }
 }

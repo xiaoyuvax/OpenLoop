@@ -59,6 +59,8 @@ namespace OpenLoop.App
         private AntdUI.Select _cboTheme;
         private AntdUI.Label _lblFontScale;
         private AntdUI.Select _cboFontScale;
+        private AntdUI.Label _lblIdleRecycle;
+        private AntdUI.Select _cboIdleRecycle;
         private AntdUI.Label _lblFullAccess;
         private FlowLayoutPanel _fullFlow;
         private AntdUI.Switch _switchFullAccess;
@@ -215,6 +217,8 @@ namespace OpenLoop.App
             _cboTheme = new AntdUI.Select();
             _lblFontScale = new AntdUI.Label();
             _cboFontScale = new AntdUI.Select();
+            _lblIdleRecycle = new AntdUI.Label();
+            _cboIdleRecycle = new AntdUI.Select();
             _lblFullAccess = new AntdUI.Label();
             _fullFlow = new FlowLayoutPanel();
             _switchFullAccess = new AntdUI.Switch();
@@ -413,9 +417,10 @@ namespace OpenLoop.App
             // 普通
             _general.Dock = DockStyle.Fill;
             _general.ColumnCount = 2;
-            _general.RowCount = 8;
+            _general.RowCount = 9;
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -429,6 +434,11 @@ namespace OpenLoop.App
             ConfigureLabel(_lblLanguage, Localization.T("Language"));
             ConfigureLabel(_lblTheme, Localization.T("ThemeAccent"));
             ConfigureLabel(_lblFontScale, Localization.T("UiFontScale"));
+            ConfigureLabel(_lblIdleRecycle, Localization.T("IdleRecycle"));
+            // 同 _lblSecurityReview：绝对列宽不随 DPI 缩放，6 字标题 250% 下会被裁掉
+            _lblIdleRecycle.Dock = DockStyle.None;
+            _lblIdleRecycle.AutoSize = true;
+            _lblIdleRecycle.Anchor = AnchorStyles.Left;
             ConfigureLabel(_lblFullAccess, Localization.T("FullAccess"));
             ConfigureLabel(_lblAutoApprove, Localization.T("AutoApprove"));
             ConfigureLabel(_lblAgents, "AGENTS.md");
@@ -457,6 +467,14 @@ namespace OpenLoop.App
             _cboFontScale.Margin = new Padding(0, 6, 240, 6);
             _cboFontScale.Items.Add(new AntdUI.SelectItem(Localization.T("FontDefault")) { Tag = "default" });
             _cboFontScale.Items.Add(new AntdUI.SelectItem(Localization.T("FontLarge")) { Tag = "large" });
+
+            _cboIdleRecycle.Dock = DockStyle.Fill;
+            _cboIdleRecycle.Radius = 8;
+            _cboIdleRecycle.Margin = new Padding(0, 6, 240, 6);
+            _cboIdleRecycle.Items.Add(new AntdUI.SelectItem(Localization.T("IdleRecycle5")) { Tag = 5 });
+            _cboIdleRecycle.Items.Add(new AntdUI.SelectItem(Localization.T("IdleRecycle15")) { Tag = 15 });
+            _cboIdleRecycle.Items.Add(new AntdUI.SelectItem(Localization.T("IdleRecycle30")) { Tag = 30 });
+            _cboIdleRecycle.Items.Add(new AntdUI.SelectItem(Localization.T("IdleRecycleNever")) { Tag = 0 });
 
             _fullFlow.Dock = DockStyle.Fill;
             _fullFlow.FlowDirection = FlowDirection.LeftToRight;
@@ -716,7 +734,9 @@ namespace OpenLoop.App
             _general.Controls.Add(_streamStyleFlow, 1, 5);
             _general.Controls.Add(_lblNarrow, 0, 6);
             _general.Controls.Add(_narrowFlow, 1, 6);
-            _general.Controls.Add(_lblGeneralNote, 0, 7);
+            _general.Controls.Add(_lblIdleRecycle, 0, 7);
+            _general.Controls.Add(_cboIdleRecycle, 1, 7);
+            _general.Controls.Add(_lblGeneralNote, 0, 8);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 

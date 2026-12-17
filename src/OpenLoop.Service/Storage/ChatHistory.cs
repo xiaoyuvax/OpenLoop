@@ -623,6 +623,24 @@ namespace OpenLoop.Service.Storage
             }
         }
 
+        /// <summary>
+        /// 写路径的读：文件不存在返回空表，读/解析失败返回 null。与 <see cref="ReadIndex"/> 分开是因为
+        /// 写入口拿空表改一改再写回，会把整份索引覆盖成一条（F-2fc11012 的同型问题：读失败 ≠ 没有）。
+        /// </summary>
+        private static List<ChatIndexEntry> ReadIndexForWrite(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return [];
+                return JsonSerializer.Deserialize<List<ChatIndexEntry>>(File.ReadAllText(path, Encoding.UTF8), Json)
+                       ?? [];
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <param name="manual">标题是否由用户手动改的（true=不再自动覆盖）；null = 不动这一位。</param>
         /// <param name="root">索引所在目录；null = 全局索引（Bot 会话传 <see cref="BotRoot"/>）。</param>
         public static void Touch(string workspace, string kind, string title = null, int? steps = null,
@@ -800,8 +818,14 @@ namespace OpenLoop.Service.Storage
                     for (int attempt = 0; ; attempt++)
                     {
                         // 写路径直接读盘，不用 Index() 的缓存：调用方会在返回的条目上就地改字段，
-                        // 万一写盘失败不能让缓存跟着变脏。
-                        var all = change(ReadIndex(indexPath).ToList());
+                        // 万一写盘失败不能让缓存跟着变脏。读失败（占用/损坏）直接放弃，不拿空表覆盖索引。
+                        var current = ReadIndexForWrite(indexPath);
+                        if (current == null)
+                        {
+                            AppLog.Warn($"会话索引读取失败（{indexPath}），放弃本次写入");
+                            return;
+                        }
+                        var all = change(current);
 
                         Directory.CreateDirectory(root ?? Dir);
                         string temp = $"{indexPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";

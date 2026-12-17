@@ -63,5 +63,31 @@ namespace OpenLoop.Service.Tests
             Assert.Null(SessionLineage.Get("side"));
             Assert.Empty(SessionLineage.All());
         }
+
+        [Fact]
+        public void Corrupt_lineage_is_never_overwritten()
+        {
+            string path = SessionLineage.FilePath;
+            File.WriteAllText(path, "{broken");
+
+            SessionLineage.Link(new SessionLink
+            {
+                Id = "side-1", SourceId = "src", Purpose = SessionLineage.Fork
+            });
+
+            Assert.Equal("{broken", File.ReadAllText(path));
+            Assert.Empty(SessionLineage.All());
+        }
+
+        [Fact]
+        public void Concurrent_links_keep_every_edge()
+        {
+            Parallel.For(0, 8, i => SessionLineage.Link(new SessionLink
+            {
+                Id = "side-" + i, SourceId = "src", Purpose = SessionLineage.Fork
+            }));
+
+            Assert.Equal(8, SessionLineage.Derived("src").Count);
+        }
     }
 }

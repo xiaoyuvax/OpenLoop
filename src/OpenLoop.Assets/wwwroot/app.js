@@ -1947,7 +1947,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   };
   useEffect(() => { if (sideOpen && sideTab === 'puppet') loadPuppet(); }, [sideTab, sideOpen]);
 
-  // Puppet 页闲置回收：与 WinForms 侧栏同一套（无激活达到 limit.browser_idle，默认 30 分钟就收回）；
+  // Puppet 页闲置回收：与 WinForms 侧栏同一套（无摆在前台达到「闲置对象回收」分钟数，默认 30 分钟就收回，0=不回收）；
   // 阈值按当前会话工作区（快照带 BrowserIdleMinutes），不能用 /api/capabilities 的默认工作区值（F-49ed4737）
   const puppetSeen = useRef(Date.now());
   useEffect(() => {
@@ -1955,8 +1955,10 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   }, [sideOpen, sideTab]);
   useEffect(() => {
     if (!puppetOpen) return;
-    const limit = ((snapshot?.browserIdleMinutes || caps?.browserIdle || 30) * 60000);
+    const idle = snapshot?.browserIdleMinutes ?? caps?.browserIdle ?? 30;
+    const limit = idle > 0 ? idle * 60000 : 0;
     const id = setInterval(() => {
+      if (limit <= 0) return;
       if (sideOpen && sideTab === 'puppet') { puppetSeen.current = Date.now(); return; }
       if (Date.now() - puppetSeen.current >= limit) {
         setPuppetOpen(false);
@@ -1984,8 +1986,10 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   }, [sideOpen, sideTab]);
   useEffect(() => {
     if (!loopAppOpen) return;
-    const limit = ((snapshot?.browserIdleMinutes || caps?.browserIdle || 30) * 60000);
+    const idle = snapshot?.browserIdleMinutes ?? caps?.browserIdle ?? 30;
+    const limit = idle > 0 ? idle * 60000 : 0;
     const id = setInterval(() => {
+      if (limit <= 0) return;
       if (sideOpen && sideTab === 'loopapp') { loopAppSeen.current = Date.now(); return; }
       if (Date.now() - loopAppSeen.current >= limit) {
         setLoopAppOpen(false);
@@ -1996,7 +2000,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     return () => clearInterval(id);
   }, [loopAppOpen, sideOpen, sideTab, snapshot?.browserIdleMinutes, caps?.browserIdle]);
 
-  // 后台页按需出现：有命令在跑才摆出来；结束后 30 分钟无活动自动收起（与 WinForms 侧栏同一套）
+  // 后台页按需出现：有命令在跑才摆出来；结束后超过「闲置对象回收」分钟数无活动自动收起（与 WinForms 侧栏同一套，0=不回收）
   const tasksSeen = useRef(Date.now());
   const tasksRunning = (snapshot?.backgroundTasks || []).length > 0;
   const [tasksTab, setTasksTab] = useState(false);
@@ -2007,15 +2011,18 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   }, [tasksRunning]);
   useEffect(() => {
     if (!tasksTab) return;
+    const idle = snapshot?.browserIdleMinutes ?? caps?.browserIdle ?? 30;
+    const limit = idle > 0 ? idle * 60000 : 0;
     const id = setInterval(() => {
       // 还有命令在跑就不收回（与 WinForms 每次快照刷新 seen 同一口径）
       if (tasksRunning || (sideOpen && sideTab === 'tasks')) { tasksSeen.current = Date.now(); return; }
-      if (Date.now() - tasksSeen.current < 30 * 60000) return;
+      if (limit <= 0) return;
+      if (Date.now() - tasksSeen.current < limit) return;
       setTasksTab(false);
       setSideTab(v => v === 'tasks' ? 'detail' : v);
     }, 30000);
     return () => clearInterval(id);
-  }, [tasksTab, tasksRunning, sideOpen, sideTab]);
+  }, [tasksTab, tasksRunning, sideOpen, sideTab, snapshot?.browserIdleMinutes, caps?.browserIdle]);
 
   // 后台命令还在跑：每秒重画一次，「已跑时长」要看得见在涨（与 WinForms 侧栏同一口径）
   const [, tickTasks] = useState(0);

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Service.Logging;
 
 namespace OpenLoop.Service.Storage
 {
@@ -35,6 +36,10 @@ namespace OpenLoop.Service.Storage
         public const string Btw = "btw";
 
         private static readonly object Gate = new();
+        private const string MutexName = "OpenLoop.chats.lineage";
+        private static readonly TimeSpan MutexTimeout = TimeSpan.FromSeconds(5);
+        private static Mutex _mutex;
+        private static bool _mutexBroken;
         private static readonly JsonSerializerOptions Json = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -85,23 +90,126 @@ namespace OpenLoop.Service.Storage
             if (link == null || string.IsNullOrWhiteSpace(link.Id) || string.IsNullOrWhiteSpace(link.SourceId)) return;
             lock (Gate)
             {
-                var all = All().Where(l => !string.Equals(l.Id, link.Id, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (link.CreatedAt == default) link.CreatedAt = DateTime.UtcNow;
-                all.Add(link);
-                string temp = null;
+                bool locked = false;
                 try
                 {
-                    Directory.CreateDirectory(ChatHistory.Dir);
+                    locked = EnterMutex();
+                    if (!locked && !_mutexBroken)
+                    {
+                        AppLog.Warn($"衍生关系账本跨进程锁超时（{FilePath}），放弃本次写入");
+                        return;
+                    }
+
                     string path = FilePath;
-                    temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-                    File.WriteAllText(temp, JsonSerializer.Serialize(all, Json), new UTF8Encoding(false));
-                    File.Move(temp, path, true);
+                    var before = Stamp(path);
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        var all = ReadForWrite();
+                        if (all == null)
+                        {
+                            AppLog.Warn($"衍生关系账本读失败（{path}），放弃本次写入");
+                            return;
+                        }
+
+                        all = all.Where(l => !string.Equals(l.Id, link.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (link.CreatedAt == default) link.CreatedAt = DateTime.UtcNow;
+                        all.Add(link);
+
+                        Directory.CreateDirectory(ChatHistory.Dir);
+                        string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+                        try
+                        {
+                            File.WriteAllText(temp, JsonSerializer.Serialize(all, Json), new UTF8Encoding(false));
+                            // 读盘到替换之间别人写过（含不拿这把锁的旧进程）就重读重做，不覆盖别人的写入
+                            var preMove = Stamp(path);
+                            if (preMove != before)
+                            {
+                                if (attempt >= 3)
+                                {
+                                    AppLog.Warn($"衍生关系账本写入期间被其它进程改过（{path}），重试 {attempt} 次仍不一致，放弃本次写入");
+                                    return;
+                                }
+                                before = preMove;
+                                continue;
+                            }
+                            File.Move(temp, path, true);
+                            return;
+                        }
+                        finally
+                        {
+                            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                        }
+                    }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // 衍生关系只是回溯用的旁证：写不进去不能挡住会话本身
-                    try { if (temp != null && File.Exists(temp)) File.Delete(temp); } catch { }
+                    AppLog.Warn("衍生关系账本写入失败：" + ex.Message);
                 }
+                finally
+                {
+                    if (locked) ExitMutex();
+                }
+            }
+        }
+
+        /// <summary>写路径的读：文件不存在返回空表，读/解析失败返回 null（读不到不能当没有，否则整份账本被覆盖成一条）。</summary>
+        private static List<SessionLink> ReadForWrite()
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return [];
+                return JsonSerializer.Deserialize<List<SessionLink>>(File.ReadAllText(FilePath, Encoding.UTF8), Json)
+                       ?? [];
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>账本文件的 mtime + 长度；不存在返回 (default, -1)，与「写了 0 字节」区分。</summary>
+        private static (DateTime At, long Length) Stamp(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists ? (info.LastWriteTimeUtc, info.Length) : (default, -1);
+            }
+            catch
+            {
+                return (default, -1);
+            }
+        }
+
+        /// <summary>命名互斥锁；拿到返回 true（必须配 <see cref="ExitMutex"/>）。</summary>
+        private static bool EnterMutex()
+        {
+            if (_mutexBroken) return false;
+            try
+            {
+                _mutex ??= new Mutex(false, MutexName);
+                return _mutex.WaitOne(MutexTimeout);
+            }
+            catch (AbandonedMutexException)
+            {
+                return true; // 上个进程没释放就退了，锁现在归我们
+            }
+            catch (Exception ex)
+            {
+                _mutexBroken = true;
+                AppLog.Warn("衍生关系账本的跨进程锁不可用，改用进程内锁：" + ex.Message);
+                return false;
+            }
+        }
+
+        private static void ExitMutex()
+        {
+            try
+            {
+                _mutex?.ReleaseMutex();
+            }
+            catch
+            {
             }
         }
     }

@@ -69,8 +69,9 @@ namespace OpenLoop.App
                 // 露着的（含独立窗口）一直算在用：用户可能正盯着它
                 if (Visible || IsUndocked) { Touch(); return; }
 
-                double idleMinutes = (DateTime.UtcNow - _lastUsedUtc).TotalMinutes;
                 int limit = LoopAppLayout.IdleMinutes(LoopAppLayout.WorkspaceOf(_loopAppsRoot));
+                if (limit <= 0) { Touch(); return; }
+                double idleMinutes = (DateTime.UtcNow - _lastUsedUtc).TotalMinutes;
                 if (idleMinutes < limit) return;
 
                 timer.Stop();

@@ -123,6 +123,7 @@ namespace OpenLoop.App
             _userEpoch++;
             _book.Clear();
             Interlocked.Exchange(ref _landed, 0);
+            _sessionId = "";
             _lblStatus.Text = Localization.T("只读 · 尚未运行");
         }
 
@@ -137,13 +138,20 @@ namespace OpenLoop.App
         /// 本轮结果已交给宿主落进会话历史（只登记，不开标签页）：结果继续留在侧栏这一页，
         /// 只打上标记，避免下次被挤走/关壳时重复建一份旁路会话。
         /// </summary>
-        public void LandToSession()
+        public void LandToSession(string sessionId)
         {
+            _sessionId = sessionId ?? "";
             Interlocked.Exchange(ref _landed, 1);
         }
 
         /// <summary>本轮结果是否已交给宿主落盘（LandToSession 置位）。</summary>
         private int _landed;
+
+        /// <summary>本轮旁路落成的会话 id；还没落盘时为空（右键「打开会话」据此决定是否出现）。</summary>
+        private string _sessionId = "";
+
+        /// <summary>本轮旁路落成的会话 id；还没有会话时为空。</summary>
+        public string SessionId => _sessionId;
 
         /// <summary>这一份旁路内容已经落过会话历史：再被挤走/关壳时不要重复落一份。</summary>
         public bool Landed => Volatile.Read(ref _landed) != 0;
@@ -167,6 +175,7 @@ namespace OpenLoop.App
             if (text.Length == 0) return;
             _userEpoch++;
             _landed = 0;
+            _sessionId = "";
 
             var settings = _settings();
             if (!Directory.Exists(_workspace))
@@ -237,7 +246,9 @@ namespace OpenLoop.App
                 Assistant = new ChatMessage("assistant", ""),
                 Streaming = true,
                 Notice = hostNotice,
-                NoticeKind = hostNotice ? "host" : ""
+                NoticeKind = hostNotice ? "host" : "",
+                // 旁路页打开即收起思维区（所有折叠头默认关闭），要看过程再点开
+                ThinkingExpanded = false
             };
 
             _book.AddTurn(turn);

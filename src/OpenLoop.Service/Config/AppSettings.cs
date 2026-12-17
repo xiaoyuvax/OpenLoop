@@ -464,6 +464,12 @@ namespace OpenLoop.Service.Config
         public bool WideMode { get; set; }
 
         /// <summary>
+        /// 壳侧闲置对象回收分钟数（设置 → 普通 →「闲置对象回收」）：5 / 15 / 30，0 = 不回收。
+        /// null = 未设置，按工作区账本 limit.browser_idle（默认 30）。
+        /// </summary>
+        public int? IdleRecycleMinutes { get; set; }
+
+        /// <summary>
         /// 旧版窄模式开关（设置键 <c>NarrowMode</c>）：开 = 聊天区收窄 = 宽模式关。
         /// 只用于读旧 settings.json，加载时经 <see cref="Migrate"/> 折进 <see cref="WideMode"/> 后置回 null，
         /// 不再写回旧键。文件里没有该键（null）= 从未设置过，保持新默认（窄）。
@@ -771,12 +777,57 @@ namespace OpenLoop.Service.Config
             };
         }
 
+        private static readonly object SaveGate = new();
+        private const string SaveMutexName = "OpenLoop.settings";
+        private static Mutex _saveMutex;
+
+        /// <summary>
+        /// 壳与 A/I 都会存这份设置（设置页、Web 设置端点、各 handler）。写必须是「唯一临时名 + 替换」：
+        /// 直接覆盖写在中途崩掉会留下半截 JSON，下一次 Load 解析失败退回默认值，用户所有配置一次清空。
+        /// </summary>
         public void Save()
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath,
-                JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }),
-                new UTF8Encoding(false));
+            lock (SaveGate)
+            {
+                bool locked = false;
+                try
+                {
+                    try
+                    {
+                        _saveMutex ??= new Mutex(false, SaveMutexName);
+                        locked = _saveMutex.WaitOne(TimeSpan.FromSeconds(5));
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        locked = true;   // 上个进程没释放就退了，锁现在归我们
+                    }
+                    catch
+                    {
+                        // 环境不支持命名锁：退回进程内锁，总比不写强
+                    }
+
+                    string temp = $"{FilePath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+                    try
+                    {
+                        File.WriteAllText(temp,
+                            JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }),
+                            new UTF8Encoding(false));
+                        File.Move(temp, FilePath, true);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                    }
+                }
+                finally
+                {
+                    if (locked)
+                    {
+                        try { _saveMutex.ReleaseMutex(); } catch { }
+                    }
+                }
+            }
             InvalidateText();
             // shortcut: Unix 无 DPAPI，密钥退化为 0600 设置文件；等接入系统 keyring 再换。
             if (!OperatingSystem.IsWindows())

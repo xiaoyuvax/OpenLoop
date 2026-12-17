@@ -256,7 +256,8 @@ namespace OpenLoop.Service.Shell
                     var list = change(ReadRaw());
                     // 顺手清死条目，别让文件无限长
                     list.RemoveAll(e => e.Pid <= 0 || (!IsAlive(e.Pid) && e.Pid != Environment.ProcessId) || IsStale(e));
-                    string temp = PathFor + ".tmp";
+                    // 正式壳与各 Bot 壳是不同进程，同时登记会撞同一个 .tmp：名字带 pid + 随机段
+                    string temp = $"{PathFor}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                     File.WriteAllText(temp, JsonSerializer.Serialize(list, Json), new UTF8Encoding(false));
                     File.Move(temp, PathFor, overwrite: true);
                 }

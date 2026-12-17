@@ -147,6 +147,7 @@ OpenLoop.exe --recover-latest
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 全局架构：模块、数据流、子系统索引
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — 双进程设计：进程形状、通道、状态归属
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — 版本图、指纹级联、迭代流程
+- [docs/DESIGN-STATE-HISTORY.md](docs/DESIGN-STATE-HISTORY.md) — 设计：状态存档（账本与配置的独立本地 git 仓库）
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — 分层约定文件（AGENTS.md / AGENTS.2.md）设计
 - [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` 工作区初始化设计

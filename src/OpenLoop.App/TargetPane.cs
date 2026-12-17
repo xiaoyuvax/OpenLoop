@@ -1207,6 +1207,7 @@ namespace OpenLoop.App
                 return;
             }
             int minutes = OpenLoop.Service.OpenUI.LoopAppLayout.IdleMinutes(_spec.Workspace);
+            if (minutes <= 0) { _lastTouchUtc = DateTime.UtcNow; return; }
             if ((DateTime.UtcNow - _lastTouchUtc).TotalMinutes < minutes) return;
             if (IsDirty)
             {

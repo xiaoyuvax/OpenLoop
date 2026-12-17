@@ -108,5 +108,17 @@ namespace OpenLoop.Service.Tests
             Assert.Equal(0, ChatHistory.PruneIndex(TimeSpan.Zero));
             Assert.Single(ChatHistory.Index());
         }
+
+        [Fact]
+        public void Corrupt_index_is_never_overwritten()
+        {
+            // 读失败/损坏不能当空表改一改再写回：那会把整份 Worker 索引覆盖成一条（F-2fc11012 同型）
+            File.WriteAllText(ChatHistory.IndexPath, "{broken");
+
+            ChatHistory.Touch(@"C:\work", "A-new");
+
+            Assert.Equal("{broken", File.ReadAllText(ChatHistory.IndexPath));
+            Assert.Empty(ChatHistory.Index());
+        }
     }
 }

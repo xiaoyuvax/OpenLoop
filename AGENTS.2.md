@@ -166,7 +166,7 @@
 - 页签栏滚轮只作用于页签头：主窗体的 `_tabs` 用 `TabStrip : AntdUI.Tabs`（`src\OpenLoop.App\TabStrip.cs`），`OnMouseWheel` 对「落点在选中页内容区（Y 在页签下沿以下）」直接吞掉，不进 `base`——AntdUI 的 Tabs 不看指针位置，页内容（输入框、输入区灰底、聊天区）没消费的 `WM_MOUSEWHEEL` 冒泡到 Tabs 会横滚页签条或切页签。页签头区域的滚轮行为照旧。其它窗口的 `AntdUI.Tabs`（设置页等）未走这条，遇到同样反馈再换。
 - 页签「固定到头部」（`AppSettings.PinnedTabs`，键 `w|会话id` / `l|工作区|Loop会话id`，`MainForm.NormalizeTabOrder` 排序）是**会话属性**：只关页签不摘记录（重开还在头部），只有会话真被删（`DeleteSessions` / `DeleteLoopSession`）才摘；启动时 `RestoreTabs` 先 `PrunePinnedKeys()` 清掉指向已不存在会话的键（存在性看 `ChatStore.SavedSessions` / `LoopIndex`，不看 `_sessions`）。平铺方块的「固定到首位」（`TiledItem.Pinned`）是纯内存态，不落盘，不随重启恢复。
 - 平铺方块标题栏悬停的「会话信息」（工作区/模型/强度/上下文/轮数/步数）用自绘浮窗 `InfoTipWindow`（`src\OpenLoop.App\InfoTipWindow.cs`）：贴指针右下 14 DIP、出屏翻到另一侧、11 DIP 字号、主题色描边、`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW` 且 `ShowWithoutActivation`。**不要换回 WinForms `ToolTip`**：它没有字体属性（只能吃系统 9pt）且成块多行文本会被系统挪到离指针很远的空白处——这正是它被换掉的两个原因。标题 `AntdUI.Label` 同时 `ShowTooltip = false`，免得它的全文 tooltip（按控件矩形定位）与浮窗打架。
-- 旁路（`/btw`）跑完不落成标签页：结果留在所属会话右侧栏的「旁路」页（页签不摘、`SideWorkView` 内容不清），同时另存一份会话历史（标题「旁路 ·…」、`IsSideWork`，`SessionLineage.Btw`）供去会话列表点开继续；点开时才由 `EnsureView`/`EnsureLoop` 按需建标签页。`SideWorkView.Landed` 标记已落过历史，被下一条旁路挤走或关壳时不要重复落。
+- 旁路（`/btw`）跑完不落成标签页：结果留在所属会话右侧栏的「旁路」页，同时另存一份会话历史（标题「旁路 ·…」、`IsSideWork`，`SessionLineage.Btw`）供去会话列表点开继续；点开时才由 `EnsureView`/`EnsureLoop` 按需建标签页。`SideWorkView.Landed` 标记已落过历史，被下一条旁路挤走或关壳时不要重复落。该页签随闲置回收：超过设置页「闲置对象回收」的分钟数（默认 30，可选 5/15/30/不回收）没摆在前台（跑着不算闲置）或右键「关闭」时摘掉标签并清空内容（`ChatViewBase.CloseSideWorkPage`，`SideWorkView.Busy` 时拒绝关闭），下次 `/btw` 重新插入；跑完落成的会话 id 由 `SideWorkView.SessionId` 回填，右键「打开会话」据此出现。
 - 附件与生图：输入框都可挂附件，落 `.openloop/tmp/attachments/<会话>/`，路径以「附件」段拼进用户消息；上限按模型类别给通用值（文本 8 / 生图 4，`MediaModels.AttachmentLimit`）。存在生图模型时工具栏显示「生图模型」，会话工具表注入 `image_generate`/`image_edit`（同系列按 id 前缀互指，有编辑变体就用它），结果存 `.openloop/tmp/images` 并写 EXIF（提示词 + 模型）。
 - 右侧栏「网页」页是内嵌 WebView2 浏览器（`BrowserView`）：按需创建——侧栏默认没有这一页，只有 Agent 调浏览器动作时才插入并选中，右键页签可「关闭网页」销毁实例。
 - 浏览器按会话隔离：每个会话有自己的 `BrowserView`（`ChatViewBase.ShowBrowser` 按会话建），Agent 的入口由 `Puppet` 工具把本会话 id 注入成 `*For` 动作的第一个参数（`OpenBrowserFor` 等），模型构造不出别的会话；`OpenBrowser` 会切到 owner 会话的标签页，其余动作不动用户当前页。
@@ -175,7 +175,7 @@
 - `NavigateBrowser` 异步返回（`data` 是导航前的旧 URL），取页面内容前先轮询 `EvalBrowserScript("document.readyState")`，并检查 `location.href` 不是 `chrome-error://`（DNS/网络失败时 `NavigateBrowser` 仍回成功）。
 - 侧栏最窄 360 DIP；再窄时工具栏按「系统浏览器 → 刷新 → 前进 → 独立窗口」收起按钮，保住地址栏。
 - LoopApp 的呈现方式与收尾：右侧栏是竖版窄栏，只适合小表单/单列列表。`LoopApp(open)` 后壳在导航完成时量一次 DOM（元素数、表格列数、宽块、页高、横向溢出），内容多就自动搬进独立窗口，少就留在侧栏（判定与阈值在 `LoopAppLayout`，纯函数有单测）。
-- LoopApp 的 `app.json` 里 `window: dock|float` 与 `size: [w,h]` 优先于实测；用户自己关掉独立窗口后本次不再自动浮出。任务做完（页面 `ui.submit` 过、本轮收尾）自动收起：隐藏页面 → 关独立窗口 → 摘掉「网页」标签，实例留着；收起且闲置超过账本 `limit.browser_idle` 分钟（默认 30，按工作区可配可演化）才销毁 WebView2。`LoopApp(close)` 可手动走同一条路。
+- LoopApp 的 `app.json` 里 `window: dock|float` 与 `size: [w,h]` 优先于实测；用户自己关掉独立窗口后本次不再自动浮出。任务做完（页面 `ui.submit` 过、本轮收尾）自动收起：隐藏页面 → 关独立窗口 → 摘掉「网页」标签，实例留着；收起且闲置超过「闲置对象回收」分钟数（设置 → 普通，`AppSettings.IdleRecycleMinutes`：5/15/30/0=不回收，默认未设置）才销毁 WebView2；未设置时按账本 `limit.browser_idle`（默认 30，按工作区可配可演化）。`LoopApp(close)` 可手动走同一条路。
 
 ## §12 迭代、版本与组件
 

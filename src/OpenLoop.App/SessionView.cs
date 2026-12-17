@@ -261,8 +261,8 @@ namespace OpenLoop.App
             // 同时落一份会话历史——用户要翻的时候去会话列表找得到，可继续对话
             _sideBtw.Completed += (turns, model, effort) =>
             {
-                SideWorkEvicted?.Invoke(Session.Workspace, turns, model, effort, Session.Id);
-                _sideBtw.LandToSession();
+                string sessionId = SideWorkEvicted?.Invoke(Session.Workspace, turns, model, effort, Session.Id);
+                _sideBtw.LandToSession(sessionId);
             };
             // Puppet Action 清单页：双击一行把「/puppet <action> 」填回输入框
             _puppetView.CommandRequested += command =>
@@ -315,7 +315,7 @@ namespace OpenLoop.App
         /// <summary>/new host：直接开一个新的 Loop 会话（工作区 = OpenLoop 自身），参数是首条消息（可空）。</summary>
         internal event Action<Session, string> LoopSessionRequested;
         internal event Action<Session> TitleChanged;
-        internal event Action<string, IReadOnlyList<ChatTurn>, string, string, string> SideWorkEvicted;
+        internal event Func<string, IReadOnlyList<ChatTurn>, string, string, string, string> SideWorkEvicted;
         /// <summary>「改进此页」：请求宿主针对本聊天页/面板起一个改进 Loop 会话（第二参数 = 界面区域描述）。</summary>
         internal event Action<Session, string> ImprovePageRequested;
 

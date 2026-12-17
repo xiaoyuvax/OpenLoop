@@ -31,7 +31,7 @@ namespace OpenLoop.Service.Shell
         {
             AppPaths.EnsureDirectory(System.IO.Path.GetDirectoryName(PathFor(Role)));
             string path = PathFor(Role);
-            string temp = path + ".tmp";
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, BusProtocol.Json));
             File.Move(temp, path, true);
         }
@@ -182,7 +182,7 @@ namespace OpenLoop.Service.Shell
         private static void WriteFile(string path, Dictionary<string, VersionEntry> all)
         {
             AppPaths.EnsureDirectory(Path.GetDirectoryName(path)!);
-            string temp = path + ".tmp";
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(all, BusProtocol.Json));
             File.Move(temp, path, true);
         }

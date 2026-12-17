@@ -316,7 +316,7 @@ namespace OpenLoop.App
         internal event Action<string> TitleChanged;
 
         /// <summary>旁路一轮跑完（结果落进会话历史，但不开标签页；结果留在侧栏「旁路」页）。签名同 SessionView.SideWorkEvicted。</summary>
-        internal event Action<string, IReadOnlyList<ChatTurn>, string, string, string> SideWorkEvicted;
+        internal event Func<string, IReadOnlyList<ChatTurn>, string, string, string, string> SideWorkEvicted;
 
         /// <summary>运行状态变了：宿主用它刷新标签页图标的颜色。</summary>
         internal event Action<LoopView> StateChanged;
@@ -542,8 +542,8 @@ namespace OpenLoop.App
             // 同时落一份会话历史——用户要翻的时候去会话列表找得到，可继续对话
             _sideBtw.Completed += (turns, model, effort) =>
             {
-                SideWorkEvicted?.Invoke(_workspace, turns, model, effort, _sessionId);
-                _sideBtw.LandToSession();
+                string sessionId = SideWorkEvicted?.Invoke(_workspace, turns, model, effort, _sessionId);
+                _sideBtw.LandToSession(sessionId);
             };
             // Harness 页：与 Worker 同一套入口，演进/回滚走 I 的 /api/loop/*
             _harness.Initialize(() => _workspace, settings, () => _model, () => _effort, Notify);

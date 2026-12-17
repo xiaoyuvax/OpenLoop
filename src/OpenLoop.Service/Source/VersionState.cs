@@ -113,7 +113,7 @@ namespace OpenLoop.Service.Source
             {
                 if (state == null) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                string temp = path + ".tmp";
+                string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(state, BusProtocol.Json));
                 File.Move(temp, path, true);
             }

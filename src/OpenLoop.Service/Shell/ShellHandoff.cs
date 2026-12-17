@@ -69,7 +69,8 @@ namespace OpenLoop.Service.Shell
             try
             {
                 AppPaths.EnsureDirectory(AppPaths.RuntimeDir);
-                string temp = path + ".tmp";
+                // 两个壳（正式壳 + Bot 壳）可能同时发布：临时名不能共用
+                string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(record));
                 File.Move(temp, path, true);
             }

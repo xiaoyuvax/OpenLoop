@@ -37,9 +37,6 @@ namespace OpenLoop.App
         /// <summary>「后台」页：有后台命令在跑才摆出来（默认不存在），结束后闲置 30 分钟收回。</summary>
         protected bool _tasksTab;
 
-        /// <summary>「后台」页闲置期限（分钟）：用户反馈的固定值，不走 limit.browser_idle。</summary>
-        private const int TasksIdleMinutes = 30;
-
         /// <summary>「网页」标签被收起了，但 WebView2 实例还留着（再打开时重新插回标签）。</summary>
         protected bool _browserTabHidden;
 
@@ -47,6 +44,7 @@ namespace OpenLoop.App
         protected DateTime _puppetSeenUtc;
         protected DateTime _loopAppSeenUtc;
         protected DateTime _tasksSeenUtc;
+        protected DateTime _sideWorkSeenUtc;
 
         protected abstract AntdUI.Segmented SideTabs { get; }
         protected abstract SplitContainer UpperSplit { get; }
@@ -311,11 +309,24 @@ namespace OpenLoop.App
                 new AntdUI.ContextMenuStripItem(improve)
                 { ID = "improve", IconSvg = UiIcons.Of(UiIcons.Improve, UiStyle.Text) }
             };
+            if (index == _sideWorkPage)
+            {
+                if (!string.IsNullOrEmpty(SideWorkSlot.SessionId))
+                    items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开会话")) { ID = "opensession" });
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭")) { ID = "closesidework" });
+            }
             if (BrowserSlot != null)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭网页")) { ID = "closebrowser" });
             AntdUI.ContextMenuStrip.open(SideTabs, item =>
             {
                 if (item?.ID == "improve") RequestImproveSidePage(page);
+                else if (item?.ID == "opensession")
+                {
+                    string sessionId = SideWorkSlot.SessionId;
+                    if (!string.IsNullOrEmpty(sessionId) && FindForm() is MainForm main && !main.OpenSessionById(sessionId))
+                        Notify(Localization.T("找不到会话"), sessionId, error: true);
+                }
+                else if (item?.ID == "closesidework") CloseSideWorkPage();
                 else if (item?.ID == "closebrowser") CloseBrowserPage();
             }, items.ToArray());
         }
@@ -733,8 +744,29 @@ namespace OpenLoop.App
                 SideTabs.Items.Insert(1, new AntdUI.SegmentedItem { Text = Localization.T("TabSideWork") });
                 _sideWorkPage = 1;
                 if (_filePage >= _sideWorkPage) _filePage++;
+                StartSideIdle();
             }
+            _sideWorkSeenUtc = DateTime.UtcNow;
             ShowSidePage(_sideWorkPage);
+        }
+
+        /// <summary>收起「旁路」页：摘掉标签、清空并暂停页面（下次 /btw 再插回）。</summary>
+        private void CloseSideWorkPage()
+        {
+            if (_sideWorkPage < 0) return;
+            if (SideWorkSlot.Busy)
+            {
+                Notify(Localization.T("旁路任务进行中"), Localization.T("等当前旁路任务结束后再关闭。"), error: true);
+                return;
+            }
+            int page = _sideWorkPage;
+            _sideWorkPage = -1;
+            // 暂停态下清空只记脏标记、旧渲染行还留在池里：先清数据，再恢复一次渲染把行释放掉
+            // （顺序不能反：先恢复会按旧内容整表重排一遍 markdown，白花时间）
+            SideWorkSlot.Reset();
+            SideWorkSlot.SetActive(true);
+            SideWorkSlot.SetActive(false);
+            RemoveSidePage(page, SideWorkSlot);
         }
 
         /// <summary>
@@ -772,7 +804,7 @@ namespace OpenLoop.App
         private void CheckSideIdle()
         {
             if (Closed) { _sideIdle?.Stop(); return; }
-            if (!_puppetTab && !_loopAppTab && !_tasksTab) { _sideIdle?.Stop(); return; }
+            if (!_puppetTab && !_loopAppTab && !_tasksTab && _sideWorkPage < 0) { _sideIdle?.Stop(); return; }
 
             bool onScreen = !UpperSplit.Panel2Collapsed;
             int selected = SideTabs.SelectIndex;
@@ -781,12 +813,21 @@ namespace OpenLoop.App
             // 还在跑的命令不算闲置：明细页只在该收的时候收
             if (_tasksTab && (onScreen && selected == TasksPage || TasksViewSlot?.HasTasks == true))
                 _tasksSeenUtc = DateTime.UtcNow;
+            // 旁路正在跑不算闲置；摆在前台算在用
+            if (_sideWorkPage >= 0 && (SideWorkSlot.Busy || onScreen && selected == _sideWorkPage))
+                _sideWorkSeenUtc = DateTime.UtcNow;
 
             int limit = LoopAppLayout.IdleMinutes(SideWorkspace);
             var now = DateTime.UtcNow;
+            if (limit <= 0)
+            {
+                _puppetSeenUtc = _loopAppSeenUtc = _tasksSeenUtc = _sideWorkSeenUtc = now;
+                return;
+            }
             if (_puppetTab && (now - _puppetSeenUtc).TotalMinutes >= limit) ClosePuppetPage();
             if (_loopAppTab && (now - _loopAppSeenUtc).TotalMinutes >= limit) CloseLoopAppPage();
-            if (_tasksTab && (now - _tasksSeenUtc).TotalMinutes >= TasksIdleMinutes) CloseTasksPage();
+            if (_tasksTab && (now - _tasksSeenUtc).TotalMinutes >= limit) CloseTasksPage();
+            if (_sideWorkPage >= 0 && (now - _sideWorkSeenUtc).TotalMinutes >= limit) CloseSideWorkPage();
         }
 
         private void ClosePuppetPage()

@@ -52,7 +52,7 @@ namespace OpenLoop.Core.Store
             {
                 Directory.CreateDirectory(dir);
                 string path = Path.Combine(dir, id + ".json");
-                string temp = path + ".tmp";
+                string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllText(temp, JsonSerializer.Serialize(record, Json), new UTF8Encoding(false));
                 File.Move(temp, path, overwrite: true);
             }

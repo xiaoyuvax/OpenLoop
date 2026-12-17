@@ -20,7 +20,7 @@ namespace OpenLoop.Service.Storage
             string dir = Dir(workspace);
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, record.Id + ".json");
-            string temp = path + ".tmp";
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(record, BusProtocol.Json));
             File.Move(temp, path, true);
             return path;
