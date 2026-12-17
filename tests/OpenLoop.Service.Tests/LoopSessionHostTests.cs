@@ -100,6 +100,25 @@ namespace OpenLoop.Service.Tests
             Assert.Single(snapshot.Turns);
         }
 
+        /// <summary>
+        /// 自动插入的提示不算用户动作：免费额度自愈拿 UserEpoch 判「用户动过会话」，
+        /// 协作监测心跳每两分钟插一条，涨了就会把正等 ConnMan 换节点的恢复直接取消，
+        /// 表现是「节点已就绪但会话没收到继续」（2026-12-17 实测）。
+        /// </summary>
+        [Fact]
+        public void EnqueueAuto_Does_Not_Count_As_User_Action()
+        {
+            _host.Create(_workspace, "m1", "", Settings, id: "loop-test05b");
+            _host.Send("loop-test05b", "task", "先跑一轮");
+            _host.Stop("loop-test05b");
+
+            int? epoch = _host.UserEpochOf("loop-test05b");
+            Assert.NotNull(epoch);
+
+            Assert.True(_host.EnqueueAuto("loop-test05b", "协作提示：别人发的私信", "collab"));
+            Assert.Equal(epoch, _host.UserEpochOf("loop-test05b"));
+        }
+
         [Fact]
         public void Stop_And_Interrupt_Toggle()
         {

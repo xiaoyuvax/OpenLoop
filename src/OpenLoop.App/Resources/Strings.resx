@@ -586,6 +586,15 @@
   <data name="IterModeLabel" xml:space="preserve">
     <value>发布形态</value>
   </data>
+  <data name="AboutModeAot" xml:space="preserve">
+    <value>本机 AOT（A/I 原生可执行文件，壳自带框架）</value>
+  </data>
+  <data name="AboutModeSelfContained" xml:space="preserve">
+    <value>自带框架（每个 exe 各带运行时）</value>
+  </data>
+  <data name="AboutModeFramework" xml:space="preserve">
+    <value>框架依赖（目标机需装 .NET，三个 exe 共享框架）</value>
+  </data>
   <data name="IterModeSelfContained" xml:space="preserve">
     <value>自带框架：每个 exe 各带运行时，目标机不用装 .NET</value>
   </data>
@@ -606,6 +615,15 @@
   </data>
   <data name="IterOkNoRestart" xml:space="preserve">
     <value>成功（壳未重启）：会话跑完点「重启壳」</value>
+  </data>
+  <data name="IterOkNoShell" xml:space="preserve">
+    <value>成功：A/I 已换好，壳没有变更、不需要重启</value>
+  </data>
+  <data name="IterNoShellLog" xml:space="preserve">
+    <value>壳没有变更、本轮不重启壳（界面保持当前进程）；A/I 已是新版本。</value>
+  </data>
+  <data name="IterNoShellLogAot" xml:space="preserve">
+    <value>壳没有变更、本轮不重启壳（界面保持当前进程）；A/I 已按 AOT 发布为新版本（原生编译较慢，属正常）。</value>
   </data>
   <data name="IterPreviewRepo" xml:space="preserve">
     <value>预览 {0}（{1}，{2} 个文件）</value>
@@ -3039,6 +3057,18 @@
   </data>
   <data name="LedgerFrozenTag" xml:space="preserve">
     <value>冻结（换版未达标）</value>
+  </data>
+  <data name="LedgerGateVersionFrozen" xml:space="preserve">
+    <value>换版后核验（需 ≥ {0}，{1}：暂不可核验）</value>
+  </data>
+  <data name="LedgerGateVersionOpen" xml:space="preserve">
+    <value>换版后核验（需 ≥ {0}，{1}：已达标，可核验）</value>
+  </data>
+  <data name="当前运行版本" xml:space="preserve">
+    <value>当前运行 {0}</value>
+  </data>
+  <data name="当前版本未知" xml:space="preserve">
+    <value>当前版本未知</value>
   </data>
   <data name="已通过" xml:space="preserve">
     <value>已通过</value>

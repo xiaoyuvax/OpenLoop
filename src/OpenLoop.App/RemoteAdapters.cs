@@ -108,11 +108,17 @@ namespace OpenLoop.App.Remote
             _t.Notes?.Select(n => (n.Text, n.Kind, n.Step)).ToList() ?? [];
     }
 
-    public sealed class LoopRemoteSnapshot : IRemoteSnapshot
+    public sealed class LoopRemoteSnapshot : IRemoteSnapshot, IBypassRevisionSnapshot
     {
         private readonly LoopSessionSnapshot _s;
-        public LoopRemoteSnapshot(LoopSessionSnapshot s) => _s = s;
+        public LoopRemoteSnapshot(LoopSessionSnapshot s, bool bypassRevision = false)
+        {
+            _s = s;
+            BypassRevision = bypassRevision;
+        }
 
+        /// <summary>跳过 ApplySnapshot 的 revision 去重（调用方已确认这是要补的帧，例如空闲态补轮次）。</summary>
+        public bool BypassRevision { get; }
         /// <summary>原快照（AwaitRunAsync 的返回值要能转回具体类型给调用方用）。</summary>
         public LoopSessionSnapshot Underlying => _s;
         public int Revision => _s.Revision;

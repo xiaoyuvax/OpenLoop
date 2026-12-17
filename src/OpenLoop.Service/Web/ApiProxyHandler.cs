@@ -91,8 +91,8 @@ namespace OpenLoop.Service.Web
             req.Response.StatusCode = 503;
             req.Response.Headers.Set("Content-Type", "application/json; charset=utf-8");
             req.Response.Headers.Set("Cache-Control", "no-store");
-            req.Response.Buffer = Puppet.Core.Serialization.Json.SerializeToUtf8Bytes(
-                new { ok = false, error = _label + " 未就绪：" + message }, BusProtocol.Json);
+            var body = new { ok = false, error = _label + " 未就绪：" + message };
+            req.Response.Buffer = JsonSerializer.SerializeToUtf8Bytes(body, body.GetType(), BusProtocol.Json);
             return true;
         }
 

@@ -63,6 +63,28 @@ namespace OpenLoop.Service.Loop
     {
         public static string StatePath => Path.Combine(AppPaths.RuntimeDir, "iteration.json");
 
+        /// <summary>最近一轮迭代的发布形态：旧壳还没写进 current.json 时给「关于」窗口兜底。</summary>
+        public static string LastPublishMode()
+        {
+            try
+            {
+                if (!File.Exists(StatePath)) return "";
+                using var doc = JsonDocument.Parse(File.ReadAllBytes(StatePath));
+                if (!doc.RootElement.TryGetProperty("state", out var state) ||
+                    state.ValueKind != JsonValueKind.Object ||
+                    !state.TryGetProperty("report", out var report) ||
+                    report.ValueKind != JsonValueKind.Object ||
+                    !report.TryGetProperty("publishMode", out var mode) ||
+                    mode.ValueKind != JsonValueKind.String)
+                    return "";
+                return mode.GetString() ?? "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
         /// <summary>壳在计划里的角色名（A/I 用 <see cref="BusRoles"/>）。</summary>
         internal const string ShellRole = "shell";
 

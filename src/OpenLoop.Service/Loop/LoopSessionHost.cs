@@ -666,7 +666,8 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 if (!_sessions.TryGetValue(resolved, out var session)) return false;
-                session.UserEpoch++;
+                // 自动插入的提示不是用户动作，不动 UserEpoch：免费额度自愈拿它判「用户动过会话」，
+                // 协作监测心跳每两分钟插一条，会把正等 ConnMan 换节点的恢复直接取消掉（与 Worker 同口径）。
                 session.Pending.Insert(0, new PendingSend
                 {
                     Text = text, Tag = string.IsNullOrWhiteSpace(tag) ? "collab" : tag,
@@ -737,7 +738,7 @@ namespace OpenLoop.Service.Loop
             => ServerNotice.FailedPrefix + error;
 
         /// <summary>会话的用户动作计数；会话已不存在返回 null（免费额度自愈据此收工）。</summary>
-        private int? UserEpochOf(string id)
+        internal int? UserEpochOf(string id)
         {
             lock (_lock) return _sessions.TryGetValue(id ?? "", out var session) ? session.UserEpoch : null;
         }

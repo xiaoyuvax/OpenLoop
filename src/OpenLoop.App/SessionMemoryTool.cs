@@ -21,9 +21,10 @@ namespace OpenLoop.App
             "不给 session 时列出打开的会话与各自当前状态（运行中 / 已正常结束 / 异常结束及错误信息）；" +
             "给了就按轮返回用户输入、工具步骤与回复。Worker 会话（跑在 A，例如 /complain 的来源会话）也能查：" +
             "壳里没打开时先读 A 内存里的实时轮次，A 不在线再回读对话文件。" +
+            "本会话自己的轮次也能读（session 给本会话 id、标题，或直接写 \"self\"）：上下文被压缩丢掉（历史里出现「较早的对话已省略」）时用它读回原任务、已做的改动与未完成事项，不要用 git 历史猜任务。" +
             "输出超过单次上限时会被收编到 .openloop/tmp/cache/ 并在返回里给路径：需要全文就用 ReadFile 按该路径 offset 续读（与 WebFetch 同一套机制），不要用 shell 解析 chats/*.json。";
         public string ParamsSchema =>
-            "session: string 可选（会话标题、id 或 id 前缀，省略=列出打开的会话）; " +
+            "session: string 可选（会话标题、id 或 id 前缀，写 self 读本会话，省略=列出打开的会话）; " +
             "offset: number 可选（从第几轮开始，1 起；省略=最近的 count 轮；有 query 时按命中条目计）; " +
             "step: number 可选（每轮从第几步工具行开始，1 起，默认 1）; " +
             "count: number 可选（最多轮数，默认 6，上限 50）; " +

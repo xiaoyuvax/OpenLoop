@@ -270,7 +270,8 @@ namespace OpenLoop.App
                     return;
                 }
 
-                _lblStatus.Text = Localization.T("IterOk");
+                _lblStatus.Text = Localization.T("IterOkNoShell");
+                Log(Localization.T(report.PublishMode == Iteration.AotMode ? "IterNoShellLogAot" : "IterNoShellLog"));
                 Finish();
             }
             catch (OperationCanceledException)

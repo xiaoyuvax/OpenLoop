@@ -127,6 +127,17 @@ namespace OpenLoop.Core.Tests
             Assert.False(ServerNotice.FailureGate.ShouldBlockContinueFromHistory(turns));
         }
 
+        [Fact]
+        public void Long_window_failure_records_without_throwing()
+        {
+            string id = "S-retry-hint-" + Guid.NewGuid().ToString("N")[..6];
+            string text = "执行失败：provider.free-limit：Free usage limit reached.（HTTP 429）（上游建议 1.2 小时后重试）";
+
+            Assert.False(ServerNotice.FailureGate.RecordFailure(id, "m", text));
+            Assert.False(ServerNotice.FailureGate.RecordFailure(id, "m", text));
+            Assert.True(ServerNotice.FailureGate.RecordFailure(id, "m", text));
+        }
+
         /// <summary>写出去再读回来必须一致：宿主靠这一对判「该等」还是「该停」。</summary>
         [Theory]
         [InlineData(60)]

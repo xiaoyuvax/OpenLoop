@@ -91,6 +91,13 @@ namespace OpenLoop.App.Remote
         int ReleasedTurns { get; }
     }
 
+    /// <summary>远端快照可选的旁路标记：调用方已确认这一帧要强力对齐（空闲态补 chatflow），
+    /// 请求共享基类跳过 revision 去重。LoopRemoteSnapshot 与测试用的 Fake 都实现它。</summary>
+    public interface IBypassRevisionSnapshot
+    {
+        bool BypassRevision { get; }
+    }
+
     /// <summary>等待界面应答的审批/确认（Worker/Loop 同形状）。</summary>
     public interface IRemotePrompt
     {
@@ -202,8 +209,12 @@ namespace OpenLoop.App.Remote
             // → 删掉的恢复、切蓝的回弹（与 SessionView.ApplySnapshot 同一口径，2026-12-10）。
             if (snapshot.Revision > 0)
             {
-                if (snapshot.Revision <= Host.LastRevision) return false;
-                Host.LastRevision = snapshot.Revision;
+                // 调用方显式要求跳过 revision 去重（IBypassRevisionSnapshot.BypassRevision=true）：仍要更新
+                // LastRevision，但不因为「版本没变」把整条轮次对齐省掉 —— 空闲页的 chatflow 还空着时，
+                // 远端这一帧的 revision 早就被记过（SyncFromI 的 ApplyLoopSnapshot），去重会把补轮次挡在门外。
+                bool bypass = snapshot is IBypassRevisionSnapshot { BypassRevision: true };
+                if (!bypass && snapshot.Revision <= Host.LastRevision) return false;
+                if (snapshot.Revision > Host.LastRevision) Host.LastRevision = snapshot.Revision;
             }
 
             // 本地限流拦下了请求：每发生一次就通报一次（序号只在内存里增长，视图从 0 起算）。

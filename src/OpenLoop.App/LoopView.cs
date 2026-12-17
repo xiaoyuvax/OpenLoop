@@ -1011,7 +1011,11 @@ namespace OpenLoop.App
             PluginRefill.WhenReady(this, () =>
             {
                 _picker.FillProviders();
-                FillModels();
+                // 插件/服务型提供商就绪后若只是重填下拉而不按模型反查，下拉会退回第 0 项「全部提供商」（FillProviders 只按当前选中保留），
+                // 每轮 OnCatalogChanged 也会重沿这条回落。用 Select：按当前模型（运行中按实际在跑的）反查提供商并原样保留模型。
+                string keep = string.IsNullOrWhiteSpace(_activeModel) ? _model : _activeModel;
+                string filled = _picker.Select(keep);
+                if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
             });
         }
 
@@ -1055,8 +1059,11 @@ namespace OpenLoop.App
             if (_running) return;
             RunOnUi(() =>
             {
-                FillProviders();
-                FillModels();
+                // 重填提供商只按「当前选中」保留，插件分组尚未就绪时会回落「全部提供商」：
+                // 必须像 Initialize 那样按模型反查选中归属的提供商（Select），不能只 FillProviders + FillModels。
+                string keep = string.IsNullOrWhiteSpace(_activeModel) ? _model : _activeModel;
+                string filled = _picker.Select(keep);
+                if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
             });
         }
 

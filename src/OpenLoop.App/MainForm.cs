@@ -3034,8 +3034,6 @@ namespace OpenLoop.App
                 }
                 //新会话可能在别的项目下；列表是按项目过滤的，不跳过去就等于「看不见」
                 if (newestWorkspace != null) _overview.FocusProject(newestWorkspace);
-
-                await SyncLoopSessionsAsync();
             }
             catch (Exception ex)
             {
@@ -3043,7 +3041,9 @@ namespace OpenLoop.App
             }
             finally
             {
-                _syncingRemote = false;
+                // I 侧同步不依赖 Worker 侧同步成功：Worker 侧解析/网络异常不能把协作页一起吞掉
+                try { await SyncLoopSessionsAsync(); }
+                finally { _syncingRemote = false; }
             }
         }
 
@@ -3066,12 +3066,29 @@ namespace OpenLoop.App
                     live.Add((brief.Workspace, brief.Id));
                     var view = LoopOf(brief.Id);
                     // I 侧起的协作会话：壳里没有视图时补建一个，否则它既不进会话列表也没有平铺页可摆。
-                    // 只补仍在运行的成员：已结束协作的 Parent 永远在，不设限的话关掉的标签 3 秒后
-                    // 又被摆回标签栏（重启壳也一样）。用户主动关掉的运行中协作由 _loopClosedByUser 挡。
+                    // 只补「上一次同步之后才变得该露脸」的成员：
+                    //   · running：源会话一按 CollabStart，I 的快照里 members 就是 running；
+                    //   · 已停手但壳从没见过、账本里有登记（上一帧还是 running、这一帧就停的一批，刚起完就崩/秒停）；
+                    // 用户主动关掉的由 _loopClosedByUser 挡；见过又停手的不再补（Parent 永远在，补了关掉的标签 3 秒后又回来）。
+                    // 补建的页必须真的挂进 _tabs：select:false 的 EnsureLoop 只把页塞进 _loops，
+                    // 标签栏看不到；而列表/关系图按「标签栏上开着」筛（IsOpenOnTabStrip）→ 整批隐身。
                     if (view == null && !string.IsNullOrWhiteSpace(brief.Parent)
-                        && string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase)
                         && !_loopClosedByUser.Contains(LoopKey(brief.Workspace, brief.Id)))
-                        view = EnsureLoop(brief.Workspace, select: false, sessionId: brief.Id);
+                    {
+                        bool running = string.Equals(brief.State, "running", StringComparison.OrdinalIgnoreCase);
+                        bool everSeen = _collabSeen.Contains(brief.Id);
+                        bool indexed = !running && !everSeen && LoopIndex.List().Any(l => l.SessionId == brief.Id
+                            && Paths.Same(l.Workspace, brief.Workspace));
+                        if (running || indexed)
+                        {
+                            view = EnsureLoop(brief.Workspace, select: false, sessionId: brief.Id);
+                            // 挂进标签栏但不抢焦点（不打断用户正在看的页）；
+                            // 交给 loopCollab 的成员随即被 OpenCollabView 收成全屏协作平铺页，不会多占页签
+                            if (view != null && _loops.TryGetValue(LoopKey(view.Workspace, view.SessionId), out var createdEntry)
+                                && !_tabs.Pages.Contains(createdEntry.Page))
+                                _tabs.Pages.Add(createdEntry.Page);
+                        }
+                    }
                     if (view == null || view.IsDisposed) continue;
                     // 空闲但还有后台命令在跑：标签页换成「等待回调」图标、标题带「· 后台 N」；
                     // 明细同时推给侧栏「后台」页（运行中也显示，不只在空闲时）
@@ -3112,10 +3129,18 @@ namespace OpenLoop.App
                 foreach (var (parent, members) in loopCollab)
                 {
                     if (!MarkCollabSeenOnce(members.Select(m => m.SessionId))) continue;
-                    // 主控会话没开着也要建出视图：平铺页固定把它排第一，标题取它的
+                    // 主控会话没开着也要建出视图：平铺页固定把它排第一，标题取它的。
+                    // 建出的页先挂进标签栏（select:false，不抢焦点）：OpenCollabView 收进平铺页时摘走，
+                    // 方块不足（只有一个）时留在普通标签页，用户点得到。
                     var initiator = LoopOf(parent)
                         ?? EnsureLoop(members[0].Workspace, select: false, sessionId: parent);
-                    if (initiator != null) OpenCollabView(initiator, members);
+                    if (initiator != null)
+                    {
+                        if (_loops.TryGetValue(LoopKey(initiator.Workspace, initiator.SessionId), out var initEntry)
+                            && !_tabs.Pages.Contains(initEntry.Page))
+                            _tabs.Pages.Add(initEntry.Page);
+                        OpenCollabView(initiator, members);
+                    }
                 }
             }
             catch (Exception ex)

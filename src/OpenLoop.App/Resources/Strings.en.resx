@@ -580,6 +580,15 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="IterModeLabel" xml:space="preserve">
     <value>Build form</value>
   </data>
+  <data name="AboutModeAot" xml:space="preserve">
+    <value>Native AOT (A/I native executables; the shell carries its framework)</value>
+  </data>
+  <data name="AboutModeSelfContained" xml:space="preserve">
+    <value>Self-contained (each exe carries its runtime)</value>
+  </data>
+  <data name="AboutModeFramework" xml:space="preserve">
+    <value>Framework-dependent (target needs .NET; the three exes share one framework)</value>
+  </data>
   <data name="IterModeSelfContained" xml:space="preserve">
     <value>Self-contained: each exe carries its runtime; no .NET needed on the target</value>
   </data>
@@ -600,6 +609,15 @@ The running build stays unaffected until the iteration succeeds.</value>
   </data>
   <data name="IterOkNoRestart" xml:space="preserve">
     <value>OK (shell not restarted): click "Restart shell" once sessions finish</value>
+  </data>
+  <data name="IterOkNoShell" xml:space="preserve">
+    <value>OK: Worker/Loop updated; the shell didn't change and needs no restart</value>
+  </data>
+  <data name="IterNoShellLog" xml:space="preserve">
+    <value>The shell didn't change, so it is not restarted (the UI stays in the current process); Worker/Loop are now the new versions.</value>
+  </data>
+  <data name="IterNoShellLogAot" xml:space="preserve">
+    <value>The shell didn't change, so it is not restarted (the UI stays in the current process); Worker/Loop were published as new AOT builds (native compilation is slow, this is normal).</value>
   </data>
   <data name="IterPreviewRepo" xml:space="preserve">
     <value>Preview {0} ({1}, {2} files)</value>
@@ -3033,6 +3051,18 @@ Restarting the shell now interrupts them. Continue anyway?</value>
   </data>
   <data name="LedgerFrozenTag" xml:space="preserve">
     <value>frozen (release not reached)</value>
+  </data>
+  <data name="LedgerGateVersionFrozen" xml:space="preserve">
+    <value>after release (needs ≥ {0}, {1}: not verifiable yet)</value>
+  </data>
+  <data name="LedgerGateVersionOpen" xml:space="preserve">
+    <value>after release (needs ≥ {0}, {1}: reached, verifiable)</value>
+  </data>
+  <data name="当前运行版本" xml:space="preserve">
+    <value>running {0}</value>
+  </data>
+  <data name="当前版本未知" xml:space="preserve">
+    <value>running version unknown</value>
   </data>
   <data name="已通过" xml:space="preserve">
     <value>passed</value>

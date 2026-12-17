@@ -197,7 +197,11 @@ namespace OpenLoop.Service.Worker
                         if (await InvokeAsync(endpoint, "StartRecoveryAction", [sessionId, model]))
                         {
                             var waited = await WaitAsync(endpoint, userEpoch, baseline, cts.Token);
-                            if (waited == WaitResult.Cancelled) return;
+                            if (waited == WaitResult.Cancelled)
+                            {
+                                AppLog.Info($"免费额度恢复：会话有新动作或被新的恢复取代，本次不发「继续」（会话 {sessionId}）");
+                                return;
+                            }
                             if (waited == WaitResult.Exhausted)
                             {
                                 AppLog.Info("免费额度恢复：ConnMan 本轮节点都试过了（未验证），不再重试");
@@ -215,7 +219,11 @@ namespace OpenLoop.Service.Worker
                         }
                     }
 
-                    if (!await DelayAsync(RetryBackoff.Next(attempt), userEpoch, baseline, cts.Token)) return;
+                    if (!await DelayAsync(RetryBackoff.Next(attempt), userEpoch, baseline, cts.Token))
+                    {
+                        AppLog.Info($"免费额度恢复：会话有新动作或被新的恢复取代，本次不发「继续」（会话 {sessionId}）");
+                        return;
+                    }
                 }
             }
             catch (OperationCanceledException)

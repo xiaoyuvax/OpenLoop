@@ -25,6 +25,10 @@ public sealed class AotJsonShimTests
 
         var legacy = AotJsonReader.Read<Versioned>("{\"Version\":3}", new JsonSerializerOptions());
         Assert.Equal(new VersionNumber(3, 0), legacy.Version);
+
+        var objectForm = System.Text.Json.JsonSerializer.Deserialize<Versioned>(
+            "{\"Version\":{\"major\":2,\"minor\":5,\"display\":\"v2.5\"}}", new JsonSerializerOptions());
+        Assert.Equal(new VersionNumber(2, 5), objectForm.Version);
     }
 
     [Fact]

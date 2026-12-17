@@ -123,6 +123,28 @@ namespace OpenLoop.App.Tests
             Assert.Equal("旧问三", host.Book.Turns[2].UserText);
         }
 
+        [Fact]
+        public void Idle_snapshot_with_same_revision_still_fills_empty_chatflow_only_when_bypass_revision()
+        {
+            var host = new FakeHost();
+            var view = new TestView(host);
+            var snapshot = new FakeSnapshot(new FakeTurn("问一", "答一")) { Revision = 7 };
+
+            Assert.True(view.ApplySnapshot(snapshot));
+            Assert.Single(host.Book.Turns);
+
+            // 壳里的视图被清空（模拟空闲页 chatflow 还空着的现场），同一 revision 再来一帧：
+            // 去重会把它挡在门外（这一帧一个轮都不补）
+            host.Book.Clear();
+            Assert.False(view.ApplySnapshot(snapshot));
+            Assert.Empty(host.Book.Turns);
+
+            // SyncFromI 的空闲分支绕过 revision 去重：同一版本也能把轮次补回 chatflow
+            Assert.True(view.ApplySnapshot(snapshot.WithBypassRevision()));
+            Assert.Single(host.Book.Turns);
+            Assert.Equal("问一", host.Book.Turns[0].UserText);
+        }
+
         private sealed class TestView : RemoteSessionView
         {
             public TestView(IRemoteViewHost host) : base(host, () => null) { }
@@ -186,11 +208,20 @@ namespace OpenLoop.App.Tests
             public IReadOnlyList<(string Text, string Kind, int? Step)> Notes => null;
         }
 
-        private sealed class FakeSnapshot : IRemoteSnapshot
+        private sealed class FakeSnapshot : IRemoteSnapshot, IBypassRevisionSnapshot
         {
             public FakeSnapshot(params IRemoteTurn[] turns) => Turns = turns;
 
-            public int Revision => 0;
+            public int Revision { get; set; }
+            public bool BypassRevision { get; set; }
+
+            public FakeSnapshot WithBypassRevision() => new(Turns.ToArray())
+            {
+                Revision = Revision,
+                BypassRevision = true,
+                HistoryReleased = HistoryReleased,
+                ReleasedTurns = ReleasedTurns
+            };
             public string State => "done";
             public string ActiveModel => "";
             public string ActiveEffort => "";

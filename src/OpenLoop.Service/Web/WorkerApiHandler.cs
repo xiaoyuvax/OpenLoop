@@ -543,7 +543,7 @@ namespace OpenLoop.Service.Web
             try
             {
                 using (var json = new Utf8JsonWriter(writer))
-                    Puppet.Core.Serialization.Json.Serialize(json, value, BusProtocol.Json);
+                    JsonSerializer.Serialize(json, value, value.GetType(), BusProtocol.Json);
                 return writer.ToArrayAndReturn();
             }
             catch

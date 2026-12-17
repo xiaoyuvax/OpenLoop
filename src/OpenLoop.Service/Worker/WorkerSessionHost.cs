@@ -1369,8 +1369,12 @@ namespace OpenLoop.Service.Worker
                     // 已交给本轮、但没换来下一次请求的宿主消息（模型正好在这一步收尾）：放回队列，别让回调静默消失
                     RequeueUnsent(session);
 
-                    // 失败轮（接口报错/额度耗尽）不收尾排队：等有新输入激活会话后队列才按规则继续
-                    if (result.Outcome != "error" && !session.Paused && session.Pending.Count > 0)
+                    // 失败轮（接口报错/额度耗尽）不收尾排队：等有新输入激活会话后队列才按规则继续。
+                    // 例外是宿主自己排的「继续」（免费额度自愈）：它就是这次失败的重试动作，而且常在收尾
+                    // 还没跑完时就排进来（会话仍是运行中），压住就再没人取它（429 后收不到继续）。
+                    bool hostContinue = session.Pending.FirstOrDefault(p => !p.Held)?.NoticeKind == "host";
+                    if (!session.Paused && session.Pending.Count > 0
+                        && (result.Outcome != "error" || hostContinue))
                     {
                         var batch = TakeBatch(session.Pending);
                         if (batch.Count > 0)

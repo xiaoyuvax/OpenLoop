@@ -96,6 +96,11 @@ namespace OpenLoop.App
         private int _initialTab = -1;
         private string _runningVersion = "";
 
+        /// <summary>核验两页「分类」下拉里按换版目标版本号筛的选项标题（当前是否可核验）；没设版本号的条目为空。</summary>
+        private string _kindGateLabel = "";
+        private string _versionSignature = "";
+        private string _itemsVersion = "";
+
         // 筛选前的基数文案（页签标题 / 右侧说明）：Show 过滤后在其后追加「筛出 N」，筛选清空时原样还原
         private string _tabVerifyManualBase = "";
         private string _tabVerifyPuppetBase = "";
@@ -343,15 +348,42 @@ namespace OpenLoop.App
             // 定时刷新只重建有变化的部分：每 5 秒重排一次会让勾选/滚动位置在用户手里乱跳
             string signature = string.Join("|", entries.Select(e =>
                 e.Finding.Id + ":" + e.Status + ":" + e.Target + ":" + e.Triaged + ":" + e.Verify
-                + ":" + e.VerifyKind + ":" + e.VerifyGate
+                + ":" + e.VerifyKind + ":" + e.VerifyGate + ":" + e.VerifyVersion
                 + ":" + (e.Finding.Security ?? "")));
-            if (_populated && signature == _signature)
+            string versionSignature = string.Join("|", entries
+                .Where(e => e.Finding.Regression && !string.IsNullOrWhiteSpace(e.VerifyVersion))
+                .OrderBy(e => e.Finding.Id, StringComparer.Ordinal)
+                .Select(e => e.Finding.Id + "=" + e.VerifyVersion));
+            // 视图签名与运行版本有关（换版后「冻结/可核验」要翻转）：运行版本变了就重算条目文案与下拉选项
+            if (_populated && signature == _signature && versionSignature == _versionSignature
+                && _runningVersion == _itemsVersion)
             {
                 _lblCandidate.Text = CandidateText(workspace);
                 SyncTriageButton();
                 return;
             }
             _signature = signature;
+            _versionSignature = versionSignature;
+            _itemsVersion = _runningVersion;
+            // 换版目标版本号会变（设置/清除）：下拉选项里的「当前是否可核验」要跟着重算
+            var gated = entries
+                .Where(e => e.Finding.Regression && !string.IsNullOrWhiteSpace(e.VerifyVersion))
+                .OrderBy(e => e.Finding.Id, StringComparer.Ordinal)
+                .ToList();
+            string gateLabel = "";
+            if (gated.Count > 0)
+            {
+                // 多个版本号时取最紧的那个（最高版本），标题以它为准
+                string highest = gated.Select(e => e.VerifyVersion)
+                    .OrderByDescending(v => FindingTriage.CleanVersion(v), StringComparer.Ordinal)
+                    .First();
+                gateLabel = GateVersionStatus(highest, _runningVersion);
+            }
+            if (gateLabel != _kindGateLabel)
+            {
+                _kindGateLabel = gateLabel;
+                SyncKindGateItems();
+            }
 
             // 三栏按「是否正式分诊过」分：落账时自报的 target 只是初判，要过一次分诊才算分类。
             // 已分诊的条目是终态：done 也留在源码/Harness 栏（除非用户删除），不再回未分诊栏。
@@ -489,6 +521,20 @@ namespace OpenLoop.App
         private const string VerifyStatePassed = "verify-passed";
         private const string VerifyStateFailed = "verify-failed";
 
+        /// <summary>换版目标版本号的状态化：写明「大于等于哪个版本才能核验」、当前运行版本下是否可核验。
+        /// 设了目标版本号才显示；空 = 没设门槛。</summary>
+        internal static string GateVersionStatus(string verifyVersion, string runningVersion)
+        {
+            if (string.IsNullOrWhiteSpace(verifyVersion)) return "";
+            string gate = verifyVersion.Trim();
+            string current = string.IsNullOrWhiteSpace(runningVersion)
+                ? Localization.T("当前版本未知")
+                : string.Format(Localization.T("当前运行版本"), runningVersion);
+            if (FindingTriage.FrozenByVersion(gate, runningVersion))
+                return string.Format(Localization.T("LedgerGateVersionFrozen"), gate, current);
+            return string.Format(Localization.T("LedgerGateVersionOpen"), gate, current);
+        }
+
         /// <summary>当前运行版本（优先 versions/current.json 里 A 的版本，其次 backends 的 A；取一次缓存）。</summary>
         private static string RunningVersion()
             => OpenLoop.Service.Source.SourceSync.RunningVersion();
@@ -530,7 +576,8 @@ namespace OpenLoop.App
                 foreach (var entry in entries)
                 {
                     if (!Matches(entry, query, type, status, level, kind)) continue;
-                    int index = list.Items.Add(new FindingItem(entry, _runningVersion));
+                    list.Items.Add(new FindingItem(entry, _runningVersion));
+                    int index = list.Items.Count - 1;
                     list.SetItemChecked(index, _populated ? keep.Contains(entry.Finding.Id) : defaultCheck(entry));
                 }
             }
@@ -615,6 +662,29 @@ namespace OpenLoop.App
             return text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        /// <summary>把两个核验页的「分类」下拉重排：设了换版目标版本号的条目 → 头部选项（标题写明目标版本与当前是否可核验），
+        /// 其余选项（全部/视觉/非视觉/换版后核验/可即刻）照旧，并保留当前选中项。</summary>
+        private void SyncKindGateItems()
+        {
+            foreach (var combo in new[] { _cboKindVerifyManual, _cboKindVerifyPuppet })
+                SyncKindItems(combo);
+        }
+
+        private void SyncKindItems(AntdUI.Select combo)
+        {
+            if (combo == null) return;
+            object selected = combo.SelectedValue;
+            var old = combo.Items.OfType<AntdUI.SelectItem>()
+                .Where(i => !(i.Tag is string t && t == "state:gated"))
+                .Select(i => new AntdUI.SelectItem(i.Text) { Tag = i.Tag })
+                .ToList();
+            combo.Items.Clear();
+            if (_kindGateLabel.Length > 0)
+                combo.Items.Add(new AntdUI.SelectItem(_kindGateLabel) { Tag = "state:gated" });
+            foreach (var item in old) combo.Items.Add(item);
+            combo.SelectedValue = selected;
+        }
+
         private (string Query, string Type, string Status, string Level, string Kind) FilterOf(CheckedListBox list)
         {
             // 核验两页用自己那一行筛选条（搜索 / 分类 / 状态），不借用未分诊页的搜索框
@@ -643,6 +713,8 @@ namespace OpenLoop.App
         /// <summary>「分类」下拉的值命中条目：kind: 比 VerifyKind，gate: 比 VerifyGate；空值按「没打标签」计。</summary>
         private static bool MatchesKind(FindingEntry entry, string kind)
         {
+            // state:gated = 设了换版目标版本号的条目（标题整句写明需 ≥ 哪个版本、当前运行版本下是否可核验）
+            if (kind == "state:gated") return !string.IsNullOrWhiteSpace(entry.VerifyVersion);
             int sep = kind.IndexOf(':');
             string head = sep < 0 ? kind : kind[..sep];
             string key = sep < 0 ? "" : kind[(sep + 1)..].Trim();
@@ -2493,12 +2565,13 @@ async function assist(r) {
                     // 第 1/2 轮标签：视觉核验 / 换版后核验（默认类型不显式标）
                     string kindTag = string.Equals(Entry.VerifyKind, FindingTriage.VerifyKindVisual, StringComparison.OrdinalIgnoreCase)
                         ? " · " + Localization.T("LedgerKindVisual") : "";
-                    string gateTag = string.Equals(Entry.VerifyGate, FindingTriage.VerifyGateVersion, StringComparison.OrdinalIgnoreCase)
-                        ? " · " + Localization.T("LedgerGateVersion") : "";
-                    string frozenTag = RunningVersion.Length > 0
-                                         && FindingTriage.FrozenByVersion(Entry.VerifyVersion, RunningVersion)
-                        ? " · " + Localization.T("LedgerFrozenTag") : "";
-                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{kindTag}{gateTag}{verifyStatus}{frozenTag} · {summary}";
+                    // 换版目标版本号：写明要大于等于哪个版本、当前运行版本下是否可核验（换版后状态就该随之变化）；
+                    // 没设版本号但打了「换版后核验」标签的，只显示标签
+                    string gateTag = !string.IsNullOrWhiteSpace(Entry.VerifyVersion)
+                        ? " · " + GateVersionStatus(Entry.VerifyVersion, RunningVersion)
+                        : string.Equals(Entry.VerifyGate, FindingTriage.VerifyGateVersion, StringComparison.OrdinalIgnoreCase)
+                            ? " · " + Localization.T("LedgerGateVersion") : "";
+                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{kindTag}{gateTag}{verifyStatus} · {summary}";
                 }
                 if (FindingTriage.IsMemory(finding))
                 {

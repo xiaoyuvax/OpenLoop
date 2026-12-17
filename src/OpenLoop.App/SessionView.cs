@@ -2698,8 +2698,16 @@ namespace OpenLoop.App
             if (IsDisposed) return;
             if (InvokeRequired)
             {
-                BeginInvoke(new Action(FillModels));
+                BeginInvoke(new Action(OnCatalogChanged));
                 return;
+            }
+            // 目录/插件分组就绪后重填：FillModels 里的 FillProviders 只按当前选中保留，选中项已丢失时
+            // （插件自己的分组还没就绪、initialize 时反查不到）会回落「全部提供商」；这里按模型反查归属再选。
+            string keep = string.IsNullOrWhiteSpace(_activeModel) ? _model : _activeModel;
+            if (!string.IsNullOrWhiteSpace(keep))
+            {
+                string filled = _picker.Select(keep);
+                if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
             }
             FillModels();
         }
@@ -2722,8 +2730,9 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
             FillImages();
 
-            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次
-            PluginRefill.WhenReady(this, FillModels);
+            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次；就绪后按模型反查提供商（同 OnCatalogChanged），
+            // 不能只 FillModels——FillProviders 保不住还没进下拉的选中项
+            PluginRefill.WhenReady(this, OnCatalogChanged);
         }
 
         /// <summary>生图模型下拉按「只看免费」重填；程序性恢复参数时模型侧走 Select，生图侧单独调这里。</summary>

@@ -213,7 +213,7 @@ namespace OpenLoop.Core.Messages
                     record.Consecutive++;
                     if (TryParseRetryHint(failureText, out var wait) && wait >= LongWindow)
                     {
-                        string window = wait.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        string window = wait.TotalHours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
                         if (!string.Equals(record.Window, window, StringComparison.Ordinal))
                         {
                             record.Window = window;

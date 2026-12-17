@@ -57,7 +57,12 @@ namespace OpenLoop.App
         internal static string[] VersionLines()
         {
             var state = VersionState.Read();
-            var lines = new List<string>();
+            var store = new VersionStore();
+            string publishMode = ResolvePublishMode(store);
+            var lines = new List<string>
+            {
+                Localization.T("IterModeLabel") + "：" + PublishModeDescription(publishMode)
+            };
             foreach (var node in VersionScan.Nodes())
             {
                 string version = node.Id switch
@@ -68,18 +73,41 @@ namespace OpenLoop.App
                 };
                 if (string.IsNullOrWhiteSpace(version))
                     version = DeclaredVersion(node);
-                lines.Add($"{node.Label}：{OrUnknown(version)}{PublishModeSuffix(node.Id)}");
+                lines.Add($"{node.Label}：{OrUnknown(version)}{PublishModeSuffix(node.Id, store, publishMode)}");
             }
             return [.. lines];
         }
 
+        /// <summary>当前发布形态：先看 current.json 的 A/I 登记，旧壳没写形态时退回最近一轮迭代记录。</summary>
+        private static string ResolvePublishMode(VersionStore store)
+        {
+            foreach (string role in new[] { BusRoles.A, BusRoles.I })
+            {
+                string mode = store.Current(role)?.PublishMode;
+                if (!string.IsNullOrWhiteSpace(mode)) return mode;
+            }
+            return OpenLoop.Service.Loop.IterationService.LastPublishMode();
+        }
+
+        private static string PublishModeDescription(string mode)
+        {
+            if (string.IsNullOrWhiteSpace(mode)) return Localization.T("未知");
+            return Localization.T(mode.Trim().ToLowerInvariant() switch
+            {
+                Iteration.AotMode => "AboutModeAot",
+                Iteration.SelfContainedMode => "AboutModeSelfContained",
+                _ => "AboutModeFramework"
+            });
+        }
+
         /// <summary>发布形态后缀：A/I 在 current.json 里记了形态才显示（如「（本机 AOT）」）。</summary>
-        private static string PublishModeSuffix(string role)
+        private static string PublishModeSuffix(string role, VersionStore store, string resolvedMode)
         {
             if (role != BusRoles.A && role != BusRoles.I) return "";
-            string mode = new VersionStore().Current(role)?.PublishMode;
+            string mode = store.Current(role)?.PublishMode;
+            if (string.IsNullOrWhiteSpace(mode)) mode = resolvedMode;
             if (string.IsNullOrWhiteSpace(mode)) return "";
-            return "（" + Localization.T(mode switch
+            return "（" + Localization.T(mode.Trim().ToLowerInvariant() switch
             {
                 Iteration.SelfContainedMode => "IterSelfContained",
                 Iteration.AotMode => "IterAot",

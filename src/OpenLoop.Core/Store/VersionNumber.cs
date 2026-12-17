@@ -70,7 +70,30 @@ namespace OpenLoop.Core.Store
                 string text = reader.GetString();
                 if (VersionNumber.TryParse(text, out var version)) return version;
             }
+            if (reader.TokenType == JsonTokenType.StartObject)
+            {
+                using var doc = JsonDocument.ParseValue(ref reader);
+                if (TryReadObject(doc.RootElement, out var version)) return version;
+                throw new JsonException("无法解析版本号：StartObject");
+            }
             throw new JsonException("无法解析版本号：" + reader.TokenType);
+        }
+
+        private static bool TryReadObject(JsonElement element, out VersionNumber version)
+        {
+            version = VersionNumber.None;
+            if (element.ValueKind != JsonValueKind.Object) return false;
+            int? major = null;
+            int? minor = null;
+            foreach (JsonProperty prop in element.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Number || !prop.Value.TryGetInt32(out int number)) continue;
+                if (string.Equals(prop.Name, "major", StringComparison.OrdinalIgnoreCase)) major = number;
+                else if (string.Equals(prop.Name, "minor", StringComparison.OrdinalIgnoreCase)) minor = number;
+            }
+            if (major == null || minor == null) return false;
+            version = new VersionNumber(major.Value, minor.Value);
+            return true;
         }
 
         public override void Write(Utf8JsonWriter writer, VersionNumber value, JsonSerializerOptions options)
@@ -82,6 +105,8 @@ namespace OpenLoop.Core.Store
                 return new VersionNumber(legacy, 0);
             if (element.ValueKind == JsonValueKind.String && VersionNumber.TryParse(element.GetString(), out var version))
                 return version;
+            if (element.ValueKind == JsonValueKind.Object && TryReadObject(element, out var objVersion))
+                return objVersion;
             throw new JsonException("无法解析版本号：" + element.ValueKind);
         }
 

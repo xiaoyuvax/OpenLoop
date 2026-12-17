@@ -61,13 +61,14 @@ namespace OpenLoop.App
         }
 
         /// <summary>应用快照并同步镜像队列：所有显式拿到快照的入口都走这里。</summary>
-        private void ApplyLoopSnapshot(LoopSessionSnapshot snapshot)
+        /// <param name="bypassRevision">true = 即使 revision 没变也让共享基类对齐一次轮次（空闲态补 chatflow 用）。</param>
+        private void ApplyLoopSnapshot(LoopSessionSnapshot snapshot, bool bypassRevision = false)
         {
             if (snapshot == null) return;
             // 「开始」以 I 的快照为准（I 从 loops.json 首次登账时刻取），旧 I 不带这一项时退回壳侧账本（只查一次）
             if (snapshot.StartedAt != default) _startedAt = snapshot.StartedAt;
             else if (!_startedProbed) RefreshStartedAt();
-            var remote = new LoopRemoteSnapshot(snapshot);
+            var remote = new LoopRemoteSnapshot(snapshot, bypassRevision);
             Remote.ApplySnapshot(remote);
             MirrorPending(remote);
         }
@@ -520,7 +521,11 @@ namespace OpenLoop.App
                 return;
             }
 
-            ApplyLoopSnapshot(snapshot);
+            // 空闲快照：把远端已有的轮次补进视图（即使 revision 没变 —— 会话停在空闲、chatflow
+            // 还是空的页，下一拍同步就得被填上，见本次用户反馈）。ApplyLoopSnapshot 里的那一次
+            // ApplySnapshot 带着 revision 去重（同一版本的帧会被整条跳过）；这里绕过它再对齐一次
+            // （幂等：已对上的轮只刷字段，无新轮不动结构）。
+            ApplyLoopSnapshot(snapshot, bypassRevision: true);
             Failed = snapshot.State == LoopSessionHost.Interrupted && snapshot.Outcome == "error";
             _lblStatus.Text = Localization.T("状态: ")
                               + (string.IsNullOrEmpty(snapshot.Outcome) ? "" : snapshot.Outcome);
