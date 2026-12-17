@@ -537,6 +537,9 @@ namespace OpenLoop.Service.Config
         private static string Dir => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenLoop");
 
+        /// <summary>SettingsMan 解析全局设置文件的目录（测试可重定向）。</summary>
+        internal static string GlobalDir => Dir;
+
         private static string FilePath => Path.Combine(Dir, "settings.json");
 
         /// <summary>用户级全局约定：%APPDATA%\OpenLoop\AGENTS.md。</summary>
@@ -719,6 +722,9 @@ namespace OpenLoop.Service.Config
         {
             lock (FileTextGate) _fileText = default;
         }
+
+        /// <summary>SettingsMan 原子写盘后让本进程读缓存失效（不经 Save 的写路径）。</summary>
+        internal static void InvalidateCache() => InvalidateText();
 
         /// <summary>去掉模型 id 末尾的 @提供商（同一模型登记在多个提供商时用来区分端点）；后缀不是提供商名时原样返回。</summary>
         public string BareModel(string id)

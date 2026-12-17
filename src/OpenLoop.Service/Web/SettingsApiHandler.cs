@@ -20,8 +20,18 @@ namespace OpenLoop.Service.Web
     public sealed class SettingsApiHandler
     {
         private readonly string _key;
+        private readonly Func<SettingsScope> _scope;
 
-        public SettingsApiHandler(string key) => _key = key ?? "";
+        public SettingsApiHandler(string key, Func<SettingsScope> scope = null)
+        {
+            _key = key ?? "";
+            _scope = scope ?? DefaultScope;
+        }
+
+        private static SettingsScope DefaultScope()
+            => Worker.BotRuntime.Active
+                ? SettingsScope.ForWorkspace(Worker.BotRuntime.Workspace)
+                : SettingsScope.Global;
 
         public bool Handle(WebRequest req)
         {
@@ -76,9 +86,10 @@ namespace OpenLoop.Service.Web
 
         // ---------------- 设置读写 ----------------
 
-        private static object View()
+        private object View()
         {
-            var settings = AppSettings.Load();
+            var read = SettingsMan.Read(_scope());
+            var settings = read.Ok ? read.Value.Values : AppSettings.Load();
             return new
             {
                 workspace = settings.Workspace,
@@ -186,53 +197,65 @@ namespace OpenLoop.Service.Web
             }
         }
 
-        private static bool Save(WebRequest req)
+        private bool Save(WebRequest req)
         {
             var body = ReadBody<SettingsRequest>(req);
             if (body == null) return Bad(req, "invalid body");
 
-            var settings = AppSettings.Load();
-            if (body.Language != null) settings.Language = body.Language;
-            if (body.Theme != null) settings.Theme = body.Theme;
-            if (body.WebFetchMode != null) settings.WebFetchMode = NormalizeWebFetch(body.WebFetchMode);
-            if (body.ReadFileBoost.HasValue) settings.ReadFileBoost = body.ReadFileBoost.Value;
-            if (body.ToolOutputCompress.HasValue) settings.ToolOutputCompress = body.ToolOutputCompress.Value;
-            if (body.FullAccess.HasValue) settings.FullAccess = body.FullAccess.Value;
-            if (body.AutoApprove.HasValue) settings.AutoApprove = body.AutoApprove.Value;
-            if (body.AllowOutsideWorkspace.HasValue) settings.AllowOutsideWorkspace = body.AllowOutsideWorkspace.Value;
-            if (body.SecurityReview.HasValue) settings.SecurityReview = body.SecurityReview.Value;
-            if (body.EnableFindings.HasValue) settings.EnableFindings = body.EnableFindings.Value;
-            if (body.DisableNativeShell.HasValue) settings.DisableNativeShell = body.DisableNativeShell.Value;
-            if (body.UseAgentsMd.HasValue) settings.UseAgentsMd = body.UseAgentsMd.Value;
-            if (body.ThinkingExpandedByDefault.HasValue)
-                settings.ThinkingExpandedByDefault = body.ThinkingExpandedByDefault.Value;
-            if (body.AutoEvolve.HasValue) settings.AutoEvolve = body.AutoEvolve.Value;
-            if (body.AutoEvolveRuns is > 0) settings.AutoEvolveRuns = body.AutoEvolveRuns.Value;
+            SettingsScope scope = _scope();
+            bool overlay = scope.Kind == SettingsScopeKind.Workspace;
+            var read = SettingsMan.Read(scope);
+            if (!read.Ok) return SaveError(req, read.ErrorKind, read.Error);
+            var settings = read.Value.Values;
+
+            var patch = new SettingsPatch();
+            void Scalar(string field, object value)
+            {
+                if (value == null) return;
+                if (overlay && !SettingsMan.CanWriteWorkspace(field)) return;
+                patch.SetScalar(field, value);
+            }
+
+            Scalar("Language", body.Language);
+            Scalar("Theme", body.Theme);
+            if (body.WebFetchMode != null) Scalar("WebFetchMode", NormalizeWebFetch(body.WebFetchMode));
+            Scalar("ReadFileBoost", body.ReadFileBoost);
+            Scalar("ToolOutputCompress", body.ToolOutputCompress);
+            Scalar("FullAccess", body.FullAccess);
+            Scalar("AutoApprove", body.AutoApprove);
+            Scalar("AllowOutsideWorkspace", body.AllowOutsideWorkspace);
+            Scalar("SecurityReview", body.SecurityReview);
+            Scalar("EnableFindings", body.EnableFindings);
+            Scalar("DisableNativeShell", body.DisableNativeShell);
+            Scalar("UseAgentsMd", body.UseAgentsMd);
+            Scalar("ThinkingExpandedByDefault", body.ThinkingExpandedByDefault);
+            Scalar("AutoEvolve", body.AutoEvolve);
+            if (body.AutoEvolveRuns is > 0) Scalar("AutoEvolveRuns", body.AutoEvolveRuns);
             if (body.AutoEvolveCooldownMinutes is > 0)
-                settings.AutoEvolveCooldownMinutes = body.AutoEvolveCooldownMinutes.Value;
-            if (body.AutoEvolvePerDay is > 0) settings.AutoEvolvePerDay = body.AutoEvolvePerDay.Value;
-            if (body.AutoIterate.HasValue) settings.AutoIterate = body.AutoIterate.Value;
-            if (body.AutoVerify.HasValue) settings.AutoVerify = body.AutoVerify.Value;
-            if (body.AutoVerifyRuns is > 0) settings.AutoVerifyRuns = body.AutoVerifyRuns.Value;
-            if (body.EnableCollab.HasValue) settings.EnableCollab = body.EnableCollab.Value;
+                Scalar("AutoEvolveCooldownMinutes", body.AutoEvolveCooldownMinutes);
+            if (body.AutoEvolvePerDay is > 0) Scalar("AutoEvolvePerDay", body.AutoEvolvePerDay);
+            Scalar("AutoIterate", body.AutoIterate);
+            Scalar("AutoVerify", body.AutoVerify);
+            if (body.AutoVerifyRuns is > 0) Scalar("AutoVerifyRuns", body.AutoVerifyRuns);
+            Scalar("EnableCollab", body.EnableCollab);
             if (body.CollabPollSeconds is > 0)
-                settings.CollabPollSeconds = Math.Clamp(body.CollabPollSeconds.Value, 5, 3600);
-            if (body.CollabReuseContext.HasValue)
-                settings.CollabReuseContext = body.CollabReuseContext.Value;
+                Scalar("CollabPollSeconds", Math.Clamp(body.CollabPollSeconds.Value, 5, 3600));
+            Scalar("CollabReuseContext", body.CollabReuseContext);
+
             if (body.ModelProps != null)
-                settings.ModelProps = body.ModelProps
+                patch.ReplaceCollection("ModelProps", body.ModelProps
                     .Where(pair => !string.IsNullOrWhiteSpace(pair.Key))
                     .ToDictionary(pair => pair.Key.Trim(), pair => pair.Value ?? new ModelProps(),
-                        StringComparer.OrdinalIgnoreCase);
+                        StringComparer.OrdinalIgnoreCase));
 
-            if (body.DisabledModels != null)
-                settings.DisabledModels = body.DisabledModels
+            if (body.DisabledModels != null && !overlay)
+                patch.ReplaceCollection("DisabledModels", body.DisabledModels
                     .Where(id => !string.IsNullOrWhiteSpace(id))
                     .Select(id => id.Trim())
                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                    .ToList());
 
-            if (body.Providers != null)
+            if (body.Providers != null && !overlay)
             {
                 var old = settings.Providers ?? [];
                 var list = new List<ProviderConfig>();
@@ -309,20 +332,35 @@ namespace OpenLoop.Service.Web
                             .ToList()
                     });
                 }
-                settings.Providers = list;
+                patch.ReplaceCollection("Providers", list, read.Value.Revision);
 
                 // 与 WinForms 保存一致：旧的三件套回退字段跟随第一个提供商
                 var first = list.FirstOrDefault(p => p.Models.Count > 0) ?? list.FirstOrDefault();
                 if (first != null)
                 {
-                    settings.BaseUrl = first.BaseUrl;
-                    settings.Model = first.Models.FirstOrDefault() ?? settings.Model;
-                    settings.KeyProtected = first.KeyProtected;
+                    patch.SetScalar("BaseUrl", first.BaseUrl);
+                    patch.SetScalar("Model", first.Models.FirstOrDefault() ?? settings.Model);
+                    patch.SetScalar("KeyProtected", first.KeyProtected);
                 }
             }
 
-            settings.Save();
+            if (!patch.IsEmpty)
+            {
+                var updated = SettingsMan.Update(scope, patch);
+                if (!updated.Ok) return SaveError(req, updated.ErrorKind, updated.Error);
+            }
             return Json(req, new { ok = true });
+        }
+
+        internal static bool SaveError(WebRequest req, SettingsErrorKind kind, string error)
+        {
+            int status = kind switch
+            {
+                SettingsErrorKind.Invalid => 400,
+                SettingsErrorKind.Conflict or SettingsErrorKind.Corrupt or SettingsErrorKind.Busy => 409,
+                _ => 500
+            };
+            return Json(req, new { ok = false, error }, status);
         }
 
         private static string NormalizeWebFetch(string mode) => (mode ?? "").Trim().ToLowerInvariant() switch

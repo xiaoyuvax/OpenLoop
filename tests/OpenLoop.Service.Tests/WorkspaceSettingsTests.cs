@@ -95,4 +95,27 @@ public sealed class WorkspaceSettingsTests : IDisposable
         Assert.Equal("ask", merged.WebFetchMode);
         Assert.False(merged.ToolOutputCompress);
     }
+
+    [Fact]
+    public void ModelProps_overlay_overrides_matching_keys_and_keeps_global_keys()
+    {
+        var global = new AppSettings { Model = "g" };
+        global.ModelProps["a"] = new ModelProps { ContextLimit = 1 };
+        global.ModelProps["b"] = new ModelProps { ContextLimit = 2 };
+
+        var overlay = new WorkspaceSettings
+        {
+            ModelProps = new Dictionary<string, ModelProps>
+            {
+                ["a"] = new ModelProps { ContextLimit = 9 }
+            }
+        };
+
+        var merged = overlay.Apply(global);
+
+        Assert.Equal(9, merged.ModelProps["a"].ContextLimit);
+        Assert.Equal(2, merged.ModelProps["b"].ContextLimit);
+        Assert.Equal(1, global.ModelProps["a"].ContextLimit);
+        Assert.Equal("g", merged.Model);
+    }
 }

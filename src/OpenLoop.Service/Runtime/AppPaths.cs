@@ -12,6 +12,10 @@ namespace OpenLoop.Service.Runtime
         public static string RuntimeDir => Path.Combine(DataRoot, "runtime");
         public static string VersionsDir => Path.Combine(DataRoot, "versions");
 
+        /// <summary>状态存档的 gitdir 根（本机、不随 %APPDATA% 漫游；docs/DESIGN-STATE-HISTORY.md）。</summary>
+        public static string StateGitDir => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenLoop", "state-git");
+
         /// <summary>TCF 预览页资产（viewer.html / viewer.js / viewer.css），由迭代末尾的同步步骤从 src/TCF/runtime 发布。</summary>
         public static string TcfRuntimeDir => Path.Combine(DataRoot, "tcf", "runtime");
 
@@ -27,6 +31,9 @@ namespace OpenLoop.Service.Runtime
                 : Path.GetFullPath(custom);
         }
         public static string BusKeyPath => Path.Combine(DataRoot, "bus.key");
+
+        /// <summary>壳 Web 宿主发现文件（默认壳 host:port；多壳精确路由走 shells.json 的 WebEndpoint）。</summary>
+        public static string WebEndpointPath => Path.Combine(RuntimeDir, "web.endpoint");
 
         /// <summary>Puppet 共享 key（与 WinForms 壳同一份，其他 agent 读它接入）。</summary>
         public static string PuppetKeyPath => Path.Combine(DataRoot, "puppet.key");

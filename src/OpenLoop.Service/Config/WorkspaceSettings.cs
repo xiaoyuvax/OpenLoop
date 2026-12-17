@@ -22,6 +22,9 @@ namespace OpenLoop.Service.Config
             WriteIndented = true
         };
 
+        /// <summary>SettingsMan 写覆盖层时复用同一份序列化设置（字段名与读取侧一致）。</summary>
+        internal static JsonSerializerOptions JsonOptions => Json;
+
         public static string PathFor(string workspace)
             => string.IsNullOrWhiteSpace(workspace)
                 ? null
@@ -47,6 +50,9 @@ namespace OpenLoop.Service.Config
         public bool? ReadFileBoost { get; set; }
         public bool? ToolOutputCompress { get; set; }
         public bool? UseAgentsMd { get; set; }
+
+        /// <summary>按模型覆盖上下文上限等属性（键级合并：覆盖层有的键覆盖全局，其它全局键保留）。</summary>
+        public Dictionary<string, ModelProps> ModelProps { get; set; }
 
         /// <summary>读工作区覆盖层；没有/坏文件都返回 null（调用方用全局）。只读，不建目录。</summary>
         public static WorkspaceSettings Load(string workspace)
@@ -96,6 +102,15 @@ namespace OpenLoop.Service.Config
             if (ToolOutputCompress.HasValue) merged.ToolOutputCompress = ToolOutputCompress.Value;
             if (!string.IsNullOrWhiteSpace(ImageProfile)) merged.ImageProfile = ImageProfile.Trim();
             if (UseAgentsMd.HasValue) merged.UseAgentsMd = UseAgentsMd.Value;
+            if (ModelProps != null)
+            {
+                merged.ModelProps ??= [];
+                foreach (var pair in ModelProps)
+                {
+                    if (string.IsNullOrWhiteSpace(pair.Key)) continue;
+                    merged.ModelProps[pair.Key] = pair.Value ?? new ModelProps();
+                }
+            }
             return merged;
         }
 

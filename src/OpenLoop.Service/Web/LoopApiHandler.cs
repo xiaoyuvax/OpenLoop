@@ -236,10 +236,8 @@ namespace OpenLoop.Service.Web
                     if (method != "POST") return NotFound(req);
                     var body = ReadBody<AutoRequest>(req);
                     if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
-                    var settings = AppSettings.Load();
-                    settings.AutoEvolve = body.Enabled;
-                    settings.Save();
-                    return Json(req, new { ok = true, enabled = settings.AutoEvolve });
+                    SettingsWrites.SetAutoEvolve(body.Enabled);
+                    return Json(req, new { ok = true, enabled = body.Enabled });
                 }
 
                 // §4.3 显式删旧版本：删 defs/v<x.y>.json，指针悬空回退现存最高号，引用缺失版本的候选/报告清理、verdict 记日志
@@ -633,19 +631,7 @@ namespace OpenLoop.Service.Web
                     var current = _sessions.Get(id);
                     if (body == null || current == null)
                         return Json(req, new { ok = false, error = "invalid body" }, 400);
-                    var settings = AppSettings.Load();
-                    var props = settings.PropsFor(current.Model);
-                    string key = settings.PropsKey(current.Model, settings.ProviderFor(current.Model)?.Name);
-                    if (body.Limit <= 0)
-                    {
-                        if (props != null) props.ContextLimit = 0;
-                    }
-                    else
-                    {
-                        if (props == null) settings.ModelProps[key] = props = new ModelProps();
-                        props.ContextLimit = body.Limit;
-                    }
-                    settings.Save();
+                    SettingsWrites.SetContextLimit(current.Model, body.Limit);
                     // 覆盖写进设置后立刻重算会话上限：不重算的话 I 侧会话缓存的值不变，
                     // 快照里 ContextLimit/ActiveContextLimit 仍是旧的，壳的下拉一刷新就被刷回旧档（32K 锁死即此例）。
                     if (current.ContextLimit > 0)
@@ -928,19 +914,6 @@ namespace OpenLoop.Service.Web
         }
 
         /// <summary>Web 壳选模型也算一次使用：与 WinForms 共用同一份 RecentModels。</summary>
-        private static void RecordRecent(string model)
-        {
-            try
-            {
-                var settings = AppSettings.Load();
-                if (settings == null) return;
-                settings.RecordRecentModel(model);
-                settings.Save();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("记最近模型失败：" + ex.Message);
-            }
-        }
+        private static void RecordRecent(string model) => SettingsWrites.RecordRecent(model);
     }
 }

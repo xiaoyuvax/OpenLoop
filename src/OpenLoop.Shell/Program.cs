@@ -1,6 +1,7 @@
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
+using OpenLoop.Service.Web;
 using OpenLoop.Shell.Common;
 
 namespace OpenLoop.Shell
@@ -21,6 +22,10 @@ namespace OpenLoop.Shell
             // 命令行恢复（与 Windows 壳同一份实现）：界面/服务起不来时的两条出路
             if (RecoveryCli.IsRequested(args))
                 return RecoveryCli.Run(args);
+
+            // 状态存档（docs/DESIGN-STATE-HISTORY.md P1）：启动后与退出前各留一份全局快照
+            _ = System.Threading.Tasks.Task.Run(() => OpenLoop.Service.Storage.StateHistory.SnapshotNow("startup"));
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => OpenLoop.Service.Storage.StateHistory.SnapshotNow("exit");
 
             // 更新过的版本记在 current.json：先看它，再看随包 backends/（与 Windows 壳一致）
             var store = new VersionStore();
@@ -60,12 +65,22 @@ namespace OpenLoop.Shell
             // 壳自更新的 helper 靠这个标记判断「新壳真的起来了」
             OpenLoop.Service.Source.IterationRunner.MarkShellStarted();
 
+            using var web = new WebShellHost(new WebShellOptions { Mode = WebShellMode.Formal });
+            bool webStarted = web.Start();
+            if (webStarted) ShellRegistry.Register("shell", "", "OpenLoop", null, web.Endpoint);
+            using var shellBeat = webStarted
+                ? new System.Threading.Timer(_ => ShellRegistry.Heartbeat(null, null, null, null, web.Endpoint), null, 5000, 30000)
+                : null;
+
             if (infoA != null && infoI != null)
             {
                 Console.WriteLine($"[OpenLoop] A {infoA.Bus} · I {infoI.Bus}");
                 // 浏览器入口：?key= 换 Cookie（Web 界面与 bus 用同一把 key）。
                 string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
-                Console.WriteLine($"[OpenLoop] 界面 http://{infoA.Bus}/?key={key}");
+                if (webStarted)
+                    Console.WriteLine($"[OpenLoop] 界面 http://{web.Endpoint}/?key={key}");
+                else
+                    Console.WriteLine("[OpenLoop] Web 宿主未启动，看上面的日志");
                 Console.WriteLine("[OpenLoop] Ctrl+C / SIGTERM 退出");
             }
             else
@@ -75,7 +90,7 @@ namespace OpenLoop.Shell
 
             var stop = new ManualResetEventSlim();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => supervisor.StopAll();
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { web.Stop(); ShellRegistry.Unregister(); supervisor.StopAll(); };
             using var sigterm = OperatingSystem.IsWindows()
                 ? null
                 : System.Runtime.InteropServices.PosixSignalRegistration.Create(
@@ -86,6 +101,8 @@ namespace OpenLoop.Shell
                     });
 
             stop.Wait();
+            web.Stop();
+            ShellRegistry.Unregister();
             return 0;
         }
 
@@ -181,15 +198,31 @@ namespace OpenLoop.Shell
                     return 1;
                 }
 
+                string botName = Path.GetFileName(workspace.TrimEnd(Path.DirectorySeparatorChar));
+                using var web = new WebShellHost(new WebShellOptions
+                {
+                    Mode = WebShellMode.Bot,
+                    BotWorkspace = workspace,
+                    BotName = botName
+                });
+                bool webStarted = web.Start();
+                if (webStarted) ShellRegistry.Register("bot", workspace, botName, null, web.Endpoint);
+                using var shellBeat = webStarted
+                    ? new System.Threading.Timer(_ => ShellRegistry.Heartbeat(null, null, null, null, web.Endpoint), null, 5000, 30000)
+                    : null;
+
                 string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
                 Console.WriteLine($"[OpenBot] A {infoA.Bus}");
-                Console.WriteLine($"[OpenBot] 界面 http://{infoA.Bus}/?key={key}");
+                if (webStarted)
+                    Console.WriteLine($"[OpenBot] 界面 http://{web.Endpoint}/?key={key}");
+                else
+                    Console.WriteLine("[OpenBot] Web 宿主未启动，看上面的日志");
                 Console.WriteLine($"[OpenBot] 工作区 {workspace}");
                 Console.WriteLine("[OpenBot] Ctrl+C / SIGTERM 退出");
 
                 var stop = new ManualResetEventSlim();
                 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => { supervisor.StopAll(); ReleaseLease(workspace); };
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => { web.Stop(); ShellRegistry.Unregister(); supervisor.StopAll(); ReleaseLease(workspace); };
                 using var sigterm = OperatingSystem.IsWindows()
                     ? null
                     : System.Runtime.InteropServices.PosixSignalRegistration.Create(
@@ -200,6 +233,8 @@ namespace OpenLoop.Shell
                         });
 
                 stop.Wait();
+                web.Stop();
+                ShellRegistry.Unregister();
                 ReleaseLease(workspace);
                 return 0;
             }

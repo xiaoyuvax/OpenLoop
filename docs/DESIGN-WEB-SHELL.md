@@ -1,6 +1,6 @@
 # 设计：Web 宿主迁到壳进程（立项）
 
-> 状态：**设计，未实现**。日期：2026-12-17。
+> 状态：**设计，部分实现**（P2 设置写归壳已落盘，未换版验证）。日期：2026-12-17。
 > 关联：`docs/DESIGN-DUAL-PROCESS.md`（§6 现状：一套 wwwroot 两个宿主）、`docs/DESIGN-BOT-MODE.md`、`docs/DESIGN-ASSET-OWNERSHIP.md`（§2.1 壳不宿主 Web UI 的旧结论）、`docs/DESIGN-SETTINGS.md`（配置单写入口）、`docs/ARCHITECTURE.md` §13、`charter.md` §1。
 > 原则：壳归壳、A/I 归 agent；WinForms 壳与无头壳是同一份壳实现的两种形态，能力可互相替换，差异只在有无界面。
 
@@ -142,7 +142,7 @@
 | 阶段 | 内容 | 验证 |
 |---|---|---|
 | P1 | `WebShellHost` 只读代理：静态页 + capabilities + `/api/sessions*`、`/api/loop/*` 代理；设置写暂留 A/I；链式 `CaptureResolver` | 壳打印地址并起端口；浏览器打开能列会话/发消息；A 未起返回 503；WinForms Puppet 截图与 Web 页面截图并存 |
-| P2 | 设置写归壳：`/api/settings*`、`/api/image-profile`、模型/上下文/auto 副作用由壳处理，A/I 仅无活壳 Web 时回退；Bot 作用域走覆盖层 | Bot Web 改设置只动 `.openloop/settings.json`；全局 settings mtime 不变；并发改不丢（`DESIGN-SETTINGS` 测试） |
+| P2（已实现，未换版验证） | 设置写归壳：`/api/settings*`、`/api/image-profile`、模型/上下文/auto 副作用由壳处理，A/I 仅无活壳 Web 时回退；Bot 作用域走覆盖层 | Bot Web 改设置只动 `.openloop/settings.json`；全局 settings mtime 不变；并发改不丢（`DESIGN-SETTINGS` 测试） |
 | P3 | 资产与版本：`wwwroot` 上游双写 `[shell,a,i]` → 删 `DropShellWwwRoot` → 发布带资产；同步 `DESIGN-ASSET-OWNERSHIP.md` | 壳发布目录含 `wwwroot/`；改 wwwroot 文件触发壳版本节点变化（A/I 过渡期同样） |
 | P4 | 清理：A/I 移除 `WebUiHandler`/`WebPuppet`/`SettingsApiHandler` 与 `wwwroot` 发布（至少隔一版）；`LoopProxyHandler` 收敛为共用 `ApiProxyHandler`；版本图收敛 `[shell]` | A/I 端口不再响应 `/` 与 `/api/settings`；旧壳二进制不再有 Web 回退需求 |
 | P5 | 壳入口体验：WinForms「在浏览器打开」、URL 复制、端口冲突提示、文档同步（`ARCHITECTURE.md` §13、`DESIGN-DUAL-PROCESS.md` §6 注明现状被取代） | 人工打开 URL 可用；文档复核 |
@@ -151,9 +151,9 @@
 
 1. 静态页与 capabilities：正式 / Bot / 控制台 / 控制台 Bot 四种形态字段正确。
 2. 代理：A/I 未起 503；已起时 GET/POST/query/body/Content-Type 透传正确；Cookie 不透传；`X-OpenLoop-Key` 加上；路径前缀不串（`/api/sessions` 不误转 I）。
-3. 设置副作用：模型选择记 `RecentModels`；上下文上限写 `ModelProps`；生图档位写 `ImageProfile`；auto 开关写 `AutoEvolve`；在壳进程观测文件变化。
-4. 过渡回退：活壳 Web 存在时 A 的 `/api/settings` 不响应；壳退出/没有 Web 时 A 回退响应。
-5. Bot 作用域：Bot 壳（含无头 Bot）保存设置只写工作区覆盖层；全局 `settings.json` 不变。
+3. 设置副作用（已实现）：模型选择记 `RecentModels`；上下文上限写 `ModelProps`；生图档位写 `ImageProfile`；auto 开关写 `AutoEvolve`；在壳进程观测文件变化。`WebShellHostTests` 覆盖生图/上下文/auto。
+4. 过渡回退（部分实现）：活壳 Web 存在时 A/I 的 `SettingsWrites` 副作用跳过写盘；A 的 `/api/settings` Web 回退尚未屏蔽；壳退出/没有 Web 时保持现有写入。`SettingsWritesWebShellFallbackTests` 覆盖活壳跳过。
+5. Bot 作用域（已实现）：Bot 壳（含无头 Bot）保存设置只写工作区覆盖层；全局 `settings.json` 不变。Bot 壳不写 `AutoEvolve`/`RecentModels`，`WebShellHostTests` 覆盖。
 6. Puppet 共存：壳内 `PuppetUiActions.CaptureResolver` 对 `MainForm`（WinForms 控件）与 `WebUi`（页面截图）都解析成功；Web 页 `/api/puppet/actions` 返回本壳清单，Bot/控制台返回空清单。
 7. 多壳：正式壳 + Bot 壳同时在场，`shells.json` 两条 `WebEndpoint` 不同，各自页面可访问；`web.endpoint` 指向活壳。
 8. 资产：壳 Release 发布目录含 `wwwroot/index.html`、`app.js`、`style.css`；控制台壳发布同。

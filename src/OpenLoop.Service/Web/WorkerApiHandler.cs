@@ -57,9 +57,7 @@ namespace OpenLoop.Service.Web
             {
                 var body = ReadBody<ImageProfileRequest>(req);
                 if (body == null) return Json(req, new { ok = false }, 400);
-                var settings = AppSettings.Load();
-                settings.ImageProfile = body.Profile ?? "";
-                settings.Save();
+                SettingsWrites.SetImageProfile(body.Profile);
                 return Json(req, new { ok = true });
             }
 
@@ -177,7 +175,7 @@ namespace OpenLoop.Service.Web
                 });
             }
 
-            // Web 壳「会话」页右键 → 关系视图：前端按当前标签栏与运行态给出可见会话，
+            // Web 壳「会话」页右键 → 关系视图：前端按当前标签栏给出可见会话（与表格/平铺视图同一口径），
             // 后端只补 lineage 边并复用 SessionLineageGraph 的截断/去重（与 WinForms 同一份规则）。
             // 前端走 POST /api/sessions/lineage（挂在 sessions 下，与 turns / temp-artifacts 同一形状），
             // 这里同时认旧的 /api/lineage，免得两处路径漂移后关系视图直接 404。
@@ -427,19 +425,7 @@ namespace OpenLoop.Service.Web
                     var current = _host.Get(id);
                     if (body == null || current == null)
                         return Json(req, new { ok = false, error = "invalid body" }, 400);
-                    var settings = AppSettings.Load();
-                    var props = settings.PropsFor(current.Model);
-                    string key = settings.PropsKey(current.Model, settings.ProviderFor(current.Model)?.Name);
-                    if (body.Limit <= 0)
-                    {
-                        if (props != null) props.ContextLimit = 0;
-                    }
-                    else
-                    {
-                        if (props == null) settings.ModelProps[key] = props = new ModelProps();
-                        props.ContextLimit = body.Limit;
-                    }
-                    settings.Save();
+                    SettingsWrites.SetContextLimit(current.Model, body.Limit);
                     // 覆盖写进设置后立刻重算会话上限：否则 A 侧会话缓存的值不变，快照 ContextLimit 仍是旧档
                     if (current.ContextLimit > 0)
                         _host.SetModel(id, current.Model, current.Effort);
@@ -633,22 +619,9 @@ namespace OpenLoop.Service.Web
         }
 
         /// <summary>Web 壳选模型也算一次使用：与 WinForms 共用同一份 RecentModels。</summary>
-        private static void RecordRecent(string model)
-        {
-            try
-            {
-                var settings = AppSettings.Load();
-                if (settings == null) return;
-                settings.RecordRecentModel(model);
-                settings.Save();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("记最近模型失败：" + ex.Message);
-            }
-        }
+        private static void RecordRecent(string model) => SettingsWrites.RecordRecent(model);
 
-        /// <summary>关系视图请求体：前端算好的可见会话（标签栏开着的 ∪ 正在跑的）。</summary>
+        /// <summary>关系视图请求体：前端算好的可见会话（标签栏开着的）。</summary>
         private sealed class LineageRequest
         {
             public List<LineageNodeRequest> Nodes { get; set; }

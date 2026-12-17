@@ -164,6 +164,38 @@ public sealed class ShellRegistryTests
     }
 
     [Fact]
+    public void WebEndpoint_is_registered_looked_up_and_preserved_by_heartbeat()
+    {
+        Assert.Null(ShellRegistry.WebEndpointOf(0));
+        Assert.Null(ShellRegistry.WebEndpointOf(-1));
+
+        ShellRegistry.Register("shell", "", "OpenLoop", "127.0.0.1:9090", "127.0.0.1:9190");
+        try
+        {
+            var entry = ShellRegistry.Read().FirstOrDefault(e => e.Pid == Environment.ProcessId);
+            Assert.NotNull(entry);
+            Assert.Equal("127.0.0.1:9190", entry.WebEndpoint);
+            Assert.Equal("127.0.0.1:9190", ShellRegistry.WebEndpointOf(Environment.ProcessId));
+            Assert.Equal("127.0.0.1:9190", ShellRegistry.LiveWebEndpoint("shell"));
+            Assert.True(ShellRegistry.IsLiveWebEndpoint("127.0.0.1:9190"));
+
+            // 现有 4 参数心跳不带 WebEndpoint 时保留已登记的值
+            ShellRegistry.Heartbeat("127.0.0.1:9090", "shell", "", "OpenLoop");
+            Assert.Equal("127.0.0.1:9190", ShellRegistry.WebEndpointOf(Environment.ProcessId));
+
+            ShellRegistry.Heartbeat(null, null, null, null, "127.0.0.1:9191");
+            Assert.Equal("127.0.0.1:9191", ShellRegistry.WebEndpointOf(Environment.ProcessId));
+        }
+        finally
+        {
+            ShellRegistry.Unregister();
+        }
+
+        Assert.Null(ShellRegistry.WebEndpointOf(Environment.ProcessId));
+        Assert.False(ShellRegistry.IsLiveWebEndpoint("127.0.0.1:9190"));
+    }
+
+    [Fact]
     public void InstanceName_separates_formal_shell_from_bots()
     {
         // 多壳同时在场时实例名不能重复（DESIGN-BOT-MODE §2.6 第 3 条）

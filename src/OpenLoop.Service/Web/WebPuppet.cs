@@ -31,6 +31,8 @@ namespace OpenLoop.Service.Web
         private int _x, _y, _w, _h;
         private byte[] _png;
         private TaskCompletionSource _ready;
+        private Func<object, IPuppetCapture> _previousResolver;
+        private Func<object, IPuppetCapture> _resolver;
         private WebPageState _state = new();
 
         public WebPuppet(string busKey) => _busKey = busKey;
@@ -41,15 +43,22 @@ namespace OpenLoop.Service.Web
         public void Start()
         {
             PuppetKeyVault.SetKey(ResolveKey());
-            PuppetUiActions.CaptureResolver = instance =>
-                ReferenceEquals(instance, this) ? new PageCapture(this) : null;
+            var previous = PuppetUiActions.CaptureResolver;
+            _previousResolver = previous;
+            _resolver = instance => ReferenceEquals(instance, this)
+                ? new PageCapture(this)
+                : previous?.Invoke(instance);
+            PuppetUiActions.CaptureResolver = _resolver;
             PuppetRegistry.Register(this);
             AppLog.Info($"Web Puppet 已挂载：实例 {InstanceName}（与 Web/API 同端口，页面勾选后可截屏）");
         }
 
         public void Dispose()
         {
-            PuppetUiActions.CaptureResolver = null;
+            if (ReferenceEquals(PuppetUiActions.CaptureResolver, _resolver))
+                PuppetUiActions.CaptureResolver = _previousResolver;
+            _resolver = null;
+            _previousResolver = null;
             PuppetRegistry.Unregister(InstanceName);
         }
 
@@ -168,6 +177,18 @@ namespace OpenLoop.Service.Web
         /// </summary>
         private static string ShellManifest()
         {
+            if (string.Equals(PuppetBridge.SelfRole, "shell", StringComparison.OrdinalIgnoreCase))
+            {
+                var hub = PuppetBridge.LocalHub;
+                if (hub == null) return EmptyManifest;
+                string instance = string.IsNullOrWhiteSpace(PuppetBridge.LocalShellInstance)
+                    ? PuppetBridge.ShellInstance
+                    : PuppetBridge.LocalShellInstance;
+                var hubResponse = hub.GetAsync("/appagent/manifest", new { name = instance }).GetAwaiter().GetResult();
+                if (hubResponse.Status is >= 200 and < 300 && !string.IsNullOrEmpty(hubResponse.Body)) return hubResponse.Body;
+                throw new InvalidOperationException($"HTTP {hubResponse.Status}：{Clip(hubResponse.Body)}");
+            }
+
             var (endpoint, key) = ShellCredential();
             string url = (endpoint.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? endpoint : "http://" + endpoint)
                 .TrimEnd('/') + "/appagent/manifest?name=" + Uri.EscapeDataString(PuppetBridge.ShellInstance);
@@ -179,6 +200,8 @@ namespace OpenLoop.Service.Web
                 throw new InvalidOperationException($"HTTP {(int)response.StatusCode}：{Clip(text)}");
             return text;
         }
+
+        private const string EmptyManifest = "{\"appagent\":\"appagent/1.0\",\"actions\":[],\"state\":[]}";
 
         private static (string Endpoint, string Key) ShellCredential()
         {

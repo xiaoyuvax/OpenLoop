@@ -29,7 +29,8 @@ namespace OpenLoop.Service.Shell
         public static string PathFor => Path.Combine(AppPaths.RuntimeDir, "shells.json");
 
         /// <summary>登记自己（壳启动时调用）；<paramref name="puppetEndpoint"/> 供 A/I 精确取用。</summary>
-        public static void Register(string kind, string workspace, string name, string puppetEndpoint)
+        public static void Register(string kind, string workspace, string name, string puppetEndpoint,
+            string webEndpoint = null)
         {
             Mutate(list =>
             {
@@ -41,6 +42,7 @@ namespace OpenLoop.Service.Shell
                     Workspace = workspace ?? "",
                     Name = name ?? "",
                     PuppetEndpoint = puppetEndpoint ?? "",
+                    WebEndpoint = webEndpoint ?? "",
                     Machine = Environment.MachineName,
                     At = DateTimeOffset.Now.ToString("O")
                 });
@@ -54,7 +56,7 @@ namespace OpenLoop.Service.Shell
         /// 只刷不补的话，壳跑着跑着从清单里消失，A/I 与别的壳都再也找不到它。
         /// </summary>
         public static void Heartbeat(string puppetEndpoint = null, string kind = null,
-            string workspace = null, string name = null)
+            string workspace = null, string name = null, string webEndpoint = null)
         {
             Mutate(list =>
             {
@@ -74,6 +76,7 @@ namespace OpenLoop.Service.Shell
                 }
                 mine.At = DateTimeOffset.Now.ToString("O");
                 if (!string.IsNullOrWhiteSpace(puppetEndpoint)) mine.PuppetEndpoint = puppetEndpoint;
+                if (!string.IsNullOrWhiteSpace(webEndpoint)) mine.WebEndpoint = webEndpoint;
                 return list;
             });
         }
@@ -120,6 +123,21 @@ namespace OpenLoop.Service.Shell
             try
             {
                 return Read().FirstOrDefault(e => e.Pid == pid)?.PuppetEndpoint;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>按 pid 取那个壳的 Web 端点；没登记或为空返回 null。</summary>
+        public static string WebEndpointOf(int pid)
+        {
+            if (pid <= 0) return null;
+            try
+            {
+                string endpoint = Read().FirstOrDefault(e => e.Pid == pid)?.WebEndpoint;
+                return string.IsNullOrWhiteSpace(endpoint) ? null : endpoint;
             }
             catch
             {
@@ -224,6 +242,40 @@ namespace OpenLoop.Service.Shell
             }
         }
 
+        /// <summary>活壳清单里第一个登记了 Web 端点的壳（默认优先正式壳）；没有返回 null。</summary>
+        public static string LiveWebEndpoint(string preferKind = "shell", int exclude = 0)
+        {
+            try
+            {
+                var live = Read()
+                    .Where(e => e.Pid != exclude && !string.IsNullOrWhiteSpace(e.WebEndpoint))
+                    .ToList();
+                var preferred = string.IsNullOrWhiteSpace(preferKind)
+                    ? null
+                    : live.FirstOrDefault(e => string.Equals(e.Kind, preferKind, StringComparison.OrdinalIgnoreCase));
+                return (preferred ?? live.FirstOrDefault())?.WebEndpoint;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>这个 Web 端点是不是某个活壳的。</summary>
+        public static bool IsLiveWebEndpoint(string endpoint)
+        {
+            if (string.IsNullOrWhiteSpace(endpoint)) return false;
+            try
+            {
+                return Read().Any(e => !string.IsNullOrWhiteSpace(e.WebEndpoint)
+                    && string.Equals(e.WebEndpoint.Trim(), endpoint.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static IReadOnlyList<Entry> Read()
         {
             try
@@ -305,6 +357,7 @@ namespace OpenLoop.Service.Shell
             public string Workspace { get; set; }
             public string Name { get; set; }
             public string PuppetEndpoint { get; set; }
+            public string WebEndpoint { get; set; }
             public string Machine { get; set; }
             public string At { get; set; }
         }
