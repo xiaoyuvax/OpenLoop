@@ -507,7 +507,7 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>
         /// 上游自己压过上下文，就说明这次的 prompt 已超过它实际收得下的量：按「挂住」同一口径学下来
-        /// （记住一半，只降不升），本轮立刻提前压缩，同模型 auto 档跨轮也生效。
+        /// （实测值 × LearnedRatio，只降不升），本轮立刻提前压缩，同模型跨轮也生效。
         /// </summary>
         private static void LearnUpstreamCompaction(AgentRunContext context, int tokens)
         {
@@ -517,9 +517,9 @@ namespace OpenLoop.Core.Agent
             if (string.IsNullOrEmpty(model)) return;
 
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, tokens);
-            int half = tokens / 2;
-            if (half > 0 && (context.ContextLimit <= 0 || half < context.ContextLimit))
-                context.ContextLimit = half;
+            int learned = (int)Math.Round(tokens * OpenLoop.Core.OpenCode.OpenCodeStallBudget.LearnedRatio);
+            if (learned > 0 && (context.ContextLimit <= 0 || learned < context.ContextLimit))
+                context.ContextLimit = learned;
         }
 
         /// <summary>

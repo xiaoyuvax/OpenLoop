@@ -108,16 +108,17 @@ namespace OpenLoop.Service.Tests
             // 自动档位仍按学到的值收紧
             Assert.Equal(200_000, ModelCatalog.ContextLimit(model, new AppSettings()));
 
-            // 挂住那次学到的（prompt 的一半）更小时也生效，两条来源取小
+            // 挂住学到的（实测 × 95% = 285_000）比错误文案学到的 200_000 大：自动档两条取小，仍是 200_000
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 300_000);
-            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, new AppSettings()));
+            Assert.Equal(200_000, ModelCatalog.ContextLimit(model, new AppSettings()));
 
             // 更大的报错值不会把窗口放大
             OpenLoop.Core.Agent.LearnedContextLimit.Learn(model, 900_000);
             Assert.Equal(200_000, OpenLoop.Core.Agent.LearnedContextLimit.Limit(model));
-            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, new AppSettings()));
+            // 自动档：错误文案学到的 200_000 比 stall 的 285_000 更小，取小
+            Assert.Equal(200_000, ModelCatalog.ContextLimit(model, new AppSettings()));
             // 上游实际压过/挂过是事实：显式覆盖的生效窗口也要被它收紧（下拉仍显示覆盖值）
-            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(285_000, ModelCatalog.ContextLimit(model, settings));
             Assert.Equal(400_000, ModelCatalog.OverriddenLimit(model, settings));
         }
 
@@ -149,8 +150,8 @@ namespace OpenLoop.Service.Tests
             };
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 200_000);
 
-            Assert.Equal(100_000, ModelCatalog.ContextLimit(model, new AppSettings()));
-            Assert.Equal(100_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(190_000, ModelCatalog.ContextLimit(model, new AppSettings()));
+            Assert.Equal(190_000, ModelCatalog.ContextLimit(model, settings));
             Assert.Equal(400_000, ModelCatalog.OverriddenLimit(model, settings));
         }
 

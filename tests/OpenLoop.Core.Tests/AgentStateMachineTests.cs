@@ -526,7 +526,7 @@ namespace OpenLoop.Core.Tests
             Assert.True(state.Result.Compaction.Before > state.Result.Compaction.After);
         }
 
-        /// <summary>上游自己压过上下文时，把这次 prompt 记成该模型的实际上限（一半），本轮立刻收紧。</summary>
+        /// <summary>上游自己压过上下文时，把这次 prompt 记成该模型的实际上限（实测 × LearnedRatio），本轮立刻收紧。</summary>
         [Fact]
         public async Task Upstream_compaction_learns_smaller_context_limit()
         {
@@ -545,7 +545,9 @@ namespace OpenLoop.Core.Tests
             await new InferenceStep().RunAsync(state, context, CancellationToken.None);
 
             Assert.True(context.ContextLimit < 1_000_000);
-            Assert.True(context.ContextLimit <= AgentContext.EstimateTokens(messages) / 2 + 1);
+            int expected = (int)Math.Round(AgentContext.EstimateTokens(messages)
+                * OpenLoop.Core.OpenCode.OpenCodeStallBudget.LearnedRatio);
+            Assert.Equal(expected, context.ContextLimit);
             Assert.True(OpenLoop.Core.OpenCode.OpenCodeStallBudget.Limit(model) > 0);
         }
 

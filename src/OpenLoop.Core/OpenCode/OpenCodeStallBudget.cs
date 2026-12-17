@@ -6,7 +6,9 @@ namespace OpenLoop.Core.OpenCode
     /// <summary>
     /// 每个模型「上游此刻真收得下」的 prompt 规模。模型自报的窗口（免费模型可报 100 万）
     /// 只是名义值：超了上游不报错，而是自己压缩上下文，然后很久没有任何输出。
-    /// 所以只能从挂住的那一刻往回学：记住那次 prompt 的一半，之后同模型压缩得更早；
+    /// 所以只能从挂住的那一刻往回学：那次 prompt 就是实测上限，按 <see cref="LearnedRatio"/> 取用，
+    /// 之后同模型压缩线落在这个上限之下（<c>AgentPolicy.CompressAt</c> = 0.8 &lt; 0.95），
+    /// 宿主先于上游压缩，不必再去取上游的摘要。
     /// 只降不升，进程重启后重新学。
     /// </summary>
     public static class OpenCodeStallBudget
@@ -16,6 +18,12 @@ namespace OpenLoop.Core.OpenCode
 
         /// <summary>撞过一次之后，同模型后续调用的空闲上限（秒）：不必再等满默认的十分钟。</summary>
         public const int StallIdleSeconds = 180;
+
+        /// <summary>
+        /// 实测上限的取用比例：实测 prompt 是「这么大就收不下」的上界，学 95% 留 5% 余量。
+        /// 必须大于 <c>AgentPolicy.CompressAt</c>（0.8），否则宿主还没到压缩线就先被上游压了。
+        /// </summary>
+        public const double LearnedRatio = 0.95;
 
         /// <summary>
         /// 记下「这么大的 prompt 挂住了」。小于 <see cref="AlwaysFitsTokens"/> 的 prompt
@@ -28,7 +36,7 @@ namespace OpenLoop.Core.OpenCode
             // 空闲收紧与规模无关：额度排队、上游卡住都该更早收场。
             Idle[key] = StallIdleSeconds;
             if (tokens <= AlwaysFitsTokens) return;
-            int limit = tokens / 2;
+            int limit = (int)Math.Round(tokens * LearnedRatio);
             Learned.AddOrUpdate(key, limit, (_, old) => Math.Min(old, limit));
         }
 
