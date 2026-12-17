@@ -2467,8 +2467,8 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             onHurry: () => act('messages',
               { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] },
               t('已插队，本轮收尾后立刻发送')),
-            // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 60）
-            stepsHint: snapshot?.stepsHint ?? 60,
+            // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 100）
+            stepsHint: snapshot?.stepsHint ?? 100,
             // 本轮耗时：与 WinForms 同一条信息（胶囊上显示「N 步 · M 分钟」）
             roundSeconds: snapshot?.roundSeconds || 0
           }))),

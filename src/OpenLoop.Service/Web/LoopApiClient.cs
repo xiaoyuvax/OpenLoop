@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Loop;

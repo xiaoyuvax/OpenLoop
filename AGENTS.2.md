@@ -156,6 +156,7 @@
 - 新增 `ChatFlowControl` 必须在 `InitializeComponent()` 后、`Bind` 前显式设 `ChatFont`——它不是 `Control.Font`，字体遍历/`Font` 赋值不会自动覆盖。
 - 给 `FastColoredTextBox` 赋比例字体（雅黑/Segoe 等非等宽）前必须先设 `AllowProportionalFont = true`：FCTB 2.19.2 起构造期 `SetFont` 直接抛异常，整个视图构造失败（会话/Loop tab 打不开）；等宽代码场景（Consolas）不受影响。
 - 新控件的颜色统一从 `UiStyle` 取，不写死 `Color.X`；自绘控件跟随主题。
+- 容器底色不能留系统默认 `Control` 色：`Panel`/`TableLayoutPanel`/`FlowLayoutPanel`/`SplitterPanel`/`TabPage`/`UserControl` 都不继承父容器底色，深色主题下 resize 新露出的区域会先刷一块浅灰再被子控件盖住（看起来就是闪白；系统深色模式时浅色主题反过来闪深色）。启动时 `UiStyle.InstallBackgroundDefaults()`（`Program` / `BotShell` 各一次）在首个 Idle 把仍是默认色的容器改成父容器色，并靠 `ControlAdded` 覆盖后加的子控件；普通控件（`Button`/`Label`）不改（会把默认深色文字压成看不清）。
 - 聊天区消息对齐：用户消息靠右、正文块宽度封顶行宽一半（文字在块内左对齐），助手消息贴左占满整行；行内不显示「用户 / AI」角色标注，靠左右位置区分。
 - 聊天区链接分流（`ChatPathActions` + 各视图 `OnChatLinkClicked`）：网址 → 右侧「网页」内置浏览器；目录 → 直接用资源管理器打开；文本 → 右侧「文件」页（同一个页换内容，不叠 tab）；其余文件（二进制/过大/解码失败）→ 问一句再用系统默认程序打开。
 - 聊天区 markdown 表格标签（`ChatMarkdown.FindTables` + `ChatMessageRow` 的 gutter 标签）：标签只画在左侧边条（行号 gutter 那条竖线壳里），不在文本区浮动；判据要严（表头与分隔线都含 `|`、列数相同、至少两列、跳过围栏与 4 格缩进代码块），渲染后定位还要「整行表头各格 + 下一行分隔线」双判据。点击回传的是被点的那一张表（`ChatTableAppClickedEventArgs.Text`），宿主不要再对整条正文调 `ExtractFirstTable`。提示只跟着标签矩形走，不给整个正文控件挂 tooltip。

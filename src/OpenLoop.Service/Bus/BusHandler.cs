@@ -210,7 +210,7 @@ namespace OpenLoop.Service.Bus
             try
             {
                 using (var json = new Utf8JsonWriter(writer))
-                    JsonSerializer.Serialize(json, value, BusProtocol.Json);
+                    Puppet.Core.Serialization.Json.Serialize(json, value, BusProtocol.Json);
                 return writer.ToArrayAndReturn();
             }
             catch

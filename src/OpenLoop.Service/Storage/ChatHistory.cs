@@ -191,22 +191,23 @@ namespace OpenLoop.Service.Storage
 
         /// <summary>
         /// 护栏注入的「（系统提示）…」消息（步数/耗时提醒、检查点强制提示等）只进 transcript，
-        /// 界面看不到，用户以为从未触发（F-68ad7d3b）。轮末把 transcript 里这类 user 消息折成
-        /// 一条宿主提示行（Kind=host，界面标签「宿主提示」）挂到轮次 Notes：落盘后重开也在。
+        /// 界面看不到，用户以为从未触发（F-68ad7d3b）。收尾时把本轮这类消息折成宿主提示行
+        /// （Kind=host，界面标签「宿主提示」）挂到轮次 Notes：落盘后重开也在。
+        /// 提示带到达步号：界面按步把它插在思维链中间，不堆到轮末。
         /// </summary>
-        /// <param name="from">本轮新增消息的起点（开轮时带进来的历史条数）：transcript 里带着整段历史，
-        /// 从 0 扫会把前几轮已经折过的提示再折一遍，界面就出现两条一模一样的「没有返回正文」。</param>
-        public static void AppendSystemHintNotes(List<ChatNoteEntry> notes, IReadOnlyList<OpenLoop.Core.Messages.LlmMessage> transcript, int from = 0)
+        public static void AppendSystemHintNotes(List<ChatNoteEntry> notes, IReadOnlyList<AgentSystemHint> hints)
         {
-            if (notes == null || transcript == null || transcript.Count == 0) return;
-            for (int i = Math.Max(0, Math.Min(from, transcript.Count)); i < transcript.Count; i++)
+            if (notes == null || hints == null) return;
+            foreach (var hint in hints)
             {
-                var message = transcript[i];
-                if (message == null || !string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)) continue;
-                string text = message.Content ?? "";
-                if (!text.StartsWith("（系统提示", StringComparison.Ordinal)) continue;
-                if (notes.Any(n => string.Equals(n.Text, text, StringComparison.Ordinal))) continue;
-                notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
+                if (string.IsNullOrEmpty(hint?.Text)) continue;
+                if (notes.Any(n => string.Equals(n.Text, hint.Text, StringComparison.Ordinal))) continue;
+                notes.Add(new ChatNoteEntry
+                {
+                    Text = hint.Text,
+                    Kind = "host",
+                    Step = hint.Step > 0 ? hint.Step : null
+                });
             }
         }
 

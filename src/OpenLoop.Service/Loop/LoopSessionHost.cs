@@ -296,7 +296,7 @@ namespace OpenLoop.Service.Loop
 
             // 冷启动（Web 打开旧会话）：标题在 loops.json 里，快照也要带，否则页头丢标题
             var ledger = LoopLedgerList()
-                .FirstOrDefault(i => LoopLedgerRef_SamePath(i.Workspace, session.Workspace)
+                .FirstOrDefault(i => LoopLedger.SamePath(i.Workspace, session.Workspace)
                                      && string.Equals(i.Id, session.Id, StringComparison.Ordinal));
             session.Title = ledger.Title;
             // 开始时间取账本里首次登账那一刻（旧账本没有这一项就留建会话时刻）：详情页「开始」

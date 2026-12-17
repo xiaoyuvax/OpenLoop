@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Runtime.CompilerServices;
+using System.Windows.Forms;
 
 namespace OpenLoop.App
 {
@@ -51,6 +53,63 @@ namespace OpenLoop.App
             "grayblue" => AppTheme.GrayBlue,
             _ => AppTheme.Light
         };
+
+        private static readonly ConditionalWeakTable<Form, object> ThemedForms = new();
+        private static readonly ConditionalWeakTable<Control, object> Hooked = new();
+
+        /// <summary>窗体现在空闲时把仍是系统默认 Control 色的控件改成父容器底色（深浅主题都对齐底层初始色）；后加的子控件经 ControlAdded 同样处理。</summary>
+        public static void InstallBackgroundDefaults()
+        {
+            Application.Idle += (_, _) =>
+            {
+                foreach (Form form in Application.OpenForms)
+                {
+                    if (form.IsDisposed || ThemedForms.TryGetValue(form, out _)) continue;
+                    ThemedForms.Add(form, form);
+                    InheritDefaultBackColor(form);
+                }
+            };
+        }
+
+        /// <summary>
+        /// WinForms 容器（Panel/TableLayoutPanel/FlowLayoutPanel/SplitterPanel/TabPage/UserControl…）默认 BackColor 是系统
+        /// Control 色，不会继承父容器：深色主题下它就是一块浅灰，resize 新露出的区域先被它刷出来、随后才被子控件盖住，
+        /// 看起来就是闪白；系统深色模式时反过来浅色主题会闪深色。父容器先处理成主题色，再让子容器继承它。
+        /// 只改容器：普通控件（Button/Label）的默认 Control 底改了会把默认深色文字压成看不清。
+        /// </summary>
+        internal static void InheritDefaultBackColor(Control control)
+        {
+            if (Hooked.TryGetValue(control, out _))
+            {
+                ApplyDefault(control);
+                return;
+            }
+            Hooked.Add(control, control);
+            control.ControlAdded += OnControlAdded;
+            ApplyDefault(control);
+            foreach (Control child in control.Controls) InheritDefaultBackColor(child);
+        }
+
+        private static void ApplyDefault(Control control)
+        {
+            if (control is not (Panel or Form or UserControl or GroupBox)) return;
+            if (control.BackColor == Control.DefaultBackColor)
+                control.BackColor = NearestOpaque(control.Parent) ?? Surface;
+        }
+
+        private static void OnControlAdded(object sender, ControlEventArgs e)
+        {
+            if (e.Control == null) return;
+            InheritDefaultBackColor(e.Control);
+        }
+
+        /// <summary>向上找最近一个不透明的底色：父链上有 Color.Transparent 时不能直接照抄（不支持透明底的控件会抛异常）。</summary>
+        private static Color? NearestOpaque(Control control)
+        {
+            for (var c = control; c != null; c = c.Parent)
+                if (!c.BackColor.IsEmpty && c.BackColor != Color.Transparent) return c.BackColor;
+            return null;
+        }
 
         public static void Apply(AppTheme theme)
         {

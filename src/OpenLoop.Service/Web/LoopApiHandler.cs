@@ -715,7 +715,7 @@ namespace OpenLoop.Service.Web
         {
             req.Response.Headers.Set("Content-Type", "application/json; charset=utf-8");
             req.Response.Headers.Set("Cache-Control", "no-store");
-            req.Response.Buffer = JsonSerializer.SerializeToUtf8Bytes(value, BusProtocol.Json);
+            req.Response.Buffer = Puppet.Core.Serialization.Json.SerializeToUtf8Bytes(value, BusProtocol.Json);
             if (status != 0) req.Response.StatusCode = status;
             return true;
         }

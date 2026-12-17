@@ -60,7 +60,7 @@ namespace OpenLoop.Core.Store
 
         public const int DefaultSessionIdleMinutes = 30;
         public const int DefaultFlashInterval = 500;
-        public const int DefaultStepsHint = 60;
+        public const int DefaultStepsHint = 100;
         public const int DefaultStepsHintMinutes = 10;
 
         /// <summary>无新信息停滞：连续多少批工具结果与历史重复就算停滞（与写不写代码无关）。</summary>

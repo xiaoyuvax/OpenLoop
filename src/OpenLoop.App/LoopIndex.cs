@@ -1,6 +1,5 @@
 using System.Globalization;
-using System.Text.Json;
-using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Loop;
 
 namespace OpenLoop.App
 {
@@ -13,7 +12,7 @@ namespace OpenLoop.App
         /// <summary>标题只是建会话时的占位（「反馈 15:19」）：自动总结可以覆盖，不算已有标题。</summary>
         public bool Seed { get; init; }
 
-        public const string LegacyId = "loop";
+        public const string LegacyId = LoopLedgerEntry.LegacyId;
 
         [System.Text.Json.Serialization.JsonIgnore]
         public string SessionId => string.IsNullOrWhiteSpace(Id) ? LegacyId : Id;
@@ -22,65 +21,75 @@ namespace OpenLoop.App
     /// <summary>
     /// Loop 会话小账本：对话正文仍按「工作区|会话 id」存，这里只记有哪些 Loop 会话，
     /// 供项目列表底部的 [Loop] 页列出全部。同一个工作区可以有多条（新建会话 = 新 id = 新对话）。
+    /// 落盘与跨进程锁在 <see cref="LoopLedger"/>（与 I 共用同一份实现，F-2fc11012）。
     /// </summary>
     internal static class LoopIndex
     {
-        private static string FilePath => Path.Combine(AppPaths.DataRoot, "loops.json");
-
         public static void Touch(string workspace, string sessionId, int? steps = null)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
-            try
+            LoopLedger.Mutate(items =>
             {
-                var items = List();
-                var existing = items.FirstOrDefault(i => Same(i, workspace, id));
-                items = items.Where(i => !Same(i, workspace, id)).ToList();
+                var existing = LoopLedger.Find(items, workspace, id);
                 // 开始时间只在首次登账时取一次：Touch 每轮都会走到，不能每轮刷新，否则「开始」跟着往前跑
                 var started = existing?.StartedAt ?? default;
                 if (started == default) started = DateTimeOffset.Now;
-                items.Add(new LoopRef(workspace, DateTimeOffset.Now, id, existing?.Title,
-                    steps ?? existing?.Steps ?? 0, started) { Seed = existing?.Seed ?? false });
-                Write(items);
-            }
-            catch
-            {
-            }
+                items.Remove(existing);
+                items.Add(new LoopLedgerEntry
+                {
+                    Workspace = workspace,
+                    UpdatedAt = DateTimeOffset.Now,
+                    Id = id,
+                    Title = existing?.Title,
+                    Steps = steps ?? existing?.Steps ?? 0,
+                    StartedAt = started,
+                    Seed = existing?.Seed ?? false
+                });
+                return items;
+            });
         }
 
         /// <summary>旧小账本没有步数：每份对话文件读一次取最后一轮步数写回（不动最后活动时间）。</summary>
         public static int BackfillSteps()
         {
-            var items = List();
-            int filled = 0;
-            for (int i = 0; i < items.Count; i++)
+            var items = LoopLedger.Read();
+            if (items == null) return 0;
+            var found = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
             {
-                var item = items[i];
                 if (item.Steps > 0 || string.IsNullOrWhiteSpace(item.Workspace)) continue;
                 int steps = OpenLoop.Service.Storage.ChatHistory.Read(item.Workspace, item.SessionId)
                     .LastOrDefault()?.Steps ?? 0;
-                if (steps <= 0) continue;
-                items[i] = item with { Steps = steps };
-                filled++;
+                if (steps > 0) found[Key(item.Workspace, item.SessionId)] = steps;
             }
-            if (filled > 0) Write(items);
+
+            if (found.Count == 0) return 0;
+            int filled = 0;
+            LoopLedger.Mutate(current =>
+            {
+                foreach (var item in current)
+                {
+                    if (item.Steps > 0) continue;
+                    if (!found.TryGetValue(Key(item.Workspace, item.SessionId), out int steps)) continue;
+                    item.Steps = steps;
+                    filled++;
+                }
+                return filled > 0 ? current : null;
+            });
             return filled;
         }
 
         /// <summary>会话开始时间（首次登账那一刻）；旧账本没有这一项时返回 null。</summary>
         public static DateTimeOffset? StartedAt(string workspace, string sessionId)
         {
-            string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
-            var item = List().FirstOrDefault(i => Same(i, workspace, id));
+            var item = LoopLedger.Find(LoopLedger.Read(), workspace, sessionId);
             return item == null || item.StartedAt == default ? null : item.StartedAt;
         }
 
         /// <summary>总结出来的标题：存在小账本里，重开这个 Loop 会话时页头直接用它。</summary>
         public static string Title(string workspace, string sessionId)
-        {
-            string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
-            return List().FirstOrDefault(i => Same(i, workspace, id))?.Title;
-        }
+            => LoopLedger.Find(LoopLedger.Read(), workspace, sessionId)?.Title;
 
         /// <summary>真正总结出来的标题：有它就不再自动覆盖（新会话开跑 5 秒那次除外）。</summary>
         public static bool HasTitle(string workspace, string sessionId)
@@ -91,8 +100,7 @@ namespace OpenLoop.App
         /// <summary>标题是建会话时的占位（「反馈 15:19」「转交 09:05」）：自动总结可以盖掉它。</summary>
         public static bool IsSeedTitle(string workspace, string sessionId)
         {
-            string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
-            var item = List().FirstOrDefault(i => Same(i, workspace, id));
+            var item = LoopLedger.Find(LoopLedger.Read(), workspace, sessionId);
             return item != null && (item.Seed || LooksSeeded(item.Title));
         }
 
@@ -105,61 +113,98 @@ namespace OpenLoop.App
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
-            try
+            LoopLedger.Mutate(items =>
             {
-                var items = List();
-                var existing = items.FirstOrDefault(i => Same(i, workspace, id));
+                var existing = LoopLedger.Find(items, workspace, id);
                 if (existing == null)
                 {
-                    items.Add(new LoopRef(workspace, DateTimeOffset.Now, id, title) { Seed = seed, StartedAt = DateTimeOffset.Now });
+                    items.Add(new LoopLedgerEntry
+                    {
+                        Workspace = workspace,
+                        UpdatedAt = DateTimeOffset.Now,
+                        Id = id,
+                        Title = title,
+                        Seed = seed,
+                        StartedAt = DateTimeOffset.Now
+                    });
                 }
                 else
                 {
-                    items[items.IndexOf(existing)] = existing with { Title = title, Seed = seed };
+                    existing.Title = title;
+                    existing.Seed = seed;
                 }
-                Write(items);
-            }
-            catch
-            {
-            }
+                return items;
+            });
         }
 
         public static void Remove(string workspace, string sessionId)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return;
             string id = string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId;
-            try
+            LoopLedger.Mutate(items =>
             {
-                Write(List().Where(i => !Same(i, workspace, id)).ToList());
-            }
-            catch
-            {
-            }
+                int before = items.Count;
+                items = items.Where(i => !LoopLedger.SamePath(i.Workspace, workspace)
+                    || !string.Equals(i.SessionId, id, StringComparison.Ordinal)).ToList();
+                return items.Count == before ? null : items;
+            });
         }
 
         public static List<LoopRef> List()
         {
-            try
+            // 幽灵登记不列：工作区目录与对话文件都不在的条目，只会让 [Loop] 列表堆满打不开的
+            // 空壳（F-b974e732：孤儿文件清理只删 chats 文件、没删登记）。0 步空会话文件不存在
+            // 但工作区还在，是正常的新建未跑会话，保留。
+            return (LoopLedger.Read() ?? []).Where(i => !IsGhost(i)).Select(ToRef).ToList();
+        }
+
+        /// <summary>
+        /// I 的实时会话清单回补（F-2fc11012）：壳每 3 秒能列出 I 内存里的会话，但只读不补——
+        /// 账本被别的进程覆盖后，I 一退出这些会话就整批从 [Loop] 列表消失。这里把账本里没有的补登记。
+        /// </summary>
+        public static int Register(IEnumerable<(string Workspace, string Id)> sessions)
+        {
+            var current = LoopLedger.Read();
+            if (current == null) return 0;   // 读不到账本不猜，等它可读再说
+            var known = current.Select(i => Key(i.Workspace, i.SessionId))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = (sessions ?? [])
+                .Where(s => !string.IsNullOrWhiteSpace(s.Workspace) && !string.IsNullOrWhiteSpace(s.Id))
+                .GroupBy(s => Key(s.Workspace, s.Id), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .Where(s => !known.Contains(Key(s.Workspace, s.Id)))
+                .Select(s => (s.Workspace, s.Id,
+                    Steps: OpenLoop.Service.Storage.ChatHistory.Read(s.Workspace, s.Id)
+                        .LastOrDefault()?.Steps ?? 0))
+                .ToList();
+            if (missing.Count == 0) return 0;
+            int added = 0;
+            LoopLedger.Mutate(items =>
             {
-                if (!File.Exists(FilePath)) return [];
-                var items = JsonSerializer.Deserialize<List<LoopRef>>(File.ReadAllText(FilePath))
-                            ?? [];
-                // 幽灵登记不列：工作区目录与对话文件都不在的条目，只会让 [Loop] 列表堆满打不开的
-                // 空壳（F-b974e732：孤儿文件清理只删 chats 文件、没删登记）。0 步空会话文件不存在
-                // 但工作区还在，是正常的新建未跑会话，保留。
-                return items.Where(i => !IsGhost(i)).ToList();
-            }
-            catch
-            {
-                return [];
-            }
+                int start = added;
+                foreach (var (workspace, id, steps) in missing)
+                {
+                    if (LoopLedger.Find(items, workspace, id) != null) continue;
+                    items.Add(new LoopLedgerEntry
+                    {
+                        Workspace = workspace,
+                        UpdatedAt = DateTimeOffset.Now,
+                        Id = id,
+                        Steps = steps,
+                        StartedAt = DateTimeOffset.Now
+                    });
+                    added++;
+                }
+                return added > start ? items : null;
+            });
+            return added;
         }
 
         /// <summary>幽灵登记 = 工作区目录与对话文件都不存在，或工作区本身是测试临时目录
         /// （.openloop\tmp\temp 下，collab/队列/会话探针产物）。临时目录的登记是测试残留，
         /// 文件即使还在也不该出现在 [Loop] 列表（F-b974e732：换版后 MigrateOrphans 会按 lineage
         /// 把这类「有文件没登记」的测试会话补回 loops.json，列表重新堆满打不开的空壳）。</summary>
-        private static bool IsGhost(LoopRef item)
+        private static bool IsGhost(LoopLedgerEntry item)
         {
             if (string.IsNullOrWhiteSpace(item?.Workspace)) return true;
             if (IsTempWorkspace(item.Workspace)) return true;
@@ -178,18 +223,14 @@ namespace OpenLoop.App
         /// </summary>
         public static int PruneGhosts()
         {
-            try
+            int removed = 0;
+            LoopLedger.Mutate(items =>
             {
-                var items = JsonSerializer.Deserialize<List<LoopRef>>(File.ReadAllText(FilePath)) ?? [];
                 var kept = items.Where(i => !IsGhost(i)).ToList();
-                if (kept.Count == items.Count) return 0;
-                Write(kept);
-                return items.Count - kept.Count;
-            }
-            catch
-            {
-                return 0;
-            }
+                removed = items.Count - kept.Count;
+                return removed > 0 ? kept : null;
+            });
+            return removed;
         }
 
         /// <summary>
@@ -201,40 +242,47 @@ namespace OpenLoop.App
         /// </summary>
         public static int MigrateOrphans()
         {
-            var items = List();
-            var seen = items.Select(i => i.SessionId).ToHashSet(StringComparer.Ordinal);
             var index = OpenLoop.Service.Storage.ChatHistory.Index()
                 .Where(e => e?.Id != null)
                 .GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var links = OpenLoop.Service.Storage.SessionLineage.All().ToList();
             int added = 0;
-            foreach (var link in OpenLoop.Service.Storage.SessionLineage.All())
+            LoopLedger.Mutate(items =>
             {
-                string id = link?.Id?.Trim();
-                string workspace = link?.Workspace?.Trim();
-                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(workspace)) continue;
-                // 只认 Loop 会话的 id 形状：lineage 里 Worker 会话更多，不能把它们的对话搬进 Loop 账本
-                if (!IsLoopId(id)) continue;
-                // 测试临时工作区（.openloop\tmp\temp 下的 openloop-* 目录）不补：这些是单测/探针/协作
-                // 测试会话，补回来只会让 [Loop] 列表堆满打不开的空壳（F-b974e732）
-                if (IsTempWorkspace(workspace)) continue;
-                if (seen.Contains(id)) continue;
-                if (!OpenLoop.Service.Storage.ChatHistory.Exists(workspace, id)) continue;
+                var seen = items.Select(i => i.SessionId).ToHashSet(StringComparer.Ordinal);
+                int start = added;
+                foreach (var link in links)
+                {
+                    string id = link?.Id?.Trim();
+                    string workspace = link?.Workspace?.Trim();
+                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(workspace)) continue;
+                    // 只认 Loop 会话的 id 形状：lineage 里 Worker 会话更多，不能把它们的对话搬进 Loop 账本
+                    if (!IsLoopId(id)) continue;
+                    // 测试临时工作区（.openloop\tmp\temp 下的 openloop-* 目录）不补：这些是单测/探针/协作
+                    // 测试会话，补回来只会让 [Loop] 列表堆满打不开的空壳（F-b974e732）
+                    if (IsTempWorkspace(workspace)) continue;
+                    if (seen.Contains(id)) continue;
+                    if (!OpenLoop.Service.Storage.ChatHistory.Exists(workspace, id)) continue;
 
-                index.TryGetValue(id, out var entry);
-                var updated = entry != null && entry.UpdatedAt != default ? entry.UpdatedAt : MtimeOf(workspace, id);
-                if (updated == default) updated = DateTime.UtcNow;
-                var started = entry != null && entry.CreatedAt != default ? entry.CreatedAt : updated;
-                items.Add(new LoopRef(workspace, new DateTimeOffset(DateTime.SpecifyKind(updated, DateTimeKind.Utc)),
-                    id, entry?.Title, entry?.Steps ?? 0,
-                    new DateTimeOffset(DateTime.SpecifyKind(started, DateTimeKind.Utc))));
-                seen.Add(id);
-                added++;
-            }
-            if (added > 0)
-            {
-                try { Write(items); } catch { return 0; }
-            }
+                    index.TryGetValue(id, out var entry);
+                    var updated = entry != null && entry.UpdatedAt != default ? entry.UpdatedAt : MtimeOf(workspace, id);
+                    if (updated == default) updated = DateTime.UtcNow;
+                    var started = entry != null && entry.CreatedAt != default ? entry.CreatedAt : updated;
+                    items.Add(new LoopLedgerEntry
+                    {
+                        Workspace = workspace,
+                        UpdatedAt = new DateTimeOffset(DateTime.SpecifyKind(updated, DateTimeKind.Utc)),
+                        Id = id,
+                        Title = entry?.Title,
+                        Steps = entry?.Steps ?? 0,
+                        StartedAt = new DateTimeOffset(DateTime.SpecifyKind(started, DateTimeKind.Utc))
+                    });
+                    seen.Add(id);
+                    added++;
+                }
+                return added > start ? items : null;
+            });
             return added;
         }
 
@@ -257,24 +305,18 @@ namespace OpenLoop.App
 
         /// <summary>会话在不在小账本里（工作区按路径同义比较）。</summary>
         public static bool Contains(string workspace, string sessionId)
-            => List().Any(i => Same(i, workspace, sessionId));
+            => LoopLedger.Find(LoopLedger.Read(), workspace, sessionId) != null;
 
         /// <summary>工作区按路径同义比较 + 会话 id 相等的匹配谓词（供调用方 List 后自行筛选）。</summary>
         public static bool Match(LoopRef item, string workspace, string sessionId)
-            => Same(item, workspace, sessionId);
+            => item != null && LoopLedger.SamePath(item.Workspace, workspace)
+               && string.Equals(item.SessionId,
+                   string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId, StringComparison.Ordinal);
 
-        private static bool Same(LoopRef item, string workspace, string sessionId)
-            => Paths.Same(item.Workspace, workspace)
-               && string.Equals(item.SessionId, sessionId, StringComparison.Ordinal);
+        private static LoopRef ToRef(LoopLedgerEntry item)
+            => new(item.Workspace, item.UpdatedAt, item.Id, item.Title, item.Steps, item.StartedAt) { Seed = item.Seed };
 
-        private static void Write(List<LoopRef> items)
-        {
-            Directory.CreateDirectory(AppPaths.DataRoot);
-            string temp = FilePath + ".tmp";
-            File.WriteAllText(temp,
-                JsonSerializer.Serialize(items.OrderByDescending(i => i.UpdatedAt).ToList()),
-                new System.Text.UTF8Encoding(false));
-            File.Move(temp, FilePath, true);
-        }
+        private static string Key(string workspace, string sessionId)
+            => LoopLedger.Normalize(workspace) + "|" + (string.IsNullOrWhiteSpace(sessionId) ? LoopRef.LegacyId : sessionId);
     }
 }

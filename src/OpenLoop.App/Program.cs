@@ -125,6 +125,7 @@ namespace OpenLoop.App
             var startup = AppSettings.Load();
             Localization.Apply(startup.Language);
             UiStyle.Apply(UiStyle.Parse(startup.Theme));
+            UiStyle.InstallBackgroundDefaults();
             AppFont.Initialize(startup.UiFontScale);
 
             Application.ThreadException += (_, e) =>

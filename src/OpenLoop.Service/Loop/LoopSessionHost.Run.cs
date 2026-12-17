@@ -434,8 +434,8 @@ namespace OpenLoop.Service.Loop
                     turn.Failed = result.Outcome == "error";
                     turn.FinishReason = result.FinishReason;
                     turn.Transcript = result.Transcript?.ToList();
-                    // 只折这一轮新产生的提示：transcript 前面是整段历史，从 0 扫会把前几轮折过的再折一遍
-                    ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript, request.History.Count);
+                    // 只折这一轮新产生的提示（带到达步号）：transcript 前面是整段历史，从 0 扫会把前几轮折过的再折一遍
+                    ChatHistory.AppendSystemHintNotes(turn.Notes, result.SystemHints);
                     // 本轮自动压缩过：留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）。
                     // 带步锚点：界面把它插在压缩发生的那一步之后、切开思维链；手动 /compact 没有步号，仍落整轮末尾。
                     if (result.Compaction is { } compaction)
@@ -946,6 +946,7 @@ namespace OpenLoop.Service.Loop
                 result.Transcript = run.Transcript;
                 result.Compressed = run.Compressed;
                 result.Compaction = run.Compaction;
+                result.SystemHints = run.SystemHints;
                 result.ContextTokens = run.ContextTokens;
                 result.BudgetExhausted = run.BudgetExhausted;
                 result.StoppedByUser = run.StoppedByUser;
@@ -1118,7 +1119,7 @@ namespace OpenLoop.Service.Loop
             lock (_lock)
             {
                 (string Title, bool Seed)? ledger = LoopLedgerList()
-                    .Where(i => LoopLedgerRef_SamePath(i.Workspace, session.Workspace)
+                    .Where(i => LoopLedger.SamePath(i.Workspace, session.Workspace)
                         && string.Equals(i.Id, session.Id, StringComparison.Ordinal))
                     .Select(i => ((string, bool)?)(i.Title, i.Seed))
                     .FirstOrDefault();
@@ -1147,7 +1148,7 @@ namespace OpenLoop.Service.Loop
             // 标题存在 loops.json（Seed 标记开轮兜底标题，不算真标题），写回后按 Loop 身份通知留言板。
             string workspace = session.Workspace;
             string sid = string.IsNullOrWhiteSpace(session.Id) ? "loop" : session.Id;
-            Func<bool> hasTitle = () => LoopLedgerList().Any(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
+            Func<bool> hasTitle = () => LoopLedgerList().Any(i => LoopLedger.SamePath(i.Workspace, workspace)
                 && string.Equals(i.Id, sid, StringComparison.Ordinal)
                 && !i.Seed && !SessionTitles.NeedsTitle(i.Title));
             AppSettings settings = session.Settings();
@@ -1158,75 +1159,31 @@ namespace OpenLoop.Service.Loop
             });
         }
 
-        /// <summary>loops.json 的 Service 侧读写（与 App 的 LoopIndex 同一文件、同一形状）。</summary>
-        /// <summary>小账本路径（测试隔离可重定向；null = %APPDATA%\OpenLoop\loops.json）。</summary>
-        internal static string LoopLedgerPath { get; set; }
-
-        private static string LedgerFile => LoopLedgerPath ?? Path.Combine(AppPaths.DataRoot, "loops.json");
-
-        /// <summary>小账本是进程级共享文件：多个会话宿主并发落盘时读改写会互相覆盖，必须串行。</summary>
-        private static readonly object LedgerGate = new();
-
-        /// <summary>
-        /// 小账本是运行态文件（壳的 [Loop] 列表读它），不是每次落盘的会话正文：
-        /// 只有当这一轮真的产生了内容（steps&gt;0 或已有登记）才写，避免测试/空轮往真实账本塞无标题条目。
-        /// </summary>
-        private static bool LedgerNeedsTouch(string path, string workspace, string sessionId, int? steps)
+        /// <summary>小账本路径（测试隔离可重定向；null = %APPDATA%\OpenLoop\loops.json）。读写与跨进程锁见 <see cref="LoopLedger"/>。</summary>
+        internal static string LoopLedgerPath
         {
-            try
-            {
-                if (!File.Exists(path)) return steps > 0;
-                var items = System.Text.Json.JsonSerializer.Deserialize<List<LoopLedgerRef>>(File.ReadAllText(path)) ?? [];
-                return items.Any(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
-                    && string.Equals(i.Id ?? "loop", sessionId, StringComparison.Ordinal));
-            }
-            catch
-            {
-                return true;   // 读失败按要写处理，不挡主流程
-            }
+            get => LoopLedger.FilePathOverride;
+            set => LoopLedger.FilePathOverride = value;
         }
 
         internal static IReadOnlyList<(string Workspace, string Id, string Title, int Steps, bool Seed, DateTimeOffset StartedAt)> LoopLedgerList()
-        {
-            try
-            {
-                string path = LedgerFile;
-                if (!File.Exists(path)) return [];
-                var items = System.Text.Json.JsonSerializer.Deserialize<List<LoopLedgerRef>>(
-                    File.ReadAllText(path)) ?? [];
-                return items.Select(i => (i.Workspace ?? "", i.Id ?? "loop", i.Title, i.Steps, i.Seed,
-                    i.StartedAt)).ToList();
-            }
-            catch
-            {
-                return [];
-            }
-        }
+            => (LoopLedger.Read() ?? []).Select(i => (i.Workspace ?? "", i.SessionId, i.Title, i.Steps, i.Seed,
+                i.StartedAt)).ToList();
 
         private static void LoopLedgerTouch(string workspace, string sessionId, int? steps, string title = null,
             bool seed = false)
         {
-            lock (LedgerGate) LoopLedgerTouchCore(workspace, sessionId, steps, title, seed);
-        }
-
-        private static void LoopLedgerTouchCore(string workspace, string sessionId, int? steps, string title,
-            bool seed)
-        {
             if (string.IsNullOrWhiteSpace(workspace)) return;
-            try
+            string id = string.IsNullOrWhiteSpace(sessionId) ? LoopLedgerEntry.LegacyId : sessionId;
+            LoopLedger.Mutate(items =>
             {
-                string path = LedgerFile;
-                string id = string.IsNullOrWhiteSpace(sessionId) ? "loop" : sessionId;
+                var existing = LoopLedger.Find(items, workspace, id);
                 // 空轮（steps=0 且账本里没登记过）不登账：否则每次落盘空轮都会造出一条无标题会话；
-                // 带标题的登记（新建协作会话）不受这条限制，否则它要等第一轮落盘才看得见
-                if (string.IsNullOrWhiteSpace(title) && !LedgerNeedsTouch(path, workspace, id, steps)) return;
-                var items = File.Exists(path)
-                    ? System.Text.Json.JsonSerializer.Deserialize<List<LoopLedgerRef>>(File.ReadAllText(path)) ?? []
-                    : [];
-                var existing = items.FirstOrDefault(i => LoopLedgerRef_SamePath(i.Workspace, workspace)
-                    && string.Equals(i.Id ?? "loop", id, StringComparison.Ordinal));
-                items = items.Where(i => i != existing).ToList();
-                items.Add(new LoopLedgerRef
+                // 带标题的登记（新建协作会话）不受这条限制。已有登记或本轮真有内容（steps>0）一律补写：
+                // 账本被别的进程覆盖后，仍在跑的会话靠这一条重新登账（F-2fc11012）。
+                if (string.IsNullOrWhiteSpace(title) && !(steps > 0) && existing == null) return null;
+                items.Remove(existing);
+                items.Add(new LoopLedgerEntry
                 {
                     Workspace = workspace,
                     UpdatedAt = DateTimeOffset.Now,
@@ -1239,46 +1196,8 @@ namespace OpenLoop.Service.Loop
                     // 自动生成的标题不算占位：设过标题就把 Seed 收掉（开轮时的兜底标题标 seed=true，留给收尾重算）
                     Seed = seed || (title == null && (existing?.Seed ?? false))
                 });
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-                string temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
-                File.WriteAllText(temp,
-                    System.Text.Json.JsonSerializer.Serialize(
-                        items.OrderByDescending(i => i.UpdatedAt).ToList()),
-                    new System.Text.UTF8Encoding(false));
-                File.Move(temp, path, true);
-            }
-            catch
-            {
-                // 小账本写失败不挡落盘主流程
-            }
-        }
-
-        /// <summary>工作目录路径归一（与壳内 Paths.Same 同口径）：同一目录的不同写法算同一个。</summary>
-        private static bool LoopLedgerRef_SamePath(string a, string b)
-        {
-            static string Norm(string path)
-            {
-                if (string.IsNullOrWhiteSpace(path)) return "";
-                try { return Path.GetFullPath(path.Trim()).TrimEnd('\\', '/'); }
-                catch { return path.Trim().TrimEnd('\\', '/'); }
-            }
-            return string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
-        }
-
-        internal sealed class LoopLedgerRef
-        {
-            public string Workspace { get; set; }
-            public DateTimeOffset UpdatedAt { get; set; }
-            public string Id { get; set; }
-            public string Title { get; set; }
-            public int Steps { get; set; }
-            public bool Seed { get; set; }
-
-            /// <summary>会话开始时间（首次登账那一刻）：详情页显示「开始」。旧账本没有这一项（default）。</summary>
-            public DateTimeOffset StartedAt { get; set; }
-
-            [System.Text.Json.Serialization.JsonIgnore]
-            public string SessionId => string.IsNullOrWhiteSpace(Id) ? "loop" : Id;
+                return items;
+            });
         }
     }
 }

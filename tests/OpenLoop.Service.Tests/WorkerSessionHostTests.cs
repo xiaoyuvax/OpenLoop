@@ -1,3 +1,4 @@
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Safety;
@@ -670,6 +671,14 @@ namespace OpenLoop.Service.Tests
                         new LlmMessage("user", "hi"),
                         new LlmMessage("user", "（系统提示）已用 30 步。先用一句话写下「现在能回答什么、还缺什么」；缺的不是必需信息就直接收尾。"),
                         new LlmMessage("assistant", "done")
+                    ],
+                    SystemHints =
+                    [
+                        new AgentSystemHint
+                        {
+                            Step = 30,
+                            Text = "（系统提示）已用 30 步。先用一句话写下「现在能回答什么、还缺什么」；缺的不是必需信息就直接收尾。"
+                        }
                     ]
                 });
             });
@@ -678,13 +687,15 @@ namespace OpenLoop.Service.Tests
             await WaitAsync(() => ChatHistory.Read(_workspace, "ckpt01") is [var saved] && saved.Assistant == "done");
             var entry = Assert.Single(ChatHistory.Read(_workspace, "ckpt01"));
             Assert.Equal("abc123", entry.Checkpoint);
-            Assert.Contains(entry.Notes, n => n.Kind == "host" && n.Text.StartsWith("（系统提示）"));
+            var note = Assert.Single(entry.Notes, n => n.Kind == "host" && n.Text.StartsWith("（系统提示）"));
+            Assert.Equal(30, note.Step);
 
             var reopened = NewHost((_, _) => Task.FromResult(new WorkerRunResult { Outcome = "ok" }))
                 .Create(_workspace, "m", "", () => new AppSettings(), "ckpt01");
             var turn = Assert.Single(reopened.Turns);
             Assert.Equal("abc123", turn.Checkpoint);
-            Assert.Contains(turn.Notes, n => n.Kind == "host" && n.Text.StartsWith("（系统提示）"));
+            var reopenedNote = Assert.Single(turn.Notes, n => n.Kind == "host" && n.Text.StartsWith("（系统提示）"));
+            Assert.Equal(30, reopenedNote.Step);
         }
 
         [Fact]

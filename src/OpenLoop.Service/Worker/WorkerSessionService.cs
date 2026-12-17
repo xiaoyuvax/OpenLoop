@@ -137,6 +137,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>本轮最后一次上下文压缩（自动压缩）：宿主在轮次里记一条带步锚点的摘要宿主消息。</summary>
         public AgentCompaction Compaction { get; set; }
 
+        /// <summary>本轮护栏注入的「（系统提示）…」与到达步号：宿主按步锚点把它们插进思维链。</summary>
+        public IReadOnlyList<AgentSystemHint> SystemHints { get; set; }
+
         public int? ContextTokens { get; set; }
         public string TraceDirectory { get; set; }
         public string ErrorMessage { get; set; }
@@ -347,6 +350,7 @@ namespace OpenLoop.Service.Worker
                 result.Transcript = run.Transcript;
                 result.Compressed = run.Compressed;
                 result.Compaction = run.Compaction;
+                result.SystemHints = run.SystemHints;
                 result.ContextTokens = run.ContextTokens;
                 result.BudgetExhausted = run.BudgetExhausted;
                 result.StoppedByUser = run.StoppedByUser;

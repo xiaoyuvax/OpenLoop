@@ -49,7 +49,7 @@ namespace OpenLoop.Service.Web
             {
                 req.Response.StatusCode = 503;
                 req.Response.Headers.Set("Content-Type", "application/json; charset=utf-8");
-                req.Response.Buffer = JsonSerializer.SerializeToUtf8Bytes(
+                req.Response.Buffer = Puppet.Core.Serialization.Json.SerializeToUtf8Bytes(
                     new { ok = false, error = "Loop 未就绪：" + ex.Message }, BusProtocol.Json);
             }
             return true;

@@ -576,6 +576,21 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(1, reasoner.Calls);
             Assert.Equal(0, state.Result.Guards.Compressions);
         }
+
+        /// <summary>护栏注入的「（系统提示）…」要记下到达步号：宿主按步把提示插进思维链，而不是堆到轮末。</summary>
+        [Fact]
+        public void System_hint_effect_records_arrival_step()
+        {
+            var state = new AgentState([], "hi") { Step = 7 };
+            var context = new AgentRunContext { Policy = new AgentPolicy() };
+
+            new AppendMessageEffect("user", "（系统提示）本轮已跑 10 分钟。").Apply(state, context);
+            new AppendMessageEffect("user", "普通用户消息").Apply(state, context);
+
+            var hint = Assert.Single(state.Result.SystemHints);
+            Assert.Equal(7, hint.Step);
+            Assert.Contains("已跑 10 分钟", hint.Text);
+        }
     }
 
     /// <summary>上报一个明显小于实际上下文的输入 token（模拟 OpenCode 的 session.tokens.input 报 793）。</summary>

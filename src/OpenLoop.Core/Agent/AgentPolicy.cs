@@ -55,7 +55,8 @@ namespace OpenLoop.Core.Agent
         public int MaxBudgetExtensions { get; set; } = 3;
 
         /// <summary>
-        /// 每跑到这么多步就提醒模型一次「已用 N 步」；壳里「让他收尾」按钮也按它出。
+        /// 每跑到这么多步就提醒模型一次「已用 N 步」；壳里「让他收尾」按钮读的是账本
+        /// limit.steps_hint（<see cref="Store.FeatureCatalog.StepsHintOf"/>），与这里是同一个账本值。
         /// 0 = 关闭。模型自己看不到步数，长任务里会一路只读侦察空转到用户催。
         /// </summary>
         public int StepHintEvery { get; set; } = 40;

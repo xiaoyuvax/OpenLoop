@@ -2984,9 +2984,12 @@ namespace OpenLoop.App
                 // 复用一个客户端：每 3 秒 new 一个会反复丢弃连接池、每次都重读 bus key
                 var client = LoopClient;
                 var loopCollab = new Dictionary<string, List<LoopView>>(StringComparer.OrdinalIgnoreCase);
+                // I 内存里的会话清单：账本丢了（别的进程覆盖）时靠它补登记，否则 I 一退出就整批消失（F-2fc11012）
+                var live = new List<(string Workspace, string Id)>();
                 foreach (var brief in await client.SessionListAsync(summary: true))
                 {
                     if (brief?.Id == null) continue;
+                    live.Add((brief.Workspace, brief.Id));
                     var view = LoopOf(brief.Id);
                     // I 侧起的协作会话：壳里没有视图时补建一个，否则它既不进会话列表也没有平铺页可摆。
                     // 只补仍在运行的成员：已结束协作的 Parent 永远在，不设限的话关掉的标签 3 秒后
@@ -3027,6 +3030,9 @@ namespace OpenLoop.App
                     var snapshot = await client.SessionGetAsync(brief.Id);
                     if (snapshot != null) view.SyncFromI(snapshot);
                 }
+
+                // I 的会话还在内存里、账本里却没有：补登记（壳只读不补的话，I 一退出这些会话就从列表消失）
+                if (LoopIndex.Register(live) > 0) RefreshOverview();
 
                 // 同一批协作会话只摆一次（Parent 会一直在，别每 3 秒重建页面）；新一批协作再摆
                 foreach (var (parent, members) in loopCollab)

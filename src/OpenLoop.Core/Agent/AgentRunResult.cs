@@ -29,6 +29,15 @@ namespace OpenLoop.Core.Agent
 
         /// <summary>本轮最后一次压缩（自动压缩）：宿主按宿主消息展示摘要，不进模型上下文。</summary>
         public AgentCompaction Compaction { get; set; }
+
+        /// <summary>本轮护栏注入的「（系统提示）…」消息与到达时的步号：宿主按步锚点摆在思维链中间，不堆到轮末。</summary>
+        public List<AgentSystemHint> SystemHints { get; } = [];
+    }
+
+    public sealed class AgentSystemHint
+    {
+        public int Step { get; init; }
+        public string Text { get; init; }
     }
 
     public sealed class AgentGuardStats

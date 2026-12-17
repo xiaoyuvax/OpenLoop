@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Worker;
@@ -272,7 +271,7 @@ namespace OpenLoop.Service.Web
                 new { sourceSession, turn, candidateId, model, effort }, BusProtocol.Json, ct);
             EvalStartResult body = null;
             try { body = await response.Content.ReadFromJsonAsync<EvalStartResult>(BusProtocol.Json, ct); }
-            catch { }
+            catch (Exception ex) { return (false, null, null, ex.Message); }
             return body is { Ok: true }
                 ? (true, body.CaseId, body.BSessionId, null)
                 : (false, null, null, body?.Error ?? $"请求失败（{(int)response.StatusCode}）");

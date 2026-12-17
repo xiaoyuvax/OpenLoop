@@ -10,6 +10,8 @@ namespace OpenLoop.Core.Agent
 
     public sealed class AppendMessageEffect : IAgentEffect
     {
+        public const string SystemHintPrefix = "（系统提示";
+
         private readonly LlmMessage _message;
 
         public AppendMessageEffect(string role, string content)
@@ -24,7 +26,14 @@ namespace OpenLoop.Core.Agent
         }
 
         public void Apply(AgentState state, AgentRunContext context)
-            => state.Messages.Add(_message);
+        {
+            state.Messages.Add(_message);
+            // 护栏注入的「（系统提示）…」要记下到达步号：宿主按步把它插进思维链，而不是堆到轮末
+            if (string.Equals(_message.Role, "user", StringComparison.OrdinalIgnoreCase)
+                && _message.Content != null
+                && _message.Content.StartsWith(SystemHintPrefix, StringComparison.Ordinal))
+                state.Result.SystemHints.Add(new AgentSystemHint { Step = state.Step, Text = _message.Content });
+        }
     }
 
     public sealed class ReplaceMessagesEffect : IAgentEffect

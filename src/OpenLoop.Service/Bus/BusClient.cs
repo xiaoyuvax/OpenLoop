@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using OpenLoop.Service.Runtime;
 
 namespace OpenLoop.Service.Bus

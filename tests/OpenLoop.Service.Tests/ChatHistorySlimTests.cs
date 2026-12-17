@@ -36,26 +36,24 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void System_hints_from_history_are_not_folded_again()
+        public void System_hints_keep_their_step_and_are_folded_once()
         {
-            // transcript 里带着整段历史：前几轮折过的「（系统提示）…」不能再折一遍，
-            // 否则界面上同一条「你上一轮没有返回正文」会重复出现（用户反馈 2026-12-16）。
-            var history = new List<OpenLoop.Core.Messages.LlmMessage>
+            // 本轮护栏提示带到达步号：界面据此把它插在思维链中间（用户反馈 2026-12-17：耗时提示堆在轮末）。
+            // 只折本轮新产生的提示，前几轮折过的不能重复出现。
+            var hints = new List<AgentSystemHint>
             {
-                new("user", "第一句"),
-                new("user", "（系统提示）你上一轮没有返回正文（只有安全判定或空内容）。")
-            };
-            var transcript = new List<OpenLoop.Core.Messages.LlmMessage>(history)
-            {
-                new("user", "继续"),
-                new("user", "（系统提示）已用 3 步 · 已跑 1 分钟。")
+                new() { Step = 12, Text = "（系统提示）本轮已跑 10 分钟。" },
+                new() { Step = 0, Text = "（系统提示）上一步有工具调用失败。" },
+                new() { Step = 12, Text = "（系统提示）本轮已跑 10 分钟。" }
             };
             var notes = new List<ChatNoteEntry>();
 
-            ChatHistory.AppendSystemHintNotes(notes, transcript, history.Count);
+            ChatHistory.AppendSystemHintNotes(notes, hints);
 
-            var note = Assert.Single(notes);
-            Assert.Contains("已用 3 步", note.Text);
+            Assert.Equal(2, notes.Count);
+            Assert.Equal(12, notes[0].Step);
+            Assert.Equal("host", notes[0].Kind);
+            Assert.Null(notes[1].Step);
         }
 
         [Fact]

@@ -73,6 +73,9 @@ namespace OpenLoop.App
             _statsSessions = statsSessions ?? [];
             InitializeComponent();
             BuildChannelRows();
+            // 容器（TableLayoutPanel/FlowLayoutPanel/TabPage）默认是系统 Control 浅灰，不继承父色：
+            // 深色主题下它先刷出来、随后才被子控件盖住，看起来就是 resize 闪白。建完动态控件立刻按父色铺一遍。
+            UiStyle.InheritDefaultBackColor(this);
             Disposed += (_, _) => _loopClient?.Dispose();
             Disposed += (_, _) => OpenCodeHub.Changed -= OnBuiltinChanged;
             SelectTips.Bind(_tips, _cboLanguage, _cboTheme, _cboProvider);

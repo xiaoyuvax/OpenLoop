@@ -134,6 +134,7 @@ namespace OpenLoop.App
             var startup = AppSettings.Load();
             Localization.Apply(startup.Language);
             UiStyle.Apply(UiStyle.Parse(startup.Theme));
+            UiStyle.InstallBackgroundDefaults();
             AppFont.Initialize(startup.UiFontScale);
 
             // 身份登记（不含会话 id：每次启动都开新会话）
