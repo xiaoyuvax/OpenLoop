@@ -97,8 +97,8 @@ namespace OpenLoop.Service.Storage
             {
                 string root = scope == StateScope.Workspace ? WorkspaceRoot(workspace) : Root;
                 if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return false;
-                var files = Existing(root, scope == StateScope.Workspace ? WorkspaceWhitelist : Whitelist);
-                if (files.Count == 0) return false;
+                var pathspecs = Existing(root, scope == StateScope.Workspace ? WorkspaceWhitelist : Whitelist);
+                if (pathspecs.Count == 0) return false;
 
                 bool locked = false;
                 System.Threading.Mutex mutex = null;
@@ -121,7 +121,7 @@ namespace OpenLoop.Service.Storage
                     }
                     if (!EnsureRepo(root, scope, workspace)) return false;
 
-                    if (!Git(root, out string addOutput, ["add", "-A", "-f", "--ignore-errors", "--", .. files]))
+                    if (!Git(root, out string addOutput, ["add", "-A", "-f", "--ignore-errors", "--", .. pathspecs]))
                     {
                         AppLog.Warn("状态存档 add 失败：" + Clip(addOutput));
                         return false;
@@ -218,29 +218,27 @@ namespace OpenLoop.Service.Storage
 
         private static List<string> Existing(string root, string[] whitelist)
         {
-            var files = new List<string>();
+            var pathspecs = new List<string>();
             foreach (string entry in whitelist)
             {
                 if (entry.EndsWith('/'))
                 {
                     string dir = Path.Combine(root, entry.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar));
-                    if (!Directory.Exists(dir)) continue;
-                    foreach (string file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                        files.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
+                    if (Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any())
+                        pathspecs.Add(entry.TrimEnd('/'));
                     continue;
                 }
                 if (!entry.Contains('*'))
                 {
-                    if (File.Exists(Path.Combine(root, entry))) files.Add(entry);
+                    if (File.Exists(Path.Combine(root, entry))) pathspecs.Add(entry);
                     continue;
                 }
                 string wildDir = Path.GetDirectoryName(entry) ?? "";
                 string full = Path.Combine(root, wildDir);
-                if (!Directory.Exists(full)) continue;
-                foreach (string file in Directory.GetFiles(full, Path.GetFileName(entry)))
-                    files.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
+                if (Directory.Exists(full) && Directory.EnumerateFiles(full, Path.GetFileName(entry)).Any())
+                    pathspecs.Add(entry);
             }
-            return files;
+            return pathspecs;
         }
 
         private static bool EnsureRepo(string root, StateScope scope, string workspace)
