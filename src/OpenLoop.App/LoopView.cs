@@ -1274,6 +1274,8 @@ namespace OpenLoop.App
 
         /// <summary>本会话当前是否卡在本地限流等待里（右键菜单据此追加跳过限流）。</summary>
         private bool _throttleActive;
+        /// <summary>「工作中…」指示行的进度后缀（N 步 · M 分钟）：平铺方块里的 ChatFlow 也读这一份。</summary>
+        private string _thinkingProgress = "";
 
         private void SendThinking(string text) => _ = EnqueueViaIAsync(text, "task", true, null, null);
 
@@ -1288,6 +1290,7 @@ namespace OpenLoop.App
         /// <summary>「工作中…」胶囊右键：「催促 / 让他收尾」常设，限流时再追加跳过限流。</summary>
         private void OnChatThinkingMenu(object sender, EventArgs e)
         {
+            var anchor = sender as Control ?? _chat;
             var images = new List<Image>();
             var menu = new ContextMenuStrip();
             Add(menu, images, Localization.T("催促一下"), false, SessionView.ThinkingHurryText);
@@ -1297,7 +1300,7 @@ namespace OpenLoop.App
                 menu.Items.Add(new ToolStripSeparator());
                 FillSkipThrottle(menu);
             }
-            ShowMenu(menu, images);
+            ShowMenu(menu, images, anchor);
 
             void Add(ContextMenuStrip target, List<Image> keep, string label, bool done, string text)
             {
@@ -1311,6 +1314,12 @@ namespace OpenLoop.App
 
         /// <summary>平铺方块里右键胶囊：挂回标签页后由真实视图弹同一份菜单。</summary>
         internal void ShowThinkingMenu() => OnChatThinkingMenu(this, EventArgs.Empty);
+
+        /// <summary>平铺方块里右键胶囊：不挂回标签页，直接把同一份菜单弹在方块聊天区上。</summary>
+        internal void ShowThinkingMenu(Control anchor) => OnChatThinkingMenu(anchor ?? _chat, EventArgs.Empty);
+
+        /// <summary>「工作中…」指示行进度（平铺方块里的 ChatFlow 也要显示同一份）。</summary>
+        internal string ThinkingProgress => _thinkingProgress;
 
         private void FillSkipThrottle(ContextMenuStrip menu)
         {
@@ -1334,8 +1343,9 @@ namespace OpenLoop.App
         }
 
         /// <summary>菜单收起后延后销毁（Closed 里同步 Dispose 会碰 ModalMenuFilter 的句柄）。</summary>
-        private void ShowMenu(ContextMenuStrip menu, List<Image> images)
+        private void ShowMenu(ContextMenuStrip menu, List<Image> images, Control anchor = null)
         {
+            anchor ??= _chat;
             menu.Closed += (_, _) =>
             {
                 if (IsDisposed || !IsHandleCreated)
@@ -1350,7 +1360,7 @@ namespace OpenLoop.App
                     if (images != null) foreach (var image in images) image.Dispose();
                 }));
             };
-            menu.Show(_chat, _chat.PointToClient(Cursor.Position));
+            menu.Show(anchor, anchor.PointToClient(Cursor.Position));
         }
 
         /// <summary>聊天区里点链接：网址进右侧「网页」页，本地路径进「文件」页（文件夹直接用资源管理器打开）。</summary>

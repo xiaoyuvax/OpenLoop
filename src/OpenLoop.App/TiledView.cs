@@ -421,6 +421,8 @@ namespace OpenLoop.App
             // 那一趟渲染纯属白做。布局停手时由 ReleaseHold 按最终尺寸一次性渲染。
             chat.SuspendRendering = true;
             chat.Bind(tile.Mirror);
+            // 「工作中…」胶囊的进度（N 步 · M 分钟）：方块里的 ChatFlow 要显示与普通会话页同一份
+            chat.SetThinkingProgress(ThinkingProgressOf(item));
             // 方块正文里的链接/表格都要在侧栏里展示：方块放不下侧栏，先挂回普通标签页再交给原视图处理
             // （延后一轮：别在方块自己的事件派发里把方块拆了）
             chat.LinkClicked += (_, e) =>
@@ -441,8 +443,8 @@ namespace OpenLoop.App
                 FromTile(item, v => v.OpenLinkFromTile(e), l => l.OpenLinkFromTile(e));
             };
             chat.TableAppClicked += (_, e) => FromTile(item, v => v.OpenTableFromTile(e), l => l.OpenTableFromTile(e));
-            // 「工作中…」胶囊的右键菜单（催促 / 让他收尾）：菜单要弹在用户眼前，先挂回标签页再交给真实视图
-            chat.ThinkingMenuRequested += (_, _) => FromTile(item, v => v.ShowThinkingMenu(), l => l.ShowThinkingMenu());
+            // 「工作中…」胶囊的右键菜单（催促 / 让他收尾）：直接弹在方块聊天区上，不把会话挂回标签页
+            chat.ThinkingMenuRequested += (_, _) => FromTileMenu(item, chat, v => v.ShowThinkingMenu(chat), l => l.ShowThinkingMenu(chat));
 
             // 队列栏（进入队列时弹出的「上拉框」）+ 单行输入框，都贴底
             var popup = new PendingQueueView { Dock = DockStyle.Bottom };
@@ -836,6 +838,31 @@ namespace OpenLoop.App
                 }
             });
         }
+
+        /// <summary>方块里右键胶囊：直接交给真实视图弹同一份菜单，弹在方块聊天区上（不挂回标签页）。</summary>
+        private void FromTileMenu(TiledItem item, Control anchor, Action<SessionView> onSession, Action<LoopView> onLoop)
+        {
+            switch (item.Owner)
+            {
+                case Session session:
+                    // 视图可能还没建（会话刚从别的标签拖进平铺）：补建后再弹，菜单动作走真实视图的发送管线
+                    if (session.View == null && HostEnsureView != null) HostEnsureView(session);
+                    if (session.View != null) onSession(session.View);
+                    else NotifyUnhandled(Localization.T("TiledActionNoView"));
+                    break;
+                case LoopView loop:
+                    onLoop(loop);
+                    break;
+            }
+        }
+
+        /// <summary>「工作中…」胶囊的进度后缀：取真实视图当前显示的那一份（Worker / Loop 同口径）。</summary>
+        private static string ThinkingProgressOf(TiledItem item) => item.Owner switch
+        {
+            Session session => session.View?.ThinkingProgress ?? "",
+            LoopView loop => loop.ThinkingProgress,
+            _ => ""
+        };
 
         /// <summary>动作没落到任何视图上：记日志 + 弹提示（方块里看不到侧栏，不说一句就像卡住）。</summary>
         private void NotifyUnhandled(string text)
@@ -1236,6 +1263,8 @@ namespace OpenLoop.App
                 // Sync 按内容指纹去重，没变就是零开销（2026-12-09 队列浮窗按钮失效）。
                 tile.Popup?.Sync();
                 if (!_holding) SyncMirror(tile);   // 布局还没停手：正文等 ReleaseHold 一次渲染
+                // 「工作中…」胶囊进度：普通会话页每帧更新，方块这里跟同一个节拍取
+                if (tile.Chat is { IsDisposed: false }) tile.Chat.SetThinkingProgress(ThinkingProgressOf(item));
                 ApplyState(tile);                  // 状态高亮（异常/停止/固定/拖放）按需重画
                 if (tile.Input != null && !tile.Input.IsDisposed) item.Draft = tile.Input.Text;
             }

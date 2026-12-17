@@ -253,7 +253,8 @@ namespace OpenLoop.App
         {
             int hint = SessionView.StepsHintThreshold(_workspace);
             _chat.SetThinkingAction(hint > 0 && steps >= hint);
-            _chat.SetThinkingProgress(SessionView.ThinkingProgressText(steps, seconds));
+            _thinkingProgress = SessionView.ThinkingProgressText(steps, seconds);
+            _chat.SetThinkingProgress(_thinkingProgress);
         }
 
         /// <summary>安全审查结论（中低等级只告知）：弹通知并留档，处置在记忆账本「安全审查」栏。</summary>
