@@ -12,7 +12,8 @@ namespace OpenLoop.Service.Config
 
         private static bool OwnedByWebShell(string what)
         {
-            if (string.IsNullOrWhiteSpace(ShellRegistry.LiveWebEndpoint())) return false;
+            // 只认自己的父壳：别的壳有 Web 不代表它会给这个 A/I 代写设置
+            if (string.IsNullOrWhiteSpace(ShellRegistry.WebEndpointOf(Web.PuppetBridge.ParentShellPid))) return false;
             AppLog.Info("活壳 Web 已接管设置写入，跳过：" + what);
             return true;
         }

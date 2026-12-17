@@ -83,7 +83,7 @@ Shell 多一层——`cwd` 必须在边界内，参数里的绝对路径一旦�
 - **指纹 = 源码树 + 构建配置 + 包闭包 + 上游**：`VersionGraph` 把节点源码目录的 git tree 条目、仓库根的构建配置（`Directory.Build.props` / `Directory.Build.targets` / `Directory.Packages.props` / `global.json` / `NuGet.config` / `OpenLoop.slnx`）、该目录解析后的包版本、上游各节点的 `id@版本#指纹` 一并取 SHA256。上游一变下游指纹必然变，**级联不需要另写规则**。
 - **升版规则：** 指纹与上一轮记录不同，或声明号被人手工改过，就算污染 → 重编，目标号取 `VersionBump.NextVersion(声明号, 现役号)`：声明号更高就用声明号，否则在现役号上 **patch +1**。上一轮计划过、但还没发布成功的节点**沿用同一个号重试**，不往上跳。指纹基准是 `versions/state.json` 里「上一次整轮成功发布」的记录，不是提交历史。
 - **冷启动（没有 state 基准）另有判据**：二进制自报号与声明号不一致、或上游这轮动过，就算污染；壳这一层再补一条源码内容判据（当前工作树 vs 上次发布时 `PinSource` 记下的 tree，`PublishedSourceChanged`）——只看声明号会漏掉「源码改了但没升号」。
-- **依赖图（`VersionGraph.Nodes`）：** 外部组件（`components.json`）→ core → service → {shellcommon, a, i} → 三个资产节点（`wwwroot` 过渡期 upstream 是 `[shell, a, i]`、P4 后收敛 `[shell]`；`openui` 是 `[a, i]`；`tcf` 无上游）→ shell（upstream = service + shellcommon + 相关组件）。只用于打包、不参与编译的引用不算依赖。
+- **依赖图（`VersionGraph.Nodes`）：** 外部组件（`components.json`）→ core → service → {shellcommon, a, i} → shell（upstream = service + shellcommon + 相关组件）→ {wwwroot（upstream 是 `shell`）, openui（upstream 是 `[a, i]`）, tcf（无上游）}。只用于打包、不参与编译的引用不算依赖。
 - **不使用平台相关的文本脚本：** 运行态不生成、不调用脚本文件；需要替换进程时，由构件自己的可执行文件以子命令完成。（用户资产的启动脚本不在此列，见 `docs/DESIGN-BOT-MODE.md`：那是用户显式要求时生成的，不是运行态自动生成。）
 - **构建前把工作树定格成 git tree 对象**（`Snapshots.Tree` → `PinSource` 写进版本目录的 `source-ref.txt`：`ref` / `commit` / `tree`），每个版本目录都能追到「哪份源码编出来的」。**不自动提交到分支**；`GitService.Commit` / `Push` 只在用户显式触发时跑（先推 origin，再按清单顺序推镜像；浅克隆先 `fetch --unshallow`）。
 - 迭代只能由 I 发起（`IterationService`），壳只执行机械动作；用户先确认谁升版、现版本 → 目标版本、变更摘要。

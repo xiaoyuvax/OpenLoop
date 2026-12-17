@@ -6,11 +6,11 @@
 
 ## 0. 2026-12-17 决策变更：Web 宿主迁到壳
 
-`docs/DESIGN-WEB-SHELL.md` §3.4 改变 §2.1 的旧结论：Web 宿主（静态 `wwwroot`、`/api/*` 路由、设置写）迁到壳进程，`wwwroot` 随壳发布。P2/P3 落地的现状：
+`docs/DESIGN-WEB-SHELL.md` §3.4 改变 §2.1 的旧结论：Web 宿主（静态 `wwwroot`、`/api/*` 路由、设置写）迁到壳进程，`wwwroot` 随壳发布。P2/P3 已换版验证，P4 已落盘（未换版验证）：
 
-- `OpenLoop.App.csproj` 的 `DropShellWwwRoot` 已删除，Shell 发布产物含 `wwwroot/`；`AppPaths.WwwRoot` 仍是 exe 同目录 `wwwroot/`。
-- 版本图过渡期 `wwwroot` upstream=`[shell, a, i]`（`VersionGraph.cs:55-59`）：改 wwwroot 同时强制壳与 A/I 升版；A/I 回退 handler 与 `wwwroot` 副本仍在（P4 移除后收敛为 `[shell]`）。
-- 壳内 Web 宿主与设置写已落地（`Web/WebShellHost.cs`、`Config/SettingsMan.cs`）；A/I 仅在无活壳 Web 时保留回退。
+- `OpenLoop.App.csproj` 的 `DropShellWwwRoot` 已删除，Shell 发布产物含 `wwwroot/`；`AppPaths.WwwRoot` 仍是 exe 同目录 `wwwroot/`。`wwwroot` 库引用由 Service 移到两壳（`OpenLoop.App.csproj`、`OpenLoop.Shell.csproj`），A/I 不再带副本。
+- 版本图 `wwwroot` upstream 收敛为 `[shell]`（`VersionGraph.cs:57-61`，节点排到 shell 之后）：改 wwwroot 只强制壳升版，不再牵动 A/I。
+- 壳内 Web 宿主与设置写已落地（`Web/WebShellHost.cs`、`Config/SettingsMan.cs`）；A/I 的 `WebUiHandler`/`SettingsApiHandler`/Web 回退与 `LoopProxyHandler` 已移除（保留 `WebPuppet` 本体供 `/agent/*`，业务 API 不再认 cookie）。
 
 ## 1. 背景：为什么要重新调整
 
@@ -24,9 +24,9 @@
 
 ## 2. 事实与证据
 
-### 2.1 壳宿主 Web UI，wwwroot 随壳发布（2026-12-17 决策变更，P2/P3）
+### 2.1 壳宿主 Web UI，wwwroot 随壳发布（2026-12-17 决策变更，P2–P4）
 
-原 2026-12-12 结论（「壳不宿主 Web UI，wwwroot 随 A/I」）已被 `docs/DESIGN-WEB-SHELL.md` §3.4 取代；下表保留旧证据作历史，现状见 §0。过渡期 A/I 仍保留 Web 回退与 `wwwroot` 副本，P4 移除后再收敛版本图。
+原 2026-12-12 结论（「壳不宿主 Web UI，wwwroot 随 A/I」）已被 `docs/DESIGN-WEB-SHELL.md` §3.4 取代；下表保留旧证据作历史，现状见 §0。P4 已移除 A/I 的 Web 宿主、设置 handler 与 `wwwroot` 副本（落盘，待换版验证）。
 
 旧现状（2026-12-12 复核，用于理解迁移前证据）：
 
@@ -70,31 +70,32 @@
 1. 提取 `OpenLoop.Shell.Common`：两个壳共享、A/I 不引用的独立层。**部分落地**：壳共享层已建、两壳都引用它，但其中只有 `Supervisor`；`ShellUpdate`/`ShellHandoff` 仍在 `OpenLoop.Service/Shell/`，`LoopAppPaths`/`TcfPaths` 随各自资产库落地；资产版本管理由版本图（`OpenLoop.Service/Source/VersionGraph.cs`）统一承担，不在 Shell.Common。两壳经 `ProjectReference` + `InternalsVisibleTo` 使用 Service 与 Shell.Common（§2.3）。
 2. wwwroot / openui / TCF **分成三个独立版本节点库**，各自独立升版；删掉三个手写 Hash 常数 + `I.csproj` 的 `VerifyAssetTask` 门禁，改由版本图的 git tree 指纹自动覆盖资产内容变化。**已实现**（§2.3）。
 3. 三个资产目录**物理搬进各自库项目的 `SourceDir`**，指纹自动覆盖；所有引用路径随之调整。**已实现**（§2.3）。
-4. 依赖拓扑见 §4：`wwwroot` 过渡期 upstream=`[shell,a,i]`（P4 收敛为 `[shell]`），`openui` upstream=`[a,i]`，`tcf` 无 upstream；壳自身不引用 openui/wwwroot 库的程序集。**拓扑已实现**（`VersionGraph.cs:55-67`）；"tcf 归 Shell.Common"未照字面落地——tcf 库是独立版本节点，`TcfPaths` 在库内而非 Shell.Common。
+4. 依赖拓扑见 §4：`wwwroot` upstream=`[shell]`（P4 收敛），`openui` upstream=`[a,i]`，`tcf` 无 upstream；壳自身不引用 openui/wwwroot 库的程序集。**拓扑已实现**（`VersionGraph.cs:51-64`）；"tcf 归 Shell.Common"未照字面落地——tcf 库是独立版本节点，`TcfPaths` 在库内而非 Shell.Common。
 5. 接口的 js↔后端字符串契约靠**单测**（前端 API 路径提取 vs 后端路由表比对）+ **Loop 核查（交由 Puppet 核查，不需人工）** 强化，不由 dotnet 编译检查。**部分落地**：后端路由有单测（`tests/OpenLoop.Service.Tests/{WorkerApiHandler,BusHandler,PeerNoticeApi,LoopApiHandler}Tests.cs`），队列合并契约有 `QueueMergeContractTests.cs`；但未找到"提取 `wwwroot/app.js` 的 API 路径与后端路由表比对"的专门单测，此条按设计意图保留、未验证的部分不宣称已实现。
 
 ### 3.1 未照原分工落地的细化项
 
 原分工 §3.1/§5.1.2 要求把 `Supervisor`、`ShellUpdate`、`ShellHandoff`、`LoopAppPaths`、`TcfPaths` 与资产指纹/版本管理一并迁入 `OpenLoop.Shell.Common`。现状是：`Supervisor` 已迁入（`OpenLoop.Shell.Common/Supervisor.cs:15`），其余四项与指纹管理仍在原处（`OpenLoop.Service/Shell/`、各资产库、`VersionGraph.cs`）。功能链路正常（两壳都能用 `ShellUpdate`/`Supervisor`，`Program.cs:16-19,37`；发布同步在 Service 层，两壳共用），只是文件归属与设计文字不同。该差异不影响版本图拓扑与发布行为，按"代码为准"记录，不额外搬迁。
 
-## 4. 依赖拓扑（过渡期，2026-12-17 更新）
+## 4. 依赖拓扑（P4 收敛，2026-12-17 更新）
 
-节点声明（`VersionGraph.cs:55-67`）：`wwwroot` 过渡期 upstream=`[shell,a,i]`（P4 移除 A/I Web 回退后收敛为 `[shell]`），`openui` upstream=`[a,i]`，`tcf` 空 upstream，`shell` 依赖 `service`+`shellcommon`。
+节点声明（`VersionGraph.cs:51-64`）：`wwwroot` upstream=`[shell]`，`openui` upstream=`[a,i]`，`tcf` 空 upstream，`shell` 依赖 `service`+`shellcommon`。
 
 ```
-a, i, shell  ←(upstream)—  wwwroot 资产库（过渡期；P4 后仅 shell）
-a, i         ←(upstream)—  openui 资产库        壳自身不引用其程序集
+shell         ←(upstream)—  wwwroot 资产库
+a, i          ←(upstream)—  openui 资产库        壳自身不引用其程序集
        (无 upstream)—tcf 资产库  ←(依赖)— 壳
 ```
 
 | 资产库 | upstream | 谁依赖它 | 发布落位 | 资产变更触发 |
 |---|---|---|---|---|
-| wwwroot | `[shell, a, i]`（过渡期）→ `[shell]` | 壳宿主 Web 界面；过渡期 A/I 仍保留回退与副本 | 壳发布目录（P3）；过渡期 A/I 的 `backends/wwwroot` | 库自身迭代时单独同步；同时强制壳与 A/I 升版以审视资产/接口 |
+| wwwroot | `[shell]` | 壳宿主 Web 界面 | 壳发布目录（`OpenLoop.App`/`OpenLoop.Shell` 引用） | 库自身迭代时单独同步；同时强制壳升版 |
 | openui | `[a, i]` | A、I 的 agent 使用技能；壳**不依赖** | `%APPDATA%\skills\openui` | 库自身迭代时单独同步，不依赖壳升版 |
 | tcf | `[]` | 壳消费（当前仅 WinForms 消费端），两平台都发布 | `%APPDATA%\OpenLoop\tcf\runtime`（`AppPaths.TcfRuntimeDir`） | 库自身迭代时单独同步 |
 
 说明：
-- wwwroot / openui 的 upstream 为 `[a,i]`，含义是"A/I 升版时这两个资产节点被标 polluted 并升版，需重新审视接口是否仍匹配"——这是**强制同步信号**，不是自动的契约验证。
+- `openui` 的 upstream 为 `[a,i]`，含义是"A/I 升版时该资产节点被标 polluted 并升版，需重新审视接口是否仍匹配"——这是**强制同步信号**，不是自动的契约验证。
+- `wwwroot` 已收敛为 `[shell]`：壳持有前端资产，改 `wwwroot` 让壳升版，A/I 不再因资产改动被迫升版。
 - tcf 无 upstream，后端改动不牵动它；它变则壳跟着升（壳消费它）。
 - 三库全部独立迭代；发布步骤只在对应资产节点被标为更新时执行，与壳是否重启解耦。
 
@@ -112,7 +113,7 @@ a, i         ←(upstream)—  openui 资产库        壳自身不引用其程�
 用户已拍板：**全量合并壳/A 双队列、统一模型、同步 Worker/Loop/Web 三侧**，不取"只修表象"方案。详见 §7.1。**已按"方案 B"实现**（2026-12-12 复核）：A/I 侧 `Pending` 为唯一真相源，壳队列只做镜像（`SessionView.cs:96-101`、`LoopView.cs:464,691` 等），配套 `QueueMergeContractTests.cs`。
 ## 6. 风险与实施约束（落地后复核）
 
-1. **运行时落位不同步**（风险仍在，链路已实现）：版本节点只保证发布时版本对，不保证资产到运行时位置。wwwroot 铺到壳发布目录（过渡期 A/I 仍保留副本），openui/tcf 铺到 `%APPDATA%`，发布步骤在 `IterationRunner.cs:515-530`。否则出现"库新、运行时读到旧资产"的错配。
+1. **运行时落位不同步**（风险仍在，链路已实现）：版本节点只保证发布时版本对，不保证资产到运行时位置。wwwroot 铺到壳发布目录，openui/tcf 铺到 `%APPDATA%`，发布步骤在 `IterationRunner.cs:515-530`。否则出现"库新、运行时读到旧资产"的错配。
 2. **js 字符串契约编译期验不了**：dotnet ProjectReference 只给构建顺序与强制升版信号，验不出 `/api/sessions` 是否仍有效；靠 §3 第 5 条的单测 + Puppet Loop 核查补，别把"加了依赖"当成"契约不会破"。前端 API 路径提取比对单测未找到，此风险未被完全覆盖。
 3. **Release 产物污染**：资产库若引用 A/I，必须 `ReferenceOutputAssembly=false`。现状三资产库只引用 Core（各 csproj:15），不引用 A/I；壳对 A/I 的 Debug 引用已带该标志（`OpenLoop.App.csproj:33-38`）。
 4. **版本图节点顺序**（已处理）：新节点排在各自 upstream 之后、shell 之前（`VersionGraph.cs:49-66`）；"非本轮计划写入"放行白名单已随迁移调整（`IterationRunner.cs:350-388`），改资产目录不再被判意外改动。
@@ -139,6 +140,6 @@ a, i         ←(upstream)—  openui 资产库        壳自身不引用其程�
 ## 8. 验证方式（实现后，命令仍可复验）
 
 - `dotnet build OpenLoop.slnx`：两壳 + A/I + `OpenLoop.Shell.Common` + 三资产库全绿；资产已物理搬进库项目，版本图指纹自动覆盖，不再有 I.csproj 的手写 Hash 门禁。
-- 版本图计划（`PlanAsync` / `Decide`）：改单个资产只升该资产节点；改 A/I 牵动 wwwroot/openui；tcf 不被后端牵动；壳只被 tcf 牵动（wwwroot/openui 断开后）。
-- 迭代端到端：分别只改一个资产，确认只对应该资产的发布落位更新、壳不因此重启（wwwroot/openui）或因 tcf 变更而重启；A/I 的 wwwroot 与全局技能库版本一致。
+- 版本图计划（`PlanAsync` / `Decide`）：改单个资产只升该资产节点；改 A/I 牵动 openui、不再牵动 wwwroot；改 wwwroot 只牵动壳；tcf 不被后端牵动。
+- 迭代端到端：分别只改一个资产，确认只对应该资产的发布落位更新、壳不因此重启（openui）或因 tcf 变更而重启；A/I 不再发布 `wwwroot`，全局技能库与壳 `wwwroot` 各自版本一致。
 - 接口契约：单测比对通过 + Puppet Loop 核查记录在案。

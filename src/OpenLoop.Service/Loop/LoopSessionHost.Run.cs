@@ -539,7 +539,7 @@ namespace OpenLoop.Service.Loop
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Error("Loop 轮收尾失败", ex);
+                    AppLog.Error($"Loop 轮收尾失败：{ex.GetType().Name}: {ex.Message}", ex);
                     // 收尾炸了也不能让会话永远停在「运行中」：状态复位 + 落盘无论如何都要走
                     try
                     {

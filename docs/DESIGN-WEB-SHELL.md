@@ -1,6 +1,6 @@
 # 设计：Web 宿主迁到壳进程（立项）
 
-> 状态：**设计，P2/P3 已落盘（未换版验证）**（P2 设置写归壳、P3 wwwroot 随壳发布与过渡期上游 `[shell,a,i]`）；P4 待至少隔一版后清理。日期：2026-12-17。
+> 状态：**设计，P1–P3 已落盘并换版验证，P4 主体已落盘（未换版验证）**（P2 设置写归壳、P3 `wwwroot` 随壳发布、P4 移除 A/I Web 宿主与回退）；P5 体验项待做。日期：2026-12-17。
 > 关联：`docs/DESIGN-DUAL-PROCESS.md`（§6 现状：一套 wwwroot 两个宿主）、`docs/DESIGN-BOT-MODE.md`、`docs/DESIGN-ASSET-OWNERSHIP.md`（§2.1 壳不宿主 Web UI 的旧结论）、`docs/DESIGN-SETTINGS.md`（配置单写入口）、`docs/ARCHITECTURE.md` §13、`charter.md` §1。
 > 原则：壳归壳、A/I 归 agent；WinForms 壳与无头壳是同一份壳实现的两种形态，能力可互相替换，差异只在有无界面。
 
@@ -66,10 +66,10 @@
 
 要点：
 
-- **鉴权**：浏览器 → 壳用 `BusAuth.IsAuthorized(req, busKey, allowCookie: true)`（同一套 `openloop_key` Cookie，沿用 `WebShellHost` 内 `BusAuth`）；壳 → A/I 显式加 `X-OpenLoop-Key` 头（样例 `LoopProxyHandler.cs:37`），**不透传 Cookie**。
-- **代理实现**：把 A 的 `LoopProxyHandler`（`Web/LoopProxyHandler.cs:13-56`）抽成通用 `ApiProxyHandler(key, prefix, targetResolver)`，壳与过渡期 A 共用（共享优先，不做两份）。
+- **鉴权**：浏览器 → 壳用 `BusAuth.IsAuthorized(req, busKey, allowCookie: true)`（同一套 `openloop_key` Cookie，沿用 `WebShellHost` 内 `BusAuth`）；壳 → A/I 显式加 `X-OpenLoop-Key` 头（`ApiProxyHandler.cs`），**不透传 Cookie**。
+- **代理实现**：通用 `ApiProxyHandler(key, prefix, targetResolver)`（`Web/ApiProxyHandler.cs`）；P4 已删除 A 的 `LoopProxyHandler`，`/api/loop/*` 只由壳代理。
 - **副作用归壳**：上述设置副作用端点由壳截获并先走 `SettingsMan` 写入（详见 `DESIGN-SETTINGS.md` §4/§5），再转发；A/I 的对应 handler 在稳态下线，过渡期仅在「无活壳 Web」时保留。
-- A/I 未就绪时返回 503 JSON（沿用 `LoopProxyHandler.cs:48-54` 的措辞与结构），不假装成功。
+- A/I 未就绪时返回 503 JSON（与已删除的 `LoopProxyHandler` 同结构，现由 `ApiProxyHandler` 产生），不假装成功。
 
 ### 3.3 三种壳形态共用一份宿主
 
@@ -95,11 +95,9 @@
 - 正式壳单实例（`Program.cs:70`）；控制台壳目前没有单实例 Mutex——同一机器可开多个控制台壳，由端口池错开并按 pid 区分，文档写明，不新增假设。
 - `web.endpoint` 只有一份，会被多壳覆盖（同 `puppet.endpoint` 已知问题）；精确取用一律读 `shells.json` 按 pid，不依赖单文件。
 
-### 3.6 过渡与兼容（旧二进制组合）
+### 3.6 过渡与兼容（旧二进制组合，P4 已结束过渡）
 
-发布顺序是「先发布壳产物（不重启）→ 换 A → A 换 I → 壳自我重启」（`charter.md` 迭代顺序、`IterationRunner`）。若新 A 立刻停掉 Web 宿主而旧壳还没重启，会出现无 Web 入口的窗口。
-
-规则：**A/I 保留 `WebUiHandler`、`WebPuppet`、`SettingsApiHandler` 作为回退**，但仅当 `ShellRegistry.LiveWebEndpoint() == null` 时响应（每请求检查或 3–5 秒缓存）；有活壳声明 Web 时，这些路径返回 404 或 302 到壳 Web 地址。新壳上线后回退自然熄灭；下一版再移除 A/I 的 Web 宿主与资产副本。
+发布顺序是「先发布壳产物（不重启）→ 换 A → A 换 I → 壳自我重启」（`charter.md` 迭代顺序、`IterationRunner`）。P3 换版后壳已自带 Web 宿主与 `wwwroot`；P4 已落盘移除 A/I 的 `WebUiHandler` / `SettingsApiHandler` / Web 回退与 `wwwroot` 副本（保留 `WebPuppet` 本体供 `/agent/*`，A/I 业务 API 不再认 `openloop_key` Cookie）。P4 换版前运行的旧 A/I 仍按旧实现提供回退；换版后的新 A/I 端口只保留 bus 与业务 API。
 
 ## 4. 接口与数据契约
 
@@ -131,7 +129,7 @@
 - **C8 `/api/image-profile` 双路径**：A 的 `WorkerApiHandler.cs:56-64` 与壳新增 handler 同路径；稳态下壳截获，A 侧仅在无活壳 Web 时响应（或迁壳后从 A 移除），避免同一动作两条写路径。
 - **C9 LoopApiHandler 的其它写**：`mode/evolve/iteration/rule/rollback` 等写工作区/harness/二进制，不是设置配置，仍由 I 执行、壳只代理；只把 `AutoEvolve`（`/api/loop/auto`）、上下文上限（`LoopApiHandler.cs:648`）、`RecordRecent`（`:938`）这些设置项迁到壳。`LoopApiHandler.cs:241` 写 `AutoEvolve` 若保留在 I，也走 `SettingsStore.Update`（过渡期安全），稳态下线。
 - **C10 `SettingsApiHandler` 的可移植性**：依赖 `OpenCodeHub`、`DshAcpHub`、`PluginCatalog`、`PluginStore`、`SkillCatalog`、`TokenSavingStats`、`LedgerCleanup` 与 `loop.SetSkillAsync`（`SettingsApiHandler.cs:4-12,445,484`）；均在 Service/Core，壳已引用 Service，`LoopApiClient` 壳已用（`LoopView.Remote.cs`）；无 WinForms 依赖，可在壳执行。
-- **C11 代理缓冲语义**：`PuppetWebServer` 的 `WebRequest.Response.Buffer` 是整块 `byte[]`（`LoopProxyHandler.cs:46`），代理读完整响应再回写；大响应占内存，SSE/流式不支持。现有 Web 前端全是短轮询/JSON（`app.js` 轮询 + `fetch`），够用；`/api/sessions` 大表是摘要模式，可接受。列为已知限制。
+- **C11 代理缓冲语义**：`PuppetWebServer` 的 `WebRequest.Response.Buffer` 是整块 `byte[]`（`ApiProxyHandler.cs`），代理读完整响应再回写；大响应占内存，SSE/流式不支持。现有 Web 前端全是短轮询/JSON（`app.js` 轮询 + `fetch`），够用；`/api/sessions` 大表是摘要模式，可接受。列为已知限制。
 - **C12 `wwwroot` 传递**：`OpenLoop.Assets.WwwRoot.csproj:18-22` 用 `CopyToOutputDirectory` 经 `OpenLoop.Service` 传递到壳的构建输出；壳发布产物目前被 `DropShellWwwRoot` 删掉（`OpenLoop.App.csproj:54-61`）。删除该 target 即可得到 `wwwroot/`；控制台壳的发布需实测产物含 `wwwroot/`。
 - **C13 静态页里的 `?key=` 泄露面**：壳 Web 的 URL 带 `bus.key` 会进浏览器历史；沿用现有 Cookie 交换后，壳 UI 可用一次性的打开动作（`OpenShellBrowser` 这类 Puppet 动作）或由用户复制；文档注明不要贴日志。现状 A 同款（`WebUiHandler.cs:36-48`），不新增风险，只是迁移时保持。
 - **C14 壳重启/交接窗口**：换壳时旧壳停 Web、新壳起新端口；期间页面 503/连接失败，前端短轮询会自动恢复；`web.endpoint` 更新后用户刷新即可。无历史会话丢失（会话在 A/I 内存/索引，不在壳）。
@@ -143,8 +141,8 @@
 |---|---|---|
 | P1 | `WebShellHost` 只读代理：静态页 + capabilities + `/api/sessions*`、`/api/loop/*` 代理；设置写暂留 A/I；链式 `CaptureResolver` | 壳打印地址并起端口；浏览器打开能列会话/发消息；A 未起返回 503；WinForms Puppet 截图与 Web 页面截图并存 |
 | P2（已实现，未换版验证） | 设置写归壳：`/api/settings*`、`/api/image-profile`、模型/上下文/auto 副作用由壳处理，A/I 仅无活壳 Web 时回退；Bot 作用域走覆盖层 | Bot Web 改设置只动 `.openloop/settings.json`；全局 settings mtime 不变；并发改不丢（`DESIGN-SETTINGS` 测试） |
-| P3（已落盘，未换版验证） | 资产与版本：`wwwroot` 上游双写 `[shell,a,i]` → 删 `DropShellWwwRoot` → 发布带资产；同步 `DESIGN-ASSET-OWNERSHIP.md` | 壳发布目录含 `wwwroot/`；改 wwwroot 文件触发壳版本节点变化（A/I 过渡期同样） |
-| P4（待做，需与 P3 隔至少一版） | 清理：A/I 移除 `WebUiHandler`/`WebPuppet`/`SettingsApiHandler` 与 `wwwroot` 发布；`LoopProxyHandler` 收敛为共用 `ApiProxyHandler`；版本图收敛 `[shell]` | A/I 端口不再响应 `/` 与 `/api/settings`；旧壳二进制不再有 Web 回退需求 |
+| P3（已换版验证） | 资产与版本：删 `DropShellWwwRoot` → 壳发布带 `wwwroot/`；安装根实测有 `wwwroot`、`/?key=` 200 | 壳发布目录含 `wwwroot/` |
+| P4（已落盘，未换版验证） | 清理：A/I 移除 `WebUiHandler`/`SettingsApiHandler`/Web 回退与 `wwwroot` 引用（`WebPuppet` 保留为 `/agent/*` Puppet 本体，仅删 Web 门面）；`LoopProxyHandler` 删除、统一用 `ApiProxyHandler`；版本图 `wwwroot` upstream 收敛 `[shell]`；A/I 业务 API 不再认 `openloop_key` Cookie | A/I 端口不再响应 `/` 与 `/api/settings`；`/api/loop/*` 由壳代理 |
 | P5 | 壳入口体验：WinForms「在浏览器打开」、URL 复制、端口冲突提示、文档同步（`ARCHITECTURE.md` §13、`DESIGN-DUAL-PROCESS.md` §6 注明现状被取代） | 人工打开 URL 可用；文档复核 |
 
 ## 8. 测试清单
@@ -152,18 +150,19 @@
 1. 静态页与 capabilities：正式 / Bot / 控制台 / 控制台 Bot 四种形态字段正确。
 2. 代理：A/I 未起 503；已起时 GET/POST/query/body/Content-Type 透传正确；Cookie 不透传；`X-OpenLoop-Key` 加上；路径前缀不串（`/api/sessions` 不误转 I）。
 3. 设置副作用（已实现）：模型选择记 `RecentModels`；上下文上限写 `ModelProps`；生图档位写 `ImageProfile`；auto 开关写 `AutoEvolve`；在壳进程观测文件变化。`WebShellHostTests` 覆盖生图/上下文/auto。
-4. 过渡回退（部分实现）：活壳 Web 存在时 A/I 的 `SettingsWrites` 副作用跳过写盘；A 的 `/api/settings` Web 回退尚未屏蔽；壳退出/没有 Web 时保持现有写入。`SettingsWritesWebShellFallbackTests` 覆盖活壳跳过。
+4. 回退已移除（P4）：A/I 不再挂 Web UI 与设置 handler；`SettingsWrites` 的活壳跳过保留（壳内副作用仍优先）。壳退出/无 Web 时设置只由壳 UI 与直接 bus API 写。
 5. Bot 作用域（已实现）：Bot 壳（含无头 Bot）保存设置只写工作区覆盖层；全局 `settings.json` 不变。Bot 壳不写 `AutoEvolve`/`RecentModels`，`WebShellHostTests` 覆盖。
 6. Puppet 共存：壳内 `PuppetUiActions.CaptureResolver` 对 `MainForm`（WinForms 控件）与 `WebUi`（页面截图）都解析成功；Web 页 `/api/puppet/actions` 返回本壳清单，Bot/控制台返回空清单。
 7. 多壳：正式壳 + Bot 壳同时在场，`shells.json` 两条 `WebEndpoint` 不同，各自页面可访问；`web.endpoint` 指向活壳。
 8. 资产：壳 Release 发布目录含 `wwwroot/index.html`、`app.js`、`style.css`；控制台壳发布同。
-9. 版本图（过渡期）：改 `wwwroot` 内容后 `VersionGraph` 报告 shell（及过渡期 a/i）需升版。
+9. 版本图（P4 后）：改 `wwwroot` 内容只触发 shell 升版，不再牵动 A/I。
 10. 换壳窗口：shell 重启时 Web 端口变更、旧端点失效、新端点可用，页面短轮询恢复。
+11. A/I bus 端口：`/` 与 `/api/settings` 应 404；`/agent/*` Puppet 仍可用；业务 API 只认 `X-OpenLoop-Key` 头（不再认 `openloop_key` Cookie）。
 
 ## 9. 已知限制
 
 - 换壳窗口秒级不可用（不影响 A/I 会话）。
 - 控制台壳无单实例锁（现状），多壳靠端口池隔离。
 - 代理为缓冲式，不支持流式/SSE 与大响应分块。
-- 过渡期 A/I 仍带回退 Web 与 `wwwroot` 副本（一版之后再删）。
+- A/I 不再宿主 Web/设置/回退（P4 已落盘）；`WebPuppet` 本体保留在 A/I 提供 `/agent/*` Puppet 通道。
 - 不做远程/跨机 Web；不改变 Puppet 协议。

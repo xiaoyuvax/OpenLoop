@@ -180,7 +180,7 @@ namespace OpenLoop.Core.Agent
         /// 模型随后就被当成最终答案收尾。
         /// </summary>
         private static readonly Regex ActionPromiseRegex = new(
-            @"(?:(?:让我|我先|我将|我会|我来|我继续|我接着|然后我|接下来我?|下一步我?|现在我|下面我)\s*(?:再|继续|进一步|去|先|马上)?\s*(?:检查|查看|读取|读|浏览|分析|阅读|搜索|查找|查|运行|执行|跑|修改|编辑|更新|改|生成|整理|确认|核对|了解|处理)|(?:let me|i'?ll|i will|i'?m going to)\s+(?:continue|check|look|read|re-?read|examine|review|inspect|analyze|search|run|execute|update|modify|edit|get|fetch|retrieve|open|verify|write|apply|fix|patch))",
+            @"(?:(?:让我|我先|我将|我会|我来|我继续|我接着|然后我|接下来我?|下一步我?|现在我|下面我)\s*(?:再|继续|进一步|去|先|马上)?\s*(?:检查|查看|读取|读|浏览|分析|阅读|搜索|查找|查|运行|执行|跑|修改|编辑|更新|改|生成|整理|确认|核对|了解|处理|进入|开始|着手|同步|构建|编译|测试|验证|提交|写入)|(?:现在|接下来|下一步)\s*(?:再|继续|进一步|去|先|马上)?\s*(?:检查|查看|读取|读|浏览|分析|阅读|搜索|查找|运行|执行|跑|修改|编辑|更新|改|生成|整理|确认|核对|了解|处理|进入|开始|着手|同步|构建|编译|测试|验证|提交|写入)(?!(?:已|都|均|基本|全部|也)*\s*(?:通过|完成|结束|正常|成功|失败))|(?:let me|i'?ll|i will|i'?m going to)\s+(?:continue|check|look|read|re-?read|examine|review|inspect|analyze|search|run|execute|update|modify|edit|get|fetch|retrieve|open|verify|write|apply|fix|patch))",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         internal static bool LooksLikeActionPromise(string content)

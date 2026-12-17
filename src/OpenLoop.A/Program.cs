@@ -25,7 +25,6 @@ namespace OpenLoop.A
 
             using var startup = new HeadlessStartup(BusRoles.A,
                 (id, text, tag) => sessions.EnqueueAuto(id, text, tag));
-            using var proxy = new LoopProxyHandler(startup.Key);
 
             // 壳换完 A 会留下「更新 I」的交接单；I 不能换自己，由 A 接手
             _ = LoopUpdater.StartAsync();
@@ -34,7 +33,6 @@ namespace OpenLoop.A
             {
                 bus.Busy = () => sessions.IsBusy;
                 startup.UseCommon(bus,
-                    proxy.Handle,
                     new WorkerApiHandler(sessions, startup.Key).Handle);
             });
         }

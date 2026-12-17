@@ -894,6 +894,9 @@ namespace OpenLoop.Core.Tests
         [InlineData("Let me fetch the remaining part of the file")]
         // 2026-12-16 I-66e76989 第 13 轮实测：写完这句就收尾了，用户以为「压缩后静默停止」
         [InlineData("我先核对新版 Wima 包实际包含的内容，以及上次升级后出现的还原错误，再给出结论。")]
+        // 2026-12-17 I-5224e191 实测：两边说「现在运行测试/现在进入勘察」后收尾，用户以为静默停止
+        [InlineData("构建已通过（exit=0，0 个错误）。现在运行相关测试，并同步文档。")]
+        [InlineData("P3 的运行时验证已通过。现在进入 P4 勘察——先确认 A/I 的 Web 挂载点。")]
         public void Detects_Continuation_Promises(string text)
             => Assert.True(AgentLoop.LooksLikeActionPromise(text));
 
@@ -902,6 +905,7 @@ namespace OpenLoop.Core.Tests
         [InlineData("优化方案：1) 拆分大文件 2) 加缓存 3) 补测试")]
         [InlineData("No further action needed.")]
         [InlineData("当前正在运行的构建已经包含这段逻辑。")]
+        [InlineData("现在测试已全部通过，构建 exit=0，没有遗留问题。")]
         [InlineData("接下来我检查了文件预览的调用链，确认 README 走的是 MarkdownTextBox，代码文件才走 FastColoredTextBox。控件在 OpenLoop 的 FilePreviewView 里创建，路径判断用扩展名，大小写不敏感。预览面板的布局由 SessionView 和 LoopView 各自持有，两个入口调用的是同一个 TryShowFile。相关的包引用在 Directory.Packages.props，版本 1.5.7，与 ChatFlow 一致。测试工程里没有覆盖这条 UI 分支，但核心分流函数是纯逻辑，可以直接断言扩展名到控件的映射。日志和缓存目录都在用户目录下，不受仓库改动影响。如果后续要支持 .markdown 之外的后缀，只需要在判断表里加一行，其他路径不用动。结论：现有实现已经满足要求，不需要再改代码。")]
         public void Does_Not_Flag_Final_Answers(string text)
             => Assert.False(AgentLoop.LooksLikeActionPromise(text));

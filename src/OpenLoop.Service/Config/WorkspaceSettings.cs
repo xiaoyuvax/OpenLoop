@@ -70,18 +70,6 @@ namespace OpenLoop.Service.Config
             }
         }
 
-        /// <summary>写工作区覆盖层（用户显式保存时调用）。原子写，失败抛给调用方。</summary>
-        public void Save(string workspace)
-        {
-            string path = PathFor(workspace);
-            if (path == null) throw new ArgumentException("工作区不能为空", nameof(workspace));
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            // 正式壳与 Bot 壳可能同时保存同一个工作区的覆盖层：临时名不能共用
-            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, Json), new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
-        }
-
         /// <summary>
         /// 把覆盖层叠到全局设置上，返回合并后的**副本**（绝不改动传进来的全局那份）。
         /// 这就是「工作区配置覆盖或叠加全局配置」的唯一实现点；
@@ -126,24 +114,5 @@ namespace OpenLoop.Service.Config
             return copy;
         }
 
-        /// <summary>从当前生效设置里抠出覆盖层（设置窗口保存 Bot 参数时用）。</summary>
-        public static WorkspaceSettings Capture(AppSettings settings)
-        {
-            var s = settings ?? new AppSettings();
-            return new WorkspaceSettings
-            {
-                Model = s.Model,
-                ReasoningEffort = s.ReasoningEffort,
-                OnlyFreeModels = s.OnlyFreeModels,
-                FullAccess = s.FullAccess,
-                AllowOutsideWorkspace = s.AllowOutsideWorkspace,
-                AllowSensitiveActions = s.AllowSensitiveActions,
-                SecurityReview = s.SecurityReview,
-                WebFetchMode = s.WebFetchMode,
-                ReadFileBoost = s.ReadFileBoost,
-                ToolOutputCompress = s.ToolOutputCompress,
-                UseAgentsMd = s.UseAgentsMd
-            };
-        }
     }
 }

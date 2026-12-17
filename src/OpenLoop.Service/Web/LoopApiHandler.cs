@@ -37,7 +37,7 @@ namespace OpenLoop.Service.Web
         {
             if (req?.Path == null || !req.Path.StartsWith("/api", StringComparison.OrdinalIgnoreCase))
                 return false;
-            if (!BusAuth.IsAuthorized(req, _key, allowCookie: true)) return NotFound(req);
+            if (!BusAuth.IsAuthorized(req, _key)) return NotFound(req);
 
             string method = (req.Method ?? "GET").ToUpperInvariant();
             string[] parts = req.Path.Trim('/').Split('/');

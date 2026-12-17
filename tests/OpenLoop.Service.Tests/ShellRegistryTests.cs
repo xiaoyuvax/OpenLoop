@@ -176,7 +176,6 @@ public sealed class ShellRegistryTests
             Assert.NotNull(entry);
             Assert.Equal("127.0.0.1:9190", entry.WebEndpoint);
             Assert.Equal("127.0.0.1:9190", ShellRegistry.WebEndpointOf(Environment.ProcessId));
-            Assert.Equal("127.0.0.1:9190", ShellRegistry.LiveWebEndpoint("shell"));
             Assert.True(ShellRegistry.IsLiveWebEndpoint("127.0.0.1:9190"));
 
             // 现有 4 参数心跳不带 WebEndpoint 时保留已登记的值

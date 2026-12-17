@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Service\OpenLoop.Service.csproj" />
     <ProjectReference Include="..\OpenLoop.Shell.Common\OpenLoop.Shell.Common.csproj" />
+    <ProjectReference Include="..\OpenLoop.Assets\wwwroot\OpenLoop.Assets.WwwRoot.csproj" />
   </ItemGroup>
 
 </Project>

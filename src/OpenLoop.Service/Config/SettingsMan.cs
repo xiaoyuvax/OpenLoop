@@ -720,6 +720,11 @@ namespace OpenLoop.Service.Config
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 File.WriteAllText(temp, text, new UTF8Encoding(false));
                 File.Move(temp, path, overwrite: true);
+                // shortcut: Unix 无 DPAPI，密钥退化为 0600 设置文件；等接入系统 keyring 再换。
+                if (!OperatingSystem.IsWindows())
+                {
+                    try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
+                }
                 return true;
             }
             catch (Exception ex)

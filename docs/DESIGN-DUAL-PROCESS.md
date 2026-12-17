@@ -139,7 +139,7 @@ GET  /api/loop/ledger?workspace=...
 
 ## 5. 状态归属与单写者
 
-> 后续设计（未实现）：Web 宿主与全部设置写迁到壳、所有壳侧写统一经 `SettingsMan`（字段级+跨进程锁+严格重读），见 `docs/DESIGN-WEB-SHELL.md` 与 `docs/DESIGN-SETTINGS.md`；当前实现如下表。
+> 后续设计（已落盘，未换版验证）：Web 宿主与全部设置写迁到壳、所有壳侧写统一经 `SettingsMan`（字段级+跨进程锁+严格重读），见 `docs/DESIGN-WEB-SHELL.md` 与 `docs/DESIGN-SETTINGS.md`。`settings.json` 的唯一写入口现为 `SettingsMan`（壳/设置界面与壳内 Web 端点经补丁写）；下表其余行的写者归属不变。
 
 | 状态 | 唯一写者 | 说明 |
 |---|---|---|
@@ -148,7 +148,7 @@ GET  /api/loop/ledger?workspace=...
 | `.openloop/spool/*.json` | A 写、I 删 | Worker 运行证据的投递箱；A 跑完 `POST /api/loop/spool/drain`，I 每次演进开始前也 drain 一次，按 run id 幂等 |
 | `chats/`（worker） | A | 路径不变 |
 | `chats/`（loop） | I | 路径不变，kind 仍为 `loop` |
-| `settings.json` | 壳（设置界面）；I 仅无头模式写 loop 级字段 | 原子写、最后写入者胜；使用时读盘 |
+| `settings.json` | 壳（设置界面与壳内 Web 端点）；全部经 `SettingsMan` 补丁写入 | 字段级更新、跨进程锁、严格重读；Bot 写工作区覆盖层 |
 | `bus.key`、`puppet.key`、`web-password.txt` | 首次创建者 | 原子创建，读到即用 |
 | `versions/`、`current.json`、`runtime/update*` | **壳** | A/I 只读自己的 `--version-dir` 与提交请求 |
 | git 快照 `refs/openloop/<ts>` | 各自 | 引用只增不改，天然无冲突 |
@@ -160,7 +160,7 @@ GET  /api/loop/ledger?workspace=...
 
 ## 6. Web 界面
 
-> 后续设计（未实现）：Web 宿主迁到壳进程，WinForms 壳与无头壳共用 `WebShellHost`，A/I 不再宿主 Web/设置写；见 `docs/DESIGN-WEB-SHELL.md`。下面仍是当前实现。
+> 后续设计（已落盘，未换版验证）：Web 宿主迁到壳进程，WinForms 壳与无头壳共用 `WebShellHost`，A/I 不再宿主 Web/设置写；见 `docs/DESIGN-WEB-SHELL.md`。下面「两个宿主」描述的是迁移前已落地的旧实现，换版后只剩壳宿主。
 
 **一套 `wwwroot`，两个宿主。** 界面构成基本相同，差异只在能力位，不做两份前端：
 

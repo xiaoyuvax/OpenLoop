@@ -183,9 +183,9 @@
 - 参与迭代的外部组件在仓库根 `components.json`（url / `mirrors`（origin 之后按顺序推的镜像仓库，如 Gitee）/ 检出目录 / 程序集 / 版本号文件 / `consumers` / `packageId`+`packageVersion`）；清单缺失或漏项按内置官方组件兜底（临时组件不进兜底）。
 - 换 fork 只改该组件的 `url`（镜像写该组件的 `mirrors`），由 Loop 代改；主仓库不在清单里，换 fork 时在顶层 `mirrors.openloop` 声明自己的镜像（不写则用内置 Gitee 镜像，且只在 origin 是官方地址时推）；`consumers` 没写对，组件会判成「走包」而不参与迭代。
 - 源码拉不到时按 `packageId` 走包（消费方 csproj 按 `-p:OpenLoopPkg_<包id去标点>` 注入条件引用），本轮不参与迭代；`packageVersion` 只是下限，实际取 nuget.org 上 >= 它的最高稳定版，最新版编不过就退回它。没有 `packageId` 是硬失败，留给用户处理。
-- 可迭代资产（openui / Web 壳 wwwroot / TCF 预览）是独立版本节点：三个目录分别是 `src/OpenLoop.Assets/{openui,wwwroot,tcf}`，各有自己的 csproj 与 `<Version>`，已登记进版本图（`VersionGraph.Nodes()`：wwwroot 过渡期 upstream = [shell, a, i]（P4 移除 A/I Web 回退后收敛为 [shell]），openui 的 upstream = [a, i]，tcf 无上游，见 `src/OpenLoop.Service/Source/VersionGraph.cs:55-67`）。
+- 可迭代资产（openui / Web 壳 wwwroot / TCF 预览）是独立版本节点：三个目录分别是 `src/OpenLoop.Assets/{openui,wwwroot,tcf}`，各有自己的 csproj 与 `<Version>`，已登记进版本图（`VersionGraph.Nodes()`：wwwroot 的 upstream = [shell]，openui 的 upstream = [a, i]，tcf 无上游，见 `src/OpenLoop.Service/Source/VersionGraph.cs:51-64`）。
 - 改资产即升该节点版本，指纹走统一的 git tree + 构建配置 + 包闭包计算（见 `charter.md` §4 与 `docs/DESIGN-VERSIONING.md`），不再有单独的 I 侧内容指纹门。旧的 `src/OpenLoop.I/{OpenUiAssets,WebShellAssets,TcfAssets}.cs` 与 `VerifyOpenUiAssetsGate`/`VerifyWebShellAssetsGate`/`VerifyTcfAssetsGate` 已删除，只在 `IterationRunner.cs:360-362` 的迁移期删除白名单里留痕。
-- 发布时 `openui` 同步到 `%APPDATA%\OpenLoop\skills\openui`、`tcf` 同步到 `%APPDATA%\OpenLoop\tcf\runtime`，Web 壳 `wwwroot` 随壳发布（P3；过渡期 A/I 仍带副本）；既有 openui 应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。
+- 发布时 `openui` 同步到 `%APPDATA%\OpenLoop\skills\openui`、`tcf` 同步到 `%APPDATA%\OpenLoop\tcf\runtime`，Web 壳 `wwwroot` 随壳发布（A/I 不再带副本）；既有 openui 应用的 `runtime/` 由 `LoopApp(open)` 用 `LoopAppPaths.SyncRuntime` 刷新。
 - 临时文件一律放 `.openloop/tmp/`（实际位置见系统提示词「布局与路径」；已 gitignore，可按用途分子目录）：临时补丁脚本、探针日志、参考源码副本、截图/导出等一次性产物都在这里，禁止写到仓库根、`%TEMP%`、用户目录或其它位置；要留档的内容写进 docs/ 或代码注释。
 
 ## §13 工程规则（并发、协议、宿主接线）

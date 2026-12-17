@@ -27,7 +27,6 @@ namespace OpenLoop.Service.Host
             LogRole.Use(role);
 
             Key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
-            Ui = new WebUiHandler(Key);
             _puppet = new WebPuppet(Key);
             _puppet.Start();
 
@@ -43,21 +42,15 @@ namespace OpenLoop.Service.Host
         /// <summary>bus key（公共 handler 与角色 handler 共用，全程只读一次）。</summary>
         public string Key { get; }
 
-        private WebUiHandler Ui { get; }
-
         /// <summary>/agent/* 等 Puppet 端点，注册在角色 handler 之前。</summary>
         public Func<WebRequest, bool> PuppetHandle => _puppet.HandleApi;
 
-        /// <summary>公共设置端点（与角色无关），两端都注册。</summary>
-        public Func<WebRequest, bool> SettingsHandle => new SettingsApiHandler(Key).Handle;
-
-        /// <summary>把公共中间件按固定顺序挂到 bus：Puppet → 角色特有 → 设置 → Web UI。</summary>
+        /// <summary>把公共中间件按固定顺序挂到 bus：Puppet → 角色特有。</summary>
         public BusHost UseCommon(BusHost bus, params Func<WebRequest, bool>[] roleHandlers)
         {
             bus.Use(PuppetHandle);
             if (roleHandlers != null)
                 foreach (var handler in roleHandlers) bus.Use(handler);
-            bus.Use(SettingsHandle).Use(Ui.Handle);
             return bus;
         }
 

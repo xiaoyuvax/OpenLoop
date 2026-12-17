@@ -7,13 +7,12 @@
     <LangVersion>13</LangVersion>
     <RootNamespace>OpenLoop.Service</RootNamespace>
     <AssemblyName>OpenLoop.Service</AssemblyName>
-    <Version>0.1.157</Version>
+    <Version>0.1.158</Version>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OpenLoop.Core\OpenLoop.Core.csproj" />
-    <ProjectReference Include="..\OpenLoop.Assets\wwwroot\OpenLoop.Assets.WwwRoot.csproj" />
     <ProjectReference Include="..\OpenLoop.Assets\openui\OpenLoop.Assets.OpenUi.csproj" />
     <ProjectReference Include="..\OpenLoop.Assets\tcf\OpenLoop.Assets.Tcf.csproj" />
     <ProjectReference Include="..\..\..\PuppetCore\Puppet.Core\Puppet.Core.csproj" />

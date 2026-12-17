@@ -476,8 +476,10 @@ namespace OpenLoop.Service.Tests
         public void Settings_writes_are_skipped_when_a_live_shell_web_endpoint_exists()
         {
             string previous = SettingsMan.GlobalRootOverride;
+            int previousParent = PuppetBridge.ParentShellPid;
             SettingsMan.GlobalRootOverride = _root;
             ShellRegistry.Register("shell", "", "OpenLoop", "127.0.0.1:1", "127.0.0.1:9190");
+            PuppetBridge.ParentShellPid = Environment.ProcessId;
             try
             {
                 string file = Path.Combine(_root, "settings.json");
@@ -491,6 +493,7 @@ namespace OpenLoop.Service.Tests
             finally
             {
                 ShellRegistry.Unregister();
+                PuppetBridge.ParentShellPid = previousParent;
                 SettingsMan.GlobalRootOverride = previous;
             }
         }

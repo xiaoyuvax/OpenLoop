@@ -58,13 +58,22 @@ public sealed class WorkspaceSettingsTests : IDisposable
     [Fact]
     public void Saved_overlay_round_trips()
     {
-        new WorkspaceSettings
+        string previous = SettingsMan.GlobalRootOverride;
+        SettingsMan.GlobalRootOverride = Path.Combine(_root, "global");
+        try
         {
-            Model = "bot/model",
-            ReasoningEffort = "high",
-            OnlyFreeModels = false,
-            FullAccess = true
-        }.Save(_workspace);
+            var result = SettingsMan.Update(SettingsScope.ForWorkspace(_workspace),
+                new SettingsPatch()
+                    .SetScalar("Model", "bot/model")
+                    .SetScalar("ReasoningEffort", "high")
+                    .SetScalar("OnlyFreeModels", false)
+                    .SetScalar("FullAccess", true));
+            Assert.True(result.Ok, result.Error);
+        }
+        finally
+        {
+            SettingsMan.GlobalRootOverride = previous;
+        }
 
         Assert.True(WorkspaceSettings.Exists(_workspace));
 
@@ -77,9 +86,9 @@ public sealed class WorkspaceSettingsTests : IDisposable
     }
 
     [Fact]
-    public void Capture_then_apply_preserves_effective_values()
+    public void Overlay_apply_preserves_effective_values()
     {
-        var effective = new AppSettings
+        var overlay = new WorkspaceSettings
         {
             Model = "m1",
             ReasoningEffort = "medium",
@@ -87,8 +96,7 @@ public sealed class WorkspaceSettingsTests : IDisposable
             ToolOutputCompress = false
         };
 
-        var captured = WorkspaceSettings.Capture(effective);
-        var merged = captured.Apply(new AppSettings());
+        var merged = overlay.Apply(new AppSettings());
 
         Assert.Equal("m1", merged.Model);
         Assert.Equal("medium", merged.ReasoningEffort);

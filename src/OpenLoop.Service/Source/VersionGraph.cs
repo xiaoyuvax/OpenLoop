@@ -52,18 +52,18 @@ namespace OpenLoop.Service.Source
                     "src/OpenLoop.A/OpenLoop.A.csproj", Dependencies(specs, "src/OpenLoop.A", "service")),
                 new("i", "Loop（I）", root, "src/OpenLoop.I",
                     "src/OpenLoop.I/OpenLoop.I.csproj", Dependencies(specs, "src/OpenLoop.I", "service")),
-                // 三个可迭代资产库：各自独立 csproj、独立版本号。wwwroot 过渡期 upstream=[shell,a,i]
-                // （A/I 还带 Web 回退与副本，P4 移除后收敛为 [shell]）；openui 仍为 [a,i]；tcf 无上游。
+                new("shell", "壳", root, shellDir, "ShellVersion.props",
+                    Dependencies(specs, shellDir, "service", "shellcommon")),
+                // 三个可迭代资产库：各自独立 csproj、独立版本号。wwwroot 随壳发布，upstream=[shell]；
+                // openui 仍为 [a,i]；tcf 无上游。壳排在资产前，算 wwwroot 指纹时上游已就绪。
                 new("wwwroot", "Web 壳资产", root, "src/OpenLoop.Assets/wwwroot",
                     "src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj",
-                    Dependencies(specs, "src/OpenLoop.Assets/wwwroot", "shell", "a", "i")),
+                    Dependencies(specs, "src/OpenLoop.Assets/wwwroot", "shell")),
                 new("openui", "openui 资产", root, "src/OpenLoop.Assets/openui",
                     "src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj",
                     Dependencies(specs, "src/OpenLoop.Assets/openui", "a", "i")),
                 new("tcf", "TCF 资产", root, "src/OpenLoop.Assets/tcf",
-                    "src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj", []),
-                new("shell", "壳", root, shellDir, "ShellVersion.props",
-                    Dependencies(specs, shellDir, "service", "shellcommon"))
+                    "src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj", [])
             ];
         }
 
