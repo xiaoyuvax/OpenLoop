@@ -167,6 +167,7 @@ namespace OpenLoop.Core.Store
                     File.AppendAllText(FilePath(workspace), line + "\n", new UTF8Encoding(false));
                 }
             }
+            StateWriteNotify.Raise(workspace, "findings");
             return id;
         }
 

@@ -102,6 +102,73 @@ namespace OpenLoop.Service.Tests
             Assert.False(string.IsNullOrWhiteSpace(revision));
         }
 
+        [Fact]
+        public void Workspace_snapshot_commits_whitelist_writes_state_id_and_tracks_mapping()
+        {
+            if (!GitAvailable()) return;
+            string ws = Path.Combine(_baseDir, "ws");
+            string root = Path.Combine(ws, ".openloop");
+            Directory.CreateDirectory(Path.Combine(root, "loop"));
+            Directory.CreateDirectory(Path.Combine(root, "defs"));
+            Directory.CreateDirectory(Path.Combine(root, "chats"));
+            File.WriteAllText(Path.Combine(root, "settings.json"), "{\"Theme\":\"dark\"}");
+            File.WriteAllText(Path.Combine(root, "loop", "findings.jsonl"), "{\"id\":\"F-1\"}\n");
+            File.WriteAllText(Path.Combine(root, "defs", "v1.0.json"), "{}");
+            File.WriteAllText(Path.Combine(root, "bus.key"), "secret");
+            File.WriteAllText(Path.Combine(root, "chats", "session.json"), "{}");
+
+            Assert.True(StateHistory.Snapshot(StateScope.Workspace, ws, "test"));
+
+            string tracked = GitAt(root, "ls-files");
+            Assert.Contains("settings.json", tracked);
+            Assert.Contains("loop/findings.jsonl", tracked);
+            Assert.Contains("defs/v1.0.json", tracked);
+            Assert.DoesNotContain("bus.key", tracked);
+            Assert.DoesNotContain("session.json", tracked);
+
+            string idPath = Path.Combine(root, "state-id");
+            Assert.True(File.Exists(idPath));
+            string id = File.ReadAllText(idPath).Trim();
+            Assert.True(Guid.TryParse(id, out _));
+            Assert.True(Directory.Exists(Path.Combine(_baseDir, "git", "workspaces", id + ".git")));
+            Assert.Contains(id, File.ReadAllText(Path.Combine(_baseDir, "git", "workspaces.json")));
+        }
+
+        [Fact]
+        public void Notify_does_not_create_repo_immediately()
+        {
+            if (!GitAvailable()) return;
+            string ws = Path.Combine(_baseDir, "ws-notify");
+            string root = Path.Combine(ws, ".openloop");
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "settings.json"), "{}");
+            StateHistory.Notify(StateScope.Workspace, ws, "settings");
+            Assert.False(Directory.Exists(Path.Combine(_baseDir, "git", "workspaces")));
+            Assert.False(File.Exists(Path.Combine(root, ".git")));
+        }
+
+        [Fact]
+        public void AgePrunedBackups_keeps_newest_within_window_and_removes_old_or_excess()
+        {
+            string chats = Path.Combine(_baseDir, "age-chats");
+            string backups = Path.Combine(chats, "pruned-backup");
+            var now = new DateTime(2026, 12, 17, 12, 0, 0);
+            foreach (string name in new[] { "20261217-110000", "20261217-100000", "20261217-090000", "20261210-090000", "20261110-090000" })
+            {
+                string d = Path.Combine(backups, name);
+                Directory.CreateDirectory(d);
+                File.WriteAllText(Path.Combine(d, "x.json"), "{}");
+            }
+
+            var removed = ChatHistory.AgePrunedBackups(3, 30, chats, now);
+
+            Assert.Equal(2, removed.Count);
+            Assert.True(Directory.Exists(Path.Combine(backups, "20261217-110000")));
+            Assert.True(Directory.Exists(Path.Combine(backups, "20261217-090000")));
+            Assert.False(Directory.Exists(Path.Combine(backups, "20261210-090000")));
+            Assert.False(Directory.Exists(Path.Combine(backups, "20261110-090000")));
+        }
+
         private static bool GitAvailable()
         {
             try
@@ -126,12 +193,14 @@ namespace OpenLoop.Service.Tests
             }
         }
 
-        private string Git(params string[] args)
+        private string Git(params string[] args) => GitAt(_root, args);
+
+        private static string GitAt(string workdir, params string[] args)
         {
             var psi = new ProcessStartInfo
             {
                 FileName = "git",
-                WorkingDirectory = _root,
+                WorkingDirectory = workdir,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,

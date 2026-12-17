@@ -133,6 +133,7 @@ namespace OpenLoop.Service.Storage
                                 continue;
                             }
                             File.Move(temp, path, true);
+                            StateHistory.Notify(StateScope.Global, null, "lineage");
                             return;
                         }
                         finally

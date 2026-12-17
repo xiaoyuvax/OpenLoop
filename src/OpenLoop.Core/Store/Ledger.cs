@@ -60,12 +60,15 @@ namespace OpenLoop.Core.Store
             {
                 if (_held.Value)
                     return body();
+                T result;
                 using (LedgerFileLock.Acquire(Root))
                 {
                     _held.Value = true;
-                    try { return body(); }
+                    try { result = body(); }
                     finally { _held.Value = false; }
                 }
+                StateWriteNotify.Raise(Workspace, "ledger");
+                return result;
             }
         }
 
@@ -508,6 +511,7 @@ namespace OpenLoop.Core.Store
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, $"C-{Guid.NewGuid():N}.json");
             File.WriteAllText(path, JsonSerializer.Serialize(candidate, Json), new UTF8Encoding(false));
+            StateWriteNotify.Raise(Workspace, "candidate");
             return Path.GetRelativePath(Workspace, path).Replace('\\', '/');
         }
 

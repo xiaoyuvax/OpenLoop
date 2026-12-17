@@ -344,6 +344,8 @@ namespace OpenLoop.Service.Config
             }
 
             AppSettings.InvalidateCache();
+            if (overlay) StateHistory.Notify(StateScope.Workspace, scope.Workspace, "settings");
+            else StateHistory.Notify(StateScope.Global, null, "settings");
             return BuildSnapshotAfterWrite(scope, path, overlay);
         }
 

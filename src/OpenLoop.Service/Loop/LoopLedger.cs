@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Storage;
 
 namespace OpenLoop.Service.Loop
 {
@@ -126,6 +127,7 @@ namespace OpenLoop.Service.Loop
                                 continue;
                             }
 
+                            if (FilePathOverride == null) StateHistory.Notify(StateScope.Global, null, "loops");
                             return;
                         }
                         finally

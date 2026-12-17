@@ -34,6 +34,7 @@ namespace OpenLoop.Service.Host
             PeerInbox.Start(role, (id, text, tag) => _deliver?.Invoke(id, text, tag) == true);
 
             EnvironmentGuide.Warmup();
+            Storage.StateHistory.Install();
         }
 
         /// <summary>会话宿主建好后补挂私信投递（I 的 LoopService 装配晚于日志初始化）。</summary>

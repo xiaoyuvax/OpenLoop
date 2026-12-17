@@ -146,6 +146,7 @@ namespace OpenLoop.Service.Shell
             output.WriteLine(failed == 0
                 ? "初始化完成。"
                 : $"初始化完成，但有 {failed} 项失败（见上）。");
+            try { Storage.StateHistory.Snapshot(Storage.StateScope.Workspace, workspace, "init"); } catch { }
             return failed == 0 ? 0 : 1;
         }
 

@@ -197,18 +197,21 @@ namespace OpenLoop.Core.Store
                 meta.Version = candidate.Version;
             Write(ActivationPath(workspace, meta.Id), candidate);
             Write(MetaPath(workspace, meta.Id), meta);
+            StateWriteNotify.Raise(workspace, "candidate");
         }
 
         public static void WriteMeta(string workspace, CandidateMeta meta)
         {
             if (meta == null || string.IsNullOrWhiteSpace(meta.Id)) return;
             Write(MetaPath(workspace, meta.Id), meta);
+            StateWriteNotify.Raise(workspace, "candidate");
         }
 
         public static void WriteResult(string workspace, EvalRoleResult result)
         {
             if (result?.Role == null) return;
             Write(ResultPath(workspace, result.Role), result);
+            StateWriteNotify.Raise(workspace, "candidate");
         }
 
         /// <summary>候选相对 parent 的人读 diff：新增 / 去掉 / 参数（含启用状态）变更的特征。</summary>

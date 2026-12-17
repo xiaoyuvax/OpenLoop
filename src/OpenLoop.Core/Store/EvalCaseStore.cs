@@ -108,6 +108,7 @@ namespace OpenLoop.Core.Store
                 File.WriteAllText(temp, JsonSerializer.Serialize(item, Json), new UTF8Encoding(false));
                 File.Move(temp, path, true);
             }
+            StateWriteNotify.Raise(workspace, "eval-case");
             return item;
         }
 

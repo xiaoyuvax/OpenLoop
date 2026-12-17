@@ -145,13 +145,22 @@ namespace OpenLoop.App
             {
                 ExitTrace.Write("退出：ApplicationExit（正常退出流程）");
                 OpenLoop.Service.Storage.StateHistory.SnapshotNow("exit");
+                if (!string.IsNullOrWhiteSpace(startup.Workspace))
+                    OpenLoop.Service.Storage.StateHistory.Snapshot(OpenLoop.Service.Storage.StateScope.Workspace, startup.Workspace, "exit");
             };
             AppDomain.CurrentDomain.ProcessExit += (_, _) => ExitTrace.Write("退出：ProcessExit");
 
             AppLog.Info("OpenLoop 启动");
             ExitTrace.Write("启动：" + Environment.ProcessPath + " " + string.Join(" ", args));
-            // 状态存档（docs/DESIGN-STATE-HISTORY.md P1）：启动后留一份全局快照，补上次退出到崩溃之间的窗口
-            _ = Task.Run(() => OpenLoop.Service.Storage.StateHistory.SnapshotNow("startup"));
+            // 状态存档（docs/DESIGN-STATE-HISTORY.md）：启动后留全局与当前工作区快照，顺手老化 pruned-backup
+            OpenLoop.Service.Storage.StateHistory.Install();
+            _ = Task.Run(() =>
+            {
+                OpenLoop.Service.Storage.StateHistory.SnapshotNow("startup");
+                if (!string.IsNullOrWhiteSpace(startup.Workspace))
+                    OpenLoop.Service.Storage.StateHistory.Snapshot(OpenLoop.Service.Storage.StateScope.Workspace, startup.Workspace, "startup");
+                OpenLoop.Service.Storage.ChatHistory.AgePrunedBackups();
+            });
 
             // 壳只负责拉起 A（Worker）。界面是它的客户端，不再在自己的进程里跑 Agent。
             var store = new VersionStore();

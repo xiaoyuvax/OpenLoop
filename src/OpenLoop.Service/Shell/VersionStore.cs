@@ -34,6 +34,7 @@ namespace OpenLoop.Service.Shell
             string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, BusProtocol.Json));
             File.Move(temp, path, true);
+            Storage.StateHistory.Notify(Storage.StateScope.Global, null, "update");
         }
 
         public static UpdateRequest TryLoad(string role)

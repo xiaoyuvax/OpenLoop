@@ -1,10 +1,17 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;
 
 namespace OpenLoop.Service.Storage
 {
+    public enum StateScope
+    {
+        Global,
+        Workspace
+    }
+
     /// <summary>
     /// 状态存档（docs/DESIGN-STATE-HISTORY.md P1）：%APPDATA%\OpenLoop 的状态文件进一份独立本地 git 历史。
     /// gitdir 在 %LOCALAPPDATA%\OpenLoop\state-git\global.git，worktree 就是 %APPDATA%\OpenLoop：
@@ -37,23 +44,82 @@ namespace OpenLoop.Service.Storage
             "runtime/update-*.json"
         ];
 
+        private static readonly string[] WorkspaceWhitelist =
+        [
+            "settings.json",
+            "permissions.json",
+            "ledger.jsonl",
+            "loop/findings.jsonl",
+            "loop/triage.jsonl",
+            "loop/harness.json",
+            "defs/",
+            "prompts/",
+            "skills/",
+            "loop/dispatch/",
+            "eval/cases/",
+            "eval/candidates/",
+            "eval/reports/"
+        ];
+
         private static readonly object Gate = new();
+        private static readonly object PendingGate = new();
+        private static readonly TimeSpan DebounceQuiet = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan DebounceMax = TimeSpan.FromMinutes(5);
+
+        private sealed class PendingSnapshot
+        {
+            public StateScope Scope;
+            public string Workspace;
+            public string Reason;
+            public DateTime FirstAt;
+            public DateTime DueAt;
+            public Timer Timer;
+        }
+
+        private static readonly Dictionary<string, PendingSnapshot> Pending = new(StringComparer.OrdinalIgnoreCase);
+
+        public static void Install()
+        {
+            OpenLoop.Core.Store.StateWriteNotify.Handler = (workspace, reason) =>
+                Notify(StateScope.Workspace, workspace, reason);
+        }
 
         /// <summary>
         /// 立刻提交一次全局快照（壳启动后、优雅退出前各一次）。返回是否产生了新提交。
         /// shortcut: 白名单文件被删除时存档保留最后版本（不做删除提交），需要精确镜像历史时再补 git ls-files 差集。
         /// </summary>
         public static bool SnapshotNow(string reason)
+            => Snapshot(StateScope.Global, null, reason);
+
+        public static bool Snapshot(StateScope scope, string workspace, string reason)
         {
             lock (Gate)
             {
+                string root = scope == StateScope.Workspace ? WorkspaceRoot(workspace) : Root;
+                if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return false;
+                var files = Existing(root, scope == StateScope.Workspace ? WorkspaceWhitelist : Whitelist);
+                if (files.Count == 0) return false;
+
+                bool locked = false;
+                System.Threading.Mutex mutex = null;
                 try
                 {
-                    string root = Root;
-                    if (!Directory.Exists(root)) return false;
-                    var files = Existing(root);
-                    if (files.Count == 0) return false;
-                    if (!EnsureRepo(root)) return false;
+                    string mutexName = "OpenLoop.state.git." + (scope == StateScope.Workspace ? HashName(root) : "global");
+                    mutex = new System.Threading.Mutex(false, mutexName);
+                    try
+                    {
+                        locked = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        locked = true;
+                    }
+                    if (!locked)
+                    {
+                        AppLog.Warn($"状态存档：跨进程锁超时（{root}），放弃本次提交");
+                        return false;
+                    }
+                    if (!EnsureRepo(root, scope, workspace)) return false;
 
                     if (!Git(root, out string addOutput, ["add", "-A", "-f", "--ignore-errors", "--", .. files]))
                     {
@@ -75,21 +141,101 @@ namespace OpenLoop.Service.Storage
                     AppLog.Warn("状态存档失败：" + ex.Message);
                     return false;
                 }
+                finally
+                {
+                    if (locked)
+                    {
+                        try { mutex?.ReleaseMutex(); } catch { }
+                    }
+                    try { mutex?.Dispose(); } catch { }
+                }
             }
         }
 
-        private static List<string> Existing(string root)
+        private static string HashName(string root)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(root.Replace('\\', '/').ToLowerInvariant()));
+            return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+        }
+
+        private static string WorkspaceRoot(string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(workspace)) return null;
+            try { return Path.Combine(Path.GetFullPath(workspace.Trim()), ".openloop"); }
+            catch { return null; }
+        }
+
+        /// <summary>落盘后调用：入队 + 30 秒静默（最长 5 分钟强制一次），后台提交，不占请求/UI 线程。</summary>
+        public static void Notify(StateScope scope, string workspace, string reason)
+        {
+            try
+            {
+                if (scope == StateScope.Workspace && string.IsNullOrWhiteSpace(workspace)) return;
+                string key = scope == StateScope.Workspace ? "w:" + WorkspaceRoot(workspace) : "g";
+                lock (PendingGate)
+                {
+                    var now = DateTime.UtcNow;
+                    if (!Pending.TryGetValue(key, out var p))
+                    {
+                        p = new PendingSnapshot { Scope = scope, Workspace = workspace, FirstAt = now };
+                        Pending[key] = p;
+                        p.Timer = new Timer(_ => Fire(key), null, Timeout.Infinite, Timeout.Infinite);
+                    }
+                    p.Reason = reason;
+                    p.DueAt = now + DebounceQuiet;
+                    DateTime due = p.DueAt;
+                    if (due > p.FirstAt + DebounceMax) due = p.FirstAt + DebounceMax;
+                    int ms = (int)Math.Max(1, Math.Min(int.MaxValue, (due - now).TotalMilliseconds));
+                    p.Timer.Change(ms, Timeout.Infinite);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("状态存档登记失败：" + ex.Message);
+            }
+        }
+
+        private static void Fire(string key)
+        {
+            PendingSnapshot p;
+            lock (PendingGate)
+            {
+                if (!Pending.TryGetValue(key, out p)) return;
+                var now = DateTime.UtcNow;
+                DateTime due = p.DueAt;
+                if (due > p.FirstAt + DebounceMax) due = p.FirstAt + DebounceMax;
+                if (now < due)
+                {
+                    int ms = (int)Math.Max(1, Math.Min(int.MaxValue, (due - now).TotalMilliseconds));
+                    p.Timer.Change(ms, Timeout.Infinite);
+                    return;
+                }
+                Pending.Remove(key);
+                try { p.Timer.Dispose(); } catch { }
+            }
+            Snapshot(p.Scope, p.Workspace, p.Reason ?? "notify");
+        }
+
+        private static List<string> Existing(string root, string[] whitelist)
         {
             var files = new List<string>();
-            foreach (string entry in Whitelist)
+            foreach (string entry in whitelist)
             {
+                if (entry.EndsWith('/'))
+                {
+                    string dir = Path.Combine(root, entry.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar));
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (string file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                        files.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
+                    continue;
+                }
                 if (!entry.Contains('*'))
                 {
                     if (File.Exists(Path.Combine(root, entry))) files.Add(entry);
                     continue;
                 }
-                string dir = Path.GetDirectoryName(entry) ?? "";
-                string full = Path.Combine(root, dir);
+                string wildDir = Path.GetDirectoryName(entry) ?? "";
+                string full = Path.Combine(root, wildDir);
                 if (!Directory.Exists(full)) continue;
                 foreach (string file in Directory.GetFiles(full, Path.GetFileName(entry)))
                     files.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
@@ -97,7 +243,7 @@ namespace OpenLoop.Service.Storage
             return files;
         }
 
-        private static bool EnsureRepo(string root)
+        private static bool EnsureRepo(string root, StateScope scope, string workspace)
         {
             string pointer = Path.Combine(root, ".git");
             if (Directory.Exists(pointer))
@@ -107,8 +253,21 @@ namespace OpenLoop.Service.Storage
             }
             if (File.Exists(pointer)) return true;
 
-            string gitdir = Path.Combine(GitDirRoot, "global.git");
-            Directory.CreateDirectory(GitDirRoot);
+            string gitdir;
+            if (scope == StateScope.Workspace)
+            {
+                string id = ReadOrCreateStateId(workspace);
+                if (string.IsNullOrEmpty(id)) return false;
+                string workspaces = Path.Combine(GitDirRoot, "workspaces");
+                Directory.CreateDirectory(workspaces);
+                gitdir = Path.Combine(workspaces, id + ".git");
+                RecordWorkspace(id, workspace);
+            }
+            else
+            {
+                gitdir = Path.Combine(GitDirRoot, "global.git");
+                Directory.CreateDirectory(GitDirRoot);
+            }
             if (!Git(root, out string output, ["init", "--separate-git-dir=" + gitdir, root]))
             {
                 AppLog.Warn("状态存档初始化失败：" + Clip(output));
@@ -122,6 +281,63 @@ namespace OpenLoop.Service.Storage
             File.WriteAllText(Path.Combine(gitdir, "info", "exclude"), "*\n", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(root, ".gitattributes"), "* -text\n", new UTF8Encoding(false));
             return true;
+        }
+
+        private static string ReadOrCreateStateId(string workspace)
+        {
+            try
+            {
+                string root = WorkspaceRoot(workspace);
+                if (root == null) return null;
+                string path = Path.Combine(root, "state-id");
+                if (File.Exists(path))
+                {
+                    string existing = File.ReadAllText(path).Trim();
+                    if (Guid.TryParse(existing, out Guid parsed)) return parsed.ToString("N");
+                }
+                string id = Guid.NewGuid().ToString("N");
+                Directory.CreateDirectory(root);
+                string temp = path + "." + Guid.NewGuid().ToString("N")[..6] + ".tmp";
+                File.WriteAllText(temp, id, new UTF8Encoding(false));
+                File.Move(temp, path, true);
+                return id;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("状态存档 state-id 读写失败：" + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>workspaces.json：guid → 工作区绝对路径，只用于排查孤儿库，不参与路由。</summary>
+        private static void RecordWorkspace(string id, string workspace)
+        {
+            try
+            {
+                string path = Path.Combine(GitDirRoot, "workspaces.json");
+                var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        var existing = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+                            File.ReadAllText(path, Encoding.UTF8));
+                        if (existing != null)
+                            foreach (var pair in existing) map[pair.Key] = pair.Value;
+                    }
+                    catch
+                    {
+                    }
+                }
+                map[id] = Path.GetFullPath(workspace.Trim());
+                string temp = path + "." + Guid.NewGuid().ToString("N")[..6] + ".tmp";
+                File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(map), new UTF8Encoding(false));
+                File.Move(temp, path, true);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("状态存档 workspaces.json 写入失败：" + ex.Message);
+            }
         }
 
         private static bool Git(string root, out string output, params string[] args)

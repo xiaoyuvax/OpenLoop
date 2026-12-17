@@ -23,9 +23,22 @@ namespace OpenLoop.Shell
             if (RecoveryCli.IsRequested(args))
                 return RecoveryCli.Run(args);
 
-            // 状态存档（docs/DESIGN-STATE-HISTORY.md P1）：启动后与退出前各留一份全局快照
-            _ = System.Threading.Tasks.Task.Run(() => OpenLoop.Service.Storage.StateHistory.SnapshotNow("startup"));
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => OpenLoop.Service.Storage.StateHistory.SnapshotNow("exit");
+            // 状态存档（docs/DESIGN-STATE-HISTORY.md）：启动后与退出前各留全局与当前工作区快照，启动顺手老化 pruned-backup
+            string stateWorkspace = OpenLoop.Service.Config.AppSettings.Load()?.Workspace ?? "";
+            OpenLoop.Service.Storage.StateHistory.Install();
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                OpenLoop.Service.Storage.StateHistory.SnapshotNow("startup");
+                if (!string.IsNullOrWhiteSpace(stateWorkspace))
+                    OpenLoop.Service.Storage.StateHistory.Snapshot(OpenLoop.Service.Storage.StateScope.Workspace, stateWorkspace, "startup");
+                OpenLoop.Service.Storage.ChatHistory.AgePrunedBackups();
+            });
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                OpenLoop.Service.Storage.StateHistory.SnapshotNow("exit");
+                if (!string.IsNullOrWhiteSpace(stateWorkspace))
+                    OpenLoop.Service.Storage.StateHistory.Snapshot(OpenLoop.Service.Storage.StateScope.Workspace, stateWorkspace, "exit");
+            };
 
             // 更新过的版本记在 current.json：先看它，再看随包 backends/（与 Windows 壳一致）
             var store = new VersionStore();

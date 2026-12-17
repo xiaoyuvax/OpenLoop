@@ -1,6 +1,6 @@
 # 设计：状态存档（独立本地 git 仓库）
 
-> 状态：**设计，未实现**。日期：2026-12-17。
+> 状态：**P1–P4 已落盘（未换版验证）**，P5（壳内恢复页面）未做。日期：2026-12-17。
 > 关联：`docs/ARCHITECTURE.md`（当前结构）、`docs/CONFORMANCE.md` §4（`.openloop/` 数据契约）、
 > `docs/DESIGN-VERSIONING.md`（源码快照与换版，是另一件事）、`docs/DESIGN-MEMORY.md`（会话正文的老化口径）。
 

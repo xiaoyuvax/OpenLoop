@@ -114,6 +114,7 @@ namespace OpenLoop.Core.Loop
             File.WriteAllText(Path.Combine(dir, "report.md"), RenderMarkdown(report), new UTF8Encoding(false));
 
             report.DirectoryPath = Path.GetRelativePath(workspace, dir).Replace('\\', '/');
+            OpenLoop.Core.Store.StateWriteNotify.Raise(workspace, "eval-report");
             return report;
         }
 

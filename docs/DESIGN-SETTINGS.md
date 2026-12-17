@@ -65,7 +65,7 @@
 - **前提（已落地，P4 后）**：Web 宿主（`WebUiHandler`、`SettingsApiHandler`、`WebPuppet` 的 Web 门面）与全部设置副作用从 A/I 迁到壳。A/I 的 7 处 `Save()` 已随 handler 下线；`AppSettings.Save` / `WorkspaceSettings.Save` 已删除，所有写入只走 `SettingsMan`。
 - **壳内单写入口**：`SettingsMan` 放 `OpenLoop.Service/Config/SettingsMan.cs`（设计名），由壳进程构造并持有；WinForms 壳与无头壳用同一实现。`AppSettings.Save()` / `WorkspaceSettings.Save()` **直接删除**（§8 第 4 条），序列化只在 SettingsMan 内部实现，不留 `internal` 逃生口，防止新代码绕过。
 - **多壳共存**：正式壳与 Bot 壳可以同时运行并同时改配置（`DESIGN-BOT-MODE.md` §7 Q9/v4）。两者写不同文件（全局 vs 工作区覆盖层）时互不冲突；同写一个覆盖层（例如正式壳某视图也改该工作区安全回顾，Bot 壳同时改）由文件锁 + 字段补丁串行化。
-- **依赖状态存档**：损坏恢复依赖 `docs/DESIGN-STATE-HISTORY.md` 的本地状态 git 仓库（全局 worktree `%APPDATA%\OpenLoop`、工作区 worktree `<workspace>\.openloop`，`settings.json` 在两边白名单内）。存档尚未实现或不存在时按「无可用存档」降级到拒绝写入分支（§4.3/§6.4），不影响其余契约。
+- **依赖状态存档**：损坏恢复依赖 `docs/DESIGN-STATE-HISTORY.md` 的本地状态 git 仓库（全局 worktree `%APPDATA%\OpenLoop`、工作区 worktree `<workspace>\.openloop`，`settings.json` 在两边白名单内）。存档尚未实现或不存在时按「无可用存档」降级到拒绝写入分支（§4.3/§6.4），不影响其余契约。2026-12-17：状态存档 P1–P4 已落盘（见 `DESIGN-STATE-HISTORY.md`），此降级分支仍保留。
 - **锁不在 UI 线程上等**：`SettingsMan` 核心是同步纯数据服务；WinForms/Web handler 在需要等待锁时走 `Task.Run`/异步包装，UI 线程不 `.Wait()`/`.Result`，结果经事件/`BeginInvoke` 回 UI。
 
 ## 4. SettingsMan 设计
@@ -244,7 +244,7 @@ event Action<SettingsScope> Changed;   // 成功写入后触发（进程内）
 ## 8. 已拍板（2026-12-17）
 
 1. **Bot 覆盖层范围（原 Q1）——按建议执行**：`WorkspaceSettings` 只扩展 `ModelProps`（按模型覆盖上下文上限）并在 `Apply` 合并；`RecentModels` 在 Bot 下不落盘（选模型只影响本会话）；`DisabledModels`、`AutoEvolve`、提供商与密钥、主题/语言在 Bot 下只读，并提示到正式壳修改。Web 的 `context` 在 Bot 下写覆盖层，`RecordRecent` 在 Bot 下跳过，任何情况都不退回写全局。
-2. **「损坏文件」的含义与处理（原 Q2，2026-12-17 修订：先查 git 存档恢复）**：指 `settings.json` / `.openloop/settings.json` **文件存在但无法解析**——典型来源是旧 `Save()` 直接覆盖写在中间崩掉留下半截 JSON、手工编辑语法错误、被非 UTF-8 工具改写编码。它与「文件不存在」是两件事：不存在=用默认值且允许首次写入；损坏=数据还在盘上、只是读不出来。处理顺序：① **先查状态存档恢复**（`DESIGN-STATE-HISTORY.md` 的本地状态 git 仓库里该文件最近的可解析已提交版本；取 `git show <rev>:settings.json` 校验可解析后，原损坏文件备份为 `*.corrupt-<时间戳>.bak`，再原子写回恢复版并继续本次操作）；② **再按推荐设计做**：存档不存在、不可解析或 git 读失败时，写路径拒绝写入并返回 `Corrupt`，原文件一字节不动，界面/Web 明确报错并给出文件路径，让用户先备份或手工修复；**不自动改名、不自动用默认值覆盖**。本期不做「一键重置损坏设置」按钮。状态存档本身尚未实现，落地时按 §7 S1 的降级分支先跑通。
+2. **「损坏文件」的含义与处理（原 Q2，2026-12-17 修订：先查 git 存档恢复）**：指 `settings.json` / `.openloop/settings.json` **文件存在但无法解析**——典型来源是旧 `Save()` 直接覆盖写在中间崩掉留下半截 JSON、手工编辑语法错误、被非 UTF-8 工具改写编码。它与「文件不存在」是两件事：不存在=用默认值且允许首次写入；损坏=数据还在盘上、只是读不出来。处理顺序：① **先查状态存档恢复**（`DESIGN-STATE-HISTORY.md` 的本地状态 git 仓库里该文件最近的可解析已提交版本；取 `git show <rev>:settings.json` 校验可解析后，原损坏文件备份为 `*.corrupt-<时间戳>.bak`，再原子写回恢复版并继续本次操作）；② **再按推荐设计做**：存档不存在、不可解析或 git 读失败时，写路径拒绝写入并返回 `Corrupt`，原文件一字节不动，界面/Web 明确报错并给出文件路径，让用户先备份或手工修复；**不自动改名、不自动用默认值覆盖**。本期不做「一键重置损坏设置」按钮。状态存档 P1–P4 已落盘（2026-12-17）；无存档时按 §7 S1 的降级分支处理。
 3. **配置文件数量（原 Q3）——维持单文件**：不拆 `shell.json`；全局设置仍是 `%APPDATA%\OpenLoop\settings.json` 一份，壳专属字段（窗口/标签/Projects）与运行参数同文件，由 SettingsMan 按字段补丁写入。
 4. **写接口唯一（原 Q4）——只留 SettingsMan**：`AppSettings.Save()` 与 `WorkspaceSettings.Save()` 直接删除，不保留 `internal` 逃生口；序列化只在 SettingsMan 内部实现。全仓不得再有「拿对象写盘」的路径。
 5. **revision（原 Q5）——只在必要处加**：仅集合/整表操作（`Providers`、整表 `ModelProps`、`Projects`、`PinnedTabs`）携带读时 `revision`，锁内校验不一致返回 `Conflict`；标量/单键补丁不带 revision（同一字段按最后显式写生效）。理由：整表替换是两个编辑者互相吞并的唯一途径，标量补丁没有这个问题，加 revision 只会让前端多背一份状态。若前端本期不改，Web 的整表保存退化为无冲突保护（WinForms 侧仍带 revision）。

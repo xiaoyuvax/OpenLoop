@@ -848,6 +848,7 @@ namespace OpenLoop.Service.Storage
                             }
                             File.Move(temp, indexPath, true);
                             InvalidateIndexCache();
+                            NotifyHistory(root);
                             return;
                         }
                         finally
@@ -870,6 +871,29 @@ namespace OpenLoop.Service.Storage
                 {
                     if (locked) ExitIndexMutex();
                 }
+            }
+        }
+
+        private static void NotifyHistory(string root)
+        {
+            if (root == null)
+            {
+                if (Root == null) StateHistory.Notify(StateScope.Global, null, "chats-index");
+                return;
+            }
+            try
+            {
+                string dir = Path.GetFullPath(root.Trim()).TrimEnd('\\', '/');
+                if (string.Equals(Path.GetFileName(dir), "chats", StringComparison.OrdinalIgnoreCase))
+                {
+                    dir = Path.GetDirectoryName(dir) ?? "";
+                    if (string.Equals(Path.GetFileName(dir), ".openloop", StringComparison.OrdinalIgnoreCase))
+                        dir = Path.GetDirectoryName(dir) ?? "";
+                }
+                if (dir.Length > 0) StateHistory.Notify(StateScope.Workspace, dir, "chats-index");
+            }
+            catch
+            {
             }
         }
 
@@ -1000,6 +1024,51 @@ namespace OpenLoop.Service.Storage
             if (ReservedNames.Contains(fileName)) return false;
             if (!HashFileName.IsMatch(fileName)) return false;
             return protectedNames == null || !protectedNames.Contains(fileName);
+        }
+
+        /// <summary>
+        /// 老化 <c>chats/pruned-backup/</c> 下的备份批次：保留最近 keepBatches 个且不超过 days 天的批次，
+        /// 任一条件超出即删（先到为准）。返回删除的批次路径。
+        /// </summary>
+        public static List<string> AgePrunedBackups(int keepBatches = 3, int days = 30, string root = null, DateTime? nowLocal = null)
+        {
+            var removed = new List<string>();
+            try
+            {
+                string dir = root ?? Dir;
+                string backups = Path.Combine(dir, "pruned-backup");
+                if (!Directory.Exists(backups)) return removed;
+                DateTime now = nowLocal ?? DateTime.Now;
+                var batches = Directory.GetDirectories(backups)
+                    .Select(d => new { Path = d, Name = Path.GetFileName(d) })
+                    .OrderByDescending(b => b.Name, StringComparer.Ordinal)
+                    .ToList();
+                for (int i = 0; i < batches.Count; i++)
+                {
+                    var batch = batches[i];
+                    DateTime at = DateTime.TryParseExact(batch.Name, "yyyyMMdd-HHmmss", null,
+                        System.Globalization.DateTimeStyles.AssumeLocal, out DateTime parsed)
+                        ? parsed
+                        : Directory.GetLastWriteTime(batch.Path);
+                    bool withinCount = i < Math.Max(0, keepBatches);
+                    bool withinDays = (now - at) <= TimeSpan.FromDays(Math.Max(0, days));
+                    if (withinCount && withinDays) continue;
+                    try
+                    {
+                        Directory.Delete(batch.Path, recursive: true);
+                        removed.Add(batch.Path);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn($"老化会话备份批次失败（{batch.Path}）：{ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("老化会话备份批次失败：" + ex.Message);
+            }
+            return removed;
         }
 
         /// <summary>

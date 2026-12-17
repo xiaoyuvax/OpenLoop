@@ -125,7 +125,7 @@ App ─▶ ChatFlow ─▶ Vax-FCTB
   tmp/                临时产物（gitignore）
 ```
 
-`.openloop/` 与 `%APPDATA%\OpenLoop` 的状态文件**不进源码仓库**（`.gitignore` 忽略整个 `.openloop/`）；它们的版本保护另走一份独立的本地 git 历史（gitdir 在 `%LOCALAPPDATA%\OpenLoop\state-git`，只收索引/账本/配置白名单，不收会话正文与 trace），见 `docs/DESIGN-STATE-HISTORY.md`（设计，未实现）。
+`.openloop/` 与 `%APPDATA%\OpenLoop` 的状态文件**不进源码仓库**（`.gitignore` 忽略整个 `.openloop/`）；它们的版本保护另走一份独立的本地 git 历史（gitdir 在 `%LOCALAPPDATA%\OpenLoop\state-git`，只收索引/账本/配置白名单，不收会话正文与 trace），见 `docs/DESIGN-STATE-HISTORY.md`（P1–P4 已落盘，待换版验证）。
 
 `trace.run.json` 的 `systemPrompt.sha256/chars` 记系统提示指纹（不落原文），`binary` 记运行版本——
 用于区分「提示词变了」还是「二进制变了」。`AgentRunResult.Guards` 记各护栏命中次数，写入 `run.json` 的 `guards`

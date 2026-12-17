@@ -196,6 +196,17 @@
 
 `genome`（§2 术语表里的「基因组」）同样只是设计概念，没有对应文件或字段；实现里等价的东西是 `CHARTER.md` 的不变量 + `ledger.jsonl` 的特征/激活记录 + 源码树快照。
 
+### 4.9 状态存档（`docs/DESIGN-STATE-HISTORY.md`）
+
+状态文件进一份**独立本地 git 历史**（与源码仓库不同 gitdir、不同对象库）：
+
+- 全局：worktree `%APPDATA%\OpenLoop`，gitdir `%LOCALAPPDATA%\OpenLoop\state-git\global.git`。
+- 工作区：worktree `<workspace>\.openloop`，gitdir `%LOCALAPPDATA%\OpenLoop\state-git\workspaces\<guid>.git`；guid 存 `<workspace>\.openloop\state-id`（首次建仓库时写，只读路径不写）。
+- `%LOCALAPPDATA%\OpenLoop\state-git\workspaces.json`：`{guid: 工作区绝对路径}`，只用于排查孤儿库。
+- 白名单：全局 `settings.json`/`loops.json`/`skills.json`/`AGENTS.md`/`chats/index.json`/`chats/lineage.json`/`runtime/update-*.json`；工作区 `settings.json`/`permissions.json`/`ledger.jsonl`/`loop/{findings,triage}.jsonl`/`loop/harness.json`/`defs/`/`prompts/`/`skills/`/`loop/dispatch/`/`eval/{cases,candidates,reports}/`。
+- 明确不入库：`*.key`、`logs/`、`versions/`、`chats/<会话>.json`、`chats/pruned-backup/`、`traces/`、`tmp/`、`*.lock`。
+- `git` 缺失/失败只记日志，不影响业务写入；不设 remote、不 push。
+
 ## 5. 行为契约
 
 ### 5.1 工具调用
