@@ -1583,9 +1583,9 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(_workspace)) return;
             try
             {
-                var overlay = WorkspaceSettings.Load(_workspace) ?? new WorkspaceSettings();
-                overlay.SecurityReview = _switchDSecurityReview.Checked;
-                overlay.Save(_workspace);
+                var result = SettingsMan.Update(SettingsScope.ForWorkspace(_workspace), new SettingsPatch()
+                    .SetScalar("SecurityReview", _switchDSecurityReview.Checked));
+                if (!result.Ok) AppLog.Warn("保存工作区安全回顾设置失败：" + result.Error);
             }
             catch (Exception ex) { AppLog.Warn("保存工作区安全回顾设置失败：" + ex.Message); }
         }
@@ -2703,9 +2703,8 @@ namespace OpenLoop.App
         {
             try
             {
-                var settings = _settings();
-                change(settings);
-                settings.Save();
+                var result = SettingsWrites.Apply(SettingsScope.Global, _settings, change);
+                if (!result.Ok) AppLog.Warn("保存设置失败：" + result.Error);
             }
             catch (Exception ex)
             {

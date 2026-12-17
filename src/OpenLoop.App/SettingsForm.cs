@@ -56,6 +56,7 @@ namespace OpenLoop.App
         private bool _listing;
         private readonly Dictionary<string, ModelProps> _modelProps = new(StringComparer.OrdinalIgnoreCase);
         private readonly string _workspace;
+        private readonly bool _workspaceOnly;
         private readonly IReadOnlyList<StatsSessionOption> _statsSessions;
         private string _statsWorkspace;
         private ProviderConfig _loaded;
@@ -66,10 +67,11 @@ namespace OpenLoop.App
         private OpenLoop.Service.Web.LoopApiClient Loop => _loopClient ??= new OpenLoop.Service.Web.LoopApiClient();
 
         public SettingsForm(AppSettings source, string workspace = "",
-            IReadOnlyList<StatsSessionOption> statsSessions = null)
+            IReadOnlyList<StatsSessionOption> statsSessions = null, bool workspaceOnly = false)
         {
             _source = source ?? new AppSettings();
             _workspace = workspace ?? "";
+            _workspaceOnly = workspaceOnly;
             _statsSessions = statsSessions ?? [];
             InitializeComponent();
             BuildChannelRows();
@@ -299,7 +301,10 @@ namespace OpenLoop.App
             }
         }
 
-        public AppSettings Result { get; private set; }
+        internal AppSettings Draft { get; private set; }
+
+        /// <summary>控件值相对打开时快照的差量补丁（未改字段不进补丁；Bot 形态只留覆盖层白名单字段）。</summary>
+        internal SettingsPatch Patch { get; private set; }
 
         private ProviderConfig Current => _cboProvider.SelectedValue as ProviderConfig;
 
@@ -321,6 +326,106 @@ namespace OpenLoop.App
             PluginKnownModels = [.. (p.PluginKnownModels ?? [])],
             PluginReady = p.PluginReady,
             RuntimeKey = p.RuntimeKey
+        };
+
+        /// <summary>
+        /// 以源设置为底完整克隆，再由调用方覆盖设置页实际管理的字段：
+        /// 避免手写字段白名单漏项把用户没编辑过的设置重置为默认值（H1）。
+        /// </summary>
+        internal static AppSettings BuildResult(AppSettings source, Action<AppSettings> applyManaged)
+        {
+            var result = CloneSettings(source);
+            applyManaged?.Invoke(result);
+            return result;
+        }
+
+        internal static AppSettings CloneSettings(AppSettings source)
+        {
+            source ??= new AppSettings();
+            var modelProps = new Dictionary<string, ModelProps>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in source.ModelProps ?? [])
+                modelProps[pair.Key] = CloneModelProps(pair.Value);
+            return new AppSettings
+            {
+                BaseUrl = source.BaseUrl,
+                Model = source.Model,
+                KeyProtected = source.KeyProtected,
+                Workspace = source.Workspace,
+                OpenCodeUrl = source.OpenCodeUrl,
+                OpenCodePasswordProtected = source.OpenCodePasswordProtected,
+                OpenCodeDiscoveryFile = source.OpenCodeDiscoveryFile,
+                DshCommand = source.DshCommand,
+                DshProfile = source.DshProfile,
+                AcpAgents = (source.AcpAgents ?? []).Select(entry => entry == null ? null : new AcpAgentEntry
+                {
+                    Name = entry.Name,
+                    Command = entry.Command,
+                    Args = [.. (entry.Args ?? [])],
+                    ModelPrefix = entry.ModelPrefix
+                }).ToList(),
+                AutoEvolve = source.AutoEvolve,
+                AutoEvolveRuns = source.AutoEvolveRuns,
+                AutoEvolveCooldownMinutes = source.AutoEvolveCooldownMinutes,
+                AutoEvolvePerDay = source.AutoEvolvePerDay,
+                AutoAdoptMinEvals = source.AutoAdoptMinEvals,
+                AutoAdoptWinRate = source.AutoAdoptWinRate,
+                AutoAdoptCooldownMinutes = source.AutoAdoptCooldownMinutes,
+                AutoAdoptPerDay = source.AutoAdoptPerDay,
+                AutoIterate = source.AutoIterate,
+                AutoVerify = source.AutoVerify,
+                AutoVerifyRuns = source.AutoVerifyRuns,
+                Providers = (source.Providers ?? []).Select(p => p == null ? null : Clone(p)).ToList(),
+                ModelProps = modelProps,
+                DisabledModels = [.. (source.DisabledModels ?? [])],
+                ImageProfile = source.ImageProfile,
+                RecentModels = [.. (source.RecentModels ?? [])],
+                DecisionModels = [.. (source.DecisionModels ?? [])],
+                DecisionModel = source.DecisionModel,
+                EnableCollab = source.EnableCollab,
+                CollabPollSeconds = source.CollabPollSeconds,
+                CollabReuseContext = source.CollabReuseContext,
+                Projects = [.. (source.Projects ?? [])],
+                OpenTabs = [.. (source.OpenTabs ?? [])],
+                ActiveTab = source.ActiveTab,
+                PinnedTabs = [.. (source.PinnedTabs ?? [])],
+                Theme = source.Theme,
+                UiFontScale = source.UiFontScale,
+                Language = source.Language,
+                OnlyFreeModels = source.OnlyFreeModels,
+                ThinkingExpandedByDefault = source.ThinkingExpandedByDefault,
+                StreamStyle = source.StreamStyle,
+                MarkdownMaxChars = source.MarkdownMaxChars,
+                WideMode = source.WideMode,
+                IdleRecycleMinutes = source.IdleRecycleMinutes,
+                NarrowMode = source.NarrowMode,
+                FullAccess = source.FullAccess,
+                AutoApprove = source.AutoApprove,
+                SecurityReview = source.SecurityReview,
+                EnableFindings = source.EnableFindings,
+                WebFetchMode = source.WebFetchMode,
+                ReadFileBoost = source.ReadFileBoost,
+                ToolOutputCompress = source.ToolOutputCompress,
+                DisableNativeShell = source.DisableNativeShell,
+                AllowOutsideWorkspace = source.AllowOutsideWorkspace,
+                AllowSensitiveActions = source.AllowSensitiveActions,
+                UseAgentsMd = source.UseAgentsMd,
+                ReasoningEffort = source.ReasoningEffort,
+                LoopCommand = [.. (source.LoopCommand ?? [])],
+                WindowX = source.WindowX,
+                WindowY = source.WindowY,
+                WindowWidth = source.WindowWidth,
+                WindowHeight = source.WindowHeight,
+                WindowMaximized = source.WindowMaximized,
+                GraphShowPrivate = source.GraphShowPrivate
+            };
+        }
+
+        private static ModelProps CloneModelProps(ModelProps props) => props == null ? new ModelProps() : new ModelProps
+        {
+            Name = props.Name ?? "",
+            ContextLimit = props.ContextLimit,
+            CallsPerMinute = props.CallsPerMinute,
+            Type = props.Type ?? ""
         };
 
         /// <summary>插件与内置提供商都只读：插件的模型改动写回插件清单，内置的由宿主直接管理。</summary>
@@ -490,16 +595,17 @@ namespace OpenLoop.App
         /// <summary>探活前把设置页里未保存的 OpenCode 兼容端点 / ACP 条目落盘（只改这几项，其它设置原样保留）。</summary>
         private void PersistChannels()
         {
+            if (_workspaceOnly) return;
             try
             {
-                var current = AppSettings.Load();
-                current.OpenCodeUrl = _txtOpenCodeUrl.Text.Trim();
-                current.OpenCodePasswordProtected = string.IsNullOrEmpty(_txtOpenCodePassword.Text)
-                    ? ""
-                    : AppSettings.Protect(_txtOpenCodePassword.Text);
-                current.OpenCodeDiscoveryFile = _txtOpenCodeFile.Text.Trim();
-                current.AcpAgents = ParseAcpAgentsOrKeep();
-                current.Save();
+                var result = SettingsMan.Update(SettingsScope.Global, new SettingsPatch()
+                    .SetScalar("OpenCodeUrl", _txtOpenCodeUrl.Text.Trim())
+                    .SetScalar("OpenCodePasswordProtected", string.IsNullOrEmpty(_txtOpenCodePassword.Text)
+                        ? ""
+                        : AppSettings.Protect(_txtOpenCodePassword.Text))
+                    .SetScalar("OpenCodeDiscoveryFile", _txtOpenCodeFile.Text.Trim())
+                    .ReplaceCollection("AcpAgents", ParseAcpAgentsOrKeep()));
+                if (!result.Ok) AppLog.Warn("保存内置通道设置失败：" + result.Error);
             }
             catch (Exception ex)
             {
@@ -1127,66 +1233,56 @@ namespace OpenLoop.App
             }
             var first = _providers.FirstOrDefault(p => p.Models.Count > 0) ?? _providers.FirstOrDefault();
 
-            Result = new AppSettings
+            Draft = BuildResult(_source, result =>
             {
-                BaseUrl = first?.BaseUrl ?? _source.BaseUrl,
-                Model = first?.Models.FirstOrDefault() ?? _source.Model,
-                KeyProtected = first?.KeyProtected ?? "",
-                Workspace = _source.Workspace,
-                Projects = _source.Projects,
-                Theme = _cboTheme.SelectedValue as string ?? _source.Theme,
-                UiFontScale = _cboFontScale.SelectedValue as string ?? "",
-                Language = _cboLanguage.SelectedValue as string ?? _source.Language,
-                OnlyFreeModels = _source.OnlyFreeModels,
-                FullAccess = _switchFullAccess.Checked,
-                AutoApprove = _switchAutoApprove.Checked,
-                WebFetchMode = _cboWebFetch.SelectedValue as string ?? _source.WebFetchMode,
+                result.BaseUrl = first?.BaseUrl ?? _source.BaseUrl;
+                result.Model = first?.Models.FirstOrDefault() ?? _source.Model;
+                result.KeyProtected = first?.KeyProtected ?? "";
+                result.Theme = _cboTheme.SelectedValue as string ?? _source.Theme;
+                result.UiFontScale = _cboFontScale.SelectedValue as string ?? "";
+                result.Language = _cboLanguage.SelectedValue as string ?? _source.Language;
+                result.FullAccess = _switchFullAccess.Checked;
+                result.AutoApprove = _switchAutoApprove.Checked;
+                result.WebFetchMode = _cboWebFetch.SelectedValue as string ?? _source.WebFetchMode;
                 //审批弹框的「后续都许可」只记进程内，不再写这两项；这里由用户显式开关控制。
                 //设置页已删掉全局「风险操作」开关（被自动审批覆盖），AllowSensitiveActions 保留旧值兼容旧 settings.json
-                AllowOutsideWorkspace = _switchOutsideWrite.Checked,
-                AllowSensitiveActions = _source.AllowSensitiveActions,
-                SecurityReview = _switchSecurityReview.Checked,
-                DisableNativeShell = _switchDisableNativeShell.Checked,
-                UseAgentsMd = _switchAgents.Checked,
-                ReadFileBoost = _switchReadFileBoost.Checked,
-                ToolOutputCompress = _switchToolOutputCompress.Checked,
-                ThinkingExpandedByDefault = _switchThinking.Checked,
-                StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle,
-                MarkdownMaxChars = _source.MarkdownMaxChars,
-                WideMode = _switchNarrow.Checked,
-                IdleRecycleMinutes = _cboIdleRecycle.SelectedValue is int idle ? idle : _source.IdleRecycleMinutes,
-                EnableFindings = _switchEnableFindings.Checked,
-                AutoEvolve = _switchAutoEvolve.Checked,
-                AutoIterate = _switchAutoIterate.Checked,
-                AutoVerify = _switchAutoVerify.Checked,
-                AutoVerifyRuns = _source.AutoVerifyRuns,
-                EnableCollab = _switchEnableCollab.Checked,
-                CollabPollSeconds = _cboCollabPoll.SelectedValue is int poll ? poll : _source.CollabPollSeconds,
-                CollabReuseContext = _switchCollabReuse.Checked,
-                AutoEvolveRuns = _source.AutoEvolveRuns,
-                AutoEvolveCooldownMinutes = _source.AutoEvolveCooldownMinutes,
-                AutoEvolvePerDay = _source.AutoEvolvePerDay,
-                ReasoningEffort = _source.ReasoningEffort,
-                LoopCommand = _source.LoopCommand,
-                ModelProps = new Dictionary<string, ModelProps>(_modelProps, StringComparer.OrdinalIgnoreCase),
-                DecisionModels = [.. (_source.DecisionModels ?? [])],
-                DecisionModel = _source.DecisionModel ?? "",
-                DisabledModels = [.. _disabled],
-                OpenCodeUrl = _txtOpenCodeUrl.Text.Trim(),
-                OpenCodePasswordProtected = string.IsNullOrEmpty(_txtOpenCodePassword.Text)
+                result.AllowOutsideWorkspace = _switchOutsideWrite.Checked;
+                result.SecurityReview = _switchSecurityReview.Checked;
+                result.DisableNativeShell = _switchDisableNativeShell.Checked;
+                result.UseAgentsMd = _switchAgents.Checked;
+                result.ReadFileBoost = _switchReadFileBoost.Checked;
+                result.ToolOutputCompress = _switchToolOutputCompress.Checked;
+                result.ThinkingExpandedByDefault = _switchThinking.Checked;
+                result.StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle;
+                result.WideMode = _switchNarrow.Checked;
+                result.IdleRecycleMinutes = _cboIdleRecycle.SelectedValue is int idle ? idle : _source.IdleRecycleMinutes;
+                result.EnableFindings = _switchEnableFindings.Checked;
+                result.AutoEvolve = _switchAutoEvolve.Checked;
+                result.AutoIterate = _switchAutoIterate.Checked;
+                result.AutoVerify = _switchAutoVerify.Checked;
+                result.EnableCollab = _switchEnableCollab.Checked;
+                result.CollabPollSeconds = _cboCollabPoll.SelectedValue is int poll ? poll : _source.CollabPollSeconds;
+                result.CollabReuseContext = _switchCollabReuse.Checked;
+                result.DecisionModel = _source.DecisionModel ?? "";
+                result.ModelProps = new Dictionary<string, ModelProps>(_modelProps, StringComparer.OrdinalIgnoreCase);
+                result.DisabledModels = [.. _disabled];
+                result.OpenCodeUrl = _txtOpenCodeUrl.Text.Trim();
+                result.OpenCodePasswordProtected = string.IsNullOrEmpty(_txtOpenCodePassword.Text)
                     ? ""
-                    : AppSettings.Protect(_txtOpenCodePassword.Text),
-                OpenCodeDiscoveryFile = _txtOpenCodeFile.Text.Trim(),
-                AcpAgents = ParseAcpAgentsOrKeep(),
-                Providers = _providers
-            };
+                    : AppSettings.Protect(_txtOpenCodePassword.Text);
+                result.OpenCodeDiscoveryFile = _txtOpenCodeFile.Text.Trim();
+                result.AcpAgents = ParseAcpAgentsOrKeep();
+                result.Providers = _providers;
+            });
+            Patch = SettingsWrites.Diff(_source, Draft,
+                allow: _workspaceOnly ? SettingsMan.CanWriteWorkspace : null);
             DialogResult = DialogResult.OK;
             // 非模态：不再靠 ShowDialog 的返回值，改由宿主订阅「已保存」后自行收尾（先通知再关窗，宿主拿到的是活对象）
             try { Saved?.Invoke(this); }
             finally { Close(); }
         }
 
-        /// <summary>用户点了「保存」且 Result 已就绪：宿主在这里应用设置（非模态窗口，ShowDialog 不参与）。</summary>
+        /// <summary>用户点了「保存」且 Patch 已就绪：宿主在这里按作用域应用补丁（非模态窗口，ShowDialog 不参与）。</summary>
         internal event Action<SettingsForm> Saved;
 
         private void OnCancel(object sender, EventArgs e)

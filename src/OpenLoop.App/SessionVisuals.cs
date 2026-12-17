@@ -154,16 +154,29 @@ namespace OpenLoop.App
         /// </summary>
         public static Color RowBack(SessionVisualKind kind) => kind switch
         {
-            SessionVisualKind.Running => Blend(UiStyle.Accent, 0.07),
-            SessionVisualKind.Sleeping => Blend(UiStyle.Sleep, 0.10),
-            SessionVisualKind.Waiting => Blend(UiStyle.Wait, 0.12),
-            SessionVisualKind.Collab => Blend(UiStyle.Accent, 0.10),
-            SessionVisualKind.Pinned => Blend(PinnedColor, 0.12),
-            SessionVisualKind.Abnormal => Blend(UiStyle.Error, 0.10),
-            SessionVisualKind.Stopped => Blend(UiStyle.Muted, 0.12),
-            SessionVisualKind.Done => Blend(UiStyle.Success, 0.07),
+            SessionVisualKind.Running => Tint(UiStyle.Accent, 0.07),
+            SessionVisualKind.Sleeping => Tint(UiStyle.Sleep, 0.10),
+            SessionVisualKind.Waiting => Tint(UiStyle.Wait, 0.12),
+            SessionVisualKind.Collab => Tint(UiStyle.Accent, 0.10),
+            SessionVisualKind.Pinned => Tint(PinnedColor, 0.12),
+            SessionVisualKind.Abnormal => Tint(UiStyle.Error, 0.10),
+            SessionVisualKind.Stopped => Tint(UiStyle.Muted, 0.12),
+            SessionVisualKind.Done => Tint(UiStyle.Success, 0.07),
             _ => Color.Empty
         };
+
+        /// <summary>
+        /// 状态底色：浅色主题向白淡染；深色主题改为向底色压深（同色系更深的一档），
+        /// 否则浅色行贴在暗底上刺眼、行内浅色文字也读不清。深色下比例放大，才看得出色相。
+        /// </summary>
+        private static Color Tint(Color color, double ratio) => UiStyle.Theme == AppTheme.Dark
+            ? BlendInto(UiStyle.Surface, color, Math.Min(1, ratio * 2.5))
+            : Blend(color, ratio);
+
+        private static Color BlendInto(Color back, Color color, double ratio) => Color.FromArgb(
+            (int)Math.Round(back.R + (color.R - back.R) * ratio),
+            (int)Math.Round(back.G + (color.G - back.G) * ratio),
+            (int)Math.Round(back.B + (color.B - back.B) * ratio));
 
         public static Color Blend(Color color, double ratio) => Color.FromArgb(
             (int)Math.Round(255 - (255 - color.R) * ratio),

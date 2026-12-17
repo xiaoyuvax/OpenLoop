@@ -1576,9 +1576,9 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(workspace)) return;
             try
             {
-                var overlay = WorkspaceSettings.Load(workspace) ?? new WorkspaceSettings();
-                overlay.SecurityReview = _switchDSecurityReview.Checked;
-                overlay.Save(workspace);
+                var result = SettingsMan.Update(SettingsScope.ForWorkspace(workspace), new SettingsPatch()
+                    .SetScalar("SecurityReview", _switchDSecurityReview.Checked));
+                if (!result.Ok) AppLog.Warn("保存工作区安全回顾设置失败：" + result.Error);
             }
             catch (Exception ex) { AppLog.Warn("保存工作区安全回顾设置失败：" + ex.Message); }
         }
@@ -2608,19 +2608,13 @@ namespace OpenLoop.App
         {
             try
             {
-                // Bot 会话：运行参数写工作区覆盖层（&lt;workspace&gt;/.openloop/settings.json），
-                // 不写全局——否则 Bot 里换个模型就把正式 OpenLoop 的默认模型改掉了（§4.4）。
-                if (Session != null && OpenLoop.Service.Sessions.SessionModes.IsBot(Session.Mode))
-                {
-                    var settings = AppSettings.Load();   // 以全局为底，改完只把结果抄进覆盖层
-                    apply(settings);
-                    WorkspaceSettings.Capture(settings).Save(Session.Workspace);
-                    return;
-                }
-
-                var global = _settings();
-                apply(global);
-                global.Save();
+                // Bot 会话：运行参数只写工作区覆盖层的白名单字段（§4.5），不落全局——
+                // 否则 Bot 里换个模型就把正式 OpenLoop 的默认模型改掉了。
+                bool bot = Session != null && OpenLoop.Service.Sessions.SessionModes.IsBot(Session.Mode);
+                var scope = bot ? SettingsScope.ForWorkspace(Session.Workspace) : SettingsScope.Global;
+                var result = SettingsWrites.Apply(scope, _settings, apply,
+                    allow: bot ? SettingsMan.CanWriteWorkspace : null);
+                if (!result.Ok) AppLog.Warn("保存设置失败：" + result.Error);
             }
             catch (Exception ex)
             {

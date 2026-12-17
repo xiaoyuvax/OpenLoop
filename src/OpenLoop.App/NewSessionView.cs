@@ -19,7 +19,7 @@ namespace OpenLoop.App
         private const int ComposerGrowDips = 180;
 
         private readonly List<string> _projects = new();
-        private AppSettings _settings;
+        private Func<AppSettings> _settings;
         private ModelPicker _picker;
         private string _project = "";
         private string _model = "";
@@ -70,10 +70,11 @@ namespace OpenLoop.App
                 $"{nameof(NewSessionView)} → LOGO / 模型工具栏 / 输入区 / 项目行"));
         }
 
-        internal void Initialize(AppSettings settings, IEnumerable<string> projects, string defaultWorkspace)
+        internal void Initialize(Func<AppSettings> settings, IEnumerable<string> projects, string defaultWorkspace)
         {
             _settings = settings;
-            _picker = new ModelPicker(_selProvider, _selModel, _freeSwitch, _selEffort, () => _settings);
+            AppSettings current = settings?.Invoke();
+            _picker = new ModelPicker(_selProvider, _selModel, _freeSwitch, _selEffort, settings);
             _projects.Clear();
             _projects.AddRange(Paths.Dedup(projects).OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
 
@@ -82,14 +83,14 @@ namespace OpenLoop.App
                 _projects.Insert(0, defaultWorkspace);
 
             // 新会话的默认模型：最近用过的第一条，其次设置里上次选的
-            _model = ModelCatalog.DefaultModel(settings);
-            _effort = settings?.ReasoningEffort ?? "";
+            _model = ModelCatalog.DefaultModel(current);
+            _effort = current?.ReasoningEffort ?? "";
             // 没有指定工作区（侧栏 + 号）时默认落在「新建项目」上
             _project = string.IsNullOrWhiteSpace(defaultWorkspace)
                 ? ""
                 : _projects.FirstOrDefault(p => Paths.Same(p, defaultWorkspace)) ?? defaultWorkspace;
 
-            _picker.OnlyFree = settings?.OnlyFreeModels ?? true;
+            _picker.OnlyFree = current?.OnlyFreeModels ?? true;
 
             FillProviders();
             // 默认模型（最近用过的第一条 / 设置里上次选的）可能属于某个提供商：提供商下拉同步反查选中，
@@ -163,15 +164,9 @@ namespace OpenLoop.App
         private void OnFreeToggle(object sender, AntdUI.BoolEventArgs e)
         {
             if (_settings == null || _picker.Filling) return;
-            try
-            {
-                _settings.OnlyFreeModels = _picker.OnlyFree;
-                _settings.Save();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("保存设置失败：" + ex.Message);
-            }
+            var result = SettingsWrites.Apply(SettingsScope.Global, _settings,
+                s => s.OnlyFreeModels = _picker.OnlyFree);
+            if (!result.Ok) AppLog.Warn("保存设置失败：" + result.Error);
             FillModels();
         }
 
@@ -275,15 +270,9 @@ namespace OpenLoop.App
                 _picker.OnlyFree = value;
                 if (_settings != null)
                 {
-                    try
-                    {
-                        _settings.OnlyFreeModels = value;
-                        _settings.Save();
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLog.Warn("保存设置失败：" + ex.Message);
-                    }
+                    var result = SettingsWrites.Apply(SettingsScope.Global, _settings,
+                        s => s.OnlyFreeModels = value);
+                    if (!result.Ok) AppLog.Warn("保存设置失败：" + result.Error);
                 }
                 FillModels();
             }
@@ -452,9 +441,9 @@ namespace OpenLoop.App
             string effort = _picker.Effort;
             if (_settings != null)
             {
-                ModelChoices.RecordUse(_settings, model);
-                try { _settings.Save(); }
-                catch (Exception ex) { AppLog.Warn("保存设置失败：" + ex.Message); }
+                var result = SettingsWrites.Apply(SettingsScope.Global, _settings,
+                    s => ModelChoices.RecordUse(s, model));
+                if (!result.Ok) AppLog.Warn("保存设置失败：" + result.Error);
             }
             Submit?.Invoke(new NewSessionRequest(_project, text, model, effort,
                 _attachments.Count > 0 ? _attachments.ToList() : null));

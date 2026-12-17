@@ -51,6 +51,9 @@ namespace OpenLoop.App
         private static Task _inflight = Task.CompletedTask;
         private static DateTime _lastRun = DateTime.MinValue;
 
+        /// <summary>壳形态开关：Bot 壳探测不写全局设置（§4.5）。</summary>
+        internal static Func<bool> AllowPersist;
+
         /// <summary>
         /// 探测决策模型（只发 GET /models 与 /systemone 的小请求，不跑 chat）。
         /// 打开记忆账本、在设置页选中模型都会触发；30 秒内的重复触发直接复用上一次结果，
@@ -109,6 +112,8 @@ namespace OpenLoop.App
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var registered = new HashSet<string>(settings.DecisionModels ?? [], StringComparer.OrdinalIgnoreCase);
             bool changed = false;
+            string propsBefore = JsonSerializer.Serialize(settings.ModelProps ?? []);
+            var decisionBefore = new List<string>(settings.DecisionModels ?? []);
 
             foreach (var provider in settings.Providers ?? [])
             {
@@ -182,7 +187,35 @@ namespace OpenLoop.App
                     changed = true;
                 }
             }
-            if (changed) settings.Save();
+            if (changed && AllowPersist?.Invoke() != false) Persist(settings, propsBefore, decisionBefore);
+        }
+
+        /// <summary>探测结果只写成 ModelProps 键级 / DecisionModels 集合补丁，不整对象保存。</summary>
+        private static void Persist(AppSettings settings, string propsBefore, List<string> decisionBefore)
+        {
+            try
+            {
+                var patch = new SettingsPatch();
+                var current = settings.ModelProps ?? [];
+                var before = new Dictionary<string, ModelProps>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pair in JsonSerializer.Deserialize<Dictionary<string, ModelProps>>(propsBefore) ?? [])
+                    before[pair.Key] = pair.Value;
+                foreach (var pair in current)
+                    if (!before.TryGetValue(pair.Key, out var old)
+                        || JsonSerializer.Serialize(old) != JsonSerializer.Serialize(pair.Value))
+                        patch.SetKeyed("ModelProps", pair.Key, pair.Value ?? new ModelProps());
+                foreach (string key in before.Keys)
+                    if (!current.ContainsKey(key)) patch.RemoveKeyed("ModelProps", key);
+                if (!decisionBefore.SequenceEqual(settings.DecisionModels ?? [], StringComparer.OrdinalIgnoreCase))
+                    patch.ReplaceCollection("DecisionModels", settings.DecisionModels ?? []);
+                if (patch.IsEmpty) return;
+                var result = SettingsMan.Update(SettingsScope.Global, patch);
+                if (!result.Ok) AppLog.Warn("保存决策模型探测结果失败：" + result.Error);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("保存决策模型探测结果失败：" + ex.Message);
+            }
         }
 
         private static void SetType(AppSettings settings, string id, string providerName, string type)

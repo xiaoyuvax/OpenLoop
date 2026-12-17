@@ -141,11 +141,17 @@ namespace OpenLoop.App
                 ExitTrace.Write("未处理的异常（进程即将退出）：" + e.ExceptionObject);
             };
             // 正常退出（关窗 / Application.Exit）与「被外部杀掉」在这里分开记：后者不会留下任何一行
-            Application.ApplicationExit += (_, _) => ExitTrace.Write("退出：ApplicationExit（正常退出流程）");
+            Application.ApplicationExit += (_, _) =>
+            {
+                ExitTrace.Write("退出：ApplicationExit（正常退出流程）");
+                OpenLoop.Service.Storage.StateHistory.SnapshotNow("exit");
+            };
             AppDomain.CurrentDomain.ProcessExit += (_, _) => ExitTrace.Write("退出：ProcessExit");
 
             AppLog.Info("OpenLoop 启动");
             ExitTrace.Write("启动：" + Environment.ProcessPath + " " + string.Join(" ", args));
+            // 状态存档（docs/DESIGN-STATE-HISTORY.md P1）：启动后留一份全局快照，补上次退出到崩溃之间的窗口
+            _ = Task.Run(() => OpenLoop.Service.Storage.StateHistory.SnapshotNow("startup"));
 
             // 壳只负责拉起 A（Worker）。界面是它的客户端，不再在自己的进程里跑 Agent。
             var store = new VersionStore();

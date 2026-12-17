@@ -33,6 +33,7 @@ namespace OpenLoop.App
         private bool _tabsDirty;
         private bool _syncingRemote;
         private AppSettings _settings = new();
+        private Action<SettingsScope> _settingsChanged;
         private bool _menuBusy;
         private AntdUI.TabPage _newPage;
         private AntdUI.TabPage _loopPage;
@@ -73,6 +74,7 @@ namespace OpenLoop.App
             return true;
         }
         private readonly Dictionary<string, (PuppetView View, AntdUI.TabPage Page)> _puppets = new(StringComparer.Ordinal);
+        private WebShellHost _webShell;
         private Session _lastSession;
         private bool _closing;
         private bool _restoringTabs;
@@ -180,9 +182,12 @@ namespace OpenLoop.App
             BotMode = botMode;
             BotWorkspace = botWorkspace ?? "";
             BotName = botName ?? "";
+            DecisionEngine.AllowPersist = () => !BotMode;
 
             SurveyStore.Changed += OnSurveyStoreChanged;            SurveyStore.Answered += OnSurveyAnswered;
             InitializeComponent();
+            _settingsChanged = OnSettingsChanged;
+            SettingsMan.Changed += _settingsChanged;
             DoubleBuffered = true;   // 拖动缩放时整窗重画走后台缓冲，少一层闪烁
             Icon = UiIcons.App;
             // Bot 形态：主窗体只当宿主（消息循环/会话/托盘），唯一可见窗口是浮出的会话窗（§5.1 单窗口）
@@ -212,6 +217,7 @@ namespace OpenLoop.App
                 openLogs: OpenLogsFolder);
             FormClosed += (_, _) =>
             {
+                if (_settingsChanged != null) SettingsMan.Changed -= _settingsChanged;
                 Application.RemoveMessageFilter(_tabHoverFilter);
                 _maxBoundsTimer.Dispose();
                 HideDragGhost();
@@ -1529,7 +1535,9 @@ namespace OpenLoop.App
             // 全文搜索命中子行：打开会话后跳到那一轮那一步，并把关键字高亮出来
             _overview.HitRequested += (owner, hit) => JumpToHit(owner, hit);
 
-            _settings = AppSettings.Load();
+            _settings = BotMode && !string.IsNullOrWhiteSpace(BotWorkspace)
+                ? AppSettings.For(BotWorkspace)
+                : AppSettings.Load();
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
             if (string.IsNullOrWhiteSpace(_settings.Workspace))
                 _settings.Workspace = TryGetDevRepoWorkspace() ?? Directory.GetCurrentDirectory();
@@ -2210,12 +2218,13 @@ namespace OpenLoop.App
             if (BotMode) return;
             // 最大化时 Bounds 是屏幕尺寸，要存还原后的矩形
             var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            _settings.WindowX = bounds.X;
-            _settings.WindowY = bounds.Y;
-            _settings.WindowWidth = bounds.Width;
-            _settings.WindowHeight = bounds.Height;
-            _settings.WindowMaximized = WindowState == FormWindowState.Maximized;
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存窗口位置失败：" + ex.Message); }
+            var result = WriteSettings(new SettingsPatch()
+                .SetScalar("WindowX", bounds.X)
+                .SetScalar("WindowY", bounds.Y)
+                .SetScalar("WindowWidth", bounds.Width)
+                .SetScalar("WindowHeight", bounds.Height)
+                .SetScalar("WindowMaximized", WindowState == FormWindowState.Maximized));
+            if (!result.Ok) AppLog.Warn("保存窗口位置失败：" + result.Error);
         }
 
         private const int DipMin = 200;
@@ -2381,8 +2390,35 @@ namespace OpenLoop.App
         private void OnFormShown(object sender, EventArgs e)
         {
             PuppetHost.Start(this);
+            StartWebShell();
             if (PuppetHost.Endpoint != null)
                 Text = $"OpenLoop · Puppet {PuppetHost.Endpoint}";
+        }
+
+        private void StartWebShell()
+        {
+            try
+            {
+                _webShell = new WebShellHost(new WebShellOptions
+                {
+                    Mode = BotMode ? WebShellMode.Bot : WebShellMode.Formal,
+                    BotWorkspace = BotMode ? BotWorkspace : "",
+                    BotName = BotMode ? BotName : ""
+                });
+                if (!_webShell.Start())
+                {
+                    _webShell.Dispose();
+                    _webShell = null;
+                    return;
+                }
+                ShellRegistry.Heartbeat(PuppetHost.Endpoint, BotMode ? "bot" : "shell",
+                    BotMode ? BotWorkspace : "", BotMode ? BotName : "OpenLoop", _webShell.Endpoint);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Web 宿主启动异常：" + ex.Message);
+                _webShell = null;
+            }
         }
 
         /// <summary>
@@ -2450,6 +2486,8 @@ namespace OpenLoop.App
             foreach (var puppet in _puppets.Values) puppet.View.Shutdown();
             _workerClient?.Dispose();
             _loopClient?.Dispose();
+            try { _webShell?.Stop(); } catch { }
+            _webShell = null;
             PuppetHost.Stop();
             // 托盘最后收：Dispose 前先隐藏，否则图标残留在通知区（点不动也删不掉）
             _tray?.Dispose();
@@ -2558,10 +2596,17 @@ namespace OpenLoop.App
             }
             else if (workspace.Length > 0)
             {
-                if (!_settings.Projects.Contains(workspace, StringComparer.OrdinalIgnoreCase))
-                    _settings.Projects.Add(workspace);
-                _settings.Workspace = workspace;
-                try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存项目列表失败：" + ex.Message); }
+                var read = SettingsMan.Read(SettingsScope.Global);
+                if (read.Ok)
+                {
+                    var projects = new List<string>(read.Value.Values.Projects ?? []);
+                    if (!projects.Contains(workspace, StringComparer.OrdinalIgnoreCase)) projects.Add(workspace);
+                    var result = SettingsMan.Update(SettingsScope.Global, new SettingsPatch()
+                        .ReplaceCollection("Projects", projects, read.Value.Revision)
+                        .SetScalar("Workspace", workspace));
+                    if (!result.Ok) AppLog.Warn("保存项目列表失败：" + result.Error);
+                }
+                else AppLog.Warn("保存项目列表失败：" + read.Error);
             }
             else
             {
@@ -2806,7 +2851,10 @@ namespace OpenLoop.App
             _saveTabsDelay.Stop();
             if (!_tabsDirty) return;
             _tabsDirty = false;
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存标签页失败：" + ex.Message); }
+            var result = WriteSettings(new SettingsPatch()
+                .ReplaceCollection("OpenTabs", new List<string>(_settings.OpenTabs ?? []))
+                .SetScalar("ActiveTab", _settings.ActiveTab ?? ""));
+            if (!result.Ok) AppLog.Warn("保存标签页失败：" + result.Error);
         }
 
         private static string SavedKey(object owner) => owner switch
@@ -3419,9 +3467,20 @@ namespace OpenLoop.App
 
             int removed = DeleteSessions(
                 _sessions.Where(s => Paths.Same(s.Workspace, workspace)).Select(s => s.Id));
-            _settings.Projects.RemoveAll(p => Paths.Same(p, workspace));
-            if (Paths.Same(_settings.Workspace, workspace)) _settings.Workspace = "";
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存项目列表失败：" + ex.Message); }
+            var read = SettingsMan.Read(SettingsScope.Global);
+            if (!read.Ok)
+            {
+                AppLog.Warn("保存项目列表失败：" + read.Error);
+            }
+            else
+            {
+                var projects = new List<string>(read.Value.Values.Projects ?? []);
+                projects.RemoveAll(p => Paths.Same(p, workspace));
+                var patch = new SettingsPatch().ReplaceCollection("Projects", projects, read.Value.Revision);
+                if (Paths.Same(read.Value.Values.Workspace, workspace)) patch.SetScalar("Workspace", "");
+                var result = SettingsMan.Update(SettingsScope.Global, patch);
+                if (!result.Ok) AppLog.Warn("保存项目列表失败：" + result.Error);
+            }
             RefreshOverview();
             if (_newPage?.Tag is NewSessionView view) view.SetProjects(ProjectChoices());
             return removed;
@@ -3487,8 +3546,8 @@ namespace OpenLoop.App
         };
 
         /// <summary>
-        /// 右键「协作视图」：从发起方出发按 lineage 收集衍生会话（旁路 / complain 等，多层都收），
-        /// 重新铺成一个协作视图；只纳入正在跑的会话，已停手的衍生会话不铺（避免拉进一堆历史页面）。
+        /// 右键「协作视图」：从发起方出发按 lineage 收集协作会话（多层都收），
+        /// 重新铺成一个协作视图；只纳入正在跑的会话，已停手的协作会话不铺（避免拉进一堆历史页面）。
         /// 有旧协作视图先收掉（OpenCollabView 内处理）。
         /// </summary>
         private void OpenCollabFromLineage(string rootId)
@@ -3505,7 +3564,7 @@ namespace OpenLoop.App
                     root = EnsureLoop(edge.SourceWorkspace, select: false, sessionId: rootId);
             }
             if (root == null) return;
-            // 成员由 OpenCollabView 按 lineage 递归展开（含旁路 / complain 等衍生会话）
+            // 成员由 OpenCollabView 按 lineage 递归展开（只沿协作边）
             OpenCollabView(root, [], activeOnly: true);
         }
 
@@ -3516,7 +3575,7 @@ namespace OpenLoop.App
             _ => null
         };
 
-        /// <summary>按 lineage 把给定会话的全部衍生会话（多层）展开成同一个列表；未知的保留原样。
+        /// <summary>按 lineage 把给定会话的协作衍生会话（多层）展开成同一个列表；非协作（旁路 / complain 等）不纳入，未知的保留原样。
         /// activeOnly 只过滤沿 lineage 展开的衍生会话；作为种子的会话（主控/直接成员）无条件保留，
         /// 否则主控没在跑时会被滤掉，既进不了协作视图也无法置顶。</summary>
         private List<object> ExpandLineage(IEnumerable<object> owners, bool activeOnly = false)
@@ -3544,6 +3603,7 @@ namespace OpenLoop.App
                 if (!activeOnly || seeds.Contains(id) || IsActiveOwner(owner)) result.Add(owner);
                 foreach (var link in SessionLineage.Derived(id))
                 {
+                    if (!string.Equals(link.Purpose, SessionLineage.Collab, StringComparison.OrdinalIgnoreCase)) continue;
                     if (string.IsNullOrWhiteSpace(link.Id) || seen.Contains(link.Id)) continue;
                     var child = ResolveSession(link);
                     if (child != null) queue.Enqueue(child);
@@ -3643,7 +3703,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 「会话关系图」：把标签栏开着的会话 ∪ 正在跑的会话按 lineage 画成有向图（源会话在左、衍生会话在右）。
+        /// 「会话关系图」：把标签栏开着的会话按 lineage 画成有向图（源会话在左、衍生会话在右）。
         /// 与「表格视图」同一口径——关掉标签页又停手的会话不画；点节点打开对应会话。单例复用。
         /// </summary>
         public OperationResult OpenSessionGraph()
@@ -3656,8 +3716,8 @@ namespace OpenLoop.App
                 _graph.ShowPrivate = _settings.GraphShowPrivate;
                 _graph.PrivateToggled += on =>
                 {
-                    _settings.GraphShowPrivate = on;
-                    _settings.Save();
+                    var result = WriteSettings(new SettingsPatch().SetScalar("GraphShowPrivate", on));
+                    if (!result.Ok) AppLog.Warn("保存关系视图设置失败：" + result.Error);
                 };
                 _graph.OpenRequested += (id, role) => OpenFromGraph(id, role);
                 _graph.DmRequested += (host, agent, seq) => OpenFromGraphMessage(host, agent, seq);
@@ -3687,7 +3747,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 关系图的数据：节点 = 标签栏开着的会话（标签页 / 平铺方块 / 独立窗口）∪ 正在跑的会话；
+        /// 关系图的数据：节点 = 标签栏开着的会话（标签页 / 平铺方块 / 独立窗口），与表格视图同一口径；
         /// 边 = lineage 里两端都在节点集里的记录。截断与去重都在 <see cref="SessionLineageGraph"/>。
         /// </summary>
         private LineageGraph BuildLineageGraph()
@@ -3696,7 +3756,7 @@ namespace OpenLoop.App
             foreach (var session in _sessions)
             {
                 if (session == null) continue;
-                if (!IsOpenOnTabStrip(session) && !IsActiveOwner(session)) continue;
+                if (!IsOpenOnTabStrip(session)) continue;
                 nodes.Add(new LineageNode
                 {
                     Id = session.Id,
@@ -3716,7 +3776,7 @@ namespace OpenLoop.App
                 var view = _loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var live)
                     ? live.View
                     : null;
-                if (!IsOpenOnTabStrip(view ?? (object)loop) && !IsActiveOwner(view)) continue;
+                if (!IsOpenOnTabStrip(view ?? (object)loop)) continue;
                 nodes.Add(new LineageNode
                 {
                     Id = loop.SessionId,
@@ -3998,10 +4058,14 @@ namespace OpenLoop.App
             foreach (var page in TiledPages())
                 if (((TiledView)page.Tag).IsCollab) CloseTab(page);
 
-            var owners = new List<object> { initiator };
-            owners.AddRange((members ?? []).Where(m => m != null && !ReferenceEquals(m, initiator)));
-            // 多层子级全部纳入：协作会话自己衍生的旁路 / complain 等也摆进来（按 lineage 递归展开）
-            owners = ExpandLineage(owners, activeOnly);
+            var seedMembers = (members ?? []).Where(m => m != null && !ReferenceEquals(m, initiator)).ToList();
+            // 直接成员已由调用方限定为本批：只从成员向下展开多层协作子级，不从主控捞回历史批次；
+            // 没有成员（右键按 lineage 重建）才从主控展开
+            var owners = seedMembers.Count == 0
+                ? ExpandLineage([initiator], activeOnly)
+                : new List<object> { initiator }
+                    .Concat(ExpandLineage(seedMembers, activeOnly).Where(o => !ReferenceEquals(o, initiator)))
+                    .ToList();
             var items = new List<TiledItem>();
             foreach (var owner in owners)
             {
@@ -4922,7 +4986,7 @@ namespace OpenLoop.App
             if (global)
             {
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("表格视图"), "Ctrl+1") { ID = "grid" });
-                // 会话关系图（lineage 衍生关系，MSAGL 画）：同样只画开着的/在跑的会话
+                // 会话关系图（lineage 衍生关系）：与表格视图同一口径，只画标签栏开着的会话
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图"), "Ctrl+2") { ID = "graph" });
                 // 平铺视图（本页收编所有打开的会话）
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图"), "Ctrl+3") { ID = "tile" });
@@ -5327,10 +5391,17 @@ namespace OpenLoop.App
         /// </summary>
         private void ForgetPinnedWhere(Func<string, bool> match)
         {
-            var keys = _settings.PinnedTabs;
-            if (keys == null || keys.Count == 0) return;
-            if (keys.RemoveAll(key => match(key)) == 0) return;
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存固定页签失败：" + ex.Message); }
+            var read = SettingsMan.Read(SettingsScope.Global);
+            if (!read.Ok)
+            {
+                AppLog.Warn("保存固定页签失败：" + read.Error);
+                return;
+            }
+            var keys = new List<string>(read.Value.Values.PinnedTabs ?? []);
+            if (keys.Count == 0 || keys.RemoveAll(key => match(key)) == 0) return;
+            var result = SettingsMan.Update(SettingsScope.Global, new SettingsPatch()
+                .ReplaceCollection("PinnedTabs", keys, read.Value.Revision));
+            if (!result.Ok) AppLog.Warn("保存固定页签失败：" + result.Error);
         }
 
         /// <summary>
@@ -5409,7 +5480,13 @@ namespace OpenLoop.App
             if (page == null || !IsSessionTab(page)) return;
             string key = SavedKey(page.Tag);
             if (key.Length == 0) return;
-            var keys = PinnedKeys;
+            var read = SettingsMan.Read(SettingsScope.Global);
+            if (!read.Ok)
+            {
+                AppLog.Warn("保存固定页签失败：" + read.Error);
+                return;
+            }
+            var keys = new List<string>(read.Value.Values.PinnedTabs ?? []);
             int at = keys.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
             bool pinned;
             if (at >= 0)
@@ -5422,7 +5499,9 @@ namespace OpenLoop.App
                 keys.Add(key);
                 pinned = true;
             }
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存固定页签失败：" + ex.Message); }
+            var saved = SettingsMan.Update(SettingsScope.Global, new SettingsPatch()
+                .ReplaceCollection("PinnedTabs", keys, read.Value.Revision));
+            if (!saved.Ok) AppLog.Warn("保存固定页签失败：" + saved.Error);
             NormalizeTabOrder();
             InvalidateTabHeader();
             RefreshOverview();
@@ -5676,7 +5755,7 @@ namespace OpenLoop.App
             }
 
             var view = new NewSessionView { Dock = DockStyle.Fill };
-            view.Initialize(_settings, ProjectChoices(), workspace ?? "");
+            view.Initialize(() => _settings, ProjectChoices(), workspace ?? "");
             view.Sessions = () => _sessions;
             view.MentionPeers = () => OnUi(() => _loops.Values
                 .Select(e => e.View)
@@ -5966,21 +6045,23 @@ namespace OpenLoop.App
 
         private void ApplyLanguage(string language)
         {
-            _settings.Language = language;
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存语言失败：" + ex.Message); }
+            if (BotMode) return;
+            var result = WriteSettings(new SettingsPatch().SetScalar("Language", language));
+            if (!result.Ok) AppLog.Warn("保存语言失败：" + result.Error);
             AppNotify.info(this, "Language", Localization.T("LanguageChanged"), AntdUI.TAlignFrom.BR, null, 3);
         }
 
         private void ApplyTheme(string theme)
         {
+            if (BotMode) return;
             string current = string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme;
             if (string.Equals(current, theme, StringComparison.OrdinalIgnoreCase))
             {
                 AppNotify.info(this, Localization.T("主题"), Localization.T("当前已是该主题。"), AntdUI.TAlignFrom.BR, null, 2);
                 return;
             }
-            _settings.Theme = theme;
-            try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存主题失败：" + ex.Message); }
+            var result = WriteSettings(new SettingsPatch().SetScalar("Theme", theme));
+            if (!result.Ok) AppLog.Warn("保存主题失败：" + result.Error);
             RestartForUiSetting();
         }
 
@@ -6024,7 +6105,8 @@ namespace OpenLoop.App
                         options.Add(new StatsSessionOption(
                             LoopCollabHost.PlainTitle(entry.View) + " · " + entry.View.SessionId,
                             entry.View.Workspace));
-                dialog = new SettingsForm(_settings, currentWorkspace, options);
+                dialog = new SettingsForm(_settings, currentWorkspace, options,
+                    workspaceOnly: BotMode && !string.IsNullOrWhiteSpace(BotWorkspace));
             }
             catch (Exception ex)
             {
@@ -6059,33 +6141,87 @@ namespace OpenLoop.App
             dialog.Show(this);
         }
 
-        /// <summary>设置窗点了「保存」：把结果落到 _settings 并刷新依赖它的东西（原 ShowDialog 之后的全部逻辑）。</summary>
+        /// <summary>写全局设置：只发补丁里的字段；成功后由 Changed 刷新只读快照 _settings。</summary>
+        private SettingsResult<SettingsSnapshot> WriteSettings(SettingsPatch patch)
+            => SettingsMan.Update(SettingsScope.Global, patch);
+
+        /// <summary>历史遗留的「工作区默认值」只活在内存里，重读快照时保留它。</summary>
+        private void ReloadSettings()
+        {
+            try
+            {
+                string workspace = _settings?.Workspace;
+                var fresh = BotMode && !string.IsNullOrWhiteSpace(BotWorkspace)
+                    ? AppSettings.For(BotWorkspace)
+                    : AppSettings.Load();
+                if (fresh == null) return;
+                if (string.IsNullOrWhiteSpace(fresh.Workspace) && !string.IsNullOrWhiteSpace(workspace))
+                    fresh.Workspace = workspace;
+                _settings = fresh;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("刷新设置快照失败：" + ex.Message);
+            }
+        }
+
+        private void OnSettingsChanged(SettingsScope scope)
+        {
+            try
+            {
+                if (IsDisposed) return;
+                if (InvokeRequired)
+                {
+                    if (IsHandleCreated) BeginInvoke(new Action(() => OnSettingsChanged(scope)));
+                    return;
+                }
+                if (BotMode && !string.IsNullOrWhiteSpace(BotWorkspace))
+                {
+                    if (scope.Kind == SettingsScopeKind.Global || scope == SettingsScope.ForWorkspace(BotWorkspace))
+                        ReloadSettings();
+                    return;
+                }
+                if (scope.Kind == SettingsScopeKind.Global) ReloadSettings();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("刷新设置快照失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>设置窗点了「保存」：把差量补丁落到对应作用域并刷新依赖它的东西（原 ShowDialog 之后的全部逻辑）。</summary>
         private void ApplySettings(SettingsForm dialog)
         {
             string themeBefore = _settings.Theme;
             string fontBefore = string.IsNullOrWhiteSpace(_settings.UiFontScale) ? "default" : _settings.UiFontScale;
             string langBefore = _settings.Language;
-            _settings = dialog.Result;
-            ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
-            RefreshNarrowMode();
-            // Bot 形态：运行参数只落工作区覆盖层，正式 OpenLoop 的全局设置一个字节都不动（§5.5）
-            if (BotMode && !string.IsNullOrWhiteSpace(BotWorkspace))
+            bool bot = BotMode && !string.IsNullOrWhiteSpace(BotWorkspace);
+            var scope = bot ? SettingsScope.ForWorkspace(BotWorkspace) : SettingsScope.Global;
+            var patch = dialog.Patch ?? new SettingsPatch();
+            SettingsResult<SettingsSnapshot> applied;
+            try
             {
-                string workspace = Paths.Normalize(BotWorkspace);
-                try
-                {
-                    global::OpenLoop.Service.Config.WorkspaceSettings.Capture(_settings).Save(workspace);
-                    ModelCatalog.Set(ModelCatalog.All.ToList());
-                    AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
-                        AntdUI.TAlignFrom.BR, null, 2);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Error("保存工作区设置失败", ex);
-                    AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.BR, null, 4);
-                }
+                applied = patch.IsEmpty ? SettingsMan.Read(scope) : SettingsMan.Update(scope, patch);
+            }
+            catch (Exception ex)
+            {
+                applied = SettingsResult<SettingsSnapshot>.Fail(SettingsErrorKind.IoError, ex.Message);
+            }
+            if (!applied.Ok)
+            {
+                AppLog.Error("保存设置失败：" + applied.Error);
+                AppNotify.error(this, Localization.T("保存失败"), applied.Error, AntdUI.TAlignFrom.BR, null, 4);
                 return;
             }
+            ReloadSettings();
+            ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+            RefreshNarrowMode();
+            ModelCatalog.Set(ModelCatalog.All.ToList());
+            AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
+                AntdUI.TAlignFrom.BR, null, 2);
+            if (bot) return;
+            // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
+            _ = DecisionEngine.DetectAsync(_settings, force: true);
             bool themeChanged = !string.Equals(
                 string.IsNullOrWhiteSpace(themeBefore) ? "light" : themeBefore,
                 string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme,
@@ -6093,21 +6229,7 @@ namespace OpenLoop.App
             string fontAfter = string.IsNullOrWhiteSpace(_settings.UiFontScale) ? "default" : _settings.UiFontScale;
             bool fontChanged = !string.Equals(fontBefore, fontAfter, StringComparison.OrdinalIgnoreCase);
             bool langChanged = !string.Equals(langBefore ?? "", _settings.Language ?? "", StringComparison.OrdinalIgnoreCase);
-            try
-            {
-                _settings.Save();
-                ModelCatalog.Set(ModelCatalog.All.ToList());
-                // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
-                _ = DecisionEngine.DetectAsync(_settings, force: true);
-                AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
-                    AntdUI.TAlignFrom.BR, null, 2);
-                if (themeChanged || fontChanged || langChanged) RestartForUiSetting();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("保存设置失败", ex);
-                AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.BR, null, 4);
-            }
+            if (themeChanged || fontChanged || langChanged) RestartForUiSetting();
         }
 
         /// <summary>
@@ -6325,57 +6447,63 @@ namespace OpenLoop.App
         [PuppetAction(Desc = "改一个设置项：key 取 SettingsSummary 里的字段名，value 为新值")]
         public OperationResult SetSetting(string key, string value)
         {
+            if (BotMode) return OperationResult.Failure("Bot 形态不写全局设置，请在正式壳修改");
             string k = (key ?? "").Trim();
             string v = (value ?? "").Trim();
             bool flag = string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) || v == "1";
+            string field;
+            object newValue;
             switch (k)
             {
                 case "Language":
                     if (v is not ("" or "zh" or "en")) return OperationResult.Failure("Language 只能是空（跟随系统）、zh 或 en");
-                    _settings.Language = v;
-                    break;
+                    field = "Language"; newValue = v; break;
                 case "Theme":
                     if (v is not ("light" or "dark" or "grayblue")) return OperationResult.Failure("Theme 只能是 light / dark / grayblue");
-                    _settings.Theme = v;
-                    break;
+                    field = "Theme"; newValue = v; break;
                 case "WebFetchMode":
                     if (v is not ("allow" or "ask" or "off")) return OperationResult.Failure("WebFetchMode 只能是 allow / ask / off");
-                    _settings.WebFetchMode = v;
-                    break;
+                    field = "WebFetchMode"; newValue = v; break;
                 case "StreamStyle":
                     if (v is not ("round" or "step" or "step-tools"))
                         return OperationResult.Failure("StreamStyle 只能是 round / step / step-tools");
-                    _settings.StreamStyle = v;
-                    break;
-                case "FullAccess": _settings.FullAccess = flag; break;
-                case "AutoApprove": _settings.AutoApprove = flag; break;
-                case "AllowOutsideWorkspace": _settings.AllowOutsideWorkspace = flag; break;
-                case "UseAgentsMd": _settings.UseAgentsMd = flag; break;
-                case "ThinkingExpandedByDefault": _settings.ThinkingExpandedByDefault = flag; break;
-                case "NarrowMode": _settings.WideMode = !flag; break;   // 旧键保留：NarrowMode=true 仍表示收窄
-                case "WideMode": _settings.WideMode = flag; break;
-                case "AutoEvolve": _settings.AutoEvolve = flag; break;
-                case "AutoIterate": _settings.AutoIterate = flag; break;
+                    field = "StreamStyle"; newValue = v; break;
+                case "FullAccess": field = "FullAccess"; newValue = flag; break;
+                case "AutoApprove": field = "AutoApprove"; newValue = flag; break;
+                case "AllowOutsideWorkspace": field = "AllowOutsideWorkspace"; newValue = flag; break;
+                case "UseAgentsMd": field = "UseAgentsMd"; newValue = flag; break;
+                case "ThinkingExpandedByDefault": field = "ThinkingExpandedByDefault"; newValue = flag; break;
+                case "NarrowMode": field = "WideMode"; newValue = !flag; break;   // 旧键保留：NarrowMode=true 仍表示收窄
+                case "WideMode": field = "WideMode"; newValue = flag; break;
+                case "AutoEvolve": field = "AutoEvolve"; newValue = flag; break;
+                case "AutoIterate": field = "AutoIterate"; newValue = flag; break;
                 default:
                     return OperationResult.Failure($"不支持的设置项：{k}（可用 Language/Theme/FullAccess/AutoApprove/AllowOutsideWorkspace/" +
                         "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/WideMode/AutoEvolve/AutoIterate）");
             }
-            return SaveSettings("已保存 " + k + "=" + value);
+            return SaveSettings(new SettingsPatch().SetScalar(field, newValue), "已保存 " + k + "=" + value);
         }
 
         [PuppetAction(Desc = "新增或覆盖一个提供商并设为默认：name、baseUrl、kind、models（逗号分隔）、apiKey（明文，空=沿用已保存的）")]
         public OperationResult ConfigureProvider(string name, string baseUrl, string kind, string models, string apiKey)
         {
+            if (BotMode) return OperationResult.Failure("Bot 形态不写全局设置，请在正式壳修改");
             string n = (name ?? "").Trim();
             if (n.Length == 0) return OperationResult.Failure("name 不能为空");
 
-            _settings.Providers ??= [];
-            var provider = _settings.Providers.FirstOrDefault(p =>
+            var providers = new List<ProviderConfig>(_settings.Providers ?? []);
+            var existing = providers.FirstOrDefault(p =>
                 string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase));
-            if (provider == null)
+            ProviderConfig provider;
+            if (existing == null)
             {
                 provider = new ProviderConfig { Name = n, Kind = "custom", BaseUrl = "" };
-                _settings.Providers.Add(provider);
+                providers.Add(provider);
+            }
+            else
+            {
+                provider = SettingsWrites.CloneProvider(existing);
+                providers[providers.IndexOf(existing)] = provider;
             }
             if (!string.IsNullOrWhiteSpace(kind)) provider.Kind = kind.Trim();
             if (!string.IsNullOrWhiteSpace(baseUrl)) provider.BaseUrl = baseUrl.Trim();
@@ -6390,15 +6518,18 @@ namespace OpenLoop.App
             }
 
             // 与设置页保存一致：旧的单地址/单模型回退字段跟随第一个有模型的提供商
-            var first = _settings.Providers.FirstOrDefault(p => p.Models.Count > 0)
-                ?? _settings.Providers.FirstOrDefault();
+            var patch = new SettingsPatch().UpsertProvider(provider);
+            var first = providers.FirstOrDefault(p => p.Models.Count > 0)
+                ?? providers.FirstOrDefault();
+            string model = _settings.Model;
             if (first != null)
             {
-                _settings.BaseUrl = first.BaseUrl;
-                _settings.Model = first.Models.FirstOrDefault() ?? _settings.Model;
-                _settings.KeyProtected = first.KeyProtected;
+                model = first.Models.FirstOrDefault() ?? _settings.Model;
+                patch.SetScalar("BaseUrl", first.BaseUrl);
+                patch.SetScalar("Model", model);
+                patch.SetScalar("KeyProtected", first.KeyProtected);
             }
-            var result = SaveSettings($"已保存提供商「{provider.Name}」，当前生效模型 {_settings.Model}");
+            var result = SaveSettings(patch, $"已保存提供商「{provider.Name}」，当前生效模型 {model}");
             return result.Ok ? OperationResult.Success(result.Message) : result;
         }
 
@@ -6416,11 +6547,16 @@ namespace OpenLoop.App
         }
 
         /// <summary>AI 配置动作的落盘点：与设置页保存后做同样的运行时同步。</summary>
-        private OperationResult SaveSettings(string message)
+        private OperationResult SaveSettings(SettingsPatch patch, string message)
         {
             try
             {
-                _settings.Save();
+                var result = WriteSettings(patch);
+                if (!result.Ok)
+                {
+                    AppLog.Error("保存设置失败：" + result.Error);
+                    return OperationResult.Failure("保存设置失败：" + result.Error);
+                }
                 ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
                 ModelCatalog.Set(ModelCatalog.All.ToList());
                 RefreshNarrowMode();

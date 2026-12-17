@@ -298,8 +298,9 @@ namespace OpenLoop.App
                 var settings = _settings?.Invoke();
                 if (settings != null && !string.Equals(settings.DecisionModel, id, StringComparison.OrdinalIgnoreCase))
                 {
-                    settings.DecisionModel = id;
-                    settings.Save();
+                    var result = SettingsMan.Update(SettingsScope.Global, new SettingsPatch()
+                        .SetScalar("DecisionModel", id));
+                    if (!result.Ok) AppLog.Warn("保存决策模型失败：" + result.Error);
                 }
             }
         }
