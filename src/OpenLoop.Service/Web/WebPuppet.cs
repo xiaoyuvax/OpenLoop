@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Puppet.Core;
 using Puppet.Core.AppAgent;
-using Wima.Web;
+using Puppet.Core.Web;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;

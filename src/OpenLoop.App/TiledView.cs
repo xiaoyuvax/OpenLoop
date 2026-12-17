@@ -432,7 +432,10 @@ namespace OpenLoop.App
                 }
                 if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
                 {
-                    if (!(OpenFindingById?.Invoke(e.Target) ?? false)) NotifyUnhandled(Localization.T("找不到账本条目") + "：" + e.Target);
+                    FindingLinkActions.ShowMenu(chat, e.Target, id =>
+                    {
+                        if (!(OpenFindingById?.Invoke(id) ?? false)) NotifyUnhandled(Localization.T("找不到账本条目") + "：" + id);
+                    });
                     return;
                 }
                 FromTile(item, v => v.OpenLinkFromTile(e), l => l.OpenLinkFromTile(e));
@@ -840,7 +843,7 @@ namespace OpenLoop.App
             AppLog.Warn(text);
             var form = FindForm();
             if (form != null && !form.IsDisposed)
-                AppNotify.warn(form, "平铺视图", Localization.Translate(text), AntdUI.TAlignFrom.TR, null, 6);
+                AppNotify.warn(form, "平铺视图", Localization.Translate(text), AntdUI.TAlignFrom.BR, null, 6);
         }
 
         /// <summary>

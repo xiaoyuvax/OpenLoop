@@ -83,7 +83,7 @@ namespace OpenLoop.App
             }
             catch (Exception ex)
             {
-                AppNotify.error(this, Localization.T("SaveFailed"), ex.Message, AntdUI.TAlignFrom.TR, null, 5);
+                AppNotify.error(this, Localization.T("SaveFailed"), ex.Message, AntdUI.TAlignFrom.BR, null, 5);
                 return;
             }
 

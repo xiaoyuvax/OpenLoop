@@ -30,17 +30,23 @@ namespace OpenLoop.Service.Models
             string id = settings?.BareModel(full)?.Trim() ?? full;
             if (string.IsNullOrEmpty(id)) return Core.Agent.AgentContext.DefaultContextLimit;
 
-            // 用户在详情页显式选的窗口优先：学到的值只是上游报错/挂住推出来的猜测，
+            // 用户在详情页显式选的窗口优先：错误文案学到的值只是猜测，
             // 不能悄悄改掉下拉里的档位（否则下拉会显示一个不在列表里的数，每轮还跟着变）。
             int overridden = OverriddenLimit(full, settings);
-            if (overridden > 0) return overridden;
+            int limit = overridden > 0 ? overridden : Declared(id);
+            // 上游实际压过/挂过（StallBudget）是事实，不是猜测：显式窗口只是所选档位，生效窗口仍被它收紧；
+            // 报错文案学到的上限（LearnedContextLimit）只在「自动」档位生效。
+            // 两条键都查：OpenCode 记的是完整 id，OpenAI 兼容通道记的是裸模型名
+            int stalled = Core.OpenCode.OpenCodeStallBudget.Limit(full);
+            if (!string.Equals(id, full, StringComparison.OrdinalIgnoreCase))
+            {
+                int bareStalled = Core.OpenCode.OpenCodeStallBudget.Limit(id);
+                if (bareStalled > 0) stalled = stalled > 0 ? Math.Min(stalled, bareStalled) : bareStalled;
+            }
+            if (stalled > 0 && stalled < limit) limit = stalled;
+            if (overridden > 0) return limit;
 
-            int limit = Declared(id);
-            // 上游实际收得下的量只有撞过一次才知道：报错文案给的上限（LearnedContextLimit）与挂住那次的
-            // 一半（StallBudget）都算，学到的最小值生效（只用于「自动」档位）。
             int learned = Core.Agent.LearnedContextLimit.Limit(full);
-            int stalled = Core.OpenCode.OpenCodeStallBudget.Limit(id);
-            if (stalled > 0) learned = learned > 0 ? Math.Min(learned, stalled) : stalled;
             return learned > 0 && learned < limit ? learned : limit;
         }
 

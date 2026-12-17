@@ -892,6 +892,8 @@ namespace OpenLoop.Core.Tests
         [InlineData("I'll continue checking the rest of the files")]
         [InlineData("First let me re-read the chunk. Let me get the exact content of lines 124-129 that got truncated.")]
         [InlineData("Let me fetch the remaining part of the file")]
+        // 2026-12-16 I-66e76989 第 13 轮实测：写完这句就收尾了，用户以为「压缩后静默停止」
+        [InlineData("我先核对新版 Wima 包实际包含的内容，以及上次升级后出现的还原错误，再给出结论。")]
         public void Detects_Continuation_Promises(string text)
             => Assert.True(AgentLoop.LooksLikeActionPromise(text));
 

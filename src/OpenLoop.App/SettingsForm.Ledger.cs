@@ -305,7 +305,7 @@ namespace OpenLoop.App
                 _ledgerBusy = false;
                 _btnLedgerScan.Enabled = true;
                 BindLedgerPlan(_ledgerPlan);
-                AppNotify.error(this, Localization.T("LedgerCleanFailed"), ex.Message, AntdUI.TAlignFrom.TR, null, 5);
+                AppNotify.error(this, Localization.T("LedgerCleanFailed"), ex.Message, AntdUI.TAlignFrom.BR, null, 5);
                 return;
             }
 

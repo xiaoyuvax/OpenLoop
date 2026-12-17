@@ -1,7 +1,6 @@
 using System.Reflection;
 using Puppet.Core.Hub;
 using Puppet.Core.Web;
-using Wima.Web;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Web;

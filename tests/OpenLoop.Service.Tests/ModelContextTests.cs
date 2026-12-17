@@ -91,7 +91,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void LearnedLimitCapsAutoWindowOnly()
+        public void LearnedLimitCapsAutoWindowOnlyButStallCapsBoth()
         {
             string model = "learn-clamp-" + System.Guid.NewGuid().ToString("N");
             var settings = new AppSettings
@@ -116,7 +116,9 @@ namespace OpenLoop.Service.Tests
             OpenLoop.Core.Agent.LearnedContextLimit.Learn(model, 900_000);
             Assert.Equal(200_000, OpenLoop.Core.Agent.LearnedContextLimit.Limit(model));
             Assert.Equal(150_000, ModelCatalog.ContextLimit(model, new AppSettings()));
-            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
+            // 上游实际压过/挂过是事实：显式覆盖的生效窗口也要被它收紧（下拉仍显示覆盖值）
+            Assert.Equal(150_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(400_000, ModelCatalog.OverriddenLimit(model, settings));
         }
 
         [Fact]
@@ -138,7 +140,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void LearnedStallBudgetCapsAutoWindowOnly()
+        public void LearnedStallBudgetCapsBothAutoAndOverride()
         {
             string model = "stall-clamp-" + System.Guid.NewGuid().ToString("N");
             var settings = new AppSettings
@@ -148,7 +150,8 @@ namespace OpenLoop.Service.Tests
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 200_000);
 
             Assert.Equal(100_000, ModelCatalog.ContextLimit(model, new AppSettings()));
-            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(100_000, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(400_000, ModelCatalog.OverriddenLimit(model, settings));
         }
 
         [Fact]

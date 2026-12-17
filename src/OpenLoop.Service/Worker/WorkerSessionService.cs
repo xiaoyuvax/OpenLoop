@@ -134,7 +134,7 @@ namespace OpenLoop.Service.Worker
         public IReadOnlyList<LlmMessage> Transcript { get; set; }
         public bool Compressed { get; set; }
 
-        /// <summary>本轮最后一次上下文压缩（自动压缩）：宿主在轮次末尾记一条摘要宿主消息。</summary>
+        /// <summary>本轮最后一次上下文压缩（自动压缩）：宿主在轮次里记一条带步锚点的摘要宿主消息。</summary>
         public AgentCompaction Compaction { get; set; }
 
         public int? ContextTokens { get; set; }

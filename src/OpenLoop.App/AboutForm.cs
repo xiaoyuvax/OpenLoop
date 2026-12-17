@@ -206,7 +206,7 @@ namespace OpenLoop.App
                     _lblStatus.Text = Localization.T("状态: 拉取最新源码失败");
                     AppLog.Error("拉取最新源码失败：" + pull.Detail);
                     AppNotify.error(this, Localization.T("拉取最新源码失败"), pull.Detail,
-                        AntdUI.TAlignFrom.TR, null, 6);
+                        AntdUI.TAlignFrom.BR, null, 6);
                     return;
                 }
 
@@ -221,7 +221,7 @@ namespace OpenLoop.App
                 AppLog.Error("拉取最新源码失败", ex);
                 _lblStatus.Text = Localization.T("状态: 拉取最新源码失败");
                 AppNotify.error(this, Localization.T("拉取最新源码失败"), ex.Message,
-                    AntdUI.TAlignFrom.TR, null, 6);
+                    AntdUI.TAlignFrom.BR, null, 6);
             }
             finally
             {
@@ -267,7 +267,7 @@ namespace OpenLoop.App
             {
                 AppLog.Error("打开仓库页失败", ex);
                 AppNotify.error(this, Localization.T("打开失败："), ex.Message,
-                    AntdUI.TAlignFrom.TR, null, 4);
+                    AntdUI.TAlignFrom.BR, null, 4);
             }
         }
 
@@ -365,7 +365,7 @@ namespace OpenLoop.App
                 AppLog.Error("退回失败", ex);
                 _lblStatus.Text = Localization.T("状态: 退回失败");
                 AppNotify.error(this, Localization.T("退回失败"), ex.Message,
-                    AntdUI.TAlignFrom.TR, null, 4);
+                    AntdUI.TAlignFrom.BR, null, 4);
             }
             finally
             {

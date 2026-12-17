@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using Wima.Web;
+using Puppet.Core.Web;
 using OpenLoop.Assets;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Config;

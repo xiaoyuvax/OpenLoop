@@ -167,6 +167,11 @@ public class OpenCodeCodeModeTests
         Assert.Contains("Shell tool", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
         // 工具表里 shell/bash 仍然列着：提示必须先承认这点，否则模型必然去试一次（I-cb334b69）
         Assert.Contains("listed in your tool table", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+        // 宿主 Shell 收 argv 数组：示例写 command 会让模型每次都被参数校验打回（2026-12-16 实测）
+        Assert.Contains("\"argv\"", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"args\":{\"command\"", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
+        Assert.Contains("\"argv\"", OpenCodeClient.NativeToolHint, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"args\":{\"command\"", OpenCodeClient.NativeToolHint, StringComparison.Ordinal);
     }
 
     private static OpenCodeMessage Message(params OpenCodeNativeTool[] tools)
@@ -247,6 +252,22 @@ public class OpenCodeCodeModeTests
             Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
         Assert.True(OpenCodeReasoner.IsRejectedCall(wrapped));
         Assert.True(OpenCodeReasoner.IsRejectedStep([wrapped], ""));
+    }
+
+    [Fact]
+    public void Recoverable_wrapper_call_is_not_counted_as_rejected()
+    {
+        // 模型把协议行塞进原生 Tool-call 通道、内层是合法协议 JSON：按 RecoverProtocolCalls 还原执行，
+        // 不该计入被拒阈值（否则连续三次就把正要成功的那一轮砍掉，2026-12-16 I-66e76989 实测）。
+        var recoverable = new OpenCodeNativeTool("call_1", "Tool-call",
+            "{\"content\":\"{\\\"tool\\\":\\\"Shell\\\",\\\"args\\\":{\\\"argv\\\":[\\\"git\\\",\\\"status\\\"]}}\"}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+        Assert.False(OpenCodeReasoner.IsRejectedCall(recoverable));
+        Assert.False(OpenCodeReasoner.IsRejectedStep([recoverable], ""));
+        // 内层解析不出协议 JSON：照旧是死路，要计入
+        var broken = new OpenCodeNativeTool("call_2", "Tool-call", "{\"content\":\"not json\"}",
+            Ok: false, Output: "No tool named tool-call", Status: "error", DurationMs: 5);
+        Assert.True(OpenCodeReasoner.IsRejectedCall(broken));
     }
 
     [Fact]

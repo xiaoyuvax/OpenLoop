@@ -106,7 +106,8 @@ namespace OpenLoop.Core.OpenCode
             "runtime surface (file read/search) and never reach the host's own tools — RecordFinding, " +
             "ReadEvidence, AskUser and the rest exist only as text-protocol lines. A `bash`/`shell` entry in that " +
             "native table is not the host's Shell: every command it would run is rejected, and no approval can " +
-            "enable it — host commands exist only as a `tool-call: {\"tool\":\"Shell\",\"args\":{\"command\":...}}` line. " +
+            "enable it — host commands exist only as a `tool-call: {\"tool\":\"Shell\",\"args\":{\"argv\":[\"<exe>\",\"<args>\"]}}` line " +
+            "(the host Shell takes an `argv` array, never a `command` string). " +
             "Never claim " +
             "that tools are unavailable, and never mention a rejected native call in your answer.\n" +
             "Where this call has native tools, file read/search is fine; other native results are disposable: the " +
@@ -143,7 +144,10 @@ namespace OpenLoop.Core.OpenCode
             "host before it runs: no command ever executes and no approval can enable it. Do not call it once to " +
             "check; that only wastes a step. The native `execute` (Code Mode) sandbox has no shell or filesystem " +
             "either. The only way to run a command is the host's Shell tool through the text protocol: print exactly " +
-            "one line `tool-call: {\"tool\":\"Shell\",\"args\":{\"command\":\"<command>\"}}` and wait for tool-result.\n";
+            "one line `tool-call: {\"tool\":\"Shell\",\"args\":{\"argv\":[\"<exe>\",\"<args>\"]}}` and wait for tool-result. " +
+            "The host Shell takes an `argv` array plus optional `cwd`/`timeoutSeconds`, never `command`/`workdir`/" +
+            "`timeout`: a schema error such as \"command: Missing key\" comes from the runtime's own shell, not from " +
+            "the host Shell.\n";
 
         // F-48a2b91a：模型滑进 native:execute（Code Mode）死胡同后误判「宿主没有文件工具」而拒绝任务。
         // 命中判定时追加这条纠正提示重发一次，把它从 Code Mode 拉回文本协议。
@@ -216,7 +220,19 @@ namespace OpenLoop.Core.OpenCode
         internal static bool IsRejectedCall(OpenCodeNativeTool tool)
             => tool is { Ok: false }
                && ((tool.Output ?? "").Contains("工具由调用方执行", StringComparison.Ordinal)
-                   || (tool.Output ?? "").Contains("No tool named", StringComparison.Ordinal));
+                   || (tool.Output ?? "").Contains("No tool named", StringComparison.Ordinal))
+               && !IsRecoverableWrapper(tool);
+
+        /// <summary>
+        /// 模型把协议行塞进原生 tool-call/tool_call 通道、参数里是合法协议 JSON：这类调用由
+        /// <see cref="RecoverProtocolCalls"/> 还原执行，不是死路，不能计入「被拒」阈值——
+        /// 否则三步之内就把正要成功的那一轮砍掉（2026-12-16 I-66e76989 实测：连续三次
+        /// Tool-call[content={…RecordFinding…}] 之后整轮只剩空正文）。
+        /// 内层 JSON 解析不出的包装调用仍是死路，照旧计入。
+        /// </summary>
+        internal static bool IsRecoverableWrapper(OpenCodeNativeTool tool)
+            => tool != null && AgentToolCallParser.IsWrapperToolName(tool.Name)
+               && TryInnerCall(tool.Input, out _);
 
         /// <summary>
         /// 这一步撞了宿主拒绝、又没有发出文本协议调用：单步只有一次也要计入跨步累计。
@@ -559,7 +575,7 @@ namespace OpenLoop.Core.OpenCode
             return Flat(text).Contains(Flat(json), StringComparison.Ordinal);
         }
 
-        private static bool TryInnerCall(string input, out string json)
+        internal static bool TryInnerCall(string input, out string json)
         {
             json = "";
             if (string.IsNullOrWhiteSpace(input)) return false;

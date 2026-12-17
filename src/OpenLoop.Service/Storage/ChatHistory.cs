@@ -94,7 +94,7 @@ namespace OpenLoop.Service.Storage
         public string Text { get; set; }
         public string Kind { get; set; }
 
-        /// <summary>到达时这一轮已经开始的模型请求数（null = 不知道，例如旧文件与上下文压缩摘要）：
+        /// <summary>到达时这一轮已经开始的模型请求数（null = 不知道，例如旧文件与手动 /compact）：
         /// 界面据此把它插在对应那一步的分段之后，而不是全堆在整轮答复末尾。</summary>
         public int? Step { get; set; }
     }

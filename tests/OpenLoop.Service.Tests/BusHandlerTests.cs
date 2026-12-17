@@ -18,16 +18,16 @@ namespace OpenLoop.Service.Tests
             StartedAt = DateTimeOffset.Now.ToString("O")
         };
 
-        private static Wima.Web.WebRequest Request(string method, string path, string key, string body = null)
+        private static Puppet.Core.Web.WebRequest Request(string method, string path, string key, string body = null)
         {
-            var req = new Wima.Web.WebRequest
+            var req = new Puppet.Core.Web.WebRequest
             {
                 Method = method,
                 InputStream = new MemoryStream(body == null ? Array.Empty<byte>() : System.Text.Encoding.UTF8.GetBytes(body))
             };
             req.Path = path;
             if (key != null) req.Headers[BusProtocol.KeyHeader] = key;
-            req.Response = new Wima.Web.WebResponse();
+            req.Response = new Puppet.Core.Web.WebResponse();
             return req;
         }
 

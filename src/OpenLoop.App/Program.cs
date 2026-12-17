@@ -80,8 +80,22 @@ namespace OpenLoop.App
                 }
                 if (!owned)
                 {
+                    // 第二次启动：把已在运行的壳窗口唤回前台，而不是静默退出（用户以为重启没反应，
+                    // 转去任务管理器把壳/A/I 全部强杀 → 运行中的轮次丢尾巴，F-54e50989）
+                    if (ShellActivate.Signal())
+                    {
+                        ExitTrace.Write("退出：已有壳实例在运行（单实例 Mutex），已唤回其窗口");
+                        return;
+                    }
                     AppLog.Warn("已有 OpenLoop 壳实例在运行，本进程退出");
-                    ExitTrace.Write("退出：已有壳实例在运行（单实例 Mutex）");
+                    ExitTrace.Write("退出：已有壳实例在运行（单实例 Mutex），唤回窗口失败");
+                    try
+                    {
+                        MessageBox.Show(
+                            "OpenLoop 已在运行（可能缩在系统托盘）：请在任务栏托盘区双击图标显示窗口，右键菜单可退出或重启。",
+                            "OpenLoop", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch { }
                     return;
                 }
 
@@ -99,6 +113,9 @@ namespace OpenLoop.App
         /// <summary>正式壳主体：初始化 UI、拉起 A/I、进消息循环。持壳级 Mutex 期间运行。</summary>
         private static void RunShell(string[] args)
         {
+            // 唤回窗口的事件必须在建窗体之前就存在：MainForm 构造期间（加载历史会话）第二次启动
+            // 来唤回时会找不到事件而静默退出，用户以为「重启没反应」（F-54e50989）。
+            using var activate = ShellActivate.Create();
             ApplicationConfiguration.Initialize();
             SelectHitArea.Install();
             BrowserLockFilter.Install();
@@ -160,6 +177,26 @@ namespace OpenLoop.App
             }
 
             using var form = new MainForm();
+            if (activate != null)
+            {
+                var activateThread = new Thread(() =>
+                {
+                    while (!form.IsDisposed)
+                    {
+                        try
+                        {
+                            if (!activate.WaitOne(500)) continue;
+                            if (form.IsDisposed) break;
+                            form.BeginInvoke(new Action(form.ShowFromTray));
+                        }
+                        catch
+                        {
+                            break;
+                        }
+                    }
+                }) { IsBackground = true, Name = "shell-activate" };
+                activateThread.Start();
+            }
             Application.Run(form);
             ExitTrace.Write("退出：Application.Run 返回");
             AppLog.Info("OpenLoop 退出");
@@ -185,5 +222,32 @@ namespace OpenLoop.App
                     $"[{DateTime.Now:O}] {kind}\n{ex}\n\n");
             }
             catch { }
-        }    }
+        }
+
+        /// <summary>第二次启动壳时唤回已在运行的那个窗口（跨进程命名事件，不走 UI 自动化）。</summary>
+        private static class ShellActivate
+        {
+            private const string EventName = "OpenLoop.Shell.Activate";
+
+            public static System.Threading.EventWaitHandle Create()
+            {
+                try { return new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, EventName); }
+                catch { return null; }
+            }
+
+            public static bool Signal()
+            {
+                try
+                {
+                    using var handle = System.Threading.EventWaitHandle.OpenExisting(EventName);
+                    handle.Set();
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+    }
 }

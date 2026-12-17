@@ -525,6 +525,7 @@ const EN = {
   "模式：A/B 评测": "Mode: A/B evaluation",
   "模式：用户直配": "Mode: direct",
   "候选包待评估：": "Candidate pending evaluation: ",
+  "评测模式：在记忆账本 Harness 页「处理并生成候选集」出候选 → 在 Worker 会话的合格轮次点马形图标选候选「开始评测」→ 在评估报告页对比后采纳。": "Eval mode: generate a candidate via \"Process and create candidate\" in the ledger's Harness tab; on a qualifying Worker turn click the horse icon and pick a candidate to start the eval; compare and adopt in the eval reports.",
   "系统提示词": "System prompt",
   "没有待评估的候选包": "No candidate pending evaluation",
   "账本目录": "Ledger folder",
@@ -1751,10 +1752,9 @@ function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, r
   const phased = phases.length > 0;
   // 轮内宿主消息（后台回调）按到达时的步号插在对应分段之后：全堆到整轮末尾会与发生顺序错位
   const noteAnchor = (n) => {
-    // null = 没有锚点（上下文压缩摘要 / 旧记录）：仍跟在整轮答复之后
+    // null = 没有锚点（手动 /compact、旧记录）：仍跟在整轮答复之后；自动压缩带步号，插在压缩那一步之后
     if (n.step === null || n.step === undefined) return -1;
     if (!phased) return -1;
-    if (n.kind === 'compact') return -1;
     const step = n.step;
     let index = -2;   // 开轮就插进来的：排在第一段之前
     for (let i = 0; i < phases.length; i++) {
@@ -2909,9 +2909,6 @@ function HarnessModeRow({ workspace, onMode }) {
     try {
       const r = await post('/api/loop/mode', { workspace: ws, mode: next });
       setMode(r?.mode === 'eval' ? 'eval' : 'direct');
-      message.success(r?.mode === 'eval'
-        ? t('已切到 A/B 评测模式：Prompt 与 AGENTS.md 的改动先暂存为候选包')
-        : t('已切到用户直配模式：Prompt 与 AGENTS.md 的改动下一个会话直接生效'));
       load();
     } catch (e) { message.error(t('切换失败：') + e.message); }
   };
@@ -2919,6 +2916,8 @@ function HarnessModeRow({ workspace, onMode }) {
   return h('div', { style: { display: 'grid', gap: 6 } },
     h(Button, { size: 'small', block: true, onClick: toggle },
       mode === 'eval' ? t('模式：A/B 评测') : t('模式：用户直配')),
+    mode === 'eval' ? h(Muted, { style: { wordBreak: 'break-all' } },
+      t('评测模式：在记忆账本 Harness 页「处理并生成候选集」出候选 → 在 Worker 会话的合格轮次点马形图标选候选「开始评测」→ 在评估报告页对比后采纳。')) : null,
     mode === 'eval' ? h(Muted, { style: { wordBreak: 'break-all' } },
       pending.length
         ? t('候选包待评估：') + pending.map(k => k === 'agents' ? 'AGENTS.md' : t('系统提示词')).join(' / ')

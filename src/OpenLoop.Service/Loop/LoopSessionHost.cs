@@ -751,7 +751,10 @@ namespace OpenLoop.Service.Loop
                 EnsureHistory(session);
                 var turn = session.Turns.LastOrDefault();
                 if (turn == null) return false;
-                turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
+                // 运行中插入的宿主提示带步锚点：界面把它插在对应步之后并切开思维链；
+                // 轮末提示（未运行）不带步号，仍排整轮末尾
+                int? step = turn.Streaming ? turn.TimelineRun?.StepCount ?? 0 : null;
+                turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host", Step = step });
                 session.Revision++;
             }
 
@@ -762,7 +765,11 @@ namespace OpenLoop.Service.Loop
         /// <summary>按时间线切段投影；没有采集数据（旧会话）时沿用已有分段。</summary>
         private static List<LoopPhase> PhasesOf(LoopTurn turn, PhaseStyle style)
         {
-            var phases = turn.TimelineRun?.RenderPhases(style)
+            // 带步锚点的宿主消息（上下文压缩、后台回调、同伴播报）：在它的下一步边界强制分段，
+            // 提示才能插进思维链中间，后面的思维另起折叠区（用户要求：凡步后插入的宿主消息都要切开）
+            var splitAt = turn.Notes?.Where(n => n.Step is > 0)
+                .Select(n => n.Step.Value + 1).ToList();
+            var phases = turn.TimelineRun?.RenderPhases(style, splitAt)
                 .Select(p => new LoopPhase
                 {
                     Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer

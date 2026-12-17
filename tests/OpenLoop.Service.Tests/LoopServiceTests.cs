@@ -143,6 +143,33 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void SetObject_params_keeps_other_features_of_the_same_kind()
+        {
+            string workspace = NewWorkspace();
+            try
+            {
+                var ledger = Ledger.Open(workspace);
+                ledger.EnsureInitialized();
+                var before = ledger.Current.Features.Select(f => f.Id).ToList();
+                Assert.Contains(FeatureCatalog.Promise, before);
+                Assert.Contains(FeatureCatalog.Claim, before);
+
+                new LoopService().SetObject(workspace, HarnessObjects.Guard,
+                    FeatureCatalog.Promise, "params", "enabled=true, max=3");
+
+                var after = Ledger.Open(workspace).Current.Features.Select(f => f.Id).ToList();
+                Assert.Contains(FeatureCatalog.Claim, after);
+                Assert.Contains(FeatureCatalog.RepeatCall, after);
+                Assert.Contains("rule.answer_first", after);
+                Assert.Equal(before.Count, after.Count);
+            }
+            finally
+            {
+                try { Directory.Delete(workspace, true); } catch { }
+            }
+        }
+
+        [Fact]
         public void LoadActivation_initializes_the_ledger()
         {
             string workspace = NewWorkspace();

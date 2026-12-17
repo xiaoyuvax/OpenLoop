@@ -1328,13 +1328,15 @@ namespace OpenLoop.Service.Worker
                     turn.Transcript = result.Transcript as List<LlmMessage> ?? result.Transcript?.ToList();
                     // 只折这一轮新产生的提示：transcript 前面是整段历史，从 0 扫会把前几轮折过的再折一遍
                     ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript, request.History.Count);
-                    // 本轮自动压缩过：在轮次末尾留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）
+                    // 本轮自动压缩过：留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）。
+                    // 带步锚点：界面把它插在压缩发生的那一步之后、切开思维链；手动 /compact 没有步号，仍落整轮末尾。
                     if (result.Compaction is { } compaction)
                         turn.Notes.Add(new ChatNoteEntry
                         {
                             Kind = "compact",
                             Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary,
-                                compaction.Omitted)
+                                compaction.Omitted),
+                            Step = compaction.Step > 0 ? compaction.Step : null
                         });
                     turn.Timeline = turn.TimelineRun?.Render() ?? turn.Timeline;
                     if (turn.TimelineRun != null) turn.TimelineRun.FeedAnswerTail(turn.Assistant);
@@ -1657,7 +1659,10 @@ namespace OpenLoop.Service.Worker
                 var turn = session.Turns.LastOrDefault();
                 if (turn != null)
                 {
-                    turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host" });
+                    // 运行中插入的宿主提示带步锚点：界面把它插在对应步之后并切开思维链；
+                    // 轮末提示（未运行）不带步号，仍排整轮末尾
+                    int? step = turn.Streaming ? turn.TimelineRun?.StepCount ?? 0 : null;
+                    turn.Notes.Add(new ChatNoteEntry { Text = text, Kind = "host", Step = step });
                     session.Revision++;
                 }
                 else
@@ -1681,7 +1686,11 @@ namespace OpenLoop.Service.Worker
         /// <summary>按时间线切段投影；没有采集数据（旧会话）时沿用已有分段，别把落盘的分段抹掉。</summary>
         private static List<WorkerPhase> PhasesOf(WorkerTurn turn, PhaseStyle style)
         {
-            var phases = turn.TimelineRun?.RenderPhases(style)
+            // 带步锚点的宿主消息（上下文压缩、后台回调、同伴播报）：在它的下一步边界强制分段，
+            // 提示才能插在思维链中间，后面的思维另起折叠区（用户要求：凡步后插入的宿主消息都要切开）
+            var splitAt = turn.Notes?.Where(n => n.Step is > 0)
+                .Select(n => n.Step.Value + 1).ToList();
+            var phases = turn.TimelineRun?.RenderPhases(style, splitAt)
                 .Select(p => new WorkerPhase { Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer }).ToList()
                 ?? turn.Phases ?? [];
             // 失败/停止轮的正文是接口提示而不是模型说过的话：挂到末段，否则被分段的正文顶掉、用户看不到报错

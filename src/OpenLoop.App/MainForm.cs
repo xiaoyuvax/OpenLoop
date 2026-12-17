@@ -238,7 +238,7 @@ namespace OpenLoop.App
 
         private void HealthAlertUi(string title, string text)
         {
-            AppNotify.error(this, title, text, AntdUI.TAlignFrom.TR, null, 0);
+            AppNotify.error(this, title, text, AntdUI.TAlignFrom.BR, null, 0);
         }
 
         [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
@@ -1209,7 +1209,7 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(target)) target = _settings.Projects.FirstOrDefault();
             if (string.IsNullOrWhiteSpace(target) || !Directory.Exists(target))
             {
-                AppNotify.warn(this, "Loop", Localization.T("请先打开一个会话，Loop 需要工作区。"), AntdUI.TAlignFrom.TR, null, 3);
+                AppNotify.warn(this, "Loop", Localization.T("请先打开一个会话，Loop 需要工作区。"), AntdUI.TAlignFrom.BR, null, 3);
                 return null;
             }
 
@@ -1625,7 +1625,7 @@ namespace OpenLoop.App
                 _autoIterateNotices.RemoveAt(0);
                 AppNotify.info(this, Localization.T("准备自动更新"),
                     string.Format(Localization.T("源码已累积 {0} 次提交，{1} 秒后自动更新 A/I"), state.Commits, seconds),
-                    AntdUI.TAlignFrom.TR, null, 4);
+                    AntdUI.TAlignFrom.BR, null, 4);
             }
 
             if (_autoIterateNotices.Count > 0) return;   // 还没到开始时刻
@@ -1655,29 +1655,29 @@ namespace OpenLoop.App
                 if (check.State == global::OpenLoop.Service.Source.SourceState.NoGit)
                     AppNotify.warn(this, Localization.T("未找到 git"),
                         Localization.T("撤回对话、迭代与版本溯源都依赖 git，请安装并加入 PATH 后重启。"),
-                        AntdUI.TAlignFrom.TR, null, 8);
+                        AntdUI.TAlignFrom.BR, null, 8);
                 else if (check.UpstreamNewer)
                     AppNotify.warn(this, Localization.T("上游有更新"), check.Detail,
-                        AntdUI.TAlignFrom.TR, null, 6);
+                        AntdUI.TAlignFrom.BR, null, 6);
                 else if (check.State == global::OpenLoop.Service.Source.SourceState.Newer)
                     AppNotify.info(this, Localization.T("源码有更新"),
                         string.Format(Localization.T("源码 {0} 高于运行版本 {1}，可以迭代。"), check.SourceVersion, check.RunningVersion),
-                        AntdUI.TAlignFrom.TR, null, 5);
+                        AntdUI.TAlignFrom.BR, null, 5);
                 else if (check.State == global::OpenLoop.Service.Source.SourceState.Older)
                     AppNotify.warn(this, Localization.T("源码过旧"),
                         string.Format(Localization.T("源码 {0} 低于运行版本 {1}："), check.SourceVersion, check.RunningVersion) +
                         Localization.T("IterNoteSourceOlderChoice"),
-                        AntdUI.TAlignFrom.TR, null, 6);
+                        AntdUI.TAlignFrom.BR, null, 6);
 
                 foreach (var (spec, sync) in await global::OpenLoop.Service.Source.SourceSync.CheckComponentsAsync())
                 {
                     AppLog.Info(spec.Label + " 同步：" + sync);
                     if (sync.State == global::OpenLoop.Service.Source.SourceState.Failed)
                         AppNotify.warn(this, spec.Label + Localization.T(" 同步失败"), sync.Detail,
-                            AntdUI.TAlignFrom.TR, null, 8);
+                            AntdUI.TAlignFrom.BR, null, 8);
                     else if (sync.Forked)
                         AppNotify.info(this, spec.Label + Localization.T(" 已换 fork"), sync.Detail,
-                            AntdUI.TAlignFrom.TR, null, 8);
+                            AntdUI.TAlignFrom.BR, null, 8);
                 }
             }
             catch (Exception ex)
@@ -1836,7 +1836,7 @@ namespace OpenLoop.App
         /// 不让换壳卡在「旧壳不肯退、helper 干等」上（helper 的等待窗口是 300 秒）。
         /// 收摊已经开始（<see cref="_closing"/>）时只给更宽的硬上限，别在 Flush 中途把进程砍掉。
         /// </summary>
-        private void ForceExitIfStuck()
+        private void ForceExitIfStuck(string note = "（交接标记已落，A/I 等新壳）")
         {
             var watchdog = new Thread(() =>
             {
@@ -1849,11 +1849,11 @@ namespace OpenLoop.App
                 if (_closing)
                 {
                     Thread.Sleep(TimeSpan.FromSeconds(60));
-                    ExitTrace.Write("退出：收摊 60 秒仍未结束，强制退出");
+                    ExitTrace.Write("退出：收摊 60 秒仍未结束，强制退出" + note);
                 }
                 else
                 {
-                    ExitTrace.Write("退出：Application.Exit 30 秒仍未生效，强制退出（交接标记已落，A/I 等新壳）");
+                    ExitTrace.Write("退出：Application.Exit 30 秒仍未生效，强制退出" + note);
                 }
                 Environment.Exit(0);
             })
@@ -2428,6 +2428,8 @@ namespace OpenLoop.App
             }
             ExitTrace.Write("退出：窗体关闭（" + e.CloseReason + "）");
             _closing = true;
+            // 收摊里要同步保存会话历史，万一界面卡在写盘上也要有退出上限（F-54e50989）
+            ForceExitIfStuck("");
             // 独立窗口里的视图先搬回标签页（别随 Form 一起 Dispose），再由下面的 Shutdown 统一收场
             foreach (var owner in _floatingWindows.Keys.ToList()) DockFloatingBack(owner);
             _workerSync.Stop();
@@ -2452,10 +2454,11 @@ namespace OpenLoop.App
             // 托盘最后收：Dispose 前先隐藏，否则图标残留在通知区（点不动也删不掉）
             _tray?.Dispose();
             _tray = null;
+            ExitTrace.Write("退出：收摊完成");
         }
 
         /// <summary>托盘「显示主窗口」/ 双击：从隐藏态恢复并激活。</summary>
-        private void ShowFromTray()
+        internal void ShowFromTray()
         {
             if (IsDisposed) return;
             if (BotMode)
@@ -2478,6 +2481,7 @@ namespace OpenLoop.App
         private void RequestExit()
         {
             if (IsDisposed) return;
+            ExitTrace.Write("退出：收到退出请求");
             _exitRequested = true;
             ShowFromTray();
             Close();
@@ -3389,7 +3393,7 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
             {
                 AppNotify.error(this, Localization.T("记忆账本"),
-                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.TR, null, 6);
+                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.BR, null, 6);
                 return;
             }
 
@@ -5137,13 +5141,13 @@ namespace OpenLoop.App
                         // 只填回输入框，不在这儿落盘：弹框还开着，用户可以接着改，点确定才生效。
                         if (title.Length > 0) input.Text = title;
                         else AppNotify.warn(this, Localization.T("让AI总结"),
-                            Localization.T("模型没有返回可用标题。"), AntdUI.TAlignFrom.TR, null, 3);
+                            Localization.T("模型没有返回可用标题。"), AntdUI.TAlignFrom.BR, null, 3);
                     }
                     catch (Exception ex)
                     {
                         AppLog.Warn("重命名 AI 总结失败：" + ex.Message);
                         AppNotify.error(this, Localization.T("让AI总结"), ex.Message,
-                            AntdUI.TAlignFrom.TR, null, 4);
+                            AntdUI.TAlignFrom.BR, null, 4);
                     }
                     finally
                     {
@@ -5416,7 +5420,7 @@ namespace OpenLoop.App
             InvalidateTabHeader();
             RefreshOverview();
             AppNotify.info(this, "OpenLoop",
-                Localization.T(pinned ? "已固定到头部" : "已解除固定"), AntdUI.TAlignFrom.TR, null, 2000);
+                Localization.T(pinned ? "已固定到头部" : "已解除固定"), AntdUI.TAlignFrom.BR, null, 2000);
         }
 
         /// <summary>Ctrl+1：切到「平铺视图」；还没这一页就按菜单同一条路建一个。</summary>
@@ -5956,7 +5960,7 @@ namespace OpenLoop.App
         {
             _settings.Language = language;
             try { _settings.Save(); } catch (Exception ex) { AppLog.Warn("保存语言失败：" + ex.Message); }
-            AppNotify.info(this, "Language", Localization.T("LanguageChanged"), AntdUI.TAlignFrom.TR, null, 3);
+            AppNotify.info(this, "Language", Localization.T("LanguageChanged"), AntdUI.TAlignFrom.BR, null, 3);
         }
 
         private void ApplyTheme(string theme)
@@ -5964,7 +5968,7 @@ namespace OpenLoop.App
             string current = string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme;
             if (string.Equals(current, theme, StringComparison.OrdinalIgnoreCase))
             {
-                AppNotify.info(this, Localization.T("主题"), Localization.T("当前已是该主题。"), AntdUI.TAlignFrom.TR, null, 2);
+                AppNotify.info(this, Localization.T("主题"), Localization.T("当前已是该主题。"), AntdUI.TAlignFrom.BR, null, 2);
                 return;
             }
             _settings.Theme = theme;
@@ -5980,9 +5984,9 @@ namespace OpenLoop.App
         {
             var restart = RestartShell();
             if (restart.Ok)
-                AppNotify.success(this, Localization.T("界面设置"), Localization.T("已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。"), AntdUI.TAlignFrom.TR, null, 3);
+                AppNotify.success(this, Localization.T("界面设置"), Localization.T("已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。"), AntdUI.TAlignFrom.BR, null, 3);
             else
-                AppNotify.warn(this, Localization.T("界面设置"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.TR, null, 6);
+                AppNotify.warn(this, Localization.T("界面设置"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.BR, null, 6);
         }
 
         /// <summary>非模态设置窗只有一份：重复点菜单时把已打开的那份提前。</summary>
@@ -6017,7 +6021,7 @@ namespace OpenLoop.App
             catch (Exception ex)
             {
                 AppLog.Error("打开设置失败", ex);
-                AppNotify.error(this, Localization.T("设置失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 6);
+                AppNotify.error(this, Localization.T("设置失败"), ex.Message, AntdUI.TAlignFrom.BR, null, 6);
                 return;
             }
 
@@ -6065,12 +6069,12 @@ namespace OpenLoop.App
                     global::OpenLoop.Service.Config.WorkspaceSettings.Capture(_settings).Save(workspace);
                     ModelCatalog.Set(ModelCatalog.All.ToList());
                     AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
-                        AntdUI.TAlignFrom.TR, null, 2);
+                        AntdUI.TAlignFrom.BR, null, 2);
                 }
                 catch (Exception ex)
                 {
                     AppLog.Error("保存工作区设置失败", ex);
-                    AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 4);
+                    AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.BR, null, 4);
                 }
                 return;
             }
@@ -6088,13 +6092,13 @@ namespace OpenLoop.App
                 // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
                 _ = DecisionEngine.DetectAsync(_settings, force: true);
                 AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
-                    AntdUI.TAlignFrom.TR, null, 2);
+                    AntdUI.TAlignFrom.BR, null, 2);
                 if (themeChanged || fontChanged || langChanged) RestartForUiSetting();
             }
             catch (Exception ex)
             {
                 AppLog.Error("保存设置失败", ex);
-                AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 4);
+                AppNotify.error(this, Localization.T("保存失败"), ex.Message, AntdUI.TAlignFrom.BR, null, 4);
             }
         }
 

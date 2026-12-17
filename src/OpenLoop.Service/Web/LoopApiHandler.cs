@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using OpenLoop.Core.Agent;
-using Wima.Web;
+using Puppet.Core.Web;
 using OpenLoop.Service.Bus;
 using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;

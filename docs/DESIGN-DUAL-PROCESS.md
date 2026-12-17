@@ -115,7 +115,7 @@ src/
 业务 API 形态两边一致，`since=revision` 增量拉取，前端 500ms 轮询（不做 SSE，与 ChanTool 同套路；
 若对话观感不可接受再升级，属局部改动）：
 
-**为什么不上 SignalR**：现有引擎（Wima.Web）只有 `Buffer` 响应，没有 WebSocket/SSE
+**为什么不上 SignalR**：现有引擎（Puppet.Core 自持的 `Buffer` 响应式 HTTP 引擎）只有 `Buffer` 响应，没有 WebSocket/SSE
 （已核对 dll，无相关符号），要上就得先把产品 Web 换成 ASP.NET Core；而界面本来每 250ms 才把流式增量
 合并成一次渲染（ChatFlow `UpdateStreamingMessage`），250–500ms 轮询在回环上没有可感知差异，
 事件量也只有单用户、每工具步一条。**若日后真要推**：先换 ASP.NET Core + SSE（单向、浏览器原生、

@@ -267,6 +267,18 @@ public sealed class SafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task RunCommand_Command_String_Points_At_Argv()
+    {
+        // 文本协议提示词曾把示例写成 command 字符串（运行时原生 shell 的参数），
+        // 模型照着发，每次都被参数校验打回（2026-12-16 实测整轮在 argv/command 之间来回猜）。
+        var result = await new ShellTool(new WorkspaceScope(_root)).ExecuteAsync(
+            new ToolArgs(new() { ["command"] = "dir" }), CancellationToken.None);
+        Assert.False(result.Ok);
+        Assert.Contains("argv", result.Error);
+        Assert.Contains("原生 shell", result.Error);
+    }
+
+    [Fact]
     public async Task RunCommand_Safe_Does_Not_Ask()
     {
         var scope = new WorkspaceScope(_root);

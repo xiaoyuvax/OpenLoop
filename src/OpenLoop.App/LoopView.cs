@@ -1364,11 +1364,14 @@ namespace OpenLoop.App
             }
             if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
             {
-                if (FindForm() is MainForm main)
+                FindingLinkActions.ShowMenu(_chat, e.Target, id =>
                 {
-                    if (!main.OpenFindingById(e.Target, _workspace))
-                        Notify(Localization.T("找不到账本条目"), e.Target, error: true);
-                }
+                    if (FindForm() is MainForm main)
+                    {
+                        if (!main.OpenFindingById(id, _workspace))
+                            Notify(Localization.T("找不到账本条目"), id, error: true);
+                    }
+                });
                 return;
             }
 

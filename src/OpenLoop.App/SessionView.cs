@@ -962,7 +962,7 @@ namespace OpenLoop.App
             }
             if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
             {
-                OpenFindingLink(e.Target);
+                FindingLinkActions.ShowMenu(_chat, e.Target, OpenFindingLink);
                 return;
             }
 
@@ -1437,21 +1437,14 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(workspace))
             {
                 _btnMode.Text = Localization.T("HarnessModeDirect");
-                _lblCandidate.Text = Localization.T("HarnessCandidateNone");
+                _lblCandidate.Text = Localization.T("HarnessEvalIntro");
                 ApplyModeVisibility(false);
                 FitLoopLabels();
                 return;
             }
             bool eval = HarnessMode.IsEval(workspace);
             _btnMode.Text = Localization.T(eval ? "HarnessModeEval" : "HarnessModeDirect");
-            var pending = PromptCatalog.PendingKinds(workspace);
-            string pendingText = pending.Count == 0
-                ? Localization.T("HarnessCandidateNone")
-                : Localization.T("HarnessCandidatePending").Replace("{0}",
-                    string.Join(" / ", pending.Select(DescribeKind)));
-            // 候选包状态优先：评测跑完、可采纳时这里就是入口提示
-            string candidate = CandidateStore.Summary(workspace);
-            _lblCandidate.Text = string.IsNullOrEmpty(candidate) ? pendingText : candidate;
+            _lblCandidate.Text = Localization.T("HarnessEvalIntro");
             ApplyModeVisibility(eval);
             FitLoopLabels();
         }
@@ -1480,9 +1473,6 @@ namespace OpenLoop.App
             _sepLedger.Visible = true;
         }
 
-        private static string DescribeKind(string kind)
-            => kind == PromptCatalog.AgentsKind ? "AGENTS.md" : Localization.T("SystemPromptName");
-
         private void OnToggleMode(object sender, EventArgs e)
         {
             string workspace = Session?.Workspace?.Trim() ?? "";
@@ -1495,8 +1485,6 @@ namespace OpenLoop.App
             HarnessMode.Set(workspace, eval ? HarnessMode.Direct : HarnessMode.Eval);
             RefreshHarnessMode();
             if (!_targetSplit.Panel1Collapsed) OpenTarget(_targetPane.Kind);
-            Notify(Localization.T("HarnessModeTitle"),
-                eval ? Localization.T("HarnessSwitchedDirect") : Localization.T("HarnessSwitchedEval"));
         }
 
 

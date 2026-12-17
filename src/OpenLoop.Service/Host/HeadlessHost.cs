@@ -16,15 +16,6 @@ namespace OpenLoop.Service.Host
 
         public static int Run(string role, string defaultEndpoint, string[] args, Action<BusHost> configure = null)
         {
-            // Wima 的序列化统一走 System.Text.Json：json.net 依赖运行时反射/动态代码，NativeAOT 里整体失效，
-            // 托管形态也没必要走两套。开关是进程级静态属性，必须在任何 Wima 调用之前设置
-            // （此处是 A/I 最早的统一入口，--info/--write-manifest 也经过这里）。
-            Wima.Core.Utils.UseJsonDotNet = false;
-            // Wima 的 STJ 路径要先有全局 TypeInfoResolver（没有时 CreateJsonSerializeOptions 返回 null，
-            // 带转换器的响应会 NPE）；反射解析器在 AOT 下靠 Directory.Build.props 的反射开关与 partial 裁剪兜住。
-            Wima.Core.SystemJsonExtention.SetGlobalTypeResolver(
-                new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver());
-
             if (TryManage(args, role, out int exitCode)) return exitCode;
 
             int parent = IntArg(args, "--parent");
@@ -150,13 +141,43 @@ namespace OpenLoop.Service.Host
                 }
 
                 var manifest = VersionManifest.Write(dir, role, version, BusProtocol.Version);
-                Console.WriteLine(JsonSerializer.Serialize(manifest, BusProtocol.Json));
+                Console.WriteLine(ManifestJson(manifest));
                 return true;
             }
 
-            Console.WriteLine(JsonSerializer.Serialize(
-                new { role, version, protocol = BusProtocol.Version }, BusProtocol.Json));
+            Console.WriteLine(InfoJson(role, version, BusProtocol.Version));
             return true;
+        }
+
+        private static string InfoJson(string role, string version, int protocol)
+        {
+            using var buffer = new MemoryStream();
+            using (var w = new Utf8JsonWriter(buffer))
+            {
+                w.WriteStartObject();
+                w.WriteString("role", role);
+                w.WriteString("version", version);
+                w.WriteNumber("protocol", protocol);
+                w.WriteEndObject();
+            }
+            return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+        }
+
+        private static string ManifestJson(VersionManifest manifest)
+        {
+            using var buffer = new MemoryStream();
+            using (var w = new Utf8JsonWriter(buffer))
+            {
+                w.WriteStartObject();
+                w.WriteString("role", manifest.Role);
+                w.WriteString("version", manifest.Version);
+                w.WriteNumber("protocol", manifest.Protocol);
+                w.WriteString("exeSha256", manifest.ExeSha256);
+                w.WriteString("filesSha256", manifest.FilesSha256);
+                w.WriteString("at", manifest.At);
+                w.WriteEndObject();
+            }
+            return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
         }
 
         /// <summary>入口程序集自己的版本（A/I 各自 csproj 的 &lt;Version&gt;），去掉 +sha。</summary>

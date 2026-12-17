@@ -551,7 +551,7 @@ namespace OpenLoop.App
             _lblCandidate.TextMultiLine = true;
             _lblCandidate.Width = 236;
             _lblCandidate.Height = 20;
-            _lblCandidate.Text = Localization.T("HarnessCandidateNone");
+            _lblCandidate.Text = Localization.T("HarnessEvalIntro");
             _lblCandidate.Font = new Font("Segoe UI", 8F);
             _lblCandidate.ForeColor = UiStyle.Muted;
             _lblCandidate.Margin = new Padding(0, 2, 0, 6);

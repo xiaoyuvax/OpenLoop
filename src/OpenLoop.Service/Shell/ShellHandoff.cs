@@ -38,7 +38,7 @@ namespace OpenLoop.Service.Shell
         public static int NextShellPid(int previous)
         {
             var marker = Load(MarkerPath);
-            if (marker == null || marker.Expires <= DateTimeOffset.Now) return 0;
+            if (marker == null || !MatchesHandoff(marker.Pid, marker.Expires, previous, DateTimeOffset.Now)) return 0;
 
             while (DateTimeOffset.Now < marker.Expires)
             {
@@ -49,6 +49,13 @@ namespace OpenLoop.Service.Shell
             }
             return 0;
         }
+
+        /// <summary>
+        /// 交接标记必须是当前这个将退出的壳写的才认：迭代换壳后 3 分钟窗口内留下的旧标记
+        /// 会让新壳正常退出时 A/I 误以为要等新壳而空转到过期（F-54e50989）。
+        /// </summary>
+        internal static bool MatchesHandoff(int markerPid, DateTimeOffset expires, int previous, DateTimeOffset now)
+            => markerPid == previous && expires > now;
 
         private static bool IsAlive(int pid)
         {

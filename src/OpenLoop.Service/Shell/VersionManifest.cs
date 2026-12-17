@@ -35,8 +35,18 @@ namespace OpenLoop.Service.Shell
                 FilesSha256 = ComputeFilesSha256(dir),
                 At = DateTimeOffset.Now.ToString("O")
             };
-            File.WriteAllBytes(Path.Combine(dir, FileName),
-                JsonSerializer.SerializeToUtf8Bytes(manifest, BusProtocol.Json));
+            using (var stream = File.Create(Path.Combine(dir, FileName)))
+            using (var writer = new Utf8JsonWriter(stream))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("role", manifest.Role);
+                writer.WriteString("version", manifest.Version);
+                writer.WriteNumber("protocol", manifest.Protocol);
+                writer.WriteString("exeSha256", manifest.ExeSha256);
+                writer.WriteString("filesSha256", manifest.FilesSha256);
+                writer.WriteString("at", manifest.At);
+                writer.WriteEndObject();
+            }
             return manifest;
         }
 
@@ -47,7 +57,18 @@ namespace OpenLoop.Service.Shell
                 if (string.IsNullOrWhiteSpace(dir)) return null;
                 string path = Path.Combine(dir, FileName);
                 if (!File.Exists(path)) return null;
-                return JsonSerializer.Deserialize<VersionManifest>(File.ReadAllBytes(path), BusProtocol.Json);
+                using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+                JsonElement root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return null;
+                return new VersionManifest
+                {
+                    Role = Str(root, "role"),
+                    Version = Str(root, "version"),
+                    Protocol = root.TryGetProperty("protocol", out var p) && p.TryGetInt32(out int v) ? v : 0,
+                    ExeSha256 = Str(root, "exeSha256"),
+                    FilesSha256 = Str(root, "filesSha256"),
+                    At = Str(root, "at")
+                };
             }
             catch
             {
@@ -90,6 +111,9 @@ namespace OpenLoop.Service.Shell
             => rel.Equals(FileName, StringComparison.OrdinalIgnoreCase)
                || rel.Equals("source-ref.txt", StringComparison.OrdinalIgnoreCase)
                || rel.EndsWith(".log", StringComparison.OrdinalIgnoreCase);
+
+        private static string Str(JsonElement root, string name)
+            => root.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
 
         private static string Sha256File(string path)
         {

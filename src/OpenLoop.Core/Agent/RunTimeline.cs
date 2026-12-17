@@ -120,10 +120,12 @@ namespace OpenLoop.Core.Agent
         /// <summary>
         /// 按分段方式切分：（起始步号、跨了几步、本段的思维与工具、本段的正文）。
         /// 步号 0 = 不分步（按轮），界面据此不标「第 N 步」。始终至少一段。
+        /// <paramref name="splitAtSteps"/> = 必须切段的步号（带步锚点的宿主消息：压缩摘要、后台回调等）：
+        /// 命中这些步就在步边界强制分段，提示才能插在思维链中间，后面的思维另起折叠区。
         /// </summary>
         public List<(int Step, int StepSpan, string Thinking, string Answer)> RenderPhases(
-            PhaseStyle style = PhaseStyle.Round)
-            => style == PhaseStyle.Round ? RenderRoundPhases() : RenderStepPhases(style);
+            PhaseStyle style = PhaseStyle.Round, IReadOnlyCollection<int> splitAtSteps = null)
+            => style == PhaseStyle.Round ? RenderRoundPhases(splitAtSteps) : RenderStepPhases(style, splitAtSteps);
 
         /// <summary>
         /// 按轮（旧行为）：正文之后又出现思维/工具就另起一段。
@@ -131,7 +133,8 @@ namespace OpenLoop.Core.Agent
         /// 每段携带本段内容开始时已发起的模型请求数作为锚点（宿主消息按 Step 落到对应段后），
         /// 但 StepSpan 保持 0 = 按轮：界面据此不显示「第 N 步」，观感与旧行为一致。
         /// </summary>
-        private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderRoundPhases()
+        private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderRoundPhases(
+            IReadOnlyCollection<int> splitAtSteps)
         {
             var phases = new List<(int Step, int StepSpan, string Thinking, string Answer)>();
             var thinking = new StringBuilder();
@@ -140,7 +143,20 @@ namespace OpenLoop.Core.Agent
             bool started = false;
             foreach (var block in _blocks)
             {
-                if (block.Step > 0) { step = block.Step; continue; }
+                if (block.Step > 0)
+                {
+                    // 宿主消息锚在这一步之后：即使正文停在半句也切，否则它只能落到整轮末尾（用户反馈）
+                    if (splitAtSteps != null && splitAtSteps.Contains(block.Step)
+                        && (thinking.Length > 0 || answer.Length > 0))
+                    {
+                        phases.Add((phaseStep, 0, thinking.ToString().TrimEnd(), answer.ToString()));
+                        thinking.Clear();
+                        answer.Clear();
+                        started = false;
+                    }
+                    step = block.Step;
+                    continue;
+                }
                 if (!started) { phaseStep = step; started = true; }
                 if (block.Answer)
                 {
@@ -157,7 +173,9 @@ namespace OpenLoop.Core.Agent
                 if (thinking.Length > 0) thinking.Append("\n\n");
                 thinking.Append(block.Text.ToString().TrimEnd());
             }
-            phases.Add((phaseStep, 0, thinking.ToString().TrimEnd(), answer.ToString()));
+            // 强制分段正好落在最后一步、后面没有内容时不留空段（提示仍排在这一段之后）
+            if (thinking.Length > 0 || answer.Length > 0 || phases.Count == 0)
+                phases.Add((phaseStep, 0, thinking.ToString().TrimEnd(), answer.ToString()));
             return phases;
         }
 
@@ -165,7 +183,8 @@ namespace OpenLoop.Core.Agent
         /// 按步：一次模型请求一段。步边界落在半句中间时并到下一段（模型常写完半句就去调工具，
         /// 回来接着写），所以段数可能少于步数，用 StepSpan 标出这一段的步范围。
         /// </summary>
-        private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderStepPhases(PhaseStyle style)
+        private List<(int Step, int StepSpan, string Thinking, string Answer)> RenderStepPhases(
+            PhaseStyle style, IReadOnlyCollection<int> splitAtSteps)
         {
             var phases = new List<(int Step, int StepSpan, string Thinking, string Answer)>();
             var thinking = new StringBuilder();
@@ -176,8 +195,10 @@ namespace OpenLoop.Core.Agent
             {
                 if (block.Step > 0)
                 {
-                    // 有正文、且正文停在自然断点才切；工具行在正文档（StepTools）里本身就是一行的断点
-                    bool breakNow = answer.Length == 0 || EndsAtBreak(answer)
+                    // 有正文、且正文停在自然断点才切；工具行在正文档（StepTools）里本身就是一行的断点。
+                    // 宿主消息锚在这一步之后时无论如何都切：它必须紧跟这一步的内容，不能压到整轮末尾（用户反馈）。
+                    bool breakNow = (splitAtSteps != null && splitAtSteps.Contains(block.Step))
+                        || answer.Length == 0 || EndsAtBreak(answer)
                         || (style == PhaseStyle.StepTools && toolTail);
                     bool hasContent = thinking.Length > 0 || answer.Length > 0;
                     if (open && hasContent && breakNow)
@@ -222,7 +243,10 @@ namespace OpenLoop.Core.Agent
                 thinking.Append(block.Text.ToString().TrimEnd());
                 open = true;
             }
-            if (open || phases.Count == 0) phases.Add((step, span, thinking.ToString().TrimEnd(), answer.ToString()));
+            // 强制分段正好落在最后一步、后面没有内容时不留空段（提示仍排在这一段之后）
+            if (open && (thinking.Length > 0 || answer.Length > 0))
+                phases.Add((step, span, thinking.ToString().TrimEnd(), answer.ToString()));
+            if (phases.Count == 0) phases.Add((step, span, "", ""));
             return phases;
         }
 

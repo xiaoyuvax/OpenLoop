@@ -1,5 +1,5 @@
 using System;
-using Wima.Web;
+using Puppet.Core.Web;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Logging;
 using OpenLoop.Service.Runtime;

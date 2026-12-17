@@ -46,7 +46,8 @@ namespace OpenLoop.Core.Tools.Builtin
             var argv = args.StrList("argv");
             if (argv.Count == 0)
                 return AgentToolResult.Failure(
-                    "缺少参数 argv（字符串数组）。旧式 command 字符串已停用：请改为 [\"可执行文件\", \"参数\", ...]，不要依赖 shell。");
+                    "缺少参数 argv（字符串数组）。旧式 command 字符串已停用：请改为 [\"可执行文件\", \"参数\", ...]，不要依赖 shell。" +
+                    "原生 shell 的 command 参数不是本工具的参数（那个工具在本会话永远被拒）。");
 
             var verdict = CommandPolicy.Classify(argv);
             if (verdict.Risk == CommandRisk.Denied)

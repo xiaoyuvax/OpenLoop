@@ -476,6 +476,79 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(1, reasoner.Calls.Count);
         }
 
+        [Theory]
+        [InlineData(793, 100_000, false)]      // 实测：OpenCode 报 793，本地估算约 10 万
+        [InlineData(1000, 0, true)]            // 空历史无从比对
+        [InlineData(244_775, 200_000, true)]
+        [InlineData(900_000, 100_000, false)]  // 报得比估算大一个数量级也不可信
+        public void Reported_prompt_tokens_must_match_local_estimate(int reported, int estimated, bool ok)
+            => Assert.Equal(ok, InferenceStep.PlausiblePromptTokens(reported, estimated));
+
+        /// <summary>上游报出明显不可信的输入 token（793 对约 10 万估算）时丢弃，别污染后续压缩判定与记录。</summary>
+        [Fact]
+        public async Task Implausible_reported_tokens_are_not_stored_as_prompt_tokens()
+        {
+            var messages = Enumerable.Range(0, 10)
+                .Select(_ => new LlmMessage("user", new string('話', 2_000)))  // 估算约 2 万 token
+                .ToList();
+            var state = new AgentState(messages, "");
+            var context = new AgentRunContext
+            {
+                Reasoner = new TinyTokensReasoner(793),
+                ContextLimit = 1_000_000,
+                Policy = new AgentPolicy()
+            };
+
+            await new InferenceStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.Null(state.LastPromptTokens);
+        }
+
+        /// <summary>实测输入 token 明显偏小（793 对约 2.4 万估算）时，压缩记录与阈值都用本地估算兜底。</summary>
+        [Fact]
+        public async Task CompressionRecordBefore_uses_larger_of_measured_and_estimate()
+        {
+            var messages = Enumerable.Range(0, 12)
+                .Select(_ => new LlmMessage("user", new string('話', 2_000)))
+                .ToList();
+            var state = new AgentState(messages, "") { LastPromptTokens = 793 };
+            var context = new AgentRunContext
+            {
+                Reasoner = new StallOnceReasoner(),
+                ContextLimit = 20_000,
+                Policy = new AgentPolicy()
+            };
+
+            await new InferenceStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.NotNull(state.Result.Compaction);
+            Assert.True(state.Result.Compaction.Before > 10_000);
+            Assert.True(state.Result.Compaction.Before > state.Result.Compaction.After);
+        }
+
+        /// <summary>上游自己压过上下文时，把这次 prompt 记成该模型的实际上限（一半），本轮立刻收紧。</summary>
+        [Fact]
+        public async Task Upstream_compaction_learns_smaller_context_limit()
+        {
+            string model = "test/upstream-compact-" + Guid.NewGuid().ToString("N");
+            var messages = Enumerable.Range(0, 20)
+                .Select(_ => new LlmMessage("user", new string('話', 2_000)))
+                .ToList();
+            var state = new AgentState(messages, "");
+            var context = new AgentRunContext
+            {
+                Reasoner = new CompactingModelReasoner(model, "上游摘要"),
+                ContextLimit = 1_000_000,
+                Policy = new AgentPolicy()
+            };
+
+            await new InferenceStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.True(context.ContextLimit < 1_000_000);
+            Assert.True(context.ContextLimit <= AgentContext.EstimateTokens(messages) / 2 + 1);
+            Assert.True(OpenLoop.Core.OpenCode.OpenCodeStallBudget.Limit(model) > 0);
+        }
+
         /// <summary>压缩后几乎没降（压后 ≥ 压前 × 0.8）时闸门 Pass，不重入本步、不再打模型。</summary>
         [Fact]
         public async Task CompressionStep_Does_Not_Reenter_When_Reduction_Is_Tiny()
@@ -503,6 +576,21 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(1, reasoner.Calls);
             Assert.Equal(0, state.Result.Guards.Compressions);
         }
+    }
+
+    /// <summary>上报一个明显小于实际上下文的输入 token（模拟 OpenCode 的 session.tokens.input 报 793）。</summary>
+    internal sealed class TinyTokensReasoner(int tokensIn) : IReasoner
+    {
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+            => Task.FromResult(new CompletionResult { Content = "完成", TokensIn = tokensIn });
+    }
+
+    internal sealed class CompactingModelReasoner(string model, string summary) : IReasoner, OpenLoop.Core.Reasoning.IModelIdentified
+    {
+        public string ModelId => model;
+
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+            => Task.FromResult(new CompletionResult { Content = "完成", Compaction = summary });
     }
 
     internal sealed class CountingBigSummaryReasoner(string summary) : IReasoner

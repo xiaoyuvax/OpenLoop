@@ -436,13 +436,15 @@ namespace OpenLoop.Service.Loop
                     turn.Transcript = result.Transcript?.ToList();
                     // 只折这一轮新产生的提示：transcript 前面是整段历史，从 0 扫会把前几轮折过的再折一遍
                     ChatHistory.AppendSystemHintNotes(turn.Notes, turn.Transcript, request.History.Count);
-                    // 本轮自动压缩过：在轮次末尾留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）
+                    // 本轮自动压缩过：留一条宿主消息（摘要在折叠区里，与手动 /compact 同一形态）。
+                    // 带步锚点：界面把它插在压缩发生的那一步之后、切开思维链；手动 /compact 没有步号，仍落整轮末尾。
                     if (result.Compaction is { } compaction)
                         turn.Notes.Add(new ChatNoteEntry
                         {
                             Kind = "compact",
                             Text = ChatHistory.CompactionNote(compaction.Before, compaction.After, compaction.Summary,
-                                compaction.Omitted)
+                                compaction.Omitted),
+                            Step = compaction.Step > 0 ? compaction.Step : null
                         });
                     (turn.TimelineRun ??= new RunTimeline()).FeedAnswerTail(turn.Assistant);
                     session.Outcome = result.Outcome;

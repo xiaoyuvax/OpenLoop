@@ -13,6 +13,19 @@ body ::-webkit-scrollbar-track { background: transparent; }
 
 .ol-scroll { overflow-y: auto; overflow-x: hidden; }
 
+/* 通知统一落右下角（与 WinForms 壳的 TAlignFrom.BR 同一口径）：
+   antd message 默认钉在顶部居中，这里改成右侧贴边、卡片右对齐，正文仍左对齐 */
+.ant-message {
+  top: auto !important;
+  /* 40px：避开底部状态条（bottom:8） */
+  bottom: 40px !important;
+  left: auto !important;
+  right: 16px !important;
+  text-align: right !important;
+}
+.ant-message .ant-message-notice { text-align: right !important; }
+.ant-message .ant-message-notice-content { text-align: left !important; }
+
 /* 项目列表 */
 .ol-item {
   display: flex; align-items: center; gap: 8px;

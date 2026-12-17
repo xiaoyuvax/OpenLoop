@@ -73,9 +73,10 @@ namespace OpenLoop.Service.Loop
             if (HarnessObjects.IsInstalled(kind) && act is not ("enable" or "disable"))
                 throw new InvalidOperationException($"{KindName(kind)}只有启用与停用两种操作，参数在它的安装清单里改");
 
-            var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
             var current = ledger.Current;
-            var refs = HarnessObjects.Replace(current, features, kind, []);
+            var refs = (current?.Features ?? [])
+                .Where(r => r?.Id != null && !string.Equals(r.Id, id, StringComparison.Ordinal))
+                .ToList();
             var existing = (current?.Features ?? []).FirstOrDefault(r => r?.Id == id);
 
             bool keep = existing != null;

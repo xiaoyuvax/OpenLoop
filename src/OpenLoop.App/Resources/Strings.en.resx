@@ -421,6 +421,9 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="HarnessCandidateNone" xml:space="preserve">
     <value>Candidate: none</value>
   </data>
+  <data name="HarnessEvalIntro" xml:space="preserve">
+    <value>Eval mode: generate a candidate via "Process and create candidate" in the ledger's Harness tab → on a qualifying Worker turn click the horse icon and pick a candidate to start the eval → compare and adopt in the eval reports.</value>
+  </data>
   <data name="HarnessCandidatePending" xml:space="preserve">
     <value>Candidate pending eval: {0}</value>
   </data>
@@ -2743,6 +2746,12 @@ Restore failed</value>
   </data>
   <data name="已复制" xml:space="preserve">
     <value>Copied</value>
+  </data>
+  <data name="打开记忆账本查看此条目" xml:space="preserve">
+    <value>Open the ledger to view this entry</value>
+  </data>
+  <data name="复制 ID" xml:space="preserve">
+    <value>Copy ID</value>
   </data>
   <data name="退回上一版本" xml:space="preserve">
     <value>Revert one version</value>

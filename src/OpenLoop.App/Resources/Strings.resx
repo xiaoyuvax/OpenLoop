@@ -427,6 +427,9 @@
   <data name="HarnessCandidateNone" xml:space="preserve">
     <value>候选包：无</value>
   </data>
+  <data name="HarnessEvalIntro" xml:space="preserve">
+    <value>评测模式：在记忆账本 Harness 页「处理并生成候选集」出候选 → 在 Worker 会话的合格轮次点马形图标选候选「开始评测」→ 在评估报告页对比后采纳。</value>
+  </data>
   <data name="HarnessCandidatePending" xml:space="preserve">
     <value>候选包待评估：{0}</value>
   </data>
@@ -2749,6 +2752,12 @@
   </data>
   <data name="已复制" xml:space="preserve">
     <value>已复制</value>
+  </data>
+  <data name="打开记忆账本查看此条目" xml:space="preserve">
+    <value>打开记忆账本查看此条目</value>
+  </data>
+  <data name="复制 ID" xml:space="preserve">
+    <value>复制 ID</value>
   </data>
   <data name="退回上一版本" xml:space="preserve">
     <value>退回上一版本</value>

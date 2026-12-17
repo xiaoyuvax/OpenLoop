@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using Wima.Web;
+using Puppet.Core.Web;
 
 namespace OpenLoop.Service.Bus
 {

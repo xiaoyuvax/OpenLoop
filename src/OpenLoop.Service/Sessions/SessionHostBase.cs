@@ -213,10 +213,19 @@ namespace OpenLoop.Service.Sessions
         {
             try
             {
-                // 用户显式选过窗口就以它为准：学到的值只是猜测，不能每轮把下拉里选的档位改回去。
-                if (OpenLoop.Service.Models.ModelCatalog.OverriddenLimit(
-                        session.Model, session.EffectiveSettings()) > 0) return 0;
-                return OpenLoop.Core.Agent.LearnedContextLimit.Limit(session.Model);
+                // 上游实际压过/挂过的量是事实，不是猜测：即便显式选了更大窗口也要收紧生效窗口（下拉仍显示覆盖值）。
+                // 错误文案解析出的 LearnedContextLimit 仍是猜测，只在自动档位生效。
+                var settings = session.EffectiveSettings();
+                int stalled = OpenLoop.Core.OpenCode.OpenCodeStallBudget.Limit(session.Model);
+                string bare = settings?.BareModel(session.Model);
+                if (!string.IsNullOrWhiteSpace(bare) && !string.Equals(bare, session.Model, StringComparison.OrdinalIgnoreCase))
+                {
+                    int bareStalled = OpenLoop.Core.OpenCode.OpenCodeStallBudget.Limit(bare);
+                    if (bareStalled > 0) stalled = stalled > 0 ? Math.Min(stalled, bareStalled) : bareStalled;
+                }
+                if (OpenLoop.Service.Models.ModelCatalog.OverriddenLimit(session.Model, settings) > 0) return stalled;
+                int learned = OpenLoop.Core.Agent.LearnedContextLimit.Limit(session.Model);
+                return stalled > 0 && (learned <= 0 || stalled < learned) ? stalled : learned;
             }
             catch (Exception ex)
             {

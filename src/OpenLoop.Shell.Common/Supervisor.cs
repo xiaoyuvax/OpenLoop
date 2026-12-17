@@ -239,19 +239,34 @@ namespace OpenLoop.Shell.Common
                 return;
             }
 
-            // 只停自己拉起的：Adopt 来的 A 是别人的（正式壳/另一个 Bot 在用），
-            // shutdown 它等于把别人的 Worker 一并带走（§2.5）。
+            // Adopt 来的 A/I 是别的壳拉起的（正式壳/另一个 Bot 在用），退出时不停它（§2.5）；
+            // 但没有别的壳在场时它们就是本机全部实例，退出必须一起收掉，否则「退出」后 A/I 仍在
+            // （F-54e50989）。
             List<KeyValuePair<string, Process>> snapshot;
-            lock (_lock) snapshot = _children.Where(p => _owned.Contains(p.Key)).ToList();
-
             List<string> adopted;
             lock (_lock)
             {
+                snapshot = _children.Where(p => _owned.Contains(p.Key)).ToList();
                 adopted = _children.Where(p => !_owned.Contains(p.Key)).Select(p => p.Key).ToList();
-                foreach (string role in adopted) _children.Remove(role);
             }
             if (adopted.Count > 0)
-                Log($"[shell] 这些是别的壳拉起的，保持运行：{string.Join("、", adopted)}");
+            {
+                if (ShellRegistry.FindLiveShell() == 0)
+                {
+                    lock (_lock)
+                    {
+                        foreach (string role in adopted)
+                            if (_children.TryGetValue(role, out var process))
+                                snapshot.Add(new KeyValuePair<string, Process>(role, process));
+                    }
+                    Log($"[shell] 没有别的壳在场，退出时一并收掉接手的 {string.Join("、", adopted)}");
+                }
+                else
+                {
+                    Log($"[shell] 这些是别的壳拉起的，保持运行：{string.Join("、", adopted)}");
+                }
+            }
+            lock (_lock) _children.Clear();
 
             string key = KeyFile.ReadOrCreate(AppPaths.BusKeyPath);
             foreach (var (role, process) in snapshot)

@@ -59,9 +59,7 @@ namespace OpenLoop.Core.Agent
             // 判据优先用上一轮实测的输入 token（上游 usage.prompt_tokens，比本地估算准）：
             // 代码/英文场景本地按 CJK≈1、其余≈0.25/字估算会严重偏低，窗口已快满时本地值还没到阈值，
             // 压缩永远不触发、界面占比也显示过低（159k 不压缩即此例）。通道不报时退回本地估算。
-            int before = state.LastPromptTokens is { } last && last > 0
-                ? last
-                : AgentContext.EstimateTokens(state.Messages);
+            int before = PromptTokens(state);
             if (before < context.ContextLimit * context.Policy.CompressAt)
                 return AgentStepResult.Pass;
 
@@ -107,7 +105,7 @@ namespace OpenLoop.Core.Agent
         /// 没有摘要（确定性丢中间段）也记，界面只显示压缩前后占用。
         /// <paramref name="before"/> 用调用方判阈值时的那个值（有上游实测就用实测，与界面占比同源）。
         /// </summary>
-        internal static void Record(AgentState state, int before, IReadOnlyList<LlmMessage> compressed)
+        internal static void Record(AgentState state, int before, IReadOnlyList<LlmMessage> compressed, int? step = null)
         {
             if (state?.Result == null || compressed == null) return;
             string summary = AgentContext.SummaryOf(compressed);
@@ -116,9 +114,19 @@ namespace OpenLoop.Core.Agent
                 Summary = summary,
                 // 没有摘要 = 确定性丢中间段（探针）：宿主界面与模型提示都按这一条走
                 Omitted = summary.Length == 0,
-                Before = before,
-                After = AgentContext.EstimateTokens(compressed)
+                // 与 After 同源：before 也取本地估算兜底，避免被污染的实测小值（如 793）写出「压缩变大」
+                Before = Math.Max(before, AgentContext.EstimateTokens(state.Messages)),
+                After = AgentContext.EstimateTokens(compressed),
+                // 压缩发生在两次请求之间：已完成的请求数就是摘要该落在的那一步
+                Step = step ?? state.Step
             };
+        }
+
+        /// <summary>当前上下文的 prompt token：实测与本地估算取较大者，两者都不会低估真实规模。</summary>
+        internal static int PromptTokens(AgentState state)
+        {
+            int estimated = AgentContext.EstimateTokens(state.Messages);
+            return state.LastPromptTokens is { } last && last > estimated ? last : estimated;
         }
 
         /// <summary>
@@ -285,9 +293,7 @@ namespace OpenLoop.Core.Agent
             // 上下文占用优先用上一轮实测的输入 token（上游 usage.prompt_tokens，比本地估算准）：
             // 免费/代码场景本地按 CJK≈1、其余≈0.25/字估算会严重偏低，界面占比与压缩触发都跟着失真。
             // 通道不报 usage（OpenCode 的 snapshot 有时为空）时退回本地估算。
-            int promptTokens = state.LastPromptTokens is { } last && last > 0
-                ? last
-                : AgentContext.EstimateTokens(state.Messages);
+            int promptTokens = CompressionStep.PromptTokens(state);
             state.Result.ContextTokens = promptTokens;
             context.OnRequest?.Invoke(state.Messages, promptTokens);
 
@@ -312,9 +318,7 @@ namespace OpenLoop.Core.Agent
                 LearnLimit(context, ex.Message);
                 int tailTokens = AgentContext.TailTokenBudget(
                     context.ContextLimit, context.Policy.CompressKeepTokens);
-                int before = state.LastPromptTokens is { } prompt && prompt > 0
-                    ? prompt
-                    : AgentContext.EstimateTokens(state.Messages);
+                int before = CompressionStep.PromptTokens(state);
                 List<LlmMessage> compressed = null;
                 // 探针：走「无摘要、确定性丢中间段」这条路时置位（宿主界面与模型提示都按它走）
                 bool droppedMiddle = false;
@@ -358,7 +362,8 @@ namespace OpenLoop.Core.Agent
                 }
                 if (compressed == null) throw;
                 state.Result.Guards.Compressions++;
-                CompressionStep.Record(state, before, compressed);
+                // 这次请求失败没产出内容：摘要锚在上一条有内容的那一步之后
+                CompressionStep.Record(state, before, compressed, state.Step - 1);
                 // 无摘要丢中段：宿主追加一条明确提示，让模型从本地会话历史读回任务
                 if (droppedMiddle)
                     return AgentStepResult.Continue(
@@ -409,7 +414,11 @@ namespace OpenLoop.Core.Agent
 
             // 记录本轮实测的输入 token（上游 usage.prompt_tokens，比本地估算准）：
             // 下一次 InferenceStep 用它做压缩判据与界面占比；通道不报时为 null，退回本地估算。
-            if (completion?.TokensIn is { } tokensIn && tokensIn > 0)
+            // 上报值必须和本地估算同一量级才采信：OpenCode 的 session.tokens.input 实测会在同一轮里
+            // 报出 793（消息 434 条 / 估算约 10 万 token），照单全收会让压缩记录变成「793 → 34,614 tokens」，
+            // 还会让「长时间无输出是不是规模问题」的判定失真（2026-12-16 I-66e76989 第 17 轮）。
+            if (completion?.TokensIn is { } tokensIn && tokensIn > 0
+                && PlausiblePromptTokens(tokensIn, AgentContext.EstimateTokens(state.Messages)))
                 state.LastPromptTokens = tokensIn;
 
             string content = completion?.Content;
@@ -452,11 +461,13 @@ namespace OpenLoop.Core.Agent
             // 下一轮就不会再带着同一段超长前缀重发。摘要已是压好的结论，不必再调模型写一次。
             if (completion?.Compaction is { Length: > 0 } compaction)
             {
-                int before = AgentContext.EstimateTokens(state.Messages);
+                int before = CompressionStep.PromptTokens(state);
+                int estimatedBefore = AgentContext.EstimateTokens(state.Messages);
+                LearnUpstreamCompaction(context, before);
                 var replaced = AgentContext.FromCompaction(state.Messages, compaction,
                     context.Policy.CompressKeepMessages,
                     AgentContext.TailTokenBudget(context.ContextLimit, context.Policy.CompressKeepTokens));
-                if (replaced != null && AgentContext.EstimateTokens(replaced) < before)
+                if (replaced != null && AgentContext.EstimateTokens(replaced) < estimatedBefore)
                 {
                     state.Result.Guards.Compressions++;
                     CompressionStep.Record(state, before, replaced);
@@ -473,16 +484,42 @@ namespace OpenLoop.Core.Agent
         }
 
         /// <summary>
+        /// 上游上报的输入 token 是否可信：与本地估算同一量级（0.25×~8×）。通道偶尔报出只算了
+        /// 最后一次请求/摘要的小值（实测 793 对 10 万），比估算还小一个数量级时宁可不用。
+        /// 本地估算为 0（空历史）时无从比对，按可信处理。
+        /// </summary>
+        internal static bool PlausiblePromptTokens(int reported, int estimated)
+        {
+            if (reported <= 0) return false;
+            if (estimated <= 0) return true;
+            return reported >= estimated * 0.25 && reported <= estimated * 8;
+        }
+
+        /// <summary>
         /// 「长时间无输出」是否是规模问题：prompt 已到本地压缩阈值才算。阈值内挂住多半是排队/额度，
         /// 丢中段既压不下来也不是原因。不知道窗口时保持原行为（按规模处理）。
         /// </summary>
         internal static bool StallLikelyOversize(AgentState state, AgentRunContext context)
         {
             if (context.ContextLimit <= 0) return true;
-            int tokens = state.LastPromptTokens is { } last && last > 0
-                ? last
-                : AgentContext.EstimateTokens(state.Messages);
-            return tokens >= context.ContextLimit * context.Policy.CompressAt;
+            return CompressionStep.PromptTokens(state) >= context.ContextLimit * context.Policy.CompressAt;
+        }
+
+        /// <summary>
+        /// 上游自己压过上下文，就说明这次的 prompt 已超过它实际收得下的量：按「挂住」同一口径学下来
+        /// （记住一半，只降不升），本轮立刻提前压缩，同模型 auto 档跨轮也生效。
+        /// </summary>
+        private static void LearnUpstreamCompaction(AgentRunContext context, int tokens)
+        {
+            if (tokens <= OpenLoop.Core.OpenCode.OpenCodeStallBudget.AlwaysFitsTokens) return;
+            if (context.Reasoner is not IModelIdentified identified) return;
+            string model = identified.ModelId?.Trim();
+            if (string.IsNullOrEmpty(model)) return;
+
+            OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, tokens);
+            int half = tokens / 2;
+            if (half > 0 && (context.ContextLimit <= 0 || half < context.ContextLimit))
+                context.ContextLimit = half;
         }
 
         /// <summary>

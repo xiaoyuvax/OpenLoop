@@ -238,6 +238,59 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void ForcedSplitAtNoteStepBreaksTheThinkingChain()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("想一");
+            timeline.Answer("正文一停在半句");
+            timeline.Step();
+            timeline.Thinking("想二");
+            timeline.Answer("接着写。");
+
+            // 没有宿主消息锚点：正文停在半句 → 合成一段
+            Assert.Single(timeline.RenderPhases(PhaseStyle.Round));
+            // 宿主消息（上下文压缩）锚在第 1 步之后：下一步（第 2 步）开始处强制切段，提示才能插进思维链中间
+            var phases = timeline.RenderPhases(PhaseStyle.Round, [2]);
+            Assert.Equal(2, phases.Count);
+            Assert.Equal((1, 0, "想一", "正文一停在半句"), phases[0]);
+            Assert.Equal((2, 0, "想二", "接着写。"), phases[1]);
+        }
+
+        [Fact]
+        public void ForcedSplitAtNoteStepWinsOverStepStyleMerge()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("想一");
+            timeline.Answer("半句");
+            timeline.Step();
+            timeline.Thinking("想二");
+            timeline.Answer("后半句。");
+
+            Assert.Single(timeline.RenderPhases(PhaseStyle.Step));
+            var phases = timeline.RenderPhases(PhaseStyle.Step, [2]);
+            Assert.Equal(2, phases.Count);
+            Assert.Equal((1, 1, "想一", "半句"), phases[0]);
+            Assert.Equal((2, 1, "想二", "后半句。"), phases[1]);
+        }
+
+        [Fact]
+        public void ForcedSplitAtLastStepLeavesNoEmptyPhase()
+        {
+            var timeline = new RunTimeline();
+            timeline.Step();
+            timeline.Thinking("想一");
+            timeline.Answer("正文一。");
+            timeline.Step();
+
+            Assert.Single(timeline.RenderPhases(PhaseStyle.Round, [2]));
+            var phases = timeline.RenderPhases(PhaseStyle.Step, [2]);
+            Assert.Single(phases);
+            Assert.Equal("正文一。", phases[0].Answer);
+        }
+
+        [Fact]
         public void StyleOfFallsBackToRound()
         {
             Assert.Equal(PhaseStyle.Round, RunTimeline.StyleOf(null));

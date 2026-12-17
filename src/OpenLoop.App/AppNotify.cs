@@ -7,7 +7,7 @@ namespace OpenLoop.App
     {
         public static void Show(Form owner, string title, string text, bool error,
             Func<bool> open = null, TType type = TType.Info, string source = null)
-            => Toast(owner, title, text, error, type, TAlignFrom.TR, null, error ? 12 : 10, open, source);
+            => Toast(owner, title, text, error, type, TAlignFrom.BR, null, error ? 12 : 10, open, source);
 
         public static void success(Form owner, string title, string text, TAlignFrom align, Font font, int? time)
             => Toast(owner, title, text, false, TType.Success, align, font, time, null, null);
@@ -29,7 +29,7 @@ namespace OpenLoop.App
         {
             string text = string.Format(Localization.T("限流生效：该模型每分钟最多 {0} 次，本次为此等待了 {1} 秒。不需要限流可在设置 → 模型属性里把「调用频率」改成 0。"),
                 perMinute, Math.Max(0.1, Math.Round(waitedMs / 1000.0, 1)));
-            Toast(owner, Localization.T("限流生效"), text, true, TType.Warn, TAlignFrom.TR, null, 12, null, source);
+            Toast(owner, Localization.T("限流生效"), text, true, TType.Warn, TAlignFrom.BR, null, 12, null, source);
         }
 
         /// <summary>
@@ -41,7 +41,7 @@ namespace OpenLoop.App
             string body = string.IsNullOrWhiteSpace(text)
                 ? Localization.T("SecurityReviewNoticeBody")
                 : text;
-            Toast(owner, Localization.T("SecurityReviewNotice"), body, true, TType.Warn, TAlignFrom.TR, null, 14, null, source);
+            Toast(owner, Localization.T("SecurityReviewNotice"), body, true, TType.Warn, TAlignFrom.BR, null, 14, null, source);
         }
 
         private static void Toast(Form owner, string title, string text, bool error, TType type,

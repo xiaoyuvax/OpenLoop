@@ -118,14 +118,7 @@ namespace OpenLoop.App
             string workspace = Workspace;
             bool eval = HarnessMode.IsEval(workspace);
             _btnMode.Text = Localization.T(eval ? "HarnessModeEval" : "HarnessModeDirect");
-            var pending = PromptCatalog.PendingKinds(workspace);
-            string pendingText = pending.Count == 0
-                ? Localization.T("HarnessCandidateNone")
-                : Localization.T("HarnessCandidatePending").Replace("{0}",
-                    string.Join(" / ", pending.Select(DescribeKind)));
-            // 候选包状态优先：评测跑完、可采纳时这里就是入口提示
-            string candidate = CandidateStore.Summary(workspace);
-            _lblCandidate.Text = string.IsNullOrEmpty(candidate) ? pendingText : candidate;
+            _lblCandidate.Text = Localization.T("HarnessEvalIntro");
             ApplyModeVisibility(eval);
         }
 
@@ -171,9 +164,6 @@ namespace OpenLoop.App
             _sepLedger.Visible = true;
         }
 
-        private static string DescribeKind(string kind)
-            => kind == PromptCatalog.AgentsKind ? "AGENTS.md" : Localization.T("HarnessSystemPrompt");
-
         private void OnToggleMode(object sender, EventArgs e)
         {
             string workspace = Workspace;
@@ -186,8 +176,6 @@ namespace OpenLoop.App
             HarnessMode.Set(workspace, eval ? HarnessMode.Direct : HarnessMode.Eval);
             RefreshMode();
             FitLabels();
-            Notify(Localization.T("HarnessModeTitle"),
-                Localization.T(eval ? "HarnessSwitchedDirect" : "HarnessSwitchedEval"));
             ModeChanged?.Invoke();
         }
 

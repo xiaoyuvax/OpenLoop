@@ -21,7 +21,7 @@ namespace OpenLoop.App
             if (RuleText.Length == 0)
             {
                 AppNotify.warn(this, Localization.T("RuleEmpty"), Localization.T("RuleEmptyOptimizeBody"),
-                    AntdUI.TAlignFrom.TR, null, 4);
+                    AntdUI.TAlignFrom.BR, null, 4);
                 _txtRule.Focus();
                 return;
             }
@@ -60,7 +60,7 @@ namespace OpenLoop.App
             if (RuleText.Length == 0)
             {
                 AppNotify.warn(this, Localization.T("RuleEmpty"), Localization.T("RuleEmptySaveBody"),
-                    AntdUI.TAlignFrom.TR, null, 4);
+                    AntdUI.TAlignFrom.BR, null, 4);
                 _txtRule.Focus();
                 return;
             }
