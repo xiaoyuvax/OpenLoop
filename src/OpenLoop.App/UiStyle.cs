@@ -82,17 +82,34 @@ namespace OpenLoop.App
             if (Hooked.TryGetValue(control, out _))
             {
                 ApplyDefault(control);
+                Recurse(control);
                 return;
             }
             Hooked.Add(control, control);
             control.ControlAdded += OnControlAdded;
+            control.ParentChanged += OnParentChanged;
             ApplyDefault(control);
+            Recurse(control);
+        }
+
+        private static void Recurse(Control control)
+        {
             foreach (Control child in control.Controls) InheritDefaultBackColor(child);
+        }
+
+        private static void OnParentChanged(object sender, EventArgs e)
+        {
+            if (sender is Control control) ApplyDefault(control);
         }
 
         private static void ApplyDefault(Control control)
         {
-            if (control is not (Panel or Form or UserControl or GroupBox)) return;
+            if (control is AntdUI.Tabs tabs)
+            {
+                if (tabs.BackColor == Control.DefaultBackColor) tabs.BackColor = UiStyle.Surface;
+                return;
+            }
+            if (control is not (Panel or Form or UserControl or GroupBox or AntdUI.TabPage)) return;
             if (control.BackColor == Control.DefaultBackColor)
                 control.BackColor = NearestOpaque(control.Parent) ?? Surface;
         }

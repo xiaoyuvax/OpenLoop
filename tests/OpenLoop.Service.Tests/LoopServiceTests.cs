@@ -15,30 +15,28 @@ namespace OpenLoop.Service.Tests
             return dir;
         }
 
-        private static async Task<LoopEvolveState> WaitAsync(LoopService loop, string workspace, int timeoutMs = 5000)
-        {
-            var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            LoopEvolveState state = loop.GetState(workspace);
-            while (DateTime.UtcNow < deadline && state.State == "running")
-            {
-                await Task.Delay(50);
-                state = loop.GetState(workspace);
-            }
-            return state;
-        }
-
         [Fact]
         public async Task Evolve_no_longer_requires_eval_tasks()
         {
             // 旧 Gate 下线（docs/DESIGN-HARNESS-EVOLUTION.md §10）：演进生成候选不再要求 eval/tasks。
+            // 旧流程在开跑前就报「没有考核题」；新流程至少进入 proposing，之后才可能因模型/端点失败。
+            // 不等模型重试：退避最长可到分钟级，测试只验证「没被缺考核题拦住」。
             string workspace = NewWorkspace();
             try
             {
                 var loop = new LoopService();
                 loop.StartEvolve(workspace, "m", "");
-                var state = await WaitAsync(loop, workspace);
 
-                Assert.Equal("error", state.State);
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                LoopEvolveState state = loop.GetState(workspace);
+                while (DateTime.UtcNow < deadline && state.State == "running" && state.Phase == "preparing")
+                {
+                    await Task.Delay(50);
+                    state = loop.GetState(workspace);
+                }
+                loop.StopEvolve(workspace);
+
+                Assert.NotEqual("preparing", state.Phase);
                 Assert.DoesNotContain("没有考核题", state.Error ?? "");
             }
             finally
