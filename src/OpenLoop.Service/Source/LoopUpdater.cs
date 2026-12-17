@@ -17,6 +17,16 @@ namespace OpenLoop.Service.Source
             await Task.Delay(3000);   // 等 A 自己的 bus / runtime 文件就位
             try
             {
+                // 交接单在结果写出前不删：A 上次在发布途中被杀，这次会重放。I 已经是目标版本就别再发一遍
+                // （重复发布 + 重启 I 会把用户正跑着的 Loop 轮打断一次）。
+                string running = IterationRunner.RoleVersion(BusRoles.I);
+                if (SourceSync.SameVersion(running, version))
+                {
+                    IterationRunner.WriteLoopResult(
+                        new Iteration.Step("update i", true, $"I 已是 {version}，跳过重复发布"), version);
+                    return;
+                }
+
                 var publish = await Iteration.PublishAsync(BusRoles.I, version, publishMode);
                 if (!publish.Ok)
                 {

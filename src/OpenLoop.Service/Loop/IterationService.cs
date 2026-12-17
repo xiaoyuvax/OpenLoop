@@ -159,6 +159,9 @@ namespace OpenLoop.Service.Loop
                     ]
                 };
                 _cts = new CancellationTokenSource();
+                // 本轮由本进程执行：GetState 不能把它当成上个进程遗留的 running 再 Resume 一次
+                // （表单启动后立刻轮询 GET，那个 Resume 会在几分钟后误判「update i 没有结果」并回滚）
+                _resumed = true;
                 Save(job);
             }
 
@@ -305,7 +308,9 @@ namespace OpenLoop.Service.Loop
         /// </summary>
         private async Task ResumeAsync()
         {
-            var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(3);
+            // A 拿到交接单后才开始发布 I（AOT 约 1.5–2 分钟），再 stage/重启/等新 pid（最多 45 秒）：
+            // 3 分钟会把它当成「没结果」误判失败，和 IterationRunner 等交接的 6 分钟对齐。
+            var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(6);
             while (DateTime.UtcNow < deadline && !FreshResultExists(GetJob()))
                 await Task.Delay(1000);
 

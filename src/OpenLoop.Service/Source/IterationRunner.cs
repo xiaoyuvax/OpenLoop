@@ -932,14 +932,16 @@ namespace OpenLoop.Service.Source
             }
         }
 
-        /// <summary>A 启动时读交接单；读到就删掉，保证只跑一次。</summary>
+        /// <summary>
+        /// A 启动时读交接单。请求在结果写出来之前不删：A 在发布 I 途中被杀（发布是分钟级）时，
+        /// 下次 A 启动还能接着做，否则等待方只能拿到「没有结果」并把刚发布的东西回滚掉。
+        /// </summary>
         public static (string Version, string SourceTree, string PublishMode, bool Present) TakeLoopUpdate()
         {
             try
             {
                 if (!File.Exists(RequestPath)) return ("", "", "", false);
                 var request = JsonSerializer.Deserialize<LoopUpdateRequest>(File.ReadAllBytes(RequestPath), BusProtocol.Json);
-                File.Delete(RequestPath);
                 return (request?.Version ?? "", request?.SourceTree ?? "", request?.PublishMode ?? "", true);
             }
             catch
@@ -961,6 +963,8 @@ namespace OpenLoop.Service.Source
                     Steps = [step]
                 };
                 File.WriteAllBytes(ResultPath, JsonSerializer.SerializeToUtf8Bytes(payload, BusProtocol.Json));
+                // 结果已落盘，交接单才算消费完（先写结果再删，中途被杀可重试）
+                try { File.Delete(RequestPath); } catch { }
             }
             catch
             {
