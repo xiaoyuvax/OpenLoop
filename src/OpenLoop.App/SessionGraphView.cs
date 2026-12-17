@@ -24,6 +24,7 @@ namespace OpenLoop.App
         private readonly AntdUI.Button _btnFit;
         private readonly AntdUI.Button _btnRefresh;
         private readonly GraphCanvas _canvas;
+        private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 2000 };
 
         /// <summary>上一次画出来的图签名：节点集合/角色/标题/边/截断数没变就不重建（重建会重置用户的缩放与位置）。</summary>
         private string _signature;
@@ -123,13 +124,15 @@ namespace OpenLoop.App
             };
             _btnFit.Click += (_, _) => _canvas.Fit();
             _btnRefresh.Click += (_, _) => { _signature = null; RefreshGraph(force: true); };
+            _refresh.Tick += (_, _) => RefreshGraph();
+            Disposed += (_, _) => _refresh.Dispose();
 
             Controls.Add(_canvas);
             Controls.Add(_bar);
             ResumeLayout(false);
         }
 
-        /// <summary>数据源：宿主按「标签栏开着 ∪ 正在跑」给出节点，边由 lineage 记录取。</summary>
+        /// <summary>数据源：宿主按「标签栏开着」给出节点（与表格视图同一口径），边由 lineage 记录取。</summary>
         internal Func<LineageGraph> Source { get; set; }
 
         /// <summary>私信数据源：留言板上还没过保留期的私信（后台取，不占 UI 线程）。</summary>
@@ -151,9 +154,10 @@ namespace OpenLoop.App
             set => _swPrivate.Checked = value;
         }
 
-        /// <summary>页不在前台就不重算（与表格视图同一套节拍约定）。</summary>
+        /// <summary>页不在前台就不重算（与表格视图同一套节拍约定）：前台跑 2 秒节拍，后台停表。</summary>
         internal void SetActive(bool active)
         {
+            _refresh.Enabled = active;
             if (active) RefreshGraph(force: true);
         }
 

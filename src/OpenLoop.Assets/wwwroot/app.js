@@ -1322,7 +1322,25 @@ function Tile({ row, drafts, onClose, onOpen }) {
       }, row.title),
       h(Button, { size: 'small', type: 'text', title: t('关闭'), onClick: () => onClose(row.key) }, '✕')),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '8px 10px' } },
-      turn ? h(Turn, { turn, thinkKey: row.key, stepsHint: 0 })
+      turn ? h(Turn, {
+        turn, thinkKey: row.key,
+        // 「工作中…」胶囊：进度（步数·耗时）、催促/收尾菜单与限流跳过，与普通会话页同一口径
+        stepsHint: snap?.stepsHint ?? 100,
+        roundSeconds: running ? (snap?.roundSeconds || 0) : 0,
+        throttle: snap?.throttleWaiting
+          ? {
+              waiting: true, perMinute: snap.throttlePerMinute || 0,
+              remaining: snap.throttleRemaining || 0, skipSeconds: snap.throttleSkipSeconds || 0
+            }
+          : null,
+        onSkip: minutes => post(base + '/' + row.id + '/throttle', { minutes }).then(refresh).catch(e => message.error(t('失败：') + e.message)),
+        onFinish: () => post(base + '/' + row.id + '/messages',
+          { text: '请保留已完成的工作，直接给出结论（已完成 / 还缺什么），不要继续侦察。', tag: 'task', immediate: true, attachments: [] })
+          .then(refresh).catch(e => message.error(t('失败：') + e.message)),
+        onHurry: () => post(base + '/' + row.id + '/messages',
+          { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] })
+          .then(refresh).catch(e => message.error(t('失败：') + e.message))
+      })
         : h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })),
     (snap?.pending || []).length
       ? h('div', { className: 'ol-pending' },
@@ -1495,24 +1513,25 @@ function layoutLineage(nodes, edges) {
 // 按 lineage（分支号）取色：像 SessionLineageColors 那样每条 lineage 固定一色，子会话继承
 const LINEAGE_PALETTE = ['#1677ff', '#52c41a', '#faad14', '#eb2f96', '#722ed1', '#13c2c2', '#fa541c', '#2f54eb'];
 
-function RelationView({ nodes, workspace, onOpen, roleOf }) {
+function RelationView({ nodes, onOpen, roleOf }) {
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [graph, setGraph] = useState(null);
 
-  // 可见会话 = 当前标签栏开着的 ∪ 正在跑的（与 WinForms SessionGraphView 同一口径），
-  // 再按当前工作区过滤：project 选中的工作区才上图（空 = 全部）。
+  // 可见会话 = 传进来的节点（宿主按标签栏开着的会话给，与表格视图 openRows 同一口径），已关掉的会话不上图。
   const visible = useMemo(() => {
     const seen = new Set();
     const out = [];
     for (const n of nodes || []) {
       if (!n || !n.id || seen.has(n.id)) continue;
-      if (workspace && (n.workspace || '') !== workspace) continue;
       seen.add(n.id);
       out.push({ id: n.id, title: n.title || n.id, role: roleOf(n), workspace: n.workspace || '' });
     }
     return out;
-  }, [nodes, roleOf, workspace]);
+  }, [nodes, roleOf]);
+
+  // 可见集合（id / 标题 / 角色）签名：标签页开关、改标题都会变，变了就重拉，保证与 Tab 页头同步
+  const signature = visible.map(n => n.id + '\u0001' + n.title + '\u0001' + n.role).join('\u0002');
 
   const load = async () => {
     setLoading(true);
@@ -1529,7 +1548,7 @@ function RelationView({ nodes, workspace, onOpen, roleOf }) {
     }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, []); // 打开视图拉一次；刷新按钮手动重拉
+  useEffect(() => { setGraph(null); load(); /* eslint-disable-next-line */ }, [signature]); // 集合变了自动重拉；刷新按钮可手动重拉
 
   const colored = useMemo(() => {
     if (!graph || !graph.nodes) return null;
@@ -1541,7 +1560,7 @@ function RelationView({ nodes, workspace, onOpen, roleOf }) {
   if (err) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
     h(Empty, { description: err }));
   if (!visible.length) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
-    h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('当前工作区没有会话') }));
+    h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('没有打开的会话') }));
   // 首帧 graph 还没拉回来（loading 仍是 false）也必须走「读取中」：否则下面直接取 colored.laid 会整页白屏
   if (!colored) return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
     h(Muted, null, t('读取中…')));
@@ -4825,13 +4844,12 @@ function App() {
   } else if (activeKey === 'tiled') {
     page = h(TiledPage, { rows: openRows, drafts, onClose: closeTab, onOpen: openKey });
   } else if (activeKey === 'lineage') {
-    // 角色由来源数组区分（Loop 行没有 .loop 字段）：先标好再进视图
-    const lineageRows = [
-      ...(sessions || []).map(s => ({ ...s, loop: false })),
-      ...(loopSessions || []).map(s => ({ ...s, loop: true }))
-    ];
+    // 节点 = 标签栏开着的会话（openRows，与表格/平铺视图同一口径）：关掉标签页的会话立刻从图上消失
+    const lineageRows = openRows.map(r => ({
+      id: r.id, title: r.title, workspace: r.workspace, loop: r.loop
+    }));
     page = h(RelationView, {
-      nodes: lineageRows, workspace: project,
+      nodes: lineageRows,
       roleOf: s => (s.loop ? 'loop' : 'worker'),
       onOpen: id => {
         const row = lineageRows.find(x => x.id === id);

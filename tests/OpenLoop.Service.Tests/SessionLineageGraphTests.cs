@@ -7,7 +7,7 @@ using Xunit;
 namespace OpenLoop.Service.Tests
 {
     /// <summary>
-    /// 会话关系图的取数规则：节点只取「标签栏开着的 ∪ 正在跑的」，边只取两端都在节点集里的 lineage，
+    /// 会话关系图的取数规则：节点只取「标签栏开着的」，边只取两端都在节点集里的 lineage，
     /// 超出上限按最后活动时间截断。壳只负责画，判定全在这里（纯函数）。
     /// </summary>
     public sealed class SessionLineageGraphTests
