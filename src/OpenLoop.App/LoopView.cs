@@ -365,6 +365,16 @@ namespace OpenLoop.App
             BookReleased = true;
         }
 
+        /// <summary>历史轮次按全局设置落定默认折叠状态：ChatFlow 对未设值轮次按「有时间线就展开」兜底，不认设置。
+        /// 冷历史保持一律收起（降低打开历史时的渲染量），不受设置影响。</summary>
+        private List<ChatTurn> WithDefaultThinking(List<ChatTurn> turns, bool cold = false)
+        {
+            if (cold) return turns;
+            bool expanded = _settings().ThinkingExpandedByDefault;
+            foreach (var t in turns) t.ThinkingExpanded = expanded;
+            return turns;
+        }
+
         /// <summary>点开已被降级的会话页：按对话文件重建整份历史（与 Initialize 同一条投影路径）。</summary>
         internal async Task RestoreBookAsync()
         {
@@ -373,7 +383,7 @@ namespace OpenLoop.App
             int turns = ReleasedBookTurns;
             ReleasedBookTurns = 0;
             var entries = await Task.Run(() => ChatHistory.Read(_workspace, _sessionId));
-            _book.ReplaceAll(ChatStore.Turns(entries, ChatHistory.PathFor(_workspace, _sessionId)), null);
+            _book.ReplaceAll(WithDefaultThinking(ChatStore.Turns(entries, ChatHistory.PathFor(_workspace, _sessionId))), null);
             if (_book.Turns.Count == 0 && turns > 0)
                 OpenLoop.Service.Logging.AppLog.Warn(
                     $"Loop 会话 {_sessionId}（{_workspace}）重建历史为空（降级前 {turns} 轮），对话文件读取失败或为空");
@@ -477,11 +487,11 @@ namespace OpenLoop.App
 
             // 历史加载只做轮次投影（不重复读文件）：Initialize 开头读的那份 entries 在这里消费掉；
             // transcript 延迟回读需要文件路径，一起传下去
-            _book.ReplaceAll(ChatStore.Turns(_loadedEntries, ChatHistory.PathFor(_workspace, _sessionId)), null);
-            RestoreTurnCheckpoints();
             // 冷历史（小账本里最后活动早于本次壳启动）：打开时折叠区/代码块一律默认收起，降低历史渲染量
             bool cold = (LoopIndex.List().FirstOrDefault(i => LoopIndex.Match(i, _workspace, _sessionId))?.UpdatedAt
                         ?? DateTimeOffset.Now).LocalDateTime < MainForm.ProcessStart;
+            _book.ReplaceAll(WithDefaultThinking(ChatStore.Turns(_loadedEntries, ChatHistory.PathFor(_workspace, _sessionId)), cold), null);
+            RestoreTurnCheckpoints();
             _chat.ColdLoadMode = cold;
             if (cold)
                 foreach (var t in _book.Turns) t.ColdLoad = true;

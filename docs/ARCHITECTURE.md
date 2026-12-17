@@ -193,6 +193,8 @@ A 不在线或超时（10 秒）才退回 `chats/index.json` + 对话文件。
 密钥用 `ProtectedData.Protect(..., CurrentUser)`；键为空时回退环境变量 `OPENROUTER_API_KEY` / `OPENAI_API_KEY`。
 工作区级覆盖在 `WorkspaceSettings`（只覆盖模型/强度/权限开关等运行参数，**不存密钥**）。
 
+当前壳、A/I 与各 Web handler 都直接调用 `Save()`（读改写无整体锁、壳长期持旧副本、Bot Web 写全局）的现状与统一写入口设计见 `docs/DESIGN-SETTINGS.md`（设计，未实现；配置写者归属壳的前提见 `docs/DESIGN-WEB-SHELL.md`）。
+
 对话历史按工作目录分文件存 `%APPDATA%\OpenLoop\chats\`（不进工作区）。Puppet key 在 `%APPDATA%\OpenLoop\puppet.key`。
 
 ---
@@ -246,6 +248,7 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 - **鉴权**：`X-OpenLoop-Key` 头（`bus.key`）或浏览器 `?key=` 换 HttpOnly Cookie；`BusContract.Version` 协议号不等即拒 stage。
 - **运行时定位**：`Runtime/RuntimeInfo.cs` 写 `runtime/<role>.json`（端口、版本目录）；`WorkerApiClient` / `LoopApiClient` 先读它再退回默认端口，`LoopApiClient` 在 I 重启换端口时会重解析。
 - **Web 壳**：一套 `wwwroot`（`OpenLoop.Assets/wwwroot`），两个宿主。`/api/capabilities` 决定显示哪些面板：A 返回 `{worker:true, loop:true}`（`/api/loop/*` 反代给 I），I 返回 `{worker:false, loop:true}`；`app.js` 按能力位隐藏入口，不按角色分叉资源。
+- **后续设计（未实现）**：把静态 `wwwroot`、Cookie 鉴权、`/api/*` 路由/反代与设置写副作用从 A/I 迁到壳进程（WinForms 壳与无头壳同源可替换；Bot 由无头壳拉起 A），见 `docs/DESIGN-WEB-SHELL.md`；设置写统一走壳侧 `SettingsMan`，见 `docs/DESIGN-SETTINGS.md`。以上均为设计，当前实现仍如上表。
 - **会话协作通道**：`PuppetBoard`（合并 @A/@I 两块板）、`SessionBoard`、`PeerInbox` / `PeerDelivery`（私信投递）、`BoardPrivacy`（按观看者摘掉别人的私信）。
 
 ---
@@ -355,7 +358,8 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 | 题目草稿 / 评测 | `Core/Store/TaskDrafts.cs`、`Core/Loop/AgentTaskRunner.cs`、`Service/Worker/EvalRun.cs`、`Service/Web/EvalTools.cs` | `DESIGN-TASK-SOURCING.md` |
 | 记忆 | `Core/Store/Findings.cs`、`RecordFindingTool.cs` | `DESIGN-MEMORY.md` |
 | 模型与推理 | `Service/Models/`、`Core/Reasoning/`、`Core/Acp/`、`Core/OpenCode/` | — |
-| Bus / HTTP API / Web 壳 | `Service/Bus/`、`Service/Web/`、`OpenLoop.Assets/wwwroot/` | `DESIGN-DUAL-PROCESS.md` §6 |
+| Bus / HTTP API / Web 壳 | `Service/Bus/`、`Service/Web/`、`OpenLoop.Assets/wwwroot/` | `DESIGN-DUAL-PROCESS.md` §6；迁壳设计 `DESIGN-WEB-SHELL.md`（未实现） |
+| 设置读写（规划） | `Service/Config/AppSettings.cs`、`WorkspaceSettings.cs` | `DESIGN-SETTINGS.md`（未实现） |
 | 插件 / Hook / MCP | `Service/Plugins/`、`Core/Tools/IToolHook.cs` | `AGENTS.2.md` §6 |
 | 技能 | `Core/Skills/`、`Core/Tools/Builtin/ReadSkillTool.cs` | `DESIGN-OPENUI.md`（openui 技能） |
 | OpenUI / LoopApp | `Service/OpenUI/`、`OpenLoop.App/MainForm.OpenUi.cs`、`BrowserView.OpenUi.cs`、`LoopAppView.cs`、`Assets/openui/` | `DESIGN-OPENUI.md` |

@@ -3324,7 +3324,8 @@ namespace OpenLoop.App
                 ToolDetails = t.ToolDetails?.ToList() ?? [],
                 TimelineText = t.TimelineText,
                 ToolStepCount = t.ToolStepCount,
-                ToolTotalMs = t.ToolTotalMs
+                ToolTotalMs = t.ToolTotalMs,
+                ThinkingExpanded = t.ThinkingExpanded
             };
             clone.Phases.AddRange(t.Phases);
             return clone;

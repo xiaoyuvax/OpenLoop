@@ -139,6 +139,8 @@ GET  /api/loop/ledger?workspace=...
 
 ## 5. 状态归属与单写者
 
+> 后续设计（未实现）：Web 宿主与全部设置写迁到壳、所有壳侧写统一经 `SettingsMan`（字段级+跨进程锁+严格重读），见 `docs/DESIGN-WEB-SHELL.md` 与 `docs/DESIGN-SETTINGS.md`；当前实现如下表。
+
 | 状态 | 唯一写者 | 说明 |
 |---|---|---|
 | `.openloop/ledger.jsonl`、`defs/`、`eval/` | I | A 不再 `Ledger.Open(...).AppendRun` |
@@ -157,6 +159,8 @@ GET  /api/loop/ledger?workspace=...
 ---
 
 ## 6. Web 界面
+
+> 后续设计（未实现）：Web 宿主迁到壳进程，WinForms 壳与无头壳共用 `WebShellHost`，A/I 不再宿主 Web/设置写；见 `docs/DESIGN-WEB-SHELL.md`。下面仍是当前实现。
 
 **一套 `wwwroot`，两个宿主。** 界面构成基本相同，差异只在能力位，不做两份前端：
 

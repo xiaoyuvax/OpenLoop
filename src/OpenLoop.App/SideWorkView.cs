@@ -111,7 +111,8 @@ namespace OpenLoop.App
                     ToolDetails = t.ToolDetails?.ToList() ?? [],
                     TimelineText = t.TimelineText,
                     ToolStepCount = t.ToolStepCount,
-                    ToolTotalMs = t.ToolTotalMs
+                    ToolTotalMs = t.ToolTotalMs,
+                    ThinkingExpanded = t.ThinkingExpanded
                 };
                 copy.Phases.AddRange(t.Phases);
                 return copy;
@@ -247,8 +248,8 @@ namespace OpenLoop.App
                 Streaming = true,
                 Notice = hostNotice,
                 NoticeKind = hostNotice ? "host" : "",
-                // 旁路页打开即收起思维区（所有折叠头默认关闭），要看过程再点开
-                ThinkingExpanded = false
+                // 新轮次按全局设置决定默认展开/收起
+                ThinkingExpanded = settings.ThinkingExpandedByDefault
             };
 
             _book.AddTurn(turn);

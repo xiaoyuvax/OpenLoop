@@ -323,6 +323,8 @@ Bot 里是启动时 + 手动 + 可选周期。
 
 ### 4.4 设置的作用域（已拍板 Q2）
 
+> 现状核对（2026-12-17）：本节是目标设计，当前实现未完全符合——Bot 设置页仍以全局 `_settings` 为底后 `Capture()` 写覆盖层（会重置其它覆盖项）、`SettingsApiHandler` 无 Bot 判定直接写全局、Bot 设置窗内 `DecisionEngine` 也会写全局。统一写入口与作用域的修复设计见 `docs/DESIGN-SETTINGS.md` §1.2/§4.5（未实现）。
+
 现状：`AppSettings` 只有全局一份（`%APPDATA%\OpenLoop\settings.json`，`AppSettings.cs:351-365`），
 模型/提供商/`FullAccess`/`AllowOutsideWorkspace` 都没有工作区级覆盖。后果：**Bot 里换模型会写回全局
 `Model`**（`SessionView.cs:2044-2048` → `Persist` → `settings.Save()`，`SessionView.cs:2117-2129`），
@@ -460,6 +462,8 @@ Bot 是无人值守的，出问题时没有人按停止键。**重启是最后�
 - **无头形态由跨平台壳承担**：`OpenLoop.Shell/Program.cs:25-26` 的 `RunBotHeadless`（`:112-180`）只起 A、不起 I，工作区取 CWD 或 `--workspace`，同样拿租约、同样传 `--bot-workspace`/`--bot-name`，打印 `http://<A>/?key=<key>` 后等退出信号。WinForms 壳（`OpenLoop.App`）本身**没有 `--headless` 参数**，它是带托盘/单窗口的形态。
 
 ### 5.5 设置窗口（已拍板 Q4）
+
+> 现状核对（2026-12-17）：Bot 设置窗实际仍显示全局字段且可能写全局（见 `docs/DESIGN-SETTINGS.md` §1.2 H2）；以下为设计目标，修复随 SettingsMan 迁移。
 
 Bot 壳保留设置窗口，作为工作区 `settings.json` 的对接 UI：
 

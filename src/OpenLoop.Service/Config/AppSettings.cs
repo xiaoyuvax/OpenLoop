@@ -444,7 +444,7 @@ namespace OpenLoop.Service.Config
         /// <summary>模型下拉默认只列免费模型。</summary>
         public bool OnlyFreeModels { get; set; } = true;
 
-        /// <summary>新回话的「思考与工具过程」默认展开。</summary>
+        /// <summary>新会话的「思考与工具过程」默认展开。</summary>
         public bool ThinkingExpandedByDefault { get; set; }
 
         /// <summary>

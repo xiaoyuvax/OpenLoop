@@ -148,6 +148,13 @@ namespace OpenLoop.App
             if (saved.Count > 0)
             {
                 session.Book.ReplaceAll(saved, null);
+                // 默认折叠状态按全局设置落定：ChatFlow 对未设值的轮次按「有时间线就展开」兜底，不认设置；
+                // 冷历史仍一律收起（保渲染量），由下面的 ColdLoad 决定
+                if (!session.ColdHistory)
+                {
+                    bool expanded = _settings().ThinkingExpandedByDefault;
+                    foreach (var t in session.Book.Turns) t.ThinkingExpanded = expanded;
+                }
                 // 冷历史（本次启动前活跃）：轮次标记折叠默认值，打开时折叠区/代码块一律收起（ChatFlow.ColdLoadMode 消费）
                 if (session.ColdHistory)
                     foreach (var t in session.Book.Turns) t.ColdLoad = true;

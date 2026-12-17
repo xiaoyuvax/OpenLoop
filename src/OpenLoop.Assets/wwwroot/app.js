@@ -10,6 +10,14 @@ const { Text } = Typography;
 // 界面语言：settings.language（"" 跟随系统；只有系统语言是英文才显示英文，与 WinForms 一致）。
 // 中文是源语言，直接写在代码里；英文查 EN 表，查不到就原样显示。
 let LANG = 'zh';
+// 「思考与过程」折叠区默认展开（settings.thinkingExpandedByDefault，与 WinForms 同一设置）；
+// 用户手动点过的按用户的选择，轮询重绘不覆盖。
+let THINK_OPEN = false;
+const THINK_STATE = new Map();
+function thinkOpen(key) {
+  const v = THINK_STATE.get(key);
+  return v === undefined ? THINK_OPEN : v;
+}
 function applyLanguage(value) {
   LANG = String(value || navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
   document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
@@ -327,7 +335,7 @@ const EN = {
   "会话收尾时若本轮有写文件、执行命令或访问网络等动作，插入一轮安全回顾；每个工作区可在会话详情页覆盖": "When a round touches files, runs commands or reaches the network, insert a review round at the end of the session; each workspace can override it on its detail page",
   "把全局与项目 AGENTS.md 注入系统提示词": "Inject global and project AGENTS.md into the system prompt",
   "思考过程": "Reasoning",
-  "新回话默认展开「思考与工具过程」": "New turns expand \"reasoning and tool steps\" by default",
+  "新会话默认展开「思考与工具过程」": "New sessions expand \"reasoning and tool steps\" by default",
   "改行为版本：护栏、阈值、规则与技能顺序": "Changes the behavior version: guardrails, thresholds, rules and skill order",
   "演进的对象是 Agent 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），": "Evolution targets the agent's behavior version: only this workspace's guardrails, thresholds, rules and skill order (the .openloop activation set);",
   "不编译、不换二进制；攒够新证据就自动跑一轮 A/B 考核，候选更好才采纳。": "no compile, no binary swap; with enough new evidence an A/B eval runs and the candidate is adopted only if better.",
@@ -1314,7 +1322,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
       }, row.title),
       h(Button, { size: 'small', type: 'text', title: t('关闭'), onClick: () => onClose(row.key) }, '✕')),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '8px 10px' } },
-      turn ? h(Turn, { turn, stepsHint: 0 })
+      turn ? h(Turn, { turn, thinkKey: row.key, stepsHint: 0 })
         : h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })),
     (snap?.pending || []).length
       ? h('div', { className: 'ol-pending' },
@@ -1706,7 +1714,7 @@ function botIcon(done) {
       : h('circle', { cx: 19.4, cy: 7.9, r: 1, fill: '#c2410c' }));
 }
 
-function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, roundSeconds }) {
+function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, roundSeconds }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
@@ -1783,7 +1791,11 @@ function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, r
         // 开轮就插进来的宿主消息排在第一段之前
         leadingNotes,
         ...phases.map((p, i) => h('div', { key: 'ph' + (p.step || i), className: 'ol-phase' },
-        p.thinking ? h('details', { className: 'ol-details' },
+        p.thinking ? h('details', {
+          className: 'ol-details',
+          open: thinkOpen(thinkKey + ':' + i) || undefined,
+          onToggle: e => THINK_STATE.set(thinkKey + ':' + i, e.currentTarget.open)
+        },
           h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : '')),
           h('pre', null, p.thinking)) : null,
         p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
@@ -1838,7 +1850,11 @@ function Turn({ turn, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, r
           : null) : null,
       // 无 phases 的旧会话退回整轮两块：整轮一个思考折叠区 + 一块原始工具轨迹（分段版思维已含在各段 Thinking 里）
       phased ? null
-        : turn.reasoning ? h('details', { className: 'ol-details' },
+        : turn.reasoning ? h('details', {
+            className: 'ol-details',
+            open: thinkOpen(thinkKey + ':r') || undefined,
+            onToggle: e => THINK_STATE.set(thinkKey + ':r', e.currentTarget.open)
+          },
             h('summary', null, t('思考')),
             h('pre', null, turn.reasoning)) : null,
       phased ? null
@@ -2454,6 +2470,8 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             setSelTurns(list => e.target.checked ? [...list, i] : list.filter(x => x !== i)) })) : null,
         h(Turn, {
             turn: t,
+            // 折叠状态按「会话 id + 轮下标」记：切会话/平铺时不同会话的同号轮不串味
+            thinkKey: (snapshot.id || '') + '#' + i,
             bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined,
             // 限流中：只在真的卡在等待里才换标签（等待结束、请求发出后回「输出中…」），
             // 悬停看规则与剩余配额，点开可跳过 N 分钟
@@ -3270,7 +3288,7 @@ const blankProvider = () => ({
   hasKey: false, key: null, models: []
 });
 
-function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
+function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
   const [loaded, setLoaded] = useState(null);
   const [draft, setDraft] = useState(null);
   const [tab, setTab] = useState('general');
@@ -3303,6 +3321,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
       setDraft(JSON.parse(JSON.stringify(s)));
       setProviderIndex(0);
       onLanguage?.(s.language);
+      onSettings?.(s);
     } catch (e) { message.error(t('读取设置失败：') + e.message); }
   };
   useEffect(() => { reload(); }, []);
@@ -3642,7 +3661,7 @@ function SettingsPanel({ caps, onClose, onLanguage, tabs = [] }) {
     h(SwitchRow, {
       key: 'think', label: t('思考过程'), checked: draft.thinkingExpandedByDefault,
       onChange: v => patch({ thinkingExpandedByDefault: v }),
-      hint: t('新回话默认展开「思考与工具过程」')
+      hint: t('新会话默认展开「思考与工具过程」')
     }),
     h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。'))
   ];
@@ -4373,8 +4392,13 @@ function App() {
     return out;
   }, [tabs, sessions, loopSessions, providerByModel]);
 
+  const applySettings = s => {
+    pickLanguage(s?.language);
+    THINK_OPEN = !!s?.thinkingExpandedByDefault;
+    THINK_STATE.clear();   // 设置变了就以新默认重排：手动点开过的轮次也回到新默认
+  };
   useEffect(() => {
-    api('/api/settings').then(s => pickLanguage(s?.language)).catch(() => { /* 设置还没就绪就按系统的来 */ });
+    api('/api/settings').then(s => applySettings(s)).catch(() => { /* 设置还没就绪就按系统的来 */ });
   }, []);
 
   const reloadSessions = async () => {
@@ -4865,7 +4889,7 @@ function App() {
         open: settingsOpen, title: t('设置'), width: 960, footer: null,
         onCancel: () => setSettingsOpen(false), destroyOnClose: true
       },
-        h(SettingsPanel, { caps, onClose: () => setSettingsOpen(false), onLanguage: pickLanguage, tabs })),
+        h(SettingsPanel, { caps, onClose: () => setSettingsOpen(false), onLanguage: pickLanguage, onSettings: applySettings, tabs })),
       h(Modal, {
         open: notifOpen, title: t('通知记录'), width: 640, footer: null,
         onCancel: () => setNotifOpen(false)

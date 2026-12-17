@@ -1700,7 +1700,7 @@
     <value>思考过程</value>
   </data>
   <data name="ThinkingHint" xml:space="preserve">
-    <value>新回话默认展开「思考与工具过程」</value>
+    <value>新会话默认展开「思考与工具过程」</value>
   </data>
   <data name="ToolsNote" xml:space="preserve">
     <value>内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符。Worker 与 Loop 同时生效。</value>

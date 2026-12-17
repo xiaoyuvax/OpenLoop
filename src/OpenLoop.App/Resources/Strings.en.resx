@@ -1694,7 +1694,7 @@ The originals in findings.jsonl and triage.jsonl are removed and cannot be resto
     <value>Reasoning</value>
   </data>
   <data name="ThinkingHint" xml:space="preserve">
-    <value>New replies show reasoning and tool steps expanded</value>
+    <value>New sessions show reasoning and tool steps expanded</value>
   </data>
   <data name="ToolsNote" xml:space="preserve">
     <value>Intranet and loopback addresses are refused; only text/HTML/JSON/XML, 2 MB per page, 6000 chars by default. Applies to both Worker and Loop.</value>

@@ -148,6 +148,8 @@ OpenLoop.exe --recover-latest
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — dual-process design: process shapes, channels, state ownership (Chinese)
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — version graph, fingerprint cascade, iteration flow (Chinese)
 - [docs/DESIGN-STATE-HISTORY.md](docs/DESIGN-STATE-HISTORY.md) — state history: ledgers and config in a separate local git repo (Chinese)
+- [docs/DESIGN-WEB-SHELL.md](docs/DESIGN-WEB-SHELL.md) — moving the Web host into the shell process (design, not implemented; Chinese)
+- [docs/DESIGN-SETTINGS.md](docs/DESIGN-SETTINGS.md) — SettingsMan: shell-owned settings read/write with no lost updates (design, not implemented; Chinese)
 - [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — where eval tasks come from (Chinese)
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — AGENTS.md / AGENTS.2.md layering (Chinese)
 - [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` workspace initialisation (Chinese)
