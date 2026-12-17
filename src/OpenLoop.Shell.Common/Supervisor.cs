@@ -733,6 +733,7 @@ namespace OpenLoop.Shell.Common
                     Version = update.Version,
                     Dir = update.Dir,
                     Sha256 = update.Sha256,
+                    PublishMode = update.PublishMode,
                     At = DateTimeOffset.Now.ToString("O")
                 });
                 _store.Log(role, "ok", update.Version, update.Dir);

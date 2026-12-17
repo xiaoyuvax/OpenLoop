@@ -565,6 +565,9 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="IterAot" xml:space="preserve">
     <value>Native AOT</value>
   </data>
+  <data name="IterAotSlowHint" xml:space="preserve">
+    <value>Native AOT compiles slowly: publishing A/I takes 1.5–2 minutes each, so progress stays on "publish" for a while. That is normal.</value>
+  </data>
   <data name="IterLog" xml:space="preserve">
     <value>Progress</value>
   </data>

@@ -68,6 +68,7 @@ namespace OpenLoop.Service.Tests
                 At = "2026-11-06T00:00:00+08:00",
                 Ok = false,
                 RolledBack = true,
+                PublishMode = Iteration.AotMode,
                 Plan = [new RolePlan("a", "Worker（A）", "0.1.0", "0.2.0", true, "")],
                 Steps = [new Iteration.Step("build", true, "ok"), new Iteration.Step("restart a", false, "timeout")]
             };
@@ -75,6 +76,7 @@ namespace OpenLoop.Service.Tests
             string text = IterationRunner.ReportText(report);
 
             Assert.Contains("结果：失败", text);
+            Assert.Contains("发布形态：本机 AOT（A/I 原生，壳自带框架）", text);
             Assert.Contains("已自动回退到迭代前的版本", text);
             Assert.Contains("Worker（A） 0.1.0 → 0.2.0（升版）", text);
             Assert.Contains("步骤：共 2 步，成功 1、失败 1", text);

@@ -24,6 +24,8 @@ namespace OpenLoop.Service.Source
         public bool Ok { get; set; }
         public bool ShellRestarted { get; set; }
         public bool RolledBack { get; set; }
+        /// <summary>本轮选定的发布形态（framework / selfcontained / aot）。</summary>
+        public string PublishMode { get; set; }
 
         /// <summary>计划阶段记录的 A/I 现版本；结果窗口的「退回上一版本」按它退，不按 previous.json（自动回退后那里会指向坏版本）。</summary>
         public Dictionary<string, VersionEntry> Before { get; set; }
@@ -491,7 +493,12 @@ namespace OpenLoop.Service.Source
             string publishMode = null, string[] skipPromote = null)
         {
             plan ??= [];
-            var report = new IterationReport { Workspace = workspace, Version = UpdatedVersionText(plan) };
+            var report = new IterationReport
+            {
+                Workspace = workspace,
+                Version = UpdatedVersionText(plan),
+                PublishMode = Iteration.NormalizeMode(publishMode)
+            };
             string VersionOf(string role) => plan.FirstOrDefault(p => p.Role == role)?.Target ?? "";
             void Add(Iteration.Step step)
             {
@@ -543,7 +550,7 @@ namespace OpenLoop.Service.Source
                 if (!publish.Ok) return Finish(report, false);
                 Iteration.PinSource(publish.Detail, BusRoles.A, VersionOf(BusRoles.A), sourceTree);
 
-                var stage = await Iteration.StageAsync(BusRoles.A, publish.Detail, VersionOf(BusRoles.A), ct);
+                var stage = await Iteration.StageAsync(BusRoles.A, publish.Detail, VersionOf(BusRoles.A), publishMode, ct);
                 Add(stage);
                 if (!stage.Ok) return Finish(report, false);
 
@@ -639,7 +646,7 @@ namespace OpenLoop.Service.Source
             foreach (string role in roles)
             {
                 var previous = before[role];
-                var stage = await Iteration.StageAsync(role, previous.Dir, previous.Version, ct);
+                var stage = await Iteration.StageAsync(role, previous.Dir, previous.Version, previous.PublishMode, ct);
                 steps.Add(stage);
                 progress?.Invoke(stage.ToString());
                 if (!stage.Ok) continue;
@@ -666,6 +673,8 @@ namespace OpenLoop.Service.Source
             var sb = new StringBuilder();
             sb.AppendLine($"版本 {report.Version} · {report.At}");
             sb.AppendLine(report.Ok ? "结果：成功" : "结果：失败");
+            if (!string.IsNullOrWhiteSpace(report.PublishMode))
+                sb.AppendLine("发布形态：" + PublishModeText(report.PublishMode));
             if (report.ShellRestarted) sb.AppendLine("壳：已重启到新版本");
             if (report.RolledBack) sb.AppendLine("已自动回退到迭代前的版本");
 
@@ -692,6 +701,14 @@ namespace OpenLoop.Service.Source
             }
             return sb.ToString().TrimEnd();
         }
+
+        /// <summary>发布形态的用户可读名，与确认窗口的选项同口径。</summary>
+        public static string PublishModeText(string mode) => mode switch
+        {
+            Iteration.AotMode => "本机 AOT（A/I 原生，壳自带框架）",
+            Iteration.SelfContainedMode => "自带框架（各自带运行时）",
+            _ => "框架依赖（需本机装 .NET）"
+        };
 
         /// <summary>步骤名翻成用户能读的话：内部名是 build / publish a / restart i 这类英文短名。</summary>
         private static string StepText(string name)

@@ -33,6 +33,10 @@ namespace OpenLoop.Service.Source
         /// </summary>
         public const string AotMode = "aot";
 
+        /// <summary>发布形态归一：空值就是框架依赖（与 PublishArgs 的默认一致）。</summary>
+        public static string NormalizeMode(string publishMode)
+            => string.IsNullOrWhiteSpace(publishMode) ? FrameworkMode : publishMode.Trim().ToLowerInvariant();
+
         /// <summary>当前机器的可移植 RID（win-x64 / linux-x64 / osx-arm64 …），自带框架发布要用它。</summary>
         public static string RuntimeIdentifier
         {
@@ -252,7 +256,8 @@ namespace OpenLoop.Service.Source
         }
 
         /// <summary>把已发布的目录登记到运行中的 worker；只登记，不重启。</summary>
-        public static Task<Step> StageAsync(string role, string dir, string version, CancellationToken ct = default)
+        public static Task<Step> StageAsync(string role, string dir, string version, string publishMode = null,
+            CancellationToken ct = default)
         {
             string exe = VersionStore.ExePath(dir, role);
             string body = JsonSerializer.Serialize(new
@@ -260,6 +265,7 @@ namespace OpenLoop.Service.Source
                 version = string.IsNullOrWhiteSpace(version) ? Path.GetFileName(dir.TrimEnd('\\', '/')) : version,
                 dir,
                 sha256 = File.Exists(exe) ? Sha256(exe) : "",
+                publishMode = NormalizeMode(publishMode),
                 protocol = BusProtocol.Version
             }, BusProtocol.Json);
             return PostAsync("stage " + role, role, "/bus/stage", body, ct);

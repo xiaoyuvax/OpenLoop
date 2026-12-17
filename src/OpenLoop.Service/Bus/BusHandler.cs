@@ -143,6 +143,7 @@ namespace OpenLoop.Service.Bus
                     : version,
                 Dir = dir,
                 Sha256 = sha,
+                PublishMode = body.PublishMode,
                 At = DateTimeOffset.Now.ToString("O")
             };
 
@@ -290,6 +291,7 @@ namespace OpenLoop.Service.Bus
             public string Version { get; set; }
             public string Dir { get; set; }
             public string Sha256 { get; set; }
+            public string PublishMode { get; set; }
             public int Protocol { get; set; }
         }
 

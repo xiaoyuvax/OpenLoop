@@ -12,6 +12,8 @@ namespace OpenLoop.Service.Shell
         public string Dir { get; set; }
         public string Sha256 { get; set; }
         public string At { get; set; }
+        /// <summary>这份产物怎么发的（framework / selfcontained / aot）；旧登记没有这个字段。</summary>
+        public string PublishMode { get; set; }
     }
 
     /// <summary>被更新方退出前写的交接单：壳读到它就知道该拉起哪个目录。</summary>
@@ -23,6 +25,8 @@ namespace OpenLoop.Service.Shell
         public string Sha256 { get; set; }
         public string RequestedBy { get; set; }
         public string At { get; set; }
+        /// <summary>发布形态，随交接单交给壳写进 current.json（进度/关于窗口据此显示是否 AOT）。</summary>
+        public string PublishMode { get; set; }
 
         public static string PathFor(string role) =>
             System.IO.Path.Combine(AppPaths.RuntimeDir, "update-" + role + ".json");

@@ -571,6 +571,9 @@
   <data name="IterAot" xml:space="preserve">
     <value>本机 AOT</value>
   </data>
+  <data name="IterAotSlowHint" xml:space="preserve">
+    <value>本机 AOT 编译较慢：发布 A/I 各需 1.5～2 分钟，进度会停在「发布」这一步，属正常。</value>
+  </data>
   <data name="IterLog" xml:space="preserve">
     <value>进度</value>
   </data>

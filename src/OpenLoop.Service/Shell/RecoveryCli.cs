@@ -190,6 +190,7 @@ namespace OpenLoop.Service.Shell
                     Version = version,
                     Dir = publish.Detail,
                     Sha256 = Sha256(VersionStore.ExePath(publish.Detail, role)),
+                    PublishMode = Iteration.FrameworkMode,
                     At = DateTimeOffset.Now.ToString("O")
                 });
                 say($"[OK] {role.ToUpperInvariant()} 已换到 {version}（旧文件备份 {backup}）");

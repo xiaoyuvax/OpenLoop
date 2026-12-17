@@ -35,7 +35,8 @@ namespace OpenLoop.Service.Source
                 }
                 Iteration.PinSource(publish.Detail, BusRoles.I, version, sourceTree);
 
-                var stage = await Iteration.StageAsync(BusRoles.I, publish.Detail, version);
+                var stage = await Iteration.StageAsync(BusRoles.I, publish.Detail, version,
+                    Iteration.NormalizeMode(publishMode));
                 if (!stage.Ok)
                 {
                     IterationRunner.WriteLoopResult(stage, version);

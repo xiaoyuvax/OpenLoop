@@ -68,9 +68,23 @@ namespace OpenLoop.App
                 };
                 if (string.IsNullOrWhiteSpace(version))
                     version = DeclaredVersion(node);
-                lines.Add($"{node.Label}：{OrUnknown(version)}");
+                lines.Add($"{node.Label}：{OrUnknown(version)}{PublishModeSuffix(node.Id)}");
             }
             return [.. lines];
+        }
+
+        /// <summary>发布形态后缀：A/I 在 current.json 里记了形态才显示（如「（本机 AOT）」）。</summary>
+        private static string PublishModeSuffix(string role)
+        {
+            if (role != BusRoles.A && role != BusRoles.I) return "";
+            string mode = new VersionStore().Current(role)?.PublishMode;
+            if (string.IsNullOrWhiteSpace(mode)) return "";
+            return "（" + Localization.T(mode switch
+            {
+                Iteration.SelfContainedMode => "IterSelfContained",
+                Iteration.AotMode => "IterAot",
+                _ => "IterFrameworkDependent"
+            }) + "）";
         }
 
         /// <summary>多行版本文本；MainForm.Versions（Puppet）仍用「 | 」连成一行。</summary>

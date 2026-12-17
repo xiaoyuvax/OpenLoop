@@ -191,7 +191,7 @@
 本文早期版本在这里规定 `versions/vN.json`（`{version, parent, origin, commit, binarySha, defSha, genome[], at}`）。**这套文件在参考实现里不存在**，T8 也因此标 Skip。当前实现是：
 
 - `versions/<role>/<version+sha8>/`：每个角色的每份产物各一个目录（`current.json` 记当前跑哪份，只有壳写）。
-- `versions/current.json`：角色 → 当前版本目录与 sha256。
+- `versions/current.json`：角色 → 当前版本目录与 sha256，以及发布形态 `publishMode`（`framework` / `selfcontained` / `aot`；旧登记没有该字段）。
 - `versions/state.json`：运行态版本基准，只有 I 写。
 
 `genome`（§2 术语表里的「基因组」）同样只是设计概念，没有对应文件或字段；实现里等价的东西是 `CHARTER.md` 的不变量 + `ledger.jsonl` 的特征/激活记录 + 源码树快照。
