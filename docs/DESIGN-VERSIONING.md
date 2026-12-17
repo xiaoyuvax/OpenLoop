@@ -30,7 +30,7 @@
 | shellcommon | `src/OpenLoop.Shell.Common/OpenLoop.Shell.Common.csproj` | 无（被嵌入） | 壳共用层，`upstream=service` |
 | a | `src/OpenLoop.A/OpenLoop.A.csproj` | 有 | |
 | i | `src/OpenLoop.I/OpenLoop.I.csproj` | 有 | |
-| wwwroot | `src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj` | 随 A/I 发布 | 可迭代资产节点，`upstream=[a,i]` |
+| wwwroot | `src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj` | 随壳发布（过渡期 A/I 仍带副本） | 可迭代资产节点，过渡期 `upstream=[shell,a,i]`（P4 后 `[shell]`） |
 | openui | `src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj` | 随 A/I 发布 | 同上 |
 | tcf | `src/OpenLoop.Assets/tcf/OpenLoop.Assets.Tcf.csproj` | 随 I 发布 | 无上游（壳只消费资产） |
 | shell | `ShellVersion.props`（App 与 Shell 两个 csproj 都导入） | 有 | **一个号，两种产物** |
@@ -44,7 +44,7 @@ puppetcore → service → { shellcommon, a, i }
 chatflow   → shell
 core       → service
 shell      → service + shellcommon（+ 相关组件）
-wwwroot    → { a, i }        # 资产改动牵动 A/I 审视接口
+wwwroot    → { shell, a, i }  # 过渡期：资产改动牵动壳与 A/I；P4 后收敛为 { shell }
 openui     → { a, i }
 tcf        → （无上游）
 ```

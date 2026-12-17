@@ -51,14 +51,7 @@
           SkipUnchangedFiles="true" />
   </Target>
 
-  <!-- 壳不宿主 Web 界面（A/I 各用自己 backends\wwwroot）；发布时不要把 Service 带过来的 wwwroot 复制到安装根。 -->
-  <Target Name="DropShellWwwRoot" AfterTargets="ComputeFilesToPublish">
-    <ItemGroup>
-      <_ShellWwwRoot Include="@(ResolvedFileToPublish)"
-                     Condition="$([System.String]::Copy('%(RelativePath)').Replace('/','\').StartsWith('wwwroot\'))" />
-      <ResolvedFileToPublish Remove="@(_ShellWwwRoot)" />
-    </ItemGroup>
-  </Target>
+  <!-- 壳进程自己宿主 Web 界面（WebShellHost），静态页随 Service 传递的 wwwroot 一起发布到安装根。 -->
 
   <ItemGroup>
     <Using Include="OpenLoop.Service.Config" />

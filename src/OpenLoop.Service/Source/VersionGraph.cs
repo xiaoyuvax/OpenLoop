@@ -52,11 +52,11 @@ namespace OpenLoop.Service.Source
                     "src/OpenLoop.A/OpenLoop.A.csproj", Dependencies(specs, "src/OpenLoop.A", "service")),
                 new("i", "Loop（I）", root, "src/OpenLoop.I",
                     "src/OpenLoop.I/OpenLoop.I.csproj", Dependencies(specs, "src/OpenLoop.I", "service")),
-                // 三个可迭代资产库：各自独立 csproj、独立版本号。wwwroot/openui 的 upstream=[a,i]
-                // （A/I 升版时被强制审视接口是否仍匹配），tcf 无上游（壳只消费资产、不依赖程序集）。
+                // 三个可迭代资产库：各自独立 csproj、独立版本号。wwwroot 过渡期 upstream=[shell,a,i]
+                // （A/I 还带 Web 回退与副本，P4 移除后收敛为 [shell]）；openui 仍为 [a,i]；tcf 无上游。
                 new("wwwroot", "Web 壳资产", root, "src/OpenLoop.Assets/wwwroot",
                     "src/OpenLoop.Assets/wwwroot/OpenLoop.Assets.WwwRoot.csproj",
-                    Dependencies(specs, "src/OpenLoop.Assets/wwwroot", "a", "i")),
+                    Dependencies(specs, "src/OpenLoop.Assets/wwwroot", "shell", "a", "i")),
                 new("openui", "openui 资产", root, "src/OpenLoop.Assets/openui",
                     "src/OpenLoop.Assets/openui/OpenLoop.Assets.OpenUi.csproj",
                     Dependencies(specs, "src/OpenLoop.Assets/openui", "a", "i")),

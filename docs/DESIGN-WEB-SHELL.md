@@ -1,6 +1,6 @@
 # 设计：Web 宿主迁到壳进程（立项）
 
-> 状态：**设计，部分实现**（P2 设置写归壳已落盘，未换版验证）。日期：2026-12-17。
+> 状态：**设计，P2/P3 已落盘（未换版验证）**（P2 设置写归壳、P3 wwwroot 随壳发布与过渡期上游 `[shell,a,i]`）；P4 待至少隔一版后清理。日期：2026-12-17。
 > 关联：`docs/DESIGN-DUAL-PROCESS.md`（§6 现状：一套 wwwroot 两个宿主）、`docs/DESIGN-BOT-MODE.md`、`docs/DESIGN-ASSET-OWNERSHIP.md`（§2.1 壳不宿主 Web UI 的旧结论）、`docs/DESIGN-SETTINGS.md`（配置单写入口）、`docs/ARCHITECTURE.md` §13、`charter.md` §1。
 > 原则：壳归壳、A/I 归 agent；WinForms 壳与无头壳是同一份壳实现的两种形态，能力可互相替换，差异只在有无界面。
 
@@ -143,8 +143,8 @@
 |---|---|---|
 | P1 | `WebShellHost` 只读代理：静态页 + capabilities + `/api/sessions*`、`/api/loop/*` 代理；设置写暂留 A/I；链式 `CaptureResolver` | 壳打印地址并起端口；浏览器打开能列会话/发消息；A 未起返回 503；WinForms Puppet 截图与 Web 页面截图并存 |
 | P2（已实现，未换版验证） | 设置写归壳：`/api/settings*`、`/api/image-profile`、模型/上下文/auto 副作用由壳处理，A/I 仅无活壳 Web 时回退；Bot 作用域走覆盖层 | Bot Web 改设置只动 `.openloop/settings.json`；全局 settings mtime 不变；并发改不丢（`DESIGN-SETTINGS` 测试） |
-| P3 | 资产与版本：`wwwroot` 上游双写 `[shell,a,i]` → 删 `DropShellWwwRoot` → 发布带资产；同步 `DESIGN-ASSET-OWNERSHIP.md` | 壳发布目录含 `wwwroot/`；改 wwwroot 文件触发壳版本节点变化（A/I 过渡期同样） |
-| P4 | 清理：A/I 移除 `WebUiHandler`/`WebPuppet`/`SettingsApiHandler` 与 `wwwroot` 发布（至少隔一版）；`LoopProxyHandler` 收敛为共用 `ApiProxyHandler`；版本图收敛 `[shell]` | A/I 端口不再响应 `/` 与 `/api/settings`；旧壳二进制不再有 Web 回退需求 |
+| P3（已落盘，未换版验证） | 资产与版本：`wwwroot` 上游双写 `[shell,a,i]` → 删 `DropShellWwwRoot` → 发布带资产；同步 `DESIGN-ASSET-OWNERSHIP.md` | 壳发布目录含 `wwwroot/`；改 wwwroot 文件触发壳版本节点变化（A/I 过渡期同样） |
+| P4（待做，需与 P3 隔至少一版） | 清理：A/I 移除 `WebUiHandler`/`WebPuppet`/`SettingsApiHandler` 与 `wwwroot` 发布；`LoopProxyHandler` 收敛为共用 `ApiProxyHandler`；版本图收敛 `[shell]` | A/I 端口不再响应 `/` 与 `/api/settings`；旧壳二进制不再有 Web 回退需求 |
 | P5 | 壳入口体验：WinForms「在浏览器打开」、URL 复制、端口冲突提示、文档同步（`ARCHITECTURE.md` §13、`DESIGN-DUAL-PROCESS.md` §6 注明现状被取代） | 人工打开 URL 可用；文档复核 |
 
 ## 8. 测试清单
