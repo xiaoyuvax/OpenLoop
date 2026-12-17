@@ -189,7 +189,11 @@ namespace OpenLoop.Service.Web
                     .Select(n => new LineageNode
                     {
                         Id = n.Id, Role = n.Role ?? "", Workspace = n.Workspace ?? "",
-                        Title = n.Title ?? "", ActiveAt = n.ActiveAt
+                        Title = n.Title ?? "", ActiveAt = n.ActiveAt,
+                        State = n.State ?? "", Model = n.Model ?? "", Steps = n.Steps,
+                        Waiting = n.Waiting, CollabWaiting = n.CollabWaiting,
+                        Sleeping = n.Sleeping, Failed = n.Failed, Pinned = n.Pinned,
+                        Kind = n.Kind ?? "", Purpose = n.Purpose ?? ""
                     });
                 var graph = SessionLineageGraph.Build(nodes, SessionLineage.All());
                 return Json(req, new
@@ -197,7 +201,11 @@ namespace OpenLoop.Service.Web
                     nodes = graph.Nodes.Select(n => new
                     {
                         id = n.Id, role = n.Role, workspace = n.Workspace,
-                        title = n.Title, activeAt = n.ActiveAt
+                        title = n.Title, activeAt = n.ActiveAt,
+                        state = n.State, model = n.Model, steps = n.Steps,
+                        waiting = n.Waiting, collabWaiting = n.CollabWaiting,
+                        sleeping = n.Sleeping, failed = n.Failed, pinned = n.Pinned,
+                        kind = n.Kind, purpose = n.Purpose
                     }),
                     edges = graph.Edges.Select(e => new { from = e.From, to = e.To, purpose = e.Purpose }),
                     dropped = graph.Dropped
@@ -634,6 +642,16 @@ namespace OpenLoop.Service.Web
             public string Workspace { get; set; }
             public string Title { get; set; }
             public DateTime ActiveAt { get; set; }
+            public string State { get; set; }
+            public string Model { get; set; }
+            public int Steps { get; set; }
+            public int Waiting { get; set; }
+            public int CollabWaiting { get; set; }
+            public bool Sleeping { get; set; }
+            public bool Failed { get; set; }
+            public bool Pinned { get; set; }
+            public string Kind { get; set; }
+            public string Purpose { get; set; }
         }
 
         private sealed class SessionsRequest

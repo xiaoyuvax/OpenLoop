@@ -4056,6 +4056,12 @@ Running sessions and Loop rounds will be stopped.</value>
   <data name="打开工作区" xml:space="preserve">
     <value>Open workspace</value>
   </data>
+  <data name="打开" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="关闭页面" xml:space="preserve">
+    <value>Close page</value>
+  </data>
   <data name="前往会话" xml:space="preserve">
     <value>Go to session</value>
   </data>

@@ -106,6 +106,9 @@ namespace OpenLoop.Service.Loop
         public DateTimeOffset LastActiveAt { get; set; }
         public string Parent { get; set; }
 
+        /// <summary>派生用途（lineage：fork / btw / collab …）：界面据此区分分叉与旁路图标。</summary>
+        public string Purpose { get; set; } = "";
+
         /// <summary>
         /// 本地限流拦下请求的次数（每拦一次 +1）：界面拿它判断有没有新的限流要弹通知。
         /// 只在配置了「次/分」的模型上才会增长。
@@ -818,7 +821,8 @@ namespace OpenLoop.Service.Loop
             BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
-            Parent = ParentOf(session.Id)
+            Parent = ParentOf(session.Id),
+            Purpose = PurposeOf(session.Id)
         };
 
         private LoopSessionSnapshot snapshot(Session session)
@@ -875,6 +879,7 @@ namespace OpenLoop.Service.Loop
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
             Parent = ParentOf(session.Id),
+            Purpose = PurposeOf(session.Id),
             Turns = session.Turns.Select(t => new LoopTurn
             {
                 User = t.User,

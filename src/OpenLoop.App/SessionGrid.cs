@@ -349,6 +349,9 @@ namespace OpenLoop.App
         /// <summary>批量「关闭」：会话的标签页 / 平铺方块 / 独立窗口由宿主分别收掉（会话与任务继续）。</summary>
         internal event Action<object> CloseRequested;
 
+        /// <summary>行右键「置顶」：把会话收进平铺视图并固定到首位（表格行随之 PinnedColor 高亮）。</summary>
+        internal event Action<object> PinRequested;
+
         internal void Initialize()
         {
             if (_ready) return;
@@ -481,6 +484,7 @@ namespace OpenLoop.App
                     Live = session,
                     IsBot = session.IsBot,
                     IsSideWork = session.IsSideWork,
+                    Purpose = session.Purpose,
                     Pinned = IsPinned?.Invoke(session.Id) ?? false,
                     Relation = Relation?.Invoke(session.Id) ?? "",
                     Selected = _checked.Contains(session.Id)
@@ -513,6 +517,8 @@ namespace OpenLoop.App
                     LiveLoopView = view,
                     Pinned = IsPinned?.Invoke("loop:" + loop.SessionId) ?? false,
                     Relation = Relation?.Invoke(loop.SessionId) ?? "",
+                    Purpose = view?.Purpose
+                        ?? global::OpenLoop.Service.Storage.SessionLineage.Get(loop.SessionId)?.Purpose ?? "",
                     Selected = _checked.Contains("loop:" + loop.SessionId)
                 };
                 rows.Add(row);
@@ -830,7 +836,8 @@ namespace OpenLoop.App
         {
             if (row == null) return new AntdUI.CellButton("state", "");
             string icon = SessionVisuals.Icon(row.VisualKind, row.State, row.Series == "loop",
-                row.Live?.IsSideWork ?? row.IsSideWork, phase, isBot: row.Live?.IsBot ?? row.IsBot);
+                row.Live?.IsSideWork ?? row.IsSideWork, phase, isBot: row.Live?.IsBot ?? row.IsBot,
+                purpose: row.Purpose);
             // 文案复用会话页徽标同一批本地化键，不另造新键
             string text = row.Waiting > 0
                 ? string.Format(Localization.T(row.State == SessionState.Running
@@ -926,11 +933,62 @@ namespace OpenLoop.App
                 HitRequested?.Invoke(hit.Owner, hit.Hit);
                 return;
             }
-            if (e?.Record is not Row row || e.Button != MouseButtons.Left) return;
+            if (e?.Record is not Row row) return;
+            if (e.Button == MouseButtons.Right)
+            {
+                if (e.Column is AntdUI.ColumnCheck) return;
+                ShowRowMenu(row);
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
             if (e.Column is AntdUI.ColumnCheck) return;
             if (e.Column is { Key: "Actions" }) return;
             if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;
             OpenRow(row);
+        }
+
+        /// <summary>
+        /// 行右键菜单：操作列的冗余入口（置顶 / 打开工作区 / 前往会话 / 停止 / 关闭页面）。
+        /// 「置顶」把会话收进平铺视图并固定到首位，行高亮随平铺置顶状态同步；用分隔线分组。
+        /// </summary>
+        private void ShowRowMenu(Row row)
+        {
+            if (row == null || IsDisposed) return;
+            bool canStop = row.State == SessionState.Running;
+            bool pinned = row.Pinned;
+            var items = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>
+            {
+                // 置顶：固定到首位（平铺置顶同色高亮）。会话已置顶时给「取消固定」。
+                new AntdUI.ContextMenuStripItem(Localization.T(pinned ? "取消固定" : "固定到首位")) { ID = "pin" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("打开工作区")) { ID = "workspace" },
+                new AntdUI.ContextMenuStripItem(Localization.T("前往会话")) { ID = "open" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("停止")) { ID = "stop", Enabled = canStop },
+                new AntdUI.ContextMenuStripItem(Localization.T("关闭页面")) { ID = "close" }
+            };
+            // 菜单锚在表格上：回调里可能把会话收进平铺视图（行会消失），别让锚变成已销毁的控件
+            var config = new AntdUI.ContextMenuStrip.Config(_table, chosen => OnRowMenu(row, chosen?.ID), items.ToArray())
+            {
+                PaddRatio = [0.7f, 0.2f]
+            };
+            config.SetGap(0.12f);
+            AntdUI.ContextMenuStrip.open(config);
+        }
+
+        private void OnRowMenu(Row row, string id)
+        {
+            switch (id)
+            {
+                case "pin":
+                    PinRequested?.Invoke(row.Owner);
+                    RefreshRows();
+                    break;
+                case "workspace": OpenWorkspace(row.Workspace); break;
+                case "open": OpenRow(row); break;
+                case "stop": StopRow(row); break;
+                case "close": CloseRequested?.Invoke(row.Owner); break;
+            }
         }
 
         private void OpenRow(Row row)
@@ -1070,6 +1128,7 @@ namespace OpenLoop.App
             }
             public bool IsBot;
             public bool IsSideWork;
+            public string Purpose { get; set; } = "";
 
             /// <summary>全文搜索命中的子行（挂在标题列的树形子行上）：空/不搜索时没有子行。</summary>
             public List<object> SearchRows { get; set; }

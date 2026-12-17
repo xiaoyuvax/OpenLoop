@@ -117,6 +117,7 @@ namespace OpenLoop.App
             _canvas = new GraphCanvas { Dock = DockStyle.Fill };
             _canvas.OpenRequested += (id, role) => OpenRequested?.Invoke(id, role);
             _canvas.DmRequested += (host, agent, seq) => DmRequested?.Invoke(host, agent, seq);
+            _canvas.MenuCommand += (node, cmd) => MenuCommand?.Invoke(node, cmd);
             _swPrivate.CheckedChanged += (_, _) =>
             {
                 _canvas.ShowPrivate = _swPrivate.Checked;
@@ -143,6 +144,9 @@ namespace OpenLoop.App
 
         /// <summary>点了某条私信虚线：宿主打开对应的 [Puppet] 会话并滚到那条消息。</summary>
         internal event Action<string, string, long> DmRequested;
+
+        /// <summary>会话节点右键菜单：宿主按命令（open / workspace / close / stop）执行。</summary>
+        internal event Action<LineageNode, string> MenuCommand;
 
         /// <summary>私信开关被用户拨动（宿主把选择存档）。</summary>
         internal event Action<bool> PrivateToggled;
@@ -332,6 +336,7 @@ namespace OpenLoop.App
 
             internal event Action<string, string> OpenRequested;
             internal event Action<string, string, long> DmRequested;
+            internal event Action<LineageNode, string> MenuCommand;
 
             internal bool ShowPrivate
             {
@@ -387,7 +392,15 @@ namespace OpenLoop.App
                         StateText = parts.StateText,
                         StateColor = parts.StateColor,
                         Color = Ink(Palette[(colors.TryGetValue(place.Id, out int slot) ? slot : 0) % Palette.Length]),
-                        IsLoop = isLoop
+                        IsLoop = isLoop,
+                        Kind = node?.Kind ?? "",
+                        Purpose = node?.Purpose ?? "",
+                        State = ParseState(node?.State),
+                        Waiting = node?.Waiting ?? 0,
+                        CollabWaiting = node?.CollabWaiting ?? 0,
+                        Sleeping = node?.Sleeping ?? false,
+                        Failed = node?.Failed ?? false,
+                        Pinned = node?.Pinned ?? false
                     };
                     _visuals.Add(visual);
                     _byId[place.Id] = visual;
@@ -526,8 +539,18 @@ namespace OpenLoop.App
             {
                 base.OnMouseUp(e);
                 if (Capture) Capture = false;
-                // 双击时第二次抬起 e.Clicks=2：只认第一次，别连开两次会话页
-                if (!_dragged && e.Clicks <= 1)
+                if (_dragged) { _dragVisual = null; _dragDm = null; return; }
+                // 右键点会话节点：弹节点菜单，不打开会话
+                if (e.Button == MouseButtons.Right && _dragVisual != null)
+                {
+                    if (_meta.TryGetValue(_dragVisual.Id, out var node) && node != null)
+                        ShowNodeMenu(e.Location, node);
+                    _dragVisual = null;
+                    _dragDm = null;
+                    return;
+                }
+                // 左键才打开会话；双击时第二次抬起 e.Clicks=2：只认第一次，别连开两次会话页
+                if (e.Button == MouseButtons.Left && e.Clicks <= 1)
                 {
                     if (_dragVisual != null)
                     {
@@ -541,6 +564,32 @@ namespace OpenLoop.App
                 }
                 _dragVisual = null;
                 _dragDm = null;
+            }
+
+            /// <summary>右键会话节点：弹出节点菜单（打开 / 打开工作区 / 关闭页面 / 停止），配色用平铺视图「固定到首位」。</summary>
+            private void ShowNodeMenu(Point location, LineageNode node)
+            {
+                var pin = SessionVisuals.PinnedColor;
+                var items = new List<AntdUI.IContextMenuStripItem>
+                {
+                    new AntdUI.ContextMenuStripItem(Localization.T("打开")) { ID = "open", Fore = pin },
+                    new AntdUI.ContextMenuStripItem(Localization.T("打开工作区")) { ID = "workspace", Fore = pin },
+                    new AntdUI.ContextMenuStripItemDivider(),
+                    new AntdUI.ContextMenuStripItem(Localization.T("关闭页面")) { ID = "close" },
+                    new AntdUI.ContextMenuStripItem(Localization.T("停止")) { ID = "stop" },
+                };
+                var config = new AntdUI.ContextMenuStrip.Config(this, chosen => OnNodeMenu(node, chosen?.ID), items.ToArray())
+                {
+                    PaddRatio = [0.7f, 0.2f]
+                };
+                config.SetGap(0.12f);
+                AntdUI.ContextMenuStrip.open(config);
+            }
+
+            private void OnNodeMenu(LineageNode node, string id)
+            {
+                if (node == null || string.IsNullOrWhiteSpace(id)) return;
+                MenuCommand?.Invoke(node, id);
             }
 
             protected override void OnMouseWheel(MouseEventArgs e)
@@ -559,6 +608,193 @@ namespace OpenLoop.App
             {
                 base.OnMouseDoubleClick(e);
                 if (HitTest(e.Location) == null) Fit();
+            }
+
+            /// <summary>
+            /// 节点徽标（与标签页/平铺/表格同一套 SessionVisuals 判据）：
+            /// 形状 = 会话类型/衍生用途（Worker 状态点 · Loop 同心圆 · 分叉枝形 · 旁路绕行 · Bot 机器人），
+            /// 状态改形态（睡眠 zzZ、等待时钟、协作协作图标、异常/停止方停、结束/置顶原形）与颜色。
+            /// </summary>
+            private void DrawBadge(Graphics graphics, Visual visual, float cx, float cy, float r)
+            {
+                var kind = SessionVisuals.KindOf(visual.State, visual.Sleeping, visual.Waiting,
+                    visual.CollabWaiting, visual.Failed, visual.Pinned);
+                Color color = BadgeColor(visual, kind);
+                float thick = Math.Max(1F, Dip(1.6F)) / _scale;
+
+                if (graphics.SmoothingMode != SmoothingMode.AntiAlias)
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+                switch (kind)
+                {
+                    case SessionVisualKind.Sleeping:
+                        DrawZzz(graphics, visual, cx, cy, r, UiStyle.Sleep);
+                        return;
+                    case SessionVisualKind.Abnormal:
+                        DrawStopBar(graphics, cx, cy, r, UiStyle.Error, thick);
+                        return;
+                    case SessionVisualKind.Stopped:
+                        DrawStopBar(graphics, cx, cy, r, UiStyle.Muted, thick);
+                        return;
+                    case SessionVisualKind.Waiting:
+                        DrawClock(graphics, cx, cy, r, StateOf(visual).Ink, thick);
+                        return;
+                    case SessionVisualKind.Collab:
+                        DrawCollab(graphics, cx, cy, r, visual.IsLoop ? UiStyle.Loop : UiStyle.Accent);
+                        return;
+                }
+
+                // 运行中 / 结束 / 置顶 / 空闲：按类型/用途画形状，颜色按状态
+                string shape = ShapeTemplate(visual);
+                if (shape == UiIcons.Loop) { DrawLoopRing(graphics, cx, cy, r, color, thick); return; }
+                if (shape == UiIcons.Branch) { DrawBranch(graphics, cx, cy, r, color, thick); return; }
+                if (shape == UiIcons.Btw) { DrawBtw(graphics, cx, cy, r, color, thick); return; }
+                if (shape == UiIcons.Bot) { DrawBot(graphics, cx, cy, r, color); return; }
+                DrawDot(graphics, cx, cy, r, color);
+            }
+
+            private static string ShapeTemplate(Visual visual)
+            {
+                if (string.Equals(visual.Kind, "bot", StringComparison.OrdinalIgnoreCase)) return UiIcons.Bot;
+                if (string.Equals(visual.Purpose, SessionLineage.Fork, StringComparison.OrdinalIgnoreCase))
+                    return UiIcons.Branch;
+                if (string.Equals(visual.Purpose, SessionLineage.Btw, StringComparison.OrdinalIgnoreCase))
+                    return UiIcons.Btw;
+                return visual.IsLoop ? UiIcons.Loop : UiIcons.DotShape;
+            }
+
+            private static Color BadgeColor(Visual visual, SessionVisualKind kind)
+            {
+                var (_, ink) = StateOf(visual);
+                return kind switch
+                {
+                    SessionVisualKind.Running => visual.IsLoop ? UiStyle.Loop : ink,
+                    SessionVisualKind.Done => ink,
+                    SessionVisualKind.Pinned => UiStyle.Accent,
+                    SessionVisualKind.Idle => ink,
+                    _ => ink
+                };
+            }
+
+            private static (string Text, Color Ink) StateOf(Visual visual) => visual switch
+            {
+                { Sleeping: true } => (Localization.T("睡眠"), UiStyle.Sleep),
+                { Failed: true } => (Localization.T("已中断"), UiStyle.Error),
+                { State: SessionState.Running } => (Localization.T("运行中"), UiStyle.Accent),
+                { State: SessionState.Waiting } => (Localization.T("等待回调"), UiStyle.Wait),
+                { State: SessionState.Done } => (Localization.T("已结束"), UiStyle.Success),
+                { State: SessionState.Interrupted } => (Localization.T("已中断"), UiStyle.Error),
+                _ => (Localization.T("空闲"), UiStyle.Muted)
+            };
+
+            private void DrawDot(Graphics graphics, float cx, float cy, float r, Color color)
+            {
+                using var brush = new SolidBrush(color);
+                graphics.FillEllipse(brush, cx - r, cy - r, r * 2, r * 2);
+            }
+
+            private void DrawLoopRing(Graphics graphics, float cx, float cy, float r, Color color, float thick)
+            {
+                using var pen = new Pen(color, thick);
+                graphics.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
+                graphics.DrawEllipse(pen, cx - r * 0.55F, cy - r * 0.55F, r * 1.1F, r * 1.1F);
+            }
+
+            private void DrawBranch(Graphics graphics, float cx, float cy, float r, Color color, float thick)
+            {
+                // 主干竖线 + 向右分出的枝（与 UiIcons.Branch 同形）
+                using var pen = new Pen(color, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLine(pen, cx - r * 0.7F, cy - r, cx - r * 0.7F, cy + r);
+                using var path = new GraphicsPath();
+                path.AddLine(cx - r * 0.7F, cy - r * 0.1F, cx, cy - r * 0.1F);
+                path.AddLine(cx, cy - r * 0.1F, cx + r * 0.7F, cy - r * 0.8F);
+                graphics.DrawPath(pen, path);
+                using var brush = new SolidBrush(color);
+                float d = Math.Max(1.5F, r * 0.55F);
+                graphics.FillEllipse(brush, cx + r * 0.7F - d / 2, cy - r * 0.8F - d / 2, d, d);
+            }
+
+            private void DrawBtw(Graphics graphics, float cx, float cy, float r, Color color, float thick)
+            {
+                // 主线绕开的一支：折线（与 UiIcons.Btw 同形）
+                using var pen = new Pen(color, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                var points = new[]
+                {
+                    new PointF(cx - r, cy - r * 0.9F), new PointF(cx - r * 0.3F, cy - r * 0.9F),
+                    new PointF(cx - r * 0.3F, cy - r * 0.1F), new PointF(cx + r * 0.5F, cy - r * 0.1F)
+                };
+                graphics.DrawLines(pen, points);
+                using var brush = new SolidBrush(color);
+                float d = Math.Max(1.5F, r * 0.55F);
+                graphics.FillEllipse(brush, cx + r * 0.5F - d / 2, cy - r * 0.1F - d / 2, d, d);
+            }
+
+            private void DrawBot(Graphics graphics, float cx, float cy, float r, Color color)
+            {
+                // 机器人：方头 + 两眼
+                float thick = Math.Max(1F, Dip(1.5F)) / _scale;
+                using var pen = new Pen(color, thick);
+                using (var head = RoundedPath(new RectangleF(cx - r, cy - r * 0.8F, r * 2, r * 1.6F), r * 0.3F, 0, 0))
+                    graphics.DrawPath(pen, head);
+                using var brush = new SolidBrush(color);
+                graphics.FillEllipse(brush, cx - r * 0.45F - r * 0.18F, cy - r * 0.3F, r * 0.36F, r * 0.36F);
+                graphics.FillEllipse(brush, cx + r * 0.45F - r * 0.18F, cy - r * 0.3F, r * 0.36F, r * 0.36F);
+                graphics.DrawLine(pen, cx, cy - r * 0.8F, cx, cy - r * 1.2F);
+            }
+
+            private void DrawClock(Graphics graphics, float cx, float cy, float r, Color ink, float thick)
+            {
+                using var ring = new Pen(UiStyle.Wait, thick);
+                graphics.DrawEllipse(ring, cx - r, cy - r, r * 2, r * 2);
+                using var hand = new Pen(ink, Math.Max(1.2F, thick)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLine(hand, cx, cy, cx, cy - r * 0.6F);
+                graphics.DrawLine(hand, cx, cy, cx + r * 0.5F, cy + r * 0.3F);
+            }
+
+            private void DrawStopBar(Graphics graphics, float cx, float cy, float r, Color color, float thick)
+            {
+                using var pen = new Pen(color, Math.Max(1.4F, thick * 1.3F)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLine(pen, cx - r * 0.7F, cy - r * 0.7F, cx + r * 0.7F, cy + r * 0.7F);
+                graphics.DrawLine(pen, cx - r * 0.7F, cy + r * 0.7F, cx + r * 0.7F, cy - r * 0.7F);
+            }
+
+            private void DrawCollab(Graphics graphics, float cx, float cy, float r, Color color)
+            {
+                // 协作：两个小人（与 UiIcons.Collab 同形）
+                using var brush = new SolidBrush(color);
+                graphics.FillEllipse(brush, cx - r * 0.9F, cy - r * 0.9F, r * 0.8F, r * 0.8F);
+                graphics.FillEllipse(brush, cx + r * 0.1F, cy - r * 0.9F, r * 0.8F, r * 0.8F);
+                using var path = new GraphicsPath();
+                path.AddArc(cx - r * 1.05F, cy + r * 0.05F, r * 1.2F, r * 1.0F, 180, 180);
+                path.CloseFigure();
+                graphics.FillPath(brush, path);
+                using var path2 = new GraphicsPath();
+                path2.AddArc(cx + r * 0.05F, cy + r * 0.05F, r * 1.2F, r * 1.0F, 180, 180);
+                path2.CloseFigure();
+                graphics.FillPath(brush, path2);
+            }
+
+            private void DrawZzz(Graphics graphics, Visual visual, float cx, float cy, float r, Color color)
+            {
+                // zzZ：三笔折线（与 UiIcons.Sleep 同形），只画在徽标内
+                float s = r * 0.9F;
+                using var pen = new Pen(color, Math.Max(1.2F, Dip(1.4F)) / _scale)
+                    { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLines(pen, new[]
+                {
+                    new PointF(cx - s, cy - s), new PointF(cx - s * 0.4F, cy - s),
+                    new PointF(cx - s, cy - s * 0.3F), new PointF(cx - s * 0.4F, cy - s * 0.3F)
+                });
+                graphics.DrawLines(pen, new[]
+                {
+                    new PointF(cx, cy - s * 0.3F), new PointF(cx + s * 0.6F, cy - s * 0.3F),
+                    new PointF(cx, cy + s * 0.4F), new PointF(cx + s * 0.6F, cy + s * 0.4F)
+                });
+                graphics.DrawLines(pen, new[]
+                {
+                    new PointF(cx + s * 0.8F, cy - s), new PointF(cx + r, cy - s),
+                    new PointF(cx + s * 0.8F, cy - s * 0.5F), new PointF(cx + r, cy - s * 0.5F)
+                });
             }
 
             private void DrawNode(Graphics graphics, Visual visual)
@@ -581,30 +817,13 @@ namespace OpenLoop.App
                     using (var pen = new Pen(visual.Color, Math.Max(1F, Dip(1.4F)) / _scale)) graphics.DrawPath(pen, body);
                 }
 
-                // 会话类型徽标：worker = 实心圆点，loop = 同心圆环（与标签栏图标一致）。
-                // 颜色用关系色（Loop 本就是紫，Worker 即所在 lineage 色），深色主题下关系色已提亮。
+                // 会话徽标：形状 = 会话类型/衍生用途（Worker 状态点、Loop 同心圆、分叉枝形、旁路绕行、Bot 机器人），
+                // 颜色与形态再按状态改（运行呼吸、等待时钟、协作协作图标、睡眠 zzZ、异常/停止方停、结束绿点）。
+                // 判定与配色全走 <see cref="SessionVisuals"/>，与标签页/平铺/表格同一套。
                 float badgeR = Dip(5F);
                 float badgeX = rect.X + Dip(12F);
                 float badgeY = rect.Y + rect.Height / 2;
-                using (var badgeBrush = new SolidBrush(visual.Color))
-                {
-                    if (visual.IsLoop)
-                    {
-                        // 同心圆环：外环 + 内环，中间留空（复刻 UiIcons.Loop 的形状）。
-                        using (var pen = new Pen(visual.Color, Math.Max(1F, Dip(1.6F)) / _scale))
-                        {
-                            graphics.DrawEllipse(pen, badgeX - badgeR, badgeY - badgeR,
-                                badgeR * 2, badgeR * 2);
-                            graphics.DrawEllipse(pen, badgeX - badgeR * 0.55F, badgeY - badgeR * 0.55F,
-                                badgeR * 1.1F, badgeR * 1.1F);
-                        }
-                    }
-                    else
-                    {
-                        graphics.FillEllipse(badgeBrush, badgeX - badgeR, badgeY - badgeR,
-                            badgeR * 2, badgeR * 2);
-                    }
-                }
+                DrawBadge(graphics, visual, badgeX, badgeY, badgeR);
 
                 float gap = Dip(2F);
                 float blockGap = Dip(4F);
@@ -874,15 +1093,16 @@ namespace OpenLoop.App
             }
 
             /// <summary>状态机器词 → 界面文案 + 状态色（与表格/标签页同一套说法与配色）。</summary>
-            private static (string Text, Color Ink) StateOf(LineageNode node)
-                => (node?.State ?? "").Trim().ToLowerInvariant() switch
-                {
-                    "running" => (Localization.T("运行中"), UiStyle.Accent),
-                    "waiting" => (Localization.T("等待回调"), UiStyle.Wait),
-                    "done" => (Localization.T("已结束"), UiStyle.Success),
-                    "interrupted" => (Localization.T("已中断"), UiStyle.Error),
-                    _ => (Localization.T("空闲"), UiStyle.Muted)
-                };
+            private static (string Text, Color Ink) StateOf(LineageNode node) => node switch
+            {
+                { Sleeping: true } => (Localization.T("睡眠"), UiStyle.Sleep),
+                { Failed: true } => (Localization.T("已中断"), UiStyle.Error),
+                { State: "running" } => (Localization.T("运行中"), UiStyle.Accent),
+                { State: "waiting" } => (Localization.T("等待回调"), UiStyle.Wait),
+                { State: "done" } => (Localization.T("已结束"), UiStyle.Success),
+                { State: "interrupted" } => (Localization.T("已中断"), UiStyle.Error),
+                _ => (Localization.T("空闲"), UiStyle.Muted)
+            };
 
             private SizeF MeasureText(string text, Font font)
             {
@@ -989,7 +1209,25 @@ namespace OpenLoop.App
                 public Color Color;
                 /// <summary>会话类型徽标：worker = 实心圆点，loop = 同心圆环（与标签栏/平铺的图标一致）。</summary>
                 public bool IsLoop;
+                public string Kind;
+                public string Purpose;
+                public SessionState State;
+                public int Waiting;
+                public int CollabWaiting;
+                public bool Sleeping;
+                public bool Failed;
+                public bool Pinned;
             }
+
+            /// <summary>节点上的状态机器词（running/waiting/done/interrupted/idle）转回 <see cref="SessionState"/>。</summary>
+            private static SessionState ParseState(string token) => (token ?? "").Trim().ToLowerInvariant() switch
+            {
+                "running" => SessionState.Running,
+                "waiting" => SessionState.Waiting,
+                "done" => SessionState.Done,
+                "interrupted" => SessionState.Interrupted,
+                _ => SessionState.Idle
+            };
 
             /// <summary>一条待画的私信：两端节点、发送方颜色、拱起量、线上文字，以及点击时要打开的板/会话/消息。</summary>
             private sealed class DmVisual

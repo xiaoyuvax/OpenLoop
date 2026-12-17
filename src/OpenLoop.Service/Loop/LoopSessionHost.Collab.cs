@@ -37,6 +37,10 @@ namespace OpenLoop.Service.Loop
             lock (_lock) return _collabParent.TryGetValue(sessionId, out string parent) ? parent : null;
         }
 
+        /// <summary>派生用途（fork / btw / collab …）：从头像与关系视图读，空 = 普通会话。</summary>
+        private static string PurposeOf(string sessionId)
+            => string.IsNullOrWhiteSpace(sessionId) ? "" : SessionLineage.Get(sessionId)?.Purpose ?? "";
+
         /// <summary>按任务清单起协作会话：同工作区、平级；reuse 时把发起方已完成的轮次拷过去复用前缀缓存。</summary>
         public string StartCollab(string initiatorId, IReadOnlyList<CollabTask> tasks)
         {

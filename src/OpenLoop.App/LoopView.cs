@@ -750,6 +750,15 @@ namespace OpenLoop.App
         internal string BackgroundSig { get; set; } = "";
         internal string Title => LoopIndex.Title(_workspace, _sessionId);
 
+        /// <summary>派生用途（SessionLineage.Purpose）：fork / btw 等，图标据此区分分叉与旁路。</summary>
+        internal string Purpose => global::OpenLoop.Service.Storage.SessionLineage.Get(_sessionId)?.Purpose ?? "";
+
+        internal bool IsFork => string.Equals(Purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,
+            StringComparison.OrdinalIgnoreCase);
+
+        internal bool IsBtw => string.Equals(Purpose, global::OpenLoop.Service.Storage.SessionLineage.Btw,
+            StringComparison.OrdinalIgnoreCase);
+
         /// <summary>宿主注入：点会话通知回到本 Loop 会话的页面（页签已关掉就重新挂上）。</summary>
         internal Func<bool> ActivatePage { get; set; }
 

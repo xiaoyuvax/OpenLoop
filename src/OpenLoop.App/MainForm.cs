@@ -2628,6 +2628,8 @@ namespace OpenLoop.App
                     : global::OpenLoop.Service.Sessions.SessionModes.Worker
             };
             session.CustomTitle = title;
+            if (!string.IsNullOrWhiteSpace(sessionId))
+                session.Purpose = SessionLineage.Get(sessionId)?.Purpose ?? "";
             // 旁路会话：标题由 Title getter 统一拼「旁路 ·」前缀，这里存原始内容（去掉已带的前缀，避免恢复时重复拼）
             if (isSideWork && !string.IsNullOrWhiteSpace(title))
             {
@@ -3187,6 +3189,8 @@ namespace OpenLoop.App
                 source.View?.Model, source.View?.Effort);
             LinkSession(session.Id, "worker", session.Workspace,
                 source.Id, "worker", source.Workspace, SessionLineage.Fork);
+            session.Purpose = SessionLineage.Fork;
+            if (session.Page != null) UpdateTabIcon(session.Page);
             ShowSession(session);
             session.View.ComposerText = request;
             session.View.SendMode("task");
@@ -3643,6 +3647,7 @@ namespace OpenLoop.App
                 _grid.LoopRequested += (workspace, sessionId) => EnsureLoop(workspace, true, sessionId);
                 _grid.HitRequested += (owner, hit) => JumpToHit(owner, hit);
                 _grid.CloseRequested += CloseGridView;
+                _grid.PinRequested += PinGridRow;
                 _gridPage = new AntdUI.TabPage
                 {
                     Text = Localization.T("表格视图"),
@@ -3703,6 +3708,44 @@ namespace OpenLoop.App
         }
 
         /// <summary>
+        /// 表格行右键「置顶」：把会话收进平铺视图并固定到首位（与平铺方块右键「固定到首位」同一语义，
+        /// 表格行随之 PinnedColor 高亮）。会话不在平铺视图里就先加入通用平铺页。
+        /// </summary>
+        private void PinGridRow(object owner)
+        {
+            object target = owner switch
+            {
+                LoopRef loop => _loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var entry) ? entry.View : null,
+                _ => owner
+            };
+            if (target is not (Session or LoopView)) return;
+
+            // 已在平铺视图里：直接固定到首位即可（行高亮随平铺置顶状态同步）
+            if (InAnyTiled(target))
+            {
+                foreach (var page in TiledPages()) ((TiledView)page.Tag).PinOwner(target);
+                _grid?.RefreshRows();
+                return;
+            }
+
+            // 不在平铺视图：会话必须挂标签栏才收得进平铺（表格行严格对齐标签栏，正常都有）
+            var tp = TiledPageOf(target);
+            if (tp == null || !_tabs.Pages.Contains(tp)) return;
+            var host = TiledPages().FirstOrDefault(p => !((TiledView)p.Tag).IsCollab);
+            if (host == null)
+            {
+                OpenTiledView();   // 没有通用平铺页：建一个（收编所有打开的会话）
+                host = TiledPages().FirstOrDefault(p => !((TiledView)p.Tag).IsCollab);
+            }
+            if (host == null) return;
+            if (!InAnyTiled(target)) MoveInto((TiledView)host.Tag, tp);
+            foreach (var page in TiledPages()) ((TiledView)page.Tag).PinOwner(target);
+            _tabs.SelectTab(host);
+            SaveOpenTabs();
+            _grid?.RefreshRows();
+        }
+
+        /// <summary>
         /// 「会话关系图」：把标签栏开着的会话按 lineage 画成有向图（源会话在左、衍生会话在右）。
         /// 与「表格视图」同一口径——关掉标签页又停手的会话不画；点节点打开对应会话。单例复用。
         /// </summary>
@@ -3721,6 +3764,7 @@ namespace OpenLoop.App
                 };
                 _graph.OpenRequested += (id, role) => OpenFromGraph(id, role);
                 _graph.DmRequested += (host, agent, seq) => OpenFromGraphMessage(host, agent, seq);
+                _graph.MenuCommand += (node, cmd) => RunGraphMenu(node, cmd);
                 _graphPage = new AntdUI.TabPage
                 {
                     Text = Localization.T("关系视图"),
@@ -3767,7 +3811,14 @@ namespace OpenLoop.App
                     Model = session.View?.Model ?? "",
                     // 与表格/平铺同一口径：Book 已释放（只剩落盘步数）时用会话上的累计值，别显示 0
                     Steps = session.Book.Turns.Count > 0 ? TotalSteps(session.Book) : session.Steps,
-                    ActiveAt = session.LastActiveAt.ToUniversalTime()
+                    ActiveAt = session.LastActiveAt.ToUniversalTime(),
+                    Purpose = session.Purpose,
+                    Kind = session.IsBot ? "bot" : "worker",
+                    Waiting = session.Waiting,
+                    CollabWaiting = session.CollabWaiting,
+                    Sleeping = session.Sleeping,
+                    Failed = session.Failed,
+                    Pinned = false
                 });
             }
             foreach (var loop in LoopIndex.List())
@@ -3786,7 +3837,15 @@ namespace OpenLoop.App
                     State = view != null ? StateToken(view.DisplayState) : "",
                     Model = view?.Model ?? "",
                     Steps = view?.TotalSteps ?? loop.Steps,
-                    ActiveAt = loop.UpdatedAt.UtcDateTime
+                    ActiveAt = loop.UpdatedAt.UtcDateTime,
+                    Purpose = view?.Purpose
+                        ?? global::OpenLoop.Service.Storage.SessionLineage.Get(loop.SessionId)?.Purpose ?? "",
+                    Kind = "loop",
+                    Waiting = view?.Waiting ?? 0,
+                    CollabWaiting = view?.CollabWaiting ?? 0,
+                    Sleeping = view?.Sleeping ?? false,
+                    Failed = view?.Failed ?? false,
+                    Pinned = false
                 });
             }
             return SessionLineageGraph.Build(nodes, SessionLineage.All());
@@ -3849,6 +3908,60 @@ namespace OpenLoop.App
         {
             if (string.IsNullOrWhiteSpace(agent)) return;
             EnsurePuppet(host, agent).FocusMessage(seq);
+        }
+
+        /// <summary>关系图节点右键菜单命令：open 打开会话 / workspace 打开工作区 / close 关闭页面 / stop 停止当前轮。</summary>
+        private void RunGraphMenu(LineageNode node, string cmd)
+        {
+            if (node == null) return;
+            switch (cmd)
+            {
+                case "open":
+                    OpenFromGraph(node.Id, node.Role);
+                    break;
+                case "workspace":
+                    OpenGraphWorkspace(node.Workspace);
+                    break;
+                case "close":
+                    CloseGraphPage(node);
+                    break;
+                case "stop":
+                    StopGraphSession(node);
+                    break;
+            }
+        }
+
+        private void OpenGraphWorkspace(string workspace)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(workspace) { UseShellExecute = true }); }
+            catch (Exception ex) { AppLog.Warn("打开工作区目录失败：" + ex.Message); }
+        }
+
+        private void CloseGraphPage(LineageNode node)
+        {
+            if (string.Equals(node.Role, "loop", StringComparison.OrdinalIgnoreCase))
+            {
+                var entry = _loops.Values.FirstOrDefault(l =>
+                    string.Equals(l.View.SessionId, node.Id, StringComparison.OrdinalIgnoreCase));
+                if (entry.View != null && entry.Page != null && _tabs.Pages.Contains(entry.Page)) CloseTab(entry.Page);
+                return;
+            }
+            var session = _sessions.FirstOrDefault(s => string.Equals(s.Id, node.Id, StringComparison.OrdinalIgnoreCase));
+            if (session?.Page != null && _tabs.Pages.Contains(session.Page)) CloseTab(session.Page);
+        }
+
+        private void StopGraphSession(LineageNode node)
+        {
+            if (string.Equals(node.Role, "loop", StringComparison.OrdinalIgnoreCase))
+            {
+                var entry = _loops.Values.FirstOrDefault(l =>
+                    string.Equals(l.View.SessionId, node.Id, StringComparison.OrdinalIgnoreCase));
+                if (entry.View != null) entry.View.Stop();
+                return;
+            }
+            var session = _sessions.FirstOrDefault(s => string.Equals(s.Id, node.Id, StringComparison.OrdinalIgnoreCase));
+            session?.View?.Stop();
         }
 
         /// <summary>

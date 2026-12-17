@@ -1047,6 +1047,13 @@ namespace OpenLoop.App
             foreach (var tile in _tiles) ApplyState(tile);
         }
 
+        /// <summary>按 owner 固定到首位（表格视图行右键「置顶」用）：该会话不在本视图就忽略。</summary>
+        internal void PinOwner(object owner)
+        {
+            var item = _items.FirstOrDefault(i => ReferenceEquals(i.Owner, owner));
+            if (item != null) Pin(item);
+        }
+
         private void Unpin(TiledItem item)
         {
             if (!item.Pinned) return;

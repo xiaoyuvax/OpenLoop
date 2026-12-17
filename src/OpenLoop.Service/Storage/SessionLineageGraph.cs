@@ -15,6 +15,18 @@ namespace OpenLoop.Service.Storage
         /// <summary>全会话累计步数（各轮工具步数之和）：不是最后一轮的步数。</summary>
         public int Steps { get; init; }
         public DateTime ActiveAt { get; init; }
+
+        /// <summary>派生用途（SessionLineage.Purpose：fork / btw / collab / complain / transfer / new / target-edit）：空 = 普通会话。</summary>
+        public string Purpose { get; init; } = "";
+
+        /// <summary>状态判据（与 SessionVisuals.KindOf 同一套输入）：等待中的后台/协作数、睡眠、异常、置顶。</summary>
+        public int Waiting { get; init; }
+        public int CollabWaiting { get; init; }
+        public bool Sleeping { get; init; }
+        public bool Failed { get; init; }
+        public bool Pinned { get; init; }
+        /// <summary>会话类型（worker | loop | bot）：决定当前画哪一类徽标。</summary>
+        public string Kind { get; init; } = "";
     }
 
     /// <summary>关系图上的一条衍生边：From（源会话）→ To（衍生会话）。</summary>

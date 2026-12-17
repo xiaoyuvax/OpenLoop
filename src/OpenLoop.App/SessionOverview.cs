@@ -523,7 +523,7 @@ namespace OpenLoop.App
         /// <summary>[旁路] 行标题：与 [Puppet] 同款样式（标题已带「旁路 ·」前缀），用旁路图标 + 强调色区分。</summary>
         private static AntdUI.CellButton SideWorkTitle(string title) => new("sidework", title ?? "")
         {
-            IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Accent),
+            IconSvg = UiIcons.Of(UiIcons.Btw, UiStyle.Accent),
             IconGap = 6,
             Fore = UiStyle.Accent,
             Type = AntdUI.TTypeMini.Default,

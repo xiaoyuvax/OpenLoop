@@ -199,6 +199,8 @@ const EN = {
   "努力 Auto": "Effort Auto",
   "发送": "Send",
   "停止": "Stop",
+  "打开": "Open",
+  "关闭页面": "Close page",
   "上传或粘贴文本/图片附件（最多 8 个）": "Upload or paste text/image attachments (up to 8)",
   "📎 附件": "📎 Attach",
   "添加附件…": "Add attachment…",
@@ -615,7 +617,7 @@ const stateDot = state => ({
 // 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令或协作会话在等回调（waiting/collab>0）时换成「等待」图标：
 // 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令/协作会话，与这一轮状态无关）。
 // 运行中长时间没有真实输出（sleeping）：换 zzZ，橙色系、比等待更重一档，提醒用户查看（宿主随后会断开并继续）。
-const Dot = ({ state, waiting, collab, sleeping, tip }) => {
+const Dot = ({ state, waiting, collab, sleeping, tip, purpose, isLoop, isBot }) => {
   const n = Number(waiting) || 0;
   const c = Number(collab) || 0;
   // tip：会话 id，悬停图标时一并显示（状态说明保留在前）
@@ -631,22 +633,41 @@ const Dot = ({ state, waiting, collab, sleeping, tip }) => {
           h('path', { d: 'M10 10h7l-7 7h7' }),
           h('path', { d: 'M17 3h4.5L17 7.5h4.5' }))));
   }
-  return n > 0 || c > 0
-    ? h('span', {
+  if (n > 0 || c > 0) {
+    return h('span', {
         title: withTip(n > 0 ? tf('后台 {n} 条命令在跑', { n }) : tf('协作 {n} 个会话在跑', { n: c })),
         style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 10, height: 10, marginRight: 6, flex: 'none' }
       },
         h('svg', { width: 10, height: 10, viewBox: '0 0 24 24' },
           h('circle', { cx: 12, cy: 12, r: 9, fill: 'none', stroke: '#faad14', strokeWidth: 3 }),
-          h('path', { d: 'M12 6v7l5 3', fill: 'none', stroke: stateDot(state), strokeWidth: 3, strokeLinecap: 'round' })))
-    : h('span', {
+          h('path', { d: 'M12 6v7l5 3', fill: 'none', stroke: stateDot(state), strokeWidth: 3, strokeLinecap: 'round' })));
+  }
+  const ink = stateDot(state);
+  const shape = purpose === 'fork' ? 'fork' : purpose === 'btw' ? 'btw' : isBot ? 'bot' : isLoop ? 'loop' : '';
+  if (shape) {
+    // 与 WinForms 的 UiIcons.Branch / Btw / Bot / Loop 同形；运行中呼吸、结束/空闲/中断取状态色
+    const svg = shape === 'fork'
+      ? h('path', { d: 'M4 3h2v18H4zM8 6h2.4c3.1 0 5.2 1.8 5.2 5v2c0 1.7 1 2.8 2.6 2.8H20v2h-1.8c-2.9 0-4.6-1.6-4.6-4.6v-2.2C13.6 8.8 12.4 8 10.4 8H8z' })
+      : shape === 'btw'
+        ? h('path', { d: 'M4 4h2v6h2.2c2.3 0 3.6 1.3 3.6 3.6V14h2.4c2.1 0 3.6 1.5 3.6 3.6V20h-2v-2.4c0-1.1-.7-1.8-1.8-1.8h-4.2v-2.2c0-1.1-.7-1.8-1.8-1.8H6V20H4z' })
+        : shape === 'bot'
+          ? h('path', { d: 'M11 2h2v2h2.5A3.5 3.5 0 0119 7.5V9h1a1 1 0 011 1v5a1 1 0 01-1 1h-1v1.5a3.5 3.5 0 01-3.5 3.5h-7A3.5 3.5 0 015 17.5V16H4a1 1 0 01-1-1v-5a1 1 0 011-1h1V7.5A3.5 3.5 0 018.5 4H11zM8.5 6A1.5 1.5 0 007 7.5v10A1.5 1.5 0 008.5 19h7a1.5 1.5 0 001.5-1.5v-10A1.5 1.5 0 0015.5 6zM9 10h2v2H9zm4 0h2v2h-2zM9.5 14h5v1.5h-5z' })
+          : h('path', { d: 'M12 2a10 10 0 110 20 10 10 0 010-20zm0 3a7 7 0 100 14 7 7 0 000-14zm0 4a3 3 0 110 6 3 3 0 010-6z' });
+    return h('span', {
         className: state === 'running' ? 'ol-dot-running' : undefined,
         title: tip,
-        style: {
-          display: 'inline-block', width: 8, height: 8, borderRadius: 4,
-          background: stateDot(state), marginRight: 6, flex: 'none'
-        }
-      });
+        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 12, height: 12, marginRight: 6, flex: 'none' }
+      },
+      h('svg', { width: 12, height: 12, viewBox: '0 0 24 24' }, h('g', { fill: ink }, svg)));
+  }
+  return h('span', {
+      className: state === 'running' ? 'ol-dot-running' : undefined,
+      title: tip,
+      style: {
+        display: 'inline-block', width: 8, height: 8, borderRadius: 4,
+        background: ink, marginRight: 6, flex: 'none'
+      }
+    });
 };
 
 // 后台命令已跑时长：按开始时刻现算（快照只带开始时刻，跨进程也有效）
@@ -1056,7 +1077,8 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
-                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id }),
+                h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id,
+                  purpose: s.purpose, isLoop: s.series === 'loop', isBot: s.mode === 'bot' }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
@@ -1116,7 +1138,8 @@ function GridPage({ rows, onOpen, onStop, onWorkspace }) {
       title: t('状态'), key: 'state', width: 150,
       sorter: (a, b) => stateRank(a) - stateRank(b),
       render: (_, r) => h('span', { style: { display: 'inline-flex', alignItems: 'center' } },
-        h(Dot, { state: r.state, waiting: r.waiting, collab: r.collabWaiting, sleeping: r.sleeping, tip: r.id }),
+        h(Dot, { state: r.state, waiting: r.waiting, collab: r.collabWaiting, sleeping: r.sleeping, tip: r.id,
+          purpose: r.purpose, isLoop: r.series === 'loop', isBot: r.mode === 'bot' }),
         rowStateText(r))
     },
     {
@@ -1309,7 +1332,8 @@ function Tile({ row, drafts, onClose, onOpen }) {
     },
       h(Dot, {
         state: snap?.state || row.state, waiting: snap?.waiting ?? row.waiting,
-        collab: snap?.collabWaiting ?? row.collabWaiting, sleeping: snap?.sleeping ?? row.sleeping, tip: row.id
+        collab: snap?.collabWaiting ?? row.collabWaiting, sleeping: snap?.sleeping ?? row.sleeping, tip: row.id,
+        purpose: row.purpose, isLoop: row.series === 'loop', isBot: row.mode === 'bot'
       }),
       h('span', {
         title: row.title + '（' + row.workspace + '）',
@@ -1513,7 +1537,22 @@ function layoutLineage(nodes, edges) {
 // 按 lineage（分支号）取色：像 SessionLineageColors 那样每条 lineage 固定一色，子会话继承
 const LINEAGE_PALETTE = ['#1677ff', '#52c41a', '#faad14', '#eb2f96', '#722ed1', '#13c2c2', '#fa541c', '#2f54eb'];
 
-function RelationView({ nodes, onOpen, roleOf }) {
+// 关系图节点的展示状态（与 WinForms 的 SessionVisuals.KindOf 同一优先级）：
+// 异常 > 睡眠 > 协作 > 置顶 > 运行中 > 等待 > 停止 > 结束 > 空闲
+function stateKindOf(n) {
+  if (!n) return 'idle';
+  if (n.failed) return 'abnormal';
+  if (n.sleeping) return 'sleeping';
+  if (Number(n.collabWaiting) > 0) return 'collab';
+  if (n.pinned) return 'pinned';
+  if (n.state === 'running') return 'running';
+  if (Number(n.waiting) > 0 || n.state === 'waiting') return 'waiting';
+  if (n.state === 'interrupted') return 'stopped';
+  if (n.state === 'done') return 'done';
+  return 'idle';
+}
+
+function RelationView({ nodes, onOpen, onMenu, roleOf }) {
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [graph, setGraph] = useState(null);
@@ -1525,7 +1564,13 @@ function RelationView({ nodes, onOpen, roleOf }) {
     for (const n of nodes || []) {
       if (!n || !n.id || seen.has(n.id)) continue;
       seen.add(n.id);
-      out.push({ id: n.id, title: n.title || n.id, role: roleOf(n), workspace: n.workspace || '' });
+      out.push({
+        id: n.id, title: n.title || n.id, role: roleOf(n), workspace: n.workspace || '',
+        state: n.state || 'idle', model: n.model || '', steps: n.steps || 0,
+        waiting: n.waiting || 0, collabWaiting: n.collabWaiting || 0,
+        sleeping: !!n.sleeping, failed: !!n.failed, pinned: !!n.pinned,
+        kind: n.kind || '', purpose: n.purpose || ''
+      });
     }
     return out;
   }, [nodes, roleOf]);
@@ -1602,18 +1647,64 @@ function RelationView({ nodes, onOpen, roleOf }) {
         colored.laid.nodes.map(p => {
           const n = (graph?.nodes || []).find(x => x.id === p.id) || {};
           const color = colored.colorOf(p.id);
-          return h('g', {
-            key: p.id, onClick: () => onOpen(p.id),
-            style: { cursor: 'pointer' },
-            title: n.id + (n.workspace ? ' · ' + n.workspace : '')
-          },
-            h('rect', {
-              x: p.x, y: p.y, width: p.w, height: p.h, rx: 8,
-              fill: color + '1a', stroke: color, strokeWidth: 1.5
-            }),
-            h('text', { x: p.x + 12, y: p.y + 26, fontSize: 13, fontWeight: 600, fill: '#333' },
-              (n.title || n.id || '').slice(0, 26)),
-            h('text', { x: p.x + 12, y: p.y + 46, fontSize: 11, fill: '#8c8c8c' }, p.id))
+          const vr = visible.find(x => x.id === p.id) || {};
+          const isLoop = !!vr.loop;
+          const pin = '#06b6d4';
+          const kind = stateKindOf(n);
+          const stateInk = kind === 'abnormal' || kind === 'stopped' ? '#ff4d4f'
+            : kind === 'sleeping' ? '#e67e22'
+            : kind === 'waiting' ? '#faad14'
+            : kind === 'collab' ? '#1677ff'
+            : kind === 'done' ? '#52c41a'
+            : n.state === 'running' ? '#1677ff'
+            : n.state === 'done' ? '#52c41a'
+            : n.state === 'interrupted' ? '#ff4d4f' : '#bfbfbf';
+          const shape = n.purpose === 'fork' ? 'fork' : n.purpose === 'btw' ? 'btw'
+            : n.kind === 'bot' ? 'bot'
+            : n.role === 'loop' ? 'loop' : 'dot';
+          const bx = p.x + 14, by = p.y + 22;
+          const badge = shape === 'loop'
+            ? h('g', { fill: 'none', stroke: stateInk, strokeWidth: 1.4 },
+                h('circle', { cx: bx, cy: by, r: 5 }),
+                h('circle', { cx: bx, cy: by, r: 2.6 }))
+            : shape === 'fork'
+              ? h('path', { fill: stateInk, d: `M${bx - 4} ${by - 6}h2v12h-2zM${bx} ${by - 4}h1.6c2 0 3.4 1.2 3.4 3.3v1.3c0 1.1.7 1.8 1.7 1.8h1v1.6h-1.2c-1.9 0-3.1-1.1-3.1-3.1v-1.4c0-1.1-.8-1.8-2.1-1.8h-1.3z` })
+              : shape === 'btw'
+                ? h('path', { fill: stateInk, d: `M${bx - 5} ${by - 5}h1.6v4h1.4c1.5 0 2.4.9 2.4 2.4v1h1.6c1.4 0 2.4 1 2.4 2.4v1.2h-1.6v-1.2c0-.7-.5-1.2-1.2-1.2h-2.8v-1.5c0-.7-.5-1.2-1.2-1.2h-1.2v3.9h-1.6z` })
+                : shape === 'bot'
+                  ? h('path', { fill: stateInk, d: `M${bx} ${by - 6}h2v2h1.5a2 2 0 012 2v.8h.5a.6.6 0 01.6.6v3a.6.6 0 01-.6.6h-.5v.9a2 2 0 01-2 2h-4a2 2 0 01-2-2v-.9h-.5a.6.6 0 01-.6-.6v-3a.6.6 0 01.6-.6h.5v-.8a2 2 0 012-2h1.5zM${bx - 2.4} ${by - 1.8}a.9.9 0 00-.9.9v6a.9.9 0 00.9.9h4.8a.9.9 0 00.9-.9v-6a.9.9 0 00-.9-.9zm.5 2.4h1.2v1.2h-1.2zm2.8 0h1.2v1.2h-1.2zm-2.7 2.6h3.6v1h-3.6z` })
+                  : h('circle', { cx: bx, cy: by, r: 4.5, fill: stateInk });
+          const stateText = kind === 'sleeping' ? t('睡眠') : kind === 'abnormal' || kind === 'stopped' ? t('已中断')
+            : kind === 'waiting' ? t('等待回调') : kind === 'collab' ? t('协作')
+            : n.state === 'running' ? t('运行中') : n.state === 'done' ? t('已结束')
+            : n.state === 'interrupted' ? t('已中断') : t('空闲');
+          const meta = [n.model, n.steps > 0 ? n.steps + ' ' + t('Steps') : ''].filter(Boolean).join(' · ');
+          const menu = {
+            items: [
+              { key: 'open', label: t('打开'), style: { color: pin } },
+              { key: 'workspace', label: t('打开工作区'), style: { color: pin } },
+              { type: 'divider' },
+              { key: 'close', label: t('关闭页面') },
+              { key: 'stop', label: t('停止') },
+            ],
+            onClick: e => onMenu(p.id, isLoop, e.key)
+          };
+          return h(Dropdown, { key: p.id, menu, trigger: ['contextMenu'] },
+            h('g', {
+              onClick: () => onOpen(p.id),
+              style: { cursor: 'pointer' },
+              title: n.id + (n.workspace ? ' · ' + n.workspace : '')
+            },
+              h('rect', {
+                x: p.x, y: p.y, width: p.w, height: p.h, rx: 8,
+                fill: color + '1a', stroke: color, strokeWidth: 1.5
+              }),
+              badge,
+              h('text', { x: p.x + 26, y: p.y + 24, fontSize: 13, fontWeight: 600, fill: '#333' },
+                (n.title || n.id || '').slice(0, 26)),
+              h('text', { x: p.x + 26, y: p.y + 40, fontSize: 11, fill: '#8c8c8c' }, p.id),
+              h('text', { x: p.x + 26, y: p.y + 56, fontSize: 11, fill: stateInk },
+                stateText + (meta ? ' · ' + meta : ''))));
         }))));
 }
 
@@ -2420,7 +2511,8 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
     }
   },
-    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping, tip: snapshot?.id }),
+    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping, tip: snapshot?.id,
+      purpose: snapshot?.purpose, isLoop: loop, isBot: snapshot?.mode === 'bot' }),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
     snapshot?.sleeping
@@ -3221,7 +3313,8 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
               key: s.id, className: 'ol-item', style: { padding: '4px 8px' },
               title: s.workspace || '', onClick: () => onOpen && onOpen(s.id)
             },
-              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id }),
+              h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id,
+                purpose: s.purpose, isLoop: true }),
               h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 (s.title || s.model || s.id)
                 + (s.waiting > 0 ? tf(' · 后台 {n}', { n: s.waiting }) : '')
@@ -4402,6 +4495,8 @@ function App() {
         steps: s.steps || 0, contextTokens: s.contextTokens, contextLimit: s.contextLimit || 0,
         lastActiveAt: s.lastActiveAt || '',
         model: s.model || '', provider: providerFor(s.model || ''),
+        purpose: s.purpose || '', mode: s.mode || '',
+        failed: state === 'interrupted', pinned: false,
         relation: masters.has(id) ? t('协作主控') : (s.parent ? t('协作参与') + ' ' + s.parent : ''),
         stateKey: s.sleeping ? 'sleep'
           : state === 'running' ? 'run' : state === 'waiting' ? 'wait'
@@ -4787,6 +4882,8 @@ function App() {
     const waiting = (mine ? snapshot.waiting : row?.waiting) || 0;
     const collab = (mine ? snapshot.collabWaiting : row?.collabWaiting) || 0;
     const sleeping = mine ? !!snapshot.sleeping : !!row?.sleeping;
+    const purpose = (mine ? snapshot.purpose : row?.purpose) || '';
+    const bot = (mine ? snapshot.mode : row?.mode) === 'bot';
     // 后台命令数/协作会话数直接写进标签文字：图标有时看不清（与 WinForms 的「· 后台 N」「· 协作 N」后缀同一套）
     const label = (mine ? (snapshot.title || id) : (row?.title || row?.model || id))
       + (waiting > 0 ? tf(' · 后台 {n}', { n: waiting }) : '')
@@ -4794,7 +4891,7 @@ function App() {
     return {
       key,
       label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 240 } },
-        h(Dot, { state, waiting, collab, sleeping }),
+        h(Dot, { state, waiting, collab, sleeping, purpose, isLoop: loop, isBot: bot }),
         h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)), key)
     };
   };
@@ -4846,7 +4943,10 @@ function App() {
   } else if (activeKey === 'lineage') {
     // 节点 = 标签栏开着的会话（openRows，与表格/平铺视图同一口径）：关掉标签页的会话立刻从图上消失
     const lineageRows = openRows.map(r => ({
-      id: r.id, title: r.title, workspace: r.workspace, loop: r.loop
+      id: r.id, title: r.title, workspace: r.workspace, loop: r.loop,
+      state: r.state, model: r.model, steps: r.steps,
+      waiting: r.waiting, collabWaiting: r.collabWaiting, sleeping: r.sleeping,
+      failed: r.failed, pinned: r.pinned, kind: r.mode === 'bot' ? 'bot' : '', purpose: r.purpose
     }));
     page = h(RelationView, {
       nodes: lineageRows,
@@ -4854,6 +4954,14 @@ function App() {
       onOpen: id => {
         const row = lineageRows.find(x => x.id === id);
         openSession(id, row && row.loop ? 'loop' : 'worker');
+      },
+      onMenu: (id, isLoop, key) => {
+        const row = lineageRows.find(x => x.id === id) || {};
+        const rr = { id, loop: isLoop, workspace: row.workspace, state: row.state };
+        if (key === 'open') openSession(id, isLoop ? 'loop' : 'worker');
+        else if (key === 'workspace') openWorkspaceRow(rr);
+        else if (key === 'close') closeTab((isLoop ? 'loop:' : '') + id);
+        else if (key === 'stop') stopRow(rr);
       }
     });
   } else {

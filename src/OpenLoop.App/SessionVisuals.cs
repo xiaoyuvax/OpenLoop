@@ -27,7 +27,7 @@ namespace OpenLoop.App
     /// </summary>
     internal static class SessionVisuals
     {
-        private static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
+        internal static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
         private static readonly Color AbnormalColor = Color.FromArgb(0xF0, 0x80, 0x80);
         private static readonly Color SleepingColor = Color.FromArgb(0xFF, 0xE7, 0xCC);
         private static readonly Color StoppedColor = Color.FromArgb(0xFF, 0xE4, 0xE1);
@@ -67,18 +67,35 @@ namespace OpenLoop.App
             => book?.Turns.LastOrDefault()?.AssistantText?.StartsWith(ServerNotice.FailedPrefix,
                 StringComparison.Ordinal) == true;
 
-        /// <summary>图标模板与本色：Worker 用状态点，旁路 / Puppet 用列表，Loop 用 Loop 形，协作另有图标。</summary>
+        /// <summary>图标模板与本色：Worker 用状态点，分叉用枝形，旁路用绕行，Loop 用 Loop 形，协作另有图标。</summary>
         private static (string Template, Color Color) ShapeOf(object owner) => owner switch
         {
             // Bot 会话：机器人图标（第三种会话类型，与 Worker 的状态点、Loop 的同心圆都不同）
             Session s when s.IsBot => (UiIcons.Bot, StateInk(s.State, s.IsSideWork)),
-            Session s when s.IsSideWork => (UiIcons.List, UiStyle.Puppet),
+            Session s when s.IsFork => (UiIcons.Branch, StateInk(s.State, s.IsSideWork)),
+            Session s when s.IsBtw || s.IsSideWork => (UiIcons.Btw, StateInk(s.State, true)),
             Session s => (UiIcons.DotShape, StateInk(s.State, s.IsSideWork)),
+            LoopView l when l.IsFork => (UiIcons.Branch, UiStyle.Loop),
+            LoopView l when l.IsBtw => (UiIcons.Btw, UiStyle.Puppet),
             LoopView => (UiIcons.Loop, UiStyle.Loop),
-            LoopRef => (UiIcons.Loop, UiStyle.Loop),
+            LoopRef r => PurposeShape(PurposeOfLoopRef(r)),
             PuppetView => (UiIcons.List, UiStyle.Puppet),
             _ => (UiIcons.DotShape, UiStyle.Muted)
         };
+
+        private static (string Template, Color Color) PurposeShape(string purpose)
+        {
+            if (string.Equals(purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,
+                    StringComparison.OrdinalIgnoreCase)) return (UiIcons.Branch, UiStyle.Loop);
+            if (string.Equals(purpose, global::OpenLoop.Service.Storage.SessionLineage.Btw,
+                    StringComparison.OrdinalIgnoreCase)) return (UiIcons.Btw, UiStyle.Puppet);
+            return (UiIcons.Loop, UiStyle.Loop);
+        }
+
+        private static string PurposeOfLoopRef(LoopRef r)
+            => string.IsNullOrWhiteSpace(r?.Id)
+                ? ""
+                : global::OpenLoop.Service.Storage.SessionLineage.Get(r.Id)?.Purpose ?? "";
 
         private static Color StateInk(SessionState state, bool sideWork) => state switch
         {
@@ -99,15 +116,25 @@ namespace OpenLoop.App
 
         /// <summary>冷会话（表格里只拿到行字段）的图标入口。</summary>
         public static string Icon(SessionVisualKind kind, SessionState state, bool isLoop, bool sideWork, int phase)
-            => Icon(kind, state, isLoop, sideWork, phase, isBot: false);
+            => Icon(kind, state, isLoop, sideWork, phase, isBot: false, purpose: "");
 
         /// <summary>同上，带 Bot 标记（表格里的冷 Bot 会话也要机器人图标）。</summary>
         public static string Icon(SessionVisualKind kind, SessionState state, bool isLoop, bool sideWork,
             int phase, bool isBot)
+            => Icon(kind, state, isLoop, sideWork, phase, isBot, purpose: "");
+
+        /// <summary>同上，带衍生用途（fork / btw / …）：分叉与旁路用各自的专用图标。</summary>
+        public static string Icon(SessionVisualKind kind, SessionState state, bool isLoop, bool sideWork,
+            int phase, bool isBot, string purpose)
         {
+            bool fork = string.Equals(purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,
+                StringComparison.OrdinalIgnoreCase);
+            bool btw = string.Equals(purpose, global::OpenLoop.Service.Storage.SessionLineage.Btw,
+                StringComparison.OrdinalIgnoreCase);
             var (template, color) = isBot ? (UiIcons.Bot, StateInk(state, sideWork))
+                : fork ? (UiIcons.Branch, StateInk(state, sideWork))
+                : btw || sideWork ? (UiIcons.Btw, StateInk(state, true))
                 : isLoop ? (UiIcons.Loop, UiStyle.Loop)
-                : sideWork ? (UiIcons.List, UiStyle.Puppet)
                 : (UiIcons.DotShape, StateInk(state, sideWork));
             return Icon(kind, null, template, color, phase);
         }

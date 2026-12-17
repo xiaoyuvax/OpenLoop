@@ -4062,6 +4062,12 @@
   <data name="打开工作区" xml:space="preserve">
     <value>打开工作区</value>
   </data>
+  <data name="打开" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="关闭页面" xml:space="preserve">
+    <value>关闭页面</value>
+  </data>
   <data name="前往会话" xml:space="preserve">
     <value>前往会话</value>
   </data>

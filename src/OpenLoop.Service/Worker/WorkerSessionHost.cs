@@ -170,6 +170,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>发起方会话 id（协作会话才有）：它不隶属发起方，只记着是谁派的活。</summary>
         public string Parent { get; set; }
 
+        /// <summary>派生用途（lineage：fork / btw / collab …）：界面据此区分分叉与旁路图标。</summary>
+        public string Purpose { get; set; } = "";
+
         public List<WorkerPromptView> Prompts { get; set; } = [];
     }
 
@@ -471,7 +474,8 @@ namespace OpenLoop.Service.Worker
             BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
             Sleeping = session.Sleeping,
-            Parent = ParentOf(session.Id)
+            Parent = ParentOf(session.Id),
+            Purpose = PurposeOf(session.Id)
         };
 
         public WorkerSessionSnapshot Get(string id)
@@ -1994,6 +1998,7 @@ namespace OpenLoop.Service.Worker
             PendingImmediate = session.Pending.Select(p => p.Immediate).ToList(),
             PendingTag = session.Pending.Select(p => p.Tag).ToList(),
             Parent = ParentOf(session.Id),
+            Purpose = PurposeOf(session.Id),
             ThrottleSeq = session.ThrottleSeq,
             ThrottleModel = session.ThrottleModel,
             ThrottlePerMinute = perMinute,

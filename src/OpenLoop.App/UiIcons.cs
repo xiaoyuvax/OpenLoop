@@ -126,6 +126,14 @@ namespace OpenLoop.App
         public const string Bot =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M11 2h2v2h2.5A3.5 3.5 0 0119 7.5V9h1a1 1 0 011 1v5a1 1 0 01-1 1h-1v1.5a3.5 3.5 0 01-3.5 3.5h-7A3.5 3.5 0 015 17.5V16H4a1 1 0 01-1-1v-5a1 1 0 011-1h1V7.5A3.5 3.5 0 018.5 4H11zM8.5 6A1.5 1.5 0 007 7.5v10A1.5 1.5 0 008.5 19h7a1.5 1.5 0 001.5-1.5v-10A1.5 1.5 0 0015.5 6zM9 10h2v2H9zm4 0h2v2h-2zM9.5 14h5v1.5h-5z'/></svg>";
 
+        /// <summary>分叉会话（/fork）：主干分出一条枝（不同于 Worker 的状态点、Loop 同心圆、Bot 机器人）。</summary>
+        public const string Branch =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M4 3h2v18H4zM8 6h2.4c3.1 0 5.2 1.8 5.2 5v2c0 1.7 1 2.8 2.6 2.8H20v2h-1.8c-2.9 0-4.6-1.6-4.6-4.6v-2.2C13.6 8.8 12.4 8 10.4 8H8z'/></svg>";
+
+        /// <summary>旁路会话（/btw 落成的历史）：主线之外绕开的一支（与分叉的主干分叉不同，也与列表图标不同）。</summary>
+        public const string Btw =
+            "<svg viewBox='0 0 24 24'><path fill='{0}' d='M4 4h2v6h2.2c2.3 0 3.6 1.3 3.6 3.6V14h2.4c2.1 0 3.6 1.5 3.6 3.6V20h-2v-2.4c0-1.1-.7-1.8-1.8-1.8h-4.2v-2.2c0-1.1-.7-1.8-1.8-1.8H6V20H4z'/></svg>";
+
         /// <summary>协作视图：发起方与协作会话共用的图标（协作期间替换会话状态图标）。</summary>
         public const string Collab =
             "<svg viewBox='0 0 24 24'><path fill='{0}' d='M8 11a3 3 0 110-6 3 3 0 010 6zm8 0a3 3 0 110-6 3 3 0 010 6zM2 20c0-3 2.7-5 6-5s6 2 6 5v1H2zm12.5-5c3 0 5.5 1.8 5.5 4.6V21h-5v-1c0-1.9-.7-3.6-1.9-4.8.5-.1.9-.2 1.4-.2z'/></svg>";
