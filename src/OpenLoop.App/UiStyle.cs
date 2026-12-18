@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace OpenLoop.App
@@ -38,10 +39,55 @@ namespace OpenLoop.App
 
         public static AppTheme Theme { get; private set; } = AppTheme.Light;
 
-        /// <summary>主窗体（聊天窗）是否用 WS_EX_COMPOSITED 整窗离屏合成。默认 false：WS_EX_COMPOSITED 与 ChatFlow 文字重绘不兼容，
-        /// 转移焦点/流式换行时闪烁（baseline/独立窗口无 COMPOSITED 均稳定不闪）；非聊天窗（设置窗/记忆账本）各自单独开 COMPOSITED 治整窗白块。
-        /// bot 命令行 --composed 1 可强制开启（对比用）。</summary>
-        public static bool ComposeWindow = false;
+        /// <summary>聊天窗（MainForm + 独立会话浮动窗）的 WS_EX_COMPOSITED 由动态开关（CreateParams 开 → OnShown 关 → Hide 开），
+        /// 见 <see cref="SetComposited"/>：WS_EX_COMPOSITED 与 ChatFlow 文字重绘不兼容（转移焦点/流式换行时闪烁），
+        /// 只在显示那一瞬 + Hide 期间开合成治 showing 白块，显示后关防文字闪烁。
+        /// 非聊天窗（设置窗/账本/迭代窗等）各自在 CreateParams 常驻 WS_EX_COMPOSITED 治整窗白块。</summary>
+
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_COMPOSITED = 0x02000000;
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        /// <summary>位运算纯函数：把 ExStyle 里的 WS_EX_COMPOSITED 位置 on/off。抽出来便于单测钉住位逻辑。</summary>
+        internal static long WithComposited(long exStyle, bool on)
+            => on ? (exStyle | WS_EX_COMPOSITED) : (exStyle & ~WS_EX_COMPOSITED);
+
+        /// <summary>运行时开关窗口 WS_EX_COMPOSITED（P/Invoke 改 ExStyle，非反射、AOT 安全）。
+        /// 用于聊天窗（MainForm / 独立会话浮动窗）「显示时合成治白块、运行中非合成防 ChatFlow 文字闪烁」的 Hide开/Show关 方案：
+        ///   · CreateParams 开：首次打开用合成显示，不露 showing 白块；
+        ///   · OnShown 关：显示完切回非合成，ChatFlow 文字/换行/流式重绘不再被合成干扰；
+        ///   · OnVisibleChanged(false) 开：Hide 时为下次 Show/恢复准备合成，再次显示仍不露白。
+        /// 切换经 SetWindowPos(SWP_FRAMECHANGED) 生效，用户无感（实测）。非聊天窗无 ChatFlow，直接常驻 WS_EX_COMPOSITED 治白块。</summary>
+        internal static void SetComposited(Control control, bool on)
+        {
+            if (control == null || !control.IsHandleCreated) return;
+            try
+            {
+                var ex = GetWindowLongPtr(control.Handle, GWL_EXSTYLE).ToInt64();
+                long next = WithComposited(ex, on);
+                if (next == ex) return;
+                SetWindowLongPtr(control.Handle, GWL_EXSTYLE, new IntPtr(next));
+                const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_FRAMECHANGED = 0x20;
+                SetWindowPos(control.Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+            }
+            catch { /* 合成开关尽力而为 */ }
+        }
+
+        /// <summary>读窗口当前 ExStyle（含 WS_EX_COMPOSITED 位），供 Puppet 运行时确认合成开关状态。</summary>
+        internal static long ExStyleOf(Control control)
+        {
+            if (control == null || !control.IsHandleCreated) return 0;
+            try { return GetWindowLongPtr(control.Handle, GWL_EXSTYLE).ToInt64(); }
+            catch { return 0; }
+        }
 
         /// <summary>路径只显示末段（盘符根保留原样）；完整路径放 tooltip。</summary>
         public static string ShortPath(string path)
@@ -62,14 +108,10 @@ namespace OpenLoop.App
         private static readonly ConditionalWeakTable<Form, object> ThemedForms = new();
         private static readonly ConditionalWeakTable<Control, object> Hooked = new();
         private static bool ColorModeSet;
-        /// <summary>bot 命令行 --noinherit 置 true：禁用 InheritDefaultBackColor 的 Idle 铺色，
-        /// 用于对比该铺色机制是否与 WS_EX_COMPOSITED 叠加造成底部闪烁。主壳不受影响（仅 bot 命令行注入）。</summary>
-        public static bool NoInheritBackground;
 
         /// <summary>窗体现在空闲时把仍是系统默认 Control 色的控件改成父容器底色（深浅主题都对齐底层初始色）；后加的子控件经 ControlAdded 同样处理。</summary>
         public static void InstallBackgroundDefaults()
         {
-            if (NoInheritBackground) return;   // bot --noinherit：禁用 Idle 铺色（对比铺色是否与 WS_EX_COMPOSITED 叠加造成闪烁）
             Application.Idle += (_, _) =>
             {
                 foreach (Form form in Application.OpenForms)

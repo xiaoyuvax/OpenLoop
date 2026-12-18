@@ -2251,48 +2251,26 @@ namespace OpenLoop.App
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
                 // WS_EX_COMPOSITED：整窗离屏合成后再显示，避免 Show/恢复时先显示未绘制白区。
-                // 这里总是先开（治首次显示白块）；运行中经 OnShown 关（ComposeWindow=false 时），Hide 再开（为下次恢复）。
-                // bot 命令行 --composed 0/1 控制 ComposeWindow：true = 始终合成（对比用），false = 显示时合成、运行中非合成。
+                // 这里总是先开（治首次显示白块）；显示后经 OnFormShown 关（防 ChatFlow 文字闪烁），Hide 再开（为下次恢复）。见 SetComposited。
                 cp.ExStyle |= 0x02000000;
                 return cp;
             }
         }
 
-        private const int GWL_EXSTYLE = -20;
-        private const int WS_EX_COMPOSITED = 0x02000000;
+        /// <summary>运行时开关 WS_EX_COMPOSITED（实现/位逻辑/P-Invoke 在 UiStyle.SetComposited，见其注释的方案说明：
+        /// 聊天窗「显示时合成治白块、运行中非合成防 ChatFlow 文字闪烁」的 Hide开/Show关 动态开关）。</summary>
+        private void SetComposited(bool on) => UiStyle.SetComposited(this, on);
 
-        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-
-        /// <summary>运行时开关 WS_EX_COMPOSITED（P/Invoke 改 ExStyle，非反射、AOT 安全）。
-        /// 用于「显示时合成治白块、运行中非合成防 ChatFlow 文字闪烁」的 Hide开/Show关 方案。</summary>
-        private void SetComposited(bool on)
-        {
-            if (!IsHandleCreated) return;
-            try
-            {
-                var ex = GetWindowLongPtr(Handle, GWL_EXSTYLE).ToInt64();
-                long next = on ? (ex | WS_EX_COMPOSITED) : (ex & ~WS_EX_COMPOSITED);
-                if (next == ex) return;
-                SetWindowLongPtr(Handle, GWL_EXSTYLE, new IntPtr(next));
-                const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_FRAMECHANGED = 0x20;
-                SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-            }
-            catch { /* 合成开关尽力而为 */ }
-        }
+        /// <summary>读主窗体当前 ExStyle（含 WS_EX_COMPOSITED 位 0x02000000），供运行时确认合成开关状态。
+        /// 返回值含 WS_EX_COMPOSITED 位 = 合成开，否则关。</summary>
+        [PuppetAction(Desc = "读主窗体当前扩展样式 ExStyle（含 WS_EX_COMPOSITED 位 0x2000000 即合成开）")]
+        public long CompositedExStyle() => UiStyle.ExStyleOf(this);
 
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
             // 隐藏时开合成：为下次 Show/恢复治 showing 白块（窗口重新显示时合成显示，不露白）。
-            // ComposeWindow=true（bot --composed 1）保持始终合成（对比用）。
-            if (!Visible && !UiStyle.ComposeWindow) SetComposited(true);
+            if (!Visible) SetComposited(true);
         }
 
         private DateTime _bannerClickAt;
@@ -2431,8 +2409,7 @@ namespace OpenLoop.App
         private void OnFormShown(object sender, EventArgs e)
         {
             // 显示后切回非合成：WS_EX_COMPOSITED 只在显示那一帧治白块，运行中保持非合成防 ChatFlow 文字闪烁。
-            // ComposeWindow=true（bot --composed 1）保持始终合成（对比用）。
-            if (!UiStyle.ComposeWindow) SetComposited(false);
+            SetComposited(false);
             PuppetHost.Start(this);
             StartWebShell();
             if (PuppetHost.Endpoint != null)
@@ -4661,7 +4638,7 @@ namespace OpenLoop.App
             if (view == null || _floatingWindows.ContainsKey(owner)) return;
 
             DetachFromTiled(owner);
-            var form = new Form
+            var form = new FloatingSessionForm
             {
                 Text = page.Text,
                 Icon = UiIcons.App,

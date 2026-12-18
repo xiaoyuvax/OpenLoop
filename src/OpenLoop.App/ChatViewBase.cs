@@ -311,6 +311,9 @@ namespace OpenLoop.App
             };
             if (index == _sideWorkPage)
             {
+                if (SideWorkSlot.Busy)
+                    items.Add(new AntdUI.ContextMenuStripItem(Localization.T("中断"))
+                    { ID = "interruptsidework", IconSvg = UiIcons.Of(UiIcons.Stop, UiStyle.Text) });
                 if (!string.IsNullOrEmpty(SideWorkSlot.SessionId))
                     items.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开会话")) { ID = "opensession" });
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关闭")) { ID = "closesidework" });
@@ -327,6 +330,7 @@ namespace OpenLoop.App
                         Notify(Localization.T("找不到会话"), sessionId, error: true);
                 }
                 else if (item?.ID == "closesidework") CloseSideWorkPage();
+                else if (item?.ID == "interruptsidework") SideWorkSlot.Stop();
                 else if (item?.ID == "closebrowser") CloseBrowserPage();
             }, items.ToArray());
         }

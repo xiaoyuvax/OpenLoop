@@ -1999,6 +1999,9 @@
   <data name="打开会话" xml:space="preserve">
     <value>打开会话</value>
   </data>
+  <data name="中断" xml:space="preserve">
+    <value>中断</value>
+  </data>
   <data name="模型" xml:space="preserve">
     <value>模型</value>
   </data>
