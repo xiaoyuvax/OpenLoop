@@ -2269,26 +2269,17 @@ namespace OpenLoop.App
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (_recreatingHandle) return;
-            // 双向管理（Shown 只首次触发，靠它关合成会在 Hide→Show 后卡合成常驻 → 文字闪）：
-            //   显示后延迟关合成（BeginInvoke 排到 showing 那一帧之后，合成已治住白块再切回非合成防 ChatFlow 文字闪）；
-            //   隐藏时**重走建窗**：RecreateHandle 让 CreateParams 重新执行（建窗时带 WS_EX_COMPOSITED）——模拟「初始加载」
-            //   那条能生效的路（初始加载：建窗带合成 → 显示 → SetWindowLong 关合成生效）。实测运行时 SetWindowLong 加合成后
-            //   再关不生效（RedrawWindow 恢复动作也不够），所以 Hide 时改成重建句柄。
-            if (Visible)
+            // 只在首次显示时关一次合成（BeginInvoke 排到 showing 那一帧之后：CreateParams 带的合成先治首帧白块，再切回非合成）。
+            // 之后 Hide→Show 不再碰 ExStyle（0.1.203 实测：首次显示后完全不闪；Hide 时用 SetWindowLong 加合成、Show 后关合成不生效，
+            // 再 Show 仍像合成常驻 → 文字闪；RecreateHandle 重走建窗也只是重建句柄带来异常中间状态、仍闪，已回退）。
+            if (Visible && !_compositedClosedOnce)
+            {
+                _compositedClosedOnce = true;
                 BeginInvoke(new Action(() => { if (Visible) SetComposited(false); }));
-            else
-                BeginInvoke(new Action(() =>
-                {
-                    if (IsDisposed || Visible || !IsHandleCreated) return;
-                    _recreatingHandle = true;
-                    try { RecreateHandle(); }
-                    catch { /* 重建失败则保持现状 */ }
-                    finally { _recreatingHandle = false; }
-                }));
+            }
         }
 
-        private bool _recreatingHandle;
+        private bool _compositedClosedOnce;
 
         private DateTime _bannerClickAt;
 

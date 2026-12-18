@@ -20,22 +20,15 @@ namespace OpenLoop.App
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (_recreatingHandle) return;
-            // 双向管理（与 MainForm 同一套）：显示后延迟关合成；隐藏时 RecreateHandle 重走建窗（CreateParams 重新执行、带合成）。
-            // 运行时 SetWindowLong 加合成后再关不生效（RedrawWindow 恢复动作也不够），所以 Hide 时重建句柄模拟初始加载。
-            if (Visible)
+            // 只在首次显示时关一次合成（与 MainForm 同一套，见 MainForm.OnVisibleChanged 注释）。
+            // 之后 Hide→Show 不再碰 ExStyle（RecreateHandle 重走建窗 / 运行时 SetWindowLong 加合成均已实测无效或带副作用，已回退）。
+            if (Visible && !_compositedClosedOnce)
+            {
+                _compositedClosedOnce = true;
                 BeginInvoke(new Action(() => { if (Visible) UiStyle.SetComposited(this, false); }));
-            else
-                BeginInvoke(new Action(() =>
-                {
-                    if (IsDisposed || Visible || !IsHandleCreated) return;
-                    _recreatingHandle = true;
-                    try { RecreateHandle(); }
-                    catch { /* 重建失败则保持现状 */ }
-                    finally { _recreatingHandle = false; }
-                }));
+            }
         }
 
-        private bool _recreatingHandle;
+        private bool _compositedClosedOnce;
     }
 }
