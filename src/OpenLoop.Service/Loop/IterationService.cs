@@ -517,8 +517,9 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        /// <summary>把步骤行（"OK 名字 详情" / "FAIL 名字 详情"）还原成 Step；不合格式的返回 null。</summary>
-        private static Iteration.Step ParseStepLine(string line)
+        /// <summary>把步骤行（"OK 名字 详情" / "FAIL 名字 详情"）还原成 Step；不合格式的返回 null。
+        /// 多词动作名（publish a / stage i / restart a / update i）整体归入 Name，角色键不拆进 Detail。</summary>
+        internal static Iteration.Step ParseStepLine(string line)
         {
             if (string.IsNullOrWhiteSpace(line)) return null;
             bool ok;
@@ -527,9 +528,19 @@ namespace OpenLoop.Service.Loop
             else if (line.StartsWith("FAIL ", StringComparison.Ordinal)) { ok = false; rest = line[5..]; }
             else return null;
             int space = rest.IndexOf(' ');
-            return space <= 0
-                ? new Iteration.Step(rest, ok, "")
-                : new Iteration.Step(rest[..space], ok, rest[(space + 1)..]);
+            if (space <= 0) return new Iteration.Step(rest, ok, "");
+            // 多词动作名（publish a / stage i / restart a / update i）：把整个动作名划进 Name，
+            // Detail 从第二个空格后开始。否则角色键 a/i 会被拆进 Detail，进度里露成「✓ publish」+「a …」。
+            string head = rest[..space];
+            if (head is "publish" or "stage" or "restart" or "update")
+            {
+                int second = rest.IndexOf(' ', space + 1);
+                int nameEnd = second < 0 ? rest.Length : second;
+                return second < 0
+                    ? new Iteration.Step(rest, ok, "")
+                    : new Iteration.Step(rest[..nameEnd], ok, rest[(nameEnd + 1)..]);
+            }
+            return new Iteration.Step(rest[..space], ok, rest[(space + 1)..]);
         }
 
         private static IterationState Clone(IterationState state) => new()

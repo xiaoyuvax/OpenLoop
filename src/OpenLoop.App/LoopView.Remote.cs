@@ -290,6 +290,8 @@ namespace OpenLoop.App
                 return;
             }
             if (fromComposer) _txtInput.Clear();
+            // 先落本地再发：回车即出现在聊天区，不必等 I 的回包（回包里同一轮由对齐器认领）
+            if (noticeKind == null) EchoUserTurn(text, _settings().ThinkingExpandedByDefault);
 
             _cts?.Dispose();
             var cts = new CancellationTokenSource();

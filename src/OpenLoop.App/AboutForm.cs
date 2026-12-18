@@ -10,7 +10,7 @@ namespace OpenLoop.App
     /// <summary>
     /// 关于窗口：左侧程序图标（最大分辨率帧）与标题，右侧只读文本框列出各组件版本
     /// （迭代版本图里的节点都在列：外部组件、Core/Service、A/I、壳）；
-    /// 下方「退回上一个版本」把 A/I 换回上一版本并重启（壳不动）——
+    /// 下方「退回上一个版本并重启」把 A/I 换回上一版本并重启，关窗后由 MainForm 重启壳——
     /// Loop 页打不开时从这里退，仍然走确认框 + 显式重启，不静默换版。
     /// </summary>
     public partial class AboutForm : Form
@@ -20,6 +20,9 @@ namespace OpenLoop.App
 
         /// <summary>「拖最新原仓源码并迭代」已把源码对齐到官方最新：关窗后由 MainForm 接着弹出迭代窗口。</summary>
         internal bool PullLatestRequested { get; private set; }
+
+        /// <summary>「退回上一个版本并重启」已把 A/I 退回并重启：关窗后由 MainForm 重启壳。</summary>
+        internal bool RollbackRestartRequested { get; private set; }
 
         public AboutForm()
         {
@@ -34,9 +37,9 @@ namespace OpenLoop.App
             _lblTitle.Text = Localization.T("AppTitle");
             _lblSub.Text = Localization.T("AppSubtitle");
             _txtVersions.Text = VersionSummary();
-            _btnRollback.Text = Localization.T("退回上一个版本");
+            _btnRollback.Text = Localization.T("退回上一个版本并重启");
             _tips.SetToolTip(_btnRollback,
-                Localization.T("把 A/I 退回上一版本，壳保持当前版本（没有上一版本时不可用）"));
+                Localization.T("把 A/I 退回上一版本并重启 OpenLoop（没有上一版本时不可用）"));
             _tips.SetToolTip(_btnPullLatest, Localization.T("AboutPullLatestHint"));
             _tips.SetToolTip(_btnRepo, Localization.T("AboutRepoHint"));
             FitActionButtons();
@@ -248,7 +251,7 @@ namespace OpenLoop.App
                     _lblStatus.Text = Localization.T("状态: 拉取最新源码失败");
                     AppLog.Error("拉取最新源码失败：" + pull.Detail);
                     AppNotify.error(this, Localization.T("拉取最新源码失败"), pull.Detail,
-                        AntdUI.TAlignFrom.BR, null, 6);
+                        AntdUI.TAlignFrom.TR, null, 6);
                     return;
                 }
 
@@ -263,7 +266,7 @@ namespace OpenLoop.App
                 AppLog.Error("拉取最新源码失败", ex);
                 _lblStatus.Text = Localization.T("状态: 拉取最新源码失败");
                 AppNotify.error(this, Localization.T("拉取最新源码失败"), ex.Message,
-                    AntdUI.TAlignFrom.BR, null, 6);
+                    AntdUI.TAlignFrom.TR, null, 6);
             }
             finally
             {
@@ -309,7 +312,7 @@ namespace OpenLoop.App
             {
                 AppLog.Error("打开仓库页失败", ex);
                 AppNotify.error(this, Localization.T("打开失败："), ex.Message,
-                    AntdUI.TAlignFrom.BR, null, 4);
+                    AntdUI.TAlignFrom.TR, null, 4);
             }
         }
 
@@ -378,8 +381,8 @@ namespace OpenLoop.App
 
             string where = string.Join(Localization.T("ListSep"),
                 targets.Select(t => $"{t.Key.ToUpperInvariant()} {t.Value.Version}"));
-            if (MessageBox.Show(this, string.Format(Localization.T("ConfirmRevert"), where),
-                    Localization.T("退回上一版本"),
+            if (MessageBox.Show(this, string.Format(Localization.T("AboutConfirmRevert"), where),
+                    Localization.T("退回上一个版本并重启"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
@@ -394,13 +397,16 @@ namespace OpenLoop.App
                 {
                     // 下一轮把这两个角色当「未发布」，重编当前源码版本；与 LoopView 的退回同一处理
                     VersionState.Forget(targets.Keys);
-                    _lblStatus.Text = Localization.T("状态: 已退回上一版本（壳未变）");
+                    // 退回只换 A/I；壳也重启一次，界面看到的就是退回后的版本（关窗后由 MainForm 执行）
+                    RollbackRestartRequested = true;
+                    _lblStatus.Text = Localization.T("状态: 已退回上一版本，正在重启…");
+                    Close();
                 }
                 else
                 {
                     string reason = AppNotify.RollbackFailureText(steps);
                     _lblStatus.Text = Localization.T("状态: 退回未全部成功") + reason;
-                    AppNotify.error(this, Localization.T("退回失败"), reason, AntdUI.TAlignFrom.BR, null, 6);
+                    AppNotify.error(this, Localization.T("退回失败"), reason, AntdUI.TAlignFrom.TR, null, 6);
                 }
             }
             catch (Exception ex)
@@ -408,7 +414,7 @@ namespace OpenLoop.App
                 AppLog.Error("退回失败", ex);
                 _lblStatus.Text = Localization.T("状态: 退回失败");
                 AppNotify.error(this, Localization.T("退回失败"), ex.Message,
-                    AntdUI.TAlignFrom.BR, null, 4);
+                    AntdUI.TAlignFrom.TR, null, 4);
             }
             finally
             {

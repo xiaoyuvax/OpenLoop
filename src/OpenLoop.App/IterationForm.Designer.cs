@@ -142,7 +142,7 @@
                 { Tag = global::OpenLoop.Service.Source.Iteration.SelfContainedMode });
             _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeAot"))
                 { Tag = global::OpenLoop.Service.Source.Iteration.AotMode });
-            _selMode.SelectedIndex = 0;
+            _selMode.SelectedValue = global::OpenLoop.Service.Source.Iteration.AotMode;
 
             _modeRow.Controls.Add(_selMode);
 

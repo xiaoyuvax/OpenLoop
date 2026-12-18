@@ -2044,6 +2044,23 @@
   <data name="退回上一个版本" xml:space="preserve">
     <value>退回上一个版本</value>
   </data>
+  <data name="退回上一个版本并重启" xml:space="preserve">
+    <value>退回上一个版本并重启</value>
+  </data>
+  <data name="把 A/I 退回上一版本并重启 OpenLoop（没有上一版本时不可用）" xml:space="preserve">
+    <value>把 A/I 退回上一版本并重启 OpenLoop（没有上一版本时不可用）</value>
+  </data>
+  <data name="AboutConfirmRevert" xml:space="preserve">
+    <value>退回上一版本并重启？
+{0}
+A/I 会换回上一版本，OpenLoop 随后重启。</value>
+  </data>
+  <data name="状态: 已退回上一版本，正在重启…" xml:space="preserve">
+    <value>状态: 已退回上一版本，正在重启…</value>
+  </data>
+  <data name="已退回上一版本，但重启未执行：" xml:space="preserve">
+    <value>已退回上一版本，但重启未执行：</value>
+  </data>
   <data name="解锁：允许你自己点按网页" xml:space="preserve">
     <value>解锁：允许你自己点按网页</value>
   </data>
@@ -3502,6 +3519,15 @@
   </data>
   <data name="PuppetArgHint" xml:space="preserve">
     <value>/puppet &lt;action&gt; [参数]；不带参数打开右侧 Action 清单</value>
+  </data>
+  <data name="选一轮作为分叉起点（含该轮）；直接接着写首条消息则从当前轮开始" xml:space="preserve">
+    <value>选一轮作为分叉起点（含该轮）；直接接着写首条消息则从当前轮开始</value>
+  </data>
+  <data name="复制上下文开一个新会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）" xml:space="preserve">
+    <value>复制上下文开一个新会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）</value>
+  </data>
+  <data name="复制上下文开一个新的 Loop 会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）" xml:space="preserve">
+    <value>复制上下文开一个新的 Loop 会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）</value>
   </data>
   <data name="TargetBannerFolder" xml:space="preserve">
     <value>这是文件夹目标：左栏的树随磁盘实时变化。右键可以新建 / 重命名 / 删除，也可以让 agent 经 TargetFolder* 动作操作——改动直接落盘、立即生效，没有「保存」这一步。</value>

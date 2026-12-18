@@ -578,6 +578,7 @@ namespace OpenLoop.App
         private void Log(string line)
         {
             if (string.IsNullOrWhiteSpace(line) || IsDisposed) return;
+            line = IterationRunner.ProgressLine(line);
             if (InvokeRequired)
             {
                 BeginInvoke(new Action<string>(Log), line);

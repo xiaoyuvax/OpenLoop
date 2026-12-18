@@ -359,6 +359,8 @@ namespace OpenLoop.App
         private bool _mentionMode;
         /// <summary>浮层当前列的是某条命令的参数（<c>/tcf docs\</c> 这种）：选中后只替换那个词。</summary>
         private CommandArgs.Fragment _argFragment;
+        /// <summary>/fork 浮层里列出的起点（标签 → 轮次）：选一轮就开一个空的分叉会话。</summary>
+        private readonly List<(string Label, ChatTurn Turn)> _forkChoices = [];
 
         /// <summary>启用中的技能也进「/」列表；30 秒内复用上次结果，避免每敲一个字都去问 I。</summary>
         protected void EnsureSkillCommands()
@@ -388,6 +390,14 @@ namespace OpenLoop.App
         protected void UpdateCommandPopup()
         {
             string text = ComposerInput?.Text ?? "";
+            // /fork：命令本身就是选起点——浮层直接列出可复制的轮次（选一轮 = 空会话；
+            // 继续写首条消息则由 TryForkCommand 从当前轮分叉）。
+            if (string.Equals(text, "/fork", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowForkChoices();
+                return;
+            }
+            if (_forkChoices.Count > 0) _forkChoices.Clear();
             bool want = text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n');
             _cmdMatches.Clear();
             _mentionMode = false;
@@ -432,6 +442,19 @@ namespace OpenLoop.App
         /// <summary>选中命令/会话/参数：命令整段替换，@ 与命令参数只替换对应那个词。</summary>
         protected void OnCommandAccepted(string command)
         {
+            // /fork 的起点：选中即开一个空的分叉会话（不把标签当命令补进输入框）。
+            if (_forkChoices.Count > 0)
+            {
+                foreach (var (label, turn) in _forkChoices)
+                    if (string.Equals(label, command, StringComparison.Ordinal))
+                    {
+                        _forkChoices.Clear();
+                        ComposerInput.Text = "";
+                        RequestFork("", turn);
+                        return;
+                    }
+                _forkChoices.Clear();
+            }
             string text = _mentionMode || _argFragment != null ? ComposerInput?.Text ?? "" : "";
             if (_mentionMode && MentionPicker.Detect(text) is { } mention) text = text[..mention.Start];
             text = _argFragment != null ? CommandArgs.Complete(text, _argFragment, command) : text + command + " ";
@@ -447,7 +470,7 @@ namespace OpenLoop.App
             if (!CommandPopupControl.IsOpen) return;
             if (e.KeyCode == Keys.Down) { CommandPopupControl.MoveSelection(1); e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Up) { CommandPopupControl.MoveSelection(-1); e.SuppressKeyPress = true; return; }
-            if (e.KeyCode == Keys.Escape) { CommandPopupControl.Close(); e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Escape) { _forkChoices.Clear(); CommandPopupControl.Close(); e.SuppressKeyPress = true; return; }
         }
 
         /// <summary>运行中：输入框有内容 = 立即发送（打断本轮），清空 = 停止；编辑排队项时按钮是「保存」。</summary>
@@ -527,6 +550,9 @@ namespace OpenLoop.App
         internal abstract OpenLoop.Service.Web.LoopApiClient LoopClient { get; }
         /// <summary>@ 可引用的会话（同工作区、除自己外）。</summary>
         internal abstract List<MentionTarget> MentionTargets();
+        /// <summary>按 <paramref name="upTo"/>（null = 全部已收尾轮次）分叉；<paramref name="request"/> 为空只开空会话，否则发出这条首消息。</summary>
+        protected abstract void RequestFork(string request, ChatTurn upTo);
+
         /// <summary>上一轮是否免费额度失败（决定「继续」按钮）。</summary>
         internal abstract bool QuotaOnLastTurn { get; }
         /// <summary>当前工作区（取技能命令用）。</summary>
@@ -570,8 +596,25 @@ namespace OpenLoop.App
             LoopAppViewSlot.Reload();
         }
 
-        /// <summary>会话聊天区：Worker/Loop 各自的 ChatFlow（/fork 的轮次选择框画在上面）。</summary>
+        /// <summary>会话聊天区：Worker/Loop 各自的 ChatFlow（/fork 浮层按它的轮次列起点）。</summary>
         internal abstract ChatFlowControl ChatArea { get; }
+
+        /// <summary>
+        /// 用户消息先落本地再发（Worker/Loop 同一套）：不等 A/I 回包，回车即在聊天区出现；
+        /// 回包里的同一轮由 RemoteTurnAligner 按正文认领，不会重复。
+        /// </summary>
+        protected void EchoUserTurn(string text, bool thinkingExpanded)
+        {
+            if (string.IsNullOrWhiteSpace(text) || ChatArea?.DataSource is not { } book) return;
+            book.AddTurn(new ChatTurn
+            {
+                User = new ChatMessage("user", text),
+                // 必须有 Assistant：AssistantText 的 setter 只在它非空时写入，回包的正文否则会丢
+                Assistant = new ChatMessage("assistant", ""),
+                Streaming = true,
+                ThinkingExpanded = thinkingExpanded
+            });
+        }
 
         /// <summary>
         /// 把一条宿主提示投进本会话队列（不冒充用户输入）：Worker 走 A 的 notice 接口，Loop 直接进壳内队列。
@@ -599,26 +642,35 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// /fork 的第一步：弹轮次选择框（Worker/Loop 同一套；运行中也能分叉，正在跑的那一轮不在清单里）。
-        /// 选中哪一轮就由 fork 回调按那一轮（含）之前的上下文分叉；连更早的轮次都没有时直接按空上下文分叉。
+        /// /fork 的起点选择：在命令浮层里列出可复制的轮次（最近的在最上面，正在跑的那一轮不列）。
+        /// 选一轮就开一个空的分叉会话；用户不选、继续写首条消息时由 <see cref="TryForkCommand"/> 从当前轮分叉。
         /// </summary>
-        protected void ShowForkPicker(Action<ChatTurn> fork)
+        private void ShowForkChoices()
         {
-            RequestFullView();   // 选择框画在正文上：平铺方块里要先挂回普通标签页
-            if (!ChatArea.ShowTurnPicker(fork)) fork(null);
+            _forkChoices.Clear();
+            var candidates = new List<ChatTurn>();
+            foreach (var turn in ChatArea?.DataSource?.Turns ?? [])
+                if (turn?.User != null && !turn.Notice && !turn.Streaming) candidates.Add(turn);
+            if (candidates.Count == 0)
+            {
+                CommandPopupControl.Close();
+                return;
+            }
+            var items = new List<(string Command, string Description)>(candidates.Count);
+            for (int i = candidates.Count - 1; i >= 0; i--)
+            {
+                string label = (i + 1) + "/" + candidates.Count;
+                _forkChoices.Add((label, candidates[i]));
+                items.Add((label, global::OpenLoop.Core.Agent.PromptTemplate.OneLine(candidates[i].UserBody, 90)));
+            }
+            CommandPopupControl.Open(items, Localization.T("选一轮作为分叉起点（含该轮）；直接接着写首条消息则从当前轮开始"));
+            CommandPopupControl.PlaceAbove(InputArea);
         }
 
-        /// <summary>/fork 的公共骨架（Worker/Loop 同一套）：解析请求，弹出轮次选择框，选中后交给 fork 分叉。</summary>
+        /// <summary>/fork 的公共骨架（Worker/Loop 同一套）：带首条消息就从当前轮分叉并发出这条消息；不带消息只开空会话。</summary>
         protected bool TryForkCommand(string text, Action<string, ChatTurn> fork)
         {
-            string request = text[5..].Trim();
-            if (request.Length == 0)
-            {
-                Notify(Localization.T("缺少请求"),
-                    Localization.T("/fork 后面要写具体请求，例如：/fork 继续把第二项改完。"), error: true);
-                return false;
-            }
-            ShowForkPicker(turn => fork(request, turn));
+            fork(text[5..].Trim(), null);
             return true;
         }
 

@@ -48,10 +48,11 @@ namespace OpenLoop.Core.Reasoning
         public int TransientRetryLimit { get; set; } = 8;
 
         /// <summary>
-        /// 正文/首包类重试退避的起步间隔（毫秒）：默认 1000（1s、2s、4s…按 <see cref="BackoffDelayMs(int)"/> 封顶 30s）。
+        /// 连接/网关类重试退避的起步间隔（毫秒）：默认 2000（2s、4s、8s…按 <see cref="BackoffDelayMs(int)"/> 封顶 30s）。
+        /// 网关换节点/重启后需要一点反应时间，起步太快只会反复撞同一堵墙（用户反馈 2026-12-18）。
         /// 只给计时用例调小用：并行全量跑时 3 秒窗口等不到第二次退避（F-f35c9c3a），别靠加长断言阈值掩盖。
         /// </summary>
-        public int RetryBaseDelayMs { get; set; } = 1000;
+        public int RetryBaseDelayMs { get; set; } = 2000;
 
         /// <summary>
         /// 模型把聊天模板标记泄进正文并退化成复读时的提示。这种输出是确定性的，重发只会再来一遍。
@@ -314,7 +315,7 @@ namespace OpenLoop.Core.Reasoning
         /// <summary>
         /// 发送与失败重试策略：
         /// 429 瞬时限流、连接层失败（网络异常 / 拒绝连接 / 超时）→ 指数退避，不设上限，只有取消令牌能中断；
-        /// 5xx → 指数退避（1s 起步、封顶 30s）重试，连续 <see cref="TransientRetryLimit"/> 次仍失败则抛
+        /// 5xx → 指数退避（<see cref="RetryBaseDelayMs"/> 起步、封顶 30s）重试，连续 <see cref="TransientRetryLimit"/> 次仍失败则抛
         /// <see cref="UpstreamStreamFailureException"/> 交宿主柔性收尾（&lt;=0 表示不设上限）；
         /// 免费额度耗尽（provider.free-limit）与 401/402/403 鉴权/额度 → 立即失败，不重试（前者交给 ConnMan 换节点）；
         /// 其余 4xx（参数/请求构造类）→ 同一请求最多重试 1 次（循环里内容变了计数自然刷新）。

@@ -2038,6 +2038,23 @@ The whole folder will be deleted and cannot be restored:
   <data name="退回上一个版本" xml:space="preserve">
     <value>Revert to the previous version</value>
   </data>
+  <data name="退回上一个版本并重启" xml:space="preserve">
+    <value>Revert to the previous version and restart</value>
+  </data>
+  <data name="把 A/I 退回上一版本并重启 OpenLoop（没有上一版本时不可用）" xml:space="preserve">
+    <value>Revert A/I to the previous version and restart OpenLoop (unavailable when there is no previous version)</value>
+  </data>
+  <data name="AboutConfirmRevert" xml:space="preserve">
+    <value>Revert to the previous version and restart?
+{0}
+A/I go back to the previous version, then OpenLoop restarts.</value>
+  </data>
+  <data name="状态: 已退回上一版本，正在重启…" xml:space="preserve">
+    <value>Status: reverted to the previous version, restarting…</value>
+  </data>
+  <data name="已退回上一版本，但重启未执行：" xml:space="preserve">
+    <value>Reverted to the previous version, but the restart did not run: </value>
+  </data>
   <data name="解锁：允许你自己点按网页" xml:space="preserve">
     <value>Unlock: let you use the page yourself</value>
   </data>
@@ -3496,6 +3513,15 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   </data>
   <data name="PuppetArgHint" xml:space="preserve">
     <value>/puppet &lt;action&gt; [params]; no argument opens the Action list on the right</value>
+  </data>
+  <data name="选一轮作为分叉起点（含该轮）；直接接着写首条消息则从当前轮开始" xml:space="preserve">
+    <value>Pick a turn as the fork point (inclusive); keep typing a first message to fork from the current turn</value>
+  </data>
+  <data name="复制上下文开一个新会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）" xml:space="preserve">
+    <value>Copy the context into a new session; pick a starting turn from the popup (inclusive), or type a first message to fork from the current turn</value>
+  </data>
+  <data name="复制上下文开一个新的 Loop 会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）" xml:space="preserve">
+    <value>Copy the context into a new Loop session; pick a starting turn from the popup (inclusive), or type a first message to fork from the current turn</value>
   </data>
   <data name="TargetBannerFolder" xml:space="preserve">
     <value>This is a folder target: the tree follows the disk live. Right-click to create / rename / delete, or let the agent use the TargetFolder* actions — changes are written immediately, there is no Save step.</value>

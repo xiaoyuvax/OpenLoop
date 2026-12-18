@@ -244,7 +244,7 @@ namespace OpenLoop.App
 
         private void HealthAlertUi(string title, string text)
         {
-            AppNotify.error(this, title, text, AntdUI.TAlignFrom.BR, null, 0);
+            AppNotify.error(this, title, text, AntdUI.TAlignFrom.TR, null, 0);
         }
 
         [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
@@ -1215,7 +1215,7 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(target)) target = _settings.Projects.FirstOrDefault();
             if (string.IsNullOrWhiteSpace(target) || !Directory.Exists(target))
             {
-                AppNotify.warn(this, "Loop", Localization.T("请先打开一个会话，Loop 需要工作区。"), AntdUI.TAlignFrom.BR, null, 3);
+                AppNotify.warn(this, "Loop", Localization.T("请先打开一个会话，Loop 需要工作区。"), AntdUI.TAlignFrom.TR, null, 3);
                 return null;
             }
 
@@ -1633,7 +1633,7 @@ namespace OpenLoop.App
                 _autoIterateNotices.RemoveAt(0);
                 AppNotify.info(this, Localization.T("准备自动更新"),
                     string.Format(Localization.T("源码已累积 {0} 次提交，{1} 秒后自动更新 A/I"), state.Commits, seconds),
-                    AntdUI.TAlignFrom.BR, null, 4);
+                    AntdUI.TAlignFrom.TR, null, 4);
             }
 
             if (_autoIterateNotices.Count > 0) return;   // 还没到开始时刻
@@ -1663,29 +1663,29 @@ namespace OpenLoop.App
                 if (check.State == global::OpenLoop.Service.Source.SourceState.NoGit)
                     AppNotify.warn(this, Localization.T("未找到 git"),
                         Localization.T("撤回对话、迭代与版本溯源都依赖 git，请安装并加入 PATH 后重启。"),
-                        AntdUI.TAlignFrom.BR, null, 8);
+                        AntdUI.TAlignFrom.TR, null, 8);
                 else if (check.UpstreamNewer)
                     AppNotify.warn(this, Localization.T("上游有更新"), check.Detail,
-                        AntdUI.TAlignFrom.BR, null, 6);
+                        AntdUI.TAlignFrom.TR, null, 6);
                 else if (check.State == global::OpenLoop.Service.Source.SourceState.Newer)
                     AppNotify.info(this, Localization.T("源码有更新"),
                         string.Format(Localization.T("源码 {0} 高于运行版本 {1}，可以迭代。"), check.SourceVersion, check.RunningVersion),
-                        AntdUI.TAlignFrom.BR, null, 5);
+                        AntdUI.TAlignFrom.TR, null, 5);
                 else if (check.State == global::OpenLoop.Service.Source.SourceState.Older)
                     AppNotify.warn(this, Localization.T("源码过旧"),
                         string.Format(Localization.T("源码 {0} 低于运行版本 {1}："), check.SourceVersion, check.RunningVersion) +
                         Localization.T("IterNoteSourceOlderChoice"),
-                        AntdUI.TAlignFrom.BR, null, 6);
+                        AntdUI.TAlignFrom.TR, null, 6);
 
                 foreach (var (spec, sync) in await global::OpenLoop.Service.Source.SourceSync.CheckComponentsAsync())
                 {
                     AppLog.Info(spec.Label + " 同步：" + sync);
                     if (sync.State == global::OpenLoop.Service.Source.SourceState.Failed)
                         AppNotify.warn(this, spec.Label + Localization.T(" 同步失败"), sync.Detail,
-                            AntdUI.TAlignFrom.BR, null, 8);
+                            AntdUI.TAlignFrom.TR, null, 8);
                     else if (sync.Forked)
                         AppNotify.info(this, spec.Label + Localization.T(" 已换 fork"), sync.Detail,
-                            AntdUI.TAlignFrom.BR, null, 8);
+                            AntdUI.TAlignFrom.TR, null, 8);
                 }
             }
             catch (Exception ex)
@@ -2440,7 +2440,7 @@ namespace OpenLoop.App
             try
             {
                 Clipboard.SetText(url);
-                AppNotify.info(this, Localization.T("MenuCopyWebUrl"), Localization.T("WebUrlCopied"), AntdUI.TAlignFrom.BR, null, 2);
+                AppNotify.info(this, Localization.T("MenuCopyWebUrl"), Localization.T("WebUrlCopied"), AntdUI.TAlignFrom.TR, null, 2);
             }
             catch (Exception ex) { AppNotify.Show(this, Localization.T("MenuCopyWebUrl"), ex.Message, error: true); }
         }
@@ -3226,10 +3226,10 @@ namespace OpenLoop.App
             _ = SyncSessionAsync(session);
         }
 
-        /// <summary>/fork：把所选轮（含）之前的上下文复制进新会话，并把新请求发出去。</summary>
+        /// <summary>/fork：把所选轮（含）之前的上下文复制进新会话；带首条消息就顺手发出去，空则只开一个空会话。</summary>
         private void ForkSession(Session source, string request, ChatTurn upTo)
         {
-            if (source == null || string.IsNullOrWhiteSpace(request)) return;
+            if (source == null) return;
             var session = CreateSession(source.Workspace);
             //克隆可见历史：新会话既是「带着上下文」起步，后续追问也仍带上下文
             session.Book.ReplaceAll(ForkTurns(source.Book.Turns, upTo).Select(CloneTurn), null);
@@ -3241,14 +3241,15 @@ namespace OpenLoop.App
             session.Purpose = SessionLineage.Fork;
             if (session.Page != null) UpdateTabIcon(session.Page);
             ShowSession(session);
+            if (string.IsNullOrWhiteSpace(request)) return;
             session.View.ComposerText = request;
             session.View.SendMode("task");
         }
 
-        /// <summary>Loop 的 /fork：复制所选轮（含）之前的上下文开一个新 Loop 会话，并把新请求发出去。</summary>
+        /// <summary>Loop 的 /fork：复制所选轮（含）之前的上下文开一个新 Loop 会话；带首条消息就顺手发出去，空则只开一个空会话。</summary>
         private void ForkLoop(LoopView source, string request, ChatTurn upTo)
         {
-            if (source == null || string.IsNullOrWhiteSpace(request)) return;
+            if (source == null) return;
             // Loop 会话的工作区永远是 OpenLoop 自身工作区（LoopScope.SessionWorkspace）：
             // 分叉只继承来源 Loop 会话的上下文与参数，不把它的（或它来源会话的）工作区当成新会话的工作区
             string workspace = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
@@ -3264,7 +3265,7 @@ namespace OpenLoop.App
             if (forked == null) return;
             LinkSession(forked.SessionId, "loop", forked.Workspace,
                 source.SessionId, "loop", source.Workspace, SessionLineage.Fork);
-            forked.Send(request);
+            if (!string.IsNullOrWhiteSpace(request)) forked.Send(request);
         }
 
         /// <summary>分叉取到所选轮（含）为止；所选轮已被删掉就取全部已收尾的轮次（正在跑的那一轮复制不过去）。</summary>
@@ -3276,7 +3277,7 @@ namespace OpenLoop.App
             return turns.Where(t => !t.Streaming).ToList();
         }
 
-        /// <summary>/new：开一个空会话，沿用来源会话的模型与强度；带请求就顺手发出去。</summary>
+        /// <summary>/new：开一个空会话，沿用来源会话的模型与强度；带请求就顺手发出去。与来源会话无衍生关系（不进 lineage）。</summary>
         private void NewSessionFrom(Session source, string request)
         {
             if (source == null) return;
@@ -3284,8 +3285,6 @@ namespace OpenLoop.App
             var view = EnsureView(session);
             view.SetModel(source.View?.Model);
             view.SetEffort(source.View?.Effort);
-            LinkSession(session.Id, "worker", session.Workspace,
-                source.Id, "worker", source.Workspace, SessionLineage.New);
             ShowSession(session);
             if (string.IsNullOrWhiteSpace(request)) return;
             session.View.ComposerText = request;
@@ -3294,7 +3293,7 @@ namespace OpenLoop.App
 
         /// <summary>
         /// Worker 会话里的 /new host：直接开一个新的 Loop 会话（工作区 = OpenLoop 自身工作区，与 /report host 同义），
-        /// 沿用来源会话的模型与强度；带首条消息就顺手发出去。来源会话的工作区只作只读来源登记。
+        /// 沿用来源会话的模型与强度；带首条消息就顺手发出去。新会话是独立的，不登记衍生关系。
         /// </summary>
         private void NewLoopFromWorker(Session source, string request)
         {
@@ -3304,27 +3303,21 @@ namespace OpenLoop.App
             var (model, effort) = source.View != null
                 ? (source.View.Model, source.View.Effort)
                 : ChatHistory.LastModel(source.Workspace, source.Id);
-            var view = EnsureLoop(target, select: true, sessionId: "", model: model, effort: effort,
-                sourceWorkspace: source.Workspace);
+            var view = EnsureLoop(target, select: true, sessionId: "", model: model, effort: effort);
             if (view == null) return;
-            LinkSession(view.SessionId, "loop", view.Workspace,
-                source.Id, "worker", source.Workspace, SessionLineage.New);
             if (string.IsNullOrWhiteSpace(request)) return;
             view.Send(request);
         }
 
-        /// <summary>Loop 的 /new：开一个空 Loop 会话，沿用当前模型与强度；带请求就顺手发出去（notice=true 时按宿主提示发）。</summary>
+        /// <summary>Loop 的 /new：开一个空 Loop 会话，沿用当前模型与强度；带请求就顺手发出去（notice=true 时按宿主提示发）。新会话独立，不登记衍生关系。</summary>
         private void NewLoopSession(LoopView source, string request, bool notice = false)
         {
             if (source == null) return;
-            // 新 Loop 会话的工作区仍是 OpenLoop 自身工作区（与源会话属于哪个工作区无关）；
-            // 源会话的工作区只作为只读来源登记
+            // 新 Loop 会话的工作区仍是 OpenLoop 自身工作区（与源会话属于哪个工作区无关）
             string target = global::OpenLoop.Service.Source.LoopScope.SessionWorkspace;
             if (string.IsNullOrWhiteSpace(target)) return;
-            var view = EnsureLoop(target, select: true, sessionId: "", sourceWorkspace: source.Workspace);
+            var view = EnsureLoop(target, select: true, sessionId: "");
             if (view == null) return;
-            LinkSession(view.SessionId, "loop", view.Workspace,
-                source.SessionId, "loop", source.Workspace, SessionLineage.New);
             view.SetModel(source.Model);
             view.SetEffort(source.Effort);
             if (string.IsNullOrWhiteSpace(request)) return;
@@ -3502,7 +3495,7 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
             {
                 AppNotify.error(this, Localization.T("记忆账本"),
-                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.BR, null, 6);
+                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.TR, null, 6);
                 return;
             }
 
@@ -4204,8 +4197,6 @@ namespace OpenLoop.App
                     return Localization.T("转交") + ": ";
                 if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.Complain, StringComparison.OrdinalIgnoreCase))
                     return Localization.T("发起自") + ": ";
-                if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.New, StringComparison.OrdinalIgnoreCase))
-                    return Localization.T("新建") + ": ";
                 if (string.Equals(p, global::OpenLoop.Service.Storage.SessionLineage.TargetEdit, StringComparison.OrdinalIgnoreCase))
                     return Localization.T("目标编辑") + ": ";
             }
@@ -5430,13 +5421,13 @@ namespace OpenLoop.App
                         // 只填回输入框，不在这儿落盘：弹框还开着，用户可以接着改，点确定才生效。
                         if (title.Length > 0) input.Text = title;
                         else AppNotify.warn(this, Localization.T("让AI总结"),
-                            Localization.T("模型没有返回可用标题。"), AntdUI.TAlignFrom.BR, null, 3);
+                            Localization.T("模型没有返回可用标题。"), AntdUI.TAlignFrom.TR, null, 3);
                     }
                     catch (Exception ex)
                     {
                         AppLog.Warn("重命名 AI 总结失败：" + ex.Message);
                         AppNotify.error(this, Localization.T("让AI总结"), ex.Message,
-                            AntdUI.TAlignFrom.BR, null, 4);
+                            AntdUI.TAlignFrom.TR, null, 4);
                     }
                     finally
                     {
@@ -5725,7 +5716,7 @@ namespace OpenLoop.App
             InvalidateTabHeader();
             RefreshOverview();
             AppNotify.info(this, "OpenLoop",
-                Localization.T(pinned ? "已固定到头部" : "已解除固定"), AntdUI.TAlignFrom.BR, null, 2000);
+                Localization.T(pinned ? "已固定到头部" : "已解除固定"), AntdUI.TAlignFrom.TR, null, 2000);
         }
 
         /// <summary>Ctrl+1：切到「平铺视图」；还没这一页就按菜单同一条路建一个。</summary>
@@ -6267,10 +6258,22 @@ namespace OpenLoop.App
 
         private void ShowAbout()
         {
-            using var dialog = new AboutForm();
-            dialog.ShowDialog(this);
-            // 「拖最新原仓源码并迭代」：源码刚对齐官方最新，接着摊开迭代窗口让用户确认换版
-            if (dialog.PullLatestRequested) _ = ShowIterationAsync(null);
+            bool restart;
+            using (var dialog = new AboutForm())
+            {
+                dialog.ShowDialog(this);
+                restart = dialog.RollbackRestartRequested;
+                // 「拖最新原仓源码并迭代」：源码刚对齐官方最新，接着摊开迭代窗口让用户确认换版
+                if (dialog.PullLatestRequested) _ = ShowIterationAsync(null);
+            }
+            // 「退回上一个版本并重启」：A/I 已退回并重启，壳跟着重启一次；
+            // 重启被拒（壳里有活在跑）时版本已是退回后的，只把原因说清楚
+            if (!restart) return;
+            var result = RestartShell();
+            if (!result.Ok)
+                AppNotify.warn(this, Localization.T("退回上一个版本并重启"),
+                    Localization.T("已退回上一版本，但重启未执行：") + result.Message,
+                    AntdUI.TAlignFrom.TR, null, 6);
         }
 
         private void ApplyLanguage(string language)
@@ -6278,7 +6281,7 @@ namespace OpenLoop.App
             if (BotMode) return;
             var result = WriteSettings(new SettingsPatch().SetScalar("Language", language));
             if (!result.Ok) AppLog.Warn("保存语言失败：" + result.Error);
-            AppNotify.info(this, "Language", Localization.T("LanguageChanged"), AntdUI.TAlignFrom.BR, null, 3);
+            AppNotify.info(this, "Language", Localization.T("LanguageChanged"), AntdUI.TAlignFrom.TR, null, 3);
         }
 
         private void ApplyTheme(string theme)
@@ -6287,7 +6290,7 @@ namespace OpenLoop.App
             string current = string.IsNullOrWhiteSpace(_settings.Theme) ? "light" : _settings.Theme;
             if (string.Equals(current, theme, StringComparison.OrdinalIgnoreCase))
             {
-                AppNotify.info(this, Localization.T("主题"), Localization.T("当前已是该主题。"), AntdUI.TAlignFrom.BR, null, 2);
+                AppNotify.info(this, Localization.T("主题"), Localization.T("当前已是该主题。"), AntdUI.TAlignFrom.TR, null, 2);
                 return;
             }
             var result = WriteSettings(new SettingsPatch().SetScalar("Theme", theme));
@@ -6303,9 +6306,9 @@ namespace OpenLoop.App
         {
             var restart = RestartShell();
             if (restart.Ok)
-                AppNotify.success(this, Localization.T("界面设置"), Localization.T("已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。"), AntdUI.TAlignFrom.BR, null, 3);
+                AppNotify.success(this, Localization.T("界面设置"), Localization.T("已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。"), AntdUI.TAlignFrom.TR, null, 3);
             else
-                AppNotify.warn(this, Localization.T("界面设置"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.BR, null, 6);
+                AppNotify.warn(this, Localization.T("界面设置"), Localization.T("已保存，稍后重启 OpenLoop 生效。") + "\n" + restart.Message, AntdUI.TAlignFrom.TR, null, 6);
         }
 
         /// <summary>非模态设置窗只有一份：重复点菜单时把已打开的那份提前。</summary>
@@ -6341,7 +6344,7 @@ namespace OpenLoop.App
             catch (Exception ex)
             {
                 AppLog.Error("打开设置失败", ex);
-                AppNotify.error(this, Localization.T("设置失败"), ex.Message, AntdUI.TAlignFrom.BR, null, 6);
+                AppNotify.error(this, Localization.T("设置失败"), ex.Message, AntdUI.TAlignFrom.TR, null, 6);
                 return;
             }
 
@@ -6440,7 +6443,7 @@ namespace OpenLoop.App
             if (!applied.Ok)
             {
                 AppLog.Error("保存设置失败：" + applied.Error);
-                AppNotify.error(this, Localization.T("保存失败"), applied.Error, AntdUI.TAlignFrom.BR, null, 4);
+                AppNotify.error(this, Localization.T("保存失败"), applied.Error, AntdUI.TAlignFrom.TR, null, 4);
                 return;
             }
             ReloadSettings();
@@ -6448,7 +6451,7 @@ namespace OpenLoop.App
             RefreshNarrowMode();
             ModelCatalog.Set(ModelCatalog.All.ToList());
             AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
-                AntdUI.TAlignFrom.BR, null, 2);
+                AntdUI.TAlignFrom.TR, null, 2);
             if (bot) return;
             // 刚在设置页改过模型：重新辨认决策模型（已明确类型的会跳过）
             _ = DecisionEngine.DetectAsync(_settings, force: true);

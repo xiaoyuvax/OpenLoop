@@ -750,7 +750,7 @@ namespace OpenLoop.App
         internal string BackgroundSig { get; set; } = "";
         internal string Title => LoopIndex.Title(_workspace, _sessionId);
 
-        /// <summary>派生用途（SessionLineage.Purpose）：fork / btw 等，图标据此区分分叉与旁路。</summary>
+        /// <summary>派生用途（SessionLineage.Purpose：fork / btw / collab / complain / transfer / target-edit）：图标据此区分分叉与旁路。</summary>
         internal string Purpose => global::OpenLoop.Service.Storage.SessionLineage.Get(_sessionId)?.Purpose ?? "";
 
         internal bool IsFork => string.Equals(Purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,
@@ -1918,7 +1918,7 @@ namespace OpenLoop.App
             }
             //命令写了但没写请求：只提示，不要把「/btw」本身当任务发出去
             if (SessionView.IsCommand(text, "/btw") || SessionView.IsCommand(text, "/complain")
-                || SessionView.IsCommand(text, "/report") || SessionView.IsCommand(text, "/fork")
+                || SessionView.IsCommand(text, "/report")
                 || SessionView.IsCommand(text, "/review") || SessionView.IsCommand(text, "/optimize")) return;
 
             //「/技能名 请求…」展开成让 Worker 先读技能再执行的任务，后面按普通输入发送/排队
@@ -1995,7 +1995,7 @@ namespace OpenLoop.App
             if (SessionView.IsCommand(text, "/compact")) return TryCompactCommand();
 
             if (SessionView.IsCommand(text, "/fork"))
-                return TryForkCommand(text, (request, turn) => ForkRequested?.Invoke(this, request, turn));
+                return TryForkCommand(text, RequestFork);
 
             if (SessionView.IsCommand(text, "/new"))
                 return TryNewCommand(text,
@@ -2227,7 +2227,7 @@ namespace OpenLoop.App
             ("/tcf", Localization.T("TargetCommandFileDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global <要求> 改全局 AGENTS.md（原 /globalagents 并入）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
-            ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新的 Loop 会话（可继续对话）并跳转")),
+            ("/fork", Localization.T("复制上下文开一个新的 Loop 会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
             ("/loopapp", Localization.T("打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp <描述> 由本会话生成一个单页界面")),
             ("/review", Localization.T("盘点来源会话的避坑经验与各组件优化点，新开 Loop 会话等确认后实施")),
@@ -2238,6 +2238,8 @@ namespace OpenLoop.App
         // ── ChatViewBase 抽象接点（命令联想/发送按钮共用逻辑的差异面）──
 
         internal override string ComposerWorkspace => _workspace;
+        protected override void RequestFork(string request, ChatTurn upTo)
+            => ForkRequested?.Invoke(this, request, upTo);
         internal override (string Command, string Description)[] CommandItems => Commands;
         internal override OpenLoop.Service.Web.LoopApiClient LoopClient => Loop;
         internal override AntdUI.Input ComposerInput => _txtInput;

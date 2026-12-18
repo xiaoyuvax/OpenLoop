@@ -5,7 +5,8 @@ using OpenLoop.Service.Logging;
 namespace OpenLoop.Service.Storage
 {
     /// <summary>
-    /// 会话的衍生关系：这条会话由哪条源会话创建（/complain、/fork、/new、转交、协作、目标编辑的旁路会话、/btw 落成的会话）。
+    /// 会话的衍生关系：这条会话由哪条源会话创建（/complain、/fork、转交、协作、目标编辑的旁路会话、/btw 落成的会话）。
+    /// /new 开的是独立会话，不登记衍生关系。
     /// 只记「衍生会话 → 源会话」一条边；按衍生会话 Id upsert，重建同名用途时以最新一条为准。
     /// </summary>
     public sealed class SessionLink
@@ -16,7 +17,7 @@ namespace OpenLoop.Service.Storage
         public string SourceId { get; set; } = "";
         public string SourceRole { get; set; } = "";
         public string SourceWorkspace { get; set; } = "";
-        public string Purpose { get; set; } = "";         // complain | fork | transfer | collab | new | target-edit
+        public string Purpose { get; set; } = "";         // complain | fork | transfer | collab | target-edit | btw
         public string Target { get; set; } = "";          // 目标编辑面种类（prompt / agents），其它用途可空
         public DateTime CreatedAt { get; set; }
     }
@@ -31,7 +32,6 @@ namespace OpenLoop.Service.Storage
         public const string Fork = "fork";
         public const string Transfer = "transfer";
         public const string Collab = "collab";
-        public const string New = "new";
         public const string TargetEdit = "target-edit";
         public const string Btw = "btw";
 

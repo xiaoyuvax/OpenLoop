@@ -955,6 +955,7 @@ function TopBar({ menu, onSettings, onNotifications, onImprove, picking }) {
 const notifyLog = [];
 let notifyOrigin = { id: '', title: '' };
 const messageRaw = {};
+message.config({ top: 16 });
 // origin 显式给来源会话（别的标签页在等确认时用），省略就按当前会话
 const notify = (kind, args, origin, duration) => {
   const from = origin || notifyOrigin;
@@ -1445,7 +1446,6 @@ const LINEAGE_PURPOSE = {
   fork: () => t('分叉'),
   transfer: () => t('转交'),
   collab: () => t('协作'),
-  new: () => t('新建'),
   'target-edit': () => t('目标编辑'),
   btw: () => t('旁路')
 };
@@ -3215,7 +3215,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
   // 直配模式下候选包 / 考核题 / 评估报告 / 演进 / 回滚都不展开（与 WinForms Harness 页同一套）
   const [evalMode, setEvalMode] = useState(false);
   const [shellIncluded, setShellIncluded] = useState(true);
-  const [publishMode, setPublishMode] = useState('framework');
+  const [publishMode, setPublishMode] = useState('aot');
   const wsRef = useRef(workspace);
   useEffect(() => { wsRef.current = workspace; }, [workspace]);
   useEffect(() => { if (!workspace && defaultWorkspace) setWorkspace(defaultWorkspace); }, [defaultWorkspace]);
@@ -3252,7 +3252,11 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
     try {
       const s = await api('/api/loop/iteration?workspace=' + encodeURIComponent(ws));
       setIteration(s);
-      if (s?.steps?.length) setPlan(s.steps.slice(-40).join('\n'));
+      // 进度行里的角色名与迭代窗口同口径：A/I 一律大写，不写小写 a/i
+      if (s?.steps?.length) setPlan(s.steps.slice(-40)
+        .map(l => String(l).replace(/^((?:OK|FAIL) )?(publish|stage|restart|update) ([ai])\b/,
+          (m, p, verb, r) => (p || '') + verb + ' ' + r.toUpperCase()))
+        .join('\n'));
       if (s?.state === 'running') setTimeout(pollIteration, 2000);
     } catch { /* 保持上次状态 */ }
   };
@@ -3412,7 +3416,8 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
                 if (r.sourceUnavailable) lines.push(t('源码拉不下来（二进制照常运行）：') + r.sourceUnavailable);
                 if (r.pushBlocked) lines.push(t('推送无效：') + r.pushBlocked);
                 if (r.pushUnverified) lines.push(t('推送未验证（没能连上远端）：') + r.pushUnverified);
-                for (const p of r.plan || []) lines.push(`${p.role} → ${p.target}${p.update === false ? t('（跳过）') : ''}`);
+                // 与 WinForms 计划表同口径：印 label（Worker（A）／Loop（I）），不印内部角色键 a/i
+                for (const p of r.plan || []) lines.push(`${p.label || p.role} → ${p.target}${p.update === false ? t('（跳过）') : ''}`);
                 setPlan(lines.join('\n'));
                 setPlanData(r.plan || []);
               } catch (e) { message.error(t('生成计划失败：') + e.message); }

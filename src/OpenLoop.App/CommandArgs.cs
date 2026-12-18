@@ -50,8 +50,10 @@ namespace OpenLoop.App
 
             int last = rest.LastIndexOf(' ');
             string token = last < 0 ? rest.TrimEnd() : rest[(last + 1)..];
-            // 刚敲完命令名（还没写第一个词）：列该词的候选与提示；词后面已经跟了空格就不再弹
-            if (token.Length == 0 && last >= 0) return false;
+            // 可选参数不主动列：刚敲完命令名（还没写第一个词）时回车会直接把唯一候选补进去
+            //（/new → /new host、/report → 某个工作区名），违背「只想空跑命令」的意图；
+            // 至少写出第一个字母才联想。/tcf 例外：空格后列的是推荐可打开的文件，回车按原语义执行。
+            if (token.Length == 0) return false;
             // 只联想有固定取值的词：第 2 个词之后是自由正文（/report <观察>、/new <首条消息>），弹候选只会碍事
             int index = last < 0 ? 0 : rest[..last].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
             int argWords = command == "/init" ? 2 : 1;

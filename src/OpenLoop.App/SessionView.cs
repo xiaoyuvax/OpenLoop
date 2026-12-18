@@ -388,6 +388,8 @@ namespace OpenLoop.App
         // ── ChatViewBase 抽象接点（命令联想/发送按钮共用逻辑的差异面）──
 
         internal override string ComposerWorkspace => Workspace;
+        protected override void RequestFork(string request, ChatTurn upTo)
+            => ForkRequested?.Invoke(Session, request, upTo);
         internal override (string Command, string Description)[] CommandItems => AvailableCommands;
         internal override LoopApiClient LoopClient => Loop;
         internal override AntdUI.Input ComposerInput => _txtInput;
@@ -1667,7 +1669,7 @@ namespace OpenLoop.App
             ("/tcf", Localization.T("TargetCommandFileDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd 2 [<要求>] 改 AGENTS.2.md 细则；/agentsmd global <要求> 改全局 AGENTS.md")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
-            ("/fork", Localization.T("选到哪一轮（含）后复制上下文开一个新会话（可继续对话）并跳转")),
+            ("/fork", Localization.T("复制上下文开一个新会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）")),
             ("/puppet", Localization.T("打开右侧 Puppet Action 清单；/puppet <action> <参数> 直接执行")),
             ("/loopapp", Localization.T("打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp <描述> 由本会话生成一个单页界面")),
             ("/new", Localization.T("开一个新会话，沿用当前的模型与强度；/new host 直接开一个新的 Loop 会话")),
@@ -1675,10 +1677,10 @@ namespace OpenLoop.App
             ("/bot-init", Localization.T("体检当前 Worker 工作区并生成 Bot 启动脚本（写 bot.json / install-root.txt / start-bot.*）"))
         };
 
-        /// <summary>执行时会展开左/右侧栏、或要在正文上弹选择框的命令（其余命令留在方块里执行）。</summary>
+        /// <summary>执行时会展开左/右侧栏的命令（其余命令留在方块里执行；/fork 的起点浮层挂在输入框上，方块里也能用）。</summary>
         private static readonly HashSet<string> FullViewCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/sysprompt", "/agentsmd", "/tcf", "/fork"
+            "/btw", "/sysprompt", "/agentsmd", "/tcf"
         };
 
         /// <summary>
@@ -1893,8 +1895,7 @@ namespace OpenLoop.App
                 return (true, Localization.T("SessionCommandExecuted"));
             }
             //命令写了但没写请求：只提示，不要把「/btw」本身当任务发出去
-            if (IsCommand(text, "/btw") || IsCommand(text, "/complain") || IsCommand(text, "/report")
-                || IsCommand(text, "/fork"))
+            if (IsCommand(text, "/btw") || IsCommand(text, "/complain") || IsCommand(text, "/report"))
                 return (false, Localization.T("SessionCommandEmpty"));
 
             //「/技能名 请求…」展开成让 Worker 先读技能再执行的任务，后面按普通输入发送/排队
@@ -1971,7 +1972,7 @@ namespace OpenLoop.App
             if (IsCommand(text, "/compact")) return TryCompactCommand();
 
             if (IsCommand(text, "/fork"))
-                return TryForkCommand(text, (request, turn) => ForkRequested?.Invoke(Session, request, turn));
+                return TryForkCommand(text, RequestFork);
 
             if (IsCommand(text, "/init"))
             {
@@ -2891,6 +2892,8 @@ namespace OpenLoop.App
                 return;
             }
             if (fromComposer) _txtInput.Clear();
+            // 先落本地再发：回车即出现在聊天区，不必等 GET + Send 两个回包（回包里同一轮由对齐器认领）
+            if (!notice) EchoUserTurn(text, _settings().ThinkingExpandedByDefault);
 
             _cts?.Dispose();
             var cts = new CancellationTokenSource();

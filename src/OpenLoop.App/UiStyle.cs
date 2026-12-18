@@ -56,6 +56,7 @@ namespace OpenLoop.App
 
         private static readonly ConditionalWeakTable<Form, object> ThemedForms = new();
         private static readonly ConditionalWeakTable<Control, object> Hooked = new();
+        private static bool ColorModeSet;
 
         /// <summary>窗体现在空闲时把仍是系统默认 Control 色的控件改成父容器底色（深浅主题都对齐底层初始色）；后加的子控件经 ControlAdded 同样处理。</summary>
         public static void InstallBackgroundDefaults()
@@ -106,12 +107,36 @@ namespace OpenLoop.App
         {
             if (control is AntdUI.Tabs tabs)
             {
-                if (tabs.BackColor == Control.DefaultBackColor) tabs.BackColor = UiStyle.Surface;
+                // 页签条背景 = 控件 BackColor；标签底色由 AntdUI token（Fill/FillActive）决定，BackColor 不参与。
+                // 深色下若与内容区同色，固定到顶部的标签条就「看不出背景」：页签条与选中标签都用比 Surface 浅的色，
+                // 头部整体浮出内容区、当前页选中态也可见。
+                if (Theme == AppTheme.Dark)
+                {
+                    var bar = Color.FromArgb(43, 43, 43);
+                    if (tabs.BackColor != bar) tabs.BackColor = bar;
+                    if (tabs.FillActive == null) tabs.FillActive = Color.FromArgb(64, 64, 64);
+                }
+                else if (tabs.BackColor == Control.DefaultBackColor)
+                {
+                    tabs.BackColor = UiStyle.Surface;
+                }
                 return;
             }
-            if (control is not (Panel or Form or UserControl or GroupBox or AntdUI.TabPage)) return;
-            if (control.BackColor == Control.DefaultBackColor)
-                control.BackColor = NearestOpaque(control.Parent) ?? Surface;
+
+            // 深色主题下未显式设色的控件（容器 + AntdUI/原生普通控件）首帧先画浅色轮廓、再被 OnPaint 覆盖成深色，
+            // 打开窗体时就是「白色控件轮廓闪一下」。这里把仍用默认/系统浅底的控件统一铺成父容器主题色；
+            // ForeColor 未显式设时跟随 SetColorMode（深色白字），配深底可读。浅色主题保持只处理容器，不改普通控件外观。
+            bool isContainer = control is Panel or Form or UserControl or GroupBox or AntdUI.TabPage;
+            bool hasDefaultBack = control.BackColor == Control.DefaultBackColor
+                || control.BackColor.IsEmpty
+                || control.BackColor == SystemColors.Control
+                || control.BackColor == SystemColors.Window;
+            bool isLightBack = Theme == AppTheme.Dark && control.BackColor.R > 150 && control.BackColor.G > 150 && control.BackColor.B > 150;
+            if (!isContainer && Theme != AppTheme.Dark) return;
+            if (!(isContainer || hasDefaultBack || isLightBack)) return;
+
+            var target = NearestOpaque(control.Parent) ?? Surface;
+            if (control.BackColor != target) control.BackColor = target;
         }
 
         private static void OnControlAdded(object sender, ControlEventArgs e)
@@ -181,6 +206,14 @@ namespace OpenLoop.App
             }
 
             AntdUI.Config.IsDark = theme == AppTheme.Dark;
+            // WinForms 内建控件的默认色（Control.DefaultBackColor / SystemColors）不跟 AntdUI.Config：
+            // 深色主题下没显式设过 BackColor 的控件每次重绘都先用浅色系统底刷一遍，看起来几乎全都在闪白。
+            // 框架的暗色模式把系统色整体切暗（Win11+），比逐个控件补 BackColor 彻底；只能建 UI 之前设一次。
+            if (!ColorModeSet)
+            {
+                ColorModeSet = true;
+                Application.SetColorMode(theme == AppTheme.Dark ? SystemColorMode.Dark : SystemColorMode.Classic);
+            }
             // 失败轮正文前缀（与 A 侧落盘/通知同一口径）：ChatFlow 据此把「执行失败」染深红、整段弱化
             ChatFlow.ChatTextStyler.FailurePrefix = OpenLoop.Core.Messages.ServerNotice.FailedPrefix;
             ApplyChatTheme(theme);

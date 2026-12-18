@@ -11,7 +11,8 @@ namespace OpenLoop.Service.Worker
     /// 调它的 Puppet A 面动作 StartRecoveryAction（ConnMan 依次切换节点并真发一次免费模型请求验证），
     /// 期间轮询 RecoveryState，ready 后由这里给原会话发「继续」；exhausted 表示 ConnMan 本轮节点已试完，收工。
     /// ConnMan 没在运行或连不上都继续重试（它可能在更新/重启）：前 3 次间隔 5 秒，之后指数退避。
-    /// 只有用户又动了这个会话（发消息、停、换模型…）才停；连续换不回可用节点（<see cref="MaxAutoAttempts"/> 次）也停。
+    /// 只有用户又动了这个会话（发消息、停、换模型…）或 ConnMan 报节点试完才停：换节点要时间，
+    /// 固定次数上限会在 ConnMan 恢复完成前把自愈掐断（用户反馈 2026-12-18）。
     /// 额度耗尽（provider.free-limit，即便上游建议很久后重置）正是换节点的触发条件，不是停手条件：
     /// 免费额度按节点计，这个节点耗尽就换下一个再验证，不要因为「建议 N 小时后重试」提前 return 不通知 ConnMan。
     /// </summary>
@@ -27,19 +28,6 @@ namespace OpenLoop.Service.Worker
 
         private static readonly Dictionary<string, CancellationTokenSource> Loops = new(StringComparer.OrdinalIgnoreCase);
         private static readonly object Gate = new();
-
-        /// <summary>同一会话连续自动恢复的次数（用户动过会话就清零）：连续换不回可用节点，得有个头。</summary>
-        /// <remarks>
-        /// Epoch 记的是「上一次算进这条链的失败」的计数。我们那条「继续」发出去之后，
-        /// 用 <see cref="RememberSent"/> 把链条改记到发送后的计数上——只有「发出去之后计数没再变」
-        /// 才说明下一次失败还是同一条自愈链。
-        /// 不能像以前那样在失败时直接预记 epoch + 1：用户手动发的消息同样只加一，
-        /// 会被当成我们自己的「继续」，两次手动重试就把配额烧光（2026-12-16 实测）。
-        /// </remarks>
-        private static readonly Dictionary<string, (int Count, int? Epoch)> Attempts = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>连续自动恢复上限：两次都换不回可用节点，先收手，等用户再发消息重新计数。</summary>
-        internal const int MaxAutoAttempts = 2;
 
         /// <summary>
         /// 失败轮收尾无条件留痕：三个触发条件（outcome=error / 免费额度文案 / 工作区开关）任一不成立就静默，
@@ -62,8 +50,8 @@ namespace OpenLoop.Service.Worker
         /// 「Loop 轮执行失败」而没有任何判定行（2026-12-10 / 12-11 连续三次踩到）。
         /// 只观察 + 触发，不改收尾的其它行为。
         /// </summary>
-        internal static void Recover(string role, string sessionId, string workspace, string outcome, string error,
-            string model, Func<int?> userEpoch, Func<string, bool> sendContinue, Action<string> notice)
+        internal static bool Recover(string role, string sessionId, string workspace, string outcome, string error,
+            string model, Func<int?> userEpoch, Func<string, bool> sendContinue)
         {
             try
             {
@@ -72,13 +60,14 @@ namespace OpenLoop.Service.Worker
                     && OpenLoop.Core.Messages.ServerNotice.IsFreeLimit(error)
                     && OpenLoop.Core.Store.FeatureCatalog.PolicyOf(workspace).FreeLimitRecovery)
                 {
-                    TryStart(sessionId, model, userEpoch, sendContinue, notice);
+                    return TryStart(sessionId, model, userEpoch, sendContinue);
                 }
             }
             catch (Exception ex)
             {
                 AppLog.Warn("免费额度自愈入口失败：" + ex.Message);
             }
+            return false;
         }
 
         private enum WaitResult { Ready, Retry, Cancelled, Exhausted }
@@ -86,25 +75,17 @@ namespace OpenLoop.Service.Worker
         /// <summary>
         /// 失败轮结束后调用。userEpoch 读会话的用户动作计数（会话已不存在返回 null）；
         /// 用户动过会话就停；sendContinue 在节点可用时发一条「继续」。
+        /// 返回 true = 已开始一轮 ConnMan 恢复（调用方据此不再把这次失败算进「连续失败」）。
         /// key 只用来区分重试（缺省用 sessionId；壳里多个 Loop 页可能共用同一个 session id）。
         /// </summary>
-        public static void TryStart(string sessionId, string model, Func<int?> userEpoch, Func<string, bool> sendContinue,
+        public static bool TryStart(string sessionId, string model, Func<int?> userEpoch, Func<string, bool> sendContinue,
             string key = null)
-            => TryStart(sessionId, model, userEpoch, sendContinue, null, key);
-
-        /// <summary>
-        /// 同上，另外拿到一条「只写进对话、不新开一轮」的宿主提示通道：
-        /// 连续自动恢复到了上限时告诉用户，别再空转。
-        /// </summary>
-        /// <param name="notice">宿主提示落点：写成对话里的一行提示，不能新开一轮（新开的轮次照样撞同一堵墙）。</param>
-        public static void TryStart(string sessionId, string model, Func<int?> userEpoch,
-            Func<string, bool> sendContinue, Action<string> notice, string key = null)
         {
             if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(model))
             {
                 AppLog.Info($"免费额度恢复：跳过（会话 {(string.IsNullOrWhiteSpace(sessionId) ? "(空)" : sessionId)} "
                             + $"模型 {(string.IsNullOrWhiteSpace(model) ? "(空)" : model)}）");
-                return;
+                return false;
             }
             // 只有 opencode 的免费模型额度耗尽（provider.free-limit）才归 ConnMan 管：
             // opencode 付费模型、其他 provider 的任何模型（OpenRouter 免费、本地、AMD 等）都不换节点。
@@ -112,23 +93,20 @@ namespace OpenLoop.Service.Worker
             if (!model.StartsWith("opencode/", StringComparison.OrdinalIgnoreCase))
             {
                 AppLog.Info($"免费额度恢复：跳过（{model} 不是 opencode 模型，不归 ConnMan 换节点，会话 {sessionId}）");
-                return;
+                return false;
             }
             if (!OpenCodeHub.IsFree(model))
             {
                 AppLog.Info($"免费额度恢复：跳过（{model} 判定为非免费，目录 {OpenCodeHub.Models.Count} 个，会话 {sessionId}）");
-                return;
+                return false;
+            }
+            // 会话已不存在（被删/换版）：没有可恢复的目标，直接收工。
+            if (userEpoch() == null)
+            {
+                AppLog.Info($"免费额度恢复：会话已不存在，跳过（会话 {sessionId}）");
+                return false;
             }
             key = string.IsNullOrWhiteSpace(key) ? sessionId : key.Trim();
-
-            if (CountAttempt(key, userEpoch))
-            {
-                int count = Attempts.TryGetValue(key, out var record) ? record.Count : MaxAutoAttempts;
-                AppLog.Info($"免费额度恢复：本会话已连续自动恢复 {count} 次仍不可用，不再重试（会话 {sessionId}）");
-                notice?.Invoke($"自动恢复已连续尝试 {count} 次仍不可用，不再自动重试。"
-                               + "请确认额度或手动发一条消息重新开始。");
-                return;
-            }
 
             var cts = new CancellationTokenSource();
             lock (Gate)
@@ -139,41 +117,7 @@ namespace OpenLoop.Service.Worker
             }
 
             _ = Task.Run(() => RunAsync(sessionId, key, model, userEpoch, sendContinue, cts));
-        }
-
-        /// <summary>
-        /// 同一会话连续自动恢复的次数与上限（用户动过会话就清零）：
-        /// 只做计数判定，不触发任何恢复动作。
-        /// 返回 true = 到上限了，别再自愈。
-        /// </summary>
-        internal static bool CountAttempt(string key, Func<int?> userEpoch)
-        {
-            int? epoch = userEpoch();
-            if (epoch == null) return true;
-            lock (Gate)
-            {
-                // 计数变了 = 用户动过会话（我们自己的「继续」由 RememberSent 提前对齐），清零重来。
-                if (!Attempts.TryGetValue(key, out var record) || record.Epoch != epoch)
-                    record = (0, epoch);
-                if (record.Count >= MaxAutoAttempts) return true;
-                Attempts[key] = (record.Count + 1, epoch);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 我们那条「继续」已经发出：把这条链记到发送后的计数上。
-        /// 不预记在失败那一刻，否则用户手动发的消息（同样只加一）会被误判成我们自己的继续。
-        /// </summary>
-        internal static void RememberSent(string key, Func<int?> userEpoch)
-        {
-            int? epoch = userEpoch();
-            if (epoch == null) return;
-            lock (Gate)
-            {
-                int count = Attempts.TryGetValue(key, out var record) ? record.Count : 0;
-                Attempts[key] = (count, epoch.Value);
-            }
+            return true;
         }
 
         private static async Task RunAsync(string sessionId, string key, string model, Func<int?> userEpoch,
@@ -210,7 +154,6 @@ namespace OpenLoop.Service.Worker
                             if (waited == WaitResult.Ready)
                             {
                                 bool sent = sendContinue("继续");
-                                if (sent) RememberSent(key, userEpoch);
                                 AppLog.Info(sent
                                     ? "免费额度恢复：节点已就绪，已发「继续」"
                                     : "免费额度恢复：节点已就绪，但会话已不存在，没发「继续」");

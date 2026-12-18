@@ -1189,7 +1189,6 @@ namespace OpenLoop.App
                 SessionLineage.Complain => Localization.T("发起自"),
                 SessionLineage.Transfer => Localization.T("转交"),
                 SessionLineage.Collab => Localization.T("协作"),
-                SessionLineage.New => Localization.T("新建"),
                 SessionLineage.TargetEdit => Localization.T("目标编辑"),
                 SessionLineage.Btw => Localization.T("旁路"),
                 _ => purpose ?? ""

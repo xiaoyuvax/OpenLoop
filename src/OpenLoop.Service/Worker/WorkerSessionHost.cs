@@ -1282,11 +1282,11 @@ namespace OpenLoop.Service.Worker
                 // 免费额度自愈：拿到结果的第一个动作，早于 DrainSpool、锁内整理、连续失败护栏、队列续发、
                 // 安全回顾、标题、留言板。这里是一圈未观察的 Task，任一处抛异常都会把自愈整段吞掉，
                 // 日志里只留一句错误、没有判定行（与 Loop 侧同一处踩坑，2026-12-10 / 12-11 连续三次实测）。
-                FreeLimitRecovery.Recover("Worker", id, session.Workspace, result.Outcome, result.ErrorMessage,
+                bool freeLimitRecovering = FreeLimitRecovery.Recover("Worker", id, session.Workspace, result.Outcome,
+                    result.ErrorMessage,
                     string.IsNullOrWhiteSpace(turn.Model) ? session.Model : turn.Model,
                     () => UserEpochOf(id),
-                    text => Send(id, "task", text, noticeKind: "host"),
-                    text => NoteHost(id, text));
+                    text => Send(id, "task", text, noticeKind: "host"));
 
                 if (_loop != null)
                 {
@@ -1365,8 +1365,12 @@ namespace OpenLoop.Service.Worker
 
                     // 连续失败护栏：同会话同模型连着失败到阈值时只落一条宿主提示建议换模型（F-4fc80a94）；
                     // 成功轮在下面清掉计数。判定与 Worker/Loop 两侧共用 ServerNotice.FailureGate。
+                    // opencode 免费模型正在让 ConnMan 换节点时不计数：换节点要时间，3 次就劝换模型会把自愈掐断。
                     if (result.Outcome == "error")
-                        suggestSwitch = ServerNotice.FailureGate.RecordFailure(id, failedModel, result.ErrorMessage);
+                    {
+                        if (!freeLimitRecovering)
+                            suggestSwitch = ServerNotice.FailureGate.RecordFailure(id, failedModel, result.ErrorMessage);
+                    }
                     else
                         ServerNotice.FailureGate.RecordSuccess(id);
 

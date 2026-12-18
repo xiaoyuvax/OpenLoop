@@ -495,14 +495,14 @@ namespace OpenLoop.App
                 // 只能把这次请求原样再发一遍）。回调在后台线程，Run 会碰控件，必须回 UI 线程。
                 if (policy.FreeLimitRecovery && ServerNotice.IsQuotaFailure(turn.AssistantText))
                 {
-                    // 与 Worker/Loop 同口径：带上提示通道——连续换不回可用节点时告知用户，不再重跑。
+                    // 与 Worker/Loop 同口径：换节点要时间，一直退避重试到 ConnMan 报就绪或节点试完。
                     FreeLimitRecovery.TryStart(_recoveryKey, model, UserEpochOf, _ =>
                     {
                         if (UserEpochOf() == null) return false;
                         // 这次是自愈重跑：结果交给下一轮（真正跑完那次）落盘，失败轮不单独落
                         RunOnUi(() => Run(text, context, hostNotice, landOnFinish: false));
                         return true;
-                    }, note => RunOnUi(() => Notify(Localization.T("旁路执行失败"), note, error: true)), _recoveryKey);
+                    }, _recoveryKey);
                 }
             }
             finally

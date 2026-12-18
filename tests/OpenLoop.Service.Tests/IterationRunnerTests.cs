@@ -87,6 +87,17 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void ProgressLine_upper_cases_role_names_in_steps()
+        {
+            Assert.Equal("OK 发布 A（Worker） versions/a/x", IterationRunner.ProgressLine("OK publish a versions/a/x"));
+            Assert.Equal("OK 登记 I（Loop） 200", IterationRunner.ProgressLine("OK stage i 200"));
+            Assert.Equal("FAIL 重启 A（Worker） timeout", IterationRunner.ProgressLine("FAIL restart a timeout"));
+            Assert.Equal("OK 由新 A 更新 I 已登记", IterationRunner.ProgressLine("OK update i 已登记"));
+            Assert.Equal("OK 编译 0 错误", IterationRunner.ProgressLine("OK build 0 错误"));
+            Assert.Equal("plan Worker（A） 0.1.0→0.2.0 升版", IterationRunner.ProgressLine("plan Worker（A） 0.1.0→0.2.0 升版"));
+        }
+
+        [Fact]
         public void ShellUpdate_copy_backs_up_overwritten_files_and_keeps_extra_ones()
         {
             string root = Temp();

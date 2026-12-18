@@ -897,6 +897,11 @@ namespace OpenLoop.Core.Tests
         // 2026-12-17 I-5224e191 实测：两边说「现在运行测试/现在进入勘察」后收尾，用户以为静默停止
         [InlineData("构建已通过（exit=0，0 个错误）。现在运行相关测试，并同步文档。")]
         [InlineData("P3 的运行时验证已通过。现在进入 P4 勘察——先确认 A/I 的 Web 挂载点。")]
+        // 2026-12-18 I-510490b7 实测：「Let me reply.」写完这句就停、无实际最终答复，用户看到静默停止
+        [InlineData("Let me reply.")]
+        [InlineData("Let me give the final summary.")]
+        [InlineData("I'll summarize the conclusion now.")]
+        [InlineData("Let me wrap up.")]
         public void Detects_Continuation_Promises(string text)
             => Assert.True(AgentLoop.LooksLikeActionPromise(text));
 

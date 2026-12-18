@@ -741,6 +741,29 @@ namespace OpenLoop.Service.Source
             };
         }
 
+        /// <summary>进度行（"OK 步骤名 详情" / "FAIL 步骤名 详情"）里的步骤名翻成用户可读名：原生名带 publish a / restart i 这类角色。</summary>
+        public static string ProgressLine(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return line;
+            string prefix, rest;
+            if (line.StartsWith("OK ", StringComparison.Ordinal)) { prefix = "OK "; rest = line[3..]; }
+            else if (line.StartsWith("FAIL ", StringComparison.Ordinal)) { prefix = "FAIL "; rest = line[5..]; }
+            else return line;
+
+            int first = rest.IndexOf(' ');
+            string head = first < 0 ? rest : rest[..first];
+            int nameEnd = first < 0 ? rest.Length : first;
+            if (first >= 0 && head is "publish" or "stage" or "restart" or "update")
+            {
+                int second = rest.IndexOf(' ', first + 1);
+                nameEnd = second < 0 ? rest.Length : second;
+            }
+            string name = rest[..nameEnd];
+            string detail = nameEnd >= rest.Length ? "" : rest[(nameEnd + 1)..];
+            string shown = StepText(name);
+            return string.IsNullOrEmpty(detail) ? prefix + shown : prefix + shown + " " + detail;
+        }
+
         private static string RoleText(string role) => role switch
         {
             "a" => "A（Worker）",

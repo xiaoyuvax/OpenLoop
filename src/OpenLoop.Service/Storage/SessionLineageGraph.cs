@@ -16,7 +16,7 @@ namespace OpenLoop.Service.Storage
         public int Steps { get; init; }
         public DateTime ActiveAt { get; init; }
 
-        /// <summary>派生用途（SessionLineage.Purpose：fork / btw / collab / complain / transfer / new / target-edit）：空 = 普通会话。</summary>
+        /// <summary>派生用途（SessionLineage.Purpose：fork / btw / collab / complain / transfer / target-edit）：空 = 普通会话。</summary>
         public string Purpose { get; init; } = "";
 
         /// <summary>状态判据（与 SessionVisuals.KindOf 同一套输入）：等待中的后台/协作数、睡眠、异常、置顶。</summary>

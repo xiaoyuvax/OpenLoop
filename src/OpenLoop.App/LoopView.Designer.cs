@@ -302,7 +302,7 @@
             _fileView.Dock = DockStyle.Fill;
             _fileView.Visible = false;
 
-            DetailRows.ConfigureGrid(_detailGrid, 9);
+            DetailRows.ConfigureGrid(_detailGrid, 7);
             DetailRows.ConfigureHugLabel(_lblDWorkspace);
             DetailRows.ConfigureLabel(_lblDSessionId);
             _lblDSessionId.ShowTooltip = false;   // 用 _tips 弹出「会话ID已复制」，不要 AntdUI 自己的全文 tooltip
@@ -367,21 +367,19 @@
             _rowContext.Controls.Add(_selDCtx);
             _detailGrid.Controls.Add(_rowWorkspace, 0, 0);
             _detailGrid.SetColumnSpan(_rowWorkspace, 2);
+            // 会话 ID 与「开始」同行：左边 ID（可点复制），右边开始时间
             _detailGrid.Controls.Add(_lblDSessionId, 0, 1);
-            _detailGrid.SetColumnSpan(_lblDSessionId, 2);
+            _detailGrid.Controls.Add(_lblDStarted, 1, 1);
             _detailGrid.Controls.Add(_lblDModel, 0, 2);
             _detailGrid.SetColumnSpan(_lblDModel, 2);
-            _detailGrid.Controls.Add(_lblDEffort, 0, 3);
-            _detailGrid.SetColumnSpan(_lblDEffort, 2);
-            _detailGrid.Controls.Add(_rowContext, 0, 4);
-            _detailGrid.SetColumnSpan(_rowContext, 2);
-            // 开始时间与轮次/步数各占一整行：左对齐、单行省略，与上面几行标签同一套排法
-            _detailGrid.Controls.Add(_lblDStarted, 0, 5);
-            _detailGrid.SetColumnSpan(_lblDStarted, 2);
-            _detailGrid.Controls.Add(_lblDRounds, 0, 6);
-            _detailGrid.SetColumnSpan(_lblDRounds, 2);
-            _detailGrid.Controls.Add(_lblDCost, 0, 7);
-            _detailGrid.Controls.Add(_lblDStatus, 1, 7);
+            // 上下文（含上限下拉）与「强度」同行：强度紧跟在右侧
+            _detailGrid.Controls.Add(_rowContext, 0, 3);
+            _detailGrid.Controls.Add(_lblDEffort, 1, 3);
+            // 轮次/步数与成本同行；状态独占一行
+            _detailGrid.Controls.Add(_lblDRounds, 0, 4);
+            _detailGrid.Controls.Add(_lblDCost, 1, 4);
+            _detailGrid.Controls.Add(_lblDStatus, 0, 5);
+            _detailGrid.SetColumnSpan(_lblDStatus, 2);
             _detailFlow.Controls.Add(_detailGrid);
             _detailFlow.Controls.Add(_btnIterate);
             _detailFlow.Controls.Add(_btnCommit);

@@ -9,7 +9,7 @@ namespace OpenLoop.Service.Tests
     /// <summary>
     /// 每一轮的模型/强度要按「这一轮实际用的」落盘，不是写会话当前值：
     /// 写当前值会让换模型前后的轮次全被记成同一个，重开时 ModelChanged 也永远判不出来。
-    /// 另含免费额度自愈的连续尝试计数（自愈发「继续」本身不算用户动过会话）。
+    /// 另含免费额度自愈的启动范围与返回值判定（只对 opencode 免费模型启动）。
     /// </summary>
     [Collection("peer-delivery")]
     public class TurnModelPersistTests : IDisposable
@@ -141,60 +141,30 @@ namespace OpenLoop.Service.Tests
         }
 
         /// <summary>
-        /// 同一会话连续自动恢复有上限（换节点救不回额度，不能无限换）。
-        /// 自愈发「继续」自己会把 UserEpoch 加一，那不能被当成「用户动过会话」而清零计数：
-        /// 发出去之后由 RememberSent 把链条对齐到发送后的计数。
+        /// 免费额度自愈只对 opencode 免费模型启动（其他宿主不归 ConnMan 换节点）；
+        /// 会话/模型缺失或会话已不存在时不启动。
         /// </summary>
         [Fact]
-        public void Auto_recovery_stops_after_the_attempt_limit_even_though_continue_bumps_the_epoch()
+        public void Free_limit_recovery_only_starts_for_opencode_free_models()
         {
-            string key = "turn-model-persist-limit-" + Guid.NewGuid().ToString("N");
-            int epoch = 0;
+            string key = "turn-model-persist-scope-" + Guid.NewGuid().ToString("N");
 
-            // 每一次「失败 → 自愈发继续」都会让计数 +1
-            Assert.False(FreeLimitRecovery.CountAttempt(key, () => epoch));
-            epoch++;
-            FreeLimitRecovery.RememberSent(key, () => epoch);
-            Assert.False(FreeLimitRecovery.CountAttempt(key, () => epoch));
-            epoch++;
-            FreeLimitRecovery.RememberSent(key, () => epoch);
-            // 第三次失败：到上限
-            Assert.True(FreeLimitRecovery.CountAttempt(key, () => epoch));
-
-            // 用户真动过会话（计数再涨）：重新给一次机会
-            epoch += 5;
-            Assert.False(FreeLimitRecovery.CountAttempt(key, () => epoch));
+            Assert.False(FreeLimitRecovery.TryStart("s", "openrouter/free", () => 0, _ => true, key));
+            Assert.False(FreeLimitRecovery.TryStart("", "opencode/x", () => 0, _ => true, key));
+            Assert.False(FreeLimitRecovery.TryStart("s", "", () => 0, _ => true, key));
+            // 会话已不存在：没有可恢复的目标
+            Assert.False(FreeLimitRecovery.TryStart("s", "opencode/x", () => null, _ => true, key));
         }
 
         /// <summary>
-        /// 2026-12-16 实测：用户手动重试同样只把计数加一，以前会和「我们自己发的继续」混淆，
-        /// 两次手动重试就把自动恢复配额烧光，ConnMan 一次节点都没换过就开始「不再自动重试」。
+        /// Recover 的返回值告诉调用方「是否已开始 ConnMan 恢复」：
+        /// 非免费额度错误返回 false，调用方照常计「连续失败」。
         /// </summary>
         [Fact]
-        public void Manual_retry_does_not_consume_the_auto_recovery_budget()
+        public void Recover_reports_whether_connman_recovery_started()
         {
-            string key = "turn-model-persist-manual-" + Guid.NewGuid().ToString("N");
-            int epoch = 0;
-
-            // 用户连发 5 次「继续」（我们一次继续都没发）：每一次都是新的一条链，永远不该到上限
-            for (int i = 0; i < 5; i++)
-            {
-                Assert.False(FreeLimitRecovery.CountAttempt(key, () => epoch));
-                epoch++;
-            }
-        }
-
-        [Fact]
-        public void Auto_recovery_counter_resets_when_the_user_touches_the_session()
-        {
-            string key = "turn-model-persist-reset-" + Guid.NewGuid().ToString("N");
-
-            Assert.False(FreeLimitRecovery.CountAttempt(key, () => 0));
-            Assert.False(FreeLimitRecovery.CountAttempt(key, () => 1));
-            Assert.False(FreeLimitRecovery.CountAttempt(key, () => 1));
-            Assert.True(FreeLimitRecovery.CountAttempt(key, () => 1));
-            // 会话已不存在：直接收工
-            Assert.True(FreeLimitRecovery.CountAttempt(key, () => null));
+            Assert.False(FreeLimitRecovery.Recover("Worker", "s", _workspace, "error",
+                "HTTP 500：网关错误", "opencode/x", () => 0, _ => true));
         }
     }
 }

@@ -394,11 +394,11 @@ namespace OpenLoop.Service.Loop
                 // 队列续发、安全回顾、标题、留言板）。这里是一圈未观察的 Task，任何一处抛异常都会把后面的
                 // 自愈整段吞掉、且日志里只留一句「Loop 轮执行失败」（2026-12-10 / 12-11 连续三次实测）。
                 // 判定与触发合一，不依赖后面任何步骤先成功。
-                FreeLimitRecovery.Recover("Loop", id, session.Workspace, result.Outcome, result.ErrorMessage,
+                bool freeLimitRecovering = FreeLimitRecovery.Recover("Loop", id, session.Workspace, result.Outcome,
+                    result.ErrorMessage,
                     string.IsNullOrWhiteSpace(turn.Model) ? session.Model : turn.Model,
                     () => UserEpochOf(id),
-                    t => Send(id, "task", t, noticeKind: "host"),
-                    t => NoteHost(session, t));
+                    t => Send(id, "task", t, noticeKind: "host"));
                 // 顶层兜底：从锁内整理到收尾落盘，任何一处抛异常都不能静默——这里是一圈未观察的 Task，
                 // 吞掉之后只剩「会话停在运行中」，日志里连一行原因都没有（2026-12-11：14:21 那轮
                 // 「Loop 轮执行失败」之后既没有判定行也没有后处理失败行，说明死在锁内整理那一段）。
@@ -461,9 +461,13 @@ namespace OpenLoop.Service.Loop
                     session.Revision++;
 
                     // 连续失败护栏：与 Worker 侧同一口径（ServerNotice.FailureGate），达阈值只落一条提示建议换模型。
+                    // opencode 免费模型正在让 ConnMan 换节点时不计数（换节点要时间，同 Worker 侧）。
                     stage = "连续失败护栏";
                     if (result.Outcome == "error")
-                        suggestSwitch = ServerNotice.FailureGate.RecordFailure(id, failedModel, result.ErrorMessage);
+                    {
+                        if (!freeLimitRecovering)
+                            suggestSwitch = ServerNotice.FailureGate.RecordFailure(id, failedModel, result.ErrorMessage);
+                    }
                     else
                         ServerNotice.FailureGate.RecordSuccess(id);
 

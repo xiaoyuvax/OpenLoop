@@ -100,7 +100,7 @@ namespace OpenLoop.App
         /// <summary>旁路会话（/btw 跑完落成的一份历史）：标题带「旁路 ·」前缀，会话列表用旁路图标；只在用户点开时才成标签页。</summary>
         public bool IsSideWork { get; init; }
 
-        /// <summary>派生用途（SessionLineage.Purpose：fork / btw / collab / complain / transfer / new / target-edit）：图标据此区分分叉与旁路。</summary>
+        /// <summary>派生用途（SessionLineage.Purpose：fork / btw / collab / complain / transfer / target-edit）：图标据此区分分叉与旁路。</summary>
         public string Purpose { get; set; } = "";
 
         public bool IsFork => string.Equals(Purpose, global::OpenLoop.Service.Storage.SessionLineage.Fork,

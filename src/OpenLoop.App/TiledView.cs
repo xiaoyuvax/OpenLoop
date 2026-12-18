@@ -870,7 +870,7 @@ namespace OpenLoop.App
             AppLog.Warn(text);
             var form = FindForm();
             if (form != null && !form.IsDisposed)
-                AppNotify.warn(form, "平铺视图", Localization.Translate(text), AntdUI.TAlignFrom.BR, null, 6);
+                AppNotify.warn(form, "平铺视图", Localization.Translate(text), AntdUI.TAlignFrom.TR, null, 6);
         }
 
         /// <summary>

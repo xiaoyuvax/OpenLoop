@@ -157,6 +157,26 @@ namespace OpenLoop.App.Tests
             Assert.Equal(12, host.LastProgressSteps);
         }
 
+        [Fact]
+        public void Echoed_user_turn_is_claimed_not_duplicated()
+        {
+            // 回车即本地落一条（SessionView/LoopView 的 EchoUserTurn）：回包里的同一轮按正文认领，
+            // 既不重复成两条，也不能因为本地轮先占了位而丢掉远端正文。
+            var host = new FakeHost();
+            host.Book.AddTurn(new ChatTurn
+            {
+                User = new ChatMessage("user", "问一"),
+                Assistant = new ChatMessage("assistant", ""),
+                Streaming = true
+            });
+            var view = new TestView(host);
+
+            view.ApplySnapshot(new FakeSnapshot(new FakeTurn("问一", "答一")) { Revision = 1 });
+
+            Assert.Single(host.Book.Turns);
+            Assert.Equal("答一", host.Book.Turns[0].AssistantText);
+        }
+
         private sealed class TestView : RemoteSessionView
         {
             public TestView(IRemoteViewHost host) : base(host, () => null) { }

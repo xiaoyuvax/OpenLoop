@@ -5,8 +5,9 @@ using System.Windows.Forms;
 namespace OpenLoop.App
 {
     /// <summary>
-    /// 侧栏详情页信息区（工作区 / 模型 / 强度 / 上下文 / 成本 + 状态）的统一布局：
-    /// 工作区、模型、强度、上下文各占一整行、左对齐、单行省略；只有成本与状态两栏平分一行。
+    /// 侧栏详情页信息区的统一布局：两列，左列主字段、右列放与它同行的次字段
+    /// （Loop：会话 ID|开始、上下文|强度、轮次|成本；Worker：成本|状态），
+    /// 工作区、模型、状态左对齐、单行省略（Loop 的状态独占一行，Worker 与成本同行）。
     /// 工作区名后面的图标按钮、上下文后面的上限下拉都紧跟左侧文本。
     /// Worker（SessionView）与 Loop（LoopView）共用，免得两侧各摆一套、行高对不上。
     /// 容器与 Controls.Add 仍写在各自 Designer 里（设计器兼容约定）。
@@ -35,18 +36,20 @@ namespace OpenLoop.App
         ];
 
         /// <summary>
-        /// 详情网格：工作区 / 会话 id / 模型 / 强度 / 上下文 / 中间各数据行 / 留白行。
-        /// Loop 详情页比 Worker 多「开始」「轮次」两行，行数由 <paramref name="rows"/> 给。
+        /// 详情网格：首行工作区、末行留白，中间各数据行（行数由 <paramref name="rows"/> 给）。
+        /// 左列放主字段、右列放与它同行的次字段；带上下文下拉的那一行按上下文行高，
+        /// 其余按普通行高，行序由各自 Designer 决定。
         /// 与下方按钮组的间隔用最后一行空行给，不用 Margin：Margin 会被缩放与重排改大，
         /// 而 0 怎么乘都还是 0，间隔因此不会随 resize 变成一大片空白。
         /// </summary>
-        /// <param name="rows">行数：Worker 详情页 7 行（6 数据行 + 留白）；Loop 详情页多「开始」「轮次」两行，用 9 行。</param>
+        /// <param name="rows">行数：Worker 与 Loop 详情页都是 7 行（6 数据行 + 留白）。</param>
         internal static void ConfigureGrid(TableLayoutPanel grid, int rows = 7)
         {
             grid.ColumnCount = 2;
             grid.RowCount = rows;
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            // 左列明显宽：会话 ID 与「轮次 · N 模型步 · N 工具步」都长，右列只有开始时间/成本/强度
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65F));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35F));
             for (int i = 0; i < rows; i++)
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0F));
             // 有人（缩放的往返、容器重排）给网格写 Margin 就立刻清零：间隔由最后一行空行承担，
@@ -72,22 +75,22 @@ namespace OpenLoop.App
             int row = Dip(grid, RowHeight);
             int context = Dip(grid, ContextRowHeight);
             int gap = Dip(grid, GroupGap);
-            // 行分配按实际行数走，不写死索引：前五行固定（工作区 / 会话 id / 模型 / 强度 / 上下文），
-            // 中间各行一律数据行、末行留白。Loop 详情页比 Worker 多「开始」「轮次」两行，
-            // 行数不同就换不来这一套通用分配，两边又得各写一份布局。
+            // 行分配不写死索引：首行工作区、末行留白，其余按行内控件判——带上下文下拉的那一行
+            // 用上下文行高（下拉比文字高），其余用普通行高。Worker 与 Loop 的行序不同，
+            // 两边共用这一套分配才不用各写一份布局。
             grid.RowStyles[0].Height = workspace;
-            grid.RowStyles[1].Height = row;
-            grid.RowStyles[2].Height = row;
-            grid.RowStyles[3].Height = row;
-            grid.RowStyles[4].Height = context;
-            int height = workspace + row * 3 + context;
-            for (int i = 5; i < grid.RowCount - 1; i++)
+            int contextRow = -1;
+            for (int i = 1; i < grid.RowCount - 1; i++)
             {
-                grid.RowStyles[i].Height = row;
-                height += row;
+                bool isContext = grid.GetControlFromPosition(0, i) is FlowLayoutPanel probe
+                    && probe.Controls.Count > 1 && probe.Controls[1] is AntdUI.Select;
+                if (isContext) contextRow = i;
+                grid.RowStyles[i].Height = isContext ? context : row;
             }
             grid.RowStyles[grid.RowCount - 1].Height = gap;
-            grid.Height = height + gap;
+            int height = workspace + gap;
+            for (int i = 1; i < grid.RowCount - 1; i++) height += (int)grid.RowStyles[i].Height;
+            grid.Height = height;
 
             if (grid.GetControlFromPosition(0, 0) is FlowLayoutPanel ws)
             {
@@ -98,7 +101,7 @@ namespace OpenLoop.App
                     button.Margin = new Padding(Dip(grid, 4), Math.Max(0, (workspace - button.Height) / 2), 0, 0);
                 }
             }
-            if (grid.GetControlFromPosition(0, 4) is FlowLayoutPanel ctx)
+            if (contextRow > 0 && grid.GetControlFromPosition(0, contextRow) is FlowLayoutPanel ctx)
             {
                 Hug(ctx, context);
                 if (ctx.Controls.Count > 1 && ctx.Controls[1] is AntdUI.Select select)

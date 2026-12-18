@@ -171,6 +171,9 @@ namespace OpenLoop.App
         public LedgerForm()
         {
             InitializeComponent();
+            // 容器（TableLayoutPanel/FlowLayoutPanel/TabPage）与 AntdUI 控件默认是系统 Control 浅底，不继承父色：
+            // 深色主题下打开窗体首帧先露浅色轮廓、随后才被重绘覆盖成深色（打开闪白）。显示前按父色铺一遍。
+            UiStyle.InheritDefaultBackColor(this);
             BindEmptyHint(_lstVerifyManual, _pageVerifyManual);
             BindEmptyHint(_lstVerifyPuppet, _pageVerifyPuppet);
         }

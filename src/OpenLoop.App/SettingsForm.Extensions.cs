@@ -208,7 +208,7 @@ namespace OpenLoop.App
             }
             catch (Exception ex)
             {
-                AppNotify.error(this, Localization.T("AddFailed"), ex.Message, AntdUI.TAlignFrom.BR, null, 5);
+                AppNotify.error(this, Localization.T("AddFailed"), ex.Message, AntdUI.TAlignFrom.TR, null, 5);
                 return;
             }
 
@@ -227,7 +227,7 @@ namespace OpenLoop.App
             }
             catch (Exception ex)
             {
-                AppNotify.error(this, Localization.T("SaveFailed"), ex.Message, AntdUI.TAlignFrom.BR, null, 5);
+                AppNotify.error(this, Localization.T("SaveFailed"), ex.Message, AntdUI.TAlignFrom.TR, null, 5);
                 return;
             }
 
@@ -246,7 +246,7 @@ namespace OpenLoop.App
             catch (Exception ex)
             {
                 AppLog.Warn("打开扩展目录失败：" + ex.Message);
-                AppNotify.error(this, Localization.T("OpenFolderFailed"), ex.Message, AntdUI.TAlignFrom.BR, null, 5);
+                AppNotify.error(this, Localization.T("OpenFolderFailed"), ex.Message, AntdUI.TAlignFrom.TR, null, 5);
             }
         }
 
@@ -267,7 +267,7 @@ namespace OpenLoop.App
             catch (Exception ex)
             {
                 AppLog.Warn("卸载扩展失败：" + ex.Message);
-                AppNotify.error(this, Localization.T("UninstallFailed"), ex.Message, AntdUI.TAlignFrom.BR, null, 5);
+                AppNotify.error(this, Localization.T("UninstallFailed"), ex.Message, AntdUI.TAlignFrom.TR, null, 5);
                 return;
             }
 

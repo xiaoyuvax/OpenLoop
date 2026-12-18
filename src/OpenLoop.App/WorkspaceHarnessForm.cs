@@ -83,7 +83,7 @@ namespace OpenLoop.App
             if (!Directory.Exists(workspace))
             {
                 AppNotify.error(owner, Localization.T("PickWorkspace"),
-                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.BR, null, 4);
+                    Localization.T("WorkspaceMissing") + workspace, AntdUI.TAlignFrom.TR, null, 4);
                 return;
             }
 

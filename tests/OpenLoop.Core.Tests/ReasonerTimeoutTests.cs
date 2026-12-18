@@ -130,7 +130,9 @@ public sealed class ReasonerTimeoutTests
         var reasoner = new OpenAiCompatibleReasoner($"http://127.0.0.1:{port}", "test-model", "key")
         {
             FirstResponseTimeout = TimeSpan.FromSeconds(1),
-            TransientRetryLimit = 1
+            TransientRetryLimit = 1,
+            // 默认起步 2s（给网关反应时间），这里只验重试次数，调小免得撞上 6 秒守卫
+            RetryBaseDelayMs = 50
         };
         reasoner.OnProgress = p => { lock (progress) progress.Add(p); };
 

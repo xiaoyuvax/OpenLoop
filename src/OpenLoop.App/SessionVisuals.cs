@@ -28,10 +28,6 @@ namespace OpenLoop.App
     internal static class SessionVisuals
     {
         internal static readonly Color PinnedColor = Color.FromArgb(0x06, 0xB6, 0xD4);
-        private static readonly Color AbnormalColor = Color.FromArgb(0xF0, 0x80, 0x80);
-        private static readonly Color SleepingColor = Color.FromArgb(0xFF, 0xE7, 0xCC);
-        private static readonly Color StoppedColor = Color.FromArgb(0xFF, 0xE4, 0xE1);
-        private static readonly Color DoneColor = Color.FromArgb(0xF5, 0xFF, 0xFA);
 
         /// <summary>按会话对象判定展示状态；pinned 是平铺视图的「置顶」标记（其它视图可传 false）。</summary>
         public static SessionVisualKind KindOf(object owner, bool pinned = false) => owner switch
@@ -165,16 +161,11 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>平铺方块高亮色：异常 &gt; 睡眠 &gt; 置顶 &gt; 正常停止 &gt; 正常结束；其余不高亮。</summary>
-        public static Color TileBack(SessionVisualKind kind) => kind switch
-        {
-            SessionVisualKind.Abnormal => AbnormalColor,
-            SessionVisualKind.Sleeping => SleepingColor,
-            SessionVisualKind.Pinned => PinnedColor,
-            SessionVisualKind.Stopped => StoppedColor,
-            SessionVisualKind.Done => DoneColor,
-            _ => Color.Empty
-        };
+        /// <summary>
+        /// 平铺方块高亮色：与列表视图同一套语义色（复用 <see cref="RowBack"/>），不再各自维护一套色值，
+        /// 同一状态在平铺与表格里同色相、同明度；深色主题下同样按底色压深。异常 &gt; 睡眠 &gt; 置顶 &gt; 正常停止 &gt; 正常结束；其余不高亮。
+        /// </summary>
+        public static Color TileBack(SessionVisualKind kind) => RowBack(kind);
 
         /// <summary>
         /// 表格行底色：与平铺同一套状态判据，按语义从主题色淡染（运行中蓝、等待橙、异常红、正常结束绿、置顶青、正常停止灰）。

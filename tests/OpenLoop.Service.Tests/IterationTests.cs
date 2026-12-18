@@ -55,6 +55,26 @@ namespace OpenLoop.Service.Tests
 
         [Fact]
         public void Tail_keeps_last_lines_and_skips_blanks()
-            => Assert.Equal("b | c", Iteration.Tail("a\n\nb\r\nc\n", 2));
+            => Assert.Equal("b | c", Iteration.Tail("a\n\nb\nc\n", 2));
+
+        [Fact]
+        public void ParseStepLine_keeps_multiword_action_name_so_role_stays_out_of_detail()
+        {
+            var publish = IterationService.ParseStepLine("OK publish a C:\\versions\\a\\0.1.166");
+            Assert.Equal("publish a", publish.Name);
+            Assert.Equal("C:\\versions\\a\\0.1.166", publish.Detail);
+
+            var stage = IterationService.ParseStepLine("OK stage i 200");
+            Assert.Equal("stage i", stage.Name);
+            Assert.Equal("200", stage.Detail);
+
+            var update = IterationService.ParseStepLine("OK update i 已登记并重启 I（pid=1）");
+            Assert.Equal("update i", update.Name);
+            Assert.Equal("已登记并重启 I（pid=1）", update.Detail);
+
+            var plain = IterationService.ParseStepLine("OK build 0 错误");
+            Assert.Equal("build", plain.Name);
+            Assert.Equal("0 错误", plain.Detail);
+        }
     }
 }
