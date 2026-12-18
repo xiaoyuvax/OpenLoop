@@ -327,7 +327,13 @@ namespace OpenLoop.Service.Sessions
                 {
                     if (immediate)
                     {
-                        session.Pending.Insert(0, new PendingSend
+                        // 「立即」也要保持输入顺序：队列里已有排队项时，新消息插到最后一个排队项之后，
+                        // 而不是无条件插队首——连续输入多条时后敲的会反超先敲的。
+                        // 打断由 Immediate 标记驱动（ShouldStopRun 用 Exists 判断），与位置无关，照常触发。
+                        int insertAt = session.Pending.Count;
+                        for (int i = session.Pending.Count - 1; i >= 0; i--)
+                            if (!session.Pending[i].Held) { insertAt = i + 1; break; }
+                        session.Pending.Insert(insertAt, new PendingSend
                         {
                             Text = text, Tag = tag ?? "task", Immediate = true,
                             ImageModel = imageModel, Attachments = attachments, Context = context,
