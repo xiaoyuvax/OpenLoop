@@ -2250,10 +2250,9 @@ namespace OpenLoop.App
             {
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
-                // WS_EX_COMPOSITED：整个窗口（含子控件）用离屏合成器一次性合成后再显示，
-                // 避免 Show/恢复时先显示未绘制的白色客户区、再逐控件画（用户所见「showing 期间持续白块很快被覆盖」）。
-                // 代价：拖动/滚动略慢，与 Opacity/WebView2 等分层窗口可能冲突（必要时可回退）。
-                cp.ExStyle |= 0x02000000;
+                // WS_EX_COMPOSITED：整窗离屏合成后再显示，避免 Show/恢复时先显示未绘制白区。
+                // bot 命令行 --composed 0 可关闭（用于对比无合成时的表现）。
+                if (UiStyle.ComposeWindow) cp.ExStyle |= 0x02000000;
                 return cp;
             }
         }

@@ -38,6 +38,9 @@ namespace OpenLoop.App
 
         public static AppTheme Theme { get; private set; } = AppTheme.Light;
 
+        /// <summary>主窗体是否用 WS_EX_COMPOSITED 整窗离屏合成（bot 命令行 --composed 0/1 注入，默认开）。</summary>
+        public static bool ComposeWindow = true;
+
         /// <summary>路径只显示末段（盘符根保留原样）；完整路径放 tooltip。</summary>
         public static string ShortPath(string path)
         {
@@ -178,9 +181,6 @@ namespace OpenLoop.App
         public static void Apply(AppTheme theme)
         {
             Theme = theme;
-            // 主窗体用了 WS_EX_COMPOSITED 整窗离屏合成：ChatFlowControl 不再自己开双缓冲，交给整窗合成，
-            // 避免双重合成导致文字闪烁。OpenLoop 进程内全局生效。
-            ChatFlow.ChatFlowControl.DisableOwnDoubleBuffer = true;
             switch (theme)
             {
                 case AppTheme.Dark:

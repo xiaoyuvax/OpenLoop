@@ -137,6 +137,15 @@ namespace OpenLoop.App
             UiStyle.InstallBackgroundDefaults();
             AppFont.Initialize(startup.UiFontScale);
 
+            // 临时测试开关（bot 命令行注入，用于对比 WS_EX_COMPOSITED / ChatFlow 双缓冲的表现，测完可去掉）
+            //  --composed 0/1  主窗体是否用 WS_EX_COMPOSITED（默认 1）
+            //  --nobuffer      关闭 ChatFlowControl 自身双缓冲（交给整窗合成）
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--composed" && i + 1 < args.Length && args[i + 1] == "0") UiStyle.ComposeWindow = false;
+                if (args[i] == "--nobuffer") ChatFlow.ChatFlowControl.DisableOwnDoubleBuffer = true;
+            }
+
             // 身份登记（不含会话 id：每次启动都开新会话）
             var identity = BotIdentity.Load(workspace) ?? new BotIdentity
             {
