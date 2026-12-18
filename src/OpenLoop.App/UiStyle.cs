@@ -61,11 +61,12 @@ namespace OpenLoop.App
             => on ? (exStyle | WS_EX_COMPOSITED) : (exStyle & ~WS_EX_COMPOSITED);
 
         /// <summary>运行时开关窗口 WS_EX_COMPOSITED（P/Invoke 改 ExStyle，非反射、AOT 安全）。
-        /// 用于聊天窗（MainForm / 独立会话浮动窗）「显示时合成治白块、运行中非合成防 ChatFlow 文字闪烁」的 Hide开/Show关 方案：
+        /// 用于聊天窗（MainForm / 独立会话浮动窗）「首次打开合成治白块、运行中非合成防 ChatFlow 文字闪烁」：
         ///   · CreateParams 开：首次打开用合成显示，不露 showing 白块；
-        ///   · OnShown 关：显示完切回非合成，ChatFlow 文字/换行/流式重绘不再被合成干扰；
-        ///   · OnVisibleChanged(false) 开：Hide 时为下次 Show/恢复准备合成，再次显示仍不露白。
-        /// 切换经 SetWindowPos(SWP_FRAMECHANGED) 生效，用户无感（实测）。非聊天窗无 ChatFlow，直接常驻 WS_EX_COMPOSITED 治白块。</summary>
+        ///   · 首次显示后 OnVisibleChanged 延迟关一次：显示完切回非合成，ChatFlow 文字/换行/流式重绘不再被合成干扰；
+        ///   · 之后 Hide→Show 不再碰 ExStyle（实测：运行时 SetWindowLong 加回 WS_EX_COMPOSITED 后，再关不生效——
+        ///     ExStyle 位读出来是 0、行为仍像合成常驻 → 转移焦点/新 FCTB 闪）。合成只在建窗时带一次，之后保持非合成。
+        /// 切换经 SetWindowPos(SWP_FRAMECHANGED) 生效。非聊天窗无 ChatFlow，直接常驻 WS_EX_COMPOSITED 治白块。</summary>
         internal static void SetComposited(Control control, bool on)
         {
             if (control == null || !control.IsHandleCreated) return;

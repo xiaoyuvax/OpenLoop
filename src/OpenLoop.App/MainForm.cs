@@ -2269,14 +2269,17 @@ namespace OpenLoop.App
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            // 显示后延迟关合成（BeginInvoke 排到 showing 那一帧之后，合成已治住白块再切回非合成防 ChatFlow 文字闪烁）；
-            // 隐藏时开合成，为下次 Show/恢复治 showing 白块。
-            // 不依赖 OnFormShown：Shown 只在首次真正显示触发一次，Hide→Show 循环不会再次触发，靠它关合成会让窗口卡在合成常驻。
-            if (Visible)
+            // 只在首次显示时关一次合成（BeginInvoke 排到 showing 那一帧之后：CreateParams 带的合成先把首帧白块治住，再切回非合成）。
+            // 之后 Hide→Show 不再碰 ExStyle：运行时用 SetWindowLong 加回 WS_EX_COMPOSITED 后再关不生效（位读出来是 0、行为仍像合成常驻
+            // → 转移焦点/新 FCTB 闪），所以「加载时关一次、之后保持非合成」是唯一稳定的形态。
+            if (Visible && !_compositedClosedOnce)
+            {
+                _compositedClosedOnce = true;
                 BeginInvoke(new Action(() => { if (Visible) SetComposited(false); }));
-            else
-                SetComposited(true);
+            }
         }
+
+        private bool _compositedClosedOnce;
 
         private DateTime _bannerClickAt;
 
