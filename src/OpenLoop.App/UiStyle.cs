@@ -103,12 +103,13 @@ namespace OpenLoop.App
             foreach (Control child in control.Controls) InheritDefaultBackColor(child);
         }
 
-        /// <summary>给 WinForms 容器开双缓冲（SetStyle/UpdateStyles 是 protected，反射设）。
-        /// 只处理非 AntdUI 的容器（Panel/TableLayoutPanel/FlowLayoutPanel/SplitterPanel/SplitContainer/GroupBox），
+        /// <summary>给 WinForms 窗体与容器开双缓冲（SetStyle/UpdateStyles 是 protected，反射设）。
+        /// 窗体（Form）不双缓冲时整窗重绘先擦背景再画内容，中间帧上屏就是整窗闪白；容器同理是局部闪白。
+        /// 只处理非 AntdUI 的窗体与容器（Panel/TableLayoutPanel/FlowLayoutPanel/SplitterPanel/SplitContainer/GroupBox），
         /// 避免干扰 AntdUI 自绘控件与 TextBox 等输入控件的原生绘制。</summary>
         private static void EnsureBuffered(Control control)
         {
-            if (control is not (Panel or TableLayoutPanel or FlowLayoutPanel or SplitterPanel or SplitContainer or GroupBox)) return;
+            if (control is not (Form or Panel or TableLayoutPanel or FlowLayoutPanel or SplitterPanel or SplitContainer or GroupBox)) return;
             try
             {
                 var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
