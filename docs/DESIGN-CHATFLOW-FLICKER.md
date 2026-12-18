@@ -59,17 +59,16 @@
 - 「只在首次显示后关一次合成、之后 Hide→Show 不再碰 ExStyle」那版（壳 0.1.203）：
   **首次显示后完全不闪**；但 **Hide→Show 闪白回来了**（因为 Hide 不再开合成）。
 - 用户确认：**Hide 时启用合成确实解决闪白**——问题是 Show 后关合成不生效（合成就留在开着）。
-- **当前源码（未构建/未换版/未验证）**：恢复「Hide 开 / Show 后关」双向管理（MainForm + FloatingSessionForm），
-  并在 `UiStyle.SetComposited` 关合成后加 `RedrawWindow(ALLCHILDREN|UPDATENOW|…)` 作为「恢复动作」
-  （尝试让 Windows 按新 ExStyle 撤销合成态）。`ShowFromTray` 的 `Invalidate(true)+Update()` 保留。
+- **当前源码（未构建/未换版/未验证）**：Hide 时改成 **`RecreateHandle()` 重走建窗**（MainForm + FloatingSessionForm 的 `OnVisibleChanged` 隐藏分支，`BeginInvoke` 里行；`_recreatingHandle` 防重入）——
+  让 `CreateParams` 重新执行（建窗时带 WS_EX_COMPOSITED），模拟「初始加载：建窗带合成 → 显示 → 关合成生效」那条路。
+  `UiStyle.SetComposited` 的 RedrawWindow 恢复动作仍在（关合成后强制整窗重绘）。
+- 壳 0.1.204（双向管理 + RedrawWindow）实测：**首次显示不闪，但 Hide→Show 之后还是要闪** → RedrawWindow 恢复动作不足以撤销合成态，已换 RecreateHandle 方案。
 
 ## 5. 未决 / 下一步
-1. **本轮要验的**：双向管理 + `RedrawWindow` 恢复动作 是否让 Hide→Show 也「合成治白块 + 关合成真正生效」。
-   换版后验：①首次显示后不闪；②Hide→Show 恢复不闪白；③Hide→Show 后运行（转移焦点/新 FCTB/滚动）仍不闪；
-   ④`CompositedExStyle()` 读出合成位 0。
-2. **若 RedrawWindow 仍不生效**（关合成后行为仍像合成常驻）：下一步候选 `RecreateHandle()`（让 CreateParams 重新执行、
-   建窗时带合成，模拟初始加载那条能生效的路——用户分析「关了合成还需要一系列初始化动作」）。
-   风险：主窗体重建句柄会波及子控件/WebView2(BrowserView)/Puppet 等；实施前需评估。
+1. **本轮要验的**：双向管理 + `RedrawWindow` 恢复动作 **实测无效**（壳 0.1.204：首次显示不闪，Hide→Show 之后仍闪）。
+   → 已改 **Hide 时 `RecreateHandle()` 重走建窗**（MainForm + FloatingSessionForm）。换版后验：①首次显示后不闪；
+   ②Hide→Show 恢复不闪白；③Hide→Show 之后运行（转移焦点/新 FCTB/滚动）仍不闪；④`CompositedExStyle()` 读出合成位 0。
+2. **若 RecreateHandle 也不成/有副作用**：Check 是否 `RecreateHandle` 真的重走了 CreateParams（带合成）；风险：主窗体重建句柄会波及子控件/WebView2(BrowserView)/Puppet 等。
 3. 验证「初始加载不闪白」是否真由合成造成（曾临时注释 CreateParams 合成做对照，已恢复）。
 4. 回归核验项（`.openloop/loop/`）：
    - **V-09316c76**（open）：合成只在首次显示后关一次、Hide→Show 不再碰 ExStyle——首次显示不闪已验证，Hide→Show 待验；

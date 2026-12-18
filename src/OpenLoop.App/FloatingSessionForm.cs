@@ -20,13 +20,22 @@ namespace OpenLoop.App
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            // 双向管理（Shown 只首次触发，靠它关合成会在 Hide→Show 后卡合成常驻 → 文字闪）：
-            //   显示后延迟关合成（BeginInvoke 排到 showing 那一帧之后，合成已治住白块再切回非合成防 ChatFlow 文字闪）；
-            //   隐藏时开合成（治下次恢复的 showing 白块，实测有效）。
+            if (_recreatingHandle) return;
+            // 双向管理（与 MainForm 同一套）：显示后延迟关合成；隐藏时 RecreateHandle 重走建窗（CreateParams 重新执行、带合成）。
+            // 运行时 SetWindowLong 加合成后再关不生效（RedrawWindow 恢复动作也不够），所以 Hide 时重建句柄模拟初始加载。
             if (Visible)
                 BeginInvoke(new Action(() => { if (Visible) UiStyle.SetComposited(this, false); }));
             else
-                UiStyle.SetComposited(this, true);
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed || Visible || !IsHandleCreated) return;
+                    _recreatingHandle = true;
+                    try { RecreateHandle(); }
+                    catch { /* 重建失败则保持现状 */ }
+                    finally { _recreatingHandle = false; }
+                }));
         }
+
+        private bool _recreatingHandle;
     }
 }
