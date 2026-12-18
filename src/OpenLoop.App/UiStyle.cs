@@ -56,6 +56,9 @@ namespace OpenLoop.App
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+        [DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
         /// <summary>位运算纯函数：把 ExStyle 里的 WS_EX_COMPOSITED 位置 on/off。抽出来便于单测钉住位逻辑。</summary>
         internal static long WithComposited(long exStyle, bool on)
             => on ? (exStyle | WS_EX_COMPOSITED) : (exStyle & ~WS_EX_COMPOSITED);
@@ -78,6 +81,14 @@ namespace OpenLoop.App
                 SetWindowLongPtr(control.Handle, GWL_EXSTYLE, new IntPtr(next));
                 const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_FRAMECHANGED = 0x20;
                 SetWindowPos(control.Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+                // 关合成后强制整窗（含全部子窗口）重绘一次作为「恢复动作」：只 SetWindowLong 去位时，
+                // Windows 已建立的合成态不会自动撤销（行为仍像合成常驻）。RDW_UPDATENOW 同步画完，不露中间帧。
+                if (!on)
+                {
+                    const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_UPDATENOW = 0x100, RDW_FRAME = 0x400;
+                    RedrawWindow(control.Handle, IntPtr.Zero, IntPtr.Zero,
+                        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME);
+                }
             }
             catch { /* 合成开关尽力而为 */ }
         }

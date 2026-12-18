@@ -2250,8 +2250,8 @@ namespace OpenLoop.App
             {
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
-                // WS_EX_COMPOSITED：整窗离屏合成后再显示，避免 Show/恢复时先显示未绘制白区。
-                // 这里总是先开（治首次显示白块）；合成开关由 OnVisibleChanged 统一管理——每次显示后延迟关（防 ChatFlow 文字闪烁），隐藏时开（为下次恢复）。见 SetComposited。
+                // WS_EX_COMPOSITED：整窗离屏合成后再显示，避免 Show/恢复时先显示未绘制白区（实测 Hide 时开合成确实治住 showing 白块）。
+                // 首次显示后关合成（防 ChatFlow 文字闪烁）；Hide 时再开合成（治下次恢复的白块）；Show 后关合成需用「恢复动作」真正撤掉合成态。
                 cp.ExStyle |= 0x02000000;
                 return cp;
             }
@@ -2269,17 +2269,16 @@ namespace OpenLoop.App
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            // 只在首次显示时关一次合成（BeginInvoke 排到 showing 那一帧之后：CreateParams 带的合成先把首帧白块治住，再切回非合成）。
-            // 之后 Hide→Show 不再碰 ExStyle：运行时用 SetWindowLong 加回 WS_EX_COMPOSITED 后再关不生效（位读出来是 0、行为仍像合成常驻
-            // → 转移焦点/新 FCTB 闪），所以「加载时关一次、之后保持非合成」是唯一稳定的形态。
-            if (Visible && !_compositedClosedOnce)
-            {
-                _compositedClosedOnce = true;
+            // 双向管理（Shown 只首次触发，靠它关合成会在 Hide→Show 后卡合成常驻 → 文字闪）：
+            //   显示后延迟关合成（BeginInvoke 排到 showing 那一帧之后，合成已治住白块再切回非合成防 ChatFlow 文字闪）；
+            //   隐藏时开合成（治下次恢复的 showing 白块，实测有效）。
+            // 注：运行时 SetWindowLong 加回合成后再关「不生效」（ExStyle 位读出来 0、行为仍像合成常驻）——
+            //     关合成后的 RedrawWindow 恢复动作见 UiStyle.SetComposited；若仍不生效，下一步候选是 Hide 时 RecreateHandle 重走建窗。
+            if (Visible)
                 BeginInvoke(new Action(() => { if (Visible) SetComposited(false); }));
-            }
+            else
+                SetComposited(true);
         }
-
-        private bool _compositedClosedOnce;
 
         private DateTime _bannerClickAt;
 
@@ -2566,6 +2565,11 @@ namespace OpenLoop.App
             Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
+            // 运行中已是非合成态（WS_EX_COMPOSITED 在首次显示后关掉，防 ChatFlow 文字闪）：Hide→Show 恢复时
+            // 没有合成治 showing 白块，会露一下未绘制白区。Show 后立刻强制同步整窗重绘（Update 走 WM_PAINT 同步），
+            // 把白块窗口缩到最短——不用合成，所以不会让文字重新闪。
+            Invalidate(true);
+            Update();
         }
 
         /// <summary>托盘「退出」与主菜单「退出」都走这里：标记后关闭窗体（关窗流程负责收摊）。</summary>
