@@ -178,6 +178,9 @@ namespace OpenLoop.App
         public static void Apply(AppTheme theme)
         {
             Theme = theme;
+            // 主窗体用了 WS_EX_COMPOSITED 整窗离屏合成：ChatFlowControl 不再自己开双缓冲，交给整窗合成，
+            // 避免双重合成导致文字闪烁。OpenLoop 进程内全局生效。
+            ChatFlow.ChatFlowControl.DisableOwnDoubleBuffer = true;
             switch (theme)
             {
                 case AppTheme.Dark:
