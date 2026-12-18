@@ -3,6 +3,17 @@ namespace OpenLoop.App
     /// <summary>单个模型的属性页；返回值交给设置页写进逐模型覆盖。</summary>
     public partial class ModelPropsForm : Form
     {
+        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 白块（无 ChatFlow/WebView2，无兼容副作用；非反射 AOT 安全）。</summary>
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
+                return cp;
+            }
+        }
+
         /// <summary>下拉里的常用窗口；第一项 0 表示自动。</summary>
         private static readonly (string Label, int Value)[] Choices =
         [

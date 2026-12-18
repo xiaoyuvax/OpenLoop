@@ -13,6 +13,18 @@ namespace OpenLoop.App
     {
         [PuppetIgnore] string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;
         [PuppetIgnore] Common.Logging.ILog IPuppet.AgentLog => AppLog.Log;
+
+        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除打开时「showing 期间先露未绘制白块再逐控件画」的闪白。
+        /// 本窗体无 ChatFlow/WebView2，无兼容副作用（CreateParams override 非反射，AOT 安全）。</summary>
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
+                return cp;
+            }
+        }
         string IPuppet.AgentInstanceName => "IterationForm";
 
         private readonly string _workspace;
