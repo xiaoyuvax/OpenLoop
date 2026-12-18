@@ -56,6 +56,7 @@ namespace OpenLoop.App
 
         private static readonly ConditionalWeakTable<Form, object> ThemedForms = new();
         private static readonly ConditionalWeakTable<Control, object> Hooked = new();
+        private static readonly ConditionalWeakTable<Form, object> FormPainted = new();
         private static bool ColorModeSet;
 
         /// <summary>窗体现在空闲时把仍是系统默认 Control 色的控件改成父容器底色（深浅主题都对齐底层初始色）；后加的子控件经 ControlAdded 同样处理。</summary>
@@ -80,6 +81,15 @@ namespace OpenLoop.App
         /// </summary>
         internal static void InheritDefaultBackColor(Control control)
         {
+            // 窗口级：父容器先画自己背景，子控件在父容器 Paint 之后才各自擦背景、画内容。
+            // 若子控件 BackColor 仍是浅色，它擦背景时会把容器画好的深色盖成浅色一块，等它画完内容才盖回来，
+            // 深色底上就是「控件区域先留白一瞬」。这里挂 Form 的 Paint，在每轮绘制（含首帧、resize 新露区域）
+            // 里把仍为浅底的子控件递归铺成容器色，早于它们擦自己背景。
+            if (control is Form form && !FormPainted.TryGetValue(form, out _))
+            {
+                FormPainted.Add(form, form);
+                form.Paint += (_, _) => Recurse(form);
+            }
             if (Hooked.TryGetValue(control, out _))
             {
                 ApplyDefault(control);
