@@ -103,12 +103,14 @@ namespace OpenLoop.App
             foreach (Control child in control.Controls) InheritDefaultBackColor(child);
         }
 
-        /// <summary>给 WinForms 窗体与容器开双缓冲（SetStyle/UpdateStyles 是 protected，反射设）。
-        /// 窗体（Form）不双缓冲时整窗重绘先擦背景再画内容，中间帧上屏就是整窗闪白；容器同理是局部闪白。
-        /// 只处理非 AntdUI 的窗体与容器（Panel/TableLayoutPanel/FlowLayoutPanel/SplitterPanel/SplitContainer/GroupBox），
+        /// <summary>给 WinForms 窗体与容器开双缓冲（SetStyle 是 protected，反射设）。
+        /// 只在控件**未创建句柄**时设：此时 SetStyle 直接生效，无需 UpdateStyles；控件已建句柄时 UpdateStyles 会强制
+        /// RecreateHandle 重建窗口句柄，本身就会触发整窗重绘闪白（实测 HEAD 版全窗体闪白即此因），所以已建句柄的跳过，
+        /// 靠 InheritDefaultBackColor 铺深色 BackColor 兜底（擦深色底就不白）。只处理非 AntdUI 的窗体与容器，
         /// 避免干扰 AntdUI 自绘控件与 TextBox 等输入控件的原生绘制。</summary>
         private static void EnsureBuffered(Control control)
         {
+            if (control.IsHandleCreated) return;   // 已建句柄：SetStyle 不生效、UpdateStyles 重建句柄会闪白，跳过
             if (control is not (Form or Panel or TableLayoutPanel or FlowLayoutPanel or SplitterPanel or SplitContainer or GroupBox)) return;
             try
             {
@@ -118,7 +120,6 @@ namespace OpenLoop.App
                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint,
                     true
                 });
-                typeof(Control).GetMethod("UpdateStyles", flags)?.Invoke(control, null);
             }
             catch { /* 双缓冲是尽力而为，失败不阻断铺色 */ }
         }
