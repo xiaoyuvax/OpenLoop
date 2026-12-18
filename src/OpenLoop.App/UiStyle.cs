@@ -38,8 +38,10 @@ namespace OpenLoop.App
 
         public static AppTheme Theme { get; private set; } = AppTheme.Light;
 
-        /// <summary>主窗体是否用 WS_EX_COMPOSITED 整窗离屏合成（bot 命令行 --composed 0/1 注入，默认开）。</summary>
-        public static bool ComposeWindow = true;
+        /// <summary>主窗体（聊天窗）是否用 WS_EX_COMPOSITED 整窗离屏合成。默认 false：WS_EX_COMPOSITED 与 ChatFlow 文字重绘不兼容，
+        /// 转移焦点/流式换行时闪烁（baseline/独立窗口无 COMPOSITED 均稳定不闪）；非聊天窗（设置窗/记忆账本）各自单独开 COMPOSITED 治整窗白块。
+        /// bot 命令行 --composed 1 可强制开启（对比用）。</summary>
+        public static bool ComposeWindow = false;
 
         /// <summary>路径只显示末段（盘符根保留原样）；完整路径放 tooltip。</summary>
         public static string ShortPath(string path)
@@ -60,10 +62,14 @@ namespace OpenLoop.App
         private static readonly ConditionalWeakTable<Form, object> ThemedForms = new();
         private static readonly ConditionalWeakTable<Control, object> Hooked = new();
         private static bool ColorModeSet;
+        /// <summary>bot 命令行 --noinherit 置 true：禁用 InheritDefaultBackColor 的 Idle 铺色，
+        /// 用于对比该铺色机制是否与 WS_EX_COMPOSITED 叠加造成底部闪烁。主壳不受影响（仅 bot 命令行注入）。</summary>
+        public static bool NoInheritBackground;
 
         /// <summary>窗体现在空闲时把仍是系统默认 Control 色的控件改成父容器底色（深浅主题都对齐底层初始色）；后加的子控件经 ControlAdded 同样处理。</summary>
         public static void InstallBackgroundDefaults()
         {
+            if (NoInheritBackground) return;   // bot --noinherit：禁用 Idle 铺色（对比铺色是否与 WS_EX_COMPOSITED 叠加造成闪烁）
             Application.Idle += (_, _) =>
             {
                 foreach (Form form in Application.OpenForms)

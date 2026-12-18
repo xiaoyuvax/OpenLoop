@@ -144,6 +144,7 @@ namespace OpenLoop.App
             {
                 if (args[i] == "--composed" && i + 1 < args.Length && args[i + 1] == "0") UiStyle.ComposeWindow = false;
                 if (args[i] == "--nobuffer") ChatFlow.ChatFlowControl.DisableOwnDoubleBuffer = true;
+                if (args[i] == "--noinherit") UiStyle.NoInheritBackground = true;
             }
 
             // 身份登记（不含会话 id：每次启动都开新会话）
