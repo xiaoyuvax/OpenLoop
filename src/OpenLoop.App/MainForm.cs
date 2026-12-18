@@ -2250,6 +2250,10 @@ namespace OpenLoop.App
             {
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
+                // WS_EX_COMPOSITED：整个窗口（含子控件）用离屏合成器一次性合成后再显示，
+                // 避免 Show/恢复时先显示未绘制的白色客户区、再逐控件画（用户所见「showing 期间持续白块很快被覆盖」）。
+                // 代价：拖动/滚动略慢，与 Opacity/WebView2 等分层窗口可能冲突（必要时可回退）。
+                cp.ExStyle |= 0x02000000;
                 return cp;
             }
         }
@@ -6205,14 +6209,14 @@ namespace OpenLoop.App
         }
 
         /// <summary>
-        /// 落进改进会话的宿主提示：告诉模型本次会话的目标（定位源码并等待修订意见），
-        /// 明确要求不要做任何动作，等用户提出改进需求即可。
+        /// 落进改进会话的宿主提示：告诉模型本次会话的目标（定位源码并等待修订意见）。
+        /// 措辞必须明确要求模型先输出定位正文、再等待用户提需求——实测「不要做任何动作」会让模型空回复收尾（F-54531b3a）。
         /// </summary>
         internal static string UiImprovePrompt(string kind, string name, string owner, string path, string note)
         {
             if (string.IsNullOrWhiteSpace(name)) name = Localization.T("新会话");
             return $"""
-            {ImproveHeadline(name)}：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。
+            {ImproveHeadline(name)}：请先只读定位并输出下面的界面元素对应的源码位置（文件:行号），然后等待用户提出具体的改进需求；定位未完成前不要空回复收尾。
 
             - 类型：{kind}
             - 名称：{name.Trim()}

@@ -713,11 +713,11 @@ const webScope = () => '该控件属 Web 壳（' + WEB_ROOT + '）。'
   + '纯壳交互与布局（DOM 结构、React 组件、CSS）只对 Web 端生效；'
   + '若该行为在 WinForms 壳（' + APP_ROOT + '）也有对应实现，需回填另一侧保持一致。';
 
-// 落进改进会话的宿主提示（与 WinForms MainForm.UiImprovePrompt 同口径）：只让它定位源码、等用户提需求
+// 落进改进会话的宿主提示（与 WinForms MainForm.UiImprovePrompt 同口径）：先只读定位输出源码、再等用户提需求
 function improvePrompt(page, note) {
   const name = (page && page.name || '').trim() || t('新会话');
   const lines = [
-    improveHeadline(name) + '：请定位下面的界面元素对应源码，不要做任何动作，等待用户提出改进需求。',
+    improveHeadline(name) + '：请先只读定位并输出下面的界面元素对应的源码位置（文件:行号），然后等待用户提出具体的改进需求；定位未完成前不要空回复收尾。',
     '',
     '- 类型：' + ((page && page.kind) || '页'),
     '- 名称：' + name,
