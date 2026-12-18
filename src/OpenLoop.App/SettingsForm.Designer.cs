@@ -1404,6 +1404,8 @@ namespace OpenLoop.App
             Text = Localization.T("SettingsTitle");
             Controls.Add(_root);
 
+            UiStyle.ApplyCheckList(_lstModels);
+
             ResumeLayout(false);
         }
 

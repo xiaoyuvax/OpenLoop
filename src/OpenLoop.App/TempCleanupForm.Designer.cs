@@ -101,6 +101,8 @@ namespace OpenLoop.App
             StartPosition = FormStartPosition.CenterParent;
             Controls.Add(_root);
 
+            UiStyle.ApplyCheckList(_list);
+
             ResumeLayout(false);
         }
     }

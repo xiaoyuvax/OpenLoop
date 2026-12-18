@@ -22,6 +22,9 @@ namespace OpenLoop.App
         public static Color Border { get; private set; } = Color.FromArgb(232, 232, 232);
         public static Color Text { get; private set; } = Color.FromArgb(31, 31, 31);
         public static Color SecondaryBack { get; private set; } = Color.FromArgb(250, 250, 250);
+
+        /// <summary>CheckedListBox 选中行的背景：浅色/灰蓝主题淡蓝、深色主题深蓝，文字仍用正常前景色（选中不换字色，保证可读）。</summary>
+        public static Color ListSelectedBack { get; private set; } = Color.FromArgb(229, 240, 255);
         public static Color Success { get; private set; } = Color.FromArgb(82, 196, 26);
         public static Color Error { get; private set; } = Color.FromArgb(255, 77, 79);
         public static Color Loop { get; private set; } = Color.FromArgb(114, 46, 209);
@@ -83,12 +86,15 @@ namespace OpenLoop.App
         {
             // 窗口级：父容器先画自己背景，子控件在父容器 Paint 之后才各自擦背景、画内容。
             // 若子控件 BackColor 仍是浅色，它擦背景时会把容器画好的深色盖成浅色一块，等它画完内容才盖回来，
-            // 深色底上就是「控件区域先留白一瞬」。这里挂 Form 的 Paint，在每轮绘制（含首帧、resize 新露区域）
-            // 里把仍为浅底的子控件递归铺成容器色，早于它们擦自己背景。
+            // 深色底上就是「控件区域先留白一瞬」。这里给窗体开双缓冲（背景擦除与绘制合并到后台缓冲，一次到位）
+            // 并挂 Paint 兜底：每轮绘制（含首帧、resize 新露区域）里把仍为浅底的子控件递归铺成容器色。
             if (control is Form form && !FormPainted.TryGetValue(form, out _))
             {
                 FormPainted.Add(form, form);
                 form.Paint += (_, _) => Recurse(form);
+                // DoubleBuffered / SetStyle 是 protected：MainForm 自己设了双缓冲，其它窗体（设置窗/记忆账本等）没设，
+                // 首帧「先擦浅色背景、再画深色内容」就闪白。这里用反射统一给所有窗体开双缓冲 + 合帧。
+                SetDoubleBuffered(form);
             }
             if (Hooked.TryGetValue(control, out _))
             {
@@ -108,6 +114,19 @@ namespace OpenLoop.App
             foreach (Control child in control.Controls) InheritDefaultBackColor(child);
         }
 
+        /// <summary>给窗体开双缓冲（DoubleBuffered / SetStyle 是 protected，UiStyle 静态类里用反射设）。
+        /// 没有双缓冲的窗体首帧先擦浅色背景、再逐控件画深色内容，深色主题下就是「控件区域先留白一瞬」。</summary>
+        private static void SetDoubleBuffered(Form form)
+        {
+            var setStyle = typeof(Control).GetMethod("SetStyle", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (setStyle != null)
+                setStyle.Invoke(form, new object[]
+                {
+                    ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint,
+                    true
+                });
+        }
+
         private static void OnParentChanged(object sender, EventArgs e)
         {
             if (sender is Control control) ApplyDefault(control);
@@ -124,6 +143,10 @@ namespace OpenLoop.App
                 {
                     var bar = Color.FromArgb(43, 43, 43);
                     if (tabs.BackColor != bar) tabs.BackColor = bar;
+                    // Fill=未选中标签底（也作选中文字色）。AntdUI 深色默认 FillQuaternary 是浅色透明 token，
+                    // 窗体从托盘 Hide→Show 重新显示时，AntdUI 控件重走首帧初始化，未选中标签先用浅 token 画一帧再覆盖成深色，
+                    // 深色底上就是标签条闪白（resize 时控件已初始化、不触发）。显式铺深色避免这一帧。
+                    if (tabs.Fill == null) tabs.Fill = bar;
                     if (tabs.FillActive == null) tabs.FillActive = Color.FromArgb(64, 64, 64);
                 }
                 else if (tabs.BackColor == Control.DefaultBackColor)
@@ -134,6 +157,25 @@ namespace OpenLoop.App
                 // 不铺色的话切页/打开时 TabPage 内容用初始浅底，深色主题下先浅后深闪白。逐个递归铺成父色。
                 foreach (AntdUI.TabPage page in tabs.Pages)
                     InheritDefaultBackColor(page);
+                return;
+            }
+
+            // 右侧栏（AntdUI.Segmented）等自绘控件默认 BackColor 是 Transparent/浅色，上面通用判定把它们跳过：
+            // 深色主题下窗体从托盘 Hide→Show 重新显示时，Segmented 自身背景用浅 token 擦一帧再覆盖成深色，右侧栏闪白。
+            // 显式铺成父容器深色，避免这一帧。
+            if (Theme == AppTheme.Dark && control is AntdUI.Segmented seg)
+            {
+                // AntdUI.Segmented.BackColor 是 Color?：为空/Transparent/浅色时才铺深色
+                var segBack = seg.BackColor;
+                bool segDefault = segBack == null || !segBack.HasValue
+                    || segBack.Value.IsEmpty || segBack.Value == Color.Transparent
+                    || segBack.Value == Control.DefaultBackColor || segBack.Value == SystemColors.Control
+                    || (segBack.Value.R > 150 && segBack.Value.G > 150 && segBack.Value.B > 150);
+                if (segDefault)
+                {
+                    var segTarget = NearestOpaque(seg.Parent) ?? Surface;
+                    if (seg.BackColor != segTarget) seg.BackColor = segTarget;
+                }
                 return;
             }
 
@@ -186,6 +228,7 @@ namespace OpenLoop.App
                     Loop = Color.FromArgb(179, 127, 235);
                     Puppet = Color.FromArgb(94, 219, 219);
                     AutoInsertBack = Color.FromArgb(70, 62, 24);
+                    ListSelectedBack = Color.FromArgb(38, 66, 110);
                     break;
                 case AppTheme.GrayBlue:
                     Accent = Color.FromArgb(59, 110, 165);
@@ -201,6 +244,7 @@ namespace OpenLoop.App
                     Loop = Color.FromArgb(124, 107, 176);
                     Puppet = Color.FromArgb(38, 166, 154);
                     AutoInsertBack = Color.FromArgb(255, 253, 224);
+                    ListSelectedBack = Color.FromArgb(222, 233, 245);
                     break;
                 default:
                     Accent = Color.FromArgb(22, 119, 255);
@@ -262,6 +306,43 @@ namespace OpenLoop.App
                 // 失败说明前缀「执行失败：」：浅色主题用深红，深色主题提亮一档（深红在暗底上看不清）
                 FailureFore = dark ? Color.FromArgb(0xF0, 0x8A, 0x7A) : Color.FromArgb(0x8B, 0x00, 0x00)
             });
+        }
+
+        // CheckedListBox 选中行：默认系统绘制用 Highlight（蓝）作底、但文字仍保持控件 ForeColor（浅色主题黑字），
+        // 蓝底黑字辨识度差。自绘成「浅/深蓝底 + 正常前景字」，选中仍可区分、文字始终清晰（与未选中同色）。
+        private static readonly ConditionalWeakTable<CheckedListBox, object> CheckListThemed = new();
+
+        /// <summary>
+        /// 给 CheckedListBox 换成自绘选中行：OwnerDrawFixed + DrawItem，选中行背景用 <see cref="ListSelectedBack"/>、
+        /// 文字用控件 ForeColor（与未选中行同色）。全仓库 CheckedListBox（记忆账本各栏、设置模型列表、清理临时产物列表）统一走这里。
+        /// </summary>
+        internal static void ApplyCheckList(CheckedListBox list)
+        {
+            if (list == null || CheckListThemed.TryGetValue(list, out _)) return;
+            CheckListThemed.Add(list, list);
+            list.DrawMode = DrawMode.OwnerDrawFixed;
+            list.ItemHeight = list.Font.Height + 4;
+            list.DrawItem += DrawCheckListItem;
+        }
+
+        private static void DrawCheckListItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            var list = (CheckedListBox)sender;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var back = new SolidBrush(selected ? ListSelectedBack : list.BackColor))
+                e.Graphics.FillRectangle(back, e.Bounds);
+
+            int box = Math.Min(e.Bounds.Height - 4, 14);
+            var boxRect = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + (e.Bounds.Height - box) / 2, box, box);
+            ControlPaint.DrawCheckBox(e.Graphics, boxRect,
+                list.GetItemChecked(e.Index) ? ButtonState.Checked | ButtonState.Flat : ButtonState.Flat);
+
+            var textRect = new Rectangle(e.Bounds.X + box + 8, e.Bounds.Y, e.Bounds.Width - box - 11, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, list.GetItemText(list.Items[e.Index]), list.Font, textRect, list.ForeColor,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+
+            if (selected) e.DrawFocusRectangle();
         }
     }
 }

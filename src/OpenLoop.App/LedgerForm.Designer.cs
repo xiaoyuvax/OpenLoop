@@ -1212,6 +1212,11 @@ namespace OpenLoop.App
             Text = Localization.T("记忆账本");
 
             Controls.Add(_root);
+
+            // 选中行自绘：浅/深蓝底 + 正常前景字，蓝底黑字看不清的问题全局修掉（全部账本栏同一口径）。
+            foreach (var list in new[] { _lstSource, _lstHarness, _lstSecurity, _lstUnknown, _lstVerifyManual, _lstVerifyPuppet, _lstMemory })
+                UiStyle.ApplyCheckList(list);
+
             ResumeLayout(false);
         }
 
