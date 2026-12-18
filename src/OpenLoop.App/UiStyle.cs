@@ -120,6 +120,10 @@ namespace OpenLoop.App
                 {
                     tabs.BackColor = UiStyle.Surface;
                 }
+                // TabPage 存在 tabs.Pages（不在 tabs.Controls），上面普通 Recurse 到不了它们的内容：
+                // 不铺色的话切页/打开时 TabPage 内容用初始浅底，深色主题下先浅后深闪白。逐个递归铺成父色。
+                foreach (AntdUI.TabPage page in tabs.Pages)
+                    InheritDefaultBackColor(page);
                 return;
             }
 
