@@ -130,6 +130,18 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Model_steps_fall_back_to_phase_span_when_saved_count_is_missing()
+        {
+            Assert.Equal(3, ChatHistory.ModelStepsOf(3, [new ChatPhaseEntry { Step = 1, StepSpan = 1 }]));
+            Assert.Equal(5, ChatHistory.ModelStepsOf(0,
+            [
+                new ChatPhaseEntry { Step = 1, StepSpan = 2 },
+                new ChatPhaseEntry { Step = 3, StepSpan = 3 }
+            ]));
+            Assert.Equal(0, ChatHistory.ModelStepsOf(0, [new ChatPhaseEntry { Step = 0, StepSpan = 0 }]));
+        }
+
+        [Fact]
         public void Step_style_with_tools_in_thinking_still_slims()
         {
             // step 档工具行在折叠区（Thinking 里）：Timeline == JoinThinking 成立，照旧可丢

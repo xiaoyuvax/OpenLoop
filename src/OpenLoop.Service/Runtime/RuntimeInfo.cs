@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using OpenLoop.Service.Bus;
+using OpenLoop.Service.Serialization;
 
 namespace OpenLoop.Service.Runtime
 {
@@ -43,7 +44,7 @@ namespace OpenLoop.Service.Runtime
             AppPaths.EnsureDirectory(Path.GetDirectoryName(path));
             // 旧实例退出与新实例发布可能同时发生（换版/重连）：临时名不能共用
             string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, BusProtocol.Json));
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, ServiceJson.Options));
             File.Move(temp, path, overwrite: true);
         }
 
@@ -52,7 +53,7 @@ namespace OpenLoop.Service.Runtime
             try
             {
                 if (!File.Exists(path)) return null;
-                return JsonSerializer.Deserialize<RuntimeInfo>(File.ReadAllBytes(path), BusProtocol.Json);
+                return JsonSerializer.Deserialize<RuntimeInfo>(File.ReadAllBytes(path), ServiceJson.Options);
             }
             catch
             {

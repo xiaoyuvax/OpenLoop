@@ -1524,17 +1524,21 @@ namespace OpenLoop.App
             _lblDCost.Text = Localization.T("Cost") + ": " + _lastCost;
             _lblDStatus.Text = Localization.T("Status") + ": " + status;
             _lblDStarted.Text = Localization.T("Start") + ": " + StartedText();
-            // 轮数 = 用户发起的轮次（协作提示也占一轮）；步数 = 各轮工具步数之和。
+            // 轮数 = 用户发起的轮次（协作提示也占一轮）；两种步分开数：模型步 = 模型请求数
+            // （与折叠头「第 N 步」同源），工具步 = 工具调用数（并行/原生调用会多得多）。
             // 只数界面上真有用户行的轮次：回调轮（SuppressUi）没有用户行，与 Worker 详情页同一口径。
             int rounds = 0;
-            int steps = 0;
+            int toolSteps = 0;
+            int modelSteps = 0;
             foreach (var turn in _book.Turns)
             {
                 if (turn.User == null) continue;
                 rounds++;
-                steps += turn.ToolStepCount;
+                toolSteps += turn.ToolStepCount;
+                modelSteps += turn.ModelSteps;
             }
-            _lblDRounds.Text = Localization.T("Rounds") + $": {rounds} · {steps} {Localization.T("Steps")}";
+            _lblDRounds.Text = Localization.T("Rounds") + $": {rounds} · {modelSteps} {Localization.T("ModelSteps")}"
+                + $" · {toolSteps} {Localization.T("ToolSteps")}";
             RefreshDetailPerm();
             DetailRows.Fit(_detailGrid, _detailFlow);
         }
@@ -2620,8 +2624,9 @@ namespace OpenLoop.App
                 }
                 else
                 {
-                    _lblStatus.Text = Localization.T("状态: 退回未全部成功");
-                    Notify(Localization.T("退回失败"), Localization.T("worker 忙就等这一轮跑完再试。"), error: true);
+                    string reason = AppNotify.RollbackFailureText(steps);
+                    _lblStatus.Text = Localization.T("状态: 退回未全部成功") + reason;
+                    Notify(Localization.T("退回失败"), reason, error: true);
                 }
             }
             catch (Exception ex)

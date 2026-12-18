@@ -798,7 +798,15 @@ namespace OpenLoop.App
             buttons.Controls.Add(ok);
             popup.Controls.Add(list);
             popup.Controls.Add(buttons);
+            popup.FormBorderStyle = FormBorderStyle.None;
+            // 浮层不该在任务栏占一个按钮（WinForms 的 ShowInTaskbar 只对顶层无主窗体有效）。
+            popup.ShowInTaskbar = false;
             popup.Deactivate += (_, _) => popup.Close();
+            popup.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_evalPopup, popup)) _evalPopup = null;
+                if (picked != null) onPick?.Invoke(picked);
+            };
             // 贴马形图标坐标：优先放图标右侧，出屏翻到左侧并钳回屏幕工作区
             var work = Screen.FromPoint(anchor).WorkingArea;
             var size = popup.Size;
@@ -806,11 +814,6 @@ namespace OpenLoop.App
             if (x + size.Width > work.Right) x = Math.Max(work.Left, anchor.X - 12 - size.Width);
             int y = Math.Clamp(anchor.Y, work.Top, Math.Max(work.Top, work.Bottom - size.Height));
             popup.Location = new Point(Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - size.Width)), y);
-            popup.FormClosed += (_, _) =>
-            {
-                if (ReferenceEquals(_evalPopup, popup)) _evalPopup = null;
-                if (picked != null) onPick?.Invoke(picked);
-            };
             _evalPopup = popup;
             popup.Show(FindForm());
         }
@@ -2614,7 +2617,7 @@ namespace OpenLoop.App
             ApplyDetail();
             Persist(s => s.ReasoningEffort = _effort);        }
 
-        private void Persist(Action<AppSettings> apply)
+        private void Persist(Action<AppSettings> apply, Action<AppSettings, Action<string>> clear = null)
         {
             try
             {
@@ -2623,7 +2626,7 @@ namespace OpenLoop.App
                 bool bot = Session != null && OpenLoop.Service.Sessions.SessionModes.IsBot(Session.Mode);
                 var scope = bot ? SettingsScope.ForWorkspace(Session.Workspace) : SettingsScope.Global;
                 var result = SettingsWrites.Apply(scope, _settings, apply,
-                    allow: bot ? SettingsMan.CanWriteWorkspace : null);
+                    allow: bot ? SettingsMan.CanWriteWorkspace : null, revision: null, clearChange: clear);
                 if (!result.Ok) AppLog.Warn("保存设置失败：" + result.Error);
             }
             catch (Exception ex)
@@ -3238,7 +3241,10 @@ namespace OpenLoop.App
             // 步数超阈值才给「让他收尾」入口：宿主按步数判定，用户不必自己盯着步数。
             // 用「当前这一轮」的步数，不用会话级 Steps（那是最近完成轮的最大值，新一轮一开始就会误报超阈值）。
             int hintSteps = StepsHintThreshold(Session.Workspace);
-            int turnSteps = snapshot.Turns.LastOrDefault()?.Steps ?? 0;
+            // 与折叠头的「第 N 步」同口径：模型请求数（turn.Steps 是工具调用数，并行批次会差好几倍）
+            var progressTurn = snapshot.Turns.LastOrDefault();
+            int turnSteps = progressTurn == null ? 0
+                : progressTurn.ModelSteps > 0 ? progressTurn.ModelSteps : progressTurn.Steps;
             _chat.SetThinkingAction(hintSteps > 0 && turnSteps >= hintSteps);
             // 「工作中…」指示行带进度：步数与本轮耗时（用户据此判断是不是在空转）
             _thinkingProgress = snapshot.State == "running"
@@ -3343,6 +3349,7 @@ namespace OpenLoop.App
                     turn.Phases.Add((phase?.Step ?? 0, phase?.StepSpan ?? 0,
                         phase?.Thinking ?? "", LlmTextSanitizer.StripSafetyLines(phase?.Answer ?? "")));
                 turn.ToolStepCount = remote.Steps;
+                turn.ModelSteps = remote.ModelSteps;
                 turn.ToolTotalMs = remote.Ms;
                 turn.Streaming = remote.Streaming;
                 turn.EvalEligible = remote.EvalEligible;

@@ -398,8 +398,9 @@ namespace OpenLoop.App
                 }
                 else
                 {
-                    _lblStatus.Text = Localization.T("状态: 退回未全部成功")
-                        + Localization.T("worker 忙就等这一轮跑完再试。");
+                    string reason = AppNotify.RollbackFailureText(steps);
+                    _lblStatus.Text = Localization.T("状态: 退回未全部成功") + reason;
+                    AppNotify.error(this, Localization.T("退回失败"), reason, AntdUI.TAlignFrom.BR, null, 6);
                 }
             }
             catch (Exception ex)

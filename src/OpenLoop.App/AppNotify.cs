@@ -21,6 +21,15 @@ namespace OpenLoop.App
         public static void error(Form owner, string title, string text, TAlignFrom align, Font font, int? time)
             => Toast(owner, title, text, true, TType.Error, align, font, time, null, null);
 
+        internal static string RollbackFailureText(IReadOnlyList<OpenLoop.Service.Source.Iteration.Step> steps)
+        {
+            string detail = OpenLoop.Service.Source.IterationRunner.RollbackFailureDetail(steps);
+            if (detail.Length == 0) return Localization.T("状态: 退回失败");
+            if (detail.Contains("busy", StringComparison.OrdinalIgnoreCase))
+                return Localization.T("worker 忙就等这一轮跑完再试。");
+            return detail;
+        }
+
         /// <summary>
         /// 本地限流拦下了一次请求：告诉用户限流正在生效、拦了多久、在哪儿能关掉。
         /// 不做成「是/否」弹框（限流可能每分钟都发生），但保留在通知记录里可回看。

@@ -75,6 +75,14 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-msg-ai { align-items: stretch; }
 .ol-msg-next { margin-top: 10px; }
 .ol-msg-user { align-items: flex-end; }
+/* 合格评测轮：用户气泡 gutter 的马形角标（与 WinForms ChatFlow EvalTag 同一口径，§6.3） */
+.ol-eval-tag {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; margin-right: 6px; padding: 0;
+  border: 1px solid #b37feb; border-radius: 50%; background: #f9f0ff; color: #722ed1;
+  cursor: pointer;
+}
+.ol-eval-tag:hover { background: #efdbff; }
 /* 用户消息：整块靠右、宽度不超过一半，文字仍在块内左对齐 */
 .ol-msg-user .ol-body { max-width: 50%; text-align: left; }
 .ol-streaming { margin-top: 2px; color: #5f6e7e; font-size: 12px; }

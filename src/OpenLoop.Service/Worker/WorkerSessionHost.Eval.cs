@@ -80,6 +80,7 @@ namespace OpenLoop.Service.Worker
                 Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                 Phases = PhasesOf(t, RunTimeline.StyleOf(session.EffectiveSettings().StreamStyle)),
                 Steps = t.Steps,
+                ModelSteps = t.TimelineRun?.StepCount ?? t.ModelSteps,
                 Ms = t.Ms,
                 Streaming = t.Streaming,
                 Failed = t.Failed,

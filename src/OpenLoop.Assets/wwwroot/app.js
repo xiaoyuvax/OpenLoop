@@ -220,6 +220,8 @@ const EN = {
   "开始": "Start",
   "轮次": "Rounds",
   " 步": " steps",
+  " 模型步": " model steps",
+  " 工具步": " tool steps",
   "打开工作区": "Open workspace",
   "已打开工作区": "Workspace opened",
   "已设置上下文上限": "Context limit updated",
@@ -1797,13 +1799,60 @@ function MdTable({ part }) {
     h(Table, { size: 'small', bordered: true, pagination: false, columns, dataSource: data, scroll: { x: 'max-content' } }));
 }
 
+// 链接识别（F-bfc7efc9）：Web 壳的正文此前只有 markdown 表格渲染，URL、会话 id（A-/I-）都不可点。
+// 判据尽量对齐 WinForms 的 MarkdownLinkScanner/ChatFlow（早先只做了 URL 与会话 id 两类，findings 编号与 @标题待后续）。
+// 返回 [{ text, href }] 片段：href 为空表示普通文本。
+const LINK_RE = /(https?:\/\/[^\s<>"'）)，。；、]+|[AI]-[0-9a-f]{8}\b)/g;
+function linkifyText(text) {
+  const s = String(text || '');
+  if (!s) return [{ text: '', href: '' }];
+  const out = [];
+  let last = 0;
+  let m;
+  LINK_RE.lastIndex = 0;
+  while ((m = LINK_RE.exec(s)) !== null) {
+    if (m.index > last) out.push({ text: s.slice(last, m.index), href: '' });
+    const raw = m[0];
+    // 去掉 URL 尾部的句读（不与链接本身相连）
+    const trimmed = raw.replace(/[.,;:!?]+$/, '');
+    const tail = raw.slice(trimmed.length);
+    if (/^https?:\/\//i.test(trimmed)) out.push({ text: trimmed, href: trimmed });
+    else out.push({ text: trimmed, href: 'openloop://session/' + trimmed });
+    if (tail) out.push({ text: tail, href: '' });
+    last = m.index + raw.length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last), href: '' });
+  return out;
+}
+function renderLinkedText(text, key) {
+  const segs = linkifyText(text);
+  if (segs.length === 1 && !segs[0].href) return text;
+  return segs.map((seg, i) => {
+    if (!seg.href) return h('span', { key: (key || 'lk') + i }, seg.text);
+    const isSession = seg.href.startsWith('openloop://');
+    return h('a', {
+      key: (key || 'lk') + i,
+      href: isSession ? '#' : seg.href,
+      target: isSession ? undefined : '_blank',
+      rel: 'noreferrer noopener',
+      style: { color: '#1677ff', textDecoration: 'underline', cursor: 'pointer' },
+      title: isSession ? t('打开会话') + ' ' + seg.text : seg.href,
+      onClick: isSession ? (e) => {
+        e.preventDefault();
+        // 由 App 的 openSession 接管（放在 window 事件上，模块级渲染函数拿不到组件状态）
+        window.dispatchEvent(new CustomEvent('ol-open-session', { detail: { id: seg.text } }));
+      } : undefined
+    }, seg.text);
+  });
+}
+
 function renderBodyText(text) {
-  if (!text.includes('|')) return text;
+  const hasTable = text.includes('|') && splitMarkdownTables(text).some(p => p.table);
+  if (!hasTable) return renderLinkedText(text, 'p');
   const parts = splitMarkdownTables(text);
-  if (!parts.some(p => p.table)) return text;
   return parts.map((p, i) => p.table
     ? h(MdTable, { key: 'tbl' + i, part: p })
-    : h('span', { key: 'txt' + i }, p.text));
+    : h('span', { key: 'txt' + i }, renderLinkedText(p.text, 't' + i)));
 }
 
 // 「让他收尾」图标（与 WinForms 的 ChatThinkingIcons 同一造型）：机器人头像 + 右上角徽章（红环叉 / 橙叹号）。
@@ -1824,7 +1873,15 @@ function botIcon(done) {
       : h('circle', { cx: 19.4, cy: 7.9, r: 1, fill: '#c2410c' }));
 }
 
-function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, stepsHint, roundSeconds }) {
+// 马形 eval 角标（与 WinForms 的 EvalTagIcon 同造型）：只在合格评测轮的用户气泡 gutter 上出现（§6.3）。
+function EvalTagIcon() {
+  return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    h('path', { d: 'M4 19c2-1.4 4-2 6-2 3.2 0 5.6-1.2 7.4-3.4 1.2-1.4 1.8-3 2.6-5.6l-2.8 1.6c-1.2.6-2.2.4-3-.6L12 6.8c-.6-.8-1.6-1-2.6-.6-1.6.6-2.8 2-3.4 4-.6 1.8-.8 3.8-.8 5.6 0 1.2-.4 2-1.2 3.2z' }),
+    h('circle', { cx: 11.6, cy: 7.4, r: 0.9, fill: 'currentColor', stroke: 'none' }));
+}
+
+function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, stepsHint, roundSeconds }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
@@ -1834,9 +1891,11 @@ function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, st
   const userBody = host && user.startsWith(host) ? user.slice(host.length).replace(/^[\r\n]+/, '') : user;
   // 回调轮（suppressUi）：回调全文已回挂发起轮 Notes，用户行不单独显示（模型回应照常）
   const hideUser = turn.suppressUi;
-  // 「工作中…」胶囊的进度（N 步 · M 分钟）：与 WinForms 同一条信息，用户据此判断是不是在空转
+  // 「工作中…」胶囊的进度（N 步 · M 分钟）：与 WinForms 同一条信息，用户据此判断是不是在空转。
+  // 步数取「模型请求数」（与折叠头「第 N 步」同口径）；turn.steps 是工具调用数，并行/原生调用时会大得多。
+  const progressSteps = (turn.modelSteps || 0) > 0 ? turn.modelSteps : (turn.steps || 0);
   const progress = turn.streaming
-    ? ((turn.steps || 0) > 0 ? ' · ' + turn.steps + ' 步' : '')
+    ? (progressSteps > 0 ? ' · ' + progressSteps + ' 步' : '')
       + (roundSeconds >= 60 ? ' · ' + Math.floor(roundSeconds / 60) + ' 分钟' : '')
     : '';
   const noticeLabel = turn.noticeKind === 'mention' ? t('会话私信')
@@ -1928,7 +1987,13 @@ function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, st
         h('summary', null, t('宿主提示') + ' · ' + host.split('\n')[0]),
         h('pre', null, host)) : null,
     // 回调轮（suppressUi）：用户行不显示——回调全文已回挂到发起轮的 Notes 里
+    // 合格评测轮：用户气泡左侧 gutter 画马形角标（与 WinForms ChatFlow 的 EvalTag 同一口径，docs/DESIGN-HARNESS-EVOLUTION.md §6.3），
+    // 点角标弹候选浮层开始评测（F-b3395994/F-c2cadff4：Web 壳补上）。
     (!turn.notice && userBody && !hideUser) ? h('div', { className: 'ol-msg ol-msg-user' },
+      turn.evalEligible ? h('button', {
+        type: 'button', className: 'ol-eval-tag', title: t('真实任务评测：点此选候选开始评测'),
+        onClick: () => onEvalTag && onEvalTag(turn)
+      }, EvalTagIcon()) : null,
       h('div', { className: 'ol-body' }, userBody)) : null,
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
     (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice && !hideUser ? ' ol-msg-next' : '') },
@@ -1955,7 +2020,7 @@ function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, st
           ? h('div', { className: 'ol-streaming ol-throttled', title: throttleHint(throttle) }, t('限流中…') + progress)
           : h('div', { className: 'ol-streaming' }, (turn.status || t('输出中…')) + progress)),
         // 步数超阈值才给「让他收尾」入口（宿主按步数判定；阈值读工作区账本 limit.steps_hint，0 = 关闭）
-        stepsHint > 0 && (turn.steps || 0) >= stepsHint && onFinish
+        stepsHint > 0 && progressSteps >= stepsHint && onFinish
           ? h(Button, { size: 'small', title: t('让他收尾'), style: { padding: '0 6px' }, onClick: () => onFinish() }, botIcon(true))
           : null) : null,
       // 无 phases 的旧会话退回整轮两块：整轮一个思考折叠区 + 一块原始工具轨迹（分段版思维已含在各段 Thinking 里）
@@ -2435,6 +2500,58 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     catch (e) { message.error(t('失败：') + e.message); }
   };
 
+  // ---- 真实任务评测（F-b3395994/F-c2cadff4）：合格轮 gutter 马形角标 → 候选浮层 → POST /api/eval/start ----
+  // 候选按该会话工作区取（GET /api/loop/candidate?workspace=，与 WinForms CandidateStore.List 同源）；
+  // 只负责打开浮层、选候选后发起；关闭即隐藏本次（角标仍在，点角标可再开）。
+  const [evalPopup, setEvalPopup] = useState(null);   // { turn, candidates }
+  const [evalPick, setEvalPick] = useState('');
+  const [evalBusy, setEvalBusy] = useState(false);
+  const evalOffered = useRef(new Set());               // 已自动弹过一次的轮次下标：忽略后不再弹
+  const openEvalPopup = async (turn) => {
+    const ws = snapshot?.workspace || '';
+    if (!ws) return message.warning(t('工作区为空'));
+    try {
+      const r = await api('/api/loop/candidate?workspace=' + encodeURIComponent(ws));
+      const all = (r?.candidates || (r?.meta ? [r.meta] : [])).filter(c => c && c.id
+        && c.status !== 'stale' && c.status !== 'dropped' && c.status !== 'adopted');
+      if (!all.length) { message.warning(t('还没有候选：先在记忆账本 Harness 页生成')); return; }
+      setEvalPick(all[all.length - 1].id);
+      setEvalPopup({ turn, candidates: all });
+    } catch (e) { message.error(t('读取候选失败：') + e.message); }
+  };
+  const startEval = async () => {
+    if (!evalPopup || !evalPick) return;
+    const t0 = evalPopup.turn;
+    const idx = (t0.evalTurnIndex >= 0 ? t0.evalTurnIndex : (snapshot?.turns || []).indexOf(t0));
+    setEvalBusy(true);
+    try {
+      const r = await post('/api/eval/start', {
+        sourceSession: snapshot?.id || activeId, turn: idx, candidateId: evalPick,
+        model: model || snapshot?.model || '', effort: effort || snapshot?.effort || '',
+        workspace: snapshot?.workspace || ''
+      });
+      if (!r?.ok) message.error(t('发起评测失败：') + (r?.error || ''));
+      else {
+        message.success(tf('已发起评测：case {caseId}，B 会话 {b}', { caseId: r.caseId, b: r.bSessionId }));
+        setEvalPopup(null);
+      }
+    } catch (e) { message.error(t('发起评测失败：') + e.message); }
+    finally { setEvalBusy(false); }
+  };
+  // 首次侦测到合格轮自动弹一次浮窗（§6.3）；按「会话 id + 轮下标」记忆，避免反复弹。
+  useEffect(() => {
+    const turns = snapshot?.turns || [];
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const t0 = turns[i];
+      if (!t0?.evalEligible) continue;
+      const key = (snapshot?.id || '') + '#' + i;
+      if (evalOffered.current.has(key)) break;
+      evalOffered.current.add(key);
+      openEvalPopup(t0);
+      break;
+    }
+  }, [snapshot?.id, snapshot?.turns]);
+
   // 详情页「清理临时产物」：盘点本会话工作区 .openloop\tmp 的各类目占用，勾选后整目录删除
   const loadTemp = async () => {
     if (!activeId) return;
@@ -2584,6 +2701,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             // 折叠状态按「会话 id + 轮下标」记：切会话/平铺时不同会话的同号轮不串味
             thinkKey: (snapshot.id || '') + '#' + i,
             bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined,
+            onEvalTag: openEvalPopup,
             // 限流中：只在真的卡在等待里才换标签（等待结束、请求发出后回「输出中…」），
             // 悬停看规则与剩余配额，点开可跳过 N 分钟
             throttle: snapshot && snapshot.throttleWaiting
@@ -2805,11 +2923,13 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const contextChoice = snapshot?.contextOverride || 0;
 
   // 「开始」与「轮次/步数」：与 WinForms 详情页同源——开始时间取 I 快照（I 从 loops.json 首次登账时刻取），
-  // 轮数按用户发起的轮次算、步数是各轮工具步数之和（协作提示占一轮）。
+  // 轮数按用户发起的轮次算；模型步与工具步分开显示（协作提示占一轮）。
   const startedAt = snapshot?.startedAt || '';
   const detailTurns = snapshot?.turns || [];
   // 回调轮（suppressUi）不算一轮：与 WinForms 同一口径（那边这种轮次界面上没有用户行）
   const rounds = detailTurns.filter(t => (t.user || '') !== '' && !t.suppressUi).length;
+  // 两种步分开数：模型步 = 模型请求数（与折叠头「第 N 步」同源），工具步 = 工具调用数（并行/原生会多得多）。
+  const modelStepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.modelSteps || 0), 0);
   const stepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.steps || 0), 0);
 
   const detailSide = h('div', { style: { padding: 12, display: 'grid', gap: 6 } },
@@ -2849,7 +2969,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     // 「开始」「轮次/步数」只在快照带开始时间时显示（Loop 快照有；Worker 详情页与 WinForms 一致，不显示这两行）
     ...(startedAt ? [
       h(Muted, null, t('开始')), h('div', null, new Date(startedAt).toLocaleString()),
-      h(Muted, null, t('轮次')), h('div', null, rounds + ' · ' + stepTotal + t(' 步'))
+      h(Muted, null, t('轮次')), h('div', null, rounds + ' · ' + modelStepTotal + t(' 模型步') + ' · ' + stepTotal + t(' 工具步'))
     ] : []),
     h(Muted, null, t('成本')), h('div', null, snapshot?.cost != null ? snapshot.cost.toFixed(4) : '—'),
     h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'),
@@ -2880,6 +3000,26 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             }
           }, t('全选')),
           h(Button, { size: 'small', type: 'primary', loading: tempBusy, onClick: cleanTemp }, t('清理选中'))))));
+  // 评测候选浮层（§6.3）：列该线候选，选中后「开始评测」→ POST /api/eval/start（F-b3395994/F-c2cadff4）。
+  const evalSide = evalPopup ? h(Modal, {
+    open: true, title: t('选择候选'), width: 520,
+    onCancel: () => setEvalPopup(null), destroyOnClose: true,
+    footer: [
+      h(Button, { key: 'ignore', onClick: () => setEvalPopup(null) }, t('忽略')),
+      h(Button, { key: 'start', type: 'primary', loading: evalBusy, disabled: !evalPick, onClick: startEval }, t('开始评测'))
+    ]
+  },
+    h('div', { style: { display: 'grid', gap: 8 } },
+      h(Muted, null, t('选中候选后立即开始真实任务评测：据此轮快照建 case 并起 B 面会话')),
+      (evalPopup.candidates || []).map(c => h('label', {
+        key: c.id, style: { display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }
+      },
+        h('input', { type: 'radio', name: 'eval-pick', value: c.id,
+          checked: evalPick === c.id, onChange: () => setEvalPick(c.id) }),
+        h('span', null, c.id + ' · v' + (c.version ?? '') + ' · ' + (c.status ?? '')),
+        (c.tally || c.wins != null) ? h(Muted, null, ' · ' + t('胜 ') + (c.wins || 0) + ' / ' + t('负 ') + (c.losses || 0))
+          : null))))
+    : null;
   const puppetAll = ((puppetSheet && puppetSheet.actions) || []).map(a => {
     const params = (a.parameters || []).slice()
       .sort((x, y) => (x.required ? 0 : 1) - (y.required ? 0 : 1));
@@ -3013,7 +3153,8 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     h('div', { style: { flex: 1, minHeight: 0, display: 'flex' } },
       h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } },
         chat, pending, composer),
-      sideOpen ? side : null));
+      sideOpen ? side : null),
+    evalSide);
 }
 
 // ---------------- Loop ----------------
@@ -4602,6 +4743,16 @@ function App() {
   // 标签键 → 打开那条会话（表格视图 / 平铺方块共用同一入口）
   const openKey = key => openSession(key.startsWith('loop:') ? key.slice(5) : key,
     key.startsWith('loop:') ? 'loop' : 'worker');
+
+  // 正文里的会话 id 链接（A-/I-，F-bfc7efc9）：renderLinkedText 派发事件，这里调 openSession。
+  useEffect(() => {
+    const onOpen = e => {
+      const id = e?.detail?.id;
+      if (id) openSession(id, /^I-/i.test(id) ? 'loop' : 'worker');
+    };
+    window.addEventListener('ol-open-session', onOpen);
+    return () => window.removeEventListener('ol-open-session', onOpen);
+  }, []);
 
   // 关掉一个标签页（平铺方块右上角 ✕ 与标签页 ✕ 同一语义：只摘页面，不删会话）。
   // 平铺页里只剩一个方块时解散它（与 TiledView 的 Dissolved 同一口径：单方块平铺页没有意义）。

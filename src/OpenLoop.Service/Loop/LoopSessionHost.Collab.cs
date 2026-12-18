@@ -380,7 +380,8 @@ namespace OpenLoop.Service.Loop
                             ToolLines = last.ToolLines,
                             Status = last.Status,
                             Failed = last.Failed,
-                            Steps = last.Steps
+                            Steps = last.Steps,
+                            ModelSteps = last.TimelineRun?.StepCount ?? last.ModelSteps
                         }
                     ];
                 return s;
@@ -581,7 +582,8 @@ namespace OpenLoop.Service.Loop
                     ToolLines = t.ToolLines,
                     Failed = t.Failed,
                     Status = t.Status,
-                    Steps = t.Steps
+                    Steps = t.Steps,
+                    ModelSteps = t.ModelSteps
                 }).ToList() ?? []
             };
 

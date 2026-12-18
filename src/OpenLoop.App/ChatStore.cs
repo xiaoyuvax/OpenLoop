@@ -188,6 +188,7 @@ namespace OpenLoop.App
                     ToolTraceText = entry.ToolLines ?? "",
                     TimelineText = entry.Timeline ?? "",
                     ToolStepCount = entry.Steps,
+                    ModelSteps = OpenLoop.Service.Storage.ChatHistory.ModelStepsOf(entry.ModelSteps, entry.Phases),
                     ToolTotalMs = entry.Ms,
                     // 协作提示：读回来仍是折叠的一行（旧文件没有这个字段，按普通消息显示）
                     Notice = entry.Notice,
@@ -268,6 +269,7 @@ namespace OpenLoop.App
                     Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
                 }).ToList(),
                 Steps = x.Turn.ToolStepCount,
+                ModelSteps = x.Turn.ModelSteps,
                 Ms = x.Turn.ToolTotalMs,
                 Notice = x.Turn.Notice,
                 NoticeKind = x.Turn.NoticeKind,

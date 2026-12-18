@@ -145,6 +145,18 @@ namespace OpenLoop.App.Tests
             Assert.Equal("问一", host.Book.Turns[0].UserText);
         }
 
+        [Fact]
+        public void Progress_reports_model_steps_not_tool_steps()
+        {
+            var host = new FakeHost();
+            var view = new TestView(host);
+
+            view.ApplySnapshot(new FakeSnapshot(
+                new FakeTurn("问", "答") { Steps = 120, ModelSteps = 12 }) { Revision = 1 });
+
+            Assert.Equal(12, host.LastProgressSteps);
+        }
+
         private sealed class TestView : RemoteSessionView
         {
             public TestView(IRemoteViewHost host) : base(host, () => null) { }
@@ -176,7 +188,8 @@ namespace OpenLoop.App.Tests
             public void RememberCheckpoint(ChatTurn turn, string checkpoint) { }
             public void OnThrottled(string model, int perMinute, int waitedMs) { }
             public void OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds) { }
-            public void OnStepProgress(int steps, int seconds) { }
+            public int LastProgressSteps { get; private set; }
+            public void OnStepProgress(int steps, int seconds) => LastProgressSteps = steps;
             public void OnSecurityNotice(string text) { }
         }
 
@@ -194,7 +207,8 @@ namespace OpenLoop.App.Tests
             public string ToolLines => "";
             public IReadOnlyList<string> ToolDetails => null;
             public string Timeline => "";
-            public int Steps => 0;
+            public int Steps { get; init; }
+            public int ModelSteps { get; init; }
             public long Ms => 0;
             public bool Streaming => false;
             public bool Notice => false;

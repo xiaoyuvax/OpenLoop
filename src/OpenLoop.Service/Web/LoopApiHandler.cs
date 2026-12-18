@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Service.Serialization;
 using OpenLoop.Core.Agent;
 using Puppet.Core.Web;
 using OpenLoop.Service.Bus;
@@ -689,7 +690,8 @@ namespace OpenLoop.Service.Web
             {
                 if (req.InputStream == null || !req.InputStream.CanRead) return null;
                 using var reader = new StreamReader(req.InputStream, Encoding.UTF8, false, 4096, leaveOpen: true);
-                return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), BusProtocol.Json);
+                string text = reader.ReadToEnd();
+                return string.IsNullOrWhiteSpace(text) ? null : ServiceJson.ReadBody<T>(text);
             }
             catch
             {
@@ -701,7 +703,7 @@ namespace OpenLoop.Service.Web
         {
             req.Response.Headers.Set("Content-Type", "application/json; charset=utf-8");
             req.Response.Headers.Set("Cache-Control", "no-store");
-            req.Response.Buffer = JsonSerializer.SerializeToUtf8Bytes(value, value.GetType(), BusProtocol.Json);
+            req.Response.Buffer = ServiceJson.SerializeToUtf8Bytes(value);
             if (status != 0) req.Response.StatusCode = status;
             return true;
         }

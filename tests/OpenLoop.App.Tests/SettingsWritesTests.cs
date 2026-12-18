@@ -117,5 +117,23 @@ namespace OpenLoop.App.Tests
             Assert.Equal("overlay-model", snapshot.Value.Overlay.Model);
             Assert.Equal("dark", snapshot.Value.Values.Theme);
         }
+
+        [Fact]
+        public void Apply_with_clear_writes_ClearScalar_for_nullable_field()
+        {
+            Assert.True(SettingsMan.Update(SettingsScope.Global,
+                new SettingsPatch().SetScalar("IdleRecycleMinutes", 15)).Ok);
+
+            var result = SettingsWrites.Apply(SettingsScope.Global,
+                () => SettingsMan.Read(SettingsScope.Global).Value.Values,
+                s => s.Theme = "dark",
+                allow: null, revision: null,
+                clearChange: (s, clear) => clear("IdleRecycleMinutes"));
+            Assert.True(result.Ok, result.Error);
+
+            var values = SettingsMan.Read(SettingsScope.Global).Value.Values;
+            Assert.Null(values.IdleRecycleMinutes);
+            Assert.Equal("dark", values.Theme);
+        }
     }
 }

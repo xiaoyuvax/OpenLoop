@@ -18,6 +18,9 @@ namespace OpenLoop.App.Remote
         IReadOnlyList<string> ToolDetails { get; }
         string Timeline { get; }
         int Steps { get; }
+
+        /// <summary>本轮已开始的模型请求数（界面「一步」口径，与折叠头的「第 N 步」同源）。</summary>
+        int ModelSteps { get; }
         long Ms { get; }
         bool Streaming { get; }
         bool Notice { get; }
@@ -233,8 +236,12 @@ namespace OpenLoop.App.Remote
             Host.OnThrottleState(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
                 snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds);
             bool runningNow = string.Equals(snapshot.State, "running", StringComparison.Ordinal);
-            Host.OnStepProgress(snapshot.Turns?.LastOrDefault()?.Steps ?? 0,
-                runningNow ? snapshot.RoundSeconds : 0);
+            // 进度按「模型请求数」报，与折叠头的「第 N 步」同口径；turn.Steps 是工具调用数，
+            // 一次请求并行调多个工具时会大得多（用户反馈：胶囊 20 多步、折叠头才第 3 步）。
+            var progressTurn = snapshot.Turns?.LastOrDefault();
+            int progressSteps = progressTurn == null ? 0
+                : progressTurn.ModelSteps > 0 ? progressTurn.ModelSteps : progressTurn.Steps;
+            Host.OnStepProgress(progressSteps, runningNow ? snapshot.RoundSeconds : 0);
 
             // 安全审查结论：中低等级只告知（不打断轮次），机制同限流——首帧对齐序号，之后序号变大就弹一次
             if (!_securityPrimed)
@@ -333,6 +340,7 @@ namespace OpenLoop.App.Remote
                     turn.Phases.Add((phase.Step, phase.StepSpan, phase.Thinking,
                         LlmTextSanitizer.StripSafetyLines(phase.Answer ?? "")));
                 turn.ToolStepCount = remote.Steps;
+                turn.ModelSteps = remote.ModelSteps;
                 turn.ToolTotalMs = remote.Ms;
                 turn.Streaming = remote.Streaming;
                 // 轮内宿主消息（后台回调）：多了一条就要重建聊天区，否则回调只留在工具行里

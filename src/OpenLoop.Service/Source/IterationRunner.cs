@@ -514,6 +514,12 @@ namespace OpenLoop.Service.Source
             // 这样每个版本目录都能追到「究竟是哪份源码编出来的」（不需要提交）
             string sourceTree = OpenLoop.Core.Safety.Snapshots.Tree(SourceSync.SourceRoot);
 
+            // 发布前自检（只提示、不拦）：框架依赖形态的 A/I 需要 ASP.NET Core 共享框架（F-84b9c715）
+            string runtimeHint = Iteration.SharedRuntimeHint(publishMode);
+            if (runtimeHint != null)
+                Add(new Iteration.Step("selfcheck", true,
+                    runtimeHint + (Iteration.HasAspNetSharedRuntime() ? "" : "（本机未检测到该共享框架）")));
+
             // 源码不在的组件按包编译：packageVersion 只是下限，实际取 nuget.org 最新版，最新版编不过再退回参考版本
             var packages = PackageFallback.Plans();
             var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -658,6 +664,14 @@ namespace OpenLoop.Service.Source
             return steps;
         }
 
+        public static string RollbackFailureDetail(IReadOnlyList<Iteration.Step> steps)
+        {
+            if (steps == null) return "";
+            var failed = steps.Where(s => !s.Ok).ToList();
+            if (failed.Count == 0) return "";
+            return string.Join("；", failed.Select(s => string.IsNullOrWhiteSpace(s.Detail) ? s.Name : s.Detail));
+        }
+
         /// <summary>报告头里的版本：本次真正要更新的角色各自的目标版本（三个组件版本可以各不相同）。</summary>
         private static string UpdatedVersionText(List<RolePlan> plan)
         {
@@ -720,6 +734,7 @@ namespace OpenLoop.Service.Source
             return name switch
             {
                 "build" => "编译",
+                "selfcheck" => "发布前自检",
                 "update i" => "由新 A 更新 I",
                 "rollback" => "回退到迭代前的版本",
                 _ => name

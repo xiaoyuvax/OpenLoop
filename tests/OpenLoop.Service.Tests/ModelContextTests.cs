@@ -108,7 +108,8 @@ namespace OpenLoop.Service.Tests
             // 自动档位仍按学到的值收紧
             Assert.Equal(200_000, ModelCatalog.ContextLimit(model, new AppSettings()));
 
-            // 挂住学到的（实测 × 95% = 285_000）比错误文案学到的 200_000 大：自动档两条取小，仍是 200_000
+            // 挂住学到的（实测 × 95% = 285_000）明显低于声明窗口（400_000）才认；
+            // 300_000 的 95% 是 285_000 < 400_000 * 0.6 不成立 → 不算规模问题，不参与（F-602996f7）。
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 300_000);
             Assert.Equal(200_000, ModelCatalog.ContextLimit(model, new AppSettings()));
 
@@ -120,6 +121,30 @@ namespace OpenLoop.Service.Tests
             // 上游实际压过/挂过是事实：显式覆盖的生效窗口也要被它收紧（下拉仍显示覆盖值）
             Assert.Equal(285_000, ModelCatalog.ContextLimit(model, settings));
             Assert.Equal(400_000, ModelCatalog.OverriddenLimit(model, settings));
+        }
+
+        [Fact]
+        public void StallLearnedForAnUnrelatedSmallPromptDoesNotHalveTheWindow()
+        {
+            // 自动档位的模型（声明窗口 1M）：一次 100k 的 prompt 挂住多半是排队/额度，
+            // 没到本地压缩线（1M × 0.8）就不该记规模——否则之后每轮都在这个腰斩值上触发压缩（F-602996f7）。
+            string model = "stall-small-" + System.Guid.NewGuid().ToString("N");
+            var settings = new AppSettings();
+            int declared = ModelCatalog.ContextLimit(model, settings);
+            Assert.True(declared > 200_000);
+
+            // Learn 带声明窗口：100k < 声明窗口 × CompressAt → 不记规模，只收紧空闲
+            OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 100_000, declared);
+            Assert.Equal(0, OpenLoop.Core.OpenCode.OpenCodeStallBudget.Limit(model));
+            Assert.Equal(declared, ModelCatalog.ContextLimit(model, settings));
+            Assert.Equal(OpenLoop.Core.OpenCode.OpenCodeStallBudget.StallIdleSeconds,
+                OpenLoop.Core.OpenCode.OpenCodeStallBudget.IdleSeconds(model));
+
+            // prompt 真到压缩线了（已超过窗口本身）才记规模
+            OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, declared + 100_000, declared);
+            Assert.True(OpenLoop.Core.OpenCode.OpenCodeStallBudget.Limit(model) > 0);
+            Assert.True(ModelCatalog.ContextLimit(model, settings)
+                < (int)Math.Round((declared + 100_000) / OpenLoop.Core.OpenCode.OpenCodeStallBudget.StallFloorRatio) + 1);
         }
 
         [Fact]
@@ -141,18 +166,38 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void LearnedStallBudgetCapsBothAutoAndOverride()
+        public void StallFarBelowDeclaredDoesNotCap()
         {
-            string model = "stall-clamp-" + System.Guid.NewGuid().ToString("N");
+            // 学到的上限明显低于实际生效窗口（< 窗口 × StallFloorRatio）时，多半是一次额度/排队挂住，
+            // 不当窗口用——否则一次挂住就把整条模型窗口永久压低（F-602996f7）。自动档与显式覆盖都适用。
+            string model = "stall-floor-" + System.Guid.NewGuid().ToString("N");
             var settings = new AppSettings
             {
                 ModelProps = { [model] = new ModelProps { ContextLimit = 400_000 } }
             };
             OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 200_000);
 
-            Assert.Equal(190_000, ModelCatalog.ContextLimit(model, new AppSettings()));
-            Assert.Equal(190_000, ModelCatalog.ContextLimit(model, settings));
+            // 200_000 × 0.95 = 190_000，明显低于覆盖窗口 400_000（< 400_000 × 0.6 = 240_000）→ 不参与
+            Assert.Equal(400_000, ModelCatalog.ContextLimit(model, settings));
             Assert.Equal(400_000, ModelCatalog.OverriddenLimit(model, settings));
+        }
+
+        [Fact]
+        public void StallNearDeclaredStillCapsTheWindow()
+        {
+            // 学到的上限没有明显低于声明窗口（≥ 窗口 × StallFloorRatio）：是真实规模问题，照常收紧。
+            // 声明窗口取实际生效值（显式覆盖优先），见 ModelCatalog.ContextLimit。
+            string model = "stall-near-" + System.Guid.NewGuid().ToString("N");
+            int declared = ModelCatalog.ContextLimit(model, new AppSettings());
+            OpenLoop.Core.OpenCode.OpenCodeStallBudget.Learn(model, 700_000);
+
+            // 700_000 × 0.95 = 665_000，665_000 ≥ 声明窗口 × 0.6 → 认，自动档与覆盖档都被收紧
+            int expected = (int)Math.Round(700_000 * OpenLoop.Core.OpenCode.OpenCodeStallBudget.LearnedRatio);
+            Assert.Equal(expected, ModelCatalog.ContextLimit(model, new AppSettings()));
+            Assert.Equal(expected, ModelCatalog.ContextLimit(model,
+                new AppSettings { ModelProps = { [model] = new ModelProps { ContextLimit = 800_000 } } }));
+            Assert.Equal(800_000, ModelCatalog.OverriddenLimit(model,
+                new AppSettings { ModelProps = { [model] = new ModelProps { ContextLimit = 800_000 } } }));
         }
 
         [Fact]

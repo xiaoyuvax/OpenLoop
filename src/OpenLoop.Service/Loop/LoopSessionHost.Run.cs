@@ -403,6 +403,8 @@ namespace OpenLoop.Service.Loop
                 // 吞掉之后只剩「会话停在运行中」，日志里连一行原因都没有（2026-12-11：14:21 那轮
                 // 「Loop 轮执行失败」之后既没有判定行也没有后处理失败行，说明死在锁内整理那一段）。
                 // 自愈已在上面跑过，这一层只保证落盘、状态复位与原因留痕。
+                // 收尾阶段（F-faa3863c）：catch 只记「收尾失败」时看不出卡在整理/续发/标题/通知哪一步；只记阶段名，不改时序。
+                string stage = "整理本轮结果";
                 try
                 {
                 string failedModel = null;
@@ -421,6 +423,7 @@ namespace OpenLoop.Service.Loop
                     turn.Streaming = false;
                     turn.Status = "";
                     turn.Steps = result.Steps > turn.Steps ? result.Steps : turn.Steps;
+                    turn.ModelSteps = turn.TimelineRun?.StepCount ?? turn.ModelSteps;
                     // 软打断（「立即」插队）不像用户停止：下一轮紧跟着就是那条消息，空正文不补「（已停止）」
                     turn.Superseded = session.Interrupt || session.Pending.Exists(p => p.Immediate && !p.Held);
                     turn.Assistant = result.Outcome switch
@@ -458,18 +461,21 @@ namespace OpenLoop.Service.Loop
                     session.Revision++;
 
                     // 连续失败护栏：与 Worker 侧同一口径（ServerNotice.FailureGate），达阈值只落一条提示建议换模型。
+                    stage = "连续失败护栏";
                     if (result.Outcome == "error")
                         suggestSwitch = ServerNotice.FailureGate.RecordFailure(id, failedModel, result.ErrorMessage);
                     else
                         ServerNotice.FailureGate.RecordSuccess(id);
 
                     // 已交给本轮、但没换来下一次请求的宿主消息（模型正好在这一步收尾）：放回队列，别让回调静默消失
+                    stage = "放回未送达的宿主消息";
                     RequeueUnsent(session);
 
                     // 失败轮不续发用户消息，等新的输入激活会话（与 Worker/LoopView 同一口径）。
                     // 宿主自己排的「继续」是这次失败的重试动作，不能跟着一起压住：自愈往往在收尾还没跑完时
                     // 就把「继续」排进来（那时会话仍是运行中），压住就再没人取它（429 后收不到继续）。
                     bool hostContinue = session.Pending.FirstOrDefault(p => !p.Held)?.NoticeKind == "host";
+                    stage = "续发下一轮";
                     if (!session.Paused && session.Pending.Count > 0
                         && (result.Outcome != "error" || hostContinue))
                     {
@@ -502,14 +508,17 @@ namespace OpenLoop.Service.Loop
                     // 安全回顾评估（锁外）：与 Worker 侧同一套，回顾轮自己不会再触发（防无限循环）
                     // 传 None 不传本轮的 ct：这一轮收尾期间可能已续发下一轮，收尾用的令牌不该跟着新轮走
                     // （2026-12-11 实测：取已释放的 CTS .Token 会抛 ObjectDisposedException，把整段收尾一起吞掉）
+                    stage = "安全回顾";
                     FinishSecurity(session, securityEvents, turn.User, result.Outcome, CancellationToken.None);
 
                     // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
                     // 这一轮只落兜底标题，下一次成功轮再正常生成
+                    stage = "自动标题";
                     MaybeAutoTitle(session,
                         useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
 
                     // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
+                    stage = "留言板收尾";
                     OpenLoop.Service.Web.SessionBoard.RoundEnded(
                         AgentIdentity.IdForLoop(session.Id, session.Workspace), result.Outcome, result.ErrorMessage);
 
@@ -524,10 +533,12 @@ namespace OpenLoop.Service.Loop
                 }
 
                 // 免费额度自愈已在本轮收尾最前面处理（见上）
+                stage = "落盘与通知";
                 RaiseChanged(id);
                 Persist(session);
 
                 // 连续失败到阈值：在失败轮落一条宿主提示建议换模型（与 Worker 侧同一句口径）。
+                stage = "失败护栏提示";
                 if (suggestSwitch)
                     NoteHost(session, "同一模型已连续失败 " + ServerNotice.FailureGate.SuggestSwitchAfter
                         + " 次，建议换一个模型再试（用底部模型下拉切换后发送，或等额度窗口重置）。");
@@ -536,6 +547,7 @@ namespace OpenLoop.Service.Loop
                 // 否则它会照着运行时那句「完成后会回来」向用户承诺一个不存在的回调。
                 if (!string.IsNullOrWhiteSpace(result.NativeBackground) && !session.BackgroundWarned)
                 {
+                    stage = "后台命令提醒";
                     session.BackgroundWarned = true;
                     EnqueueAuto(session, OpenLoop.Core.OpenCode.NativeBackground.Warning(result.NativeBackground),
                         "host");
@@ -543,7 +555,7 @@ namespace OpenLoop.Service.Loop
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Error($"Loop 轮收尾失败：{ex.GetType().Name}: {ex.Message}", ex);
+                    AppLog.Error($"Loop 轮收尾失败（阶段：{stage}）：{ex.GetType().Name}: {ex.Message}", ex);
                     // 收尾炸了也不能让会话永远停在「运行中」：状态复位 + 落盘无论如何都要走
                     try
                     {
@@ -559,7 +571,7 @@ namespace OpenLoop.Service.Loop
                     }
                     catch (Exception inner)
                     {
-                        AppLog.Error("Loop 轮收尾复位失败", inner);
+                        AppLog.Error("Loop 轮收尾复位失败（" + stage + "）", inner);
                     }
                 }
             });
@@ -1075,6 +1087,7 @@ namespace OpenLoop.Service.Loop
                             Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
                         }).ToList(),
                     Steps = t.Steps,
+                    ModelSteps = t.TimelineRun?.StepCount ?? t.ModelSteps,
                     Ms = t.Ms,
                     Superseded = t.Superseded,
                     Notice = t.Notice,

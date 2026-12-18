@@ -23,6 +23,10 @@ namespace OpenLoop.Service.Models
         /// → 服务商在 /models 报的窗口 → 目录/OpenCode 报的值 → 内置表 → 默认值（1M）。
         /// 都查不到时不再保守取 32K：按 1M 起跑，撞上限后由错误文案学回来（见 LearnedContextLimit）；
         /// 显式选了逐模型覆盖就以它为准，学到/挂住的猜测只在「自动」档位生效。
+        ///
+        /// 挂住学到的上限（StallBudget）只在「明显低于声明窗口」时才当窗口用：
+        /// <see cref="Core.OpenCode.OpenCodeStallBudget.StallFloorRatio"/> 以下才认，避免一次额度/排队挂住
+        /// （或旧版本进程写下的腰斩值）把整条模型窗口永久压到一半、之后每轮都触发压缩。
         /// </summary>
         public static int ContextLimit(string model, AppSettings settings = null)
         {
@@ -33,7 +37,8 @@ namespace OpenLoop.Service.Models
             // 用户在详情页显式选的窗口优先：错误文案学到的值只是猜测，
             // 不能悄悄改掉下拉里的档位（否则下拉会显示一个不在列表里的数，每轮还跟着变）。
             int overridden = OverriddenLimit(full, settings);
-            int limit = overridden > 0 ? overridden : Declared(id);
+            int declared = Declared(id);
+            int limit = overridden > 0 ? overridden : declared;
             // 上游实际压过/挂过（StallBudget）是事实，不是猜测：显式窗口只是所选档位，生效窗口仍被它收紧；
             // 报错文案学到的上限（LearnedContextLimit）只在「自动」档位生效。
             // 两条键都查：OpenCode 记的是完整 id，OpenAI 兼容通道记的是裸模型名
@@ -43,6 +48,12 @@ namespace OpenLoop.Service.Models
                 int bareStalled = Core.OpenCode.OpenCodeStallBudget.Limit(id);
                 if (bareStalled > 0) stalled = stalled > 0 ? Math.Min(stalled, bareStalled) : bareStalled;
             }
+            // 没到实际生效窗口（覆盖优先，否则清单声明）的明显下限：不当窗口用
+            // （挂住多半不是规模问题，见 OpenCodeStallBudget.Learn）。相对生效窗口判断，
+            // 否则一次显式选了小窗口的覆盖会被清单的大声明窗口误判成「远低于声明」而清掉。
+            if (stalled > 0 && limit > 0
+                && stalled < limit * Core.OpenCode.OpenCodeStallBudget.StallFloorRatio)
+                stalled = 0;
             if (stalled > 0 && stalled < limit) limit = stalled;
             if (overridden > 0) return limit;
 

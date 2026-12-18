@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Core.Store;
 using OpenLoop.Core.Messages;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Tools;
@@ -559,6 +560,10 @@ namespace OpenLoop.Core.Agent
             state.PendingFinishReason = null;
 
             int maxParallel = context.Policy.MaxParallelCalls;
+            // limit 类停用（激活集里没有 limit.max_parallel）时运行时的并行上限：
+            // 不再是旧值 4 也不该是 1（「一次只能一个」会改变工具语义）：按「有用默认」给一个宽松上限。
+            // 只有策略来自激活集（HasActivation）时才这么判，直接 new 的 AgentPolicy 仍用它的原名值（测试口径）。
+            if (!context.Policy.HasActivation) maxParallel = FeatureCatalog.DefaultMaxParallelWhenDisabled;
             if (calls.Count > maxParallel)
             {
                 state.LastActionWasTools = false;

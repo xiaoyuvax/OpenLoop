@@ -32,6 +32,24 @@ namespace OpenLoop.App
             return patch.IsEmpty ? SettingsMan.Read(scope) : SettingsMan.Update(scope, patch);
         }
 
+        /// <summary>
+        /// 读快照 → 在副本上改 → 折算补丁 → 写盘 → 写成功则刷新只读快照；同时带「显式清空」：
+        /// SetScalar 的 null 表示「不改」，可空字段（如 IdleRecycleMinutes）要清回 null 只能走 ClearScalar。
+        /// </summary>
+        internal static SettingsResult<SettingsSnapshot> Apply(SettingsScope scope, Func<AppSettings> snapshot,
+            Action<AppSettings> change, Func<string, bool> allow, string revision, Action<AppSettings, Action<string>> clearChange)
+        {
+            var before = snapshot?.Invoke() ?? new AppSettings();
+            var after = Clone(before);
+            var cleared = new List<string>();
+            change?.Invoke(after);
+            clearChange?.Invoke(after, field => cleared.Add(field));
+            var patch = Diff(before, after, revision, allow);
+            foreach (string field in cleared)
+                if (allow == null || allow(field)) patch.ClearScalar(field);
+            return patch.IsEmpty ? SettingsMan.Read(scope) : SettingsMan.Update(scope, patch);
+        }
+
         internal static SettingsPatch Diff(AppSettings before, AppSettings after, string revision = null,
             Func<string, bool> allow = null)
         {

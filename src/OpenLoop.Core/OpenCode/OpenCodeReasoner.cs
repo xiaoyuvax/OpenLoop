@@ -29,6 +29,8 @@ namespace OpenLoop.Core.OpenCode
         private readonly bool _nativeShellAllowed;
         /// <summary>连续多久没有新输出就判挂住；同模型挂过一次后按学到的更短上限起步。</summary>
         private int _idleSeconds = 600;
+        /// <summary>当前窗口（模型自报/设置值）：判「挂住是不是规模问题」的压缩线基准；0 = 不知道。</summary>
+        public int ContextLimit { get; set; }
         /// <summary>连续多少步只发了空转探针（reasoner 每轮建一次，跨步有效）。</summary>
         private int _probeSteps;
 
@@ -380,8 +382,10 @@ namespace OpenLoop.Core.OpenCode
                 {
                     // 撞过一次「无输出」就把空闲上限收紧：同一轮里后面的压缩与重试不该再各等十分钟才收场。
                     _idleSeconds = Math.Min(_idleSeconds, OpenCodeStallBudget.StallIdleSeconds);
-                    // 多半是 prompt 超过上游实际收得下的量（自报窗口不作数）：记下来，本进程内同模型提前压缩。
-                    OpenCodeStallBudget.Learn(OpenCodeModelId.Format(_model), AgentContext.EstimateTokens(text));
+                    // 多半是 prompt 超过上游实际收得下的量（自报窗口不作数）：记下来，同模型提前压缩。
+                    // 但只在 prompt 已到本地压缩线时才记规模：没到线的挂住多半是排队/额度，学了会把整条窗口腰斩。
+                    // 不知道窗口（0）时按原口径——只要超过 AlwaysFitsTokens 就记。
+                    OpenCodeStallBudget.Learn(OpenCodeModelId.Format(_model), AgentContext.EstimateTokens(text), ContextLimit);
                     throw;
                 }
             }

@@ -235,6 +235,7 @@ namespace OpenLoop.Service.Loop
                         Answer = p?.Answer ?? ""
                     }).ToList() ?? [],
                     Steps = entry.Steps,
+                    ModelSteps = ChatHistory.ModelStepsOf(entry.ModelSteps, entry.Phases),
                     Ms = entry.Ms,
                     // 这一轮当时用的模型/强度：读回来才能原样再落盘，也让 ModelChanged 判得准
                     Model = entry.Model ?? "",
@@ -894,6 +895,7 @@ namespace OpenLoop.Service.Loop
                 Timeline = t.TimelineRun?.Render() ?? t.Timeline,
                 Phases = PhasesOf(t, RunTimeline.StyleOf(session.Settings().StreamStyle)),
                 Steps = t.Steps,
+                ModelSteps = t.TimelineRun?.StepCount ?? t.ModelSteps,
                 Ms = t.Ms,
                 Streaming = t.Streaming,
                 Failed = t.Failed,

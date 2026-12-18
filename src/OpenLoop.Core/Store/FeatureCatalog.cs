@@ -27,6 +27,12 @@ namespace OpenLoop.Core.Store
 
         public const int DefaultMaxParallel = 4;
 
+        /// <summary>
+        /// limit 类停用（不在激活集里）时运行时的并行上限：不是旧值 4（停用 ≠ 静默回落默认值），
+        /// 也不是 1（会让并行调用整批被拒），而是「停用即放宽」的宽松值。见 docs/CONFORMANCE.md §2「激活集」。
+        /// </summary>
+        public const int DefaultMaxParallelWhenDisabled = 8;
+
         /// <summary>Puppet 单次响应上限（字节）；会话板/日志/截图 base64 都可能很长，与普通工具结果分开调。</summary>
         public const string PuppetResultLimit = "limit.puppet_result";
         public const string CompressAt = "compress.at";
@@ -394,6 +400,7 @@ namespace OpenLoop.Core.Store
         {
             var policy = new AgentPolicy
             {
+                HasActivation = activation != null,
                 RepeatCallGuard = false,
                 ExplorationGuard = false,
                 ClaimGuard = false,
@@ -531,7 +538,8 @@ namespace OpenLoop.Core.Store
             }
             catch
             {
-                return new AgentPolicy { FinalMarkerGuard = true };
+                // 账本读不到：与「激活集空」同口径（全部护栏关闭），不能当成「种子默认值」——那会让关掉的护栏复活
+                return PolicyFrom(null, null);
             }
         }
 

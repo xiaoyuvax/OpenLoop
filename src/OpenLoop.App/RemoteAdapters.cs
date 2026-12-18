@@ -16,6 +16,7 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<string> ToolDetails => _t.ToolDetails;
         public string Timeline => _t.Timeline;
         public int Steps => _t.Steps;
+        public int ModelSteps => _t.ModelSteps;
         public long Ms => _t.Ms;
         public bool Streaming => _t.Streaming;
         public bool Notice => _t.Notice;
@@ -93,6 +94,7 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<string> ToolDetails => _t.ToolDetails;
         public string Timeline => _t.Timeline;
         public int Steps => _t.Steps;
+        public int ModelSteps => _t.ModelSteps;
         public long Ms => _t.Ms;
         public bool Streaming => _t.Streaming;
         public bool Notice => _t.Notice;

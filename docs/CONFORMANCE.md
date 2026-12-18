@@ -32,7 +32,7 @@
 | 账本（ledger） | 版本、采纳、裁决的追加记录 |
 | harness | 工作区级的七类可演化对象：prompt / skill / rule / limit / guard / hook / mcp |
 | 特征（feature） | 账本 `feature` 行登记的一个可开关对象（guard / limit / rule / prompt / skill / hook / mcp）；id 永不复用，改内容必须新增 id |
-| 激活集（activation） | 一版 `defs/v<major>.<minor>.json`：一组特征引用 + 该版的阈值覆盖；现役 = `defs/current.json` 活跃指针指向者（缺指针回退现存最高号） |
+| 激活集（activation） | 一版 `defs/v<major>.<minor>.json`：一组特征引用 + 该版的阈值覆盖；现役 = `defs/current.json` 活跃指针指向者（缺指针回退现存最高号）。**停用语义按类分**：`guard.*`/`rule.*` 不在激活集 = 该对象关闭（不生效）；`limit.*` 不在激活集 = 该阈值改按内置默认值运行（不是关闭，也不是保留上一个值）——停用 limit 等于「用默认 N」，见 §5.1 并行上限 |
 | 候选（candidate） | 未采纳的激活集改动，落 `.openloop/eval/candidates/<candidateId>/{meta.json,activation.json}`；单线演进（parent=该线最新候选或活跃基线），带预配目标号 `v<major>.<minor>`；有有效 task-eval 报告才可采纳，采纳即写目标版本文件并改活跃指针 |
 | findings | 尚未处置、且能分派到某个可改进对象的观察，记 `loop/findings.jsonl`；id 前缀 `F-` 普通 / `V-` 回归核验 / `S-` 安全审查 / `M-` 记忆类（`memory=true`，可寻址记忆索引） |
 | triage | 对 findings 的方向判定（harness / source / unknown / security），追加记 `loop/triage.jsonl`；最后一条带 `target` 的记录为准 |
@@ -213,6 +213,7 @@
 - 模型以**单行 JSON** 发起：`tool-call: {"tool":"<名>","args":{...}}`；解析失败按"格式错误"回退纠正，重试上限是策略项 `retry.malformed` 的 `max`（参考实现默认 3），用尽后停止并报告，附最后一次原始输出。
 - 工具失败必须回填为 `tool-result: {"ok":false,"error":"..."}`，不得吞掉。
 - 每步检查取消信号；设了步数上限（`limit.steps` 的 `value`，**默认 0 = 不设上限**）时达到即退出并说明原因。
+- 一轮并行工具调用数上限 `limit.max_parallel`：激活集里有时取该值（默认 4，钳 1–16）；**不在激活集时按 8**（停用 ≠ 静默回落 4；激活集读不到同样按停用处理：护栏全关、阈值取默认）。
 
 ### 5.2 安全
 - 文件类工具：先把目标解析为真实路径（解析符号链接/junction），再判断是否位于工作区根之下；越界一律失败。`.openloop` 默认受保护（证据通道 `ReadEvidence` 是例外，但它自己禁掉 `eval`）。

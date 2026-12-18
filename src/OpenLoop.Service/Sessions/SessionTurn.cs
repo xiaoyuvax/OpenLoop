@@ -39,7 +39,13 @@ namespace OpenLoop.Service.Sessions
         /// <summary>采集中的顺序块，只在本进程内用，投影出去的是 <see cref="Timeline"/>。</summary>
         internal RunTimeline TimelineRun { get; set; }
 
+        /// <summary>本轮已执行完的工具调用数（列表/账本/评测的「步数」口径）。</summary>
         public int Steps { get; set; }
+
+        /// <summary>本轮已开始的模型请求数（界面「一步」的口径）：折叠头的「第 N 步」按它编号，
+        /// 「工作中…」胶囊与「让他收尾」阈值也按它算——两处必须同一个数，否则并行调用时对不上。</summary>
+        public int ModelSteps { get; set; }
+
         public long Ms { get; set; }
         public bool Streaming { get; set; }
         public bool Failed { get; set; }

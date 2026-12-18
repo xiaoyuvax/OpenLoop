@@ -751,7 +751,7 @@
     <value>回退：</value>
   </data>
   <data name="IterRollbackPartial" xml:space="preserve">
-    <value>退回未全部成功；worker 忙就等这一轮跑完再试</value>
+    <value>回退未全部成功：</value>
   </data>
   <data name="IterRolledBack" xml:space="preserve">
     <value>已退回上一版本（壳未变）</value>
@@ -1547,6 +1547,12 @@
   </data>
   <data name="Steps" xml:space="preserve">
     <value>步</value>
+  </data>
+  <data name="ModelSteps" xml:space="preserve">
+    <value>模型步</value>
+  </data>
+  <data name="ToolSteps" xml:space="preserve">
+    <value>工具步</value>
   </data>
   <data name="SecurityNote" xml:space="preserve">
     <value>完全许可、自动审批立即生效。</value>

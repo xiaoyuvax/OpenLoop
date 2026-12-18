@@ -31,7 +31,8 @@ namespace OpenLoop.Service.Models
                         keepTools: keepTools ?? (OpenCodeHub.IsFree(model) || allowShell),
                         allowNativeShell: allowShell)
                     {
-                        CallsPerMinute = perMinute
+                        CallsPerMinute = perMinute,
+                        ContextLimit = ModelCatalog.ContextLimit(model, settings)
                     };
 
                 // 目录还没加载好：首轮等就绪再调用，别把 opencode/* 的请求发到别的端点去换一个「模型不存在」。
@@ -40,7 +41,8 @@ namespace OpenLoop.Service.Models
                     approve, () => keepTools ?? (OpenCodeHub.IsFree(pendingId) || allowShell),
                     allowNativeShell: allowShell)
                 {
-                    CallsPerMinute = perMinute
+                    CallsPerMinute = perMinute,
+                    ContextLimit = ModelCatalog.ContextLimit(model, settings)
                 };
             }
 

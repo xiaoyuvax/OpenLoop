@@ -3425,6 +3425,7 @@ namespace OpenLoop.App
                 ToolDetails = t.ToolDetails?.ToList() ?? [],
                 TimelineText = t.TimelineText,
                 ToolStepCount = t.ToolStepCount,
+                ModelSteps = t.ModelSteps,
                 ToolTotalMs = t.ToolTotalMs,
                 ThinkingExpanded = t.ThinkingExpanded
             };

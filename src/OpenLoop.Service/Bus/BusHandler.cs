@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Service.Serialization;
+
 using Puppet.Core.Web;
 using OpenLoop.Service.Runtime;
 using OpenLoop.Service.Shell;
@@ -175,6 +177,10 @@ namespace OpenLoop.Service.Bus
 
         private bool Authorized(WebRequest req) => BusAuth.IsAuthorized(req, _key);
 
+        /// <summary>
+        /// 请求体解析：走源生成（ServiceJson），NativeAOT 下不依赖反射转换器（F-41dbc8aa）。
+        /// 解析失败（坏 JSON / 未登记类型）一律返回 null，由调用方按 400 处理，这里不吞构建期问题。
+        /// </summary>
         private static T ReadBody<T>(WebRequest req) where T : class
         {
             try
@@ -182,9 +188,7 @@ namespace OpenLoop.Service.Bus
                 if (req.InputStream == null || !req.InputStream.CanRead) return null;
                 using var reader = new StreamReader(req.InputStream, Encoding.UTF8, false, 4096, leaveOpen: true);
                 string text = reader.ReadToEnd();
-                return string.IsNullOrWhiteSpace(text)
-                    ? null
-                    : JsonSerializer.Deserialize<T>(text, BusProtocol.Json);
+                return string.IsNullOrWhiteSpace(text) ? null : ServiceJson.ReadBody<T>(text);
             }
             catch
             {
@@ -204,14 +208,16 @@ namespace OpenLoop.Service.Bus
         /// <summary>
         /// 池化序列化（F-ba2e9cab）：与 WorkerApiHandler.Json 同一套，避免大响应轮询时
         /// SerializeToUtf8Bytes 内部 ArrayBufferWriter 的中间缓冲滞留 LOH。见该处说明。
+        /// 走源生成元数据（ServiceJson）：NativeAOT 下不再按 value.GetType() 反射造转换器。
         /// </summary>
         private static byte[] SerializeJson(object value)
         {
             var writer = new PooledBufferWriter();
             try
             {
+                // using 块必须先于取结果结束：Dispose 会 Flush 进 writer，而 ToArrayAndReturn 已归还缓冲并置空
                 using (var json = new Utf8JsonWriter(writer))
-                    JsonSerializer.Serialize(json, value, value.GetType(), BusProtocol.Json);
+                    ServiceJson.Serialize(json, value);
                 return writer.ToArrayAndReturn();
             }
             catch

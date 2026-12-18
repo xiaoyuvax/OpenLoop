@@ -20,7 +20,11 @@ namespace OpenLoop.Service.Storage
 
         /// <summary>分段：（本段思维，本段正文）；旧文件没有该字段，读出来为 null（界面退回整轮一个折叠区）。</summary>
         public List<ChatPhaseEntry> Phases { get; set; }
+        /// <summary>本轮已完成的工具调用数（「工具步」）；旧文件没有该字段（0）。</summary>
         public int Steps { get; set; }
+
+        /// <summary>本轮已开始的模型请求数（「模型步」，与折叠头「第 N 步」同源）；旧文件没有该字段（0）。</summary>
+        public int ModelSteps { get; set; }
         public long Ms { get; set; }
 
         /// <summary>
@@ -160,6 +164,16 @@ namespace OpenLoop.Service.Storage
             return TimeSpan.FromSeconds(Math.Clamp(seconds, 5, 600));
         }
 
+        /// <summary>模型步（模型请求数）读回：旧文件没有该字段时按分段步号还原（saved=0 才推）。</summary>
+        public static int ModelStepsOf(int saved, IReadOnlyList<ChatPhaseEntry> phases)
+        {
+            if (saved > 0) return saved;
+            int max = 0;
+            foreach (var p in phases ?? [])
+                if (p?.Step > 0) max = Math.Max(max, p.Step + Math.Max(0, p.StepSpan - 1));
+            return max;
+        }
+
         /// <summary>
         /// 一轮要落盘的正文，两端同一口径：已结束却什么都没留下时补一句可操作的说明
         /// （否则重新打开是一条「静默中断」，既看不出跑了什么，也没法判断要不要继续）。
@@ -190,10 +204,19 @@ namespace OpenLoop.Service.Storage
                 + (string.IsNullOrWhiteSpace(summary) ? "" : "\n\n" + summary.Trim());
 
         /// <summary>
+        /// 已折进轮次 Notes 的护栏提示文本（进程内，按文本去重）：护栏提示是「整份 Transcript」里扫出来的，
+        /// 上一轮的提示在新一轮里还会被扫到，不去重就会每轮都再挂一遍。
+        /// 会话重启后为空——那几轮早落盘了，不会重扫。
+        /// </summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> FoldedHints =
+            new(StringComparer.Ordinal);
+
+        /// <summary>
         /// 护栏注入的「（系统提示）…」消息（步数/耗时提醒、检查点强制提示等）只进 transcript，
         /// 界面看不到，用户以为从未触发（F-68ad7d3b）。收尾时把本轮这类消息折成宿主提示行
         /// （Kind=host，界面标签「宿主提示」）挂到轮次 Notes：落盘后重开也在。
         /// 提示带到达步号：界面按步把它插在思维链中间，不堆到轮末。
+        /// 只折本轮新产生的提示（见 <see cref="FoldedHints"/>）：历史里的旧提示不再重复挂。
         /// </summary>
         public static void AppendSystemHintNotes(List<ChatNoteEntry> notes, IReadOnlyList<AgentSystemHint> hints)
         {
@@ -201,7 +224,9 @@ namespace OpenLoop.Service.Storage
             foreach (var hint in hints)
             {
                 if (string.IsNullOrEmpty(hint?.Text)) continue;
+                // 先看本轮已挂的（同一批里重复的提示），再按进程级「已折过」去重（历史轮次扫回来的旧提示）
                 if (notes.Any(n => string.Equals(n.Text, hint.Text, StringComparison.Ordinal))) continue;
+                if (!FoldedHints.TryAdd(hint.Text, 0)) continue;
                 notes.Add(new ChatNoteEntry
                 {
                     Text = hint.Text,

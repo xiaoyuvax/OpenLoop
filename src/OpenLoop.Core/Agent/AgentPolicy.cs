@@ -6,6 +6,13 @@ namespace OpenLoop.Core.Agent
     /// </summary>
     public sealed class AgentPolicy
     {
+        /// <summary>
+        /// 本策略是否来自一份激活集（<see cref="Store.FeatureCatalog.PolicyFrom"/> 置 true）；
+        /// 直接 new 的策略为 false。仅用来区分「激活集里没有这条 limit」与「激活集里有」：
+        /// limit 类停用 = 不在激活集里，运行时按默认值（与 guard 类停用 = 关闭不同，见 docs/CONFORMANCE.md §2）。
+        /// </summary>
+        public bool HasActivation { get; set; }
+
         /// <summary>一轮最多的工具调用数（超了整批拒绝）。提示词与拒收报错共用，避免各写一份字面量；账本 limit.max_parallel 可调。</summary>
         public int MaxParallelCalls { get; set; } = 4;
 

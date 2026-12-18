@@ -142,6 +142,10 @@ namespace OpenLoop.App
                 : "";
             _filling = false;
 
+            // Bot 形态只写工作区覆盖层：全局专属项在保存时会被白名单过滤掉（F-62b2c114），
+            // 这里直接置灰并说明去哪改，而不是让用户改完保存却静默丢失。
+            if (_workspaceOnly) ApplyWorkspaceOnlyGating();
+
             FillStatsSessions();
 
             // 安全开关联动：完全许可 ⊇ 自动审批 ⊇ 工作区外访问。打开上级时自动勾选并禁用下级，
@@ -1256,6 +1260,10 @@ namespace OpenLoop.App
                 result.StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle;
                 result.WideMode = _switchNarrow.Checked;
                 result.IdleRecycleMinutes = _cboIdleRecycle.SelectedValue is int idle ? idle : _source.IdleRecycleMinutes;
+                // 未设置的闲置回收保持 null：下拉显示的是「默认 30 档」，写成 30 会把账本 limit.browser_idle 一并盖掉（F-dcdc946a）。
+                // null 在下拉上无选中项、SelectedValue 不是 int，回落到 _source.IdleRecycleMinutes；用户显式选过才有 int。
+                result.MarkdownMaxChars = _source.MarkdownMaxChars;
+                result.NarrowMode = _source.NarrowMode;
                 result.EnableFindings = _switchEnableFindings.Checked;
                 result.AutoEvolve = _switchAutoEvolve.Checked;
                 result.AutoIterate = _switchAutoIterate.Checked;
@@ -1276,6 +1284,14 @@ namespace OpenLoop.App
             });
             Patch = SettingsWrites.Diff(_source, Draft,
                 allow: _workspaceOnly ? SettingsMan.CanWriteWorkspace : null);
+            // Bot 形态：改的项全被工作区白名单过滤掉时，提示「无可保存的覆盖项」而不是假装保存成功（F-62b2c114）。
+            if (_workspaceOnly && Patch.IsEmpty)
+            {
+                AppNotify.warn(this, Localization.T("设置未改动"),
+                    Localization.T("Bot 形态只保存工作区级的运行参数覆盖；全局项请到正式壳修改。"),
+                    AntdUI.TAlignFrom.BR, null, 4);
+                return;
+            }
             DialogResult = DialogResult.OK;
             // 非模态：不再靠 ShowDialog 的返回值，改由宿主订阅「已保存」后自行收尾（先通知再关窗，宿主拿到的是活对象）
             try { Saved?.Invoke(this); }
@@ -1284,11 +1300,46 @@ namespace OpenLoop.App
 
         /// <summary>用户点了「保存」且 Patch 已就绪：宿主在这里按作用域应用补丁（非模态窗口，ShowDialog 不参与）。</summary>
         internal event Action<SettingsForm> Saved;
-
         private void OnCancel(object sender, EventArgs e)
         {
             DialogResult = DialogResult.Cancel;
             Close();
+        }
+
+        /// <summary>
+        /// Bot 形态（仅工作区覆盖层）：全局专属项（提供商/密钥/主题/语言/AutoEvolve/DisabledModels/RecentModels 等）
+        /// 保存时会被白名单过滤（SettingsMan.CanWriteWorkspace），把对应控件置灰并提示到正式壳修改，避免改完静默丢失（F-62b2c114）。
+        /// 置灰只禁用控件、不改值：Draft 仍按原值构建，Diff 里不会出现这些字段。
+        /// </summary>
+        private void ApplyWorkspaceOnlyGating()
+        {
+            var globalOnly = new Control[]
+            {
+                // 通用页：主题 / 语言 / 字体缩放 / 空闲回收（全局）
+                _lblTheme, _cboTheme, _lblLanguage, _cboLanguage, _lblFontScale, _cboFontScale,
+                _lblIdleRecycle, _cboIdleRecycle,
+                // 迭代页：自动演进（全局调度）
+                _lblAutoEvolve, _switchAutoEvolve, _lblAutoEvolveHint,
+                // 自动审批 / 代理商（不在工作区白名单里）
+                _lblAutoApprove, _switchAutoApprove, _lblAgents, _switchAgents,
+                // 模型页：提供商 / 密钥 / 模型清单（全局，且含密钥）
+                _lblProvider, _cboProvider, _providerButtons, _btnAddProvider, _btnRemoveProvider,
+                _lblName, _txtName, _lblUrl, _txtUrl, _lblKey, _txtKey, _lblHint,
+                _providerActions, _btnFetch, _btnTest, _btnShowKey,
+                _lblModels, _modelAdd, _txtModelId, _btnAddModel, _btnClearModels, _btnRemoveModel,
+                _btnModelProps, _modelActions, _lstModels
+            };
+            foreach (var control in globalOnly)
+            {
+                if (control == null) continue;
+                control.Enabled = false;
+            }
+
+            if (_lblGeneralNote != null)
+            {
+                _lblGeneralNote.Text = "Bot 形态只保存工作区级的运行参数覆盖；全局项（提供商/密钥/主题/语言/演进开关）请到正式壳修改。";
+                _lblGeneralNote.Visible = true;
+            }
         }
 
         /// <summary>设置里的秒数落到下拉档位：没有正好相等的档就取最近的上一档。</summary>

@@ -489,7 +489,9 @@ namespace OpenLoop.App
                 }
                 else
                 {
-                    _lblStatus.Text = Localization.T("IterRollbackPartial");
+                    string reason = AppNotify.RollbackFailureText(steps);
+                    _lblStatus.Text = Localization.T("IterRollbackPartial") + reason;
+                    Log(reason);
                 }
             }
             catch (Exception ex)

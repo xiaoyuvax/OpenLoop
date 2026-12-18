@@ -302,6 +302,7 @@ namespace OpenLoop.Service.Worker
                         Answer = p?.Answer ?? ""
                     }).ToList() ?? [],
                     Steps = entry.Steps,
+                    ModelSteps = ChatHistory.ModelStepsOf(entry.ModelSteps, entry.Phases),
                     Ms = entry.Ms,
                     ToolCounts = entry.ToolCounts is { Count: > 0 }
                         ? new Dictionary<string, int>(entry.ToolCounts, StringComparer.Ordinal)
@@ -1302,6 +1303,8 @@ namespace OpenLoop.Service.Worker
                 // 顶层兜底：从锁内整理到收尾落盘，任何一处抛异常都不能静默——这里是一圈未观察的 Task，
                 // 吞掉之后只剩「会话停在运行中」，日志里连一行原因都没有（与 Loop 侧同口径）。
                 // 自愈已在上面跑过，这一层只保证落盘、状态复位与原因留痕。
+                // 收尾阶段（F-faa3863c）：catch 只记「收尾失败」时看不出卡在哪一步；只记阶段名，不改调用时序
+                string stage = "整理本轮结果";
                 try
                 {
                 string failedModel = null;
@@ -1317,6 +1320,7 @@ namespace OpenLoop.Service.Worker
                     turn.Streaming = false;
                     turn.Status = "";
                     turn.Steps = result.Steps > turn.Steps ? result.Steps : turn.Steps;
+                    turn.ModelSteps = turn.TimelineRun?.StepCount ?? turn.ModelSteps;
                     // 软打断（「立即」插队）不像用户停止：下一轮紧跟着就是那条消息，空正文不补「（已停止）」
                     turn.Superseded = session.Interrupt || session.Pending.Exists(p => p.Immediate && !p.Held);
                     turn.Assistant = result.Outcome switch
@@ -1407,14 +1411,17 @@ namespace OpenLoop.Service.Worker
                 {
                     // 安全回顾评估（锁外）：本轮动过手就发一轮回顾；回顾轮自己不会再触发（防无限循环）
                     // 传 None 不传本轮的 ct：这一轮收尾期间可能已续发下一轮，收尾用的令牌不该跟着新轮走
+                    stage = "安全回顾";
                     FinishSecurity(session, securityEvents, turn.User, result.Outcome, CancellationToken.None);
 
                     // 免费额度耗尽（429）时不打标题模型（省额度），但标题不能一直空着：
                     // 这一轮只落兜底标题，下一次成功轮再正常生成
+                    stage = "自动标题";
                     MaybeAutoTitle(session,
                         useModel: result.Outcome != "error" || !ServerNotice.IsFreeLimit(result.ErrorMessage));
 
                     // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
+                    stage = "留言板收尾";
                     OpenLoop.Service.Web.SessionBoard.RoundEnded(
                         AgentIdentity.IdFor("A", session.Id), result.Outcome, result.ErrorMessage);
 
@@ -1424,10 +1431,11 @@ namespace OpenLoop.Service.Worker
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Warn("Worker 轮后处理失败：" + ex.Message);
+                    AppLog.Warn($"Worker 轮后处理失败（{stage}）：" + ex.Message);
                 }
 
                 // 免费额度自愈已在本轮收尾最前面处理（见上）
+                stage = "落盘与通知";
                 RaiseChanged(id);
                 Persist(session);
 
@@ -1453,7 +1461,7 @@ namespace OpenLoop.Service.Worker
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Error($"Worker 轮收尾失败：{ex.GetType().Name}: {ex.Message}", ex);
+                    AppLog.Error($"Worker 轮收尾失败（阶段：{stage}）：{ex.GetType().Name}: {ex.Message}", ex);
                     // 收尾炸了也不能让会话永远停在「运行中」：状态复位 + 落盘无论如何都要走
                     try
                     {
@@ -1777,6 +1785,7 @@ namespace OpenLoop.Service.Worker
                             Step = p.Step, StepSpan = p.StepSpan, Thinking = p.Thinking, Answer = p.Answer
                         }).ToList(),
                     Steps = t.Steps,
+                    ModelSteps = t.TimelineRun?.StepCount ?? t.ModelSteps,
                     Ms = t.Ms,
                     Superseded = t.Superseded,
                     Notice = t.Notice,

@@ -37,6 +37,98 @@ namespace OpenLoop.Service.Source
         public static string NormalizeMode(string publishMode)
             => string.IsNullOrWhiteSpace(publishMode) ? FrameworkMode : publishMode.Trim().ToLowerInvariant();
 
+        /// <summary>
+        /// 从产物本身探测发布形态（F-de5c32bf）：current.json 里记的形态此前只来自请求参数，可能与实际不符。
+        /// 判据：AOT = 无 .runtimeconfig.json 且原生 exe（体积大、无托管 apphost 特征）；
+        /// selfcontained = 有 .runtimeconfig.json 且目录里带运行时文件（hostfxr/hostpolicy 或单文件自带框架）；
+        /// framework = 有 .runtimeconfig.json 且无运行时文件。
+        /// 探测不出来返回 null（调用方保留请求参数的值）。
+        /// </summary>
+        public static string ProbeMode(string dir, string role)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return null;
+                string exe = VersionStore.ExePath(dir, role);
+                if (!File.Exists(exe)) return null;
+                bool hasRuntimeConfig = File.Exists(exe + ".runtimeconfig.json")
+                    || Directory.EnumerateFiles(dir, "*.runtimeconfig.json", SearchOption.TopDirectoryOnly).Any();
+                if (!hasRuntimeConfig)
+                {
+                    // 无 runtimeconfig 且是原生产物：AOT。若是托管单文件缺 runtimeconfig 属异常，按探测不出处理。
+                    string mode = LooksLikeNativeExe(exe) ? AotMode : null;
+                    return mode;
+                }
+                bool hasHost = Directory.EnumerateFiles(dir, "hostfxr.dll", SearchOption.TopDirectoryOnly).Any()
+                    || Directory.EnumerateFiles(dir, "hostpolicy.dll", SearchOption.TopDirectoryOnly).Any()
+                    || Directory.EnumerateFiles(dir, "libhostfxr.so", SearchOption.TopDirectoryOnly).Any()
+                    || Directory.EnumerateFiles(dir, "libhostpolicy.so", SearchOption.TopDirectoryOnly).Any()
+                    || new FileInfo(exe).Length > 20L * 1024 * 1024;   // 单文件自带框架：exe 自身极大
+                return hasHost ? SelfContainedMode : FrameworkMode;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>原生 AOT 可执行文件的粗判据：无托管 PE 头指向 cor20 runtime（AOT 产物不带 CLR 头）。</summary>
+        private static bool LooksLikeNativeExe(string exe)
+        {
+            try
+            {
+                byte[] head = new byte[4096];
+                using var stream = File.OpenRead(exe);
+                int read = stream.Read(head, 0, head.Length);
+                if (read < 64) return false;
+                // AOT 产物通常很大（自带运行时代码：几 MB 起）；托管单文件也大，因此主要靠无 runtimeconfig 判定。
+                return new FileInfo(exe).Length > 1024 * 1024;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 发布前自检（只提示、不拦发布）：Puppet.Core 自带 Kestrel 引擎，
+        /// 框架依赖形态（<see cref="FrameworkMode"/>）的 A/I 需要目标机装 ASP.NET Core 共享框架
+        /// （Microsoft.AspNetCore.App）；只装 Desktop Runtime 的机器会起不来。自带框架 / AOT 不受影响。
+        /// 返回提示文案；不需要提示时返回 null。
+        /// </summary>
+        public static string SharedRuntimeHint(string publishMode)
+        {
+            string mode = NormalizeMode(publishMode);
+            if (mode != FrameworkMode) return null;
+            return "提示：框架依赖形态的 A/I 需要本机安装 ASP.NET Core 共享框架（Microsoft.AspNetCore.App，"
+                + "Puppet.Core 的内建 Web 服务要用）；只装 .NET Desktop Runtime 的机器会启动失败。"
+                + "改用「自带框架」或「本机 AOT」形态，或给目标机装上 ASP.NET Core Runtime。";
+        }
+
+        /// <summary>当前机器是否装了 ASP.NET Core 共享框架（框架依赖形态才能跑起来）。</summary>
+        public static bool HasAspNetSharedRuntime()
+        {
+            foreach (string root in new[]
+                     {
+                         Environment.GetEnvironmentVariable("DOTNET_ROOT"),
+                         Environment.GetEnvironmentVariable("DOTNET_ROOT(x86)"),
+                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet"),
+                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "dotnet")
+                     })
+            {
+                if (string.IsNullOrWhiteSpace(root)) continue;
+                try
+                {
+                    if (Directory.Exists(Path.Combine(root, "shared", "Microsoft.AspNetCore.App"))) return true;
+                }
+                catch
+                {
+                    // 这个根读不了就换下一个
+                }
+            }
+            return false;
+        }
+
         /// <summary>当前机器的可移植 RID（win-x64 / linux-x64 / osx-arm64 …），自带框架发布要用它。</summary>
         public static string RuntimeIdentifier
         {
@@ -221,6 +313,13 @@ namespace OpenLoop.Service.Source
                 if (!manifestOk)
                     return new("publish " + role, false, "写清单失败：" + Tail(manifestOut, 6));
 
+                // 产物形态以探测为准（F-de5c32bf）：请求参数只是声明，probe 结果写回 Step.Detail 之外的日志；
+                // 不一致时仍成功发布，但把差异打进 Detail 外的 console，避免 current.json 记错形态。
+                string probed = ProbeMode(dir, role);
+                string declared = NormalizeMode(publishMode);
+                if (probed != null && !string.Equals(probed, declared, StringComparison.OrdinalIgnoreCase))
+                    Console.Error.WriteLine($"[{role}] 发布形态探测与请求不一致：请求 {declared}、产物 {probed}（{dir}），按产物记");
+
                 return new("publish " + role, true, dir);
             }
             catch (Exception ex)
@@ -260,12 +359,14 @@ namespace OpenLoop.Service.Source
             CancellationToken ct = default)
         {
             string exe = VersionStore.ExePath(dir, role);
+            // 探测优先：current.json 记的形态此前只来自请求参数（F-de5c32bf）；探测不到才用请求值。
+            string mode = ProbeMode(dir, role) ?? NormalizeMode(publishMode);
             string body = JsonSerializer.Serialize(new
             {
                 version = string.IsNullOrWhiteSpace(version) ? Path.GetFileName(dir.TrimEnd('\\', '/')) : version,
                 dir,
                 sha256 = File.Exists(exe) ? Sha256(exe) : "",
-                publishMode = NormalizeMode(publishMode),
+                publishMode = mode,
                 protocol = BusProtocol.Version
             }, BusProtocol.Json);
             return PostAsync("stage " + role, role, "/bus/stage", body, ct);

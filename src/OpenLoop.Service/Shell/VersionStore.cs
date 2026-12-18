@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Runtime;
+using OpenLoop.Service.Serialization;
 
 namespace OpenLoop.Service.Shell
 {
@@ -36,7 +37,7 @@ namespace OpenLoop.Service.Shell
             AppPaths.EnsureDirectory(System.IO.Path.GetDirectoryName(PathFor(Role)));
             string path = PathFor(Role);
             string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, BusProtocol.Json));
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, ServiceJson.Options));
             File.Move(temp, path, true);
             Storage.StateHistory.Notify(Storage.StateScope.Global, null, "update");
         }
@@ -47,7 +48,7 @@ namespace OpenLoop.Service.Shell
             {
                 string path = PathFor(role);
                 if (!File.Exists(path)) return null;
-                return JsonSerializer.Deserialize<UpdateRequest>(File.ReadAllBytes(path), BusProtocol.Json);
+                return JsonSerializer.Deserialize<UpdateRequest>(File.ReadAllBytes(path), ServiceJson.Options);
             }
             catch
             {
@@ -113,7 +114,7 @@ namespace OpenLoop.Service.Shell
             {
                 if (!File.Exists(path)) return false;
                 var parsed = JsonSerializer.Deserialize<Dictionary<string, VersionEntry>>(
-                    File.ReadAllBytes(path), BusProtocol.Json);
+                    File.ReadAllBytes(path), ServiceJson.Options);
                 if (parsed == null || parsed.Count == 0) return false;
                 all = new Dictionary<string, VersionEntry>(parsed, StringComparer.OrdinalIgnoreCase);
                 return true;

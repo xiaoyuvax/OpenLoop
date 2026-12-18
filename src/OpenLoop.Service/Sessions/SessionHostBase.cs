@@ -225,6 +225,7 @@ namespace OpenLoop.Service.Sessions
                 }
                 if (OpenLoop.Service.Models.ModelCatalog.OverriddenLimit(session.Model, settings) > 0) return stalled;
                 int learned = OpenLoop.Core.Agent.LearnedContextLimit.Limit(session.Model);
+                // 两条取小（与 ModelCatalog.ContextLimit 同口径）
                 return stalled > 0 && (learned <= 0 || stalled < learned) ? stalled : learned;
             }
             catch (Exception ex)
