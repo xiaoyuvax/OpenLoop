@@ -2251,7 +2251,7 @@ namespace OpenLoop.App
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
                 // WS_EX_COMPOSITED：整窗离屏合成后再显示，避免 Show/恢复时先显示未绘制白区。
-                // 这里总是先开（治首次显示白块）；显示后经 OnFormShown 关（防 ChatFlow 文字闪烁），Hide 再开（为下次恢复）。见 SetComposited。
+                // 这里总是先开（治首次显示白块）；合成开关由 OnVisibleChanged 统一管理——每次显示后延迟关（防 ChatFlow 文字闪烁），隐藏时开（为下次恢复）。见 SetComposited。
                 cp.ExStyle |= 0x02000000;
                 return cp;
             }
@@ -2269,8 +2269,13 @@ namespace OpenLoop.App
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            // 隐藏时开合成：为下次 Show/恢复治 showing 白块（窗口重新显示时合成显示，不露白）。
-            if (!Visible) SetComposited(true);
+            // 显示后延迟关合成（BeginInvoke 排到 showing 那一帧之后，合成已治住白块再切回非合成防 ChatFlow 文字闪烁）；
+            // 隐藏时开合成，为下次 Show/恢复治 showing 白块。
+            // 不依赖 OnFormShown：Shown 只在首次真正显示触发一次，Hide→Show 循环不会再次触发，靠它关合成会让窗口卡在合成常驻。
+            if (Visible)
+                BeginInvoke(new Action(() => { if (Visible) SetComposited(false); }));
+            else
+                SetComposited(true);
         }
 
         private DateTime _bannerClickAt;
@@ -2408,8 +2413,8 @@ namespace OpenLoop.App
 
         private void OnFormShown(object sender, EventArgs e)
         {
-            // 显示后切回非合成：WS_EX_COMPOSITED 只在显示那一帧治白块，运行中保持非合成防 ChatFlow 文字闪烁。
-            SetComposited(false);
+            // 合成开关改由 OnVisibleChanged 统一管理（每次显示后延迟关、隐藏时开），此处不再关：
+            // Shown 只在首次显示触发一次，Hide→Show 循环不会再触发，靠它关合成会让窗口卡在合成常驻（ChatFlow 文字闪）。
             PuppetHost.Start(this);
             StartWebShell();
             if (PuppetHost.Endpoint != null)
