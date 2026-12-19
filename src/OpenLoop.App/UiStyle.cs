@@ -39,10 +39,9 @@ namespace OpenLoop.App
 
         public static AppTheme Theme { get; private set; } = AppTheme.Light;
 
-        /// <summary>聊天窗（MainForm）的 WS_EX_COMPOSITED 由动态开关（CreateParams 开 → OnShown 关 → Hide 开），
-        /// 见 <see cref="SetComposited"/>：WS_EX_COMPOSITED 与 ChatFlow 文字重绘不兼容（转移焦点/流式换行时闪烁），
-        /// 只在显示那一瞬 + Hide 期间开合成治 showing 白块，显示后关防文字闪烁。
-        /// 独立会话浮动窗不设合成（建窗时带合成会让拖出后叠加闪烁且关不掉），见 FloatingSessionForm。
+        /// <summary>聊天窗（MainForm / FloatingSessionForm）一律不设 WS_EX_COMPOSITED：它与 ChatFlow 文字重绘不兼容
+        /// （转移焦点/流式换行时闪烁），且运行时去位撤不掉已建立的合成态。显示瞬间的白块改由 <see cref="CloakOnShow"/>
+        /// 的 DWM cloak 遮挡（首帧画完再揭开）。
         /// 非聊天窗（设置窗/账本/迭代窗等）各自在 CreateParams 常驻 WS_EX_COMPOSITED 治整窗白块。</summary>
 
         private const int GWL_EXSTYLE = -20;
@@ -51,37 +50,9 @@ namespace OpenLoop.App
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
         private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-
         /// <summary>位运算纯函数：把 ExStyle 里的 WS_EX_COMPOSITED 位置 on/off。抽出来便于单测钉住位逻辑。</summary>
         internal static long WithComposited(long exStyle, bool on)
             => on ? (exStyle | WS_EX_COMPOSITED) : (exStyle & ~WS_EX_COMPOSITED);
-
-        /// <summary>运行时开关窗口 WS_EX_COMPOSITED（P/Invoke 改 ExStyle，非反射、AOT 安全）。
-        /// 用于聊天窗 MainForm「首次打开合成治白块、运行中非合成防 ChatFlow 文字闪烁」：
-        ///   · CreateParams 开：首次打开用合成显示，不露 showing 白块；
-        ///   · 首次显示后 OnVisibleChanged 延迟关一次：显示完切回非合成，ChatFlow 文字/换行/流式重绘不再被合成干扰；
-        ///   · 之后 Hide→Show 不再碰 ExStyle（实测：运行时 SetWindowLong 加回 WS_EX_COMPOSITED 后，再关不生效——
-        ///     ExStyle 位读出来是 0、行为仍像合成常驻 → 转移焦点/新 FCTB 闪）。合成只在建窗时带一次，之后保持非合成。
-        /// 切换经 SetWindowPos(SWP_FRAMECHANGED) 生效。非聊天窗无 ChatFlow，直接常驻 WS_EX_COMPOSITED 治白块。</summary>
-        internal static void SetComposited(Control control, bool on)
-        {
-            if (control == null || !control.IsHandleCreated) return;
-            try
-            {
-                var ex = GetWindowLongPtr(control.Handle, GWL_EXSTYLE).ToInt64();
-                long next = WithComposited(ex, on);
-                if (next == ex) return;
-                SetWindowLongPtr(control.Handle, GWL_EXSTYLE, new IntPtr(next));
-                const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_FRAMECHANGED = 0x20;
-                SetWindowPos(control.Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-            }
-            catch { /* 合成开关尽力而为 */ }
-        }
 
         /// <summary>读窗口当前 ExStyle（含 WS_EX_COMPOSITED 位），供 Puppet 运行时确认合成开关状态。</summary>
         internal static long ExStyleOf(Control control)
@@ -89,6 +60,96 @@ namespace OpenLoop.App
             if (control == null || !control.IsHandleCreated) return 0;
             try { return GetWindowLongPtr(control.Handle, GWL_EXSTYLE).ToInt64(); }
             catch { return 0; }
+        }
+
+        private const int DWMWA_CLOAK = 13;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attr, ref int value, int size);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out int value, int size);
+
+        [DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
+        private const uint RDW_INVALIDATE = 0x0001, RDW_ERASE = 0x0004, RDW_FRAME = 0x0400,
+            RDW_ALLCHILDREN = 0x0080, RDW_UPDATENOW = 0x0100;
+
+        internal static bool IsCloaked(Control control)
+        {
+            if (control == null || control.IsDisposed || !control.IsHandleCreated) return false;
+            try
+            {
+                return DwmGetWindowAttribute(control.Handle, DWMWA_CLOAK, out int value, sizeof(int)) == 0 && value != 0;
+            }
+            catch { return false; }
+        }
+
+        private static bool SetCloak(Control control, bool on)
+        {
+            if (control == null || control.IsDisposed || !control.IsHandleCreated) return false;
+            try
+            {
+                int value = on ? 1 : 0;
+                return DwmSetWindowAttribute(control.Handle, DWMWA_CLOAK, ref value, sizeof(int)) == 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>窗口显示前用 DWM cloak 遮住、首帧画完再揭开。
+        /// 深色主题下「窗口已可见、内容还没画上」那一帧露白（与窗口底色无关，底色实测已是纯黑；
+        /// 白来自合成/子控件首帧）。遮住后不露未绘制帧，揭开时已是一张画好的帧——最差也只是黑，不会白。
+        /// 隐藏时重新遮上，治 Hide→Show 的白块；只在显示瞬间起作用，不影响运行中重绘（ChatFlow 不闪）。</summary>
+        internal static void CloakOnShow(Form form)
+        {
+            if (form == null) return;
+            bool cloaked = false;
+
+            void Uncloak()
+            {
+                if (!cloaked || form.IsDisposed || !form.IsHandleCreated) return;
+                // 排队期间窗口又被藏起来：保持遮住，等下次显示再揭开
+                if (!form.Visible) return;
+                // 先把整窗树同步重绘完，再交给 DWM 显示：揭开时就是完整一帧
+                try
+                {
+                    form.Invalidate(true);
+                    RedrawWindow(form.Handle, IntPtr.Zero, IntPtr.Zero,
+                        RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+                }
+                catch { }
+                if (SetCloak(form, false)) cloaked = false;
+            }
+
+            void Cloak()
+            {
+                if (SetCloak(form, true)) cloaked = true;
+            }
+
+            void ScheduleUncloak()
+            {
+                try { form.BeginInvoke(new Action(Uncloak)); }
+                catch { Uncloak(); }
+            }
+
+            form.HandleCreated += (_, _) =>
+            {
+                Cloak();
+                if (form.Visible) ScheduleUncloak();
+            };
+            form.VisibleChanged += (_, _) =>
+            {
+                if (!form.Visible)
+                {
+                    Cloak();
+                    return;
+                }
+                // 显示消息处理完再揭开；Uncloak 会先同步画完整窗树，避免揭开时子控件还没画
+                ScheduleUncloak();
+            };
+            form.Shown += (_, _) => ScheduleUncloak();
+            form.Disposed += (_, _) => cloaked = false;
         }
 
         /// <summary>路径只显示末段（盘符根保留原样）；完整路径放 tooltip。</summary>

@@ -189,6 +189,7 @@ namespace OpenLoop.App
             _settingsChanged = OnSettingsChanged;
             SettingsMan.Changed += _settingsChanged;
             DoubleBuffered = true;   // 拖动缩放时整窗重画走后台缓冲，少一层闪烁
+            UiStyle.CloakOnShow(this);   // 显示前遮住、首帧画完再揭开：治 showing / Hide→Show 露白
             Icon = UiIcons.App;
             // Bot 形态：主窗体只当宿主（消息循环/会话/托盘），唯一可见窗口是浮出的会话窗（§5.1 单窗口）
             ShowInTaskbar = !botMode;
@@ -2250,36 +2251,19 @@ namespace OpenLoop.App
             {
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
-                // WS_EX_COMPOSITED：整窗离屏合成后再显示，避免 Show/恢复时先显示未绘制白区（实测 Hide 时开合成确实治住 showing 白块）。
-                // 首次显示后关合成（防 ChatFlow 文字闪烁）；Hide 时再开合成（治下次恢复的白块）；Show 后关合成需用「恢复动作」真正撤掉合成态。
-                cp.ExStyle |= 0x02000000;
+                // 不设 WS_EX_COMPOSITED：整窗合成会让 ChatFlow 文字/流式重绘闪，且运行时去位撤不掉合成态。
+                // 显示瞬间的白块由 UiStyle.CloakOnShow 的 DWM cloak 遮挡（首帧画完再揭开），不靠合成。
                 return cp;
             }
         }
-
-        /// <summary>运行时开关 WS_EX_COMPOSITED（实现/位逻辑/P-Invoke 在 UiStyle.SetComposited，见其注释的方案说明：
-        /// 聊天窗「显示时合成治白块、运行中非合成防 ChatFlow 文字闪烁」的 Hide开/Show关 动态开关）。</summary>
-        private void SetComposited(bool on) => UiStyle.SetComposited(this, on);
 
         /// <summary>读主窗体当前 ExStyle（含 WS_EX_COMPOSITED 位 0x02000000），供运行时确认合成开关状态。
         /// 返回值含 WS_EX_COMPOSITED 位 = 合成开，否则关。</summary>
         [PuppetAction(Desc = "读主窗体当前扩展样式 ExStyle（含 WS_EX_COMPOSITED 位 0x2000000 即合成开）")]
         public long CompositedExStyle() => UiStyle.ExStyleOf(this);
 
-        protected override void OnVisibleChanged(EventArgs e)
-        {
-            base.OnVisibleChanged(e);
-            // 只在首次显示时关一次合成（BeginInvoke 排到 showing 那一帧之后：CreateParams 带的合成先治首帧白块，再切回非合成）。
-            // 之后 Hide→Show 不再碰 ExStyle（0.1.203 实测：首次显示后完全不闪；Hide 时用 SetWindowLong 加合成、Show 后关合成不生效，
-            // 再 Show 仍像合成常驻 → 文字闪；RecreateHandle 重走建窗也只是重建句柄带来异常中间状态、仍闪，已回退）。
-            if (Visible && !_compositedClosedOnce)
-            {
-                _compositedClosedOnce = true;
-                BeginInvoke(new Action(() => { if (Visible) SetComposited(false); }));
-            }
-        }
-
-        private bool _compositedClosedOnce;
+        [PuppetAction(Desc = "读主窗体 DWM cloak 状态（true=仍被遮住；正常显示后应为 false）")]
+        public bool Cloaked() => UiStyle.IsCloaked(this);
 
         private DateTime _bannerClickAt;
 
@@ -2416,8 +2400,6 @@ namespace OpenLoop.App
 
         private void OnFormShown(object sender, EventArgs e)
         {
-            // 合成开关改由 OnVisibleChanged 统一管理（每次显示后延迟关、隐藏时开），此处不再关：
-            // Shown 只在首次显示触发一次，Hide→Show 循环不会再触发，靠它关合成会让窗口卡在合成常驻（ChatFlow 文字闪）。
             PuppetHost.Start(this);
             StartWebShell();
             if (PuppetHost.Endpoint != null)
@@ -4689,6 +4671,7 @@ namespace OpenLoop.App
                 case SessionGrid g: g.SetActive(true); break;
                 case SessionGraphView g: g.SetActive(true); break;
             }
+            UiStyle.CloakOnShow(form);   // 同主窗体：显示前遮住、首帧画完再揭开
             form.Show();
             if (wasSelected) _tabs.SelectTab(_overviewPage);
             RefreshOverview();
