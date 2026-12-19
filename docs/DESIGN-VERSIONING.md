@@ -146,6 +146,8 @@ fingerprint(node) = SHA256(
 - 发布形态（迭代窗口/网页的「形态」）：`framework`（默认，共享系统 .NET）、`selfcontained`（三个 exe 各带运行时）、
   `aot`（壳按自带框架发，A/I 传 `-p:OpenLoopAot=true` 编成 NativeAOT）。开关只有一处：根 `Directory.Build.props`
   的 `OpenLoopAot`（默认 false），A/I 的 csproj 据此打开 `PublishAot`/`IsAotCompatible`；壳是 WinForms，不参与 AOT。
+- 壳是纯 JIT 应用，发布一律 `PublishReadyToRun=true`（AOT 形态下也一样），csproj 显式 `TieredCompilation=true`：
+  R2R 预编译启动路径、分层编译继续生效，换启动速度；A/I 保持 `PublishReadyToRun=false`（与 NativeAOT 互斥）。
 - 序列化只走 System.Text.Json（两种形态都一样，不分托管/AOT）：① Puppet.Core 已完全自持 `Puppet.Core.Web`
   （`WebRequest`/`WebResponse`/`PuppetHttpServer`/Kestrel 引擎）与 `Serialization/Json.cs`，不再引用 Wima.Core、
   Wima.Web、Wima.Web.Engine（只保留 Wima.Log）；② Puppet.Core 不再引用 json.net——

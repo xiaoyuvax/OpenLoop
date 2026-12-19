@@ -147,6 +147,7 @@ namespace OpenLoop.Service.Source
         /// 壳把 A/I 当建序引用（ReferenceOutputAssembly=false），单文件 + RID 会让它们
         /// 被算成自包含，框架依赖发布就撞 NETSDK1151；这个校验对建序引用没有意义，关掉。
         /// AOT 只对 A/I 生效（壳是 WinForms，不能 AOT）：AOT 形态下壳按自带框架发。
+        /// 壳是纯 JIT 应用，开 ReadyToRun 预编译启动路径（A/I 不能与 AOT 并存，保持关）。
         /// </summary>
         internal static string[] PublishArgs(
             string publishMode, string output, IReadOnlyDictionary<string, string> properties = null,
@@ -154,6 +155,7 @@ namespace OpenLoop.Service.Source
         {
             bool isAotRole = string.Equals(role, BusRoles.A, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(role, BusRoles.I, StringComparison.OrdinalIgnoreCase);
+            bool isShellRole = string.Equals(role, "shell", StringComparison.OrdinalIgnoreCase);
             bool aot = isAotRole && string.Equals(publishMode, AotMode, StringComparison.OrdinalIgnoreCase);
             bool bundled = aot || string.Equals(publishMode, SelfContainedMode, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(publishMode, AotMode, StringComparison.OrdinalIgnoreCase);
@@ -162,7 +164,7 @@ namespace OpenLoop.Service.Source
             {
                 "-c", "Release", "-o", output, "--nologo", "-v", "q",
                 "-r", RuntimeIdentifier,
-                "-p:PublishReadyToRun=false",
+                "-p:PublishReadyToRun=" + (isShellRole ? "true" : "false"),
                 "-p:ValidateExecutableReferencesMatchSelfContained=false"
             };
 

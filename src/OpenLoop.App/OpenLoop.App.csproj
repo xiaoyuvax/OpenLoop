@@ -14,6 +14,7 @@
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <ApplicationIcon>..\..\OpenLoop.ico</ApplicationIcon>
     <NoWarn>WFO1000</NoWarn>
+    <TieredCompilation>true</TieredCompilation>
   </PropertyGroup>
 
   <ItemGroup>

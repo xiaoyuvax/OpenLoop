@@ -10,6 +10,7 @@
     <LangVersion>13</LangVersion>
     <AssemblyName>OpenLoop</AssemblyName>
     <RootNamespace>OpenLoop.Shell</RootNamespace>
+    <TieredCompilation>true</TieredCompilation>
   </PropertyGroup>
 
   <ItemGroup>

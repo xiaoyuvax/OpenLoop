@@ -51,7 +51,7 @@
   - `OnVisibleChanged`：**已改回双向管理**——`Visible` → `BeginInvoke(SetComposited(false))`；`!Visible` → `SetComposited(true)`；
   - `ShowFromTray`：Show/Activate 后 `Invalidate(true); Update();`（无合成时缩小 showing 白块，V-7b900eb2）；
   - `FloatTabWindow` 用 `FloatingSessionForm`。
-- `FloatingSessionForm.cs`：`CreateParams` 带合成；`OnVisibleChanged` 同 MainForm 双向管理。
+- `FloatingSessionForm.cs`：**不设窗口级 `WS_EX_COMPOSITED`**（2026-12-19 改：删 `CreateParams` 与关合成逻辑，重绘交给 ChatFlow 自身合成；见 §4 末条）。
 - 非聊天窗（SettingsForm、LedgerForm、IterationForm、AboutForm、EvalReportForm、ExtensionEditForm、FindingDetailForm、ImagePickerForm、ModelPropsForm、NotificationsForm、PluginEditForm、RuleForm、TempCleanupForm、WorkspaceHarnessForm）各自 `CreateParams` 常驻 WS_EX_COMPOSITED。
 - 临时 bot 命令行切换参数（`--composed`/`--nobuffer`/`--noinherit`）**已移除**；ChatFlow 组件的 `DisableOwnDoubleBuffer` 静态开关**保留**（组件层）。
 
@@ -63,6 +63,11 @@
   让 `CreateParams` 重新执行（建窗时带 WS_EX_COMPOSITED），模拟「初始加载：建窗带合成 → 显示 → 关合成生效」那条路。
   `UiStyle.SetComposited` 的 RedrawWindow 恢复动作仍在（关合成后强制整窗重绘）。
 - 壳 0.1.204（双向管理 + RedrawWindow）实测：**首次显示不闪，但 Hide→Show 之后还是要闪** → RedrawWindow 恢复动作不足以撤销合成态，已换 RecreateHandle 方案。
+- **2026-12-19（源码已改、未换版未验）**：`FloatingSessionForm` 彻底去掉窗口级 `WS_EX_COMPOSITED`（删 `CreateParams` 与 `OnVisibleChanged` 里的关合成），只留 ChatFlow 自身那层合成。
+  依据：`ChatFlowControl.CreateParams` 一直自带 `WS_EX_COMPOSITED`（ChatFlowControl.cs:789-799），浮窗再带一层就是双重合成；
+  浮窗是「建窗带合成 → Show → 关合成」，与 MainForm 走同一条路却仍闪，怀疑关合成对已建浮窗不生效。
+  验法：换版后拖出会话浮窗，看拖出瞬间/之后是否还闪；不闪即坐实浮窗窗口级合成是闪源。
+  代价：浮窗首次 Show 的 showing 白块不再由窗口合成兜底（ChatFlow 自身合成仍在）。
 
 ## 5. 未决 / 下一步
 1. **本轮要验的**：双向管理 + `RedrawWindow` 恢复动作 **实测无效**（壳 0.1.204：首次显示不闪，Hide→Show 之后仍闪）。

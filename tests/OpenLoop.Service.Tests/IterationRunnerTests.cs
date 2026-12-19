@@ -510,12 +510,16 @@ namespace OpenLoop.Service.Tests
             // AOT 不能关裁剪，产物本身就是原生可执行文件
             Assert.DoesNotContain("-p:PublishTrimmed=false", aot);
             Assert.DoesNotContain("-p:PublishSingleFile=true", aot);
+            // ReadyToRun 与 AOT 互斥：原生角色保持关
+            Assert.Contains("-p:PublishReadyToRun=false", aot);
 
             // 壳是 WinForms，不能 AOT：同一形态下仍按自带框架发布
             string[] shell = Iteration.PublishArgs(Iteration.AotMode, "out", role: "shell");
             Assert.DoesNotContain("-p:OpenLoopAot=true", shell);
             Assert.Contains("-p:PublishSingleFile=true", shell);
             Assert.Equal("true", ArgAfter(shell, "--self-contained"));
+            // 壳是纯 JIT 应用：开 ReadyToRun 预编译启动路径，缩短冷启动
+            Assert.Contains("-p:PublishReadyToRun=true", shell);
         }
 
         private static string ArgAfter(string[] args, string name)

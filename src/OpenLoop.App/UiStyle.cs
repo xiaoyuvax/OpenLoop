@@ -39,9 +39,10 @@ namespace OpenLoop.App
 
         public static AppTheme Theme { get; private set; } = AppTheme.Light;
 
-        /// <summary>聊天窗（MainForm + 独立会话浮动窗）的 WS_EX_COMPOSITED 由动态开关（CreateParams 开 → OnShown 关 → Hide 开），
+        /// <summary>聊天窗（MainForm）的 WS_EX_COMPOSITED 由动态开关（CreateParams 开 → OnShown 关 → Hide 开），
         /// 见 <see cref="SetComposited"/>：WS_EX_COMPOSITED 与 ChatFlow 文字重绘不兼容（转移焦点/流式换行时闪烁），
         /// 只在显示那一瞬 + Hide 期间开合成治 showing 白块，显示后关防文字闪烁。
+        /// 独立会话浮动窗不设合成（建窗时带合成会让拖出后叠加闪烁且关不掉），见 FloatingSessionForm。
         /// 非聊天窗（设置窗/账本/迭代窗等）各自在 CreateParams 常驻 WS_EX_COMPOSITED 治整窗白块。</summary>
 
         private const int GWL_EXSTYLE = -20;
@@ -61,7 +62,7 @@ namespace OpenLoop.App
             => on ? (exStyle | WS_EX_COMPOSITED) : (exStyle & ~WS_EX_COMPOSITED);
 
         /// <summary>运行时开关窗口 WS_EX_COMPOSITED（P/Invoke 改 ExStyle，非反射、AOT 安全）。
-        /// 用于聊天窗（MainForm / 独立会话浮动窗）「首次打开合成治白块、运行中非合成防 ChatFlow 文字闪烁」：
+        /// 用于聊天窗 MainForm「首次打开合成治白块、运行中非合成防 ChatFlow 文字闪烁」：
         ///   · CreateParams 开：首次打开用合成显示，不露 showing 白块；
         ///   · 首次显示后 OnVisibleChanged 延迟关一次：显示完切回非合成，ChatFlow 文字/换行/流式重绘不再被合成干扰；
         ///   · 之后 Hide→Show 不再碰 ExStyle（实测：运行时 SetWindowLong 加回 WS_EX_COMPOSITED 后，再关不生效——
