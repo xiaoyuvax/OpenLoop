@@ -1,7 +1,7 @@
 # 设计：WinForms 壳的闪白 / ChatFlow 闪烁排查存档（会话接续用）
 
-> 状态：**未完结**。这是排查过程的「问题前后事实」存档，供会话被压缩后接续用（日期 2026-12-18）。
-> 当前壳：0.1.203、ChatFlow 0.1.101。
+> 状态：**已解决（2026-12-19 换版实测通过）**。定案方案：显示瞬间用 DWM cloak 遮挡（`UiStyle.CloakOnShow`）+ ChatFlow 自身 `WS_EX_COMPOSITED`；聊天窗不再设窗口级 `WS_EX_COMPOSITED`。见 §4 末条、§5 第 0 条。
+> 失败路线与证据保留在 §4/§5，避免重复踩。
 > 关联：`docs/ARCHITECTURE.md`、`docs/DESIGN-BOT-MODE.md`，源码 `src/OpenLoop.App/UiStyle.cs`、`MainForm.cs`、`FloatingSessionForm.cs`，
 > ChatFlow 组件 `D:\PUB\OpenLoop\src\ChatFlow`（`ChatFlowControl.cs`、`ChatMessageRow.cs`）。
 
@@ -33,7 +33,7 @@
 ### 2.3 运行时观察工具
 - `MainForm.CompositedExStyle()`（`[PuppetAction]`）→ 返回主窗体当前 ExStyle；含 `0x02000000` = 合成开。
   实测：启动后 0x50100（合成位 0 = 关）。UI 实测用 Puppet `invoke MainForm CompositedExStyle []`。
-- ChatFlow 侧改动已有测试钉住：`tests/OpenLoop.App.Tests/WithCompositedTests.cs`（`UiStyle.WithComposited` 位逻辑，5 例）。
+- 方案已有测试钉住：`tests/OpenLoop.App.Tests/CloakLifecycleTests.cs`（`UiStyle.CloakLifecycle` 状态机，9 例；DWM 属性与句柄部分由换版后 Puppet `Cloaked()` 核验）。
 
 ### 2.4 ChatFlow 自身的防抖改动（已进 ChatFlow 0.1.100/0.101）
 - `ChatFlowControl.PlaceRow`：`Relayout` 两处 `SetBounds` 改为 bounds 没变就跳过（WinForms SetBounds 即使值不变也 Invalidate → FCTB 重绘闪 → 「新 FCTB 出现时上方 FCTB 闪」）。
@@ -44,18 +44,21 @@
 ## 3. 当前代码状态（2026-12-19 最后一版：DWM cloak）
 
 - `UiStyle.cs`：
-  - `WithComposited(long, bool)`、`ExStyleOf(Control)` 保留（单测钉位逻辑 / Puppet 诊断）；
-  - **DWM cloak**：`CloakOnShow(Form)` —— 建句柄即 cloak；`VisibleChanged(显示)`/`Shown` 里 `BeginInvoke` 先 `Invalidate(true)` + `RedrawWindow(RDW_INVALIDATE|ERASE|FRAME|ALLCHILDREN|UPDATENOW)` 同步画完整窗树，再 `DwmSetWindowAttribute(DWMWA_CLOAK,0)` 揭开；隐藏时重新 cloak；排队期间又隐藏则保持遮住。`IsCloaked` / `SetCloak` 为其辅助；
+  - `ExStyleOf(Control)` 保留（Puppet 诊断 `CompositedExStyle()`）；旧 `WithComposited`/`SetComposited` 已删；
+  - **DWM cloak**：`CloakOnShow(Form)` —— 建句柄即 cloak；`VisibleChanged(显示)`/`Shown` 里 `BeginInvoke` 先 `Invalidate(true)` + `RedrawWindow(RDW_INVALIDATE|ERASE|FRAME|ALLCHILDREN|UPDATENOW)` 同步画完整窗树，再 `DwmSetWindowAttribute(DWMWA_CLOAK,0)` 揭开；隐藏时重新 cloak；排队期间又隐藏则保持遮住。`IsCloaked` / `SetCloak` 为其辅助；状态转移在 `CloakLifecycle`（纯逻辑，`tests/OpenLoop.App.Tests/CloakLifecycleTests.cs` 9 例钉住）；
   - 旧的 `SetComposited`（运行时 SetWindowLong 开关合成）与其 P/Invoke **已删除**（实测撤不掉合成态，方案废弃）。
 - `MainForm.cs`：
   - `CreateParams` **不再带 WS_EX_COMPOSITED**（只补 WS_THICKFRAME/WS_MAXIMIZEBOX）；构造里 `UiStyle.CloakOnShow(this)`；
   - `OnVisibleChanged`/`_compositedClosedOnce`（合成动态开关）**已删除**；
-  - `ShowFromTray`：Show/Activate 后 `Invalidate(true); Update();`（V-7b900eb2）；
+  - `ShowFromTray`：Show/Activate 后 `Invalidate(true); Update();`（缩小无合成时的 showing 空窗，cloak 之外的第二层兜底）；
   - `FloatTabWindow` 用 `FloatingSessionForm`，Show 前 `UiStyle.CloakOnShow(form)`；
   - Puppet 诊断：`CompositedExStyle()`（应恒为无合成位）、`Cloaked()`（正常显示后应为 false）。
 - `FloatingSessionForm.cs`：**不设窗口级 `WS_EX_COMPOSITED`**，只靠 `CloakOnShow`；`Cloaked()` PuppetAction 同主窗。
-- 非聊天窗（SettingsForm、LedgerForm、IterationForm、AboutForm、EvalReportForm、ExtensionEditForm、FindingDetailForm、ImagePickerForm、ModelPropsForm、NotificationsForm、PluginEditForm、RuleForm、TempCleanupForm、WorkspaceHarnessForm）各自 `CreateParams` 常驻 WS_EX_COMPOSITED。
+- **SettingsForm（2026-12-19 用户反馈 Tab 内列表滚动频繁闪，同 ChatFlow 类问题）**：去掉窗口级 `CreateParams` WS_EX_COMPOSITED，构造里改挂 `UiStyle.CloakOnShow(this)`；加 `CompositedExStyle()` / `Cloaked()` Puppet 诊断（应无合成位、显示后 cloak=false）。
+- **其余窗口全量迁移（2026-12-19，用户要求「凡用 WS_EX_COMPOSITED 的都改」）**：LedgerForm、IterationForm、AboutForm、EvalReportForm、ExtensionEditForm、FindingDetailForm、ImagePickerForm、ModelPropsForm、NotificationsForm、PluginEditForm、RuleForm、TempCleanupForm、WorkspaceHarnessForm 全部删掉 `CreateParams` 的 WS_EX_COMPOSITED，构造里改挂 `UiStyle.CloakOnShow(this)`。
+  至此 `src/OpenLoop.App` 下已无 `cp.ExStyle |= 0x02000000`（仅 ChatFlow 控件自身保留，见上）。
 - 临时 bot 命令行切换参数（`--composed`/`--nobuffer`/`--noinherit`）**已移除**；ChatFlow 组件的 `DisableOwnDoubleBuffer` 静态开关**保留**（组件层）。
+- 其余三个 `CreateParams`（`ImprovePick`、`InfoTipWindow`、`ShellRestartBanner`）只设层级/工具窗/阴影样式，本就不带 `WS_EX_COMPOSITED`，未改。
 
 ## 4. 当前效果（用户实测，2026-12-18 末轮）
 - 「只在首次显示后关一次合成、之后 Hide→Show 不再碰 ExStyle」那版（壳 0.1.203）：
@@ -76,22 +79,22 @@
   附带确认：深色主题下窗口类背景刷实测已是纯黑（`#000000`，`SystemColors.Control=#202020`），「擦底色擦出白」这条路排除。
 - 结论：**「显示瞬间背景闪白」与 ChatFlow 无关，也不由窗口底色造成**；它只被「窗口级合成」掩盖（合成期间整帧原子贴出），
   而窗口级合成又会让 ChatFlow 文字闪 —— 这才是真正要解的死结。下一步只能定位「首帧白源」本身（哪一层在窗口可见后、内容画上之前画了白）。
-- **2026-12-19（源码已改、已构建、未换版未验）**：回退 ChatFlow 的 `CreateParams`（恢复 `WS_EX_COMPOSITED`，版本 0.1.102 → **0.1.103**，止抖动）；
+- **2026-12-19（已换版实测通过）**：回退 ChatFlow 的 `CreateParams`（恢复 `WS_EX_COMPOSITED`，版本 0.1.102 → **0.1.103**，止抖动）；
   壳侧改走 **DWM cloak**：`UiStyle.CloakOnShow(form)` 建句柄时 cloak、显示后 `BeginInvoke` 先 `RedrawWindow(UPDATENOW)` 同步画完整窗树再解除 cloak、隐藏时重新 cloak；
   接入 `MainForm` 构造与 `FloatingSessionForm`（`FloatTabWindow` 在 Show 前挂）；并加 `Cloaked()` PuppetAction 供换版后核验（显示完应为 false）。
   思路：cloak 期间窗口不参与 DWM 合成，用户看不到未绘制帧；解除时已是一张画好的帧，最差也是黑不是白，且不常驻合成不影响 ChatFlow 运行中重绘。
+  **结果（用户实测）**：深色主题背景闪白消失，ChatFlow 也不抖；Puppet `Cloaked()` 读回 `false`（遮罩正常解除，窗口未卡住）。
+  → 这是本问题的**定案方案**：显示瞬间的未绘制帧用 DWM cloak 遮，不用窗口级 `WS_EX_COMPOSITED`。
 
 ## 5. 未决 / 下一步
-0. **当前源码（已构建，未换版实测）**：ChatFlow 已恢复 0.1.103（`WS_EX_COMPOSITED` 回来，止抖动）；壳新增 DWM cloak（`UiStyle.CloakOnShow`，MainForm + FloatingSessionForm）。
-   换版后验：①深色主题下主窗打开/隐藏恢复是否还闪白；②拖出会话浮窗是否闪白；③ChatFlow 滚动/流式是否还有抖动；④Puppet 读 `Cloaked()` 应为 false。
-1. **本轮要验的**：双向管理 + `RedrawWindow` 恢复动作 **实测无效**（壳 0.1.204：首次显示不闪，Hide→Show 之后仍闪）。
-   → 已改 **Hide 时 `RecreateHandle()` 重走建窗**（MainForm + FloatingSessionForm）。换版后验：①首次显示后不闪；
-   ②Hide→Show 恢复不闪白；③Hide→Show 之后运行（转移焦点/新 FCTB/滚动）仍不闪；④`CompositedExStyle()` 读出合成位 0。
-2. **若 RecreateHandle 也不成/有副作用**：Check 是否 `RecreateHandle` 真的重走了 CreateParams（带合成）；风险：主窗体重建句柄会波及子控件/WebView2(BrowserView)/Puppet 等。
-3. 验证「初始加载不闪白」是否真由合成造成（曾临时注释 CreateParams 合成做对照，已恢复）。
+0. **已定案**：DWM cloak（`UiStyle.CloakOnShow`，MainForm + FloatingSessionForm）+ ChatFlow 0.1.103 自身 `WS_EX_COMPOSITED`。
+   核验项 V-9e4d9742 已 verified。以下 1-3 条是失败路线的存档，不要再走。
+1. ~~双向管理 + `RedrawWindow` 恢复动作~~ **实测无效**（壳 0.1.204：首次显示不闪，Hide→Show 之后仍闪）。
+2. ~~`RecreateHandle()` 重走建窗~~ 有异常中间状态、仍闪，已回退；且重建主窗句柄会波及子控件/WebView2(BrowserView)/Puppet。
+3. ~~窗口级 `WS_EX_COMPOSITED`（建窗带、显示后关）~~ 会让 ChatFlow 文字闪，且运行时去位撤不掉合成态。
 4. 回归核验项（`.openloop/loop/`）：
-   - **V-09316c76**（open）：合成只在首次显示后关一次、Hide→Show 不再碰 ExStyle——首次显示不闪已验证，Hide→Show 待验；
-   - **V-7b900eb2**（缩 showing 白块：Show 后 Invalidate+Update）；
+   - **V-9e4d9742**（verified）：DWM cloak 方案换版实测通过（深色无白闪、ChatFlow 不抖、`Cloaked()=false`）；
+   - **V-09316c76**（dropped）、**V-7b900eb2**（dropped）：随旧合成方案一并作废，不再核验；
    - **V-37b35688**（visual/manual/open）：PlaceRow + OnRowFocused 防抖；
    - V-1a706de1 / V-774343e8 / V-204bf78f / V-2073f8e0 / V-d74be5de(verified) / V-fd1081b7(verified) / V-e47ff068 等历史项。
 

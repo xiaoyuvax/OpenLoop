@@ -15,17 +15,6 @@ namespace OpenLoop.App
     /// </summary>
     public partial class AboutForm : Form
     {
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 期间白块（无 ChatFlow/WebView2，无副作用；CreateParams override 非反射，AOT 安全）。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         private bool _rollingBack;
         private bool _pulling;
 
@@ -38,6 +27,7 @@ namespace OpenLoop.App
         public AboutForm()
         {
             InitializeComponent();
+            UiStyle.CloakOnShow(this);
             Initialize();
         }
 

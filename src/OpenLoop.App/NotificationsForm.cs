@@ -3,17 +3,6 @@ namespace OpenLoop.App
     /// <summary>通知记录：按时间列成表格（时间 / 级别 / 来源会话 / 标题 / 消息）；双击或右键菜单回到来源会话。</summary>
     internal sealed partial class NotificationsForm : Form
     {
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 白块（无 ChatFlow/WebView2，无兼容副作用；非反射 AOT 安全）。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         private static NotificationsForm _open;
 
         private readonly List<NotificationRow> _rows = [];
@@ -39,6 +28,7 @@ namespace OpenLoop.App
         public NotificationsForm()
         {
             InitializeComponent();
+            UiStyle.CloakOnShow(this);
             Icon = UiIcons.App;
             _table.CellHover += (_, e) => _hoverRow = (e?.RowIndex ?? 0) - 1;
             _table.CellDoubleClick += OnCellDoubleClick;

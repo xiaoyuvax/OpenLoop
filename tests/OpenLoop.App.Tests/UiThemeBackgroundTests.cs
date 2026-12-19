@@ -55,7 +55,9 @@ namespace OpenLoop.App.Tests
 
                 UiStyle.InheritDefaultBackColor(form);
 
-                Assert.Equal(Surface, container.BackColor);
+                // 不断言写死的深色值：测试里没调 UiStyle.Apply，Surface 仍是当前主题（默认浅色=白）。
+                // 契约是「继承主题色」，所以拿 UiStyle.Surface 断言，主题变了也成立。
+                Assert.Equal(UiStyle.Surface, container.BackColor);
             });
         }
 
@@ -70,7 +72,7 @@ namespace OpenLoop.App.Tests
                 var later = new TableLayoutPanel { BackColor = Control.DefaultBackColor };
                 form.Controls.Add(later);
 
-                Assert.Equal(Surface, later.BackColor);
+                Assert.Equal(UiStyle.Surface, later.BackColor);
             });
         }
     }

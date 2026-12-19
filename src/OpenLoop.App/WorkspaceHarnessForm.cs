@@ -10,17 +10,6 @@ namespace OpenLoop.App
     /// </summary>
     internal sealed partial class WorkspaceHarnessForm : Form
     {
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 白块（无 ChatFlow/WebView2，无兼容副作用；非反射 AOT 安全）。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         /// <summary>表格一行（Table 按属性名取值；On 由 Render 画成徽标）。</summary>
         internal sealed record ObjectRow(HarnessItem Item)
         {
@@ -53,6 +42,7 @@ namespace OpenLoop.App
         {
             _workspace = workspace ?? "";
             InitializeComponent();
+            UiStyle.CloakOnShow(this);
             Icon = UiIcons.App;
             Disposed += (_, _) => _client?.Dispose();
             BuildPages();

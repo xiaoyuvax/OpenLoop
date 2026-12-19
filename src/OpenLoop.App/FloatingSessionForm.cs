@@ -5,8 +5,11 @@ namespace OpenLoop.App
 {
     /// <summary>
     /// 独立会话浮动窗口（拖出 tab 页的会话/平铺/表格/关系视图）。承载 ChatFlow。
-    /// 不开窗口级 WS_EX_COMPOSITED：实测拖出后整窗合成与 ChatFlow 自身合成叠加会闪，建窗时带合成也压不住
-    /// （运行时关合成对已建窗口不生效），故这里完全不设，重绘交给 ChatFlow 自己的合成。
+    /// 与 MainForm 同一套方案（定案见 docs/DESIGN-CHATFLOW-FLICKER.md）：
+    /// · 不开窗口级 WS_EX_COMPOSITED —— 它会让 ChatFlow 文字/流式重绘闪，且运行时去位撤不掉合成态；
+    /// · 显示瞬间的露白由 UiStyle.CloakOnShow 的 DWM cloak 遮挡（MainForm.FloatTabWindow 在 Show 前注册：
+    ///   建句柄即遮住，Show 后同步重绘完整窗树再揭开；隐藏时重新遮上）；
+    /// · ChatFlow 控件自身保留 WS_EX_COMPOSITED，只管控件内虚拟化行合成（去掉会抖）。
     /// </summary>
     internal sealed class FloatingSessionForm : Form, IPuppet
     {

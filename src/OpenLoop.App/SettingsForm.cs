@@ -3,6 +3,7 @@ using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Skills;
 using OpenLoop.Core.Store;
 using Puppet.Core;
+using Puppet.Core.AppAgent;
 
 namespace OpenLoop.App
 {
@@ -66,17 +67,12 @@ namespace OpenLoop.App
         private OpenLoop.Service.Web.LoopApiClient _loopClient;
         private OpenLoop.Service.Web.LoopApiClient Loop => _loopClient ??= new OpenLoop.Service.Web.LoopApiClient();
 
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除打开时「showing 期间先露未绘制白块再逐控件画」的闪白。
-        /// 本窗体无 WebView2/复杂自绘控件，无 WS_EX_COMPOSITED 的兼容副作用。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
+        /// <summary>读设置窗体当前 ExStyle（含 WS_EX_COMPOSITED 位），供运行时确认已不带窗口级合成。</summary>
+        [PuppetAction(Desc = "读设置窗体当前扩展样式 ExStyle（含 WS_EX_COMPOSITED 位 0x2000000 即合成开）")]
+        public long CompositedExStyle() => UiStyle.ExStyleOf(this);
+
+        [PuppetAction(Desc = "读设置窗体 DWM cloak 状态（true=仍被遮住；正常显示后应为 false）")]
+        public bool Cloaked() => UiStyle.IsCloaked(this);
 
         public SettingsForm(AppSettings source, string workspace = "",
             IReadOnlyList<StatsSessionOption> statsSessions = null, bool workspaceOnly = false)
@@ -86,6 +82,9 @@ namespace OpenLoop.App
             _workspaceOnly = workspaceOnly;
             _statsSessions = statsSessions ?? [];
             InitializeComponent();
+            // 同 MainForm（docs/DESIGN-CHATFLOW-FLICKER.md）：不设窗口级 WS_EX_COMPOSITED——会让 AntdUI.Table 等
+            // 自绘列表滚动/重绘闪（同 ChatFlow），且运行时去位撤不掉合成态；显示瞬间的露白改由 DWM cloak 遮挡。
+            UiStyle.CloakOnShow(this);
             BuildChannelRows();
             // 容器（TableLayoutPanel/FlowLayoutPanel/TabPage）默认是系统 Control 浅灰，不继承父色：
             // 深色主题下它先刷出来、随后才被子控件盖住，看起来就是 resize 闪白。建完动态控件立刻按父色铺一遍。

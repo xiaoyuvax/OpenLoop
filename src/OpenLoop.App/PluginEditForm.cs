@@ -9,17 +9,6 @@ namespace OpenLoop.App
     /// </summary>
     internal sealed partial class PluginEditForm : Form
     {
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 白块（无 ChatFlow/WebView2，无兼容副作用；非反射 AOT 安全）。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         private readonly string _workspace;
         private readonly PluginStore.Item _item;
         private readonly bool _creating;
@@ -31,6 +20,7 @@ namespace OpenLoop.App
             _item = _creating ? new PluginStore.Item() : PluginStore.ReadRaw(dir);
 
             InitializeComponent();
+            UiStyle.CloakOnShow(this);
             Text = Localization.T(_creating ? "PluginAddTitle" : "PluginEditTitle");
             _lblNote.Text = _creating
                 ? string.Format(Localization.T("PluginNoteCreate"), PluginStore.RootFor(workspace) + Path.DirectorySeparatorChar + "<id>")

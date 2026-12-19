@@ -189,7 +189,7 @@ namespace OpenLoop.App
             _settingsChanged = OnSettingsChanged;
             SettingsMan.Changed += _settingsChanged;
             DoubleBuffered = true;   // 拖动缩放时整窗重画走后台缓冲，少一层闪烁
-            UiStyle.CloakOnShow(this);   // 显示前遮住、首帧画完再揭开：治 showing / Hide→Show 露白
+            UiStyle.CloakOnShow(this);   // 定案：显示瞬间 DWM cloak 遮住、首帧同步重绘后揭开，治露白（不用窗口级 WS_EX_COMPOSITED，见 UiStyle.cs）
             Icon = UiIcons.App;
             // Bot 形态：主窗体只当宿主（消息循环/会话/托盘），唯一可见窗口是浮出的会话窗（§5.1 单窗口）
             ShowInTaskbar = !botMode;
@@ -2251,8 +2251,10 @@ namespace OpenLoop.App
             {
                 var cp = base.CreateParams;
                 cp.Style |= 0x00040000 | 0x00010000;   // WS_THICKFRAME | WS_MAXIMIZEBOX
-                // 不设 WS_EX_COMPOSITED：整窗合成会让 ChatFlow 文字/流式重绘闪，且运行时去位撤不掉合成态。
-                // 显示瞬间的白块由 UiStyle.CloakOnShow 的 DWM cloak 遮挡（首帧画完再揭开），不靠合成。
+                // 不设窗口级 WS_EX_COMPOSITED（定案见 docs/DESIGN-CHATFLOW-FLICKER.md）：
+                // 它会让 ChatFlow 文字/流式重绘闪，且运行时去位撤不掉已建立的合成态（Hide→Show 后仍像合成常驻）。
+                // 显示瞬间的露白由 UiStyle.CloakOnShow 的 DWM cloak 遮挡（建句柄/隐藏时遮住，显示后同步重绘完整窗树再揭开），
+                // 不靠窗口级合成；ChatFlow 控件自身的 WS_EX_COMPOSITED 保留（只管控件内虚拟化行合成，去掉会抖）。
                 return cp;
             }
         }
@@ -2548,9 +2550,8 @@ namespace OpenLoop.App
             Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
-            // 运行中已是非合成态（WS_EX_COMPOSITED 在首次显示后关掉，防 ChatFlow 文字闪）：Hide→Show 恢复时
-            // 没有合成治 showing 白块，会露一下未绘制白区。Show 后立刻强制同步整窗重绘（Update 走 WM_PAINT 同步），
-            // 把白块窗口缩到最短——不用合成，所以不会让文字重新闪。
+            // 显示瞬间已由 UiStyle.CloakOnShow 的 DWM cloak 遮住（首帧同步重绘后揭开）；这里再强制同步整窗重绘一次，
+            // 保证恢复时露出的就是完整帧（不用窗口级合成，所以不会让 ChatFlow 文字闪）。
             Invalidate(true);
             Update();
         }
@@ -4671,7 +4672,7 @@ namespace OpenLoop.App
                 case SessionGrid g: g.SetActive(true); break;
                 case SessionGraphView g: g.SetActive(true); break;
             }
-            UiStyle.CloakOnShow(form);   // 同主窗体：显示前遮住、首帧画完再揭开
+            UiStyle.CloakOnShow(form);   // 同主窗体：显示瞬间 DWM cloak 遮住、首帧同步重绘后揭开
             form.Show();
             if (wasSelected) _tabs.SelectTab(_overviewPage);
             RefreshOverview();

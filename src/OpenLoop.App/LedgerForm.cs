@@ -168,21 +168,10 @@ namespace OpenLoop.App
             if (tab > 0 && tab < _tabs.Pages.Count) _tabs.SelectedIndex = tab;
         }
 
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除打开时「showing 期间先露未绘制白块再逐控件画」的闪白。
-        /// 本窗体无 WebView2/复杂自绘控件，无 WS_EX_COMPOSITED 的兼容副作用。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         public LedgerForm()
         {
             InitializeComponent();
+            UiStyle.CloakOnShow(this);
             // 容器（TableLayoutPanel/FlowLayoutPanel/TabPage）与 AntdUI 控件默认是系统 Control 浅底，不继承父色：
             // 深色主题下打开窗体首帧先露浅色轮廓、随后才被重绘覆盖成深色（打开闪白）。显示前按父色铺一遍。
             UiStyle.InheritDefaultBackColor(this);

@@ -9,22 +9,12 @@ namespace OpenLoop.App
     /// </summary>
     internal sealed partial class FindingDetailForm : Form
     {
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 白块（无 ChatFlow/WebView2，无兼容副作用；非反射 AOT 安全）。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         private static FindingDetailForm _open;
 
         private FindingDetailForm()
         {
             InitializeComponent();
+            UiStyle.CloakOnShow(this);
             Icon = UiIcons.App;
         }
 

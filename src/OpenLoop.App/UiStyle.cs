@@ -39,22 +39,24 @@ namespace OpenLoop.App
 
         public static AppTheme Theme { get; private set; } = AppTheme.Light;
 
-        /// <summary>聊天窗（MainForm / FloatingSessionForm）一律不设 WS_EX_COMPOSITED：它与 ChatFlow 文字重绘不兼容
-        /// （转移焦点/流式换行时闪烁），且运行时去位撤不掉已建立的合成态。显示瞬间的白块改由 <see cref="CloakOnShow"/>
-        /// 的 DWM cloak 遮挡（首帧画完再揭开）。
-        /// 非聊天窗（设置窗/账本/迭代窗等）各自在 CreateParams 常驻 WS_EX_COMPOSITED 治整窗白块。</summary>
+        /// <summary>壳里所有窗口一律不设窗口级 WS_EX_COMPOSITED（2026-12-19 全量迁移）：
+        /// ① 它与自绘内容的重绘路径不兼容——ChatFlow 文字/流式换行闪，AntdUI.Table/CheckedListBox 等列表滚动也频繁闪；
+        /// ② 运行时用 SetWindowLong 去位撤不掉已建立的合成态，Hide→Show 后行为仍像合成常驻。
+        /// 显示瞬间的露白改由 <see cref="CloakOnShow"/> 的 DWM cloak 遮挡（建句柄/隐藏时遮住，切回显示后
+        /// 同步重绘完整窗树再揭开），cloak 期间窗口不参与 DWM 合成、用户看不到未绘制帧；揭开时已是完整一帧，
+        /// 最差也只是黑、不会白，且只在显示瞬间生效，不影响运行中重绘。
+        /// ChatFlow 控件自身仍保留 WS_EX_COMPOSITED（见 ChatFlowControl.CreateParams）：它只影响控件内虚拟化行合成，
+        /// 去掉会让行复用/搬移抖动回归（ChatFlow 0.1.102 实测）。
+        /// 接入点：MainForm / FloatingSessionForm / SettingsForm / LedgerForm / IterationForm / AboutForm /
+        /// EvalReportForm / ExtensionEditForm / FindingDetailForm / ImagePickerForm / ModelPropsForm /
+        /// NotificationsForm / PluginEditForm / RuleForm / TempCleanupForm / WorkspaceHarnessForm。</summary>
 
         private const int GWL_EXSTYLE = -20;
-        private const int WS_EX_COMPOSITED = 0x02000000;
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
         private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
 
-        /// <summary>位运算纯函数：把 ExStyle 里的 WS_EX_COMPOSITED 位置 on/off。抽出来便于单测钉住位逻辑。</summary>
-        internal static long WithComposited(long exStyle, bool on)
-            => on ? (exStyle | WS_EX_COMPOSITED) : (exStyle & ~WS_EX_COMPOSITED);
-
-        /// <summary>读窗口当前 ExStyle（含 WS_EX_COMPOSITED 位），供 Puppet 运行时确认合成开关状态。</summary>
+        /// <summary>读窗口当前 ExStyle（含 WS_EX_COMPOSITED 位），供 Puppet 运行时确认聊天窗未带窗口级合成。</summary>
         internal static long ExStyleOf(Control control)
         {
             if (control == null || !control.IsHandleCreated) return 0;
@@ -97,20 +99,34 @@ namespace OpenLoop.App
             catch { return false; }
         }
 
-        /// <summary>窗口显示前用 DWM cloak 遮住、首帧画完再揭开。
-        /// 深色主题下「窗口已可见、内容还没画上」那一帧露白（与窗口底色无关，底色实测已是纯黑；
-        /// 白来自合成/子控件首帧）。遮住后不露未绘制帧，揭开时已是一张画好的帧——最差也只是黑，不会白。
-        /// 隐藏时重新遮上，治 Hide→Show 的白块；只在显示瞬间起作用，不影响运行中重绘（ChatFlow 不闪）。</summary>
+        /// <summary>窗口显示瞬间用 DWM cloak 遮住、首帧完整绘制后再揭开（治「窗口已可见、内容还没画上」的露白帧）。
+        /// 方案说明（2026-12-19 换版实测通过，见 docs/DESIGN-CHATFLOW-FLICKER.md）：
+        /// · 为什么不用窗口级 WS_EX_COMPOSITED：它会让整窗常驻离屏合成，与 ChatFlow 文字重绘冲突（转移焦点/流式换行闪），
+        ///   且运行时 SetWindowLong 去位撤不掉已建立的合成态（Hide→Show 后行为仍像合成常驻）；
+        /// · DWM cloak（DWMWA_CLOAK）让窗口在遮住期间不参与 DWM 合成，用户看不到未绘制帧；解除前先用
+        ///   Invalidate(true) + RedrawWindow(...UPDATENOW) 同步画完整窗树，揭开时就是一张完整帧——最差也是黑不是白；
+        ///   cloak 只在显示瞬间生效，不常驻合成，不影响运行中重绘与 ChatFlow；
+        /// · 隐藏（含 Hide→Show 循环）时重新遮上，下次显示同一路径揭开；排队解除期间又隐藏则保持遮住、排队作废，
+        ///   等下次显示重新排队。状态转移抽在 <see cref="CloakLifecycle"/>（纯逻辑，单测钉住）。
+        /// 调用点：MainForm / FloatingSessionForm / SettingsForm / LedgerForm / IterationForm / AboutForm / EvalReportForm /
+        /// ExtensionEditForm / FindingDetailForm / ImagePickerForm / ModelPropsForm / NotificationsForm / PluginEditForm /
+        /// RuleForm / TempCleanupForm / WorkspaceHarnessForm 各自构造（浮窗在 Show 前注册）；壳里所有窗口都不设窗口级 WS_EX_COMPOSITED。
+        /// 注册时句柄若已建（HandleCreated 不会再触发）且窗口不可见，会立刻补遮一次。</summary>
         internal static void CloakOnShow(Form form)
         {
             if (form == null) return;
-            bool cloaked = false;
+            var lifecycle = new CloakLifecycle();
+
+            void Cloak()
+            {
+                if (SetCloak(form, true)) lifecycle.OnCloaked();
+            }
 
             void Uncloak()
             {
-                if (!cloaked || form.IsDisposed || !form.IsHandleCreated) return;
-                // 排队期间窗口又被藏起来：保持遮住，等下次显示再揭开
-                if (!form.Visible) return;
+                if (form.IsDisposed || !form.IsHandleCreated) return;
+                // 排队期间又被藏起来：保持遮住，等下次显示再揭开
+                if (!lifecycle.CanUncloak(form.Visible)) return;
                 // 先把整窗树同步重绘完，再交给 DWM 显示：揭开时就是完整一帧
                 try
                 {
@@ -119,12 +135,7 @@ namespace OpenLoop.App
                         RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
                 }
                 catch { }
-                if (SetCloak(form, false)) cloaked = false;
-            }
-
-            void Cloak()
-            {
-                if (SetCloak(form, true)) cloaked = true;
+                lifecycle.OnUncloakAttempt(SetCloak(form, false));
             }
 
             void ScheduleUncloak()
@@ -136,20 +147,23 @@ namespace OpenLoop.App
             form.HandleCreated += (_, _) =>
             {
                 Cloak();
-                if (form.Visible) ScheduleUncloak();
+                if (lifecycle.OnHandleCreated(form.Visible)) ScheduleUncloak();
             };
             form.VisibleChanged += (_, _) =>
             {
                 if (!form.Visible)
                 {
+                    lifecycle.OnVisibleChanged(false);
                     Cloak();
                     return;
                 }
                 // 显示消息处理完再揭开；Uncloak 会先同步画完整窗树，避免揭开时子控件还没画
-                ScheduleUncloak();
+                if (lifecycle.OnVisibleChanged(true)) ScheduleUncloak();
             };
-            form.Shown += (_, _) => ScheduleUncloak();
-            form.Disposed += (_, _) => cloaked = false;
+            form.Shown += (_, _) => { if (lifecycle.OnShown()) ScheduleUncloak(); };
+            form.Disposed += (_, _) => lifecycle.OnDisposed();
+            // 注册时句柄已建（HandleCreated 不会再触发）：此刻不可见就补遮，显示事件仍会走揭开路径
+            if (form.IsHandleCreated && !form.Visible) Cloak();
         }
 
         /// <summary>路径只显示末段（盘符根保留原样）；完整路径放 tooltip。</summary>
@@ -422,6 +436,73 @@ namespace OpenLoop.App
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
             if (selected) e.DrawFocusRectangle();
+        }
+    }
+
+    /// <summary>
+    /// DWM cloak 生命周期状态机（纯逻辑，不碰窗口句柄；P/Invoke 由 <see cref="UiStyle.CloakOnShow"/> 执行）。
+    /// 钉住的状态转移：
+    /// · 建句柄后 Cloak 成功 → Cloaked=true；若当时可见 → 排队解除（UncloakPending=true）；
+    /// · VisibleChanged 显示：已遮住才排队；Shown：已遮住才排队（两者重复触发不会重复解除——回调里 CanUncloak 再判）；
+    /// · VisibleChanged 隐藏：UncloakPending 清掉（排队回调作废），调用方重新 Cloak 遮住；
+    /// · 解除回调执行时 CanUncloak(visible) = Cloaked &amp;&amp; UncloakPending &amp;&amp; visible；
+    ///   解除成功 → Cloaked=false；解除失败 → 保持 Cloaked=true（下次显示再试）；
+    /// · Dispose → 两个标志清零。
+    /// </summary>
+    internal sealed class CloakLifecycle
+    {
+        internal bool Cloaked { get; private set; }
+        internal bool UncloakPending { get; private set; }
+
+        /// <summary>SetCloak(true) 成功后调用：进入已遮住状态，旧排队作废。</summary>
+        internal void OnCloaked()
+        {
+            Cloaked = true;
+            UncloakPending = false;
+        }
+
+        /// <summary>句柄创建（Cloak 之后调用）：可见则排队解除，返回是否要排。</summary>
+        internal bool OnHandleCreated(bool visible)
+        {
+            UncloakPending = Cloaked && visible;
+            return UncloakPending;
+        }
+
+        /// <summary>可见性变化：隐藏时排队作废（返回 false，调用方重新 Cloak）；显示且已遮住时排队解除。</summary>
+        internal bool OnVisibleChanged(bool visible)
+        {
+            if (!visible)
+            {
+                UncloakPending = false;
+                return false;
+            }
+            if (!Cloaked) return false;
+            UncloakPending = true;
+            return true;
+        }
+
+        /// <summary>Shown：已遮住则排队解除。</summary>
+        internal bool OnShown()
+        {
+            if (!Cloaked) return false;
+            UncloakPending = true;
+            return true;
+        }
+
+        /// <summary>解除回调现在能不能执行：仍遮住、排队有效、且窗口仍可见。</summary>
+        internal bool CanUncloak(bool visible) => Cloaked && UncloakPending && visible;
+
+        /// <summary>解除尝试结束（removed=SetCloak(false) 是否成功）：清排队，成功才离开已遮住状态。</summary>
+        internal void OnUncloakAttempt(bool removed)
+        {
+            UncloakPending = false;
+            if (removed) Cloaked = false;
+        }
+
+        internal void OnDisposed()
+        {
+            Cloaked = false;
+            UncloakPending = false;
         }
     }
 }

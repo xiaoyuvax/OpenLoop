@@ -3,17 +3,6 @@ namespace OpenLoop.App
     /// <summary>单个模型的属性页；返回值交给设置页写进逐模型覆盖。</summary>
     public partial class ModelPropsForm : Form
     {
-        /// <summary>WS_EX_COMPOSITED：整窗离屏合成后再显示，消除 showing 白块（无 ChatFlow/WebView2，无兼容副作用；非反射 AOT 安全）。</summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
-
         /// <summary>下拉里的常用窗口；第一项 0 表示自动。</summary>
         private static readonly (string Label, int Value)[] Choices =
         [
@@ -37,7 +26,11 @@ namespace OpenLoop.App
 
         private string _autoText = "";
 
-        public ModelPropsForm() => InitializeComponent();
+        public ModelPropsForm()
+        {
+            InitializeComponent();
+            UiStyle.CloakOnShow(this);
+        }
 
         /// <summary>模型 id、显示名称、已保存的上下文覆盖、类型；autoLimit 是当前自动解析出来的值。</summary>
         public void Initialize(string modelId, string displayName, int contextLimit, int autoLimit, string type = "",
