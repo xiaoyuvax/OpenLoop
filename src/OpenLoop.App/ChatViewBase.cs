@@ -486,12 +486,19 @@ namespace OpenLoop.App
             bool retry = !editing && !stop && !hasAttachments && (ComposerInput?.Text.Trim().Length ?? 0) == 0 && QuotaOnLastTurn;
             SendButton.Text = editing
                 ? Localization.T("SettingsSave")
-                : Localization.T(retry ? "Continue" : stop ? "Stop" : "Send");
+                : _stopping
+                    ? Localization.T("Stopping")
+                    : Localization.T(retry ? "Continue" : stop ? "Stop" : "Send");
             SendButton.IconSvg = UiIcons.Of(stop ? UiIcons.Stop : UiIcons.Send,
                 stop ? UiStyle.Error : Color.White);
             SendButton.Type = stop ? AntdUI.TTypeMini.Error : AntdUI.TTypeMini.Primary;
             SendButton.Ghost = stop;
+            // 已请求停止：收尾完成前不再响应点击（防连点把停止又变成发送/打断）
+            SendButton.Enabled = !_stopping;
         }
+
+        /// <summary>已点了停止、还在等 A/I 把这一轮收尾：按钮置灰显示「停止中…」，不再接受第二次点击。</summary>
+        protected bool _stopping;
 
         // ── 派生类接线：输入框/浮层/按钮与命令表、@ 候选、额度、附件、队列编辑 ──
 

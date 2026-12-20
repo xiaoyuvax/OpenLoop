@@ -8,8 +8,23 @@ namespace OpenLoop.Service.Tests;
 /// 多壳共用 Puppet 时按 pid 精确找端点。这里只验证登记/摘除/查找的纯逻辑。
 /// </summary>
 [Collection("shell-registry")]
-public sealed class ShellRegistryTests
+public sealed class ShellRegistryTests : IDisposable
 {
+    private readonly string _registry = Path.Combine(Path.GetTempPath(), "openloop-shells-" + Guid.NewGuid().ToString("N") + ".json");
+    private readonly string _previous;
+
+    public ShellRegistryTests()
+    {
+        _previous = ShellRegistry.FilePathOverride;
+        ShellRegistry.FilePathOverride = _registry;
+    }
+
+    public void Dispose()
+    {
+        ShellRegistry.FilePathOverride = _previous;
+        try { File.Delete(_registry); } catch { }
+    }
+
     [Fact]
     public void FindLiveShell_skips_self_and_dead_pids()
     {

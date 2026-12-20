@@ -859,6 +859,66 @@ namespace OpenLoop.Service.Worker
             }
         }
 
+        /// <summary>
+        /// /fork：把到第 upTo 轮（含；-1 = 全部已收尾轮）为止的历史复制进新 Worker 会话，沿用会话工作区与落盘格式。
+        /// 返回新会话 id；没有可复制的已收尾轮或源会话不存在返回 null。与 WinForms ForkSession 同一语义。
+        /// </summary>
+        public string Fork(string id, int upTo)
+        {
+            Session session;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return null;
+                EnsureHistory(session);
+            }
+            string workspace = session.Workspace;
+            string chatRoot = OpenLoop.Service.Sessions.SessionModes.IsBot(session.Mode)
+                ? ChatHistory.BotRoot(workspace)
+                : null;
+            // 先把内存轮次落盘再读：收尾的 Persist 可能还没跑（State 先于落盘变 Done）
+            try { Persist(session); }
+            catch (Exception ex) { AppLog.Warn("分叉前落盘失败：" + ex.Message); }
+            List<ChatEntry> entries;
+            try
+            {
+                var source = ChatHistory.Read(workspace, id, chatRoot);
+                if (upTo >= 0) source = source.Take(upTo + 1).ToList();
+                entries = source.Where(e => e != null && !e.Streaming).ToList();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("分叉读历史失败：" + ex.Message);
+                return null;
+            }
+            if (entries.Count == 0) return null;
+
+            string newId = AgentIdentity.IdFor("A", Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                lock (_persistGate)
+                {
+                    ChatHistory.Write(workspace, newId, entries, chatRoot);
+                    ChatHistory.Touch(workspace, newId, "分叉 " + DateTime.Now.ToString("HH:mm"), root: chatRoot);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("分叉写历史失败：" + ex.Message);
+                return null;
+            }
+            SessionLineage.Link(new SessionLink
+            {
+                Id = newId,
+                Role = "worker",
+                Workspace = workspace,
+                SourceId = session.Id,
+                SourceRole = "worker",
+                SourceWorkspace = workspace,
+                Purpose = SessionLineage.Fork
+            });
+            return newId;
+        }
+
         /// <summary>同工作区有新会话时往当前轮插一条协作提示（宿主消息，下一个 step 边界交给模型）。</summary>
         private void AnnouncePeers(Session session)
         {
@@ -1830,7 +1890,7 @@ namespace OpenLoop.Service.Worker
         /// （壳的手动「总结标题」仍可覆盖）。已有真标题与用户手动改过的不动；占位标题（「转交 09:05」）
         /// 与空标题都可以覆盖。失败按预算重试，用尽后用首条需求兜底——不能让会话永远停在占位名上。
         /// </summary>
-        private void MaybeAutoTitle(Session session, bool useModel = true)
+        private void MaybeAutoTitle(Session session, bool useModel = true, bool force = false)
         {
             // 共用实现在 SessionHostBase.AutoTitle（与 Loop 同一份）：这里只注入 Worker 的两处角色差异——
             // 标题存在 chats 索引（Bot 是工作区独立索引），写回后按 Worker 身份通知留言板。
@@ -1851,7 +1911,19 @@ namespace OpenLoop.Service.Worker
             {
                 ChatHistory.Touch(workspace, id, title, root: chatRoot);
                 OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdFor("A", id), title);
-            });
+            }, force);
+        }
+
+        /// <summary>标题左侧重算图标：用当前模型强制重新生成标题（与 WinForms SummarizeTitleAsync 同一口径）。</summary>
+        public WorkerSessionSnapshot Retitle(string id)
+        {
+            Session session;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return null;
+            }
+            MaybeAutoTitle(session, force: true);
+            return Get(id);
         }
 
         private ApprovalDecision Approve(Session session, ApprovalRequest request, CancellationToken ct)

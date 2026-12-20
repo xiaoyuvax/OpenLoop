@@ -802,9 +802,11 @@ namespace OpenLoop.App
         public void Stop()
         {
             _userEpoch++;
+            _stopping = true;
             _queue.Paused = true;
             // 轮次跑在 I：转投 API 硬停，同时取消本地轮询循环（cursors/轮询 token 不留悬空）
             StopRemote();
+            UpdateSendButton();
         }
 
         /// <summary>被 Stop 暂停的队列（与 Worker 同一判据：批量「继续」按它决定出不出现）。</summary>
@@ -2748,6 +2750,7 @@ namespace OpenLoop.App
         private void SetRunning(bool running)
         {
             _running = running;
+            _stopping = false;   // 收尾完成：停止中状态到此为止，按钮交还给普通语义
             if (running) SetState(SessionState.Running);
             else
             {

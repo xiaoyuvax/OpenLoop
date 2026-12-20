@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using OpenLoop.Core.Store;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Shell;
@@ -373,6 +374,55 @@ namespace OpenLoop.Service.Tests
                 SettingsMan.GlobalRootOverride = previous;
                 try { Directory.Delete(baseDir, true); } catch { }
             }
+        }
+
+        [Fact]
+        public void File_and_finding_endpoints_require_key_and_serve_web_preview_data()
+        {
+            using var host = new WebShellHost(Options());
+
+            string note = Path.Combine(_root, "note.md");
+            File.WriteAllText(note, "# 标题", new UTF8Encoding(false));
+            string relative = Path.Combine(_root, "rel.txt");
+            File.WriteAllText(relative, "relative body", new UTF8Encoding(false));
+
+            var denied = Request("GET", "/api/file");
+            denied.Queries["path"] = note;
+            Assert.True(host.Handle(denied));
+            Assert.Equal(404, denied.Response.StatusCode);
+
+            var file = Request("GET", "/api/file", headerKey: Key);
+            file.Queries["path"] = note;
+            Assert.True(host.Handle(file));
+            Assert.Equal(200, file.Response.StatusCode);
+            Assert.Contains("text/plain", file.Response.Headers["Content-Type"]);
+            Assert.Contains("# 标题", Body(file));
+
+            var rel = Request("GET", "/api/file", headerKey: Key);
+            rel.Queries["path"] = "rel.txt";
+            rel.Queries["workspace"] = _root;
+            Assert.True(host.Handle(rel));
+            Assert.Equal(200, rel.Response.StatusCode);
+            Assert.Equal("relative body", Body(rel));
+
+            string ws = Path.Combine(_root, "ws");
+            Directory.CreateDirectory(ws);
+            string id = FindingsLog.Append(ws, "测试摘要", evidence: "src/a.cs:1", suggestion: "改成 B");
+            var finding = Request("GET", "/api/finding", headerKey: Key);
+            finding.Queries["id"] = id;
+            finding.Queries["workspace"] = ws;
+            Assert.True(host.Handle(finding));
+            Assert.Equal(200, finding.Response.StatusCode);
+            var json = Json(finding);
+            Assert.True(json.GetProperty("found").GetBoolean());
+            Assert.Contains("测试摘要", json.GetProperty("text").GetString());
+            Assert.Contains("src/a.cs:1", json.GetProperty("text").GetString());
+
+            var missing = Request("GET", "/api/finding", headerKey: Key);
+            missing.Queries["id"] = "F-00000000";
+            missing.Queries["workspace"] = ws;
+            Assert.True(host.Handle(missing));
+            Assert.False(Json(missing).GetProperty("found").GetBoolean());
         }
 
         [Fact]

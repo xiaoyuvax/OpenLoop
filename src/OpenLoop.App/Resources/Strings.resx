@@ -3373,6 +3373,9 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   <data name="SessionRunStopped" xml:space="preserve">
     <value>已停止当前轮</value>
   </data>
+  <data name="Stopping" xml:space="preserve">
+    <value>停止中…</value>
+  </data>
   <data name="SessionSent" xml:space="preserve">
     <value>已发送</value>
   </data>

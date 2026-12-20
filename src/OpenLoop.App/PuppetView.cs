@@ -87,10 +87,25 @@ namespace OpenLoop.App
             string agent = _agent;
             _ = Task.Run(() =>
             {
-                var messages = PuppetBoard.Chat(host, agent);
+                var messages = PuppetBoard.Chat(host, agent).ToList();
+                var sessions = PuppetBoard.Sessions();
                 string hosts = PuppetBoard.HostsText();
-                bool live = PuppetBoard.Sessions()
-                    .Any(s => s.Live && string.Equals(s.Host, host, StringComparison.Ordinal));
+                bool live = sessions.Any(s => s.Live && string.Equals(s.Host, host, StringComparison.Ordinal));
+                // 运行中会话的持续动态：不依赖有人 say，只要会话还在跑（心跳续期），
+                // 就把它的「在做什么 + 最近步骤」合成一条固定在对话流末尾；停手即消失。
+                foreach (var s in sessions.Where(s => s.Live && string.Equals(s.Host, host, StringComparison.Ordinal)))
+                {
+                    messages.Add(new PuppetMessage
+                    {
+                        Host = host,
+                        Seq = long.MaxValue - messages.Count,
+                        AgentId = "host:" + host,
+                        Text = LiveActivityText(s),
+                        // At 固定：签名只看 Host#Seq#At，At 每次心跳都在变会让整屏每 2 秒重绘；
+                        // 文本变了（步骤更新）签名才变，才触发重绘
+                        At = DateTime.MinValue
+                    });
+                }
                 RunOnUi(() =>
                 {
                     _loading = false;
@@ -101,6 +116,18 @@ namespace OpenLoop.App
                         : _wasLive ? SessionState.Done : SessionState.Idle);
                 });
             });
+        }
+
+        /// <summary>运行中会话的活动摘要：在做什么 + 最近几步。</summary>
+        private static string LiveActivityText(PuppetSession s)
+        {
+            var sb = new StringBuilder();
+            sb.Append('『').Append(s.Id ?? "?").Append(" 运行中』");
+            if (!string.IsNullOrWhiteSpace(s.Doing))
+                sb.Append('\n').Append("在做：").Append(s.Doing);
+            if (s.Steps is { Length: > 0 })
+                sb.Append('\n').Append("最近：").Append(string.Join("；", s.Steps.TakeLast(3)));
+            return sb.ToString();
         }
 
         private void Apply(IReadOnlyList<PuppetMessage> messages, string hosts)
@@ -151,7 +178,9 @@ namespace OpenLoop.App
 
             string head = "**" + (message.AgentId ?? "") + "**"
                 + (message.Status ? Localization.T("PuppetStatusTag")
-                    : string.IsNullOrEmpty(message.To) ? Localization.T("PuppetBroadcast") : " → " + message.To);
+                    : message.AgentId?.StartsWith("host:", StringComparison.Ordinal) == true
+                        ? "「运行中」"
+                        : string.IsNullOrEmpty(message.To) ? Localization.T("PuppetBroadcast") : " → " + message.To);
             return new ChatTurn
             {
                 Assistant = new ChatMessage("assistant", head + "\n\n" + (message.Text ?? ""))

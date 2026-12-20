@@ -32,6 +32,10 @@ namespace OpenLoop.App
         private bool _gripHot;
         private readonly List<string> _attachments = [];
         private readonly List<(string Command, string Description)> _cmdMatches = [];
+        /// <summary>启用中的技能命令表（与 Worker 会话页同一口径）。</summary>
+        private IReadOnlyList<(string Command, string Description)> _skillCommands = [];
+        private DateTime _skillsAt;
+        private string _skillsWorkspace;
         /// <summary>浮层列的是命令参数、而这一段已经写成一项：回车执行，不再只补全。</summary>
         private bool ArgExact()
             => CommandArgs.Detect(_txtInput.Text ?? "", out var fragment)
@@ -436,6 +440,9 @@ namespace OpenLoop.App
                 return;
             }
 
+            //「/技能名 请求…」与 Worker 会话页同一口径：展开成让 Worker 先读技能再执行的任务
+            text = SlashCommands.SkillTask(text, _skillCommands) ?? text;
+
             string model = _picker.SelectedModel;
             if (string.IsNullOrWhiteSpace(model)) model = _model;
             string effort = _picker.Effort;
@@ -487,6 +494,46 @@ namespace OpenLoop.App
             OnSend(sender, EventArgs.Empty);
         }
 
+        /// <summary>启用中的技能也进「/」列表；30 秒内复用上次结果，避免每敲一个字都去问 I（与 Worker 会话页同一口径）。</summary>
+        private void EnsureSkillCommands()
+        {
+            string workspace = _project;
+            if (string.IsNullOrWhiteSpace(workspace)) { _skillCommands = []; return; }
+            if (!string.Equals(_skillsWorkspace, workspace, StringComparison.OrdinalIgnoreCase))
+            {
+                _skillsWorkspace = workspace;
+                _skillCommands = [];
+                _skillsAt = DateTime.MinValue;
+            }
+            if (DateTime.UtcNow - _skillsAt < TimeSpan.FromSeconds(30)) return;
+            _skillsAt = DateTime.UtcNow;
+            _ = Task.Run(async () =>
+            {
+                IReadOnlyList<(string Command, string Description)> commands;
+                try
+                {
+                    using var loop = new OpenLoop.Service.Web.LoopApiClient();
+                    commands = await SlashCommands.SkillsAsync(loop, workspace);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("读取技能命令失败：" + ex.Message);
+                    return;
+                }
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed || !string.Equals(workspace, _project, StringComparison.OrdinalIgnoreCase)) return;
+                        _skillCommands = commands;
+                        UpdateCommandPopup();
+                    }));
+                }
+                catch (ObjectDisposedException) { }
+            });
+        }
+
         /// <summary>输入以 / 开头且还没写参数时列命令；某条带参数命令后面写参数时列该词的候选；末尾是 @token 时列同工作区其他会话。</summary>
         private void UpdateCommandPopup()
         {
@@ -498,8 +545,12 @@ namespace OpenLoop.App
             string hint = "";
             if (want)
             {
+                EnsureSkillCommands();
                 foreach (var command in SessionView.Commands)
-                    if (!string.Equals(command.Command, "/bot-init", StringComparison.OrdinalIgnoreCase)
+                    if (command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
+                        _cmdMatches.Add(command);
+                foreach (var command in _skillCommands)
+                    if (!SessionView.Commands.Any(c => string.Equals(c.Command, command.Command, StringComparison.OrdinalIgnoreCase))
                         && command.Command.StartsWith(text, StringComparison.OrdinalIgnoreCase))
                         _cmdMatches.Add(command);
             }

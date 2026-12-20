@@ -3367,6 +3367,9 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="SessionRunStopped" xml:space="preserve">
     <value>Current run stopped</value>
   </data>
+  <data name="Stopping" xml:space="preserve">
+    <value>Stopping…</value>
+  </data>
   <data name="SessionSent" xml:space="preserve">
     <value>Sent</value>
   </data>

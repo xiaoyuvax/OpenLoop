@@ -26,7 +26,10 @@ namespace OpenLoop.Service.Shell
             WriteIndented = true
         };
 
-        public static string PathFor => Path.Combine(AppPaths.RuntimeDir, "shells.json");
+        /// <summary>清单路径（测试隔离可重定向；null = %APPDATA%\OpenLoop\runtime\shells.json）。</summary>
+        public static string FilePathOverride { get; set; }
+
+        public static string PathFor => FilePathOverride ?? Path.Combine(AppPaths.RuntimeDir, "shells.json");
 
         /// <summary>登记自己（壳启动时调用）；<paramref name="puppetEndpoint"/> 供 A/I 精确取用。</summary>
         public static void Register(string kind, string workspace, string name, string puppetEndpoint,
@@ -304,7 +307,7 @@ namespace OpenLoop.Service.Shell
             {
                 try
                 {
-                    Directory.CreateDirectory(AppPaths.RuntimeDir);
+                    Directory.CreateDirectory(Path.GetDirectoryName(PathFor) ?? AppPaths.RuntimeDir);
                     var list = change(ReadRaw());
                     // 顺手清死条目，别让文件无限长
                     list.RemoveAll(e => e.Pid <= 0 || (!IsAlive(e.Pid) && e.Pid != Environment.ProcessId) || IsStale(e));

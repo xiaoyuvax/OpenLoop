@@ -106,6 +106,7 @@ namespace OpenLoop.Service.Web
                 toolOutputCompress = settings.ToolOutputCompress,
                 useAgentsMd = settings.UseAgentsMd,
                 thinkingExpandedByDefault = settings.ThinkingExpandedByDefault,
+                wideMode = settings.WideMode,
                 autoEvolve = settings.AutoEvolve,
                 autoEvolveRuns = settings.AutoEvolveRuns,
                 autoEvolveCooldownMinutes = settings.AutoEvolveCooldownMinutes,
@@ -229,6 +230,7 @@ namespace OpenLoop.Service.Web
             Scalar("DisableNativeShell", body.DisableNativeShell);
             Scalar("UseAgentsMd", body.UseAgentsMd);
             Scalar("ThinkingExpandedByDefault", body.ThinkingExpandedByDefault);
+            Scalar("WideMode", body.WideMode);
             Scalar("AutoEvolve", body.AutoEvolve);
             if (body.AutoEvolveRuns is > 0) Scalar("AutoEvolveRuns", body.AutoEvolveRuns);
             if (body.AutoEvolveCooldownMinutes is > 0)
@@ -922,6 +924,7 @@ namespace OpenLoop.Service.Web
             public bool? DisableNativeShell { get; set; }
             public bool? UseAgentsMd { get; set; }
             public bool? ThinkingExpandedByDefault { get; set; }
+            public bool? WideMode { get; set; }
             public bool? AutoEvolve { get; set; }
             public int? AutoEvolveRuns { get; set; }
             public int? AutoEvolveCooldownMinutes { get; set; }

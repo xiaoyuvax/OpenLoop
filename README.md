@@ -58,8 +58,6 @@ OpenLoop is not aimed at iterating toward one perfect general-purpose harness; i
 
 All screenshots below are from real use:
 
-![TCF target pane: edit and review the same file alongside the agent, every change visible](docs/snapshots/TCF-目标面板-文件协同编辑.png)
-
 ![Tiled view: see at a glance what several sessions are doing and how far each has got](docs/snapshots/平铺视图2.png)
 
 ![Relationship view: locate a session quickly by /fork, /complain and other derived links](docs/snapshots/关系视图3.png)

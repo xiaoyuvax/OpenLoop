@@ -58,6 +58,7 @@ const TPL = {
   '已清理 {n} 个类目，回收 {size}': 'Removed {n} categories, freed {size}',
   '{n} / {total} 个会话': '{n} / {total} sessions',
   '历史已收起到磁盘（{n} 轮），发消息或打开时自动恢复': 'History is offloaded to disk ({n} turns); send a message or reopen to restore',
+  '账本里找不到 {id}': 'Ledger has no entry {id}',
 };
 function tf(fmt, vars) {
   let s = LANG === 'en' ? (TPL[fmt] ?? fmt) : fmt;
@@ -159,6 +160,21 @@ const EN = {
   "转交失败": "Transfer failed",
   "转交失败：": "Transfer failed: ",
   "已删除 {n} 轮": "Deleted {n} turns",
+  "新建会话…": "New session…",
+  "设置…": "Settings…",
+  "主题": "Theme",
+  "改进此页": "Improve this page",
+  "主题在重启 OpenLoop 后生效": "Theme applies after restarting OpenLoop",
+  "当前已是该主题。": "Already using this theme.",
+  "复制本条对话": "Copy this exchange",
+  "已复制": "Copied",
+  "撤回失败": "Retract failed",
+  "撤回失败：": "Retract failed: ",
+  "请先停止当前任务，再撤回对话。": "Stop the current task before retracting the conversation.",
+  "将撤回从所选对话到最新一条的全部 {n} 组对话，并恢复这些对话写入过的文件。确定？": "Retract all {n} exchange(s) from the selected one to the latest and restore the files they wrote. Continue?",
+  "已撤回 {n} 组对话": "Retracted {n} exchange(s)",
+  "，工作区已还原（.gitignore 除外）": ", workspace restored (except .gitignore)",
+  "（该轮没有快照或还原失败，文件未还原）": " (no snapshot for this turn or restore failed; files not restored)",
   "LoopApp 应用（本工作区 .openloop/tmp/LoopApps）": "LoopApp apps (this workspace's .openloop/tmp/LoopApps)",
   "还没有 LoopApp": "No LoopApp yet",
   "已执行": "Done",
@@ -196,7 +212,6 @@ const EN = {
   "应用": "Apply",
   "服务": "Provider",
   "只看免费": "Free only",
-  "努力 Auto": "Effort Auto",
   "发送": "Send",
   "停止": "Stop",
   "打开": "Open",
@@ -214,6 +229,15 @@ const EN = {
   " 特征 · ": " features · ",
   " 规则": " rules",
   "Loop 会话": "Loop sessions",
+  "Puppet 会话": "Puppet sessions",
+  "在线 ": "Online ",
+  " 条留言": " messages",
+  "没有可用的留言板": "No board available",
+  "Puppet 留言板：各会话的 agent 在这里自行对话；你也可以输入参与。": "Puppet board: agents from each session talk here; you can join in too.",
+  "把 Puppet 交谈中的问题发给 Loop（不附上下文）": "Send a problem from this Puppet chat to the Loop (no context attached)",
+  "/complain 后面要写具体问题。": "Write the actual problem after /complain.",
+  "（广播）": "(broadcast)",
+  "（状态）": "(status)",
   "努力": "Effort",
   "上下文": "Context",
   "成本": "Cost",
@@ -340,6 +364,8 @@ const EN = {
   "把全局与项目 AGENTS.md 注入系统提示词": "Inject global and project AGENTS.md into the system prompt",
   "思考过程": "Reasoning",
   "新会话默认展开「思考与工具过程」": "New sessions expand \"reasoning and tool steps\" by default",
+  "宽模式": "Wide mode",
+  "聊天区铺满整个宽度，不居中留白；关闭则收窄到工具条排满的宽度并居中留白": "Chat spans the full width without margins; turn off to center it at the toolbar width",
   "改行为版本：护栏、阈值、规则与技能顺序": "Changes the behavior version: guardrails, thresholds, rules and skill order",
   "演进的对象是 Agent 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），": "Evolution targets the agent's behavior version: only this workspace's guardrails, thresholds, rules and skill order (the .openloop activation set);",
   "不编译、不换二进制；攒够新证据就自动跑一轮 A/B 考核，候选更好才采纳。": "no compile, no binary swap; with enough new evidence an A/B eval runs and the candidate is adopted only if better.",
@@ -370,6 +396,13 @@ const EN = {
   "免审批（默认）": "No approval (default)",
   "每次审批": "Approve every action",
   "关闭": "Close",
+  "文件": "File",
+  "没有打开的文件": "No file open",
+  "复制编号": "Copy ID",
+  "已复制编号": "ID copied",
+  "查看账本条目": "Open ledger entry",
+  "读取账本失败：": "Cannot read the ledger: ",
+  "账本里找不到 {id}": "Ledger has no entry {id}",
   "只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。": "Read-only fetch of http/https page text as plain text; JavaScript is not executed and content is treated as untrusted data.",
   "内网与环回地址一律拒绝；只抓文本/HTML/JSON/XML，单页最多 2MB，结果默认 6000 字符，一轮最多 8 次。Worker 与 Loop 同时生效。": "Private-network and loopback addresses are refused; only text/HTML/JSON/XML up to 2 MB per page is fetched, 6000 characters by default, at most 8 per turn. Applies to Worker and Loop alike.",
   "（插件）": " (plugin)",
@@ -568,6 +601,34 @@ const EN = {
   "已起改进会话，接下来描述你的意见即可": "Improve session started; describe what you want changed",
   "改进此页失败：": "Improve this page failed: ",
   "没有可用的会话": "No session available",
+  "新建会话失败": "Failed to create session",
+  "新建会话失败：": "Failed to create session: ",
+  "已新建会话": "Session created",
+  "已新建审查会话": "Review session created",
+  "已转给 Loop": "Forwarded to Loop",
+  "转发失败：": "Forward failed: ",
+  "发起失败：": "Failed to start: ",
+  "已交给会话执行": "Handed to the session",
+  "未执行：": "Not executed: ",
+  "/review、/optimize 只对 Loop 会话有效": "/review and /optimize only work in Loop sessions",
+  "/complain 后面要写具体不满，例如：/complain 它没查调用点就改了方法签名。": "Add a concrete complaint after /complain, e.g. /complain it changed a method signature without checking call sites.",
+  "Bot 模式不支持这个命令：Bot 只有一个固定会话，不能派生别的会话或拉起 Loop。": "This command is not available in Bot mode: Bot has one fixed session and cannot spawn other sessions or Loop.",
+  "/init 只对 Worker 会话有效": "/init only works in Worker sessions",
+  "/init 需要当前会话有工作区": "/init needs a workspace on this session",
+  "可用：/init（初始化工作区）、/init bot（初始化 Bot）": "Available: /init (initialize workspace), /init bot (initialize Bot)",
+  "Bot 体检完成": "Bot check passed",
+  "Bot 体检未通过": "Bot check failed",
+  "工作区已初始化": "Workspace initialized",
+  "初始化未完全成功": "Initialization incomplete",
+  "执行失败：": "Failed: ",
+  "没有可复制的已收尾轮次": "No completed turns to copy",
+  "已分叉会话": "Session forked",
+  "分叉失败：": "Fork failed: ",
+  "用当前模型重新总结会话标题": "Regenerate the session title with the current model",
+  "正在重新总结标题…": "Regenerating title…",
+  "已重新总结标题": "Title regenerated",
+  "总结标题失败": "Failed to regenerate title",
+  "总结标题失败：": "Failed to regenerate title: ",
 };
 const t = s => (LANG === 'en' ? (EN[s] ?? s) : s);
 
@@ -598,13 +659,120 @@ async function apiSince(path, since) {
   return { changed: true, data: text ? JSON.parse(text) : null };
 }
 
-// 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 只接自己能真正执行的，其余明确回绝，别把「/命令」当正文发给模型
-const WEB_COMMANDS = ['/compact'];
-const SHELL_COMMANDS = ['/btw', '/complain', '/fork', '/new', '/sysprompt', '/agentsmd', '/puppet', '/review', '/optimize'];
+// 轮询节拍：页面在后台时放慢（省 CPU/请求），切回前台立刻补一拍（与 WinForms 窗口失活暂停渲染同一口径）。
+function usePoll(run, delay, enabled, deps = []) {
+  const runRef = useRef(run);
+  useEffect(() => { runRef.current = run; });
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    let timer = null;
+    let busy = false;
+    const schedule = () => {
+      if (alive) timer = setTimeout(fire, document.hidden ? Math.max(delay, 5000) : delay);
+    };
+    const fire = async () => {
+      timer = null;
+      if (busy) return;
+      busy = true;
+      try { await runRef.current(); } catch { /* 忽略瞬时失败，下一拍再来 */ }
+      finally { busy = false; }
+      schedule();
+    };
+    const onVisible = () => {
+      if (document.hidden || !alive || busy) return;
+      if (timer) clearTimeout(timer);
+      fire();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    fire();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [enabled, delay, ...deps]);
+}
+
+// 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 能真正执行的由 SessionPage 分流，
+// 其余（旁路 / 分叉 / 工作区初始化 / 编辑器类）明确回绝，别把「/命令」当正文发给模型
+const SHELL_COMMANDS = ['/btw', '/sysprompt', '/agentsmd', '/tcf'];
 const commandOf = text => {
   const m = /^(\S+)(?:\s|$)/.exec(text || '');
   return m ? m[1].toLowerCase() : '';
 };
+
+function composeComplaint(role, title, complaint, workspace, sessionId) {
+  const lines = [];
+  lines.push('[用户反馈] 对 ' + (role === 'loop' ? 'Loop' : 'Worker') + ' 表现不满（会话「' + (title || '') + '」）：' + (complaint || ''));
+  lines.push('需要轮次与工具细节时用 ReadSession 工具读源会话（session="' + (title || '') + '"，offset/count/step/steps/query 可选；query 以 re: 开头按正则检索，按需读取避免浪费 token）。');
+  if (sessionId) lines.push('源会话 id：' + sessionId + '（ReadSession 认这个 id）');
+  if (workspace) lines.push('来源会话工作区：' + workspace);
+  return lines.join('\n');
+}
+
+function composeReview(title, workspace, implement, hint) {
+  const lines = [];
+  lines.push('[审查] 先盘点 Loop 会话「' + (title || '') + '」里的问题与需求，再决定改动。');
+  lines.push('来源会话记录：先用 ReadSession 读源会话（session="' + (title || '') + '"，offset/count/step/steps/query 可选）。');
+  if (workspace) lines.push('来源会话工作区：' + workspace);
+  if (hint) lines.push('用户补充的关注点：' + hint);
+  lines.push('汇总两类内容：');
+  lines.push('- 避坑经验：来源会话里走过的弯路、被用户纠正的地方、重复出现的失败模式。');
+  lines.push('- OpenLoop 各组件的优化点：Core/Service、Worker（A）、Loop（I）、壳（App）、Web 壳与可迭代组件。');
+  lines.push('每条写清：现象、复现条件（哪一轮、哪个工具调用）、影响面、证据位置（文件:行号或 trace 路径）。没有证据的、凑数的不提。');
+  lines.push(implement
+    ? '只写问题与需求，不写解法；盘点完直接按优先级实施，改完跑构建与测试，最后交代改了什么、验证结果。'
+    : '这一轮只输出问题与需求清单，不要写解法也不要改代码；等我确认后再实施。');
+  return lines.join('\n');
+}
+
+function loopAppInstruction(request) {
+  return [
+    '[LoopApp 生成] 请用 LoopApp 工具生成一个界面：',
+    '需求：' + (request || ''),
+    '按以下步骤执行：',
+    '1. LoopApp(create, "<应用名>") 建目录并复制运行时；',
+    '2. WriteFile 写 index.html 与 app.js：index.html 引用 ./runtime/openui.css 与 ./runtime/openui.js，app.js 用 ui.mount 渲染，无构建、无网络依赖；',
+    '3. LoopApp(open, "<应用名>") 打开给用户看；',
+    '4. 需要调整时改文件后用 LoopApp(reload, "<应用名>") 重新加载，不要用 location.reload()；',
+    '5. 页面用 ui.submit 提交，提交后壳会立即收起（无需再调 LoopApp(close)）；不想再让用户看时再 close。',
+    '要求：中文文案；视觉遵循 openui 运行时既有样式（page/card/btn/table 等），不要自造一套皮肤。'
+  ].join('\n');
+}
+
+function puppetNoticeText(sheet, request, target) {
+  let action = request || '';
+  let args = '';
+  const sp = action.search(/[ \t]/);
+  if (sp > 0) { args = action.slice(sp + 1).trim(); action = action.slice(0, sp).trim(); }
+  const list = (sheet && sheet.actions) || [];
+  const hit = list.find(a => (a.name || '').toLowerCase() === action.toLowerCase());
+  const instance = (sheet && sheet.instance) || 'MainForm';
+  const lines = [];
+  lines.push('[PuppetAction] 用户要求直接执行 Puppet action，不要改代码、不要自己发明参数。');
+  lines.push('实例：' + instance);
+  if (hit) {
+    lines.push('Action：' + hit.name);
+    lines.push('说明：');
+    lines.push(hit.desc || '');
+    const params = (hit.parameters || []).slice()
+      .sort((x, y) => (x.required ? 0 : 1) - (y.required ? 0 : 1))
+      .map(p => p.name + (p.required ? '' : '?'));
+    lines.push('参数：' + (params.length ? params.join(', ') : '—'));
+    if (hit.risk) lines.push('风险：' + hit.risk);
+  } else {
+    lines.push('Action：' + action);
+    if (list.length) lines.push('（清单里没有这个名字，先用 /puppet 打开右侧清单核对；也可能是可用的别名）');
+  }
+  if (args) lines.push('用户给的参数（自然语言，自行对应到参数名）：' + args);
+  else lines.push('用户没给参数：需要的参数按清单补齐，拿不准就先问，不要猜。');
+  lines.push('');
+  lines.push('执行方式：调用 Puppet 工具 target=' + target + '、action=invoke、instance=' + instance + '、method=' + action + '、args=[按 A 面位置顺序传参]；args 是 JSON 数组，不要包成对象。');
+  lines.push('清单与参数类型：Puppet 工具 target=' + target + '、action=describe、instance=' + instance + '（或右侧「Puppet」页）。');
+  lines.push('执行完把结果一句话回报给用户；失败就原文给出错误，不要重试超过两次。');
+  return lines.join('\n');
+}
 
 function baseName(path) {
   const s = (path || '').replace(/[\\/]+$/, '');
@@ -973,7 +1141,12 @@ const notify = (kind, args, origin, duration) => {
 
 // ---------------- 会话列表（Tab0） ----------------
 
-function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, onLoop, caps }) {
+// 左侧固定入口的筛选哨兵：与 WinForms SessionOverview 的 LoopTag / PuppetTag 同语义
+const LOOP_TAG = '\u0001loop';
+const PUPPET_TAG = '\u0001puppet';
+
+function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], project, setProject,
+  onOpen, onOpenLoop, onOpenPuppet, onNew, onNewLoop, onDelete, onSettings, caps }) {
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState([]);
   // 表头排序：与 WinForms 一致的三态循环（不排 → 升序 → 降序 → 不排）
@@ -983,6 +1156,13 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
       : !prev.desc ? { key, desc: true }
         : { key: '', desc: false });
   const sortArrow = key => sort.key !== key ? '' : (sort.desc ? ' ↓' : ' ↑');
+  const isLoop = project === LOOP_TAG;
+  const isPuppet = project === PUPPET_TAG;
+  // 本次启动后活跃过的留言板：停下后显示「已结束」，启动前的历史仍是空闲（与 WinForms _puppetLive 同口径）
+  const puppetLive = useRef(new Set());
+  useEffect(() => {
+    (puppetSessions || []).forEach(s => { if (s.live) puppetLive.current.add(s.host); });
+  }, [puppetSessions]);
 
   const projects = useMemo(() => {
     const map = new Map();
@@ -997,9 +1177,33 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
 
   const rows = useMemo(() => {
     const key = q.trim().toLowerCase();
-    const found = sessions.filter(s =>
-      (project == null || (s.workspace || '') === project) &&
-      (!key || (s.title || '').toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key)));
+    let found;
+    if (isPuppet) {
+      found = (puppetSessions || []).map(s => {
+        const title = s.lastText || s.purpose || s.doing || (s.host || '—');
+        return {
+          id: 'puppet:' + (s.host || '') + '|' + (s.id || ''),
+          host: s.host || '', agent: s.id || '',
+          title,
+          workspace: s.host || '',
+          state: s.live ? 'running' : (puppetLive.current.has(s.host) ? 'done' : 'idle'),
+          purpose: s.purpose || '', isPuppet: true
+        };
+      }).filter(s => !key || (s.title || '').toLowerCase().includes(key)
+        || (s.host || '').toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key));
+    } else if (isLoop) {
+      found = (loopSessions || []).map(s => ({
+        ...s, loop: true,
+        title: s.title || s.model || s.id,
+        workspace: s.workspace || '',
+        state: s.state || 'idle'
+      })).filter(s => !key || (s.title || '').toLowerCase().includes(key)
+        || (s.id || '').toLowerCase().includes(key) || (s.workspace || '').toLowerCase().includes(key));
+    } else {
+      found = sessions.filter(s =>
+        (project == null || (s.workspace || '') === project) &&
+        (!key || (s.title || '').toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key)));
+    }
     if (!sort.key) return found;
     const text = {
       title: s => s.title || baseName(s.workspace) || s.id,
@@ -1010,15 +1214,22 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
       const c = String(text(a)).localeCompare(String(text(b)), undefined, { numeric: true, sensitivity: 'base' });
       return sort.desc ? -c : c;
     });
-  }, [sessions, project, q, sort]);
+  }, [sessions, loopSessions, puppetSessions, project, q, sort, isLoop, isPuppet]);
 
   const allPicked = rows.length > 0 && rows.every(r => picked.includes(r.id));
   const toggle = id => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
 
   const removePicked = async () => {
-    for (const id of picked) await onDelete(id);
+    for (const id of picked) {
+      const row = rows.find(r => r.id === id);
+      if (row?.isPuppet) continue;
+      if (row?.loop) await onDelete(id, 'loop');
+      else await onDelete(id);
+    }
     setPicked([]);
   };
+
+  const scopeLabel = isLoop ? t('Loop 会话') : isPuppet ? t('Puppet 会话') : (project || t('全部项目'));
 
   return h('div', { style: { display: 'flex', height: '100%', minHeight: 0 } },
     h('div', {
@@ -1031,16 +1242,30 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
       h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '0 8px' } },
         projects.map(p => h('div', {
           key: p.ws || '∅',
-          className: 'ol-item' + (project === p.ws ? ' active' : ''),
+          className: 'ol-item' + (!isLoop && !isPuppet && project === p.ws ? ' active' : ''),
           onClick: () => setProject(p.ws),
           title: p.ws || t('（空工作区）')
         },
           h('span', { className: 'ol-avatar' }, (p.name || '?').slice(0, 1).toUpperCase()),
           h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name),
           h(Muted, null, p.count)))),
-      h('div', { style: { padding: 10, borderTop: '1px solid #f0f0f0', display: 'grid', gap: 8 } },
-        h(Button, { block: true, onClick: onLoop }, 'Harness'),
-        h(Button, { block: true, onClick: onNew }, t('新建会话')))),
+      // 左栏固定入口：与 WinForms SessionOverview 底部 [Loop] / [Puppet] / 设置 同一组
+      h('div', { style: { padding: 10, borderTop: '1px solid #f0f0f0', display: 'grid', gap: 6 } },
+        h(Button, {
+          block: true, type: isLoop ? 'primary' : 'text',
+          style: { height: 34, justifyContent: 'flex-start', textAlign: 'left' },
+          onClick: () => setProject(LOOP_TAG)
+        }, '[Loop]'),
+        h(Button, {
+          block: true, type: isPuppet ? 'primary' : 'text',
+          style: { height: 34, justifyContent: 'flex-start', textAlign: 'left' },
+          onClick: () => setProject(PUPPET_TAG)
+        }, '[Puppet]'),
+        h(Button, {
+          block: true, type: 'text',
+          style: { height: 34, justifyContent: 'flex-start', textAlign: 'left' },
+          onClick: onSettings
+        }, t('设置')))),
 
     h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } },
       h('div', { style: { display: 'flex', gap: 8, padding: '10px 16px' } },
@@ -1049,39 +1274,41 @@ function OverviewPage({ sessions, project, setProject, onOpen, onNew, onDelete, 
           placeholder: t('搜索会话'), style: { maxWidth: 480 }
         }),
         h('div', { style: { flex: 1 } }),
-        picked.length
+        picked.length && !isPuppet
           ? h(Popconfirm, {
               title: t('删除选中的 ') + picked.length + t(' 个会话？'),
               description: t('对话历史会一起删除，不可恢复。'),
               okText: t('删除'), cancelText: t('取消'), okButtonProps: { danger: true },
               onConfirm: removePicked
             }, h(Button, { danger: true }, t('删除选中')))
-          : h(Button, { disabled: true }, t('删除选中')),
-        h(Button, { type: 'primary', onClick: onNew }, t('新建会话'))),
+          : h(Button, { danger: !isPuppet, disabled: true }, t('删除选中')),
+        // [Loop] 页的新建走 Loop 端点（工作区恒为 OpenLoop 自身），不能拿哨兵当工作区
+        h(Button, { type: 'primary', disabled: isPuppet, onClick: isLoop ? onNewLoop : onNew }, t('新建会话'))),
       h('div', { style: { padding: '0 16px 8px' } },
-        h(Muted, null, project || t('全部项目'))),
+        h(Muted, null, scopeLabel)),
       h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '0 16px 12px' } },
         rows.length === 0
           ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无会话') })
           : h('div', { className: 'ol-table' },
             h('div', { className: 'ol-thead' },
               h('input', {
-                type: 'checkbox', checked: allPicked,
+                type: 'checkbox', checked: allPicked, disabled: isPuppet,
                 onChange: () => setPicked(allPicked ? [] : rows.map(r => r.id))
               }),
               h('span', { className: 'ol-sortable', onClick: () => toggleSort('title') }, t('会话') + sortArrow('title')),
               h('span', { className: 'ol-sortable', style: { width: 90 }, onClick: () => toggleSort('state') }, t('状态') + sortArrow('state')),
               h('span', { className: 'ol-sortable', style: { width: 220 }, onClick: () => toggleSort('workspace') }, t('工作区') + sortArrow('workspace'))),
             rows.map(s => h('div', {
-              key: s.id, className: 'ol-trow', onClick: () => onOpen(s.id)
+              key: s.id, className: 'ol-trow',
+              onClick: () => s.isPuppet ? onOpenPuppet(s.host, s.agent) : s.loop ? onOpenLoop(s.id) : onOpen(s.id)
             },
               h('input', {
-                type: 'checkbox', checked: picked.includes(s.id),
+                type: 'checkbox', checked: picked.includes(s.id), disabled: isPuppet,
                 onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
               }),
               h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
                 h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id,
-                  purpose: s.purpose, isLoop: s.series === 'loop', isBot: s.mode === 'bot' }),
+                  purpose: s.purpose, isLoop: !!s.loop, isBot: s.mode === 'bot' }),
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   s.title || baseName(s.workspace) || s.id),
                 s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
@@ -1349,7 +1576,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
       }, row.title),
       h(Button, { size: 'small', type: 'text', title: t('关闭'), onClick: () => onClose(row.key) }, '✕')),
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '8px 10px' } },
-      turn ? h(Turn, {
+      turn ? h(TurnRow, {
         turn, thinkKey: row.key,
         // 「工作中…」胶囊：进度（步数·耗时）、催促/收尾菜单与限流跳过，与普通会话页同一口径
         stepsHint: snap?.stepsHint ?? 100,
@@ -1748,48 +1975,26 @@ function throttleHint(x) {
   return lines.join('\n');
 }
 
-// markdown 表格：与 WinForms ChatMarkdown.FindTables 同一判据（表头与分隔线都含 |、列数相同、≥2 列、跳过围栏代码块），
-// Web 壳没有 LoopApp，直接就地渲染成真表格（桌面壳是 gutter 标签 → LoopApp 呈现）。
-function splitMarkdownTables(text) {
-  const lines = String(text || '').split('\n');
-  const cells = line => {
-    let s = line.trim();
-    if (s.startsWith('|')) s = s.slice(1);
-    if (s.endsWith('|')) s = s.slice(0, -1);
-    return s.split('|').map(c => c.trim());
-  };
-  const sep = cells => cells.length >= 2 && cells.every(c => /^:?-{3,}:?$/.test(c));
-  const parts = [];
-  let buf = [];
-  let fence = false;
-  const flush = () => { if (buf.length) { parts.push({ table: false, text: buf.join('\n') }); buf = []; } };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; buf.push(line); continue; }
-    if (!fence && line.includes('|') && i + 1 < lines.length && sep(cells(lines[i + 1]))) {
-      const head = cells(line);
-      const rows = [];
-      let j = i + 2;
-      for (; j < lines.length && lines[j].includes('|'); j++) {
-        const row = cells(lines[j]);
-        if (row.length !== head.length) break;
-        rows.push(row);
-      }
-      if (head.length >= 2) {
-        flush();
-        parts.push({ table: true, head, rows });
-        i = j - 1;
-        continue;
-      }
-    }
-    buf.push(line);
-  }
-  flush();
-  return parts;
+// ---- 正文 markdown 渲染 + 可点击项识别 ----
+// 链接判据对齐 WinForms 的 MarkdownLinkScanner / ChatTextStyler.CollectLinks：
+// URL、会话 id（A-/I-）、账本编号（F-/V-/S-/M-）、本地路径、@会话标题。
+function mdCells(line) {
+  let s = String(line || '').trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split('|').map(c => c.trim());
+}
+function mdTableSep(line) {
+  const cells = mdCells(line);
+  return cells.length >= 2 && cells.every(c => /^:?-{3,}:?$/.test(c));
 }
 
 function MdTable({ part }) {
-  const columns = part.head.map((c, i) => ({ title: c || ' ', dataIndex: 'c' + i, key: 'c' + i, ellipsis: true }));
+  const columns = part.head.map((c, i) => ({
+    title: mdInline(c || ' ', 'th' + i),
+    dataIndex: 'c' + i, key: 'c' + i, ellipsis: true,
+    render: v => mdInline(v, 'td' + i)
+  }));
   const data = part.rows.map((row, i) => {
     const item = { key: i };
     row.forEach((v, j) => { item['c' + j] = v; });
@@ -1799,60 +2004,439 @@ function MdTable({ part }) {
     h(Table, { size: 'small', bordered: true, pagination: false, columns, dataSource: data, scroll: { x: 'max-content' } }));
 }
 
-// 链接识别（F-bfc7efc9）：Web 壳的正文此前只有 markdown 表格渲染，URL、会话 id（A-/I-）都不可点。
-// 判据尽量对齐 WinForms 的 MarkdownLinkScanner/ChatFlow（早先只做了 URL 与会话 id 两类，findings 编号与 @标题待后续）。
-// 返回 [{ text, href }] 片段：href 为空表示普通文本。
-const LINK_RE = /(https?:\/\/[^\s<>"'）)，。；、]+|[AI]-[0-9a-f]{8}\b)/g;
-function linkifyText(text) {
-  const s = String(text || '');
-  if (!s) return [{ text: '', href: '' }];
-  const out = [];
-  let last = 0;
-  let m;
-  LINK_RE.lastIndex = 0;
-  while ((m = LINK_RE.exec(s)) !== null) {
-    if (m.index > last) out.push({ text: s.slice(last, m.index), href: '' });
-    const raw = m[0];
-    // 去掉 URL 尾部的句读（不与链接本身相连）
-    const trimmed = raw.replace(/[.,;:!?]+$/, '');
-    const tail = raw.slice(trimmed.length);
-    if (/^https?:\/\//i.test(trimmed)) out.push({ text: trimmed, href: trimmed });
-    else out.push({ text: trimmed, href: 'openloop://session/' + trimmed });
-    if (tail) out.push({ text: tail, href: '' });
-    last = m.index + raw.length;
-  }
-  if (last < s.length) out.push({ text: s.slice(last), href: '' });
-  return out;
+// @标题 → 会话 id：App 每次渲染前按会话列表重建（重名不认，与 WinForms SessionMentionMap 同口径）
+let MENTION_MAP = new Map();
+function resolveMention(title) {
+  const key = String(title || '').trim().toLowerCase();
+  return key ? (MENTION_MAP.get(key) || '') : '';
 }
-function renderLinkedText(text, key) {
-  const segs = linkifyText(text);
-  if (segs.length === 1 && !segs[0].href) return text;
-  return segs.map((seg, i) => {
-    if (!seg.href) return h('span', { key: (key || 'lk') + i }, seg.text);
-    const isSession = seg.href.startsWith('openloop://');
-    return h('a', {
-      key: (key || 'lk') + i,
-      href: isSession ? '#' : seg.href,
-      target: isSession ? undefined : '_blank',
-      rel: 'noreferrer noopener',
-      style: { color: '#1677ff', textDecoration: 'underline', cursor: 'pointer' },
-      title: isSession ? t('打开会话') + ' ' + seg.text : seg.href,
-      onClick: isSession ? (e) => {
-        e.preventDefault();
-        // 由 App 的 openSession 接管（放在 window 事件上，模块级渲染函数拿不到组件状态）
-        window.dispatchEvent(new CustomEvent('ol-open-session', { detail: { id: seg.text } }));
-      } : undefined
-    }, seg.text);
-  });
+function normalizeBoardId(role, id) {
+  let s = String(id || '');
+  if (role === 'I' && /^loop-/i.test(s)) s = s.slice(5);
+  return s.toLowerCase().startsWith(role.toLowerCase() + '-') ? s : role + '-' + s;
+}
+function setMentionSources(sessions, loopSessions) {
+  const map = new Map();
+  const dup = new Set();
+  const add = (id, text) => {
+    if (!id || !text || !String(text).trim()) return;
+    const k = String(text).trim().toLowerCase();
+    if (dup.has(k)) return;
+    const prev = map.get(k);
+    if (prev && prev !== id) { map.delete(k); dup.add(k); return; }
+    map.set(k, id);
+  };
+  for (const s of sessions || []) add(normalizeBoardId('A', s.id), s.title || s.customTitle || '');
+  for (const s of loopSessions || []) add(normalizeBoardId('I', s.id), s.title || s.customTitle || '');
+  MENTION_MAP = map;
 }
 
-function renderBodyText(text) {
-  const hasTable = text.includes('|') && splitMarkdownTables(text).some(p => p.table);
-  if (!hasTable) return renderLinkedText(text, 'p');
-  const parts = splitMarkdownTables(text);
-  return parts.map((p, i) => p.table
-    ? h(MdTable, { key: 'tbl' + i, part: p })
-    : h('span', { key: 'txt' + i }, renderLinkedText(p.text, 't' + i)));
+const MD_FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
+const MD_SESSION_RE = /(?<![A-Za-z0-9_-])[AI]-[0-9a-fA-F]{8}(?![A-Za-z0-9])/g;
+const MD_FINDING_RE = /(?<![A-Za-z0-9_-])[FVSM]-[0-9a-fA-F]{8}(?![A-Za-z0-9])/g;
+const MD_URL_RE = /(?<![A-Za-z0-9_])https?:\/\/[^\s<>"'`{}|\\^（）()【】「」『』《》〈〉，。；：、！？…]+/g;
+const MD_FENCED_PATH_RE = /["'`（(【「『《〈{“‘<](?<p>(?:[A-Za-z]:[\\/]|\\\\)[^"'`）)】」』》〉}”’<>\r\n]+?)["'`）)】」』》〉}”’>]/g;
+const MD_FILE_PATH_RE = /(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\s<>|:*?"`(),;\r\n]+(?:\([^()\r\n]*\)(?=[\\/])[^\s<>|:*?"`(),;\r\n]+| (?:(?:\([^()\r\n]*\)(?=[\\/]))?[^\s<>|:*?"`(),;\r\n]+))*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9])/g;
+const MD_PATH_RE = /(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)(?:[^\s<>|:*?"`(),;\r\n\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uFF00-\uFFEF]+|\([^()\r\n]*\)(?=[\\/]))(?: ?(?:[^\s<>|:*?"`(),;\r\n\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uFF00-\uFFEF]+|\([^()\r\n]*\)(?=[\\/])))*/g;
+
+function mdHasExtension(path) {
+  const s = String(path || '');
+  const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  const dot = s.lastIndexOf('.');
+  return dot > slash && dot < s.length - 1;
+}
+function mdLocalPath(url) {
+  let s = String(url || '');
+  if (/^file:\/\//i.test(s)) {
+    s = s.replace(/^file:\/\//i, '');
+    if (/^\/[A-Za-z]:/.test(s)) s = s.slice(1);
+    try { s = decodeURIComponent(s); } catch { /* 保留原样 */ }
+  }
+  return s;
+}
+function mdTrimUrlEnd(value) {
+  let len = value.length;
+  const bracketed = value.indexOf('[') >= 0;
+  while (len > 0) {
+    const tail = value[len - 1];
+    if ('.,;:!?\'"*'.includes(tail) || (tail === ']' && !bracketed)) len--;
+    else break;
+  }
+  return len;
+}
+function mdIsPlaceholder(url) {
+  const sep = url.indexOf('://');
+  if (sep < 0) return false;
+  for (let i = sep + 3; i < url.length; i++) if (url[i] !== '.') return false;
+  return true;
+}
+function mdTrimEndSpaces(s, start, end) {
+  while (end > start && /\s/.test(s[end - 1])) end--;
+  return end;
+}
+function mdLooksLikeFileTail(tail) {
+  const dot = tail.lastIndexOf('.');
+  if (dot <= 0 || tail.length - dot - 1 < 1 || tail.length - dot - 1 > 8) return false;
+  for (let i = dot + 1; i < tail.length; i++) if (!/[A-Za-z0-9]/.test(tail[i])) return false;
+  return true;
+}
+function mdTrimPathEnd(s, start, end) {
+  end = mdTrimEndSpaces(s, start, end);
+  while (end > start) {
+    const sp = s.lastIndexOf(' ', end - 1);
+    if (sp < start) break;
+    const tail = s.slice(sp + 1, end);
+    if (tail.includes('\\') || tail.includes('/') || mdLooksLikeFileTail(tail)) break;
+    end = mdTrimEndSpaces(s, start, sp);
+  }
+  return end;
+}
+
+function mdScanLinks(line) {
+  const links = [];
+  const add = (start, len, kind, target) => {
+    if (len <= 0 || start < 0 || start + len > line.length) return;
+    if (kind === 'file' && !mdHasExtension(target)) return;
+    for (const l of links) if (start < l.start + l.len && l.start < start + len) return;
+    links.push({ start, len, kind, target });
+  };
+  const each = (re, fn) => {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(line)) !== null) {
+      fn(m);
+      if (m[0].length === 0) re.lastIndex++;
+    }
+  };
+  each(MD_SESSION_RE, m => add(m.index, m[0].length, 'session', m[0]));
+  each(MD_FINDING_RE, m => add(m.index, m[0].length, 'finding', m[0]));
+  each(MD_URL_RE, m => {
+    const len = mdTrimUrlEnd(m[0]);
+    if (len === 0) return;
+    const url = m[0].slice(0, len);
+    if (mdIsPlaceholder(url)) return;
+    if (m.index + len < line.length && line[m.index + len] === '\u2026') return;
+    add(m.index, len, 'url', url);
+  });
+  each(MD_FENCED_PATH_RE, m => {
+    const g = m.groups.p;
+    const start = m.index + 1;
+    const end = mdTrimEndSpaces(line, start, start + g.length);
+    add(start, end - start, 'file', line.slice(start, end));
+  });
+  each(MD_FILE_PATH_RE, m => {
+    const end = mdTrimPathEnd(line, m.index, m.index + m[0].length);
+    add(m.index, end - m.index, 'file', line.slice(m.index, end));
+  });
+  each(MD_PATH_RE, m => {
+    const end = mdTrimPathEnd(line, m.index, m.index + m[0].length);
+    add(m.index, end - m.index, 'file', line.slice(m.index, end));
+  });
+  for (let at = line.indexOf('@'); at >= 0; at = line.indexOf('@', at + 1)) {
+    if (at > 0 && /[A-Za-z0-9_]/.test(line[at - 1])) continue;
+    const max = Math.min(120, line.length - at - 1);
+    for (let len = max; len >= 1; len--) {
+      if (/\s/.test(line[at + len])) continue;
+      const target = resolveMention(line.slice(at + 1, at + 1 + len));
+      if (!target) continue;
+      add(at, len + 1, 'session', target);
+      break;
+    }
+  }
+  links.sort((a, b) => a.start - b.start);
+  return links;
+}
+
+function mdLinkClick(kind, target) {
+  const evt = kind === 'session' ? 'ol-open-session' : kind === 'finding' ? 'ol-open-finding' : 'ol-open-file';
+  const detail = kind === 'session' ? { id: target } : kind === 'finding' ? { id: target } : { path: target };
+  window.dispatchEvent(new CustomEvent(evt, { detail }));
+}
+const MD_LINK_STYLE = { color: '#1677ff', textDecoration: 'underline', cursor: 'pointer' };
+
+function mdRenderSegments(text, key) {
+  const s = String(text || '');
+  if (!s) return s;
+  const links = mdScanLinks(s);
+  if (!links.length) return s;
+  const out = [];
+  let last = 0;
+  links.forEach((l, i) => {
+    if (l.start > last) out.push(s.slice(last, l.start));
+    const label = s.slice(l.start, l.start + l.len);
+    if (l.kind === 'url') {
+      out.push(h('a', {
+        key: key + 'u' + i, href: l.target, target: '_blank', rel: 'noreferrer noopener',
+        style: MD_LINK_STYLE, title: l.target
+      }, label));
+    } else {
+      out.push(h('a', {
+        key: key + 'l' + i, href: '#', style: MD_LINK_STYLE,
+        title: l.kind === 'session' ? t('打开会话') + ' ' + l.target
+          : l.kind === 'finding' ? t('查看账本条目') + ' ' + label : l.target,
+        onClick: e => { e.preventDefault(); mdLinkClick(l.kind, l.target); }
+      }, label));
+    }
+    last = l.start + l.len;
+  });
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
+function mdKindOfTarget(url) {
+  const s = String(url || '');
+  if (/^(https?:|mailto:)/i.test(s)) return 'url';
+  if (/^file:\/\//i.test(s) || /^(?:[A-Za-z]:[\\/]|\\\\)/.test(s)) return 'file';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s) && !s.startsWith('#') && mdHasExtension(s)) return 'file';
+  return '';
+}
+function mdLink(label, url, key) {
+  const kind = mdKindOfTarget(url);
+  const target = kind === 'file' ? mdLocalPath(url) : url;
+  const labelNode = mdInline(label, key + 't');
+  if (kind === 'url') {
+    const external = /^https?:/i.test(target);
+    return h('a', {
+      key, href: target, target: external ? '_blank' : undefined,
+      rel: external ? 'noreferrer noopener' : undefined, style: MD_LINK_STYLE, title: target
+    }, labelNode);
+  }
+  if (kind === 'file' && mdHasExtension(target)) {
+    return h('a', {
+      key, href: '#', style: MD_LINK_STYLE, title: target,
+      onClick: e => { e.preventDefault(); mdLinkClick('file', target); }
+    }, labelNode);
+  }
+  return h('span', { key }, labelNode);
+}
+// 只把本地文件当图片内联（经 /api/file 读）；远程图片不加载，避免正文把浏览者的 IP 送给任意站点
+function mdImage(alt, src, key) {
+  if (mdKindOfTarget(src) === 'file') {
+    return h('img', { key, src: '/api/file?path=' + encodeURIComponent(mdLocalPath(src)), alt: alt || '', className: 'ol-md-img', loading: 'lazy' });
+  }
+  return mdLink(alt || src, src, key);
+}
+
+function mdInline(text, key) {
+  const s = String(text || '');
+  if (!s) return null;
+  const out = [];
+  let buf = '';
+  let k = 0;
+  const flush = () => {
+    if (!buf) return;
+    const segs = mdRenderSegments(buf, key + 'x' + (k++));
+    if (Array.isArray(segs)) out.push(...segs); else out.push(segs);
+    buf = '';
+  };
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '\\' && i + 1 < s.length && /[\\`*_{}\[\]()#+\-.!~|<>]/.test(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
+    if (ch === '<') {
+      const m = /^<((?:[a-z][a-z0-9+.-]*:\/\/|mailto:)[^>\s]+)>/i.exec(s.slice(i));
+      if (m) { flush(); out.push(mdLink(m[1], m[1], key + 'al' + (k++))); i += m[0].length; continue; }
+    }
+    if (ch === '`') {
+      const end = s.indexOf('`', i + 1);
+      if (end > i + 1) {
+        flush();
+        out.push(h('code', { key: key + 'c' + (k++), className: 'ol-md-code-inline' }, s.slice(i + 1, end)));
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === '!' && s[i + 1] === '[') {
+      const m = /^!\[((?:\\.|[^\]\\\n])*)\]\(([^)\n]*)\)/.exec(s.slice(i));
+      if (m) { flush(); out.push(mdImage(m[1], m[2].trim(), key + 'i' + (k++))); i += m[0].length; continue; }
+    }
+    if (ch === '[') {
+      const m = /^\[((?:\\.|[^\]\\\n])+)\]\(([^)\n]*)\)/.exec(s.slice(i));
+      if (m) { flush(); out.push(mdLink(m[1], m[2].trim(), key + 'a' + (k++))); i += m[0].length; continue; }
+    }
+    if (ch === '*' && s[i + 1] === '*') {
+      const end = s.indexOf('**', i + 2);
+      if (end > i + 2) {
+        flush();
+        out.push(h('strong', { key: key + 'b' + (k++) }, mdInline(s.slice(i + 2, end), key + 'b' + k)));
+        i = end + 2;
+        continue;
+      }
+    }
+    if (ch === '~' && s[i + 1] === '~') {
+      const end = s.indexOf('~~', i + 2);
+      if (end > i + 2) {
+        flush();
+        out.push(h('del', { key: key + 's' + (k++) }, mdInline(s.slice(i + 2, end), key + 's' + k)));
+        i = end + 2;
+        continue;
+      }
+    }
+    if (ch === '*') {
+      const end = s.indexOf('*', i + 1);
+      if (end > i + 1 && !/\s/.test(s[i + 1])) {
+        flush();
+        out.push(h('em', { key: key + 'e' + (k++) }, mdInline(s.slice(i + 1, end), key + 'e' + k)));
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === '_' && (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1]))) {
+      const end = s.indexOf('_', i + 1);
+      if (end > i + 1 && !/\s/.test(s[i + 1]) && (end + 1 >= s.length || !/[A-Za-z0-9_]/.test(s[end + 1]))) {
+        flush();
+        out.push(h('em', { key: key + 'e' + (k++) }, mdInline(s.slice(i + 1, end), key + 'e' + k)));
+        i = end + 1;
+        continue;
+      }
+    }
+    buf += ch;
+    i++;
+  }
+  flush();
+  return out;
+}
+
+function mdInlineLines(text, key) {
+  const lines = String(text || '').split('\n');
+  const out = [];
+  lines.forEach((line, i) => {
+    if (i) out.push(h('br', { key: key + 'br' + i }));
+    const parts = mdInline(line, key + 'l' + i);
+    if (parts) out.push(...(Array.isArray(parts) ? parts : [parts]));
+  });
+  return out;
+}
+
+function mdIsBlockStart(lines, i) {
+  const line = lines[i];
+  if (MD_FENCE_LINE.test(line)) return true;
+  if (/^ {0,3}#{1,6}\s+/.test(line)) return true;
+  if (/^ {0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) return true;
+  if (/^ {0,3}>\s?/.test(line)) return true;
+  if (/^ {0,3}([-*+]|\d+[.)])\s+/.test(line)) return true;
+  if (line.includes('|') && i + 1 < lines.length && mdTableSep(lines[i + 1])) return true;
+  return false;
+}
+
+function renderMarkdown(text) {
+  const src = String(text || '').replace(/\r\n?/g, '\n');
+  if (!src) return null;
+  const lines = src.split('\n');
+  const out = [];
+  let i = 0;
+  let n = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    const fence = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/.exec(line);
+    if (fence) {
+      const ch = fence[1][0], len = fence[1].length, lang = fence[2] || '';
+      const close = new RegExp('^ {0,3}' + (ch === '`' ? '`' : '~') + '{' + len + ',}\\s*$');
+      const buf = [];
+      i++;
+      while (i < lines.length && !close.test(lines[i])) { buf.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      out.push(h('pre', { key: 'md' + (n++), className: 'ol-md-code' },
+        h('code', { 'data-lang': lang || undefined }, buf.join('\n'))));
+      continue;
+    }
+    const hd = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (hd) {
+      out.push(h('h' + hd[1].length, { key: 'md' + (n++), className: 'ol-md-h' }, mdInline(hd[2], 'h' + n)));
+      i++;
+      continue;
+    }
+    if (/^ {0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+      out.push(h('hr', { key: 'md' + (n++), className: 'ol-md-hr' }));
+      i++;
+      continue;
+    }
+    if (/^ {0,3}>\s?/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^ {0,3}>\s?/.test(lines[i])) {
+        buf.push(lines[i].replace(/^ {0,3}>\s?/, ''));
+        i++;
+      }
+      out.push(h('blockquote', { key: 'md' + (n++), className: 'ol-md-quote' }, mdInlineLines(buf.join('\n'), 'q' + n)));
+      continue;
+    }
+    const li = /^ {0,3}([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (li) {
+      const ordered = /\d/.test(li[1][0]);
+      const start = ordered ? parseInt(li[1], 10) : 1;
+      const items = [];
+      while (i < lines.length) {
+        const m = /^ {0,3}([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        if (m) { items.push([m[2]]); i++; }
+        else if (lines[i].trim() && /^\s+/.test(lines[i]) && items.length) {
+          items[items.length - 1].push(lines[i].trim());
+          i++;
+        } else break;
+      }
+      out.push(h(ordered ? 'ol' : 'ul', {
+        key: 'md' + (n++), className: 'ol-md-list',
+        ...(ordered && start !== 1 ? { start } : {})
+      }, items.map((item, idx) => h('li', { key: idx }, mdInlineLines(item.join('\n'), 'li' + n + '_' + idx)))));
+      continue;
+    }
+    if (line.includes('|') && i + 1 < lines.length && mdTableSep(lines[i + 1])) {
+      const head = mdCells(line);
+      const rows = [];
+      let j = i + 2;
+      for (; j < lines.length && lines[j].includes('|'); j++) {
+        const row = mdCells(lines[j]);
+        if (row.length !== head.length) break;
+        rows.push(row);
+      }
+      if (head.length >= 2) {
+        out.push(h(MdTable, { key: 'md' + (n++), part: { head, rows } }));
+        i = j;
+        continue;
+      }
+    }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && (buf.length === 0 || !mdIsBlockStart(lines, i))) {
+      buf.push(lines[i]);
+      i++;
+    }
+    if (buf.length) out.push(h('p', { key: 'md' + (n++), className: 'ol-md-p' }, mdInlineLines(buf.join('\n'), 'p' + n)));
+  }
+  return out;
+}
+
+// 思考区文本渲染：与 WinForms ChatTextStyler.ApplyThinking 同一口径（浅色主题）——工具行只染名字与方括号
+// （琥珀粗体），「→ 成功 / → 失败 / · 失败」只染标记本身，其余（前缀、参数、耗时、正文）保持思考区字色。
+// FCTB 专属的折叠标记、围栏代码高亮不在 Web 复刻。
+const THINK_TOOL_LINE = /^(\s*>>\s+(?:>\s+)?)([A-Za-z_][\w\-.]*)(\[.*)$/;
+const THINK_TOOL_OLD = /^(\s*»\s*(?:#\d+\s+)?\S+\s*\(.*)$/;
+const THINK_STATUS = /(→\s*成功|→\s*失败|·\s*失败)/;
+function renderThinkingText(text) {
+  const out = [];
+  const pushStatus = (s, key) => {
+    s.split(THINK_STATUS).forEach((part, j) => {
+      if (!part) return;
+      out.push(j % 2
+        ? h('span', { key: key + '_' + j, className: part.includes('成功') ? 'ol-think-ok' : 'ol-think-fail' }, part)
+        : part);
+    });
+  };
+  (text || '').split('\n').forEach((line, i) => {
+    if (i) out.push('\n');
+    const old = THINK_TOOL_OLD.exec(line);
+    if (old) { out.push(h('span', { key: 'o' + i, className: 'ol-think-tool' }, old[1])); return; }
+    const m = THINK_TOOL_LINE.exec(line);
+    if (!m) { pushStatus(line, 'l' + i); return; }
+    const tail = m[3];
+    const close = tail.lastIndexOf(']');
+    out.push(m[1], h('span', { key: 'n' + i, className: 'ol-think-tool' }, m[2] + '['));
+    pushStatus(tail.slice(1, close < 0 ? tail.length : close), 'a' + i);
+    if (close >= 0) {
+      out.push(h('span', { key: 'b' + i, className: 'ol-think-tool' }, ']'));
+      pushStatus(tail.slice(close + 1), 'p' + i);
+    }
+  });
+  return out;
 }
 
 // 「让他收尾」图标（与 WinForms 的 ChatThinkingIcons 同一造型）：机器人头像 + 右上角徽章（红环叉 / 橙叹号）。
@@ -1881,7 +2465,21 @@ function EvalTagIcon() {
     h('circle', { cx: 11.6, cy: 7.4, r: 0.9, fill: 'currentColor', stroke: 'none' }));
 }
 
-function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, stepsHint, roundSeconds }) {
+// 行尾悬停操作按钮的图标（与 WinForms ChatActionButton 同造型）：撤回 = 带缺口的圆弧 + 端头箭头；复制 = 两张叠放的方框。
+function UndoIcon() {
+  return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    h('path', { d: 'M5.2 9.5a7.2 7.2 0 1 1-.6 6.2' }),
+    h('path', { d: 'M4.6 5.2v4.6h4.6' }));
+}
+function CopyIcon() {
+  return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    h('rect', { x: 5, y: 3.5, width: 9, height: 12 }),
+    h('rect', { x: 10, y: 8.5, width: 9, height: 12 }));
+}
+
+function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, onUndo, onCopy, stepsHint, roundSeconds }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
@@ -1922,7 +2520,7 @@ function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, on
     ? [h('span', { key: 'fail', className: 'ol-fail-mark' }, failPrefix), turn.assistant.slice(failPrefix.length)]
     : notice
       ? [h('span', { key: 'head', className: 'ol-notice-head' }, notice.head), notice.rest]
-      : renderBodyText(turn.assistant);
+      : renderMarkdown(turn.assistant);
   // 分段 Phases（与 WinForms 三档「流式输出样式」对齐）：每段 = 折叠思考（Thinking）+ 该段正文（Answer）。
   // 段带 step 锚点，流式时每步快照只在对应段内更新，不整块重建；无 phases（旧会话）回退整轮两块。
   const phases = (turn.phases || []).filter(p => p && (p.thinking || p.answer));
@@ -1966,14 +2564,14 @@ function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, on
           onToggle: e => THINK_STATE.set(thinkKey + ':' + i, e.currentTarget.open)
         },
           h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : '')),
-          h('pre', null, p.thinking)) : null,
-        p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
-          renderBodyText(p.answer)) : null,
+          h('pre', null, renderThinkingText(p.thinking))) : null,
+        p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body ol-md' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
+          renderMarkdown(p.answer)) : null,
         // 这一步期间到达的宿主消息（后台回调）紧跟在这一段之后，不堆到整轮末尾
         notesAt(i)))
       ]
     : turn.assistant
-      ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
+      ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent ol-md' : notice ? '' : ' ol-md') },
           bodyChildren)
       : null;
   return h('div', { className: 'ol-turn' },
@@ -2031,17 +2629,65 @@ function Turn({ turn, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, on
             onToggle: e => THINK_STATE.set(thinkKey + ':r', e.currentTarget.open)
           },
             h('summary', null, t('思考')),
-            h('pre', null, turn.reasoning)) : null,
+            h('pre', null, renderThinkingText(turn.reasoning))) : null,
       phased ? null
-        : (turn.timeline || turn.toolLines) ? h('pre', { className: 'ol-tools' }, turn.timeline || turn.toolLines) : null)
+        : (turn.timeline || turn.toolLines) ? h('details', {
+            className: 'ol-details',
+            open: thinkOpen(thinkKey + ':t') || undefined,
+            onToggle: e => THINK_STATE.set(thinkKey + ':t', e.currentTarget.open)
+          },
+            h('summary', null, t('思考') + (headLine(turn.timeline || turn.toolLines) ? ' · ' + headLine(turn.timeline || turn.toolLines) : '')),
+            h('pre', null, renderThinkingText(turn.timeline || turn.toolLines))) : null)
       : null,
     // 没有步锚点的轮内宿主消息（上下文压缩摘要 / 旧记录）：跟在整轮答复之后，
     // 摘要落在被压缩的正文下方
-    looseNotes);
+    looseNotes,
+    // 行尾悬停操作（与 WinForms ChatFlowItem 的 btnUndo / btnCopy 同一套）：撤回 / 复制本条对话
+    (onUndo || onCopy) ? h('div', { className: 'ol-actions' },
+      onUndo ? h('button', { type: 'button', className: 'ol-action', title: t('撤回'),
+        onClick: () => onUndo(turnIndex) }, UndoIcon()) : null,
+      onCopy ? h('button', { type: 'button', className: 'ol-action', title: t('复制本条对话'),
+        onClick: () => onCopy(turnIndex) }, CopyIcon()) : null) : null);
 }
 
+// 轮次按显示内容比较：快照每 800ms 一拍时只有正在跑的那一轮变，历史轮跳过重解析与重渲染。
+function sameList(a, b, eq) {
+  const x = a || [], y = b || [];
+  if (x === y) return true;
+  if (x.length !== y.length) return false;
+  for (let i = 0; i < x.length; i++) if (!eq(x[i], y[i])) return false;
+  return true;
+}
+function sameTurn(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.user === b.user && a.assistant === b.assistant
+    && a.reasoning === b.reasoning && a.timeline === b.timeline && a.toolLines === b.toolLines
+    && a.hostPrefix === b.hostPrefix && a.notice === b.notice && a.noticeKind === b.noticeKind
+    && a.suppressUi === b.suppressUi && a.streaming === b.streaming
+    && a.evalEligible === b.evalEligible && a.evalTurnIndex === b.evalTurnIndex && a.status === b.status
+    && a.steps === b.steps && a.modelSteps === b.modelSteps
+    && sameList(a.notes, b.notes, (x, y) => (!x || !y) ? x === y
+      : x.text === y.text && x.kind === y.kind && x.step === y.step)
+    && sameList(a.phases, b.phases, (x, y) => (!x || !y) ? x === y
+      : x.step === y.step && x.thinking === y.thinking && x.answer === y.answer);
+}
+function sameThrottle(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.waiting === b.waiting && a.perMinute === b.perMinute
+    && a.remaining === b.remaining && a.skipSeconds === b.skipSeconds;
+}
+function turnPropsEqual(a, b) {
+  return a.thinkKey === b.thinkKey && a.turnIndex === b.turnIndex && a.stepsHint === b.stepsHint && a.roundSeconds === b.roundSeconds
+    && a.onSkip === b.onSkip && a.onFinish === b.onFinish && a.onHurry === b.onHurry
+    && a.onEvalTag === b.onEvalTag && a.onUndo === b.onUndo && a.onCopy === b.onCopy && a.bodyRef === b.bodyRef
+    && sameThrottle(a.throttle, b.throttle) && sameTurn(a.turn, b.turn);
+}
+const TurnRow = React.memo(Turn, turnPropsEqual);
+
 function SessionPage({ snapshot, models, recent, images, imageProfiles = [], imageProfile = '', onImageProfile, activeId, shot, setShot, onModel, onDelete, reloadModels,
-  base = '/api/sessions', role = 'worker', caps }) {
+  base = '/api/sessions', role = 'worker', caps, onOpenSession, wide = false }) {
   const loop = role === 'loop';
   const [text, setText] = useState('');
   const [editingIndex, setEditingIndex] = useState(null);   // 正在编辑的排队项下标；null=普通发送态
@@ -2050,6 +2696,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const sessionTipTimer = useRef(null);
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
+  const [retitling, setRetitling] = useState(false);
   const [freeOnly, setFreeOnly] = useState(true);
   const [provider, setProvider] = useState('');
   const [sideOpen, setSideOpen] = useState(true);
@@ -2064,12 +2711,18 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const [selectMode, setSelectMode] = useState(false);
   const [selTurns, setSelTurns] = useState([]);        // 逐轮选择：勾选的轮次下标（selectMode 开启时出现）
   const [files, setFiles] = useState([]);
+  const [filePath, setFilePath] = useState('');
+  const [findingDetail, setFindingDetail] = useState(null);
   const [imageModel, setImageModel] = useState('');
   const [profile, setProfile] = useState(imageProfile || '');
   useEffect(() => setProfile(imageProfile || ''), [imageProfile]);
   const changeProfile = v => { setProfile(v); onImageProfile?.(v); };
   const chatRef = useRef(null);
+  const toolbarRef = useRef(null);            // 底栏工具条：窄模式按它「不换行」时的自然宽度定列宽
+  const [narrowWidth, setNarrowWidth] = useState(0);
   const answerRef = useRef(null);
+  const liveSnap = useRef(null);   // 撤回/复制回调读最新快照（回调固定引用，历史轮 memo 才跳得过重渲染）
+  liveSnap.current = snapshot;
   const inputRef = useRef(null);   // 输入框实例：进入编辑态时聚焦并把光标放到末尾
   const editOriginal = useRef(null); // 进入编辑态时的原文本：保存前核对下标是否仍指向同一条
   const editHold = useRef(null);     // 服务端已冻结的那一条：{base,index,text}，退出编辑时按它解冻
@@ -2129,6 +2782,33 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     };
     return () => { notifyOrigin = { id: '', title: '' }; };
   }, [activeId, snapshot?.id, snapshot?.title]);
+
+  // 正文里的本地路径 / 账本编号链接：本地路径开右侧「文件」页（同 WinForms 文件预览），编号弹账本条目详情
+  useEffect(() => {
+    const onFile = e => {
+      const p = e?.detail?.path;
+      if (!p) return;
+      setFilePath(p);
+      setSideOpen(true);
+      setSideTab('file');
+    };
+    const onFinding = async e => {
+      const id = e?.detail?.id;
+      if (!id) return;
+      try {
+        const r = await api('/api/finding?id=' + encodeURIComponent(id)
+          + '&workspace=' + encodeURIComponent(snapshot?.workspace || ''));
+        if (!r?.found) { message.warning(tf('账本里找不到 {id}', { id })); return; }
+        setFindingDetail({ id, text: r.text || '' });
+      } catch (err) { message.error(t('读取账本失败：') + err.message); }
+    };
+    window.addEventListener('ol-open-file', onFile);
+    window.addEventListener('ol-open-finding', onFinding);
+    return () => {
+      window.removeEventListener('ol-open-file', onFile);
+      window.removeEventListener('ol-open-finding', onFinding);
+    };
+  }, [snapshot?.workspace]);
 
   // 与 WinForms 侧栏「Puppet」页同一个数据源：壳的 /appagent/manifest（Web 侧经 /api/puppet/actions 代理）
   const loadPuppet = async () => {
@@ -2408,6 +3088,119 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     post(`${held.base}/pending`, { index: held.index, action: 'release', text: held.text }).catch(() => {});
   };
 
+  // ---- / 命令执行体：与 WinForms SessionView/LoopView.TryRunCommand 同一组语义（只接 Web 走得通的）----
+  const sendModel = model || snapshot?.model || '';
+  const sendEffort = effort || snapshot?.effort || '';
+
+  const newSessionCommand = async (rest) => {
+    const host = /^host(?:\s+|$)/i.exec(rest);
+    const request = host ? rest.slice(host[0].length).trim() : rest.trim();
+    const toLoop = loop || !!host;
+    try {
+      const created = toLoop
+        ? await post('/api/loop/sessions', { model: sendModel, effort: sendEffort })
+        : await post('/api/sessions', {
+            workspace: snapshot?.workspace || '', model: sendModel, effort: sendEffort
+          });
+      if (!created?.id) return message.error(t('新建会话失败'));
+      if (request) {
+        await post((toLoop ? '/api/loop/sessions' : '/api/sessions') + '/' + created.id + '/messages',
+          { text: request, tag: 'task', attachments: [] });
+      }
+      if (onOpenSession) onOpenSession(created.id, toLoop ? 'loop' : 'worker');
+      message.success(t('已新建会话'));
+    } catch (e) { message.error(t('新建会话失败：') + e.message); }
+  };
+
+  // /fork [请求]：把已收尾轮次复制进新会话（不列起点浮层；带请求就顺手发出），与 WinForms ForkSession 同一语义
+  const forkCommand = async (request) => {
+    try {
+      const r = await post(`${base}/${activeId}/fork`, { turn: -1 });
+      const newId = r?.id;
+      if (!newId) return message.warning(t('没有可复制的已收尾轮次'));
+      const created = await post(base, {
+        id: newId, workspace: snapshot?.workspace || '', model: sendModel, effort: sendEffort
+      });
+      if (!created?.id) return message.error(t('新建会话失败'));
+      if (request) {
+        await post(`${base}/${newId}/messages`, { text: request, tag: 'task', attachments: [] });
+      }
+      if (onOpenSession) onOpenSession(newId, loop ? 'loop' : 'worker');
+      message.success(t('已分叉会话'));
+    } catch (e) { message.error(t('分叉失败：') + e.message); }
+  };
+
+  // /init [bot] [--force]：工作区初始化 / Bot 体检（不建会话、不动 harness），与 WinForms RunInit 同一语义
+  const initCommand = async (raw) => {
+    if (loop) return message.warning(t('/init 只对 Worker 会话有效'));
+    const workspace = snapshot?.workspace || '';
+    if (!workspace) return message.warning(t('/init 需要当前会话有工作区'));
+    const parts = (raw || '').split(/\s+/).filter(Boolean);
+    const verb = (parts[0] || '').toLowerCase();
+    if (verb && verb !== 'bot' && !verb.startsWith('--')) {
+      return message.warning(t('可用：/init（初始化工作区）、/init bot（初始化 Bot）'));
+    }
+    const body = verb === 'bot'
+      ? { workspace, verb: 'bot' }
+      : { workspace, verb: '', force: parts.includes('--force') };
+    try {
+      const r = await post('/api/workspace/init', body);
+      const report = r?.report || '';
+      if (r?.ok) message.success(t(verb === 'bot' ? 'Bot 体检完成' : '工作区已初始化'), 6);
+      else message.error(t(verb === 'bot' ? 'Bot 体检未通过' : '初始化未完全成功') + (report ? '\n' + report : ''), 8);
+      if (report) setStatus(report.split('\n').slice(-3).join(' · '));
+    } catch (e) { message.error(t('执行失败：') + e.message); }
+  };
+
+  const complainCommand = async (complaint) => {
+    if (!complaint) return message.warning(t('/complain 后面要写具体不满，例如：/complain 它没查调用点就改了方法签名。'));
+    try {
+      const text = composeComplaint(role, snapshot?.title || activeId || '', complaint,
+        snapshot?.workspace || '', activeId || '');
+      const created = await post('/api/loop/sessions', { model: sendModel, effort: sendEffort });
+      if (!created?.id) return message.error(t('新建会话失败'));
+      await post('/api/loop/sessions/' + created.id + '/messages',
+        { text, tag: 'feedback', attachments: [] });
+      if (onOpenSession) onOpenSession(created.id, 'loop');
+      message.success(t('已转给 Loop'));
+    } catch (e) { message.error(t('转发失败：') + e.message); }
+  };
+
+  const reviewCommand = async (implement, rawHint) => {
+    if (!loop) return message.warning(t('/review、/optimize 只对 Loop 会话有效'));
+    const prompt = composeReview(snapshot?.title || activeId || '', snapshot?.workspace || '', implement, rawHint);
+    try {
+      // /review 新开一个会话只做盘点并切过去等确认；/optimize 留在本会话、盘点完直接改
+      if (implement) {
+        await post(`${base}/${activeId}/notice`, { text: prompt, tag: 'host' });
+        message.success(t('已交给会话执行'));
+      } else {
+        const created = await post('/api/loop/sessions', { model: sendModel, effort: sendEffort });
+        if (!created?.id) return message.error(t('新建会话失败'));
+        await post('/api/loop/sessions/' + created.id + '/notice', { text: prompt, tag: 'host' });
+        if (onOpenSession) onOpenSession(created.id, 'loop');
+        message.success(t('已新建审查会话'));
+      }
+    } catch (e) { message.error(t('发起失败：') + e.message); }
+  };
+
+  const puppetActionCommand = async (request) => {
+    try {
+      let sheet = puppetSheet && !puppetSheet.error ? puppetSheet : null;
+      if (!sheet) sheet = await api('/api/puppet/actions').catch(() => null);
+      const notice = puppetNoticeText(sheet, request, loop ? 'self' : 'shell');
+      await post(`${base}/${activeId}/notice`, { text: notice, tag: 'puppet' });
+      message.success(t('已交给会话执行'));
+    } catch (e) { message.error(t('未执行：') + e.message); }
+  };
+
+  const loopAppRequestCommand = async (request) => {
+    try {
+      await post(`${base}/${activeId}/notice`, { text: loopAppInstruction(request), tag: 'loopapp' });
+      message.success(t('已交给会话执行'));
+    } catch (e) { message.error(t('未执行：') + e.message); }
+  };
+
   const send = async (immediate = true) => {
     if (!activeId) return;
     // 正在编辑排队项：这一下只保存，不发送（与 WinForms 的「保存」按钮同一语义）
@@ -2437,10 +3230,14 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       setText('');
       return;
     }
-    // 命令不走普通对话：/compact 直接执行（Worker 与 Loop 会话同一条路，压缩都在服务端做）；
-    // WinForms 才有的命令回绝并保留原文，免得模型收到一句看不懂的「/xxx」
+    // 命令不走普通对话：与 WinForms 同一组语义（Bot 形态禁用的命令直接回绝）；其余壳命令明确回绝、保留原文
     const command = value.startsWith('/') ? commandOf(value) : '';
-    if (WEB_COMMANDS.includes(command)) { setText(''); return compactContext(); }
+    if (command && snapshot?.mode === 'bot'
+      && ['/btw', '/complain', '/fork', '/new', '/report', '/init', '/bot-init'].includes(command)) {
+      return message.warning(t('Bot 模式不支持这个命令：Bot 只有一个固定会话，不能派生别的会话或拉起 Loop。'));
+    }
+    // /compact：Worker 与 Loop 会话同一条路（压缩都在服务端做）
+    if (command === '/compact') { setText(''); return compactContext(); }
     // /report：只落 findings（A 面同一落账入口），不启动会话、不触发演进
     if (command === '/report') {
       try {
@@ -2450,22 +3247,41 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       } catch (e) { message.error(t('记录失败：') + e.message); }
       return;
     }
-    // /puppet 不带参数 = 打开右侧 Action 清单（与 WinForms 壳同一个入口，清单走 /api/puppet/actions）；
-    // 带 action 的是壳的具名动作，Web 壳仍不支持
-    if (command === '/puppet' && !value.slice(7).trim()) {
+    // /new：开一个沿用当前模型/强度的空会话，带请求就顺手发出；/new host = 新开 Loop 会话
+    if (command === '/new') { setText(''); return newSessionCommand(value.slice(4).trim()); }
+    // /fork：复制已收尾轮次开新会话（带请求就顺手发出）
+    if (command === '/fork') { setText(''); return forkCommand(value.slice(5).trim()); }
+    // /init [bot] [--force]：工作区初始化 / Bot 体检
+    if (command === '/init') { setText(''); return initCommand(value.slice(5).trim()); }
+    if (command === '/bot-init') { setText(''); return initCommand('bot'); }
+    // /complain：把不满转给 Loop（每条反馈独立起一个 Loop 会话，Loop 按需读源会话）
+    if (command === '/complain') { setText(''); return complainCommand(value.slice(9).trim()); }
+    // /review、/optimize 只对 Loop 会话有效
+    if (command === '/review') { setText(''); return reviewCommand(false, value.slice(7).trim()); }
+    if (command === '/optimize') { setText(''); return reviewCommand(true, value.slice(9).trim()); }
+    // /puppet 不带参数 = 打开右侧 Action 清单；带 action 交给本会话的 agent 用 Puppet 工具执行
+    if (command === '/puppet') {
+      const request = value.slice(7).trim();
       setText('');
-      setSideOpen(true);
-      setPuppetOpen(true);
-      setSideTab('puppet');
-      return;
+      if (!request) {
+        setSideOpen(true);
+        setPuppetOpen(true);
+        setSideTab('puppet');
+        return;
+      }
+      return puppetActionCommand(request);
     }
-    // /loopapp 无参数 = 打开右侧 LoopApp 页（与 WinForms 壳同一个入口；Web 壳最小可用：列出应用 + iframe 打开）
-    if (command === '/loopapp' && !value.slice(8).trim()) {
+    // /loopapp 不带参数 = 打开右侧 LoopApp 页；带描述交给本会话的 agent 生成单页界面
+    if (command === '/loopapp') {
+      const request = value.slice(8).trim();
       setText('');
-      setSideOpen(true);
-      setLoopAppOpen(true);
-      setSideTab('loopapp');
-      return;
+      if (!request) {
+        setSideOpen(true);
+        setLoopAppOpen(true);
+        setSideTab('loopapp');
+        return;
+      }
+      return loopAppRequestCommand(request);
     }
     if (SHELL_COMMANDS.includes(command)) {
       return message.warning(tf('{command} 是 WinForms 壳的命令，Web 壳暂不支持；请在 WinForms 壳里用', { command }));
@@ -2500,6 +3316,60 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     catch (e) { message.error(t('失败：') + e.message); }
   };
 
+  // 轮次操作回调固定引用：Turn 按内容比较（React.memo），回调每拍换新会让整列历史轮重渲染
+  const turnSkip = useCallback(minutes => {
+    if (!activeId) return;
+    post(`${base}/${activeId}/throttle`, { minutes })
+      .then(() => message.success(tf('跳过限流 {n} 分钟', { n: minutes })))
+      .catch(e => message.error(t('失败：') + e.message));
+  }, [activeId, base]);
+  const turnFinish = useCallback(async () => {
+    if (!activeId) return;
+    try {
+      await post(`${base}/${activeId}/messages`,
+        { text: '请保留已完成的工作，直接给出结论（已完成 / 还缺什么），不要继续侦察。', tag: 'task', immediate: true, attachments: [] });
+      message.success(t('已插队，本轮收尾后立刻发送'));
+    } catch (e) { message.error(t('失败：') + e.message); }
+  }, [activeId, base]);
+  const turnHurry = useCallback(async () => {
+    if (!activeId) return;
+    try {
+      await post(`${base}/${activeId}/messages`,
+        { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] });
+      message.success(t('已插队，本轮收尾后立刻发送'));
+    } catch (e) { message.error(t('失败：') + e.message); }
+  }, [activeId, base]);
+
+  // 单轮「撤回 / 复制」（与 WinForms ChatFlow 行尾悬停按钮同一套）：撤回 = 服务端丢历史并把工作区还原到该轮开始前
+  const undoTurn = useCallback(async i => {
+    if (!activeId) return;
+    const snap = liveSnap.current;
+    if (snap?.state === 'running') return message.warning(t('请先停止当前任务，再撤回对话。'));
+    const turns = snap?.turns || [];
+    const target = turns[i];
+    if (!target) return;
+    const count = turns.length - i;
+    if (!window.confirm(tf('将撤回从所选对话到最新一条的全部 {n} 组对话，并恢复这些对话写入过的文件。确定？', { n: count }))) return;
+    try {
+      const r = await post(`${base}/${activeId}/undo`, { keep: i });
+      if (!r?.ok) return message.warning(t('撤回失败'));
+      const host = target.hostPrefix || '';
+      const raw = target.user || '';
+      const undone = host && raw.startsWith(host) ? raw.slice(host.length).replace(/^[\r\n]+/, '') : raw;
+      if (undone.trim()) setText(prev => prev.trim().length === 0 ? undone : prev + '\n\n' + undone);
+      message.success(tf('已撤回 {n} 组对话', { n: count })
+        + (r.restored ? t('，工作区已还原（.gitignore 除外）') : t('（该轮没有快照或还原失败，文件未还原）')));
+    } catch (e) { message.error(t('撤回失败：') + e.message); }
+  }, [activeId, base]);
+  const copyTurn = useCallback(i => {
+    const x = (liveSnap.current?.turns || [])[i];
+    if (!x) return;
+    const text = (x.user ? '你：' + x.user + '\n' : '') + (x.assistant ? 'OpenLoop：' + x.assistant : '');
+    if (!text) return message.warning(t('缺少内容'));
+    navigator.clipboard?.writeText(text);
+    return message.success(t('已复制'));
+  }, []);
+
   // ---- 真实任务评测（F-b3395994/F-c2cadff4）：合格轮 gutter 马形角标 → 候选浮层 → POST /api/eval/start ----
   // 候选按该会话工作区取（GET /api/loop/candidate?workspace=，与 WinForms CandidateStore.List 同源）；
   // 只负责打开浮层、选候选后发起；关闭即隐藏本次（角标仍在，点角标可再开）。
@@ -2507,7 +3377,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const [evalPick, setEvalPick] = useState('');
   const [evalBusy, setEvalBusy] = useState(false);
   const evalOffered = useRef(new Set());               // 已自动弹过一次的轮次下标：忽略后不再弹
-  const openEvalPopup = async (turn) => {
+  const openEvalPopup = useCallback(async (turn) => {
     const ws = snapshot?.workspace || '';
     if (!ws) return message.warning(t('工作区为空'));
     try {
@@ -2518,7 +3388,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       setEvalPick(all[all.length - 1].id);
       setEvalPopup({ turn, candidates: all });
     } catch (e) { message.error(t('读取候选失败：') + e.message); }
-  };
+  }, [snapshot?.workspace]);
   const startEval = async () => {
     if (!evalPopup || !evalPick) return;
     const t0 = evalPopup.turn;
@@ -2622,6 +3492,18 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     } catch (e) { message.error(t('切换失败：') + e.message); }
   };
 
+  const retitle = async () => {
+    if (!activeId || retitling) return;
+    setRetitling(true);
+    try {
+      // 服务端异步生成标题（成功后会推进 revision，轮询自然刷新）
+      const next = await post(`${base}/${activeId}/title`);
+      if (next?.id) message.success(t('正在重新总结标题…'));
+      else message.warning(t('总结标题失败'));
+    } catch (e) { message.error(t('总结标题失败：') + e.message); }
+    finally { setRetitling(false); }
+  };
+
   const header = h('div', {
     style: {
       height: 44, flex: 'none', display: 'flex', alignItems: 'center', gap: 10,
@@ -2630,6 +3512,10 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   },
     h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping, tip: snapshot?.id,
       purpose: snapshot?.purpose, isLoop: loop, isBot: snapshot?.mode === 'bot' }),
+    h(Button, {
+      size: 'small', type: 'text', title: t('用当前模型重新总结会话标题'),
+      loading: retitling, onClick: retitle, style: { padding: '0 4px' }
+    }, '⟳'),
     h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
     snapshot?.sleeping
@@ -2696,15 +3582,20 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
         selectMode ? h('label', { className: 'ol-turncheck', title: t('选择') },
           h('input', { type: 'checkbox', checked: selTurns.includes(i), onChange: e =>
             setSelTurns(list => e.target.checked ? [...list, i] : list.filter(x => x !== i)) })) : null,
-        h(Turn, {
+        h(TurnRow, {
             turn: t,
+            turnIndex: i,
+            // 正在跑的那一轮不给撤回（与 WinForms 同一口径：运行中先提示停止）
+            onUndo: t.streaming ? null : undoTurn,
+            onCopy: copyTurn,
             // 折叠状态按「会话 id + 轮下标」记：切会话/平铺时不同会话的同号轮不串味
             thinkKey: (snapshot.id || '') + '#' + i,
             bodyRef: i === (snapshot.turns || []).length - 1 ? answerRef : undefined,
             onEvalTag: openEvalPopup,
             // 限流中：只在真的卡在等待里才换标签（等待结束、请求发出后回「输出中…」），
             // 悬停看规则与剩余配额，点开可跳过 N 分钟
-            throttle: snapshot && snapshot.throttleWaiting
+            // 只有正在跑的那一轮吃实时状态：历史轮的 props 保持稳定，React.memo 才跳得过重渲染
+            throttle: t.streaming && snapshot && snapshot.throttleWaiting
               ? {
                   waiting: !!snapshot.throttleWaiting,
                   perMinute: snapshot.throttlePerMinute || 0,
@@ -2712,15 +3603,11 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
                   skipSeconds: snapshot.throttleSkipSeconds || 0
                 }
               : null,
-            onSkip: minutes => act('throttle', { minutes }, tf('跳过限流 {n} 分钟', { n: minutes })),
+            onSkip: turnSkip,
             // 「让他收尾」：固定请求、立即发送（不跟随输入框；空文本发出去会变成硬停）
-            onFinish: () => act('messages',
-              { text: '请保留已完成的工作，直接给出结论（已完成 / 还缺什么），不要继续侦察。', tag: 'task', immediate: true, attachments: [] },
-              t('已插队，本轮收尾后立刻发送')),
+            onFinish: turnFinish,
             // 「催促」：只要一句进度，不打断本轮
-            onHurry: () => act('messages',
-              { text: '请先报一句进度：现在做到哪一步、还剩什么，然后继续。', tag: 'task', immediate: true, attachments: [] },
-              t('已插队，本轮收尾后立刻发送')),
+            onHurry: turnHurry,
             // 收尾按钮的出现阈值：工作区账本 limit.steps_hint（0 = 关闭；老服务没有这个字段时退回默认 100）
             stepsHint: snapshot?.stepsHint ?? 100,
             // 本轮耗时：与 WinForms 同一条信息（胶囊上显示「N 步 · M 分钟」）
@@ -2783,7 +3670,34 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
         }))
     : null;
 
-  const toolbar = h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'nowrap', minWidth: 0 } },
+  const attachMenu = {
+    items: [
+      { key: 'add', label: t('添加附件…') },
+      ...files.map((file, i) => ({ key: 'f' + i, label: '✕ ' + file.name }))
+    ],
+    onClick: ({ key }) => {
+      if (key === 'add') { fileInput.current?.click(); return; }
+      const i = Number(key.slice(1));
+      const file = files[i];
+      if (!file) return;
+      Modal.confirm({
+        title: t('移除附件'),
+        content: tf('移除附件「{name}」？', { name: file.name }),
+        okText: t('移除'), cancelText: t('取消'),
+        onOk: () => setFiles(list => list.filter((_, j) => j !== i))
+      });
+    }
+  };
+  const attachTrigger = h(Dropdown, { menu: attachMenu, trigger: ['click'], placement: 'topLeft' },
+    h('span', {
+      style: { cursor: 'pointer', color: '#1677ff', flex: 'none', fontSize: 12 },
+      title: t('上传或粘贴文本/图片附件（最多 8 个）')
+    }, t('\uD83D\uDCCE 附件')),
+    files.length ? h(Muted, { style: { flex: 'none' } }, files.length + '/8') : null,
+    h('input', { ref: fileInput, type: 'file', multiple: true, style: { display: 'none' }, onChange: pickFiles }));
+
+  const toolbar = h('div', { ref: toolbarRef, style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap', minWidth: 0 } },
+    attachTrigger,
     h('div', { style: { flex: 1, minWidth: 8 } }),
     h(Muted, { style: { flex: '0 1 auto', minWidth: 0, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       '📁 ' + (snapshot?.workspace || '—')),
@@ -2822,40 +3736,13 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       h(Switch, { size: 'small', checked: freeOnly, onChange: setFreeOnly })),
     h(Select, {
       value: effort || '', onChange: v => pickModel(model, v), style: { width: 110 },
-      options: [{ value: '', label: t('努力 Auto') }, { value: 'low', label: 'Low' },
+      options: [{ value: '', label: t('自动') }, { value: 'low', label: 'Low' },
         { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]
     }),
     h(Button, {
       type: 'primary', style: { width: 96 },
       danger: editingIndex == null && running && !value, onClick: () => send(true)
     }, editingIndex != null ? t('保存') : running ? (value ? t('发送') : t('停止')) : retry ? t('继续') : t('发送')));
-
-  const attachMenu = {
-    items: [
-      { key: 'add', label: t('添加附件…') },
-      ...files.map((file, i) => ({ key: 'f' + i, label: '✕ ' + file.name }))
-    ],
-    onClick: ({ key }) => {
-      if (key === 'add') { fileInput.current?.click(); return; }
-      const i = Number(key.slice(1));
-      const file = files[i];
-      if (!file) return;
-      Modal.confirm({
-        title: t('移除附件'),
-        content: tf('移除附件「{name}」？', { name: file.name }),
-        okText: t('移除'), cancelText: t('取消'),
-        onOk: () => setFiles(list => list.filter((_, j) => j !== i))
-      });
-    }
-  };
-  const attachRow = h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap', fontSize: 12 } },
-    h(Dropdown, { menu: attachMenu, trigger: ['click'], placement: 'topLeft' },
-      h('span', {
-        style: { cursor: 'pointer', color: '#1677ff', flex: 'none' },
-        title: t('上传或粘贴文本/图片附件（最多 8 个）')
-      }, t('📎 附件'))),
-    files.length ? h(Muted, { style: { flex: 'none' } }, files.length + '/8') : null,
-    h('input', { ref: fileInput, type: 'file', multiple: true, style: { display: 'none' }, onChange: pickFiles }));
 
   const composer = h('div', {
     style: { flex: 'none', padding: '4px 16px 8px', borderTop: pending ? '0' : '1px solid #f0f0f0' },
@@ -2887,10 +3774,23 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
         acceptFiles(picked);
       }
     }),
-    attachRow,
     toolbar);
 
-  const loopSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
+  // 窄模式列宽（设置 → 普通 → 宽模式 关，默认）：与 WinForms ChatViewBase.NarrowWidth 同一口径——
+  // 取工具条「不换行」时的自然宽度（+ 输入区左右内边距 16×2），容器比它宽就居中留白，比它窄就铺满。
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    const { flexWrap, width } = el.style;
+    el.style.flexWrap = 'nowrap';
+    el.style.width = 'max-content';
+    const needed = Math.ceil(el.getBoundingClientRect().width) + 32;
+    el.style.flexWrap = flexWrap;
+    el.style.width = width;
+    setNarrowWidth(needed);
+  }, [files.length, models.length, providers.length, imageChoices.length, provider, model, effort, freeOnly, snapshot?.workspace]);
+
+  const loopSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 8 } },
     h(HarnessModeRow, { workspace: snapshot?.workspace || '' }),
     h(Button, { size: 'small' }, t('待答 ') + ((snapshot?.prompts || []).length)),
     h(Muted, null, 'def: —'),
@@ -2932,7 +3832,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const modelStepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.modelSteps || 0), 0);
   const stepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.steps || 0), 0);
 
-  const detailSide = h('div', { style: { padding: 12, display: 'grid', gap: 6 } },
+  const detailSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 6 } },
     h(Muted, null, t('工作区')),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
       h('span', {
@@ -3043,7 +3943,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
         + (puppetSheet.at ? ' · ' + puppetSheet.at.toLocaleTimeString() : '')
       : t('Puppet Action 清单 · 读取中…');
 
-  const puppetSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
+  const puppetSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 8 } },
     h(Input, {
       size: 'small', allowClear: true, placeholder: t('筛选 action / 参数 / 说明'),
       value: puppetFilter, onChange: e => setPuppetFilter(e.target.value)
@@ -3065,7 +3965,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       ? t('壳启用 Puppet（B 面）后才能列出 action；清单来自壳的 /appagent/manifest。')
       : t('双击一行把这条命令填进输入框：/puppet <action> <参数…>（参数用自然语言写，模型自己对应）')));
 
-  const taskSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
+  const taskSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 8 } },
     !(snapshot?.backgroundTasks || []).length
       ? h(Muted, null, t('没有后台命令'))
       : (snapshot.backgroundTasks || []).map((b, i) => {
@@ -3100,7 +4000,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     h(Muted, null, t('这些命令由宿主盯着：结束或超时会把结果送回本会话。')));
 
   // LoopApp 侧栏页（F-ef81f25b 最小可用版）：列出会话工作区 LoopApps 下的应用，点开在 iframe 里渲染 index.html
-  const loopAppSide = h('div', { style: { padding: 12, display: 'grid', gap: 8 } },
+  const loopAppSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 8 } },
     h(Muted, null, t('LoopApp 应用（本工作区 .openloop/tmp/LoopApps）')),
     h(Button, { size: 'small', onClick: loadLoopApps }, t('刷新')),
     loopApps.length === 0
@@ -3118,43 +4018,80 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
         })
       : null);
 
+  const fileSide = filePath
+    ? h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 8 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('div', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }, title: filePath }, filePath),
+          h(Button, { size: 'small', onClick: () => { setFilePath(''); if (sideTab === 'file') setSideTab('detail'); } }, t('关闭'))),
+        h('iframe', {
+          src: '/api/file?path=' + encodeURIComponent(filePath)
+            + '&workspace=' + encodeURIComponent(snapshot?.workspace || ''),
+          title: filePath,
+          style: { width: '100%', height: 'calc(100vh - 180px)', minHeight: 320, border: '1px solid #f0f0f0', borderRadius: 6, background: '#fff' }
+        }))
+    : h('div', { style: { padding: 24 } }, h(Muted, null, t('没有打开的文件')));
+
+  const findingModal = h(Modal, {
+    open: !!findingDetail,
+    title: findingDetail ? findingDetail.id : '',
+    width: 560,
+    onCancel: () => setFindingDetail(null),
+    footer: [
+      h(Button, { key: 'copy', onClick: () => { navigator.clipboard?.writeText(findingDetail?.id || ''); message.success(t('已复制编号')); } }, t('复制编号')),
+      h(Button, { key: 'close', type: 'primary', onClick: () => setFindingDetail(null) }, t('关闭'))
+    ]
+  }, h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 13, lineHeight: 1.6 } }, findingDetail?.text || ''));
+
   const side = h('div', {
     style: {
-      width: 372, flex: 'none', borderLeft: '1px solid #f0f0f0', background: '#fff',
+      width: 400, flex: 'none', borderLeft: '1px solid #f0f0f0', background: '#fff',
       display: 'flex', flexDirection: 'column', minHeight: 0
     }
   },
-    h('div', { style: { padding: 8, borderBottom: '1px solid #f0f0f0' } },
+    // 页签带与 WinForms 侧栏同一套（SessionView/LoopView.Designer 的 _side + _sideTabs）：
+    // 上内边距 12 + 40 高的页签行（size=large）+ 内容上间距 8；项按文字宽度排、轨道铺满整栏
+    // （AntdUI Full=false + Dock=Fill），所以不传 block（block 会把每项均分拉满）。
+    h('div', { style: { height: 52, padding: '12px 10px 0 14px' } },
       h(Segmented, {
-        block: true, size: 'small', value: sideTab, onChange: setSideTab,
+        size: 'large', style: { width: '100%', fontSize: 12 }, value: sideTab, onChange: setSideTab,
         options: loop
           ? [{ label: t('详情'), value: 'detail' }, { label: 'Harness', value: 'loop' },
             ...(puppetOpen ? [{ label: 'Puppet', value: 'puppet' }] : []),
             // 后台页默认不存在：有命令在跑才出现（与 WinForms 壳同一套）
             ...(tasksTab ? [{ label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }] : []),
-            ...(loopAppOpen ? [{ label: 'LoopApp', value: 'loopapp' }] : [])]
+            ...(loopAppOpen ? [{ label: 'LoopApp', value: 'loopapp' }] : []),
+            ...(filePath ? [{ label: t('文件'), value: 'file' }] : [])]
           : [{ label: t('详情'), value: 'detail' },
             { label: 'Harness', value: 'loop' },
             // Puppet 页默认不存在：/puppet 打开后才出现在侧栏（与 WinForms 壳同一套）
             ...(puppetOpen ? [{ label: 'Puppet', value: 'puppet' }] : []),
             ...(tasksTab ? [{ label: t('后台') + ((snapshot?.waiting || 0) > 0 ? ' ' + snapshot.waiting : ''), value: 'tasks' }] : []),
-            ...(loopAppOpen ? [{ label: 'LoopApp', value: 'loopapp' }] : [])]
+            ...(loopAppOpen ? [{ label: 'LoopApp', value: 'loopapp' }] : []),
+            ...(filePath ? [{ label: t('文件'), value: 'file' }] : [])]
       })),
-    h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
+    h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, marginTop: 8 } },
       sideTab === 'loop' ? loopSide
         : sideTab === 'detail' ? detailSide
           : sideTab === 'puppet' ? puppetSide
             : sideTab === 'loopapp' ? loopAppSide
               : sideTab === 'tasks' ? taskSide
-                : h('div', { style: { padding: 24 } }, h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('旁路未接入浏览器') }))));
+                : sideTab === 'file' ? fileSide
+                  : h('div', { style: { padding: 24 } }, h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('旁路未接入浏览器') }))));
 
   return h('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     header,
     h('div', { style: { flex: 1, minHeight: 0, display: 'flex' } },
-      h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } },
-        chat, pending, composer),
+      // 窄模式（设置 → 普通 → 宽模式 关，默认）：聊天列收窄到工具条排满的宽度并居中留白，同 WinForms ChatViewBase.ApplyNarrowPadding
+      h('div', { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', justifyContent: 'center' } },
+        h('div', {
+          style: {
+            flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0,
+            ...(wide || !narrowWidth ? {} : { maxWidth: narrowWidth })
+          }
+        }, chat, pending, composer)),
       sideOpen ? side : null),
-    evalSide);
+    evalSide,
+    findingModal);
 }
 
 // ---------------- Loop ----------------
@@ -3468,6 +4405,95 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
       h(Muted, { style: { marginTop: 8 } }, t('账本')), h('div', null, ledger || '—'),
       h(Muted, { style: { marginTop: 8 } }, t('技能')), h('div', null, skills.length ? skills.length + t(' 个启用') : t('（无）')),
       skills.length ? h('pre', { className: 'ol-tools', style: { maxHeight: 240 } }, skills.join('\n')) : null));
+}
+
+// ---------------- Puppet 留言板会话（与 WinForms PuppetView 同源） ----------------
+
+function PuppetPage({ host, agent, onOpenSession }) {
+  const [sheet, setSheet] = useState({ messages: [], hosts: '' });
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const chatRef = useRef(null);
+  const load = async () => {
+    try {
+      const r = await api('/api/puppet/chat?host=' + encodeURIComponent(host || '')
+        + '&agent=' + encodeURIComponent(agent || ''));
+      setSheet({ messages: r?.messages || [], hosts: r?.hosts || '' });
+      setError('');
+    } catch (e) { setError(e.message); }
+  };
+  usePoll(load, 2000, true, [host, agent]);
+  useEffect(() => {
+    const el = chatRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [sheet.messages.length]);
+
+  const submit = async () => {
+    const value = text.trim();
+    if (!value) return;
+    if (/^\/complain(?:\s|$)/i.test(value)) {
+      const complaint = value.slice(9).trim();
+      if (!complaint) return message.warning(t('PuppetComplainEmpty'));
+      try {
+        const lines = [
+          '[用户反馈] 对 Puppet 会话 ' + host + ' ' + (agent || '') + ' 中的问题：' + complaint,
+          '需要上下文时用 Puppet 工具读留言板（action="chat"）。'
+        ];
+        const created = await post('/api/loop/sessions', {});
+        if (!created?.id) return message.error(t('新建会话失败'));
+        await post('/api/loop/sessions/' + created.id + '/messages',
+          { text: lines.join('\n'), tag: 'feedback', attachments: [] });
+        setText('');
+        if (onOpenSession) onOpenSession(created.id, 'loop');
+        message.success(t('已转给 Loop'));
+      } catch (e) { message.error(t('转发失败：') + e.message); }
+      return;
+    }
+    try {
+      setBusy(true);
+      const r = await post('/api/puppet/say', { host, text: value, to: agent || '' });
+      if (r && r.ok === false) throw new Error(t('没有可用的留言板'));
+      setText('');
+      await load();
+    } catch (e) { message.error(t('发送失败：') + e.message); }
+    finally { setBusy(false); }
+  };
+
+  const messages = sheet.messages || [];
+  const head = h('div', {
+    style: { flex: 'none', padding: '8px 16px', borderBottom: '1px solid #f0f0f0', display: 'flex', gap: 12, alignItems: 'center' }
+  },
+    h('span', { style: { fontWeight: 600 } }, 'Puppet · ' + (host || '@A') + (agent ? ' · ' + agent : '')),
+    h(Muted, null, (sheet.hosts ? t('在线 ') + sheet.hosts : t('没有可用的留言板')) + ' · ' + messages.length + t(' 条留言')),
+    h('div', { style: { flex: 1 } }),
+    error ? h(Muted, { style: { color: '#ff4d4f' } }, error) : null);
+  const chat = h('div', { ref: chatRef, className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '12px 20px' } },
+    messages.length === 0
+      ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
+      : messages.map((m, i) => {
+          const user = m.agentId === 'U';
+          const tag = m.status ? t('（状态）') : (!m.to ? t('（广播）') : ' → ' + m.to);
+          return h('div', { key: (m.host || '') + '#' + (m.seq ?? i), className: 'ol-turn' },
+            h('div', { className: 'ol-msg ' + (user ? 'ol-msg-user' : 'ol-msg-ai') },
+              h('div', { className: 'ol-body' },
+                user ? (m.text || '') : ((m.agentId || '') + ' ' + tag + '\n\n' + (m.text || '')))));
+        }));
+  const composer = h('div', { style: { flex: 'none', padding: '4px 16px 10px', borderTop: '1px solid #f0f0f0' } },
+    h(Input.TextArea, {
+      value: text, onChange: e => setText(e.target.value), autoSize: { minRows: 2, maxRows: 6 },
+      placeholder: t('PuppetChatHint'),
+      onKeyDown: e => {
+        if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return;
+        e.preventDefault();
+        submit();
+      }
+    }),
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 } },
+      h(Muted, null, t('PuppetCommandComplain')),
+      h('div', { style: { flex: 1 } }),
+      h(Button, { type: 'primary', loading: busy, onClick: submit }, t('发送'))));
+  return h('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, head, chat, composer);
 }
 
 // ---------------- Puppet 页面挂钩 ----------------
@@ -3920,6 +4946,11 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
       key: 'think', label: t('思考过程'), checked: draft.thinkingExpandedByDefault,
       onChange: v => patch({ thinkingExpandedByDefault: v }),
       hint: t('新会话默认展开「思考与工具过程」')
+    }),
+    h(SwitchRow, {
+      key: 'wide', label: t('宽模式'), checked: !!draft.wideMode,
+      onChange: v => patch({ wideMode: v }),
+      hint: t('聊天区铺满整个宽度，不居中留白；关闭则收窄到工具条排满的宽度并居中留白')
     }),
     h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。'))
   ];
@@ -4483,6 +5514,7 @@ function App() {
   const [recent, setRecent] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loopSessions, setLoopSessions] = useState([]);
+  const [puppetSessions, setPuppetSessions] = useState([]);
   const [tabs, setTabs] = useState(() => {
     try { return JSON.parse(localStorage.getItem('openloop.tabs') || '[]'); } catch { return []; }
   });
@@ -4491,6 +5523,8 @@ function App() {
   const [gridOpen, setGridOpen] = useState(false);
   const [tiledOpen, setTiledOpen] = useState(false);
   const [lineageOpen, setLineageOpen] = useState(false);
+  // Loop 页（Harness）与 WinForms 一样由菜单「Loop 会话」打开，不常驻标签栏
+  const [loopOpen, setLoopOpen] = useState(false);
   const drafts = useRef({});
   const [activeKey, setActiveKey] = useState('overview');
   const [snapshot, setSnapshot] = useState(null);
@@ -4499,6 +5533,24 @@ function App() {
   // 语言：setLang 只为了让整棵树用新的 LANG 重渲染
   const [, setLang] = useState('zh');
   const pickLanguage = value => setLang(applyLanguage(value));
+  const [langNow, setLangNow] = useState('');
+  const [themeNow, setThemeNow] = useState('light');
+  // 主菜单「主题 / 语言」二级菜单（与 WinForms BuildMainMenu 同一组）：写设置后再改界面
+  const pickTheme = async value => {
+    if (value === themeNow) return message.info(t('当前已是该主题。'));
+    try {
+      await post('/api/settings', { theme: value });
+      setThemeNow(value);
+      message.info(t('主题在重启 OpenLoop 后生效'));
+    } catch (e) { message.error(t('设置失败：') + e.message); }
+  };
+  const pickLanguageSetting = async value => {
+    try {
+      await post('/api/settings', { language: value });
+      pickLanguage(value);
+      setLangNow(value);
+    } catch (e) { message.error(t('设置失败：') + e.message); }
+  };
   const [newOpen, setNewOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -4555,7 +5607,9 @@ function App() {
 
   // Loop 会话与 Worker 会话同屏但不同端点：标签键带 loop: 前缀，运行态在 I（LoopSessionHost）
   const loopActive = activeKey.startsWith('loop:');
-  const specialView = activeKey === 'overview' || activeKey === 'loop' || activeKey === 'grid' || activeKey === 'tiled' || activeKey === 'lineage';
+  // Puppet 留言板会话是独立页签（与 WinForms 的 PuppetView 页同一形态），没有会话快照要轮询
+  const puppetActive = activeKey.startsWith('puppet:');
+  const specialView = activeKey === 'overview' || activeKey === 'loop' || activeKey === 'grid' || activeKey === 'tiled' || activeKey === 'lineage' || puppetActive;
   const activeId = specialView ? null : (loopActive ? activeKey.slice(5) : activeKey);
   const activeBase = loopActive ? '/api/loop/sessions' : '/api/sessions';
 
@@ -4652,8 +5706,12 @@ function App() {
     return out;
   }, [tabs, sessions, loopSessions, providerByModel]);
 
+  const [wideMode, setWideMode] = useState(false);
   const applySettings = s => {
     pickLanguage(s?.language);
+    setLangNow(s?.language || '');
+    setThemeNow(s?.theme || 'light');
+    setWideMode(!!s?.wideMode);
     THINK_OPEN = !!s?.thinkingExpandedByDefault;
     THINK_STATE.clear();   // 设置变了就以新默认重排：手动点开过的轮次也回到新默认
   };
@@ -4696,34 +5754,26 @@ function App() {
     } catch { /* 目录重拉失败不挡操作 */ }
   };
 
-  useEffect(() => {
-    if (!caps?.worker) return;
-    let alive = true;
-    const tick = async () => {
-      try {
-        const rows = await api('/api/sessions');
-        if (alive) { setSessions(rows || []); (rows || []).forEach(noteAsk); }
-      } catch { /* 忽略瞬时失败 */ }
-      if (alive) setTimeout(tick, 3000);
-    };
-    tick();
-    return () => { alive = false; };
-  }, [caps?.worker]);
+  usePoll(async () => {
+    try {
+      const rows = await api('/api/sessions');
+      setSessions(rows || []); (rows || []).forEach(noteAsk);
+    } catch { /* 忽略瞬时失败 */ }
+  }, 3000, !!caps?.worker);
 
   // Loop 会话列表：I 的 /api/loop/sessions（经 A 的代理，网页从哪个端口打开都能用）
-  useEffect(() => {
-    if (!caps?.loop) return;
-    let alive = true;
-    const tick = async () => {
-      try {
-        const rows = await api('/api/loop/sessions');
-        if (alive) { setLoopSessions(rows || []); (rows || []).forEach(noteAsk); }
-      } catch { /* I 未就绪 */ }
-      if (alive) setTimeout(tick, 3000);
-    };
-    tick();
-    return () => { alive = false; };
-  }, [caps?.loop]);
+  usePoll(async () => {
+    try {
+      const rows = await api('/api/loop/sessions');
+      setLoopSessions(rows || []); (rows || []).forEach(noteAsk);
+    } catch { /* I 未就绪 */ }
+  }, 3000, !!caps?.loop);
+
+  // Puppet 留言板会话：只在左侧选中 [Puppet] 时拉，数据源与 WinForms PuppetBoard.Sessions 同一份
+  usePoll(async () => {
+    try { setPuppetSessions(await api('/api/puppet/sessions') || []); }
+    catch { /* 壳未就绪 */ }
+  }, 3000, !!caps && project === PUPPET_TAG);
 
   const openSession = async (id, role = 'worker') => {
     if (!id) return;
@@ -4749,15 +5799,37 @@ function App() {
   const openKey = key => openSession(key.startsWith('loop:') ? key.slice(5) : key,
     key.startsWith('loop:') ? 'loop' : 'worker');
 
-  // 正文里的会话 id 链接（A-/I-，F-bfc7efc9）：renderLinkedText 派发事件，这里调 openSession。
+  // 打开 Puppet 留言板会话页（左侧 [Puppet] 列表点一行）：键与 WinForms 的 host|agent 页签同形
+  const openPuppet = (host, agent) => {
+    const key = 'puppet:' + (host || '') + '|' + (agent || '');
+    setTabs(prev => prev.includes(key) ? prev : [...prev, key]);
+    setActiveKey(key);
+  };
+
+  // [Loop] 页的新建会话：与 WinForms 同口径，工作区恒为 OpenLoop 自身（不拿哨兵当工作区）
+  const newLoopSession = async () => {
+    try {
+      const created = await post('/api/loop/sessions', {});
+      if (!created?.id) return message.error(t('新建会话失败'));
+      await openSession(created.id, 'loop');
+    } catch (e) { message.error(t('新建会话失败：') + e.message); }
+  };
+
+  // 正文里的会话 id 链接（A-/I-）与 @标题：mdRenderSegments 派发事件，这里调 openSession。
+  // 链接里是留言板 id（带 A-/I- 前缀），新会话 id 本身也带前缀、老会话是裸 id：先按列表对一遍。
   useEffect(() => {
     const onOpen = e => {
       const id = e?.detail?.id;
-      if (id) openSession(id, /^I-/i.test(id) ? 'loop' : 'worker');
+      if (!id) return;
+      const role = /^I-/i.test(id) ? 'loop' : 'worker';
+      const list = (role === 'loop' ? loopSessions : sessions) || [];
+      const hit = list.find(s => s.id === id)
+        || list.find(s => normalizeBoardId(role === 'loop' ? 'I' : 'A', s.id) === id);
+      openSession(hit ? hit.id : id.replace(/^[AI]-/i, ''), role);
     };
     window.addEventListener('ol-open-session', onOpen);
     return () => window.removeEventListener('ol-open-session', onOpen);
-  }, []);
+  }, [sessions, loopSessions]);
 
   // 关掉一个标签页（平铺方块右上角 ✕ 与标签页 ✕ 同一语义：只摘页面，不删会话）。
   // 平铺页里只剩一个方块时解散它（与 TiledView 的 Dissolved 同一口径：单方块平铺页没有意义）。
@@ -4805,40 +5877,31 @@ function App() {
     return () => { alive = false; };
   }, [botMode, botSession?.id, snapshot?.id]);
 
-  useEffect(() => {
-    if (!activeId) return;
+  usePoll(async () => {
     const base = activeBase;
-    let alive = true;
-    const tick = async () => {
-      try {
-        // 带版本号：没变就 304，省掉整份轮次正文的序列化与传输（与 WinForms 同一口径）
-        const since = stateRef.current.snapshot?.revision;
-        const r = await apiSince(base + '/' + activeId, since);
-        if (alive && r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); noteSecurity(r.data); noteAsk(r.data); }
-      } catch {
-        // 只有「索引里有、宿主里没有」才从磁盘恢复；会话被删掉就别再 POST 把他救回来
-        const row = (base === '/api/loop/sessions' ? stateRef.current.loopSessions : stateRef.current.sessions)
-          .find(s => s.id === activeId);
-        if (!row) {
-          if (alive) {
-            setSnapshot(null);
-            setTabs(prev => prev.filter(t => t !== activeKey));
-            setActiveKey('overview');
-            setStatus(t('会话已删除：') + activeId);
-          }
-          return;
-        }
-        if (row.live !== false) { if (alive) setTimeout(tick, 800); return; }
-        try {
-          const again = await post(base, { id: activeId, workspace: row.workspace || '', model: row.model || '' });
-          if (alive && again) { setSnapshot(again); setStatus(t('已重连 ') + activeId); }
-        } catch (e) { if (alive) setStatus(t('会话读取失败：') + e.message); }
+    try {
+      // 带版本号：没变就 304，省掉整份轮次正文的序列化与传输（与 WinForms 同一口径）
+      const since = stateRef.current.snapshot?.revision;
+      const r = await apiSince(base + '/' + activeId, since);
+      if (r.changed && r.data) { setSnapshot(r.data); noteThrottle(r.data); noteSecurity(r.data); noteAsk(r.data); }
+    } catch {
+      // 只有「索引里有、宿主里没有」才从磁盘恢复；会话被删掉就别再 POST 把他救回来
+      const row = (base === '/api/loop/sessions' ? stateRef.current.loopSessions : stateRef.current.sessions)
+        .find(s => s.id === activeId);
+      if (!row) {
+        setSnapshot(null);
+        setTabs(prev => prev.filter(t => t !== activeKey));
+        setActiveKey('overview');
+        setStatus(t('会话已删除：') + activeId);
+        return;
       }
-      if (alive) setTimeout(tick, 800);
-    };
-    tick();
-    return () => { alive = false; };
-  }, [activeId, activeBase, activeKey]);
+      if (row.live !== false) return;
+      try {
+        const again = await post(base, { id: activeId, workspace: row.workspace || '', model: row.model || '' });
+        if (again) { setSnapshot(again); setStatus(t('已重连 ') + activeId); }
+      } catch (e) { setStatus(t('会话读取失败：') + e.message); }
+    }
+  }, 800, !!activeId, [activeId, activeBase, activeKey]);
 
   // Ctrl+1/2/3：切到表格/关系/平铺视图（已有该页则激活，没有则打开；与 MainForm.ProcessCmdKey 同一组，输入框里也生效）。
   useEffect(() => {
@@ -4925,24 +5988,53 @@ function App() {
     } catch (e) { message.error(t('新建失败：') + e.message); }
   };
 
+  // 主菜单：与 WinForms BuildMainMenu 逐项对齐（顺序、分组、二级单选打勾）。
+  // 「在浏览器打开 / 复制 Web 地址 / 退出」只属于桌面壳，Web 版没有对应物，不摆无效入口。
+  const check = (label, on) => h('span', null, label,
+    on ? h('span', { style: { marginLeft: 8, color: '#1677ff' } }, '✓') : null);
   const items = [
-    { key: 'new', label: t('新建会话') },
-    { key: 'list', label: t('会话列表') },
-    { key: 'loop', label: 'Harness' },
+    // Bot 形态只有一个会话：新建/会话列表/Loop 会话置灰而不隐藏（与 WinForms BuildMainMenu 的 Enabled = !BotMode 同口径）
+    ...(caps?.worker ? [
+      { key: 'new', label: t('新建会话…'), disabled: botMode },
+      { key: 'list', label: t('会话列表'), disabled: botMode }
+    ] : []),
+    { key: 'notifications', label: t('通知记录') },
     { type: 'divider' },
-    { key: 'settings', label: t('设置') },
+    { key: 'loop', label: t('Loop 会话'), disabled: botMode },
+    { type: 'divider' },
+    { key: 'theme', label: t('主题'), children: [
+      { key: 'theme-light', label: check(t('浅色'), themeNow === 'light') },
+      { key: 'theme-dark', label: check(t('深色'), themeNow === 'dark') },
+      { key: 'theme-grayblue', label: check(t('灰蓝'), themeNow === 'grayblue') }
+    ] },
+    { key: 'language', label: t('语言'), children: [
+      { key: 'lang-auto', label: check(t('跟随系统'), !langNow) },
+      { key: 'lang-zh', label: check(t('中文'), langNow === 'zh') },
+      { key: 'lang-en', label: check('English', langNow === 'en') }
+    ] },
+    { type: 'divider' },
+    { key: 'settings', label: t('设置…') },
+    { key: 'improve', label: t('改进此页') },
+    { type: 'divider' },
     { key: 'about', label: t('关于') }
   ];
 
   const menu = {
-    items: caps?.worker ? items : items.filter(i => i.type === 'divider' || i.key === 'loop' || i.key === 'about'),
+    items,
     onClick: ({ key }) => {
       if (key === 'new') {
-        setNewWorkspace(project || caps?.workspace || '');
+        if (project === LOOP_TAG) { newLoopSession(); return; }
+        setNewWorkspace(project && project !== PUPPET_TAG ? project : (caps?.workspace || ''));
         setNewOpen(true);
       } else if (key === 'list') setActiveKey('overview');
-      else if (key === 'loop') setActiveKey('loop');
+      else if (key === 'notifications') setNotifOpen(true);
+      else if (key === 'loop') { setLoopOpen(true); setActiveKey('loop'); }
+      else if (key.startsWith('theme-')) pickTheme(key.slice(6));
+      else if (key === 'lang-auto') pickLanguageSetting('');
+      else if (key === 'lang-zh') pickLanguageSetting('zh');
+      else if (key === 'lang-en') pickLanguageSetting('en');
       else if (key === 'settings') setSettingsOpen(true);
+      else if (key === 'improve') startImprove();
       else if (key === 'about') setAboutOpen(true);
     }
   };
@@ -5018,6 +6110,7 @@ function App() {
         if (id === 'grid') { setGridOpen(false); if (activeKey === 'grid') setActiveKey('overview'); return; }
         if (id === 'tiled') { setTiledOpen(false); if (activeKey === 'tiled') setActiveKey('overview'); return; }
         if (id === 'lineage') { setLineageOpen(false); if (activeKey === 'lineage') setActiveKey('overview'); return; }
+        if (id === 'loop') { setLoopOpen(false); if (activeKey === 'loop') setActiveKey('overview'); return; }
         closeTab(id);
         return;
       }
@@ -5030,6 +6123,17 @@ function App() {
     React.isValidElement(label) ? label : h('span', null, label));
 
   const sessionTab = key => {
+    if (key.startsWith('puppet:')) {
+      const [host, agent] = key.slice(7).split('|');
+      const row = (puppetSessions || []).find(s => (s.host || '') === (host || '') && (s.id || '') === (agent || ''));
+      const label = 'Puppet · ' + (agent || host || '—');
+      return {
+        key,
+        label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 240 } },
+          h(Dot, { state: row?.live ? 'running' : 'idle', tip: key }),
+          h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)), key)
+      };
+    }
     const loop = key.startsWith('loop:');
     const id = loop ? key.slice(5) : key;
     const row = (loop ? loopSessions : sessions).find(s => s.id === id);
@@ -5064,7 +6168,10 @@ function App() {
           ...tabs.map(sessionTab)
         ]
       : [];
-  if (!botMode && caps?.loop) tabItems.push({ key: 'loop', label: 'Harness', closable: false });
+  if (!botMode && caps?.loop && (loopOpen || !caps?.worker)) tabItems.push({ key: 'loop', label: tabLabel('Harness', 'loop'), closable: !!caps?.worker });
+
+  // @标题 链接的会话标题表（与 WinForms SessionMentionMap 同一来源：Worker 会话 + Loop 会话）
+  setMentionSources(sessions, loopSessions);
 
   let page;
   if (caps == null) page = h('div', { style: { padding: 40, textAlign: 'center' } }, h(Muted, null, status || t('正在连接…')));
@@ -5074,15 +6181,22 @@ function App() {
       snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
       shot, setShot, reloadModels, caps,
       activeId: botSession?.id || '',
-      base: '/api/sessions', role: 'worker',
+      base: '/api/sessions', role: 'worker', wide: wideMode,
+      onOpenSession: openSession,
       onModel: (m, e) => botSession?.id && post(`/api/sessions/${botSession.id}/model`, { model: m, effort: e })
     });
   } else if (activeKey === 'overview') {
     page = h(OverviewPage, {
-      sessions, project, setProject, onOpen: openSession,
-      onNew: () => { setNewWorkspace(project || caps?.workspace || ''); setNewOpen(true); },
+      sessions, loopSessions, puppetSessions, project, setProject,
+      onOpen: openSession, onOpenLoop: id => openSession(id, 'loop'), onOpenPuppet: openPuppet,
+      onNew: () => {
+        // [Puppet] 页的会话由 agent 自己出现；哨兵不能当工作区传下去
+        setNewWorkspace(project && project !== PUPPET_TAG ? project : (caps?.workspace || ''));
+        setNewOpen(true);
+      },
+      onNewLoop: newLoopSession,
       onDelete: deleteSession,
-      onLoop: () => setActiveKey('loop'),
+      onSettings: () => setSettingsOpen(true),
       caps
     });
   } else if (activeKey === 'loop') {
@@ -5090,6 +6204,9 @@ function App() {
       defaultWorkspace: caps?.workspace || '', shot, setShot,
       sessions: loopSessions, onOpen: id => openSession(id, 'loop')
     });
+  } else if (puppetActive) {
+    const [host, agent] = activeKey.slice(7).split('|');
+    page = h(PuppetPage, { host, agent, onOpenSession: openSession });
   } else if (activeKey === 'grid') {
     page = h(GridPage, {
       rows: openRows, onOpen: openKey, onStop: stopRow, onWorkspace: openWorkspaceRow
@@ -5124,7 +6241,8 @@ function App() {
     page = h(SessionPage, {
       snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
       activeId, shot, setShot, reloadModels, caps,
-      base: activeBase, role: loopActive ? 'loop' : 'worker',
+      base: activeBase, role: loopActive ? 'loop' : 'worker', wide: wideMode,
+      onOpenSession: openSession,
       onModel: (m, e) => post(`${activeBase}/${activeId}/model`, { model: m, effort: e }),
       onDelete: id => deleteSession(id, loopActive ? 'loop' : 'worker')
     });
@@ -5146,6 +6264,8 @@ function App() {
             setActiveKey(key);
             // 平铺/表格/关系视图是派生页（键不是会话 id），切过去就只切页
             if (key === 'overview' || key === 'loop' || key === 'grid' || key === 'tiled' || key === 'lineage') return;
+            // Puppet 留言板页自己轮询，不建会话快照
+            if (key.startsWith('puppet:')) return;
             openSession(key.startsWith('loop:') ? key.slice(5) : key, key.startsWith('loop:') ? 'loop' : 'worker');
           },
           onEdit: (key, action) => {
@@ -5154,6 +6274,7 @@ function App() {
             if (key === 'grid') { setGridOpen(false); if (activeKey === 'grid') setActiveKey('overview'); return; }
             if (key === 'tiled') { setTiledOpen(false); if (activeKey === 'tiled') setActiveKey('overview'); return; }
             if (key === 'lineage') { setLineageOpen(false); if (activeKey === 'lineage') setActiveKey('overview'); return; }
+            if (key === 'loop') { setLoopOpen(false); if (activeKey === 'loop') setActiveKey('overview'); return; }
             closeTab(key);
           },
           tabBarStyle: { margin: 0 }

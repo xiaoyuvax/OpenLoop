@@ -1163,7 +1163,7 @@ namespace OpenLoop.Service.Loop
         /// （壳的手动「总结标题」仍可覆盖）。已有真标题不动；占位标题（「反馈 15:19」「分叉 11:20」）
         /// 与空标题都可以覆盖。失败按预算重试，用尽后用首条需求兜底——不能让会话永远停在占位名上。
         /// </summary>
-        private void MaybeAutoTitle(Session session, bool useModel = true)
+        private void MaybeAutoTitle(Session session, bool useModel = true, bool force = false)
         {
             // 共用实现在 SessionHostBase.AutoTitle（与 Worker 同一份）：这里只注入 Loop 的两处角色差异——
             // 标题存在 loops.json（Seed 标记开轮兜底标题，不算真标题），写回后按 Loop 身份通知留言板。
@@ -1177,7 +1177,19 @@ namespace OpenLoop.Service.Loop
             {
                 LoopLedgerTouch(workspace, sid, null, title);
                 OpenLoop.Service.Web.SessionBoard.TitleChanged(AgentIdentity.IdForLoop(sid, workspace), title);
-            });
+            }, force);
+        }
+
+        /// <summary>标题左侧重算图标：用当前模型强制重新生成标题（与 WinForms SummarizeTitleAsync 同一口径）。</summary>
+        public LoopSessionSnapshot Retitle(string id)
+        {
+            Session session;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return null;
+            }
+            MaybeAutoTitle(session, force: true);
+            return Get(id);
         }
 
         /// <summary>小账本路径（测试隔离可重定向；null = %APPDATA%\OpenLoop\loops.json）。读写与跨进程锁见 <see cref="LoopLedger"/>。</summary>

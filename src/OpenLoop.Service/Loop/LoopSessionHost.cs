@@ -354,6 +354,64 @@ namespace OpenLoop.Service.Loop
             return id;
         }
 
+        /// <summary>
+        /// /fork：把到第 upTo 轮（含；-1 = 全部已收尾轮）为止的历史复制进新 Loop 会话，沿用会话工作区与落盘格式。
+        /// 返回新会话 id；没有可复制的已收尾轮或源会话不存在返回 null。与 WinForms ForkLoop 同一语义。
+        /// </summary>
+        public string Fork(string id, int upTo)
+        {
+            Session session;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return null;
+                EnsureHistory(session);
+            }
+            string workspace = session.Workspace;
+            // 先把内存轮次落盘再读：收尾的 Persist 可能还没跑（State 先于落盘变 Done）
+            try { Persist(session); }
+            catch (Exception ex) { AppLog.Warn("分叉前落盘失败：" + ex.Message); }
+            List<ChatEntry> entries;
+            try
+            {
+                var source = ChatHistory.Read(workspace, id);
+                if (upTo >= 0) source = source.Take(upTo + 1).ToList();
+                entries = source.Where(e => e != null && !e.Streaming).ToList();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("分叉读历史失败：" + ex.Message);
+                return null;
+            }
+            if (entries.Count == 0) return null;
+
+            string newId = AgentIdentity.IdFor("I", Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                lock (_persistGate)
+                {
+                    ChatHistory.Write(workspace, newId, entries);
+                    LoopLedgerTouch(workspace, newId, entries.Sum(e => e.Steps),
+                        "分叉 " + DateTime.Now.ToString("HH:mm"), seed: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("分叉写历史失败：" + ex.Message);
+                return null;
+            }
+            SessionLineage.Link(new SessionLink
+            {
+                Id = newId,
+                Role = "loop",
+                Workspace = workspace,
+                SourceId = session.Id,
+                SourceRole = "loop",
+                SourceWorkspace = workspace,
+                Purpose = SessionLineage.Fork
+            });
+            return newId;
+        }
+
         public IReadOnlyList<LoopSessionSnapshot> List(bool summary = false)
         {
             List<LoopSessionSnapshot> rows;

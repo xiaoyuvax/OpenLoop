@@ -410,6 +410,44 @@ namespace OpenLoop.Service.Sessions
             return true;
         }
 
+        /// <summary>
+        /// 撤回：丢掉第 keepTurns 轮之后的历史，并把工作区还原到被撤回那轮开始前的快照（界面「撤回对话」）。
+        /// 还原在锁外跑 git；还原失败不影响历史删除（与 WinForms 的 OnChatUndo 同一口径）。
+        /// </summary>
+        public bool Undo(string id, int keepTurns, out bool restored, out string backupRef)
+        {
+            restored = false;
+            backupRef = null;
+            HostSession<TTurn> session;
+            string checkpoint;
+            int keep;
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return false;
+                if (session.State == Running) return false;
+                EnsureHistory(session);
+                keep = Math.Clamp(keepTurns, 0, session.Turns.Count);
+                if (keep == session.Turns.Count) return true;
+                checkpoint = session.Turns[keep].Checkpoint;
+            }
+
+            if (!string.IsNullOrWhiteSpace(checkpoint))
+                restored = Snapshots.Restore(session.Workspace, checkpoint, out backupRef);
+
+            lock (_lock)
+            {
+                if (!_sessions.TryGetValue(id ?? "", out session)) return false;
+                if (keep >= session.Turns.Count) return true;   // 还原期间已被别的入口删过
+                session.Turns.RemoveRange(keep, session.Turns.Count - keep);
+                session.UserEpoch++;
+                session.Revision++;
+            }
+
+            RaiseChanged(id);
+            Persist(session);
+            return true;
+        }
+
         public bool RemovePending(string id, int index)
         {
             lock (_lock)
@@ -673,7 +711,7 @@ namespace OpenLoop.Service.Sessions
         /// <param name="settings">调用方给的生效设置（Worker 叠工作区覆盖层，Loop 用注入的那份）。</param>
         /// <param name="useModel">false = 本轮不值得打标题模型（额度类错误）：只落兜底标题，下个成功轮再正常生成。</param>
         private protected void AutoTitle(HostSession<TTurn> session, AppSettings settings, bool useModel,
-            Func<bool> hasTitle, Action<string> apply)
+            Func<bool> hasTitle, Action<string> apply, bool force = false)
         {
             if (session == null) return;
             string model;
@@ -689,10 +727,10 @@ namespace OpenLoop.Service.Sessions
                 // 这类会话常常只有一轮提示，按「只取普通轮」筛就永远没有可总结的输入。
                 turns = Worker.SessionTitles.Dialog(session.Turns.Select(t => (t.User, t.Assistant ?? "", t.Notice)));
                 attempts = session.TitleAttempts;
-                if (turns.Count == 0 || (useModel && attempts >= Worker.SessionTitles.MaxAttempts)) return;
+                if (turns.Count == 0 || (useModel && !force && attempts >= Worker.SessionTitles.MaxAttempts)) return;
                 model = session.Model;
                 // 一次收尾只记一次：记满会让一波 429 窗口烧掉整个会话的预算，之后每轮都直接放弃
-                if (useModel) session.TitleAttempts = attempts + 1;
+                if (useModel && !force) session.TitleAttempts = attempts + 1;
             }
 
             Action<string> write = title =>
@@ -715,7 +753,7 @@ namespace OpenLoop.Service.Sessions
             }
 
             bool started = Worker.SessionTitles.TryAuto(settings, session.Workspace, model, turns, hasTitle, write,
-                Worker.SessionTitles.MaxAttempts - attempts);
+                force ? 1 : Worker.SessionTitles.MaxAttempts - attempts, force);
             // 已有标题时不算一次尝试：把预算还回去
             if (!started) lock (_lock) session.TitleAttempts = attempts;
         }

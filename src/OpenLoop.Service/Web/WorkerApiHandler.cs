@@ -94,6 +94,29 @@ namespace OpenLoop.Service.Web
                 return true;
             }
 
+            // /init、/bot-init：工作区初始化 / Bot 体检（不建会话、不动 harness）
+            if (method == "POST" && parts.Length == 3 && parts[1] == "workspace" && parts[2] == "init")
+            {
+                var body = ReadBody<WorkspaceInitRequest>(req);
+                if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                    return Json(req, new { ok = false, error = "workspace missing" }, 400);
+                string verb = (body.Verb ?? "").Trim().ToLowerInvariant();
+                try
+                {
+                    var output = new System.IO.StringWriter();
+                    int code;
+                    if (verb == "bot") code = OpenLoop.Service.Shell.BotInit.Run(body.Workspace, false, output);
+                    else if (verb.Length == 0) code = OpenLoop.Service.Shell.WorkspaceInit.Run(body.Workspace, body.Force, output);
+                    else return Json(req, new { ok = false, error = "unknown init verb" }, 400);
+                    return Json(req, new { ok = code == 0, code, report = output.ToString().TrimEnd() }, 200);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("/init 执行失败：" + ex.Message);
+                    return Json(req, new { ok = false, error = ex.Message }, 500);
+                }
+            }
+
             if (method == "GET" && parts.Length == 2 && parts[1] == "models")
             {
                 if (Models.OpenCodeHub.Models.Count == 0) Models.OpenCodeHub.EnsureFresh();
@@ -310,6 +333,22 @@ namespace OpenLoop.Service.Web
 
             switch (parts[3].ToLowerInvariant())
             {
+                case "fork":
+                {
+                    // /fork：把已收尾轮次复制进新会话（turn = 复制到第几轮含；-1 = 全部）
+                    var body = ReadBody<ForkRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    string newId = _host.Fork(id, body.Turn);
+                    return newId == null
+                        ? Json(req, new { ok = false, error = "fork failed" }, 400)
+                        : Json(req, new { ok = true, id = newId }, 200);
+                }
+                case "title":
+                {
+                    // 标题左侧重算图标：用当前模型强制重新生成标题
+                    var updated = _host.Retitle(id);
+                    return updated == null ? NotFound(req) : Json(req, updated);
+                }
                 case "messages":
                 {
                     var body = ReadBody<MessageRequest>(req);
@@ -394,6 +433,15 @@ namespace OpenLoop.Service.Web
                 }
                 case "resume":
                     return _host.Resume(id) ? Json(req, _host.Get(id)) : NotFound(req);
+                // 聊天区单轮「撤回」：丢历史 + 把工作区还原到该轮开始前的快照（与 WinForms OnChatUndo 同一语义，
+                // Web 壳没有本地 git 能力，只能走服务端）
+                case "undo":
+                {
+                    var body = ReadBody<TruncateRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    if (!_host.Undo(id, body.Keep, out bool restored, out string backupRef)) return NotFound(req);
+                    return Json(req, new { ok = true, restored, backupRef, snapshot = _host.Get(id) });
+                }
                 case "truncate":
                 {
                     var body = ReadBody<TruncateRequest>(req);
@@ -679,6 +727,19 @@ namespace OpenLoop.Service.Web
         private sealed class WorkspaceRequest
         {
             public string Workspace { get; set; }
+        }
+
+        private sealed class ForkRequest
+        {
+            /// <summary>复制到第几轮（含）；-1 = 全部已收尾轮。</summary>
+            public int Turn { get; set; } = -1;
+        }
+
+        private sealed class WorkspaceInitRequest
+        {
+            public string Workspace { get; set; }
+            public string Verb { get; set; }
+            public bool Force { get; set; }
         }
 
         private sealed class ModelRequest

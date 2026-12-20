@@ -127,6 +127,31 @@ namespace OpenLoop.Service.Web
                 }
             }
 
+            // [Puppet] 会话列表：与 WinForms 的 PuppetBoard.Sessions() 同一数据源（留言板按宿主一行）
+            if (method == "GET" && path.Equals("/api/puppet/sessions", StringComparison.OrdinalIgnoreCase))
+                return Json(req, PuppetBoard.Sessions());
+
+            if (method == "GET" && path.Equals("/api/puppet/chat", StringComparison.OrdinalIgnoreCase))
+            {
+                string host = Query(req, "host");
+                string agent = Query(req, "agent");
+                return Json(req, new
+                {
+                    host,
+                    agent,
+                    hosts = PuppetBoard.HostsText(),
+                    messages = PuppetBoard.Chat(host, agent)
+                });
+            }
+
+            if (method == "POST" && path.Equals("/api/puppet/say", StringComparison.OrdinalIgnoreCase))
+            {
+                var body = ReadBody<SayRequest>(req);
+                if (body == null || string.IsNullOrWhiteSpace(body.Text))
+                    return Json(req, new { ok = false, error = "text required" }, 400);
+                return Json(req, new { ok = PuppetBoard.Say(body.Host, body.Text, body.To) });
+            }
+
             return NotFound(req);
         }
 
@@ -338,6 +363,8 @@ namespace OpenLoop.Service.Web
             return true;
         }
 
+        private static string Query(WebRequest req, string name) => req.Queries?[name] ?? "";
+
         private sealed class PageCapture(WebPuppet owner) : IPuppetCapture
         {
             public PuppetArtifact Capture(int x, int y, int width, int height) => owner.CaptureScreen(x, y, width, height);
@@ -347,6 +374,13 @@ namespace OpenLoop.Service.Web
         {
             public long Id { get; set; }
             public string Png { get; set; }
+        }
+
+        private sealed class SayRequest
+        {
+            public string Host { get; set; }
+            public string Text { get; set; }
+            public string To { get; set; }
         }
     }
 

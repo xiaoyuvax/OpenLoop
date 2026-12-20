@@ -345,10 +345,18 @@ namespace OpenLoop.Core.OpenCode
             {
                 streamCts.Cancel();
                 approvalsCts.Cancel();
-                await Task.WhenAny(stream, Task.Delay(TimeSpan.FromSeconds(2)));
-                await Task.WhenAny(approvals, Task.Delay(TimeSpan.FromSeconds(2)));
-                // 清场也要有时限：会话卡住时 DELETE 会一直等，不能让它拖住收尾
-                using (var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                // 硬停止（用户点了停止、ct 已取消）：stream/approvals 都挂在 ct 的链上，
+                // 取消信号一到它们自己就在退出路径上，这里不必再等 2+2 秒——停止响应要快
+                //（实测：无谓等待让「点停止→界面翻停」拖到几秒，用户以为是没点到）。
+                if (!ct.IsCancellationRequested)
+                {
+                    await Task.WhenAny(stream, Task.Delay(TimeSpan.FromSeconds(2)));
+                    await Task.WhenAny(approvals, Task.Delay(TimeSpan.FromSeconds(2)));
+                }
+                // 清场也要有时限：会话卡住时 DELETE 会一直等，不能让它拖住收尾；
+                // 硬停止时更收紧（会话已死，删不掉就交给 SweepStaleSessions 兜底）
+                using (var cleanup = new CancellationTokenSource(
+                    ct.IsCancellationRequested ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(10)))
                 {
                     try { await DeleteSessionAsync(sessionID, cleanup.Token); }
                     catch { }

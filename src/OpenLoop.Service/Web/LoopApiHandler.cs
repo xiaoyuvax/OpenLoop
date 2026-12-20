@@ -467,6 +467,22 @@ namespace OpenLoop.Service.Web
 
             switch (parts[4].ToLowerInvariant())
             {
+                case "fork":
+                {
+                    // /fork：把已收尾轮次复制进新 Loop 会话（turn = 复制到第几轮含；-1 = 全部）
+                    var body = ReadBody<ForkRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    string newId = _sessions.Fork(id, body.Turn);
+                    return newId == null
+                        ? Json(req, new { ok = false, error = "fork failed" }, 400)
+                        : Json(req, new { ok = true, id = newId }, 200);
+                }
+                case "title":
+                {
+                    // 标题左侧重算图标：用当前模型强制重新生成标题
+                    var updated = _sessions.Retitle(id);
+                    return updated == null ? NotFound(req) : Json(req, updated);
+                }
                 case "messages":
                 {
                     var body = ReadBody<MessageRequest>(req);
@@ -558,6 +574,14 @@ namespace OpenLoop.Service.Web
                 }
                 case "resume":
                     return _sessions.Resume(id) ? Json(req, _sessions.Get(id)) : NotFound(req);
+                // 聊天区单轮「撤回」：丢历史 + 还原到该轮开始前的快照（与 WinForms OnChatUndo 同一语义）
+                case "undo":
+                {
+                    var body = ReadBody<TruncateRequest>(req);
+                    if (body == null) return Json(req, new { ok = false, error = "invalid body" }, 400);
+                    if (!_sessions.Undo(id, body.Keep, out bool restored, out string backupRef)) return NotFound(req);
+                    return Json(req, new { ok = true, restored, backupRef, snapshot = _sessions.Get(id) });
+                }
                 case "truncate":
                 {
                     var body = ReadBody<TruncateRequest>(req);
@@ -828,6 +852,12 @@ namespace OpenLoop.Service.Web
         private sealed class TempCleanRequest
         {
             public List<string> Categories { get; set; }
+        }
+
+        private sealed class ForkRequest
+        {
+            /// <summary>复制到第几轮（含）；-1 = 全部已收尾轮。</summary>
+            public int Turn { get; set; } = -1;
         }
 
         private sealed class ModelRequest

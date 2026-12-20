@@ -64,10 +64,20 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-trow:hover { background: #fafafa; }
 
 /* 对话：角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再有角色标注 */
-.ol-turn { padding: 10px 0; border-bottom: 1px solid #f5f5f5; }
+.ol-turn { position: relative; padding: 10px 0; border-bottom: 1px solid #f5f5f5; }
 .ol-turn:last-child { border-bottom: 0; }
+/* 行尾悬停操作（撤回 / 复制本条对话）：与 WinForms ChatActionButton 同一位置（右下角）与外观（24px、悬停浅灰底） */
+.ol-actions { position: absolute; right: 0; bottom: 6px; display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.ol-turn:hover .ol-actions, .ol-actions:focus-within { opacity: 1; pointer-events: auto; }
+.ol-action {
+  width: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 4px; background: transparent; color: #5f6e7e; cursor: pointer;
+}
+.ol-action:hover { background: #f0f2f5; }
 /* 逐轮选择：勾选框贴左，轮次内容跟右（selectMode 开启时） */
 .ol-turnrow { display: flex; gap: 8px; align-items: flex-start; }
+/* 轮次是 flex 项：不给 flex 就按 max-content 收缩，带硬换行的答复比容器窄、贴左留白，长正文又正好铺满。统一撑满行宽，由外层窄模式容器决定边界。 */
+.ol-turnrow > .ol-turn { flex: 1 1 auto; min-width: 0; }
 .ol-turncheck { display: flex; align-items: center; margin-top: 12px; flex: none; cursor: pointer; }
 .ol-msg { display: flex; flex-direction: column; }
 .ol-msg-ai { align-items: stretch; }
@@ -98,6 +108,23 @@ body ::-webkit-scrollbar-track { background: transparent; }
 /* markdown 表格（内联渲染）：与正文留一点间距，宽表格自己横向滚动 */
 .ol-md-table { margin: 8px 0; white-space: normal; }
 .ol-md-table .ant-table { font-size: 12px; }
+/* markdown 正文：块级排版覆盖 .ol-body 的 pre-wrap，源码块与行内代码仍保留空白 */
+.ol-body.ol-md { white-space: normal; }
+.ol-md-p { margin: 0 0 8px; }
+.ol-md-p:last-child { margin-bottom: 0; }
+.ol-md-h { margin: 10px 0 6px; font-weight: 600; line-height: 1.4; }
+.ol-md-h:first-child { margin-top: 0; }
+h1.ol-md-h { font-size: 18px; }
+h2.ol-md-h { font-size: 16px; }
+h3.ol-md-h { font-size: 15px; }
+h4.ol-md-h, h5.ol-md-h, h6.ol-md-h { font-size: 14px; }
+.ol-md-list { margin: 0 0 8px; padding-left: 22px; }
+.ol-md-list li { margin: 2px 0; }
+.ol-md-code { margin: 8px 0; padding: 8px 10px; background: #f6f8fa; border: 1px solid #f0f0f0; border-radius: 6px; white-space: pre; overflow: auto; font: 12px/1.5 Consolas, monospace; }
+.ol-md-code-inline { padding: 1px 4px; background: #f5f5f5; border-radius: 4px; font: 12px Consolas, monospace; }
+.ol-md-quote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid #d9d9d9; color: #5f6e7e; }
+.ol-md-hr { margin: 10px 0; border: 0; border-top: 1px solid #f0f0f0; }
+.ol-md-img { max-width: 100%; border-radius: 4px; }
 .ol-tools {
   margin: 8px 0 0; padding: 8px 10px; background: #fafafa;
   border: 1px solid #f0f0f0; border-radius: 8px;
@@ -105,12 +132,23 @@ body ::-webkit-scrollbar-track { background: transparent; }
   font: 12px/1.5 Consolas, monospace; max-height: 320px; overflow: auto;
 }
 .ol-details { margin-top: 8px; }
-.ol-details > summary { cursor: pointer; color: #8c8c8c; font-size: 12px; }
+/* 折叠头：与 WinForms 同一口径（lblThinking：Microsoft YaHei UI 7.5pt = 10px、ForeDim 灰） */
+.ol-details > summary {
+  cursor: pointer; color: #8c8c8c;
+  font: 10px/1.5 "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+/* 思考区正文：与 WinForms ChatFlow 同一口径（ChatMessageRow.GetThinkingFont / ChatThinkingFore）：
+   正文字族、比正文小一号、斜体、弱化字色（浅色主题 #5f6e7e），不铺底色（Web 此前是 Consolas 12px 深色灰底块） */
 .ol-details pre {
-  margin: 6px 0 0; padding: 8px 10px; background: #fafafa; border-radius: 8px;
-  white-space: pre-wrap; word-break: break-word; font: 12px/1.5 Consolas, monospace;
+  margin: 6px 0 0; white-space: pre-wrap; word-break: break-word;
+  color: #5f6e7e;
+  font: italic 12px/1.5 "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   max-height: 260px; overflow: auto;
 }
+/* 思考区里的工具行染色（ChatTextStyler.ApplyThinking 浅色主题）：工具名与方括号琥珀粗体、成功绿、失败深红 */
+.ol-think-tool { color: #b8860b; font-weight: 600; }
+.ol-think-ok { color: #2e8b57; font-weight: 600; }
+.ol-think-fail { color: #8b0000; font-weight: 600; }
 
 /* 协作提示（agent 自动插入的仿用户消息）：淡黄底 + 默认收起，只留一行标题 */
 .ol-turn .ol-notice {

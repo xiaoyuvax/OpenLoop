@@ -296,15 +296,15 @@ namespace OpenLoop.Service.Worker
         /// </summary>
         public static bool TryAuto(AppSettings settings, string workspace, string model,
             IReadOnlyList<(string User, string Assistant)> turns, Func<bool> hasTitle, Action<string> apply,
-            int attemptsLeft = 1)
+            int attemptsLeft = 1, bool force = false)
         {
-            if (turns == null || turns.Count == 0 || hasTitle()) return false;
+            if (turns == null || turns.Count == 0 || (!force && hasTitle())) return false;
             int budget = Math.Clamp(attemptsLeft, 1, MaxAttempts);
             _ = Task.Run(async () =>
             {
                 for (int attempt = 0; attempt < budget; attempt++)
                 {
-                    if (hasTitle()) return;   // 这期间用户手动改了标题：别再覆盖
+                    if (!force && hasTitle()) return;   // 这期间用户手动改了标题：别再覆盖
                     if (attempt > 0)
                     {
                         try { await Task.Delay(RetryDelay(attempt)).ConfigureAwait(false); }
@@ -330,7 +330,7 @@ namespace OpenLoop.Service.Worker
                 }
                 // 模型这条路上拿不到标题：用用户那句需求的第一行兜底，总比永远停在占位标题好
                 string fallback = Fallback(turns);
-                if (fallback.Length == 0 || hasTitle()) return;
+                if (fallback.Length == 0 || (!force && hasTitle())) return;
                 try { apply(fallback); }
                 catch (Exception ex) { AppLog.Warn("写入兜底标题失败：" + ex.Message); }
             });

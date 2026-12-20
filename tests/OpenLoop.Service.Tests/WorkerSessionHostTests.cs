@@ -307,7 +307,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public async Task Immediate_message_jumps_the_queue()
+        public async Task Immediate_message_queues_after_earlier_input_and_interrupts_the_round()
         {
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             int calls = 0;
@@ -324,15 +324,38 @@ namespace OpenLoop.Service.Tests
 
             host.Send(session.Id, "task", "later");
             host.Send(session.Id, "task", "now", immediate: true);
-            Assert.Equal(new[] { "now", "later" }, host.Get(session.Id).Pending);
+            // 立即消息保持输入顺序：排在已有排队项之后（不是无条件插队首），但仍由 Immediate 标记打断当前轮
+            Assert.Equal(new[] { "later", "now" }, host.Get(session.Id).Pending);
 
             gate.SetResult();
             await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done && calls >= 3);
 
             var snapshot = host.Get(session.Id);
             Assert.Equal(3, snapshot.Turns.Count);
-            Assert.Equal("now", snapshot.Turns[1].Assistant);
-            Assert.Equal("later", snapshot.Turns[2].Assistant);
+            Assert.Equal("later", snapshot.Turns[1].Assistant);
+            Assert.Equal("now", snapshot.Turns[2].Assistant);
+        }
+
+        [Fact]
+        public async Task Fork_copies_completed_turns_into_a_new_session()
+        {
+            var host = NewHost((request, ct) =>
+                Task.FromResult(new WorkerRunResult { Outcome = "ok", FinalAnswer = "答：" + request.Text }));
+            var session = NewSession(host);
+            host.Send(session.Id, "task", "第一轮");
+            await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done
+                && host.Get(session.Id).Turns.Count == 1);
+
+            string forked = host.Fork(session.Id, -1);
+            Assert.NotNull(forked);
+            Assert.NotEqual(session.Id, forked);
+
+            var created = host.Create(_workspace, "", "", () => new AppSettings(), forked, autoTitle: false);
+            var turn = Assert.Single(created.Turns);
+            Assert.Equal("第一轮", turn.User);
+            Assert.Equal("答：第一轮", turn.Assistant);
+            Assert.Equal(SessionLineage.Fork, SessionLineage.Get(forked)?.Purpose);
+            Assert.Equal(session.Id, SessionLineage.Get(forked)?.SourceId);
         }
 
         [Fact]

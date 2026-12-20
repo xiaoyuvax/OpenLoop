@@ -58,8 +58,6 @@ OpenLoop 的目的不是直接指向迭代出一套完美的通用 harness，而
 
 以下均为实际使用截图：
 
-![TCF 目标面板：与 Agent 边改边审同一个文件，每一处改动都看得见](docs/snapshots/TCF-目标面板-文件协同编辑.png)
-
 ![平铺视图：一眼看清多个会话各自在做什么、做到哪一步](docs/snapshots/平铺视图2.png)
 
 ![关系视图：按 /fork、/complain 等衍生关系快速定位某个会话](docs/snapshots/关系视图3.png)

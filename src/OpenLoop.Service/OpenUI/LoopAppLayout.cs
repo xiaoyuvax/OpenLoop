@@ -184,16 +184,22 @@ namespace OpenLoop.Service.OpenUI
         /// 未设置时按账本 limit.browser_idle 覆盖默认值。</summary>
         public static int IdleMinutes(string workspace)
         {
+            int? configured = null;
             try
             {
-                int? configured = Config.AppSettings.Load().IdleRecycleMinutes;
-                if (configured.HasValue)
-                    return configured.Value <= 0 ? 0 : Math.Clamp(configured.Value, 1, 1440);
+                configured = Config.AppSettings.Load().IdleRecycleMinutes;
             }
             catch (Exception)
             {
                 // 设置读不到就退回账本：这是回收策略，不该把界面带崩
             }
+            return IdleMinutesOf(workspace, configured);
+        }
+
+        /// <summary>同一个取值口径的纯函数版（<paramref name="configured"/> = 设置页显式配置的分钟数，null = 未设置）。</summary>
+        internal static int IdleMinutesOf(string workspace, int? configured)
+        {
+            if (configured.HasValue) return configured.Value <= 0 ? 0 : Math.Clamp(configured.Value, 1, 1440);
             if (string.IsNullOrWhiteSpace(workspace)) return FeatureCatalog.DefaultBrowserIdleMinutes;
             try
             {

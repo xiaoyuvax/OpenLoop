@@ -1068,8 +1068,10 @@ namespace OpenLoop.App
         public bool Stop()
         {
             if (!_running) return false;
+            _stopping = true;
             _queue.Paused = true;
             StopRun();
+            UpdateSendButton();
             return true;
         }
 
@@ -3941,6 +3943,7 @@ namespace OpenLoop.App
         private void SetRunning(bool running)
         {
             _running = running;
+            if (!running) _stopping = false;   // 收尾完成：停止按钮的状态让位给普通「发送/继续」
             if (!running)
             {
                 // 轮次收尾：把「运行轮实际用的参数」交还给下拉。收尾那一帧可能仍带着 running 的

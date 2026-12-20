@@ -148,8 +148,10 @@ namespace OpenLoop.Service.Tests
                 features.Remove(OpenLoop.Core.Store.FeatureCatalog.BrowserIdle);
                 ledger.Activate(refs, "user", "网页页闲置 45 分钟再销毁");
 
-                // 按工作区配置生效
-                Assert.Equal(45, LoopAppLayout.IdleMinutes(workspace));
+                // 按工作区配置生效（不依赖本机全局设置：设置页显式配置由单独一条覆盖）
+                Assert.Equal(45, LoopAppLayout.IdleMinutesOf(workspace, null));
+                Assert.Equal(12, LoopAppLayout.IdleMinutesOf(workspace, 12));
+                Assert.Equal(0, LoopAppLayout.IdleMinutesOf(workspace, 0));
             }
             finally
             {

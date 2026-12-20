@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Puppet.Core.Web;
 using WebRequest = Puppet.Core.Web.WebRequest;
+using OpenLoop.Core.Store;
 using OpenLoop.Service.Bus;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Logging;
@@ -164,6 +165,8 @@ namespace OpenLoop.Service.Web
             if (path.StartsWith("/api/puppet", StringComparison.OrdinalIgnoreCase)) return _puppet.HandleApi(req);
             if (_settings.Handle(req)) return true;
             if (HandleSettingsSideEffect(req)) return true;
+            if (path.Equals("/api/file", StringComparison.OrdinalIgnoreCase)) return HandleFile(req);
+            if (path.Equals("/api/finding", StringComparison.OrdinalIgnoreCase)) return HandleFinding(req);
             if (_loopProxy.Handle(req)) return true;
             return _workerProxy.Handle(req);
         }
@@ -442,5 +445,115 @@ namespace OpenLoop.Service.Web
             req.Response.Buffer = Encoding.UTF8.GetBytes("not found");
             return true;
         }
+
+        /// <summary>正文里点本地路径：右侧「文件」页只读预览（同 WinForms 文件页）。文本一律 text/plain，避免同源脚本执行。</summary>
+        private bool HandleFile(WebRequest req)
+        {
+            if (!BusAuth.IsAuthorized(req, _key, allowCookie: true)) return NotFound(req);
+            if (!string.Equals(req.Method ?? "GET", "GET", StringComparison.OrdinalIgnoreCase)) return NotFound(req);
+            string raw = (req.Queries?["path"] ?? "").Trim().Trim('"');
+            if (raw.Length == 0) return Bad(req, "path missing");
+            string full;
+            try
+            {
+                if (Path.IsPathRooted(raw)) full = Path.GetFullPath(raw);
+                else
+                {
+                    string ws = (req.Queries?["workspace"] ?? "").Trim();
+                    if (ws.Length == 0) return Bad(req, "workspace missing");
+                    full = Path.GetFullPath(Path.Combine(ws, raw));
+                }
+            }
+            catch (Exception) { return Bad(req, "invalid path"); }
+            if (!File.Exists(full)) return NotFound(req);
+            long size;
+            try { size = new FileInfo(full).Length; }
+            catch (Exception) { return NotFound(req); }
+            if (size > 32L * 1024 * 1024) return Bad(req, "file too large");
+            req.Response.StatusCode = 200;
+            req.Response.Headers.Set("Content-Type", ContentTypeOfFile(full));
+            req.Response.Headers.Set("X-Content-Type-Options", "nosniff");
+            req.Response.Headers.Set("Cache-Control", "no-cache");
+            req.Response.Buffer = File.ReadAllBytes(full);
+            return true;
+        }
+
+        /// <summary>正文里点账本编号（F-/V-/S-/M-）：返回条目详情文本（同 WinForms FindingTipById 的查找范围）。</summary>
+        private bool HandleFinding(WebRequest req)
+        {
+            if (!BusAuth.IsAuthorized(req, _key, allowCookie: true)) return NotFound(req);
+            if (!string.Equals(req.Method ?? "GET", "GET", StringComparison.OrdinalIgnoreCase)) return NotFound(req);
+            string id = (req.Queries?["id"] ?? "").Trim();
+            if (id.Length == 0) return Bad(req, "id missing");
+            string workspace = req.Queries?["workspace"] ?? "";
+            foreach (string ws in FindingWorkspaces(workspace))
+            {
+                try
+                {
+                    var entry = FindingTriage.Entries(ws)
+                        .FirstOrDefault(e => string.Equals(e.Finding?.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (entry?.Finding == null) continue;
+                    var f = entry.Finding;
+                    string kind = f.Regression ? "回归核验"
+                        : FindingTriage.IsSecurity(f) ? "安全审查"
+                        : FindingTriage.IsMemory(f) ? "记忆"
+                        : "finding";
+                    var sb = new StringBuilder();
+                    sb.Append(f.Id).Append(" · ").Append(kind).Append(" · ").Append(entry.Status ?? "open");
+                    if (!string.IsNullOrWhiteSpace(f.Severity)) sb.Append(" · ").Append(f.Severity);
+                    if (!string.IsNullOrWhiteSpace(f.Object)) sb.Append(" · ").Append(f.Object);
+                    sb.AppendLine();
+                    sb.AppendLine(f.Summary ?? "");
+                    if (!string.IsNullOrWhiteSpace(f.Evidence)) sb.Append("证据：").AppendLine(f.Evidence.Trim());
+                    if (!string.IsNullOrWhiteSpace(f.Suggestion)) sb.Append("建议：").AppendLine(f.Suggestion.Trim());
+                    if (!string.IsNullOrWhiteSpace(entry.Note)) sb.Append("备注：").Append(entry.Note.Trim());
+                    req.Response.StatusCode = 200;
+                    return Json(req, new { ok = true, found = true, text = sb.ToString().TrimEnd() });
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("读取 findings 账本失败：" + ex.Message);
+                }
+            }
+            req.Response.StatusCode = 200;
+            return Json(req, new { ok = true, found = false });
+        }
+
+        private static IEnumerable<string> FindingWorkspaces(string workspace)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string ws)
+            {
+                if (string.IsNullOrWhiteSpace(ws)) return;
+                try { seen.Add(Path.GetFullPath(ws).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)); }
+                catch (Exception) { }
+            }
+            Add(workspace);
+            try
+            {
+                foreach (string p in AppSettings.Load()?.Projects ?? [])
+                    Add(p);
+            }
+            catch (Exception) { }
+            Add(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace);
+            return seen.Where(Directory.Exists);
+        }
+
+        private static string ContentTypeOfFile(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".bmp" => "image/bmp",
+            ".ico" => "image/x-icon",
+            ".pdf" => "application/pdf",
+            ".md" or ".markdown" or ".txt" or ".log" or ".json" or ".jsonl" or ".xml" or ".yaml" or ".yml"
+                or ".cs" or ".js" or ".ts" or ".tsx" or ".jsx" or ".css" or ".html" or ".htm" or ".ps1" or ".sh"
+                or ".cmd" or ".bat" or ".py" or ".rs" or ".go" or ".java" or ".c" or ".cpp" or ".h" or ".hpp"
+                or ".props" or ".targets" or ".csproj" or ".slnx" or ".toml" or ".ini" or ".cfg" or ".csv"
+                => "text/plain; charset=utf-8",
+            _ => "application/octet-stream"
+        };
     }
 }
