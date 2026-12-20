@@ -292,6 +292,7 @@ namespace OpenLoop.Service.Worker
                     NoticeKind = entry.NoticeKind ?? "",
                     SuppressUi = entry.SuppressUi,
                     Notes = entry.Notes ?? [],
+                    ImageRows = entry.ImageRows ?? [],
                     // 撤回快照：读回来才能撤回重启前的旧轮（F-5540e2be）
                     Checkpoint = entry.Checkpoint ?? "",
                     Phases = entry.Phases?.Select(p => new WorkerPhase
@@ -1102,6 +1103,14 @@ namespace OpenLoop.Service.Worker
                 Context = context,
                 ImageModel = session.ImageModel,
                 Attachments = attachments ?? [],
+                PictureRow = row =>
+                {
+                    lock (_lock)
+                    {
+                        turn.ImageRows.Add(row);
+                        session.Revision++;
+                    }
+                },
                 History = history,
                 Approve = approval => Approve(session, approval, ct),
                 ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", ct) > 0,
@@ -1856,6 +1865,7 @@ namespace OpenLoop.Service.Worker
                     NoticeKind = t.NoticeKind,
                     SuppressUi = t.SuppressUi,
                     Notes = t.Notes?.ToList(),
+                    ImageRows = t.ImageRows?.ToList(),
                     // 每一轮实际用的模型/强度（开轮时抄下来的）：写会话当前值会让换模型前后的轮次
                     // 全被记成同一个，ModelChanged 与「这一轮用的什么」都失真。
                     Model = t.Model,

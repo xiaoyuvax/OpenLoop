@@ -240,6 +240,7 @@ namespace OpenLoop.App.Tests
             public List<LlmMessage> Transcript => null;
             public List<(int Step, int StepSpan, string Thinking, string Answer)> PhasePairs => null;
             public IReadOnlyList<(string Text, string Kind, int? Step)> Notes => null;
+            public IReadOnlyList<OpenLoop.Service.Storage.ChatImageRowEntry> ImageRows => null;
         }
 
         private sealed class FakeSnapshot : IRemoteSnapshot, IBypassRevisionSnapshot

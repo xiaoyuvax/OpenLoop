@@ -37,6 +37,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>本轮消息的附件（已落盘的工作区路径）。</summary>
         public IReadOnlyList<string> Attachments { get; set; } = [];
 
+        /// <summary>正文区图片行的落点（picture_row 工具调用，宿主注入并负责加锁与通知）；null = 不挂该工具。</summary>
+        public Action<ChatImageRowEntry> PictureRow { get; set; }
+
         /// <summary>会话 id：作为留言板身份（A-会话id）与跨会话协作的依据。</summary>
         public string SessionId { get; set; }
 
@@ -234,6 +237,7 @@ namespace OpenLoop.Service.Worker
                     .Concat(WorkerScopeRules.LoopApp(workspace, request.SessionId))
                     .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
+                    .Concat(Media.PictureRowTool.For(workspace, request.PictureRow))
                     // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost。
                     // 「Agent 问题记账」关闭时整组工具不出现（与系统提示词里的原则一起消失）
                     .Concat(settings.EnableFindings

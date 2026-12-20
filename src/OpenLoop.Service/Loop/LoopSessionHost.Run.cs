@@ -197,6 +197,14 @@ namespace OpenLoop.Service.Loop
                 Context = context,
                 ImageModel = session.ImageModel,
                 Attachments = attachments ?? [],
+                PictureRow = row =>
+                {
+                    lock (_lock)
+                    {
+                        turn.ImageRows.Add(row);
+                        session.Revision++;
+                    }
+                },
                 History = history,
                 // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮；与 Worker 同一套）
                 Background = command => TrackBackground(session, command),
@@ -831,6 +839,7 @@ namespace OpenLoop.Service.Loop
                     .Concat(extensions.Tools())
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
+                    .Concat(PictureRowTool.For(workspace, request.PictureRow))
                     // 协作：与 Worker 同一套工具，协作会话是同工作区的其他 Loop 会话。
                     // ReadSession 始终可用：@ 引用同工作区会话后模型按轮查（壳内 Loop 用壳的独立工具）。
                     .Concat(CollabTools.For(settings.EnableCollab ? this : null, session.Id,
@@ -1098,6 +1107,7 @@ namespace OpenLoop.Service.Loop
                     NoticeKind = t.NoticeKind,
                     SuppressUi = t.SuppressUi,
                     Notes = t.Notes?.ToList(),
+                    ImageRows = t.ImageRows?.ToList(),
                     // 每一轮实际用的模型/强度（开轮时抄下来的）：写会话当前值会让换模型前后的轮次
                     // 全被记成同一个，ModelChanged 与「这一轮用的什么」都失真。
                     Model = t.Model,

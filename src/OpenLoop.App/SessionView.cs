@@ -178,6 +178,7 @@ namespace OpenLoop.App
             _chat.SessionMention = title => (FindForm() as MainForm)?.SessionMentionTarget(title);
             _chat.FindingTip = id => (FindForm() as MainForm)?.FindingTipById(id, Session?.Workspace);
             _chat.TableAppClicked += OnChatTableAppClicked;
+            _chat.ImagePreviewRequested += (_, e) => ImageRowPreview.Show(_chat, e);
             _chat.EvalTagClicked += OnChatEvalTagClicked;
             _chat.ThinkingClicked += OnChatThrottleClicked;
             _chat.ThinkingActionClicked += (_, _) => SendThinking(ThinkingFinishText);
@@ -3363,6 +3364,13 @@ namespace OpenLoop.App
                 if (turn.Notes.Count != (remote.Notes?.Count ?? 0))
                 {
                     turn.Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList();
+                    structure = true;
+                }
+                // 正文区图片行（picture_row）：条数/布局变了才重建，流式帧不白重排
+                var imageRows = ChatStore.ImageRowsOf(remote.ImageRows);
+                if (!ChatStore.SameImageRows(turn.ImageRows, imageRows))
+                {
+                    turn.ImageRows = imageRows;
                     structure = true;
                 }
                 // 等审批之类的即时状态：Worker 没有就清空，别让旧提示粘住

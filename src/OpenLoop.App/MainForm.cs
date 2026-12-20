@@ -216,6 +216,8 @@ namespace OpenLoop.App
                 rescanSkills: BotMode ? RescanSkills : null,
                 openWorkspace: OpenCurrentWorkspaceFolder,
                 openLogs: OpenLogsFolder);
+            // 窗口切换就重算托盘标题：独立窗口的会话不在标签栏，靠选中页判不出来
+            Activated += (_, _) => UpdateTrayState();
             FormClosed += (_, _) =>
             {
                 if (_settingsChanged != null) SettingsMan.Changed -= _settingsChanged;
@@ -1532,7 +1534,6 @@ namespace OpenLoop.App
             _overview.LoopIterateRequested += () => _ = ShowIterationAsync(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace);
             _overview.LoopLedgerRequested += () => OpenLedgerForWorkspace(global::OpenLoop.Service.Source.LoopScope.SessionWorkspace);
             _overview.OpenActiveSessionsRequested += OpenActiveSessions;
-            _overview.SettingsRequested += OpenSettings;
             // 全文搜索命中子行：打开会话后跳到那一轮那一步，并把关键字高亮出来
             _overview.HitRequested += (owner, hit) => JumpToHit(owner, hit);
 
@@ -2349,16 +2350,24 @@ namespace OpenLoop.App
             UpdateTrayState();
         }
 
-        /// <summary>托盘状态点（空闲/运行中/失败）：挂在已有的 3 秒刷新节拍上，不新开定时器。</summary>
+        /// <summary>托盘标题跟当前激活的会话走（没有激活会话时回到 OpenLoop），状态点仍看该会话的空闲/运行中/失败。</summary>
         private void UpdateTrayState()
         {
             if (_tray == null || IsDisposed) return;
-            var session = BotMode
-                ? _sessions.FirstOrDefault()
-                : _sessions.FirstOrDefault(s => s.State == SessionState.Running) ?? _sessions.FirstOrDefault();
+            // 独立窗口的会话不在标签栏里：焦点在它上面时也算激活会话
+            object active = _floatingWindows.FirstOrDefault(kv => kv.Value.ContainsFocus).Key
+                ?? (_tabs.SelectedTab as AntdUI.TabPage)?.Tag;
+            Session session = active as Session;
+            if (BotMode && session == null && _sessions.Count > 0) active = session = _sessions[0];
+            string title = active switch
+            {
+                Session s => s.Title,
+                LoopView l => l.Title,
+                _ => null
+            };
             bool failed = session?.Failed ?? false;
             string state = session?.State == SessionState.Running ? "running" : "idle";
-            _tray.UpdateState(state, failed, session?.Title ?? BotName);
+            _tray.UpdateState(state, failed, title);
         }
 
         /// <summary>表格视图是否正在显示：在标签栏前台，或已拖出成独立窗口（两种情况都要跑定时刷新）。</summary>
@@ -3434,6 +3443,10 @@ namespace OpenLoop.App
                 ToolCallLines = t.ToolCallLines,
                 ToolDetails = t.ToolDetails?.ToList() ?? [],
                 TimelineText = t.TimelineText,
+                ImageRows = t.ImageRows?.Select(r => new ChatImageRow
+                {
+                    Paths = r.Paths?.ToList() ?? [], Rows = r.Rows, Cols = r.Cols, Caption = r.Caption
+                }).ToList() ?? [],
                 ToolStepCount = t.ToolStepCount,
                 ModelSteps = t.ModelSteps,
                 ToolTotalMs = t.ToolTotalMs,
@@ -4644,6 +4657,7 @@ namespace OpenLoop.App
                 ShowInTaskbar = true
             };
             // 关窗 = 把视图搬回标签页（会话与任务不停）；主窗体退出时一并把独立窗口收掉
+            form.Activated += (_, _) => UpdateTrayState();
             form.FormClosing += (_, e) =>
             {
                 if (_closing) return;   // 主窗体退出已在 OnFormClosing 里统一 Shutdown

@@ -58,6 +58,9 @@ namespace OpenLoop.Service.Storage
         /// <summary>这一轮中途插进来的宿主消息（后台回调、同伴播报）：界面按宿主观感折成一行，旧文件没有该字段。</summary>
         public List<ChatNoteEntry> Notes { get; set; }
 
+        /// <summary>正文区的图片行（多图网格预览）：随对话落盘，旧文件没有该字段。</summary>
+        public List<ChatImageRowEntry> ImageRows { get; set; }
+
         /// <summary>回调轮（用户行界面隐藏，回调全文已回挂发起轮 Notes）：旧文件没有该字段（false）。</summary>
         public bool SuppressUi { get; set; }
 
@@ -101,6 +104,18 @@ namespace OpenLoop.Service.Storage
         /// <summary>到达时这一轮已经开始的模型请求数（null = 不知道，例如旧文件与手动 /compact）：
         /// 界面据此把它插在对应那一步的分段之后，而不是全堆在整轮答复末尾。</summary>
         public int? Step { get; set; }
+    }
+
+    /// <summary>正文区的一行图片：路径 + 模型指定的行列（0 = 按可用宽度自动布局）。</summary>
+    public sealed class ChatImageRowEntry
+    {
+        public List<string> Paths { get; set; } = [];
+
+        public int Rows { get; set; }
+
+        public int Cols { get; set; }
+
+        public string Caption { get; set; }
     }
 
     /// <summary>一轮里的一段：（本段思维与工具过程，本段正文）。</summary>

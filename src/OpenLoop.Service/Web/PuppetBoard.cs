@@ -236,8 +236,13 @@ namespace OpenLoop.Service.Web
             }
 
             using var agents = Parse(SessionBoard.GetFrom(host, "/agent/book?includeStale=true"));
-            if (agents != null && TryGet(agents.RootElement, "agents", out var list)
-                && list.ValueKind == JsonValueKind.Array)
+            // 兼容新旧两代 PuppetCore：新源码返回 agents 字段，运行中的旧 A/I（0.1.x）返回 peers。
+            // 字段名对不上会让壳把整块板读成空（Puppet 页空白、I 侧对话不见），两代都认。
+            JsonElement list = default;
+            bool hasList = agents != null
+                && (TryGet(agents.RootElement, "agents", out list) || TryGet(agents.RootElement, "peers", out list))
+                && list.ValueKind == JsonValueKind.Array;
+            if (hasList)
             {
                 foreach (var item in list.EnumerateArray())
                 {

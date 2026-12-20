@@ -104,6 +104,9 @@ namespace OpenLoop.Service.Sessions
         /// 不占轮次、也不进模型上下文（模型侧已经按 transcript 的 user 消息收到）。</summary>
         public List<ChatNoteEntry> Notes { get; set; } = [];
 
+        /// <summary>正文区的图片行（picture_row 工具写入）：随快照传给界面、随对话落盘。</summary>
+        public List<ChatImageRowEntry> ImageRows { get; set; } = [];
+
         /// <summary>这一轮结束时的完整消息（含工具调用/结果），用于下一轮的上下文。</summary>
         public List<LlmMessage> Transcript { get; set; }
     }

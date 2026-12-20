@@ -15,7 +15,6 @@ namespace OpenLoop.App
         private FlowLayoutPanel _leftFooter;
         private AntdUI.Button _btnLoop;
         private AntdUI.Button _btnPuppet;
-        private AntdUI.Button _btnSettings;
         private Panel _right;
         private TableLayoutPanel _rightLayout;
         private TableLayoutPanel _rightBar;
@@ -60,7 +59,6 @@ namespace OpenLoop.App
             _leftFooter = new FlowLayoutPanel();
             _btnLoop = new AntdUI.Button();
             _btnPuppet = new AntdUI.Button();
-            _btnSettings = new AntdUI.Button();
             _right = new Panel();
             _rightLayout = new TableLayoutPanel();
             _rightBar = new TableLayoutPanel();
@@ -103,7 +101,7 @@ namespace OpenLoop.App
             _leftLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             _leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 112F));
+            _leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76F));
 
             _leftHeader.Dock = DockStyle.Fill;
             _leftHeader.ColumnCount = 3;
@@ -181,20 +179,8 @@ namespace OpenLoop.App
             _btnPuppet.Margin = new Padding(0, 0, 0, 2);
             _btnPuppet.Click += OnPuppetOverview;
 
-            _btnSettings.Name = "btnSettings";
-            _btnSettings.Text = Localization.T("Settings");
-            _btnSettings.Ghost = true;
-            _btnSettings.Radius = 8;
-            _btnSettings.Height = 34;
-            _btnSettings.Width = 250;
-            _btnSettings.IconSvg = UiIcons.Of(UiIcons.Settings, UiStyle.Muted);
-            _btnSettings.ForeColor = UiStyle.Muted;
-            _btnSettings.Margin = new Padding(0, 0, 0, 2);
-            _btnSettings.Click += OnSettings;
-
             _leftFooter.Controls.Add(_btnLoop);
             _leftFooter.Controls.Add(_btnPuppet);
-            _leftFooter.Controls.Add(_btnSettings);
 
             _leftLayout.Controls.Add(_leftHeader, 0, 0);
             _leftLayout.Controls.Add(_menu, 0, 1);

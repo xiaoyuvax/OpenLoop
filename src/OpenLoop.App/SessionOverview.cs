@@ -98,7 +98,6 @@ namespace OpenLoop.App
         internal event Action LoopLedgerRequested;
         /// <summary>项目行 / [Loop] 入口右键「打开活动会话」：把该工作区全部正在跑的会话摆回标签栏。</summary>
         internal event Action<string> OpenActiveSessionsRequested;
-        internal event Action SettingsRequested;
 
         internal void Initialize()
         {
@@ -184,7 +183,7 @@ namespace OpenLoop.App
             _building = true;
             try
             {
-                // 固定项 [Loop] 不在列表里：它是控件底部的按钮，固定在设置按钮上方
+                // 固定项 [Loop] 不在列表里：它是控件底部的按钮，与 [Puppet] 同列
                 var selected = _menu.Items.FirstOrDefault(i =>
                     i.Tag is string tag && Paths.Same(tag, _project));
                 if (selected != null) _menu.Select(selected, true);
@@ -648,8 +647,6 @@ namespace OpenLoop.App
             if (_project == LoopTag) LoopRequested?.Invoke(OpenLoop.Service.Source.LoopScope.SessionWorkspace, "");
             else NewSessionRequested?.Invoke(_project);
         }
-
-        private void OnSettings(object sender, EventArgs e) => SettingsRequested?.Invoke();
 
         /// <summary>「改进此页」：进入控件拾取模式（再点一次本按钮 = 改进整个会话总览页）。</summary>
         private void OnImprovePage(object sender, EventArgs e)

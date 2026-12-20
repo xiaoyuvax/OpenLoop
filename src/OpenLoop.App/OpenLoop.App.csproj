@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\OpenLoop.ico" LogicalName="OpenLoop.App.app.ico" />
+    <EmbeddedResource Include="..\..\OpenBot.ico" LogicalName="OpenLoop.App.bot.ico" />
   </ItemGroup>
 
   <!-- 壳侧纯逻辑（决策引擎请求形态等）需要单测覆盖：只放测试程序集可见，不出 App 程序集。 -->

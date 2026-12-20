@@ -193,7 +193,8 @@ namespace OpenLoop.App
                     // 协作提示：读回来仍是折叠的一行（旧文件没有这个字段，按普通消息显示）
                     Notice = entry.Notice,
                     NoticeKind = entry.NoticeKind ?? "",
-                    Notes = (entry.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList()
+                    Notes = (entry.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
+                    ImageRows = ImageRowsOf(entry.ImageRows)
                 };
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
                 if (turn.User != null) turn.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(turn.UserText).Host;
@@ -231,6 +232,40 @@ namespace OpenLoop.App
         {
             for (int i = 0; i < shorter.Count; i++)
                 if (!string.Equals(shorter[i]?.User, longer[i]?.User, StringComparison.Ordinal)) return false;
+            return true;
+        }
+
+        /// <summary>宿主图片行 → 界面行。</summary>
+        public static List<ChatImageRow> ImageRowsOf(IEnumerable<ChatImageRowEntry> rows)
+            => (rows ?? []).Select(r => new ChatImageRow
+            {
+                Paths = r?.Paths?.ToList() ?? [],
+                Rows = r?.Rows ?? 0,
+                Cols = r?.Cols ?? 0,
+                Caption = r?.Caption ?? ""
+            }).ToList();
+
+        /// <summary>界面行 → 落盘条目。</summary>
+        public static List<ChatImageRowEntry> ImageRowsToEntries(IEnumerable<ChatImageRow> rows)
+            => (rows ?? []).Select(r => new ChatImageRowEntry
+            {
+                Paths = r?.Paths?.ToList() ?? [],
+                Rows = r?.Rows ?? 0,
+                Cols = r?.Cols ?? 0,
+                Caption = r?.Caption ?? ""
+            }).ToList();
+
+        /// <summary>两串图片行是否等价（决定是否需要重排聊天区）。</summary>
+        public static bool SameImageRows(IReadOnlyList<ChatImageRow> a, IReadOnlyList<ChatImageRow> b)
+        {
+            int na = a?.Count ?? 0, nb = b?.Count ?? 0;
+            if (na != nb) return false;
+            for (int i = 0; i < na; i++)
+            {
+                if (a[i].Rows != b[i].Rows || a[i].Cols != b[i].Cols
+                    || !string.Equals(a[i].Caption ?? "", b[i].Caption ?? "", StringComparison.Ordinal)
+                    || !(a[i].Paths ?? []).SequenceEqual(b[i].Paths ?? [])) return false;
+            }
             return true;
         }
 
@@ -274,6 +309,7 @@ namespace OpenLoop.App
                 Notice = x.Turn.Notice,
                 NoticeKind = x.Turn.NoticeKind,
                 Notes = x.Turn.Notes?.Select(n => new ChatNoteEntry { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
+                ImageRows = ImageRowsToEntries(x.Turn.ImageRows),
                 Model = model,
                 Effort = effort,
                 // 中途快照：这一轮还在跑，读回来要能认出来（Loop 的流式轮次靠它区分「跑到一半」与「空轮」）

@@ -124,6 +124,8 @@ const EN = {
   "协作提示": "Collab notice",
   "输出中…": "Streaming…",
   "思考": "Reasoning",
+  "思考与工具过程": "Reasoning & tool steps",
+  "（点击展开）": " (click to expand)",
   "步": "step",
   "最近使用": "Recent",
   "全部模型": "All models",
@@ -629,6 +631,172 @@ const EN = {
   "已重新总结标题": "Title regenerated",
   "总结标题失败": "Failed to regenerate title",
   "总结标题失败：": "Failed to regenerate title: ",
+  "目标面板": "Target panel",
+  "目标面板已打开": "Target panel opened",
+  "打开目标失败：": "Failed to open target: ",
+  "打开工作区外的路径？": "Open a path outside the workspace?",
+  "这个路径在工作区外：": "This path is outside the workspace: ",
+  "打开后可以查看和编辑它。": "You can view and edit it after opening.",
+  "读取中…": "Loading…",
+  "读取失败：": "Read failed: ",
+  "保存失败": "Save failed",
+  "保存失败：": "Save failed: ",
+  "保存": "Save",
+  "放弃": "Discard",
+  "取消": "Cancel",
+  "确定": "OK",
+  "打开": "Open",
+  "关闭": "Close",
+  "已保存": "Saved",
+  "有未保存的修改": "Unsaved changes",
+  "目标「{title}」还有未保存的修改，{action}前要先保存吗？": "The target \"{title}\" has unsaved changes. Save before {action}?",
+  "切换目标": "switching targets",
+  "（文件不存在）": " (file missing)",
+  "模板": "Template",
+  "实际": "Actual",
+  "查看源码": "View source",
+  "查看预览": "View preview",
+  "渲染 Markdown": "Render Markdown",
+  "后退": "Back",
+  "前进": "Forward",
+  "磁盘已被外部改动：保存会被拒绝，先重新加载": "The file changed on disk: saving will be rejected; reload first",
+  "有未保存的修改，点保存写盘": "Unsaved changes; click Save to write them",
+  "已标记待保存：点保存才写盘": "Marked pending save; click Save to write",
+  "没有未保存的修改": "No unsaved changes",
+  "停靠回左栏": "Dock back to the left panel",
+  "独立窗口": "Pop out",
+  "重新加载": "Reload",
+  "文件夹目标：增删改直接落盘，没有「保存」这一步；双击文件可打开为文件目标。": "Folder target: changes are written directly, with no Save step; double-click a file to open it as a file target.",
+  "Bot 历史是运行记录，只读；点一条在下面看轮次。": "Bot history is a read-only run log; click an entry below to view its turns.",
+  "这是文件目标：改动只进内存缓冲，点保存按钮才写盘；预览按已保存版本刷新。": "File target: edits stay in memory until you click Save; preview refreshes from the saved version.",
+  "目标可逐条修订，确认后点保存；也可以直接在会话里让 agent 帮忙修改。": "Edit the target as needed and click Save; you can also ask the agent in the session to modify it.",
+  "（A/B 评测候选包：未过考核不生效）": " (A/B eval candidate: inactive until it passes gating)",
+  "新建文件夹": "New folder",
+  "新建文件": "New file",
+  "重命名": "Rename",
+  "打开文件": "Open file",
+  "打开路径": "Open path",
+  "刷新": "Refresh",
+  "已跟踪": "Tracked",
+  "未跟踪": "Untracked",
+  "已忽略": "Ignored",
+  "已修改": "Modified",
+  "新增": "Added",
+  "已删除": "Deleted",
+  "已重命名": "Renamed",
+  "冲突": "Conflict",
+  "还没有 Bot 会话历史": "No Bot session history yet",
+  "步": "steps",
+  "读": "read",
+  "删除": "Delete",
+  "会把整个文件夹连同里面内容一起删除，不可恢复。": "The whole folder and everything inside it will be deleted; this cannot be undone.",
+  "文件会被直接删除，不可恢复。": "The file will be deleted; this cannot be undone.",
+  "操作失败：": "Operation failed: ",
+  "A/B 评测模式下 /sysprompt、/agentsmd 只读：先切回用户直配": "/sysprompt and /agentsmd are read-only in A/B eval mode; switch back to direct mode first",
+  "目标面板已打开": "Target panel opened",
+  "记忆账本": "Problem ledger",
+  "未分诊": "Untriaged",
+  "源码": "Source",
+  "Harness 方案": "Harness proposal",
+  "安全审查": "Security review",
+  "人工核验": "Manual verification",
+  "Puppet 核验": "Puppet verification",
+  "记忆": "Memory",
+  "待处置": "Open",
+  "已分诊": "Triaged",
+  "已派单": "Dispatched",
+  "处理中": "Processing",
+  "已处理": "Done",
+  "已删除": "Deleted",
+  "已核验": "Verified",
+  "已过期": "Expired",
+  "未通过": "Failed",
+  "有效": "Active",
+  "（自报）": " (self-reported)",
+  "时间: ": "Time: ",
+  "来源: ": "Source: ",
+  "状态: ": "Status: ",
+  "类型: ": "Type: ",
+  "级别: ": "Level: ",
+  "方向: ": "Direction: ",
+  "核验: ": "Verification: ",
+  "核验类型: ": "Verify kind: ",
+  "视觉核验": "Visual verification",
+  "核验门槛: ": "Verify gate: ",
+  "换版后核验": "After version change",
+  "换版目标版本号: ": "Target version: ",
+  "批次: ": "Batch: ",
+  "类别: ": "Category: ",
+  "备注: ": "Note: ",
+  "摘要": "Summary",
+  "证据": "Evidence",
+  "建议": "Suggestion",
+  "读取账本失败：": "Cannot read ledger: ",
+  "没有勾选条目": "Nothing selected",
+  "跳过被冻结的 {n} 条（换版目标未达标）": "Skipped {n} frozen entries (target version not reached)",
+  "本栏没有已处理条目": "No done entries in this tab",
+  "清理已处理": "Clean done",
+  "清理": "Clean",
+  "把「{tab}」栏的 {n} 条已处理条目清理（标记删除并隐去）？": "Clean up {n} done entries in the \"{tab}\" tab (mark dropped and hide them)?",
+  "已清理 {n} 条已处理": "Cleaned up {n} done entries",
+  "删除选中的 {n} 条 findings？（只记为已删除并从列表隐去，账本原文保留）": "Delete the selected {n} findings? (Marked dropped and hidden; ledger originals remain)",
+  "已删除 {n} 条": "Deleted {n} entries",
+  "重置为未分诊": "Reset to untriaged",
+  "把选中的 {n} 条重置为未分诊（回到未分诊栏重新分诊）？": "Reset the selected {n} entries to untriaged?",
+  "已重置 {n} 条为未分诊": "Reset {n} entries to untriaged",
+  "已调整 {n} 条分类": "Retargeted {n} entries",
+  "已手动分诊 {n} 条": "Manually triaged {n} entries",
+  "没有勾选要核验的条目": "Select entries to verify",
+  "核验通过 {n} 条": "Passed verification for {n} entries",
+  "核验未通过": "Verification failed",
+  "核验未通过原因": "Reason verification failed",
+  "核验未通过 {n} 条，已为每条新建源码问题": "Failed verification for {n} entries; created a new source issue for each",
+  "没有勾选要分类的条目": "Select entries to classify",
+  "已分类 {n} 条核验项": "Classified {n} verification entries",
+  "设置换版目标版本号": "Set target version",
+  "换版目标版本号占位": "Target version, e.g. 1.2.3",
+  "已设置换版目标版本号 {v}": "Target version set to {v}",
+  "已清除换版目标版本号": "Target version cleared",
+  "没有勾选记忆条目": "Select memory entries",
+  "已标记过期 {n} 条": "Marked {n} entries expired",
+  "已恢复有效 {n} 条": "Restored {n} entries",
+  "没有可看详情的条目": "No entries to show details for",
+  "已刷新": "Refreshed",
+  "全部类型": "All types",
+  "全部状态": "All statuses",
+  "全部级别": "All levels",
+  "全部等级": "All grades",
+  "高": "High",
+  "中": "Medium",
+  "低": "Low",
+  "隐藏已处理": "Hide done",
+  "隐藏已核验": "Hide verified",
+  "转为源码类": "To source",
+  "转为Harness方案类": "To Harness proposal",
+  "核验通过": "Pass verification",
+  "分类为人工核验": "Classify as manual",
+  "分类为 Puppet 核验": "Classify as Puppet",
+  "标记过期": "Mark expired",
+  "恢复有效": "Restore",
+  "详情": "Details",
+  "刷新状态": "Refresh",
+  "当前候选集：": "Current candidate: ",
+  "无": "none",
+  "搜索编号 / 摘要 / 证据": "Search ID / summary / evidence",
+  "全部分类": "All classes",
+  "非视觉核验": "Non-visual verification",
+  "可即刻核验": "Verifiable now",
+  "设了换版目标版本号": "Has target version",
+  "显示 {n} / {pool} 条": "Showing {n} / {pool}",
+  "没有条目": "No entries",
+  "工作区：": "Workspace: ",
+  "当前运行版本 ": "Running version ",
+  "冻结": "frozen",
+  "无": "none",
+  "打开记忆账本": "Open problem ledger",
+  "全选": "Select all",
+  "取消全选": "Clear selection",
+  "详情": "Details"
 };
 const t = s => (LANG === 'en' ? (EN[s] ?? s) : s);
 
@@ -638,8 +806,16 @@ async function api(path, options = {}) {
   const text = await res.text();
   if (!res.ok) {
     let msg = text;
-    try { const j = JSON.parse(text); msg = j.error || j.message || text; } catch { /* 非 JSON 错误体 */ }
-    throw new Error(msg || ('HTTP ' + res.status));
+    let payload = null;
+    try {
+      payload = JSON.parse(text);
+      msg = payload.error || payload.message || text;
+    } catch { /* 非 JSON 错误体 */ }
+    const err = new Error(msg || ('HTTP ' + res.status));
+    err.status = res.status;
+    err.code = payload?.code || '';
+    err.payload = payload;
+    throw err;
   }
   return text ? JSON.parse(text) : null;
 }
@@ -781,8 +957,8 @@ function baseName(path) {
 }
 
 const stateDot = state => ({
-  running: '#1677ff', done: '#52c41a', interrupted: '#ff4d4f', idle: '#bfbfbf'
-}[state] || '#bfbfbf');
+  running: 'var(--ol-accent)', done: 'var(--ol-success)', interrupted: 'var(--ol-error)', idle: 'var(--ol-muted)'
+}[state] || 'var(--ol-muted)');
 
 // 状态点：运行中呼吸、正常/中断/空闲取色。还有后台命令或协作会话在等回调（waiting/collab>0）时换成「等待」图标：
 // 橙色圆环 + 状态色指针，运行中也照样标出（等回调的是宿主后台命令/协作会话，与这一轮状态无关）。
@@ -1089,33 +1265,76 @@ const ImprovePick = createImprovePick();
 
 // ---------------- 顶栏 ----------------
 
+// 与 WinForms UiIcons 同一套矢量图标，避免 emoji 在深浅主题下颜色/字形漂移。
+const ICON_SVG = {
+  menu: "<path fill='currentColor' d='M3 5h18v2H3zM3 11h18v2H3zM3 17h18v2H3z'/>",
+  plus: "<path fill='currentColor' d='M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z'/>",
+  trash: "<path fill='currentColor' d='M9 3h6l1 2h4v2H4V5h4zM6 8h12l-1 12a1 1 0 01-1 1H8a1 1 0 01-1-1zm3 2v9h2v-9zm4 0v9h2v-9z'/>",
+  search: "<path fill='currentColor' d='M10 3a7 7 0 015.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z'/>",
+  fulltext: "<g fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round'><circle cx='9.6' cy='8' r='4.4'/><path d='M12.9 11.3L16 14.4'/><path d='M3.4 16h10.2M3.4 18.6h10.2M3.4 21.2h6.4'/></g>",
+  folder: "<path fill='currentColor' d='M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z'/>",
+  list: "<path fill='currentColor' d='M4 5h3v3H4zM9 5h11v3H9zM4 10.5h3v3H4zM9 10.5h11v3H9zM4 16h3v3H4zM9 16h11v3H9z'/>",
+  edit: "<path fill='currentColor' d='M4 20h4l10.5-10.5-4-4L4 16v4zm12.7-12.7l1.6-1.6a1 1 0 000-1.4l-2.6-2.6a1 1 0 00-1.4 0l-1.6 1.6z'/>",
+  bell: "<path fill='currentColor' d='M12 2a6 6 0 016 6v3.5l1.8 3.6a1 1 0 01-.9 1.4H5.1a1 1 0 01-.9-1.4L6 11.5V8a6 6 0 016-6zm-3 16h6a3 3 0 01-6 0z'/>",
+  settings: "<path fill='currentColor' d='M3 5h18v2H3zM3 17h18v2H3z'/><circle fill='currentColor' cx='8' cy='6' r='3'/><circle fill='currentColor' cx='16' cy='18' r='3'/>",
+  improve: "<path fill='currentColor' d='M4 18.5l.8-3.2L14.2 5.9a1.4 1.4 0 012 2L6.8 17.3z'/><path fill='currentColor' d='M4 21h16v1.6H4zM15.6 4.7l1.4-1.4a1.5 1.5 0 012.1 0l1.6 1.6a1.5 1.5 0 010 2.1l-1.4 1.4z'/>",
+  close: "<path fill='currentColor' d='M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z'/>",
+  refresh: "<path fill='currentColor' d='M12 5a7 7 0 016.7 5H21l-3.5 4L14 10h2.4A5 5 0 007 12H5a7 7 0 017-7zm-6.7 9H3l3.5-4L10 14H7.6A5 5 0 0017 12h2a7 7 0 01-13.7 2z'/>",
+  panelopen: "<path fill='currentColor' d='M14.4 5L16 6.6 10.6 12 16 17.4 14.4 19 7.4 12z'/>",
+  panelclose: "<path fill='currentColor' d='M9.6 5L8 6.6 13.4 12 8 17.4 9.6 19 16.6 12z'/>",
+  attach: "<path fill='currentColor' d='M16.5 6.5l-7.8 7.8a2.5 2.5 0 003.5 3.5l8-8a4.5 4.5 0 00-6.4-6.4l-8.3 8.3a6.5 6.5 0 009.2 9.2l6.6-6.6-1.4-1.4-6.6 6.6a4.5 4.5 0 01-6.4-6.4l8.3-8.3a2.5 2.5 0 013.5 3.5l-8 8a.5.5 0 01-.7-.7l7.8-7.8-1.3-1.3z'/>",
+  loop: "<path fill='currentColor' d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 3a7 7 0 100 14 7 7 0 000-14zm0 4a3 3 0 110 6 3 3 0 010-6z'/>",
+  theme: "<path fill='currentColor' d='M12 3a9 9 0 000 18c1.1 0 2-.9 2-2 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1.1.9-2 2-2h1.5A4.5 4.5 0 0021 10c0-3.9-4-7-9-7zM7.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z'/>",
+  language: "<g fill='none' stroke='currentColor' stroke-width='1.8'><circle cx='12' cy='12' r='9'/><ellipse cx='12' cy='12' rx='4' ry='9'/><path d='M3 12h18M4.5 7h15M4.5 17h15'/></g>",
+  info: "<path fill='currentColor' d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 2a8 8 0 100 16 8 8 0 000-16zm-1 5h2v2h-2zm0 3h2v6h-2z'/>",
+  save: "<path fill='currentColor' d='M5 3h11l4 4v14H4V3zm2 2v5h8V5zm5 8a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm0 2a1.5 1.5 0 110 3 1.5 1.5 0 010-3z'/>",
+  eye: "<path fill='currentColor' d='M12 5c5 0 9 4.2 10 7-1 2.8-5 7-10 7S3 14.8 2 12c1-2.8 5-7 10-7zm0 2.5A4.5 4.5 0 1012 16.5 4.5 4.5 0 0012 7.5zm0 2A2.5 2.5 0 1112 14.5 2.5 2.5 0 0012 9.5z'/>",
+  undock: "<path fill='currentColor' d='M14 3h7v7h-2V6.4l-7.3 7.3-1.4-1.4L17.6 5H14zM5 5h5v2H7v10h10v-3h2v5H5z'/>",
+  clock: "<path fill='currentColor' d='M12 2a10 10 0 110 20 10 10 0 010-20zm1 5h-2v6l5 3 1-1.7-4-2.3z'/>",
+  warn: "<path fill='currentColor' d='M12 2L1 21h22zm-1 6h2v7h-2zm0 9h2v2h-2z'/>",
+  send: "<path fill='currentColor' d='M3 20.5l18-8.5L3 3.5v6.2L15 12 3 14.3z'/>",
+  stop: "<rect fill='currentColor' x='6' y='6' width='12' height='12' rx='2'/>",
+  model: "<path fill='currentColor' d='M8 3h2v3h4V3h2v3h3v3h3v2h-3v4h3v2h-3v3h-3v3h-2v-3h-4v3H8v-3H5v-3H2v-2h3v-4H2V9h3V6h3zm0 6v8h8V9z'/>",
+  effort: "<path fill='currentColor' d='M13 2L4 14h6l-1 8 9-12h-6z'/>",
+  image: "<path fill='currentColor' d='M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 0 1-2-2V6a2 2 0 012-2zm0 2v9.6l4.2-4.2 3.3 3.3 3.1-4.1L19 14V6z'/><circle fill='currentColor' cx='15.5' cy='9' r='1.5'/>"
+};
+function Icon({ name, size = 16, color = 'currentColor', style }) {
+  return h('span', {
+    style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, color, flex: 'none', ...style },
+    dangerouslySetInnerHTML: { __html: "<svg width='" + size + "' height='" + size + "' viewBox='0 0 24 24'>" + (ICON_SVG[name] || '') + "</svg>" }
+  });
+}
+
 function TopBar({ menu, onSettings, onNotifications, onImprove, picking }) {
+  const topBtn = (content, props) => h(Button, {
+    type: 'text', style: { width: 38, height: 34, borderRadius: 8, padding: 0 }, ...props
+  }, content);
   return h('div', {
     style: {
       height: 54, flex: 'none', display: 'flex', alignItems: 'center', gap: 10,
-      padding: '0 10px', background: '#fff', borderBottom: '1px solid #f0f0f0'
+      padding: '0 10px', background: 'var(--ol-surface)', borderBottom: '1px solid var(--ol-border)'
     }
   },
     h(Dropdown, { menu, trigger: ['click'] },
-      h(Button, { type: 'text', style: { width: 38, height: 34, borderRadius: 8 } }, '☰')),
+      topBtn(h(Icon, { name: 'menu', size: 18, color: 'var(--ol-text)' }))),
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 } },
       h('span', { style: { fontSize: 17, fontWeight: 700 } }, 'OpenLoop'),
-      h('span', { style: { fontSize: 12, color: '#8c8c8c' } }, t('一个可自我迭代的开放式Agent'))),
+      h('span', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, t('一个可自我迭代的开放式Agent'))),
     h('div', { style: { flex: 1 } }),
+    h(Tooltip, { title: t('通知记录') },
+      topBtn(h(Icon, { name: 'bell', size: 17, color: 'var(--ol-text)' }), { onClick: onNotifications })),
+    h(Tooltip, { title: t('设置') },
+      topBtn(h(Icon, { name: 'settings', size: 17, color: 'var(--ol-text)' }), { onClick: onSettings })),
     onImprove
       ? h(Tooltip, { title: t('改进此页（点目标控件；再点本按钮 = 改进整页）') },
-          h(Button, {
+          topBtn(h(Icon, { name: 'improve', size: 17, color: picking ? '#fff' : 'var(--ol-muted)' }), {
             // data-ol-improve：拾取模式下靠它认出「再点同一个按钮 = 改进整页」
             'data-ol-improve': '1',
             type: picking ? 'primary' : 'text',
-            style: { width: 38, height: 34, borderRadius: 8 },
+            style: { width: 38, height: 34, borderRadius: 8, padding: 0 },
             onClick: onImprove
-          }, '\uD83D\uDD27'))
-      : null,
-    h(Tooltip, { title: t('通知记录') },
-      h(Button, { type: 'text', style: { width: 38, height: 34, borderRadius: 8 }, onClick: onNotifications }, '🔔')),
-    h(Tooltip, { title: t('设置') },
-      h(Button, { type: 'text', style: { width: 38, height: 34, borderRadius: 8 }, onClick: onSettings }, '⚙')));
+          }))
+      : null);
 }
 
 // 通知记录：包一层 antd message，弹过的通知留档，顶栏铃铛随时回看。
@@ -1145,20 +1364,42 @@ const notify = (kind, args, origin, duration) => {
 const LOOP_TAG = '\u0001loop';
 const PUPPET_TAG = '\u0001puppet';
 
+function sessionDisplayTitle(s, loop = false) {
+  const folder = baseName(s.workspace || '');
+  const shown = /^openloop$/i.test(folder) ? 'OpenLoop' : folder;
+  const body = (s.title || (loop ? s.model : '') || '').trim();
+  if (loop) return [t('Loop'), shown, body].filter(Boolean).join(' · ') || s.id;
+  return [shown, body].filter(Boolean).join(' · ') || t('新会话');
+}
+function fmtStarted(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+const AVATAR_COLORS = ['#1677ff', '#52c41a', '#fa8c16', '#13c2c2', '#722ed1', '#eb2f96', '#2f54eb', '#faad14'];
+function projectColor(seed) {
+  let hash = 17;
+  for (const c of String(seed || '').toLowerCase()) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) | 0;
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+const StepUp = () => h('span', { style: { fontSize: 9, lineHeight: 1, color: 'var(--ol-muted)', marginLeft: 4 } }, '▲');
+
 function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], project, setProject,
-  onOpen, onOpenLoop, onOpenPuppet, onNew, onNewLoop, onDelete, onSettings, caps }) {
+  onOpen, onOpenLoop, onOpenPuppet, onNew, onNewLoop, onDelete, onImprove, picking, caps, onOpenLoopPage, onOpenLedger }) {
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState([]);
-  // 表头排序：与 WinForms 一致的三态循环（不排 → 升序 → 降序 → 不排）
+  const [fullText, setFullText] = useState(false);
   const [sort, setSort] = useState({ key: '', desc: false });
   const toggleSort = key => setSort(prev =>
     prev.key !== key ? { key, desc: false }
       : !prev.desc ? { key, desc: true }
         : { key: '', desc: false });
-  const sortArrow = key => sort.key !== key ? '' : (sort.desc ? ' ↓' : ' ↑');
+  const sortMark = key => sort.key !== key ? h('span', { style: { fontSize: 9, lineHeight: 1, color: 'var(--ol-muted)', marginLeft: 4, opacity: .7 } }, '⇅')
+    : h('span', { style: { fontSize: 9, lineHeight: 1, color: 'var(--ol-accent)', marginLeft: 4 } }, sort.desc ? '▼' : '▲');
   const isLoop = project === LOOP_TAG;
   const isPuppet = project === PUPPET_TAG;
-  // 本次启动后活跃过的留言板：停下后显示「已结束」，启动前的历史仍是空闲（与 WinForms _puppetLive 同口径）
   const puppetLive = useRef(new Set());
   useEffect(() => {
     (puppetSessions || []).forEach(s => { if (s.live) puppetLive.current.add(s.host); });
@@ -1175,48 +1416,69 @@ function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], projec
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [sessions]);
 
+  useEffect(() => {
+    if (project == null && projects.length) setProject(projects[0].ws);
+  }, [project, projects]);
+
   const rows = useMemo(() => {
     const key = q.trim().toLowerCase();
     let found;
     if (isPuppet) {
       found = (puppetSessions || []).map(s => {
-        const title = s.lastText || s.purpose || s.doing || (s.host || '—');
+        const rawTitle = s.lastText || s.purpose || s.doing || (s.host || '—');
         return {
           id: 'puppet:' + (s.host || '') + '|' + (s.id || ''),
           host: s.host || '', agent: s.id || '',
-          title,
+          title: rawTitle,
           workspace: s.host || '',
           state: s.live ? 'running' : (puppetLive.current.has(s.host) ? 'done' : 'idle'),
-          purpose: s.purpose || '', isPuppet: true
+          purpose: s.purpose || '', isPuppet: true,
+          lastActiveAt: s.lastAt || s.lastActiveAt || s.updatedAt || '',
+          steps: Array.isArray(s.steps) ? s.steps.length : (Number(s.steps) || 0)
         };
       }).filter(s => !key || (s.title || '').toLowerCase().includes(key)
-        || (s.host || '').toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key));
+        || (s.host || '').toLowerCase().includes(key) || (s.agent || '').toLowerCase().includes(key));
     } else if (isLoop) {
       found = (loopSessions || []).map(s => ({
         ...s, loop: true,
         title: s.title || s.model || s.id,
+        displayTitle: sessionDisplayTitle({ ...s, title: s.title || s.model || '' }, true),
         workspace: s.workspace || '',
-        state: s.state || 'idle'
-      })).filter(s => !key || (s.title || '').toLowerCase().includes(key)
+        state: s.state || 'idle',
+        lastActiveAt: s.lastActiveAt || s.updatedAt || s.lastAt || '',
+        steps: Number(s.steps) || 0
+      })).filter(s => !key || (s.displayTitle || '').toLowerCase().includes(key)
         || (s.id || '').toLowerCase().includes(key) || (s.workspace || '').toLowerCase().includes(key));
     } else {
       found = sessions.filter(s =>
         (project == null || (s.workspace || '') === project) &&
-        (!key || (s.title || '').toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key)));
+        (!key || sessionDisplayTitle(s).toLowerCase().includes(key) || (s.id || '').toLowerCase().includes(key)))
+        .map(s => ({
+          ...s,
+          displayTitle: sessionDisplayTitle(s),
+          lastActiveAt: s.lastActiveAt || '',
+          steps: Number(s.steps) || 0
+        }));
     }
-    if (!sort.key) return found;
-    const text = {
-      title: s => s.title || baseName(s.workspace) || s.id,
+    const val = {
+      title: s => s.displayTitle || s.title || '',
       state: s => (s.state || 'idle') + (s.waiting > 0 ? ' w' + s.waiting : '') + (s.collabWaiting > 0 ? ' c' + s.collabWaiting : ''),
-      workspace: s => s.workspace || '',
+      started: s => String(s.lastActiveAt || ''),
+      steps: s => Number(s.steps) || 0
     }[sort.key];
+    const time = s => { const n = Date.parse(s.lastActiveAt || ''); return isNaN(n) ? 0 : n; };
     return [...found].sort((a, b) => {
-      const c = String(text(a)).localeCompare(String(text(b)), undefined, { numeric: true, sensitivity: 'base' });
-      return sort.desc ? -c : c;
+      let c;
+      if (sort.key === 'started') c = time(a) - time(b);
+      else if (sort.key === 'steps') c = (Number(a.steps) || 0) - (Number(b.steps) || 0);
+      else if (!sort.key) c = time(a) - time(b);
+      else c = String(val(a)).localeCompare(String(val(b)), undefined, { numeric: true, sensitivity: 'base' });
+      return (sort.key && sort.desc) || (!sort.key) ? -c : c;
     });
   }, [sessions, loopSessions, puppetSessions, project, q, sort, isLoop, isPuppet]);
 
   const allPicked = rows.length > 0 && rows.every(r => picked.includes(r.id));
+  const somePicked = picked.length > 0 && !allPicked;
   const toggle = id => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
 
   const removePicked = async () => {
@@ -1228,100 +1490,206 @@ function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], projec
     }
     setPicked([]);
   };
+  const removeProject = async () => {
+    if (!project || isLoop || isPuppet) return;
+    for (const s of sessions.filter(x => (x.workspace || '') === project)) await onDelete(s.id);
+  };
+  const openPath = p => post('/api/open-path', { path: p }).catch(e => message.error(t('打开路径失败：') + e.message));
+  const removeProjectOf = ws => {
+    if (!ws) return;
+    const n = sessions.filter(x => (x.workspace || '') === ws).length;
+    Modal.confirm({
+      title: tf('移除项目“{name}”？', { name: baseName(ws) }),
+      content: n ? tf('该项目下 {n} 个会话及其对话记录会一并删除，不能恢复。', { n }) : '',
+      okText: t('删除'), cancelText: t('取消'), okButtonProps: { danger: true },
+      onOk: async () => {
+        for (const x of sessions.filter(y => (y.workspace || '') === ws)) await onDelete(x.id);
+        if (project === ws) setProject('');
+      }
+    });
+  };
+  const projectRow = p => h('div', {
+    key: p.ws || '∅',
+    className: 'ol-item ol-project' + (project === p.ws ? ' active' : ''),
+    onClick: () => setProject(p.ws),
+    title: p.ws || t('（空工作区）')
+  },
+    h('span', { className: 'ol-avatar', style: { background: projectColor(p.ws) } }, (p.name || '?').slice(0, 1).toUpperCase()),
+    h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name));
+  const projectMenu = p => ({
+    items: [
+      { key: 'openactive', label: t('打开活动会话') },
+      { key: 'iterate', label: t('迭代') },
+      { type: 'divider' },
+      { key: 'openpath', label: t('打开路径'), disabled: !p.ws },
+      { key: 'copypath', label: t('复制路径'), disabled: !p.ws },
+      { type: 'divider' },
+      { key: 'new', label: t('新建会话') },
+      { type: 'divider' },
+      { key: 'ledger', label: t('记忆账本'), disabled: !p.ws },
+      { type: 'divider' },
+      { key: 'remove', label: t('删除项目'), danger: true, disabled: !p.ws }
+    ],
+    onClick: ({ key }) => {
+      if (key === 'openactive') {
+        const running = sessions.filter(x => (x.workspace || '') === p.ws && x.state === 'running');
+        setProject(p.ws);
+        running.forEach(x => onOpen(x.id));
+      } else if (key === 'iterate') {
+        onOpenLoopPage && onOpenLoopPage();
+      } else if (key === 'openpath') openPath(p.ws);
+      else if (key === 'copypath') { navigator.clipboard?.writeText(p.ws || ''); message.success(t('已复制')); }
+      else if (key === 'new') onNew(p.ws);
+      else if (key === 'ledger') onOpenLedger && onOpenLedger(p.ws, 'unknown');
+      else if (key === 'remove') removeProjectOf(p.ws);
+    }
+  });
+  const loopMenu = {
+    items: [
+      { key: 'openactive', label: t('打开活动会话') },
+      { type: 'divider' },
+      { key: 'iterate', label: t('迭代') },
+      { key: 'ledger', label: t('记忆账本') }
+    ],
+    onClick: ({ key }) => {
+      if (key === 'openactive') {
+        setProject(LOOP_TAG);
+        loopSessions.filter(x => x.state === 'running').forEach(x => onOpen(x.id));
+      } else if (key === 'iterate') onOpenLoopPage && onOpenLoopPage();
+      else if (key === 'ledger') onOpenLedger && onOpenLedger(caps?.workspace || '', 'unknown');
+    }
+  };
 
-  const scopeLabel = isLoop ? t('Loop 会话') : isPuppet ? t('Puppet 会话') : (project || t('全部项目'));
+  const pathText = isLoop
+    ? t('Loop 会话（全部项目）· 关于OpenLoop自身迭代和演进的所有会话')
+    : isPuppet
+      ? t('Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动')
+      : (project || t('全部项目'));
+  const iconBtn = (name, title, props = {}, color = 'var(--ol-muted)') => h(Tooltip, { title },
+    h(Button, {
+      type: 'text', style: { width: 38, height: 38, padding: 0, borderRadius: 8 }, ...props
+    }, h(Icon, { name, size: 17, color })));
 
-  return h('div', { style: { display: 'flex', height: '100%', minHeight: 0 } },
+  return h('div', { style: { display: 'flex', height: '100%', minHeight: 0, background: 'var(--ol-page)' } },
     h('div', {
       style: {
-        width: 272, flex: 'none', borderRight: '1px solid #f0f0f0', background: '#fff',
-        display: 'flex', flexDirection: 'column', minHeight: 0
+        width: 300, flex: 'none', background: 'var(--ol-surface)',
+        padding: '12px 10px 10px', display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box'
       }
     },
-      h('div', { style: { padding: '10px 12px 6px', fontSize: 12, color: '#8c8c8c' } }, t('工作区')),
-      h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '0 8px' } },
-        projects.map(p => h('div', {
-          key: p.ws || '∅',
-          className: 'ol-item' + (!isLoop && !isPuppet && project === p.ws ? ' active' : ''),
-          onClick: () => setProject(p.ws),
-          title: p.ws || t('（空工作区）')
-        },
-          h('span', { className: 'ol-avatar' }, (p.name || '?').slice(0, 1).toUpperCase()),
-          h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name),
-          h(Muted, null, p.count)))),
-      // 左栏固定入口：与 WinForms SessionOverview 底部 [Loop] / [Puppet] / 设置 同一组
-      h('div', { style: { padding: 10, borderTop: '1px solid #f0f0f0', display: 'grid', gap: 6 } },
-        h(Button, {
-          block: true, type: isLoop ? 'primary' : 'text',
-          style: { height: 34, justifyContent: 'flex-start', textAlign: 'left' },
-          onClick: () => setProject(LOOP_TAG)
-        }, '[Loop]'),
-        h(Button, {
-          block: true, type: isPuppet ? 'primary' : 'text',
-          style: { height: 34, justifyContent: 'flex-start', textAlign: 'left' },
-          onClick: () => setProject(PUPPET_TAG)
-        }, '[Puppet]'),
-        h(Button, {
-          block: true, type: 'text',
-          style: { height: 34, justifyContent: 'flex-start', textAlign: 'left' },
-          onClick: onSettings
-        }, t('设置')))),
-
-    h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } },
-      h('div', { style: { display: 'flex', gap: 8, padding: '10px 16px' } },
-        h(Input, {
-          value: q, onChange: e => setQ(e.target.value), allowClear: true,
-          placeholder: t('搜索会话'), style: { maxWidth: 480 }
-        }),
-        h('div', { style: { flex: 1 } }),
-        picked.length && !isPuppet
+      h('div', { style: { height: 36, flex: 'none', display: 'flex', alignItems: 'center' } },
+        h('span', { style: { flex: 1, marginLeft: 6, fontSize: 13, fontWeight: 700, color: 'var(--ol-muted)' } }, t('工作区')),
+        iconBtn('plus', t('新建会话'), { onClick: () => onNew('') }, 'var(--ol-text)'),
+        project && !isLoop && !isPuppet
           ? h(Popconfirm, {
-              title: t('删除选中的 ') + picked.length + t(' 个会话？'),
-              description: t('对话历史会一起删除，不可恢复。'),
+              title: tf('移除项目“{name}”？', { name: baseName(project) }),
+              description: sessions.some(s => (s.workspace || '') === project)
+                ? tf('该项目下 {n} 个会话及其对话记录会一并删除，不能恢复。', { n: sessions.filter(s => (s.workspace || '') === project).length })
+                : '',
               okText: t('删除'), cancelText: t('取消'), okButtonProps: { danger: true },
-              onConfirm: removePicked
-            }, h(Button, { danger: true }, t('删除选中')))
-          : h(Button, { danger: !isPuppet, disabled: true }, t('删除选中')),
-        // [Loop] 页的新建走 Loop 端点（工作区恒为 OpenLoop 自身），不能拿哨兵当工作区
-        h(Button, { type: 'primary', disabled: isPuppet, onClick: isLoop ? onNewLoop : onNew }, t('新建会话'))),
-      h('div', { style: { padding: '0 16px 8px' } },
-        h(Muted, null, scopeLabel)),
-      h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '0 16px 12px' } },
+              onConfirm: removeProject
+            }, iconBtn('trash', t('删除项目'), { onClick: e => e.preventDefault() }))
+          : iconBtn('trash', t('删除项目'), { disabled: true }, 'var(--ol-muted)')),
+      h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, paddingTop: 6 } },
+        projects.map(p => {
+          const row = projectRow(p);
+          return (p.ws && p.ws !== LOOP_TAG && p.ws !== PUPPET_TAG)
+            ? h(Dropdown, { key: p.ws, trigger: ['contextMenu'], menu: projectMenu(p) }, row)
+            : row;
+        })),
+      h('div', { style: { flex: 'none', display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 4 } },
+        h(Dropdown, { trigger: ['contextMenu'], menu: loopMenu },
+          h(Button, {
+            block: true, type: 'text', className: 'ol-foot-btn',
+            style: { height: 34, padding: '0 12px', justifyContent: 'flex-start', textAlign: 'left', color: 'var(--ol-muted)' },
+            onClick: () => setProject(LOOP_TAG)
+          }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
+            h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: 'var(--ol-loop)', flex: 'none' } }), '[Loop]'))),
+        h(Button, {
+          block: true, type: 'text', className: 'ol-foot-btn',
+          style: { height: 34, padding: '0 12px', justifyContent: 'flex-start', textAlign: 'left', color: 'var(--ol-muted)' },
+          onClick: () => setProject(PUPPET_TAG)
+        }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: 'var(--ol-puppet)', flex: 'none' } }), '[Puppet]')))),
+
+    h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, padding: '14px 16px 0 24px' } },
+      h('div', { style: { height: 56, flex: 'none', display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+        h(Input, {
+          value: q, onChange: e => { setQ(e.target.value); if (!e.target.value) setFullText(false); },
+          placeholder: t('搜索会话'),
+          prefix: h(Icon, { name: 'search', size: 15, color: 'var(--ol-muted)' }),
+          style: { flex: 1, height: 38, borderRadius: 8 }
+        }),
+        h('span', { style: { width: 38, height: 38, flex: 'none', display: 'inline-flex' } },
+          fullText ? iconBtn('close', t('清除搜索'), { onClick: () => { setQ(''); setFullText(false); } }) : null),
+        iconBtn('fulltext', t('全文搜索'), {
+          onClick: () => { if (!q.trim()) return; setFullText(true); message.info(t('Web 壳暂不支持全文搜索')); }
+        }, fullText ? 'var(--ol-accent)' : 'var(--ol-muted)'),
+        h(Popconfirm, {
+          title: t('删除选中的 ') + picked.length + t(' 个会话？'),
+          description: t('对话历史会一起删除，不可恢复。'),
+          okText: t('删除'), cancelText: t('取消'), okButtonProps: { danger: true },
+          onConfirm: removePicked,
+          disabled: isPuppet || !picked.length
+        }, h(Button, {
+          type: 'text', disabled: isPuppet,
+          style: { width: 110, height: 38, padding: 0, borderRadius: 8, color: 'var(--ol-error)' },
+          onClick: () => { if (!picked.length) return; }
+        }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+          h(Icon, { name: 'trash', size: 15, color: isPuppet ? 'var(--ol-muted)' : 'var(--ol-error)' }), t('删除选中')))),
+        h(Button, {
+          type: 'primary', disabled: isPuppet || (!isLoop && !project),
+          style: { width: 130, height: 38, padding: 0, borderRadius: 8 },
+          onClick: isLoop ? onNewLoop : () => onNew()
+        }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+          h(Icon, { name: 'edit', size: 15, color: '#fff' }), t('新建会话'))),
+        onImprove ? h(Tooltip, { title: t('改进此页') },
+          h(Button, {
+            type: picking ? 'primary' : 'text', 'data-ol-improve': '1',
+            style: { width: 38, height: 38, padding: 0, borderRadius: 8 },
+            onClick: onImprove
+          }, h(Icon, { name: 'improve', size: 17, color: picking ? '#fff' : 'var(--ol-muted)' }))) : null),
+      h('div', { style: { height: 26, flex: 'none', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, minWidth: 0 } },
+        h('span', { style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, flex: 'none', opacity: isLoop || isPuppet ? .4 : 1 } },
+          h(Icon, { name: 'folder', size: 16, color: 'var(--ol-muted)' })),
+        h('span', { title: pathText, style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, color: 'var(--ol-muted)' } }, pathText),
+        (project && project !== LOOP_TAG && project !== PUPPET_TAG)
+          ? h(Tooltip, { title: t('打开路径') },
+            h(Button, {
+              type: 'text', style: { width: 28, height: 26, padding: 0, flex: 'none', borderRadius: 6 },
+              onClick: () => openPath(project)
+            }, h(Icon, { name: 'folder', size: 14, color: 'var(--ol-muted)' }))) : null),
+      h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0 } },
         rows.length === 0
           ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无会话') })
-          : h('div', { className: 'ol-table' },
+          : h('div', { className: 'ol-table ol-table-flat' },
             h('div', { className: 'ol-thead' },
-              h('input', {
-                type: 'checkbox', checked: allPicked, disabled: isPuppet,
-                onChange: () => setPicked(allPicked ? [] : rows.map(r => r.id))
-              }),
-              h('span', { className: 'ol-sortable', onClick: () => toggleSort('title') }, t('会话') + sortArrow('title')),
-              h('span', { className: 'ol-sortable', style: { width: 90 }, onClick: () => toggleSort('state') }, t('状态') + sortArrow('state')),
-              h('span', { className: 'ol-sortable', style: { width: 220 }, onClick: () => toggleSort('workspace') }, t('工作区') + sortArrow('workspace'))),
+              h('span', { style: { width: 22, flex: 'none', display: 'inline-flex' } },
+                h('input', {
+                  type: 'checkbox', checked: allPicked, disabled: isPuppet,
+                  ref: el => { if (el) el.indeterminate = somePicked; },
+                  onChange: () => setPicked(allPicked ? [] : rows.map(r => r.id))
+                })),
+              h('span', { className: 'ol-sortable ol-col-state', onClick: () => toggleSort('state') }, t('状态'), sortMark('state')),
+              h('span', { className: 'ol-sortable ol-col-title', onClick: () => toggleSort('title') }, t('会话'), sortMark('title')),
+              h('span', { className: 'ol-sortable ol-col-started', onClick: () => toggleSort('started') }, t('活动时间'), sortMark('started')),
+              h('span', { className: 'ol-sortable ol-col-steps', onClick: () => toggleSort('steps') }, t('步数'), sortMark('steps'))),
             rows.map(s => h('div', {
               key: s.id, className: 'ol-trow',
-              onClick: () => s.isPuppet ? onOpenPuppet(s.host, s.agent) : s.loop ? onOpenLoop(s.id) : onOpen(s.id)
+              onClick: e => {
+                if (e.ctrlKey || e.shiftKey || e.metaKey) return;
+                s.isPuppet ? onOpenPuppet(s.host, s.agent) : s.loop ? onOpenLoop(s.id) : onOpen(s.id);
+              }
             },
-              h('input', {
-                type: 'checkbox', checked: picked.includes(s.id), disabled: isPuppet,
-                onClick: e => e.stopPropagation(), onChange: () => toggle(s.id)
-              }),
-              h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' } },
+              h('span', { style: { width: 22, flex: 'none', display: 'inline-flex', alignItems: 'center' }, onClick: e => e.stopPropagation() },
+                h('input', { type: 'checkbox', checked: picked.includes(s.id), disabled: isPuppet, onChange: () => toggle(s.id) })),
+              h('span', { className: 'ol-col-state', style: { display: 'flex', alignItems: 'center' } },
                 h(Dot, { state: s.state, waiting: s.waiting, collab: s.collabWaiting, sleeping: s.sleeping, tip: s.id,
-                  purpose: s.purpose, isLoop: !!s.loop, isBot: s.mode === 'bot' }),
-                h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                  s.title || baseName(s.workspace) || s.id),
-                s.live === false ? h(Tag, { style: { marginLeft: 8 } }, t('历史')) : null),
-              h('span', { style: { width: 90 } }, h(Muted, null,
-                s.sleeping
-                  ? t('睡眠')
-                  : s.waiting > 0
-                    ? (s.state === 'running' ? t('运行中 · 后台 ') : t('等待 ')) + s.waiting
-                    : s.collabWaiting > 0
-                      ? (s.state === 'running' ? t('运行中 · 协作 ') : t('协作 ')) + s.collabWaiting
-                      : (s.state || 'idle'))),
-              h('span', { style: { width: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                h(Muted, null, s.workspace || '—'))))))));
+                  purpose: s.purpose, isLoop: !!s.loop, isBot: s.mode === 'bot' })),
+              h('span', { className: 'ol-col-title', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: s.isPuppet ? 'var(--ol-puppet)' : undefined } },
+                s.displayTitle || s.title || baseName(s.workspace) || s.id),
+              h('span', { className: 'ol-col-started' }, fmtStarted(s.lastActiveAt) || '—'),
+              h('span', { className: 'ol-col-steps' }, (Number(s.steps) || 0) > 0 ? String(s.steps) : '—')))))));
 }
 
 // ---------------- 表格视图 / 平铺视图（与 WinForms 的 SessionGrid / TiledView 同一口径） ----------------
@@ -1342,28 +1710,54 @@ const stateRank = row => row.sleeping ? 1 : ({ running: 0, waiting: 2, idle: 3, 
 const contextPct = row => row.contextLimit > 0 && row.contextTokens != null
   ? Math.min(999, Math.round(row.contextTokens * 100 / row.contextLimit)) : 0;
 
-function GridPage({ rows, onOpen, onStop, onWorkspace }) {
+function GridPage({ rows, onOpen, onStop, onWorkspace, onClose }) {
   const [q, setQ] = useState('');
   const [state, setState] = useState('');
   const [series, setSeries] = useState('');
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
+  const [picked, setPicked] = useState([]);
+  const [pinned, setPinned] = useState([]);
+  const [closed, setClosed] = useState([]);
   const providers = useMemo(() => [...new Set(rows.map(r => r.provider).filter(Boolean))].sort(), [rows]);
   const models = useMemo(() => [...new Set(rows.map(r => r.model).filter(Boolean))].sort(), [rows]);
   const shown = useMemo(() => {
     const key = q.trim().toLowerCase();
-    return rows.filter(r =>
-      (!state || r.stateKey === state)
+    const list = rows.filter(r =>
+      !closed.includes(r.key)
+      && (!state || r.stateKey === state)
       && (!series || r.series === series)
       && (!provider || r.provider === provider)
       && (!model || r.model === model)
       && (!key || [r.id, r.title, r.relation, r.provider, r.model, r.workspace]
         .join(' ').toLowerCase().includes(key)));
-  }, [rows, q, state, series, provider, model]);
+    if (pinned.length === 0) return list;
+    const rank = k => { const i = pinned.indexOf(k); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
+    return [...list].sort((a, b) => rank(a.key) - rank(b.key));
+  }, [rows, q, state, series, provider, model, closed, pinned]);
+  const pickedRows = shown.filter(r => picked.includes(r.key));
+  const togglePick = (k, on) => setPicked(p => on ? [...new Set([...p, k])] : p.filter(x => x !== k));
+  const togglePin = k => setPinned(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
+  const closePicked = () => {
+    pickedRows.forEach(r => onClose && onClose(r.key));
+    setClosed(c => [...new Set([...c, ...picked])]);
+    setPicked([]);
+  };
 
   // 行 = 标签栏上开着的会话（标签页 / 平铺视图里的方块）：关掉标签页行就随之消失。
-  // WinForms 的勾选列只记选择、没有批量动作，这里不摆一颗无效复选框。
   const columns = [
+    {
+      title: h(Checkbox, {
+        checked: shown.length > 0 && shown.every(r => picked.includes(r.key)),
+        indeterminate: shown.some(r => picked.includes(r.key)) && !shown.every(r => picked.includes(r.key)),
+        onChange: e => setPicked(e.target.checked ? shown.map(r => r.key) : [])
+      }),
+      key: 'check', width: 44,
+      render: (_, r) => h(Checkbox, {
+        checked: picked.includes(r.key),
+        onChange: e => { e.stopPropagation(); togglePick(r.key, e.target.checked); }
+      })
+    },
     {
       title: t('状态'), key: 'state', width: 150,
       sorter: (a, b) => stateRank(a) - stateRank(b),
@@ -1376,7 +1770,7 @@ function GridPage({ rows, onOpen, onStop, onWorkspace }) {
       title: t('会话'), dataIndex: 'title', ellipsis: true,
       render: (v, r) => h(Button, {
         type: 'link', size: 'small', title: v,
-        style: { padding: 0, color: r.series === 'loop' ? '#722ed1' : undefined },
+        style: { padding: 0, color: r.series === 'loop' ? 'var(--ol-loop)' : undefined },
         onClick: e => { e.stopPropagation(); onOpen(r.key); }
       }, v)
     },
@@ -1422,6 +1816,10 @@ function GridPage({ rows, onOpen, onStop, onWorkspace }) {
           onClick: e => { e.stopPropagation(); onStop(r); }
         }, '⏹'),
         h(Button, {
+          size: 'small', type: 'text', title: pinned.includes(r.key) ? t('取消固定') : t('固定到首位'),
+          onClick: e => { e.stopPropagation(); togglePin(r.key); }
+        }, pinned.includes(r.key) ? '📌' : '📍'),
+        h(Button, {
           size: 'small', type: 'text', title: t('前往会话'),
           onClick: e => { e.stopPropagation(); onOpen(r.key); }
         }, '→'))
@@ -1454,13 +1852,19 @@ function GridPage({ rows, onOpen, onStop, onWorkspace }) {
         options: [{ value: '', label: t('全部模型') }, ...models.map(m => ({ value: m, label: m }))]
       }),
       h('div', { style: { flex: 1 } }),
+      picked.length > 0 ? h(Space, { size: 4, wrap: true },
+        h(Muted, null, tf('已选 {n} 项', { n: picked.length })),
+        h(Button, { size: 'small', onClick: () => pickedRows.forEach(r => onWorkspace(r)) }, t('打开工作区')),
+        h(Button, { size: 'small', disabled: !pickedRows.some(r => r.state === 'running'), onClick: () => pickedRows.forEach(r => { if (r.state === 'running') onStop(r); }) }, t('停止')),
+        h(Button, { size: 'small', onClick: () => pickedRows.forEach(r => onOpen(r.key)) }, t('打开')),
+        h(Button, { size: 'small', danger: true, onClick: closePicked }, t('关闭页面'))) : null,
       h(Muted, null, tf('{n} / {total} 个会话', { n: shown.length, total: rows.length }))),
     h('div', { style: { flex: 1, minHeight: 0 } },
       h(Table, {
         size: 'small', bordered: false, pagination: false, rowKey: 'key',
-        columns, dataSource: shown, scroll: { x: 1100 },
+        columns, dataSource: shown, scroll: { x: 1140 },
         locale: { emptyText: t('没有打开的会话') },
-        onRow: r => ({ onClick: () => onOpen(r.key) })
+        onRow: r => ({ onClick: e => { if (e.target?.closest && e.target.closest('.ant-checkbox-wrapper, button')) return; onOpen(r.key); } })
       })));
 }
 
@@ -1551,13 +1955,13 @@ function Tile({ row, drafts, onClose, onOpen }) {
   return h('div', {
     style: {
       display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
-      background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8
+      background: 'var(--ol-surface)', border: '1px solid var(--ol-border)', borderRadius: 8
     }
   },
     h('div', {
       style: {
         height: 34, flex: 'none', display: 'flex', alignItems: 'center', gap: 6,
-        padding: '0 4px 0 10px', background: '#fafafa', borderBottom: '1px solid #f0f0f0'
+        padding: '0 4px 0 10px', background: 'var(--ol-secondary)', borderBottom: '1px solid var(--ol-border)'
       }
     },
       h(Dot, {
@@ -1571,7 +1975,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
         style: {
           flex: 1, minWidth: 0, fontWeight: 600, cursor: 'pointer',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-          color: row.series === 'loop' ? '#722ed1' : undefined
+          color: row.series === 'loop' ? 'var(--ol-loop)' : undefined
         }
       }, row.title),
       h(Button, { size: 'small', type: 'text', title: t('关闭'), onClick: () => onClose(row.key) }, '✕')),
@@ -1606,7 +2010,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
               auto ? h('span', { className: 'ol-pending-icon', title: t('自动：agent 插入（立即发送）') }, '🤖') : null,
               h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
               editIndex === i
-                ? h('span', { title: t('编辑中：保存或取消后才能发送'), style: { color: '#bfbfbf' } }, '✈')
+                ? h('span', { title: t('编辑中：保存或取消后才能发送'), style: { color: 'var(--ol-muted)' } }, '✈')
                 : h(Button, {
                     size: 'small', type: 'link',
                     title: t('立即发送：这条消息立刻发出并打断当前轮'),
@@ -1629,7 +2033,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
               }, '✕'));
           }))
       : null,
-    h('div', { style: { flex: 'none', padding: 6, borderTop: '1px solid #f0f0f0' } },
+    h('div', { style: { flex: 'none', padding: 6, borderTop: '1px solid var(--ol-border)' } },
       h(Input, {
         value: text, size: 'small',
         placeholder: editIndex != null
@@ -1654,7 +2058,7 @@ function TiledPage({ rows, drafts, onClose, onOpen }) {
     return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
       h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('没有打开的会话') }));
   }
-  return h('div', { style: { height: '100%', minHeight: 0, padding: 8, background: '#f5f6f7' } },
+  return h('div', { style: { height: '100%', minHeight: 0, padding: 8, background: 'var(--ol-page)' } },
     h('div', {
       style: {
         height: '100%', display: 'grid', gap: 8, minHeight: 0,
@@ -1852,6 +2256,7 @@ function RelationView({ nodes, onOpen, onMenu, roleOf }) {
   return h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 } },
     h('div', { style: { flex: 'none', padding: '8px 16px', display: 'flex', gap: 8, alignItems: 'center' } },
       h(Button, { size: 'small', loading, onClick: load }, t('刷新关系图')),
+      graph ? h(Muted, null, tf('关系图节点数 {n}', { n: (graph.nodes || []).length })) : null,
       graph && graph.dropped > 0
         ? h(Muted, null, tf('截断了 {n} 个会话', { n: graph.dropped }))
         : null),
@@ -1870,7 +2275,7 @@ function RelationView({ nodes, onOpen, onMenu, roleOf }) {
             ? h('text', {
               x: (e.a.x + e.a.w + e.b.x) / 2,
               y: (e.a.y + e.a.h / 2 + e.b.y + e.b.h / 2) / 2 - 4,
-              fontSize: 11, fill: '#8c8c8c', textAnchor: 'middle'
+              fontSize: 11, fill: 'var(--ol-muted)', textAnchor: 'middle'
             }, e.label)
             : null)),
         colored.laid.nodes.map(p => {
@@ -1929,9 +2334,9 @@ function RelationView({ nodes, onOpen, onMenu, roleOf }) {
                 fill: color + '1a', stroke: color, strokeWidth: 1.5
               }),
               badge,
-              h('text', { x: p.x + 26, y: p.y + 24, fontSize: 13, fontWeight: 600, fill: '#333' },
+              h('text', { x: p.x + 26, y: p.y + 24, fontSize: 13, fontWeight: 600, fill: 'var(--ol-text)' },
                 (n.title || n.id || '').slice(0, 26)),
-              h('text', { x: p.x + 26, y: p.y + 40, fontSize: 11, fill: '#8c8c8c' }, p.id),
+              h('text', { x: p.x + 26, y: p.y + 40, fontSize: 11, fill: 'var(--ol-muted)' }, p.id),
               h('text', { x: p.x + 26, y: p.y + 56, fontSize: 11, fill: stateInk },
                 stateText + (meta ? ' · ' + meta : ''))));
         }))));
@@ -2152,7 +2557,7 @@ function mdLinkClick(kind, target) {
   const detail = kind === 'session' ? { id: target } : kind === 'finding' ? { id: target } : { path: target };
   window.dispatchEvent(new CustomEvent(evt, { detail }));
 }
-const MD_LINK_STYLE = { color: '#1677ff', textDecoration: 'underline', cursor: 'pointer' };
+const MD_LINK_STYLE = { color: 'var(--ol-accent)', textDecoration: 'underline', cursor: 'pointer' };
 
 function mdRenderSegments(text, key) {
   const s = String(text || '');
@@ -2563,7 +2968,7 @@ function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, 
           open: thinkOpen(thinkKey + ':' + i) || undefined,
           onToggle: e => THINK_STATE.set(thinkKey + ':' + i, e.currentTarget.open)
         },
-          h('summary', null, t('思考') + (p.step ? ' · ' + t('步') + ' ' + p.step : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : '')),
+          h('summary', null, t('思考与工具过程') + (p.step ? ' · ' + tf('第 {n} 步', { n: p.step }) : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : ''), h('span', { className: 'ol-expand-hint' }, t('（点击展开）'))),
           h('pre', null, renderThinkingText(p.thinking))) : null,
         p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body ol-md' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
           renderMarkdown(p.answer)) : null,
@@ -2636,7 +3041,7 @@ function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, 
             open: thinkOpen(thinkKey + ':t') || undefined,
             onToggle: e => THINK_STATE.set(thinkKey + ':t', e.currentTarget.open)
           },
-            h('summary', null, t('思考') + (headLine(turn.timeline || turn.toolLines) ? ' · ' + headLine(turn.timeline || turn.toolLines) : '')),
+            h('summary', null, t('思考与工具过程') + (headLine(turn.timeline || turn.toolLines) ? ' · ' + headLine(turn.timeline || turn.toolLines) : ''), h('span', { className: 'ol-expand-hint' }, t('（点击展开）'))),
             h('pre', null, renderThinkingText(turn.timeline || turn.toolLines))) : null)
       : null,
     // 没有步锚点的轮内宿主消息（上下文压缩摘要 / 旧记录）：跟在整轮答复之后，
@@ -2686,8 +3091,590 @@ function turnPropsEqual(a, b) {
 }
 const TurnRow = React.memo(Turn, turnPropsEqual);
 
+const GIT_STATE_TAG = {
+  tracked: { label: '已跟踪', color: '#52c41a' },
+  untracked: { label: '未跟踪', color: '#8c8c8c' },
+  ignored: { label: '已忽略', color: '#8c8c8c' },
+  modified: { label: '已修改', color: '#faad14' },
+  added: { label: '新增', color: '#52c41a' },
+  deleted: { label: '已删除', color: '#ff4d4f' },
+  renamed: { label: '已重命名', color: '#1677ff' },
+  conflict: { label: '冲突', color: '#ff4d4f' }
+};
+
+function TargetTreeDir({ root, dir, depth, nonce, onOpenFile, onMenu }) {
+  const [data, setData] = useState(null);
+  const [expanded, setExpanded] = useState({});
+  useEffect(() => {
+    let alive = true;
+    api('/api/target/folder?root=' + encodeURIComponent(root) + '&dir=' + encodeURIComponent(dir))
+      .then(r => { if (alive) setData(r); })
+      .catch(e => { if (alive) setData({ children: [], error: e.message }); });
+    return () => { alive = false; };
+  }, [root, dir, nonce]);
+  if (!data) return h('div', { style: { padding: '6px 12px' } }, h(Muted, null, t('读取中…')));
+  if (data.error) return h('div', { style: { padding: '6px 12px' } }, h(Muted, null, data.error));
+  if (!data.children?.length) return null;
+  const parentDir = dir;
+  return h('div', null, data.children.map(entry => {
+    const tag = GIT_STATE_TAG[entry.state];
+    const opened = !!expanded[entry.path];
+    const rowStyle = {
+      display: 'flex', alignItems: 'center', gap: 4, height: 24, paddingLeft: 6 + depth * 14,
+      paddingRight: 8, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none'
+    };
+    const row = h('div', {
+      className: 'ol-item', style: rowStyle, title: entry.path,
+      onClick: e => { e.stopPropagation(); if (entry.folder) setExpanded(v => ({ ...v, [entry.path]: !v[entry.path] })); },
+      onDoubleClick: e => { e.stopPropagation(); if (!entry.folder) onOpenFile(entry); }
+    },
+      entry.folder
+        ? h('span', { style: { width: 12, color: 'var(--ol-muted)', fontSize: 10, flex: 'none' } }, opened ? '▾' : '▸')
+        : h('span', { style: { width: 12, flex: 'none' } }),
+      h(Icon, { name: entry.folder ? 'folder' : 'list', size: 13, color: entry.folder ? 'var(--ol-muted)' : 'var(--ol-text)' }),
+      h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, entry.name),
+      tag ? h('span', { title: t(tag.label), style: { width: 6, height: 6, borderRadius: 3, background: tag.color, flex: 'none' } }) : null);
+    const menu = {
+      items: [
+        ...(tag ? [{ key: 'state', label: t(tag.label), disabled: true }, { type: 'divider' }] : []),
+        { key: 'newfolder', label: t('新建文件夹') },
+        { key: 'newfile', label: t('新建文件') },
+        { type: 'divider' },
+        { key: 'rename', label: t('重命名'), disabled: !entry },
+        { key: 'delete', label: t('删除'), danger: true, disabled: !entry },
+        { type: 'divider' },
+        ...(!entry.folder ? [{ key: 'openfile', label: t('打开文件') }] : []),
+        { key: 'reveal', label: t('打开路径') },
+        { key: 'refresh', label: t('刷新') }
+      ],
+      onClick: ({ key, domEvent }) => { domEvent?.stopPropagation?.(); onMenu(entry, parentDir, key); }
+    };
+    return h('div', { key: entry.path },
+      h(Dropdown, { trigger: ['contextMenu'], menu }, row),
+      entry.folder && opened ? h(TargetTreeDir, {
+        root, dir: entry.path, depth: depth + 1, nonce, onOpenFile, onMenu
+      }) : null);
+  }));
+}
+
+function TargetPanel({ workspace, sessionId, request, onClose, onState, onOpened }) {
+  const [st, setSt] = useState(null);
+  const [buffer, setBuffer] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [status, setStatus] = useState('clean');
+  const [lastError, setLastError] = useState('');
+  const [diskChanged, setDiskChanged] = useState(false);
+  const [actual, setActual] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const [mdView, setMdView] = useState(false);
+  const [bannerHidden, setBannerHidden] = useState(false);
+  const [undocked, setUndocked] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [histPos, setHistPos] = useState(-1);
+  const [outside, setOutside] = useState(false);
+  const [treeNonce, setTreeNonce] = useState(0);
+  const [botTurns, setBotTurns] = useState('');
+  const [botSel, setBotSel] = useState('');
+  const [ask, setAsk] = useState(null);
+  const [inputAsk, setInputAsk] = useState(null);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState('');
+  const baseTextRef = useRef('');
+  const baseHashRef = useRef('');
+  const bufRef = useRef('');
+  const dirtyRef = useRef(false);
+  const stateRef = useRef({});
+  const historyRef = useRef([]);
+  const histPosRef = useRef(-1);
+  const currentRef = useRef(null);
+  const lastNonceRef = useRef(-1);
+  const outsideRef = useRef(false);
+  const actualRef = useRef(false);
+  const stRef = useRef(null);
+
+  bufRef.current = buffer;
+  dirtyRef.current = dirty;
+  actualRef.current = actual;
+  stRef.current = st;
+  stateRef.current = { st, buffer, dirty, status, actual, showSource, mdView, bannerHidden, outside, history, histPos, baseHash: baseHashRef.current };
+
+  const askChoice = opts => new Promise(resolve => {
+    setAsk({ ...opts, resolve: value => { setAsk(null); resolve(value); } });
+  });
+  const askInput = (title, initial) => new Promise(resolve => {
+    setInputAsk({ title, value: initial || '', resolve: value => { setInputAsk(null); resolve(value); } });
+  });
+
+  const saveTarget = async () => {
+    const cur = stateRef.current;
+    const s = stRef.current;
+    if (!s || s.folder || s.bot || actualRef.current) return true;
+    try {
+      const r = await post('/api/target/save', {
+        workspace: s.workspace || workspace, kind: s.kind, path: s.requestPath || '', outside: outsideRef.current,
+        text: bufRef.current, baseHash: baseHashRef.current, bom: s.bom, crlf: s.crlf
+      });
+      baseTextRef.current = r.text || '';
+      baseHashRef.current = r.hash || '';
+      setSt(r);
+      setBuffer(r.text || '');
+      setDirty(false);
+      setStatus('clean');
+      setLastError('');
+      setDiskChanged(false);
+      message.success(t('已保存'));
+      return true;
+    } catch (e) {
+      const msg = e.message || t('保存失败');
+      setLastError(msg);
+      setStatus('failed');
+      setDirty(true);
+      if (e.code === 'disk-changed') setDiskChanged(true);
+      message.error(t('保存失败：') + msg);
+      return false;
+    }
+  };
+
+  const resolveDirty = async action => {
+    if (!dirtyRef.current) return true;
+    const s = stRef.current;
+    if (s?.persistent) {
+      await saveTarget();
+      return true;
+    }
+    const answer = await askChoice({
+      title: t('有未保存的修改'),
+      text: tf('目标「{title}」还有未保存的修改，{action}前要先保存吗？', { title: s?.title || '', action }),
+      buttons: [
+        { key: 'save', label: t('保存'), primary: true },
+        { key: 'discard', label: t('放弃') },
+        { key: 'cancel', label: t('取消') }
+      ]
+    });
+    if (answer === 'save') return await saveTarget();
+    if (answer === 'discard') {
+      setBuffer(baseTextRef.current);
+      setDirty(false);
+      setStatus('clean');
+      setDiskChanged(false);
+      return true;
+    }
+    return false;
+  };
+
+  const applyState = (r, info, opts = {}) => {
+    setSt(r);
+    setBuffer(r.text || '');
+    baseTextRef.current = r.text || '';
+    baseHashRef.current = r.hash || '';
+    setDirty(false);
+    setStatus('clean');
+    setLastError('');
+    setDiskChanged(false);
+    setActual(false);
+    setShowSource(false);
+    setMdView(false);
+    setBannerHidden(false);
+    setError('');
+    setOutside(!!info.outside);
+    outsideRef.current = !!info.outside;
+    currentRef.current = info;
+    if (!opts.skipHistory && (r.kind === 'file' || r.kind === 'folder')) {
+      const entry = { kind: r.kind, path: r.requestPath || r.path, outside: !!info.outside };
+      let h = historyRef.current.slice(0, histPosRef.current + 1);
+      const last = h[h.length - 1];
+      if (!last || last.kind !== entry.kind || last.path !== entry.path) {
+        h = [...h, entry];
+        if (h.length > 50) h = h.slice(h.length - 50);
+        historyRef.current = h;
+        histPosRef.current = h.length - 1;
+        setHistory(h);
+        setHistPos(histPosRef.current);
+      }
+    }
+    if (r.bot) {
+      const first = (r.botEntries || [])[0]?.id || '';
+      setBotSel(first);
+      setBotTurns('');
+      if (first) loadBot(first, r.workspace);
+    } else {
+      setBotTurns('');
+      setBotSel('');
+    }
+    if (r.folder) setTreeNonce(n => n + 1);
+    onOpened && onOpened(true);
+  };
+
+  const loadBot = async (id, ws) => {
+    if (!id) { setBotTurns(''); return; }
+    setBotSel(id);
+    try {
+      const r = await api('/api/target/bot?workspace=' + encodeURIComponent(ws || workspace) + '&id=' + encodeURIComponent(id));
+      setBotTurns(r?.turns || '');
+    } catch (e) {
+      setBotTurns(t('读取失败：') + e.message);
+    }
+  };
+
+  const openTarget = async (kind, path, opts = {}) => {
+    if (!opts.skipDirty && !(await resolveDirty(opts.action || t('切换目标')))) {
+      if (opts.fromRequest) onOpened && onOpened(false);
+      return false;
+    }
+    setOpening(true);
+    setError('');
+    const tryOpen = async approve => {
+      const qs = '?workspace=' + encodeURIComponent(opts.workspace || workspace)
+        + '&kind=' + encodeURIComponent(kind || '')
+        + '&path=' + encodeURIComponent(path || '')
+        + (approve ? '&outside=1' : '');
+      return await api('/api/target/open' + qs);
+    };
+    let approved = !!opts.outside;
+    try {
+      let r;
+      try {
+        r = await tryOpen(approved);
+      } catch (e) {
+        if (e.code === 'outside') {
+          const answer = await askChoice({
+            title: t('打开工作区外的路径？'),
+            text: t('这个路径在工作区外：') + (e.payload?.error || path) + '\n' + t('打开后可以查看和编辑它。'),
+            buttons: [
+              { key: 'ok', label: t('打开'), primary: true },
+              { key: 'cancel', label: t('取消') }
+            ]
+          });
+          if (answer !== 'ok') { if (opts.fromRequest) onOpened && onOpened(false); return false; }
+          approved = true;
+          r = await tryOpen(true);
+        } else {
+          throw e;
+        }
+      }
+      const info = {
+        kind: kind || r.kind, path: path || '', outside: approved,
+        resolvedPath: r.requestPath || r.path
+      };
+      applyState(r, info, opts);
+      return true;
+    } catch (e) {
+      setError(t('打开目标失败：') + e.message);
+      message.error(t('打开目标失败：') + e.message);
+      if (opts.fromRequest) onOpened && onOpened(false);
+      return false;
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!request || lastNonceRef.current === request.nonce) return;
+    lastNonceRef.current = request.nonce;
+    openTarget(request.kind, request.path || '', {
+      fromRequest: true, outside: !!request.outside, workspace
+    });
+  }, [request?.nonce, workspace]);
+
+  useEffect(() => {
+    onState && onState(st ? { ...st, buffer, dirty, actual, status, diskChanged, bannerHidden, outside } : null);
+  }, [st, buffer, dirty, actual, status, diskChanged, bannerHidden, outside]);
+
+  useEffect(() => {
+    if (!st || st.folder || st.bot) return;
+    const cur = currentRef.current;
+    if (!cur) return;
+    let alive = true;
+    const timer = setInterval(async () => {
+      if (document.hidden || opening) return;
+      const s = stRef.current;
+      const info = currentRef.current;
+      if (!s || !info) return;
+      try {
+        const qs = '?workspace=' + encodeURIComponent(s.workspace || workspace)
+          + '&kind=' + encodeURIComponent(info.kind || '')
+          + '&path=' + encodeURIComponent(info.path || '')
+          + (outsideRef.current ? '&outside=1' : '');
+        const r = await api('/api/target/check' + qs);
+        if (!alive || !stRef.current) return;
+        const changed = (r.hash || '') !== baseHashRef.current;
+        if (!changed) return;
+        if (dirtyRef.current) {
+          setDiskChanged(true);
+          return;
+        }
+        const full = await api('/api/target/open' + qs);
+        if (!alive) return;
+        setSt(full);
+        setBuffer(full.text || '');
+        baseTextRef.current = full.text || '';
+        baseHashRef.current = full.hash || '';
+        setDiskChanged(false);
+        setStatus('clean');
+        setLastError('');
+      } catch { /* 下一拍再试 */ }
+    }, 3000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [st?.kind, st?.folder, st?.bot, st?.workspace, workspace, opening]);
+
+  useEffect(() => {
+    if (!st?.persistent || st.folder || st.bot || actual || !dirty) return;
+    const timer = setTimeout(() => { saveTarget(); }, 900);
+    return () => clearTimeout(timer);
+  }, [buffer, dirty, st?.persistent, st?.folder, st?.bot, actual]);
+
+  const handleClose = async () => {
+    if (!(await resolveDirty(t('关闭')))) return;
+    setUndocked(false);
+    onClose && onClose();
+  };
+
+  const navigate = async delta => {
+    const next = histPosRef.current + delta;
+    const list = historyRef.current;
+    if (next < 0 || next >= list.length) return;
+    const e = list[next];
+    const ok = await openTarget(e.kind, e.path, { skipHistory: true, outside: e.outside, action: t('切换目标') });
+    if (ok) {
+      histPosRef.current = next;
+      setHistPos(next);
+    }
+  };
+
+  const onBufferChange = e => {
+    const v = e.target.value;
+    setBuffer(v);
+    if (st?.persistent) {
+      setDirty(v !== baseTextRef.current);
+      setStatus(v !== baseTextRef.current ? 'dirty' : 'clean');
+    } else {
+      const isDirty = v !== baseTextRef.current;
+      setDirty(isDirty);
+      setStatus(isDirty ? 'dirty' : 'clean');
+      if (!isDirty) setLastError('');
+    }
+  };
+
+  const switchActual = async toActual => {
+    if (toActual === actual) return;
+    if (toActual && dirtyRef.current && !st?.persistent) {
+      if (!(await resolveDirty(t('切换到「实际」')))) return;
+    }
+    setActual(toActual);
+  };
+
+  const folderAction = async (entry, parentDir, key) => {
+    const root = st?.path || '';
+    try {
+      if (key === 'refresh') { setTreeNonce(n => n + 1); return; }
+      if (key === 'openfile') { await openTarget('file', entry.path, { action: t('切换目标') }); return; }
+      if (key === 'reveal') { await post('/api/open-path', { path: entry?.path || root }); return; }
+      if (key === 'newfolder' || key === 'newfile') {
+        const folder = key === 'newfolder';
+        const name = await askInput(folder ? t('新建文件夹') : t('新建文件'), '');
+        if (!name || !name.trim()) return;
+        const parent = entry && entry.folder ? entry.path : (entry ? entry.path.replace(/[\\/][^\\/]+$/, '') : parentDir);
+        const sep = parent.includes('\\') ? '\\' : '/';
+        await post('/api/target/folder', {
+          action: 'create', root, path: parent.replace(/[\\/]$/, '') + sep + name.trim(), folder
+        });
+        setTreeNonce(n => n + 1);
+        return;
+      }
+      if (key === 'rename') {
+        const name = await askInput(t('重命名'), entry.name);
+        if (!name || !name.trim() || name.trim() === entry.name) return;
+        await post('/api/target/folder', { action: 'rename', root, path: entry.path, name: name.trim() });
+        setTreeNonce(n => n + 1);
+        return;
+      }
+      if (key === 'delete') {
+        const answer = await askChoice({
+          title: t('删除') + ' ' + entry.name + '？',
+          text: entry.folder ? t('会把整个文件夹连同里面内容一起删除，不可恢复。') : t('文件会被直接删除，不可恢复。'),
+          buttons: [
+            { key: 'delete', label: t('删除'), danger: true, primary: true },
+            { key: 'cancel', label: t('取消') }
+          ]
+        });
+        if (answer !== 'delete') return;
+        await post('/api/target/folder', { action: 'delete', root, path: entry.path });
+        setTreeNonce(n => n + 1);
+      }
+    } catch (e) {
+      message.error(t('操作失败：') + e.message);
+    }
+  };
+
+  const panelTitle = st
+    ? (st.title || st.kind) + (st.missing ? ' ' + t('（文件不存在）') : '')
+    : (opening ? t('读取中…') : '');
+  const web = !!st?.web;
+  const preview = web && st.editor !== 'gltf' && !showSource;
+  const renderMd = !!st?.isMarkdown && mdView && !actual && !preview && st.kind !== 'folder' && !st.bot;
+  const readOnly = actual || st?.bot;
+  const showSaveBtn = st && st.kind !== 'folder' && !st.bot && !(st.persistent && status !== 'failed');
+  const saveIcon = status === 'pendingSave' ? 'clock' : status === 'failed' ? 'warn' : status === 'dirty' ? 'edit' : 'save';
+  const saveColor = status === 'failed' ? 'var(--ol-error, #ff4d4f)' : (status === 'dirty' || status === 'pendingSave') ? '#faad14' : 'var(--ol-muted)';
+
+  const bannerText = (() => {
+    if (!st) return '';
+    if (st.folder) return t('文件夹目标：增删改直接落盘，没有「保存」这一步；双击文件可打开为文件目标。');
+    if (st.bot) return t('Bot 历史是运行记录，只读；点一条在下面看轮次。');
+    if (st.kind === 'file') return t('这是文件目标：改动只进内存缓冲，点保存按钮才写盘；预览按已保存版本刷新。');
+    const candidate = st.candidate ? t('（A/B 评测候选包：未过考核不生效）') : '';
+    return t('目标可逐条修订，确认后点保存；也可以直接在会话里让 agent 帮忙修改。') + candidate;
+  })();
+
+  const body = (() => {
+    if (error && !st) return h('div', { style: { padding: 16 } }, h(Muted, null, error));
+    if (!st) return h('div', { style: { padding: 16 } }, h(Muted, null, opening ? t('读取中…') : t('目标面板')));
+    if (st.folder) return h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '4px 0' } },
+      h(TargetTreeDir, {
+        root: st.path, dir: st.path, depth: 0, nonce: treeNonce,
+        onOpenFile: entry => openTarget('file', entry.path, { action: t('切换目标') }),
+        onMenu: folderAction
+      }));
+    if (st.bot) return h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+      h('div', { className: 'ol-scroll', style: { maxHeight: 220, flex: 'none', borderBottom: '1px solid var(--ol-border)', padding: '2px 0' } },
+        (st.botEntries || []).length === 0
+          ? h('div', { style: { padding: 10 } }, h(Muted, null, t('还没有 Bot 会话历史')))
+          : (st.botEntries || []).map(e => h('div', {
+              key: e.id, className: 'ol-item', onClick: () => loadBot(e.id, st.workspace),
+              style: { padding: '5px 10px', fontSize: 12, cursor: 'pointer', background: botSel === e.id ? 'var(--ol-selected, rgba(22,119,255,.12))' : undefined }
+            }, h('div', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, e.title || e.id),
+              h(Muted, null, e.updatedAt + ' · ' + e.steps + ' ' + t('步'))))),
+      h('pre', { className: 'ol-tools', style: { flex: 1, minHeight: 0, margin: 0, borderRadius: 0, border: 'none', padding: 12, whiteSpace: 'pre-wrap', overflow: 'auto' } }, botTurns));
+    if (preview) {
+      return h('iframe', {
+        title: panelTitle,
+        srcDoc: buffer,
+        sandbox: 'allow-scripts allow-same-origin',
+        style: { flex: 1, minHeight: 0, width: '100%', border: 'none', background: '#fff' }
+      });
+    }
+    if (renderMd) {
+      return h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '10px 14px', overflow: 'auto', fontSize: 13, lineHeight: 1.6 } },
+        h('div', { className: 'ol-md' }, renderMarkdown(buffer)));
+    }
+    const shown = actual ? (st.actualText || '') : buffer;
+    return h('textarea', {
+      value: shown,
+      readOnly: readOnly,
+      spellCheck: false,
+      onChange: readOnly ? undefined : onBufferChange,
+      onKeyDown: e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          if (!readOnly && !st.persistent) saveTarget();
+        }
+      },
+      style: {
+        flex: 1, minHeight: 0, width: '100%', resize: 'none', border: 'none', outline: 'none',
+        padding: '8px 14px 10px 18px', background: 'var(--ol-surface)', color: 'var(--ol-text)',
+        fontFamily: st.isMarkdown || st.editor === 'text' ? 'Consolas, "Microsoft YaHei UI", monospace' : '"Microsoft YaHei UI", sans-serif',
+        fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre', overflow: 'auto', boxSizing: 'border-box'
+      }
+    });
+  })();
+
+  const toolbar = h('div', {
+    style: {
+      height: 36, flex: 'none', display: 'flex', alignItems: 'center', gap: 2, padding: '0 4px',
+      borderBottom: '1px solid var(--ol-border)', background: 'var(--ol-surface)'
+    }
+  },
+    st?.isMarkdown && !web && !actual
+      ? h(Tooltip, { title: mdView ? t('查看源码') : t('渲染 Markdown') },
+          h(Button, { size: 'small', type: 'text', style: { width: 26, height: 26, padding: 0, flex: 'none', marginRight: 4 },
+            onClick: () => setMdView(v => !v) }, h(Icon, { name: mdView ? 'edit' : 'eye', size: 14, color: 'var(--ol-text)' })))
+      : null,
+    h('div', {
+      title: st?.path || '', style: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingLeft: 4 }
+    }, panelTitle),
+    h(Tooltip, { title: t('后退') },
+      h(Button, { size: 'small', type: 'text', disabled: histPos <= 0, style: { width: 26, height: 26, padding: 0, flex: 'none' },
+        onClick: () => navigate(-1) }, h(Icon, { name: 'panelopen', size: 14, color: 'var(--ol-muted)' }))),
+    h(Tooltip, { title: t('前进') },
+      h(Button, { size: 'small', type: 'text', disabled: histPos < 0 || histPos >= history.length - 1, style: { width: 26, height: 26, padding: 0, flex: 'none', marginRight: 4 },
+        onClick: () => navigate(1) }, h(Icon, { name: 'panelclose', size: 14, color: 'var(--ol-muted)' }))),
+    st?.hasActual && !web
+      ? h(Segmented, {
+          size: 'small', value: actual ? 'actual' : 'template',
+          style: { fontSize: 12, flex: 'none', marginRight: 4 },
+          onChange: v => switchActual(v === 'actual'),
+          options: [{ label: t('模板'), value: 'template' }, { label: t('实际'), value: 'actual' }]
+        }) : null,
+    web && st.editor !== 'gltf'
+      ? h(Tooltip, { title: showSource ? t('查看预览') : t('查看源码') },
+          h(Button, { size: 'small', type: 'text', style: { width: 26, height: 26, padding: 0, flex: 'none' },
+            onClick: () => setShowSource(v => !v) }, h(Icon, { name: showSource ? 'eye' : 'edit', size: 14, color: 'var(--ol-text)' })))
+      : null,
+    showSaveBtn ? h(Tooltip, {
+        title: (lastError || (diskChanged ? t('磁盘已被外部改动：保存会被拒绝，先重新加载') : status === 'dirty' ? t('有未保存的修改，点保存写盘') : status === 'pendingSave' ? t('已标记待保存：点保存才写盘') : t('没有未保存的修改'))) + '\n' + (st.path || '')
+      },
+      h(Button, {
+        size: 'small', type: 'text', disabled: actual || st.bot,
+        style: { width: 26, height: 26, padding: 0, flex: 'none' },
+        onClick: () => { if (!dirty) { message.info(t('没有未保存的修改')); return; } saveTarget(); }
+      }, h(Icon, { name: saveIcon, size: 14, color: saveColor }))) : null,
+    h(Tooltip, { title: undocked ? t('停靠回左栏') : t('独立窗口') },
+      h(Button, { size: 'small', type: 'text', style: { width: 26, height: 26, padding: 0, flex: 'none', marginLeft: 4 },
+        onClick: () => setUndocked(v => !v) }, h(Icon, { name: 'undock', size: 14, color: 'var(--ol-text)' }))),
+    h(Tooltip, { title: t('关闭') },
+      h(Button, { size: 'small', type: 'text', style: { width: 26, height: 26, padding: 0, flex: 'none', marginLeft: 4 },
+        onClick: handleClose }, h(Icon, { name: 'close', size: 14, color: 'var(--ol-text)' }))));
+
+  const panel = h('div', {
+    style: undocked
+      ? {
+          position: 'fixed', right: 24, top: 70, width: 'min(620px, 92vw)', height: 'min(72vh, 760px)', zIndex: 1000,
+          display: 'flex', flexDirection: 'column', minHeight: 0, background: 'var(--ol-surface)',
+          border: '1px solid var(--ol-border)', borderRadius: 10, boxShadow: '0 12px 40px rgba(0,0,0,.28)', overflow: 'hidden'
+        }
+      : {
+          width: 420, maxWidth: '46%', minWidth: 280, flex: 'none', display: 'flex', flexDirection: 'column',
+          minHeight: 0, background: 'var(--ol-surface)', borderRight: '1px solid var(--ol-border)'
+        }
+  },
+    toolbar,
+    st && !bannerHidden && st.kind !== 'bot'
+      ? h('div', {
+          style: { flex: 'none', display: 'flex', alignItems: 'flex-start', gap: 4, padding: '6px 6px 6px 10px', background: 'rgba(250,173,20,.12)', borderBottom: '1px solid var(--ol-border)', fontSize: 12, lineHeight: 1.5, color: 'var(--ol-text)' }
+        },
+          h('div', { style: { flex: 1, minWidth: 0, wordBreak: 'break-word' } }, bannerText),
+          h(Button, { size: 'small', type: 'text', style: { width: 22, height: 22, padding: 0, flex: 'none' },
+            onClick: () => setBannerHidden(true) }, h(Icon, { name: 'close', size: 12, color: 'var(--ol-muted)' })))
+      : null,
+    diskChanged && dirty ? h('div', { style: { flex: 'none', padding: '4px 10px', fontSize: 12, color: '#faad14', borderBottom: '1px solid var(--ol-border)' } },
+      t('磁盘已被外部改动：保存会被拒绝，先重新加载') + ' ',
+      h(Button, { size: 'small', type: 'link', style: { padding: 0, height: 'auto' }, onClick: async () => { setBuffer(baseTextRef.current); setDirty(false); setStatus('clean'); setDiskChanged(false); await openTarget(currentRef.current?.kind, currentRef.current?.path, { skipHistory: true, skipDirty: true, outside: outsideRef.current }); } }, t('重新加载'))) : null,
+    opening && st ? h('div', { style: { flex: 'none', height: 2, background: 'var(--ol-accent)', opacity: .7 } }) : null,
+    body,
+    ask ? h(Modal, {
+      open: true, title: ask.title, width: 460, closable: false, maskClosable: false,
+      onCancel: () => ask.resolve('cancel'),
+      footer: (ask.buttons || []).map(b => h(Button, {
+        key: b.key, type: b.primary ? 'primary' : 'default', danger: !!b.danger,
+        onClick: () => ask.resolve(b.key)
+      }, b.label))
+    }, h('div', { style: { whiteSpace: 'pre-wrap', lineHeight: 1.6, paddingTop: 8 } }, ask.text || '')) : null,
+    inputAsk ? h(Modal, {
+      open: true, title: inputAsk.title, width: 420, closable: false, maskClosable: false,
+      onCancel: () => inputAsk.resolve(null),
+      onOk: () => inputAsk.resolve(inputAsk.value),
+      okText: t('确定'), cancelText: t('取消')
+    }, h(Input, {
+      autoFocus: true, value: inputAsk.value,
+      onChange: e => setInputAsk(v => v ? { ...v, value: e.target.value } : v),
+      onPressEnter: () => inputAsk.resolve(inputAsk.value)
+    })) : null);
+
+  return panel;
+}
+
 function SessionPage({ snapshot, models, recent, images, imageProfiles = [], imageProfile = '', onImageProfile, activeId, shot, setShot, onModel, onDelete, reloadModels,
-  base = '/api/sessions', role = 'worker', caps, onOpenSession, wide = false }) {
+  base = '/api/sessions', role = 'worker', caps, onOpenSession, wide = false, onOpenLedger }) {
   const loop = role === 'loop';
   const [text, setText] = useState('');
   const [editingIndex, setEditingIndex] = useState(null);   // 正在编辑的排队项下标；null=普通发送态
@@ -2699,11 +3686,17 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const [retitling, setRetitling] = useState(false);
   const [freeOnly, setFreeOnly] = useState(true);
   const [provider, setProvider] = useState('');
-  const [sideOpen, setSideOpen] = useState(true);
+  const [sideOpen, setSideOpen] = useState(false);
   const [sideTab, setSideTab] = useState('detail');
+  const [targetOpen, setTargetOpen] = useState(false);
+  const [targetReq, setTargetReq] = useState(null);
+  const targetStateRef = useRef(null);
+  const targetSentRef = useRef('');
+  const targetWaitRef = useRef(null);
   const [puppetSheet, setPuppetSheet] = useState(null);   // Puppet Action 清单：null=未读，{error} 或壳的 manifest
   const [puppetOpen, setPuppetOpen] = useState(false);    // Puppet 页签默认不存在：/puppet 打开过才有，闲置收回
   const [puppetFilter, setPuppetFilter] = useState('');
+  const [perm, setPerm] = useState(null);                  // 工作区级权限（详情页三个开关）
   const [tempOpen, setTempOpen] = useState(false);         // 详情页「清理临时产物」弹窗
   const [tempPlan, setTempPlan] = useState(null);          // 盘点结果：类目 + 合计
   const [tempSel, setTempSel] = useState(() => new Set());  // 勾选的类目名
@@ -2981,6 +3974,14 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     releaseEdit();
   }, [activeId]);
 
+  useEffect(() => {
+    setTargetOpen(false);
+    setTargetReq(null);
+    targetStateRef.current = null;
+    targetSentRef.current = '';
+    if (targetWaitRef.current) { targetWaitRef.current(false); targetWaitRef.current = null; }
+  }, [activeId]);
+
   // 页面卸载（切标签 / 关页）：同样解冻，别让那条一直停在服务端队列里发不出去
   useEffect(() => () => releaseEdit(), []);
 
@@ -3201,8 +4202,67 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     } catch (e) { message.error(t('未执行：') + e.message); }
   };
 
+  const openTargetPanel = (kind, path) => new Promise(resolve => {
+    if (targetWaitRef.current) targetWaitRef.current(false);
+    targetWaitRef.current = resolve;
+    setTargetOpen(true);
+    setTargetReq(prev => ({ kind, path: path || '', nonce: (prev?.nonce || 0) + 1, workspace: snapshot?.workspace || '' }));
+  });
+  const targetOpened = ok => {
+    const resolve = targetWaitRef.current;
+    targetWaitRef.current = null;
+    if (resolve) resolve(!!ok);
+  };
+  const closeTargetPanel = () => {
+    setTargetOpen(false);
+    setTargetReq(null);
+    targetStateRef.current = null;
+    targetSentRef.current = '';
+    if (targetWaitRef.current) { targetWaitRef.current(false); targetWaitRef.current = null; }
+  };
+  const buildTargetDirective = () => {
+    const s = targetStateRef.current;
+    if (!s) return null;
+    const key = [activeId, s.kind, s.path, s.actual ? 'actual' : '', s.diskChanged ? 'changed' : '',
+      s.candidate ? 'candidate' : '', s.editor || '', s.persistent ? 'persistent' : ''].join('|');
+    if (targetSentRef.current === key) return null;
+    const switched = !!targetSentRef.current;
+    const lines = ['[目标编辑面] ' + (switched ? '编辑目标已切换：之前那条目标说明作废，以这一条为准。' : '')];
+    if (s.bot || s.kind === 'botsessions') {
+      lines.push('用户正看着左栏「' + (s.title || '') + '」面板，它是本工作区 Bot 的历史运行记录（只读）。');
+      lines.push('不要修改这些历史，也不要对它们调用任何编辑动作；用户问起时按面板中列出的轮次回答即可。');
+      lines.push('路径：' + s.path);
+      return { key, text: lines.join('\n') };
+    }
+    const buffer = s.buffer || '';
+    const folder = !!s.folder;
+    lines.push('用户正看着左栏「' + (s.title || '') + '」面板，' + (folder ? '本会话的编辑目标是这个文件夹：' : '本会话的唯一编辑目标是这个文件：'));
+    lines.push('路径：' + s.path);
+    if (folder) {
+      lines.push('sessionId=' + activeId + '；动作里的路径相对这个文件夹，也接受工作区相对写法与绝对路径。');
+    } else {
+      lines.push('sessionId=' + activeId + '；行号 1-based 闭区间；面板缓冲 ' + buffer.split('\n').length + ' 行 / ' + buffer.length + ' 字符。');
+    }
+    if (s.candidate) lines.push('这是 A/B 评测候选包：未过考核不生效。');
+    if (s.actual) lines.push('面板现在在「实际」页（只读）：编辑动作会被拒绝，等用户切回编辑页。');
+    if (s.diskChanged) lines.push('磁盘已被外部改动：现在保存会被拒绝，先重新加载再改。');
+    if (s.web) lines.push(s.editor === 'svg' ? '这是 svg 目标：左栏可切「预览 / 源码」，预览随缓冲实时重绘。'
+      : s.editor === 'html' ? '这是 html 目标：预览取当前缓冲，保存后磁盘才更新。'
+      : '这是 gltf 目标：面板缓冲是覆盖层 JSON，资产只读，改覆盖层、不要动资产文件。');
+    lines.push('动作（Puppet 工具 target=' + (loop ? 'self' : 'shell') + '、action=invoke；第一个参数都传 sessionId）：');
+    if (folder) {
+      lines.push('- TargetFolderList / TargetFolderCreate / TargetFolderRename / TargetFolderDelete：直接落盘、立即生效，没有「保存」这一步，改完一句话说明改了什么。');
+    } else {
+      lines.push('- TargetRead / TargetReplace / TargetAppend：改面板缓冲；改动只进内存并实时显示，写盘只由用户点保存按钮触发。');
+      lines.push('- TargetReload：丢弃缓冲重读磁盘；TargetRequestSave：只把状态推到待保存，不写盘；TargetDiscard：丢弃未保存编辑（先问用户）。');
+      lines.push('规则：只改这个文件，不要动其它文件；不要用 WriteFile 改它。改完一句话说明改了什么。');
+    }
+    return { key, text: lines.join('\n') };
+  };
+
   const send = async (immediate = true) => {
     if (!activeId) return;
+    let sendText = value;
     // 正在编辑排队项：这一下只保存，不发送（与 WinForms 的「保存」按钮同一语义）
     if (editingIndex != null) {
       const idx = editingIndex;
@@ -3283,10 +4343,58 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       }
       return loopAppRequestCommand(request);
     }
-    if (SHELL_COMMANDS.includes(command)) {
+    // /tcf [路径] [要求]：不带路径=工作区文件夹；命中文件按扩展名开编辑器；/tcf bot（Bot 形态）=Bot 历史
+    if (command === '/tcf') {
+      const rest = value.slice(4).trim();
+      if (snapshot?.mode === 'bot' && rest.toLowerCase() === 'bot') {
+        setText('');
+        const ok = await openTargetPanel('botsessions', '');
+        if (ok) message.success(t('目标面板已打开'));
+        return;
+      }
+      let pathArg = '';
+      let request = '';
+      if (rest) {
+        if (rest[0] === '"' || rest[0] === "'") {
+          const close = rest.indexOf(rest[0], 1);
+          if (close > 0) { pathArg = rest.slice(1, close); request = rest.slice(close + 1).trim(); }
+          else pathArg = rest;
+        } else {
+          const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(rest);
+          pathArg = (m?.[1] || '').replace(/^["']|["']$/g, '');
+          request = (m?.[2] || '').trim();
+        }
+      }
+      setText('');
+      const ok = await openTargetPanel('folder', pathArg);
+      if (!ok) { setText(value); return; }
+      if (!request) { message.success(t('目标面板已打开')); return; }
+      sendText = request;
+    }
+    // /sysprompt、/agentsmd（/agentsmd 2 细则、/agentsmd global 全局）：打开左栏目标面板；带要求则作为消息发送
+    if (command === '/sysprompt' || command === '/agentsmd') {
+      let kind = command === '/sysprompt' ? 'prompt' : 'agents';
+      let request = value.slice(command.length).trim();
+      if (kind === 'agents') {
+        const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(request);
+        const token = (m?.[1] || '').toLowerCase();
+        if (token === '2') { kind = 'agents2'; request = (m?.[2] || '').trim(); }
+        else if (token === 'global') { kind = 'globalagents'; request = (m?.[2] || '').trim(); }
+      }
+      try {
+        const mr = await api('/api/loop/mode?workspace=' + encodeURIComponent(snapshot?.workspace || ''));
+        if (mr?.mode === 'eval') return message.warning(t('A/B 评测模式下 /sysprompt、/agentsmd 只读：先切回用户直配'));
+      } catch { /* 读不到模式按直配处理 */ }
+      setText('');
+      const ok = await openTargetPanel(kind, '');
+      if (!ok) { setText(value); return; }
+      if (!request) { message.success(t('目标面板已打开')); return; }
+      sendText = request;
+    }
+    if (SHELL_COMMANDS.includes(command) && !['/tcf', '/sysprompt', '/agentsmd'].includes(command)) {
       return message.warning(tf('{command} 是 WinForms 壳的命令，Web 壳暂不支持；请在 WinForms 壳里用', { command }));
     }
-    if (!value && !files.length) {
+    if (!sendText && !files.length) {
       if (retry) {
         try { await post(`${base}/${activeId}/messages`, { text: t('继续'), tag: 'task' }); }
         catch (e) { message.error(t('发送失败：') + e.message); }
@@ -3299,15 +4407,18 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     const attachments = files.map(f => ({ name: f.name, data: f.data }));
     setText('');
     setFiles([]);
+    const directive = sendText && targetOpen && targetStateRef.current ? buildTargetDirective() : null;
+    const finalText = directive ? directive.text + '\n\n' + sendText : sendText;
     try {
       await post(`${base}/${activeId}/messages`,
-        { text: value, tag: 'task', immediate, imageModel, attachments });
+        { text: finalText, tag: 'task', immediate, imageModel, attachments });
+      if (directive) targetSentRef.current = directive.key;
       // 用户主动发送：恢复自动跟随（上一轮正常收尾把最后一条正文对齐到开头、滚动停在半途，
       // 不恢复的话新消息来了页面不动）。host 自动消息走同一条 send，但那种场景本来就在底部附近。
       const el = chatRef.current;
       if (el) el.scrollTop = el.scrollHeight;
       if (running) message.success(immediate ? t('已插队，本轮收尾后立刻发送') : t('已入队，本轮结束后发送'));
-    } catch (e) { setText(value); setFiles(attachments); message.error(t('发送失败：') + e.message); }
+    } catch (e) { setText(sendText); setFiles(attachments); message.error(t('发送失败：') + e.message); }
   };
 
   const act = async (action, body, ok) => {
@@ -3505,18 +4616,18 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   };
 
   const header = h('div', {
+    className: 'ol-session-head',
     style: {
-      height: 44, flex: 'none', display: 'flex', alignItems: 'center', gap: 10,
-      padding: '0 16px', borderBottom: '1px solid #f0f0f0', background: '#fff'
+      height: 42, flex: 'none', display: 'flex', alignItems: 'center', gap: 8,
+      padding: '0 10px 0 16px', borderBottom: '1px solid var(--ol-border)', background: 'var(--ol-surface)'
     }
   },
-    h(Dot, { state: snapshot?.state, waiting: snapshot?.waiting, collab: snapshot?.collabWaiting, sleeping: snapshot?.sleeping, tip: snapshot?.id,
-      purpose: snapshot?.purpose, isLoop: loop, isBot: snapshot?.mode === 'bot' }),
     h(Button, {
       size: 'small', type: 'text', title: t('用当前模型重新总结会话标题'),
-      loading: retitling, onClick: retitle, style: { padding: '0 4px' }
-    }, '⟳'),
-    h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+      loading: retitling, onClick: retitle,
+      style: { width: 30, height: 30, padding: 0, borderRadius: 8, flex: 'none' }
+    }, retitling ? null : h(Icon, { name: 'refresh', size: 15, color: 'var(--ol-muted)' })),
+    h('span', { style: { fontWeight: 700, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
       snapshot?.title || snapshot?.id || t('会话')),
     snapshot?.sleeping
       ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('睡眠'))
@@ -3528,7 +4639,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       ? h(Tag, { color: 'orange', style: { marginInlineEnd: 0 } }, t('协作 ') + snapshot.collabWaiting)
       : null,
     h('div', { style: { flex: 1 } }),
-    h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
+    h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)', flex: 'none' } },
       h('input', { type: 'checkbox', checked: selectMode, onChange: e => { setSelectMode(e.target.checked); if (!e.target.checked) setSelTurns([]); } }), t('选择')),
     // 逐轮选择模式：勾选轮次后可 复制 / 转给对面角色 / 删除（与 WinForms ChatFlow 的 SelectionActions 三项对齐）
     selectMode
@@ -3564,13 +4675,16 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
               act(key, null, t('已执行'));
             }
           }
-        }, h(Button, { size: 'small', type: 'text' }, t('操作 ▾'))),
+        }, h(Button, { size: 'small', type: 'text', style: { height: 30, padding: '0 10px', fontSize: 12, color: 'var(--ol-muted)' } }, t('操作'))),
     h(Tooltip, { title: t('上下文占用：') + (snapshot?.contextTokens ?? '—') + ' / ' + (snapshot?.contextLimit || '—') },
-      h(Progress, { type: 'circle', size: 26, percent: pct, showInfo: false, strokeWidth: 8 })),
-    h(Muted, { style: { width: 34, textAlign: 'right' } }, pct + '%'),
-    h(Button, { size: 'small', type: 'text', onClick: () => setSideOpen(v => !v) }, sideOpen ? '»' : '«'));
+      h(Progress, { type: 'circle', size: 30, percent: pct, showInfo: true, strokeWidth: 8, format: p => p + '%', style: { margin: 0 } })),
+    h(Button, {
+      size: 'small', type: 'text', title: sideOpen ? t('收起右侧栏') : t('打开右侧栏'),
+      onClick: () => setSideOpen(v => !v),
+      style: { width: 36, height: 30, padding: 0, borderRadius: 8, flex: 'none' }
+    }, h(Icon, { name: sideOpen ? 'panelclose' : 'panelopen', size: 16, color: 'var(--ol-text)' })));
 
-  const chat = h('div', { ref: chatRef, className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '12px 20px' } },
+  const chat = h('div', { ref: chatRef, className: 'ol-scroll' + (!wide ? ' ol-noscrollbar' : ''), style: { flex: 1, minHeight: 0, padding: '12px 20px' } },
     !snapshot
       ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('暂无对话') })
       : (snapshot.turns || []).length === 0
@@ -3646,7 +4760,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             h('span', { title: item, style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item),
             // 正在编辑（或正在冻结）的这条不给 ✈：按下去发的是编辑前的旧正文（与 WinForms 同一口径）
             editingIndex === i || holdingIndex === i
-              ? h('span', { title: t('编辑中：保存或取消后才能发送'), style: { color: '#bfbfbf' } }, '✈')
+              ? h('span', { title: t('编辑中：保存或取消后才能发送'), style: { color: 'var(--ol-muted)' } }, '✈')
               : h(Button, { size: 'small', type: 'link', title: t('立即发送：这条消息立刻发出并打断当前轮'), onClick: () => act('pending', { index: i, action: 'send' }) }, '✈'),
             // 自动插入项自带「立即」语义，不给模式切换 / 编辑，与 WinForms 一致只留 ✈/✕
             ...(auto ? [] : [
@@ -3688,31 +4802,37 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       });
     }
   };
-  const attachTrigger = h(Dropdown, { menu: attachMenu, trigger: ['click'], placement: 'topLeft' },
-    h('span', {
-      style: { cursor: 'pointer', color: '#1677ff', flex: 'none', fontSize: 12 },
-      title: t('上传或粘贴文本/图片附件（最多 8 个）')
-    }, t('\uD83D\uDCCE 附件')),
-    files.length ? h(Muted, { style: { flex: 'none' } }, files.length + '/8') : null,
+  const attachTrigger = h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, flex: 'none' } },
+    h(Dropdown, { menu: attachMenu, trigger: ['click'], placement: 'topLeft' },
+      h(Button, {
+        size: 'small', type: 'text', title: t('上传或粘贴文本/图片附件（最多 8 个）'),
+        style: { width: 30, height: 30, padding: 0, borderRadius: 8, margin: '0 4px' }
+      }, h(Icon, { name: 'attach', size: 15, color: 'var(--ol-muted)' }))),
+    files.length ? h(Muted, { style: { flex: 'none', fontSize: 12 } }, files.length + '/8') : null,
     h('input', { ref: fileInput, type: 'file', multiple: true, style: { display: 'none' }, onChange: pickFiles }));
 
-  const toolbar = h('div', { ref: toolbarRef, style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap', minWidth: 0 } },
-    attachTrigger,
-    h('div', { style: { flex: 1, minWidth: 8 } }),
-    h(Muted, { style: { flex: '0 1 auto', minWidth: 0, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-      '📁 ' + (snapshot?.workspace || '—')),
+  const sending = editingIndex == null && running && !files.length && !(value || '').trim();
+  const toolbar = h('div', { ref: toolbarRef, style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'nowrap', minWidth: 0 } },
+    h('span', {
+      title: snapshot?.workspace || '',
+      style: { display: 'inline-flex', alignItems: 'center', gap: 6, flex: '0 0 auto', minWidth: 0, maxWidth: 220, minHeight: 30, marginRight: 6, fontSize: 12, color: 'var(--ol-muted)' }
+    },
+      h(Icon, { name: 'folder', size: 15, color: 'var(--ol-muted)' }),
+      h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, baseName(snapshot?.workspace) || '—')),
     providers.length
       ? h(Select, {
-          value: provider || '', onChange: setProvider, style: { width: 140 },
+          value: provider || '', onChange: setProvider, style: { width: 160 },
           options: [{ value: '', label: t('全部提供商') }, ...providers.map(p => ({ value: p, label: p }))]
         }) : null,
     models.length
-      ? h(Select, {
-          value: model || undefined, onChange: id => pickModel(id), style: { width: 280 },
-          showSearch: true, optionFilterProp: 'label', placeholder: t('模型'),
-          options: choices.length ? choices : [{ value: model, label: model }].filter(o => o.value)
-        })
-      : h(Input, { value: model, onChange: e => setModel(e.target.value), onBlur: () => pickModel(model), placeholder: t('模型'), style: { width: 280 } }),
+      ? h('span', { className: 'ol-sel-with-icon', style: { flex: '1 1 260px', minWidth: 90, maxWidth: 260 } },
+          h(Icon, { name: 'model', size: 15, color: 'var(--ol-muted)' }),
+          h(Select, {
+            value: model || undefined, onChange: id => pickModel(id), style: { width: '100%' },
+            showSearch: true, optionFilterProp: 'label', placeholder: t('模型'),
+            options: choices.length ? choices : [{ value: model, label: model }].filter(o => o.value)
+          }))
+      : h(Input, { value: model, onChange: e => setModel(e.target.value), onBlur: () => pickModel(model), placeholder: t('模型'), style: { width: 200 } }),
     imageChoices.length
       ? h(Dropdown, {
           trigger: ['click'], placement: 'topLeft',
@@ -3729,29 +4849,37 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             onClick: ({ key }) => key.startsWith('m:') ? setImageModel(key.slice(2)) : changeProfile(key.slice(2))
           }
         },
-          h(Button, { size: 'small', title: t('生图模型 / 参数') }, '🖼'),
+          h(Button, { size: 'small', type: 'text', title: t('生图模型 / 参数'), style: { width: 30, height: 30, padding: 0 } },
+            h(Icon, { name: 'image', size: 16, color: 'var(--ol-muted)' })),
         ) : null,
-    h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
-      t('只看免费'),
-      h(Switch, { size: 'small', checked: freeOnly, onChange: setFreeOnly })),
-    h(Select, {
-      value: effort || '', onChange: v => pickModel(model, v), style: { width: 110 },
-      options: [{ value: '', label: t('自动') }, { value: 'low', label: 'Low' },
-        { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]
-    }),
+    h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)', flex: 'none' } },
+      h(Switch, { size: 'small', checked: freeOnly, onChange: setFreeOnly }),
+      t('只看免费')),
+    h('span', { className: 'ol-sel-with-icon', style: { width: 78, flex: 'none' } },
+      h(Icon, { name: 'effort', size: 14, color: 'var(--ol-muted)' }),
+      h(Select, {
+        value: effort || '', onChange: v => pickModel(model, v), style: { width: '100%' },
+        options: [{ value: '', label: t('自动') }, { value: 'low', label: t('低') },
+          { value: 'medium', label: t('中') }, { value: 'high', label: t('高') }]
+      })),
+    attachTrigger,
+    h('div', { style: { flex: 1, minWidth: 8 } }),
     h(Button, {
-      type: 'primary', style: { width: 96 },
-      danger: editingIndex == null && running && !value, onClick: () => send(true)
-    }, editingIndex != null ? t('保存') : running ? (value ? t('发送') : t('停止')) : retry ? t('继续') : t('发送')));
+      type: sending ? 'text' : 'primary', danger: sending, style: { width: 96, height: 30, padding: 0, flex: 'none', borderRadius: 8 },
+      onClick: () => send(true)
+    }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+      h(Icon, { name: sending ? 'stop' : 'send', size: 14, color: sending ? 'var(--ol-error)' : '#fff' }),
+      editingIndex != null ? t('保存') : running ? ((value || '').trim() ? t('发送') : t('停止')) : retry ? t('继续') : t('发送'))));
 
   const composer = h('div', {
-    style: { flex: 'none', padding: '4px 16px 8px', borderTop: pending ? '0' : '1px solid #f0f0f0' },
+    style: { flex: 'none', padding: '4px 16px 2px', background: 'var(--ol-page)' },
     onDragOver: e => e.preventDefault(),
     onDrop: e => { e.preventDefault(); acceptFiles(e.dataTransfer?.files); }
   },
     h(Input.TextArea, {
       ref: inputRef,
-      value: text, onChange: e => setText(e.target.value), autoSize: { minRows: 3, maxRows: 10 },
+      value: text, onChange: e => setText(e.target.value), autoSize: { minRows: 5, maxRows: 10 },
+      style: { borderRadius: 10, background: 'var(--ol-surface)', fontSize: 13 },
       placeholder: editingIndex != null ? t('编辑排队项：Enter 保存，Esc 取消，清空后 Enter 撤回') : t('描述任务（Enter=本步后发送，Ctrl+Enter=本轮后发送，Shift+Enter=软换行）'),
       onKeyDown: e => {
         // 编辑态下 Esc = 取消（WinForms 侧靠「保存/取消」按钮，Web 没有独立按钮，用 Esc 兜底）
@@ -3792,6 +4920,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
 
   const loopSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 8 } },
     h(HarnessModeRow, { workspace: snapshot?.workspace || '' }),
+    h(Button, { size: 'small', onClick: () => onOpenLedger && onOpenLedger(snapshot?.workspace || '', 'harness') }, t('打开记忆账本')),
     h(Button, { size: 'small' }, t('待答 ') + ((snapshot?.prompts || []).length)),
     h(Muted, null, 'def: —'),
     h(Muted, null, t('考核点: —')),
@@ -3832,48 +4961,103 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   const modelStepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.modelSteps || 0), 0);
   const stepTotal = detailTurns.filter(t => !t.suppressUi).reduce((sum, t) => sum + (t.steps || 0), 0);
 
-  const detailSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 6 } },
-    h(Muted, null, t('工作区')),
-    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+  const effortLabel = v => ({ '': t('自动'), low: t('低'), medium: t('中'), high: t('高') }[v || ''] || v || '—');
+  const drow = (label, value, opts = {}) => h('div', {
+    style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, height: 26, fontSize: 13 }
+  },
+    h('span', { style: { color: 'var(--ol-muted)', flex: 'none' } }, label + ':'),
+    h('span', {
+      title: opts.title,
+      style: {
+        color: opts.muted ? 'var(--ol-muted)' : 'var(--ol-text)', minWidth: 0,
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+      }
+    }, value));
+  const permWs = (snapshot?.workspace || '').trim();
+  useEffect(() => {
+    if (!permWs) { setPerm(null); return; }
+    let alive = true;
+    api('/api/workspace-permissions?workspace=' + encodeURIComponent(permWs))
+      .then(r => { if (alive && r?.ok) setPerm(r); })
+      .catch(() => { if (alive) setPerm(null); });
+    return () => { alive = false; };
+  }, [permWs]);
+  const setPermFlag = async (key, value) => {
+    if (!permWs) return;
+    setPerm(p => p ? { ...p, [key]: value } : p);
+    try {
+      const r = await post('/api/workspace-permissions', { workspace: permWs, [key]: value });
+      if (r?.ok) setPerm(r);
+    } catch (e) {
+      message.error(t('保存失败：') + e.message);
+      try {
+        const r = await api('/api/workspace-permissions?workspace=' + encodeURIComponent(permWs));
+        if (r?.ok) setPerm(r);
+      } catch { /* 保持界面值 */ }
+    }
+  };
+  const detailSide = h('div', { style: { padding: '0 10px 10px 14px', display: 'grid', gap: 0, alignContent: 'start' } },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, height: 30 } },
+      h('span', { style: { color: 'var(--ol-muted)', whiteSpace: 'nowrap' } }, t('工作区') + ': '),
       h('span', {
         title: snapshot?.workspace || '',
-        style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+        style: { color: 'var(--ol-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
       }, baseName(snapshot?.workspace) || '—'),
       h(Button, {
         size: 'small', type: 'text', title: t('打开工作区'),
+        style: { width: 26, height: 26, padding: 0, flex: 'none', marginLeft: 4 },
         onClick: () => act('open-workspace', null, t('已打开工作区'))
-      }, '📂')),
-    h(Muted, null, t('会话 ID')),
-    h(Tooltip, {
-      title: sessionTip || t('会话 ID'), open: !!sessionTip
-    }, h('div', {
-      style: { wordBreak: 'break-all', cursor: 'pointer' },
-      onClick: () => {
-        const id = snapshot?.id || '';
-        if (!id) return;
-        navigator.clipboard?.writeText(id);
-        setSessionTip(t('会话ID已复制'));
-        clearTimeout(sessionTipTimer.current);
-        sessionTipTimer.current = setTimeout(() => setSessionTip(''), 1500);
-      }
-    }, snapshot?.id || '—')),
-    h(Muted, null, t('模型')), h('div', { style: { wordBreak: 'break-all' } }, activeModel || snapshot?.model || '—'),
-    h(Muted, null, t('努力')), h('div', null, activeEffort || 'Auto'),
-    h(Muted, null, t('上下文')),
-    h('div', null, (snapshot?.contextTokens != null ? snapshot.contextTokens.toLocaleString() : '—') + ' / '
-      + (contextLimit > 0 ? contextLimit.toLocaleString() : '—')),
-    h(Select, {
-      size: 'small', value: contextChoice, options: contextOptions, style: { width: 128 },
-      onChange: value => act('context', { limit: value }, t('已设置上下文上限'))
-    }),
+      }, h(Icon, { name: 'folder', size: 15, color: 'var(--ol-text)' }))),
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, height: 26, fontSize: 13 } },
+      h('span', { style: { color: 'var(--ol-muted)', flex: 'none' } }, t('会话 ID') + ': '),
+      h(Tooltip, { title: sessionTip || t('会话 ID'), open: !!sessionTip },
+        h('span', {
+          style: { color: 'var(--ol-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' },
+          onClick: () => {
+            const id = snapshot?.id || '';
+            if (!id) return;
+            navigator.clipboard?.writeText(id);
+            setSessionTip(t('会话ID已复制'));
+            clearTimeout(sessionTipTimer.current);
+            sessionTipTimer.current = setTimeout(() => setSessionTip(''), 1500);
+          }
+        }, snapshot?.id || '—'))),
+    drow(t('模型'), activeModel || snapshot?.model || '—'),
+    drow(t('强度'), effortLabel(activeEffort), { muted: true }),
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, height: 32, fontSize: 13 } },
+      h('span', { style: { color: 'var(--ol-muted)', flex: 'none' } }, t('上下文') + ': '),
+      h('span', { style: { color: 'var(--ol-muted)', whiteSpace: 'nowrap' } },
+        (snapshot?.contextTokens != null ? snapshot.contextTokens.toLocaleString() : '—') + ' / '
+        + (contextLimit > 0 ? contextLimit.toLocaleString() : '—')),
+      h(Select, {
+        size: 'small', value: contextChoice, options: contextOptions, style: { width: 92, flex: 'none', marginLeft: 4 },
+        onChange: value => act('context', { limit: value }, t('已设置上下文上限'))
+      })),
     // 「开始」「轮次/步数」只在快照带开始时间时显示（Loop 快照有；Worker 详情页与 WinForms 一致，不显示这两行）
     ...(startedAt ? [
-      h(Muted, null, t('开始')), h('div', null, new Date(startedAt).toLocaleString()),
-      h(Muted, null, t('轮次')), h('div', null, rounds + ' · ' + modelStepTotal + t(' 模型步') + ' · ' + stepTotal + t(' 工具步'))
+      drow(t('开始'), new Date(startedAt).toLocaleString()),
+      drow(t('轮次'), rounds + ' · ' + modelStepTotal + t(' 模型步') + ' · ' + stepTotal + t(' 工具步'))
     ] : []),
-    h(Muted, null, t('成本')), h('div', null, snapshot?.cost != null ? snapshot.cost.toFixed(4) : '—'),
-    h(Muted, null, t('状态')), h('div', null, [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—'),
-    // 与本工作区 .openloop/tmp 的类目占用：按类目勾选清理（只动工作区内）
+    h('div', { style: { display: 'grid', gridTemplateColumns: '65% 35%', alignItems: 'center', minWidth: 0 } },
+      drow(t('成本'), snapshot?.cost != null ? snapshot.cost.toFixed(4) : '—', { muted: true }),
+      drow(t('状态'), [snapshot?.state, snapshot?.outcome].filter(Boolean).join(' · ') || '—')),
+    h('div', { style: { display: 'grid', gap: 0 } },
+      ...[
+        ['outside', t('工作区外访问（本工作区）'), t('仅对本工作区生效；设置里的全局开关对所有工作区生效')],
+        ['sensitive', t('风险操作（本工作区）'), t('仅对本工作区生效；设置里的全局开关对所有工作区生效')],
+        ['securityReview', t('安全回顾'), t('只作用于本工作区：关闭后本工作区不再在会话尾部插入安全回顾。')]
+      ].map(([key, label, tip]) => h('div', {
+        key, title: tip,
+        style: { display: 'flex', alignItems: 'center', height: 28, gap: 8 }
+      },
+        h('span', {
+          style: { flex: 1, minWidth: 0, fontSize: 13, color: 'var(--ol-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+        }, label),
+        h(Switch, {
+          checked: !!perm?.[key], disabled: !perm,
+          onChange: v => setPermFlag(key, v)
+        })))),
+    h('div', { style: { height: 26 } }),
     h(Button, { size: 'small', onClick: openTemp }, t('清理临时产物')),
     h(Modal, {
       open: tempOpen, title: t('清理临时产物'), footer: null, width: 520,
@@ -3979,7 +5163,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
               .catch(e => message.error(t('强制结束失败：') + e.message));
           }
         };
-        const row = h('div', { style: { border: '1px solid #f0f0f0', borderRadius: 6, padding: 8, display: 'grid', gap: 4 } },
+        const row = h('div', { style: { border: '1px solid var(--ol-border)', borderRadius: 6, padding: 8, display: 'grid', gap: 4 } },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
             h('span', { className: 'ol-spin', style: b.timedOut ? { borderColor: '#ff4d4f', borderTopColor: 'transparent' } : undefined }),
             h('span', { style: { color: b.timedOut ? '#ff4d4f' : '#faad14', fontWeight: 600 } },
@@ -3987,7 +5171,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             internal ? null : h(Muted, null, 'PID ' + (b.pid || '—'))),
           h('div', { style: { fontWeight: 600, wordBreak: 'break-all' } }, b.label ? t(b.label) : '—'),
           internal ? null : h('div', {
-            title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: '#1677ff', cursor: 'pointer' },
+            title: t('复制日志路径'), style: { wordBreak: 'break-all', fontSize: 12, color: 'var(--ol-accent)', cursor: 'pointer' },
             onClick: () => {
               navigator.clipboard?.writeText(b.logPath || '');
               message.success(t('已复制日志路径'));
@@ -4014,7 +5198,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       ? h('iframe', {
           src: '/api/loopapps/file?ws=' + encodeURIComponent(snapshot?.workspace || '')
             + '&t=' + encodeURIComponent(loopAppOpenName),
-          style: { width: '100%', height: 420, border: '1px solid #f0f0f0', borderRadius: 6, background: '#fff' }
+          style: { width: '100%', height: 420, border: '1px solid var(--ol-border)', borderRadius: 6, background: 'var(--ol-surface)' }
         })
       : null);
 
@@ -4027,7 +5211,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
           src: '/api/file?path=' + encodeURIComponent(filePath)
             + '&workspace=' + encodeURIComponent(snapshot?.workspace || ''),
           title: filePath,
-          style: { width: '100%', height: 'calc(100vh - 180px)', minHeight: 320, border: '1px solid #f0f0f0', borderRadius: 6, background: '#fff' }
+          style: { width: '100%', height: 'calc(100vh - 180px)', minHeight: 320, border: '1px solid var(--ol-border)', borderRadius: 6, background: 'var(--ol-surface)' }
         }))
     : h('div', { style: { padding: 24 } }, h(Muted, null, t('没有打开的文件')));
 
@@ -4044,7 +5228,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
 
   const side = h('div', {
     style: {
-      width: 400, flex: 'none', borderLeft: '1px solid #f0f0f0', background: '#fff',
+      width: 360, flex: 'none', borderLeft: '1px solid var(--ol-border)', background: 'var(--ol-surface)',
       display: 'flex', flexDirection: 'column', minHeight: 0
     }
   },
@@ -4081,17 +5265,490 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
   return h('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
     header,
     h('div', { style: { flex: 1, minHeight: 0, display: 'flex' } },
+      targetOpen ? h(TargetPanel, {
+        key: activeId, workspace: snapshot?.workspace || '', sessionId: activeId, request: targetReq,
+        onClose: closeTargetPanel,
+        onState: s => { targetStateRef.current = s; },
+        onOpened: targetOpened
+      }) : null,
       // 窄模式（设置 → 普通 → 宽模式 关，默认）：聊天列收窄到工具条排满的宽度并居中留白，同 WinForms ChatViewBase.ApplyNarrowPadding
       h('div', { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', justifyContent: 'center' } },
         h('div', {
           style: {
-            flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0,
+            flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
             ...(wide || !narrowWidth ? {} : { maxWidth: narrowWidth })
           }
         }, chat, pending, composer)),
       sideOpen ? side : null),
     evalSide,
     findingModal);
+}
+
+// ---------------- 记忆账本窗口 ----------------
+
+const LEDGER_TAB_DEFS = [
+  { id: 'unknown', label: '未分诊' },
+  { id: 'source', label: '源码' },
+  { id: 'harness', label: 'Harness 方案' },
+  { id: 'security', label: '安全审查' },
+  { id: 'verifymanual', label: '人工核验' },
+  { id: 'verifypuppet', label: 'Puppet 核验' },
+  { id: 'memory', label: '记忆' }
+];
+
+const LEDGER_STATUS_LABEL = {
+  open: '待处置', triaged: '已分诊', dispatched: '已派单', processing: '处理中',
+  done: '已处理', dropped: '已删除', verified: '已核验', expired: '已过期',
+  'verify-passed': '已核验', 'verify-failed': '未通过'
+};
+
+function ledgerStatusText(e) {
+  if (e.regression) {
+    if (e.verifyState === 'verify-passed') return t('已核验');
+    if (e.verifyState === 'verify-failed') return t('未通过');
+    if (e.verifyState === 'processing') return t('处理中');
+    return t('待处置');
+  }
+  if (e.memory) return t(e.status === 'expired' ? '已过期' : '有效');
+  return t(LEDGER_STATUS_LABEL[e.status] || e.status || '待处置');
+}
+
+function ledgerEntryText(entries) {
+  const statusOf = e => ledgerStatusText(e);
+  const verifyText = e => ({ puppet: t('Puppet 核验'), manual: t('人工核验'), passed: t('已通过'), failed: t('未通过') }[e.verify] || t('人工核验'));
+  return entries.map(e => {
+    const lines = [
+      'ID: ' + (e.id || ''),
+      t('时间: ') + (e.at || ''),
+      t('来源: ') + (e.source || ''),
+      t('状态: ') + statusOf(e),
+      t('类型: ') + (e.objectKind || 'other'),
+      t('级别: ') + (e.security || e.severity || 'info'),
+      t('方向: ') + (e.effectiveTarget || 'unknown') + (e.triaged ? '' : t('（自报）'))
+    ];
+    if (e.regression) {
+      lines.push(t('核验: ') + verifyText(e));
+      if (e.verifyKind === 'visual') lines.push(t('核验类型: ') + t('视觉核验'));
+      if (e.verifyGate === 'versiongate') lines.push(t('核验门槛: ') + t('换版后核验'));
+    }
+    if (e.regression && e.verifyVersion) lines.push(t('换版目标版本号: ') + e.verifyVersion);
+    if (e.batch) lines.push(t('批次: ') + e.batch);
+    if (e.kind) lines.push(t('类别: ') + e.kind);
+    if (e.note) lines.push(t('备注: ') + e.note);
+    lines.push('', t('摘要'), e.summary || '', '', t('证据'), e.evidence || '—', '', t('建议'), e.suggestion || '—');
+    return lines.join('\n');
+  }).join('\n\n' + '─'.repeat(40) + '\n\n');
+}
+
+function LedgerModal({ open, workspace, initialTab, onClose }) {
+  usePoll(async () => { if (!open || !workspace) return; await load(true); }, 5000, open && !!workspace, [open, workspace]);
+  const [view, setView] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState(initialTab || 'unknown');
+  const [picked, setPicked] = useState({});
+  const [hideDone, setHideDone] = useState({ source: false, harness: false });
+  const [hideVerified, setHideVerified] = useState(true);
+  const [filters, setFilters] = useState({});
+  const [log, setLog] = useState('');
+  const [detail, setDetail] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async (silent) => {
+    if (!workspace) return;
+    if (!silent) setLoading(true);
+    try {
+      const r = await api('/api/ledger?workspace=' + encodeURIComponent(workspace));
+      if (r?.ok) setView(r);
+      else if (!silent) setLog(t('读取账本失败：') + (r?.error || ''));
+    } catch (e) {
+      if (!silent) setLog(t('读取账本失败：') + e.message);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  useEffect(() => { if (open && workspace) load(false); }, [open, workspace]);
+  useEffect(() => { if (open) setTab(initialTab || 'unknown'); }, [open, initialTab]);
+
+  const entries = view?.entries || [];
+  const filteredEntries = entries.filter(e => {
+    const q = (filters.q || '').trim().toLowerCase();
+    const type = filters.type || '';
+    const status = filters.status || '';
+    const level = filters.level || '';
+    const kind = filters.kind || '';
+    const tabBase = tab === 'unknown' ? e.isFinding && !e.triaged
+      : tab === 'source' ? e.isFinding && e.triaged && (e.effectiveTarget || '').toLowerCase() === 'source'
+      : tab === 'harness' ? e.isFinding && e.triaged && (e.effectiveTarget || '').toLowerCase() === 'harness'
+      : tab === 'security' ? !e.regression && e.isSecurityEntry
+      : tab === 'memory' ? e.memory
+      : tab === 'verifymanual' ? e.regression && !e.isPuppetVerify
+      : tab === 'verifypuppet' ? e.regression && e.isPuppetVerify
+      : false;
+    if (!tabBase) return false;
+    if ((tab === 'source' || tab === 'harness') && hideDone[tab] && !status && e.status === 'done') return false;
+    const verify = tab === 'verifymanual' || tab === 'verifypuppet';
+    if (verify && hideVerified && !status && e.verifyClosed) return false;
+    if (type && tab !== 'security' && tab !== 'memory' && !verify && (e.objectKind || 'other').toLowerCase() !== type) return false;
+    if (status) {
+      const actual = verify ? e.verifyState : e.status || 'open';
+      if ((actual || '').toLowerCase() !== status.toLowerCase()) return false;
+    }
+    if (kind) {
+      if (kind === 'state:gated') { if (!e.verifyVersion) return false; }
+      else {
+        const sep = kind.indexOf(':');
+        const head = sep < 0 ? kind : kind.slice(0, sep);
+        const key = sep < 0 ? '' : kind.slice(sep + 1);
+        const actual = head === 'gate' ? (e.verifyGate || '') : (e.verifyKind || '');
+        if ((actual || '').toLowerCase() !== key.toLowerCase()) return false;
+      }
+    }
+    if (level) {
+      const grade = e.isSecurityEntry ? (e.security || '').toLowerCase() : (e.severity || 'info').toLowerCase();
+      if (grade !== level.toLowerCase()) return false;
+    }
+    if (q) {
+      const text = [e.id, e.summary, e.evidence, e.suggestion, e.note].join(' ').toLowerCase();
+      if (!text.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const groups = useMemo(() => {
+    const findings = entries.filter(e => e.isFinding);
+    const verifyAll = entries.filter(e => e.regression);
+    return {
+      unknown: findings.filter(e => !e.triaged),
+      source: findings.filter(e => e.triaged && (e.effectiveTarget || '').toLowerCase() === 'source'),
+      harness: findings.filter(e => e.triaged && (e.effectiveTarget || '').toLowerCase() === 'harness'),
+      security: entries.filter(e => !e.regression && e.isSecurityEntry),
+      memory: entries.filter(e => e.memory),
+      verifyAll,
+      verifymanual: verifyAll.filter(e => !e.isPuppetVerify && !(hideVerified && e.verifyClosed)),
+      verifypuppet: verifyAll.filter(e => e.isPuppetVerify && !(hideVerified && e.verifyClosed))
+    };
+  }, [entries, hideVerified]);
+
+  const tabPending = list => list.filter(e => ['open', 'processing', null, undefined].includes(e.status)).length;
+  const tabLabel = (def, list) => t(def.label) + ' ' + tabPending(list) + '/' + list.length;
+
+  const verify = tab === 'verifymanual' || tab === 'verifypuppet';
+  const visiblePicked = filteredEntries.filter(e => picked[e.id]);
+  const ids = visiblePicked.map(e => e.id);
+  const allPicked = filteredEntries.length > 0 && filteredEntries.every(e => picked[e.id]);
+
+  const setFilter = patch => setFilters(f => ({ ...f, ...patch }));
+  const togglePick = (id, on) => setPicked(p => { const n = { ...p }; if (on) n[id] = true; else delete n[id]; return n; });
+  const selectAll = () => {
+    if (allPicked) setPicked({});
+    else { const n = {}; filteredEntries.forEach(e => { n[e.id] = true; }); setPicked(n); }
+  };
+
+  const doAction = async (action, extra = {}, okText) => {
+    if (busy) return;
+    if (['delete', 'reset', 'retarget', 'manual', 'verifyset', 'verifypass', 'memorystate'].includes(action) && ids.length === 0) {
+      return message.warning(t('没有勾选条目'));
+    }
+    setBusy(true);
+    try {
+      const r = await post('/api/ledger/action', { workspace, action, ids, ...extra });
+      if (r?.view) setView(r.view);
+      setPicked({});
+      if (r?.skipped > 0) message.warning(tf('跳过被冻结的 {n} 条（换版目标未达标）', { n: r.skipped }));
+      if (okText) setLog(okText);
+      return r;
+    } catch (e) {
+      message.error(t('操作失败：') + e.message);
+      setLog(t('操作失败：') + e.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onAction = async action => {
+    if (action === 'cleanup') {
+      const target = tab === 'harness' ? 'harness' : 'source';
+      const rows = tab === 'harness' ? groups.harness.filter(e => e.status === 'done') : groups.source.filter(e => e.status === 'done');
+      if (rows.length === 0) return message.info(t('本栏没有已处理条目'));
+      const c = await new Promise(resolve => setDialog({
+        kind: 'confirm', title: t('清理已处理'), message: tf('把「{tab}」栏的 {n} 条已处理条目清理（标记删除并隐去）？', { tab: target === 'harness' ? 'Harness' : t('源码'), n: rows.length }),
+        resolve: v => { setDialog(null); resolve(v); }, okText: t('清理'), danger: true
+      }));
+      if (!c) return;
+      const r = await doAction('cleanup', { target });
+      if (r) setLog(tf('已清理 {n} 条已处理', { n: r.done || 0 }));
+      return;
+    }
+    if (action === 'delete') {
+      if (ids.length === 0) return message.warning(t('没有勾选条目'));
+      const c = await new Promise(resolve => setDialog({
+        kind: 'confirm', title: t('删除'), message: tf('删除选中的 {n} 条 findings？（只记为已删除并从列表隐去，账本原文保留）', { n: ids.length }),
+        resolve: v => { setDialog(null); resolve(v); }, okText: t('删除'), danger: true
+      }));
+      if (!c) return;
+      const r = await doAction('delete');
+      if (r) setLog(tf('已删除 {n} 条', { n: ids.length }));
+      return;
+    }
+    if (action === 'reset') {
+      if (ids.length === 0) return message.warning(t('没有勾选条目'));
+      const c = await new Promise(resolve => setDialog({
+        kind: 'confirm', title: t('重置为未分诊'), message: tf('把选中的 {n} 条重置为未分诊（回到未分诊栏重新分诊）？', { n: ids.length }),
+        resolve: v => { setDialog(null); resolve(v); }, okText: t('确定')
+      }));
+      if (!c) return;
+      const r = await doAction('reset');
+      if (r) setLog(tf('已重置 {n} 条为未分诊', { n: ids.length }));
+      return;
+    }
+    if (action === 'retarget') {
+      const target = tab === 'source' ? 'harness' : 'source';
+      if (ids.length === 0) return message.warning(t('没有勾选条目'));
+      const r = await doAction('retarget', { target });
+      if (r) setLog(tf('已调整 {n} 条分类', { n: ids.length }));
+      return;
+    }
+    if (action === 'manualsource' || action === 'manualharness') {
+      if (ids.length === 0) return message.warning(t('没有勾选条目'));
+      const r = await doAction('manual', { target: action === 'manualharness' ? 'harness' : 'source' });
+      if (r) setLog(tf('已手动分诊 {n} 条', { n: ids.length }));
+      return;
+    }
+    if (action === 'verifypass') {
+      if (ids.length === 0) return message.warning(t('没有勾选要核验的条目'));
+      const r = await doAction('verifypass');
+      if (r) setLog(tf('核验通过 {n} 条', { n: ids.length - (r.skipped || 0) }));
+      return;
+    }
+    if (action === 'verifyfail') {
+      if (ids.length === 0) return message.warning(t('没有勾选要标记未通过的条目'));
+      const reason = await new Promise(resolve => setDialog({
+        kind: 'input', title: t('核验未通过'), placeholder: t('核验未通过原因'),
+        resolve: v => { setDialog(null); resolve(v); }, okText: t('确定')
+      }));
+      if (reason === null) return;
+      const r = await doAction('verifyfail', { reason: (reason || '').trim() || '未说明' });
+      if (r) setLog(tf('核验未通过 {n} 条，已为每条新建源码问题', { n: ids.length - (r.skipped || 0) }));
+      return;
+    }
+    if (action === 'verifymanual' || action === 'verifypuppet') {
+      if (ids.length === 0) return message.warning(t('没有勾选要分类的条目'));
+      const r = await doAction('verifyset', { verify: action === 'verifymanual' ? 'manual' : 'puppet' });
+      if (r) setLog(tf('已分类 {n} 条核验项', { n: ids.length - (r.skipped || 0) }));
+      return;
+    }
+    if (action === 'verifyversion') {
+      if (ids.length === 0) return message.warning(t('没有勾选要设置换版目标版本的条目'));
+      const version = await new Promise(resolve => setDialog({
+        kind: 'input', title: t('设置换版目标版本号'), placeholder: t('换版目标版本号占位'),
+        resolve: v => { setDialog(null); resolve(v); }, okText: t('确定')
+      }));
+      if (version === null) return;
+      const v = (version || '').trim();
+      const r = await doAction('verifyversion', { version: v });
+      if (r) setLog(v ? tf('已设置换版目标版本号 {v}', { v }) : t('已清除换版目标版本号'));
+      return;
+    }
+    if (action === 'memoryexpire' || action === 'memoryrestore') {
+      if (ids.length === 0) return message.warning(t('没有勾选记忆条目'));
+      const r = await doAction('memorystate', { status: action === 'memoryexpire' ? 'expired' : 'open' });
+      if (r) setLog(action === 'memoryexpire' ? tf('已标记过期 {n} 条', { n: ids.length }) : tf('已恢复有效 {n} 条', { n: ids.length }));
+      return;
+    }
+    if (action === 'detail') {
+      const rows = visiblePicked.length > 0 ? visiblePicked : filteredEntries;
+      if (rows.length === 0) return message.info(t('没有可看详情的条目'));
+      setDetail(ledgerEntryText(visiblePicked.length > 0 ? visiblePicked : rows.slice(0, 1)));
+      return;
+    }
+    if (action === 'refresh') {
+      await load(false);
+      setLog(t('已刷新'));
+    }
+  };
+
+  const f = filters;
+  const typeOptions = [
+    { value: '', label: t('全部类型') },
+    ...['prompt', 'skill', 'rule', 'limit', 'guard', 'code', 'other'].map(v => ({ value: v, label: v }))
+  ];
+  const statusOptionsFor = () => {
+    if (tab === 'memory') return [{ value: '', label: t('全部状态') }, { value: 'open', label: t('有效') }, { value: 'expired', label: t('已过期') }];
+    if (verify) return [
+      { value: '', label: t('全部状态') }, { value: 'open', label: t('待处置') }, { value: 'processing', label: t('处理中') },
+      { value: 'verify-passed', label: t('已核验') }, { value: 'verify-failed', label: t('未通过') }
+    ];
+    if (tab === 'security') return [
+      { value: '', label: t('全部状态') }, { value: 'open', label: t('待处置') }, { value: 'processing', label: t('处理中') }, { value: 'done', label: t('已处理') }
+    ];
+    return [
+      { value: '', label: t('全部状态') }, { value: 'open', label: t('待处置') }, { value: 'processing', label: t('处理中') },
+      { value: 'dispatched', label: t('已派单') }, { value: 'triaged', label: t('已分诊') }, { value: 'done', label: t('已处理') }
+    ];
+  };
+  const levelOptions = tab === 'security'
+    ? [{ value: '', label: t('全部等级') }, { value: 'high', label: t('高') }, { value: 'medium', label: t('中') }, { value: 'low', label: t('低') }]
+    : [{ value: '', label: t('全部级别') }, { value: 'high', label: 'high' }, { value: 'warn', label: 'warn' }, { value: 'info', label: 'info' }];
+
+  const tabItems = [
+    { key: 'unknown', label: tabLabel(LEDGER_TAB_DEFS[0], groups.unknown) },
+    { key: 'source', label: tabLabel(LEDGER_TAB_DEFS[1], groups.source) },
+    { key: 'harness', label: tabLabel(LEDGER_TAB_DEFS[2], groups.harness) },
+    { key: 'security', label: tabLabel(LEDGER_TAB_DEFS[3], groups.security) },
+    { key: 'verifymanual', label: tabLabel(LEDGER_TAB_DEFS[4], groups.verifymanual) },
+    { key: 'verifypuppet', label: tabLabel(LEDGER_TAB_DEFS[5], groups.verifypuppet) },
+    { key: 'memory', label: tabLabel(LEDGER_TAB_DEFS[6], groups.memory) }
+  ];
+
+  const btn = (label, action, opts = {}) => h(Button, {
+    key: opts.key || label, size: 'small', danger: !!opts.danger, disabled: !!opts.disabled || busy,
+    onClick: () => onAction(action)
+  }, label);
+
+  const toolbar = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '6px 0', borderTop: '1px solid var(--ol-border)' } },
+    h(Button, { size: 'small', onClick: selectAll, disabled: busy }, allPicked ? t('取消全选') : t('全选')),
+    btn(t('删除'), 'delete', { danger: true }),
+    (tab === 'source' || tab === 'harness') ? h(Space, { size: 6 },
+      h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 } },
+        h(Checkbox, { checked: !!hideDone[tab], onChange: e => setHideDone(v => ({ ...v, [tab]: e.target.checked })) }), t('隐藏已处理')),
+      btn(t('清理已处理'), 'cleanup'),
+      btn(t('重置为未分诊'), 'reset'),
+      btn(tab === 'source' ? t('转为Harness方案类') : t('转为源码类'), 'retarget')) : null,
+    tab === 'unknown' ? h(Space, { size: 6 }, btn(t('转为源码类'), 'manualsource'), btn(t('转为Harness方案类'), 'manualharness')) : null,
+    verify ? h(Space, { size: 6 },
+      h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 } },
+        h(Checkbox, { checked: hideVerified, onChange: e => setHideVerified(e.target.checked) }), t('隐藏已核验')),
+      btn(t('核验通过'), 'verifypass'),
+      btn(t('核验未通过'), 'verifyfail'),
+      tab !== 'verifymanual' ? btn(t('分类为人工核验'), 'verifymanual') : null,
+      tab !== 'verifypuppet' ? btn(t('分类为 Puppet 核验'), 'verifypuppet') : null,
+      btn(t('设置换版目标版本号'), 'verifyversion')) : null,
+    tab === 'memory' ? h(Space, { size: 6 }, btn(t('标记过期'), 'memoryexpire'), btn(t('恢复有效'), 'memoryrestore')) : null,
+    btn(t('详情'), 'detail'),
+    btn(t('刷新状态'), 'refresh'),
+    h('div', { style: { flex: 1 } }),
+    tab === 'harness' ? h(Muted, null, t('当前候选集：') + (view?.candidate ? 'v' + view.candidate : t('无'))) : null);
+
+  const filterBar = h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 0' } },
+    h(Input, {
+      size: 'small', allowClear: true, style: { width: 240 },
+      prefix: h(Icon, { name: 'search', size: 13, color: 'var(--ol-muted)' }),
+      placeholder: t('搜索编号 / 摘要 / 证据'), value: f.q || '',
+      onChange: e => setFilter({ q: e.target.value })
+    }),
+    !verify && tab !== 'security' && tab !== 'memory'
+      ? h(Select, { size: 'small', style: { width: 120 }, value: f.type || '', options: typeOptions, onChange: v => setFilter({ type: v || '' }) }) : null,
+    h(Select, { size: 'small', style: { width: 128 }, value: f.status || '', options: statusOptionsFor(), onChange: v => setFilter({ status: v || '' }) }),
+    (tab === 'unknown' || tab === 'source' || tab === 'harness' || tab === 'security')
+      ? h(Select, { size: 'small', style: { width: 128 }, value: f.level || '', options: levelOptions, onChange: v => setFilter({ level: v || '' }) }) : null,
+    verify ? h(Select, {
+        size: 'small', style: { width: 150 }, value: f.kind || '',
+        options: [
+          { value: '', label: t('全部分类') },
+          { value: 'kind:visual', label: t('视觉核验') },
+          { value: 'kind:', label: t('非视觉核验') },
+          { value: 'gate:versiongate', label: t('换版后核验') },
+          { value: 'gate:', label: t('可即刻核验') },
+          { value: 'state:gated', label: t('设了换版目标版本号') }
+        ],
+        onChange: v => setFilter({ kind: v || '' })
+      }) : null,
+    h(Muted, null, tf('显示 {n} / {pool} 条', { n: filteredEntries.length, pool: entries.filter(e => {
+      if (tab === 'unknown') return e.isFinding && !e.triaged;
+      if (tab === 'source') return e.isFinding && e.triaged && (e.effectiveTarget || '').toLowerCase() === 'source';
+      if (tab === 'harness') return e.isFinding && e.triaged && (e.effectiveTarget || '').toLowerCase() === 'harness';
+      if (tab === 'security') return !e.regression && e.isSecurityEntry;
+      if (tab === 'memory') return e.memory;
+      if (tab === 'verifymanual') return e.regression && !e.isPuppetVerify;
+      if (tab === 'verifypuppet') return e.regression && e.isPuppetVerify;
+      return false;
+    }).length })));
+
+  const rows = filteredEntries.map(e => {
+    const level = e.isSecurityEntry ? (e.security || 'medium') : (e.severity || 'info');
+    const levelColor = { high: '#ff4d4f', medium: '#faad14', warn: '#faad14', low: '#1677ff', info: '#8c8c8c' }[level] || '#8c8c8c';
+    const frozen = e.regression && e.frozen;
+    return h('div', {
+      key: e.id,
+      style: {
+        display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 8px',
+        borderBottom: '1px solid var(--ol-border)', fontSize: 12.5, lineHeight: 1.5,
+        background: picked[e.id] ? 'rgba(22,119,255,.07)' : undefined
+      }
+    },
+      h(Checkbox, { checked: !!picked[e.id], onChange: ev => togglePick(e.id, ev.target.checked) }),
+      h('div', { style: { flex: 1, minWidth: 0, cursor: 'pointer' }, onClick: () => setDetail(ledgerEntryText([e])) },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 } },
+          h('span', { style: { fontFamily: 'Consolas, monospace', fontWeight: 600 } }, e.id),
+          h(Tag, { color: levelColor, style: { marginInlineEnd: 0 } }, level),
+          e.objectKind ? h(Tag, { color: 'default', style: { marginInlineEnd: 0 } }, e.objectKind) : null,
+          e.effectiveTarget ? h(Tag, { color: e.triaged ? 'blue' : 'default', style: { marginInlineEnd: 0 } }, t(e.effectiveTarget)) : null,
+          h(Tag, { color: e.status === 'done' || e.regression && e.verifyClosed ? 'green' : e.status === 'processing' ? 'processing' : 'default', style: { marginInlineEnd: 0 } }, ledgerStatusText(e)),
+          e.verifyVersion ? h(Tag, { color: frozen ? '#ff4d4f' : 'gold', style: { marginInlineEnd: 0 } }, '≥ v' + e.verifyVersion + (frozen ? ' · ' + t('冻结') : '')) : null,
+          e.verifyKind === 'visual' ? h(Tag, { style: { marginInlineEnd: 0 } }, t('视觉核验')) : null,
+          e.verifyGate === 'versiongate' ? h(Tag, { style: { marginInlineEnd: 0 } }, t('换版后核验')) : null,
+          h('span', { style: { color: 'var(--ol-muted)', marginLeft: 'auto' } }, e.at || '')),
+        h('div', { style: { marginTop: 2, wordBreak: 'break-word' } }, e.summary || ''),
+        e.note ? h(Muted, { style: { display: 'block' } }, e.note) : null));
+  });
+
+  const tabContent = h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+    filterBar,
+    h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, border: '1px solid var(--ol-border)', borderRadius: 6, overflow: 'auto' } },
+      loading && !view ? h('div', { style: { padding: 24, textAlign: 'center' } }, h(Muted, null, t('读取中…')))
+        : rows.length === 0 ? h('div', { style: { padding: 24, textAlign: 'center' } }, h(Muted, null, t('没有条目')))
+        : rows),
+    toolbar);
+
+  const dialogEl = dialog ? h(Modal, {
+    open: true, title: dialog.title,
+    onCancel: () => dialog.resolve(dialog.kind === 'confirm' ? false : null),
+    footer: [
+      h(Button, { key: 'cancel', onClick: () => dialog.resolve(dialog.kind === 'confirm' ? false : null) }, t('取消')),
+      h(Button, {
+        key: 'ok', type: 'primary', danger: !!dialog.danger,
+        onClick: () => dialog.resolve(dialog.kind === 'input' ? (dialog.value || '') : true)
+      }, dialog.okText || t('确定'))
+    ]
+  },
+    dialog.kind === 'confirm'
+      ? h('div', { style: { lineHeight: 1.6, paddingTop: 6 } }, dialog.message || '')
+      : h(Input, {
+          autoFocus: true, value: dialog.value || '', placeholder: dialog.placeholder || '',
+          onChange: e => setDialog(d => d ? { ...d, value: e.target.value } : d),
+          onPressEnter: () => dialog.resolve(dialog.value || '')
+        })) : null;
+
+  return h(Modal, {
+    open, title: t('记忆账本'), width: 1180, centered: true, footer: null, onCancel: onClose,
+    style: { top: 24 }
+  },
+    h('div', { style: { height: '78vh', display: 'flex', flexDirection: 'column', minHeight: 0 } },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 4 } },
+        h(Muted, { style: { wordBreak: 'break-all' } }, t('工作区：') + (workspace || '—')),
+        h('div', { style: { flex: 1 } }),
+        view?.runningVersion ? h(Muted, null, t('当前运行版本 ') + 'v' + view.runningVersion) : null),
+      h('div', { style: { display: 'flex', alignItems: 'stretch', gap: 2, borderBottom: '1px solid var(--ol-border)', flex: 'none', overflowX: 'auto' } },
+        tabItems.map(it => h('button', {
+          key: it.key, type: 'button',
+          onClick: () => { setTab(it.key); setPicked({}); },
+          style: {
+            border: 'none', background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', flex: 'none',
+            padding: '8px 10px', fontSize: 12.5, color: tab === it.key ? 'var(--ol-accent)' : 'var(--ol-text)',
+            fontWeight: tab === it.key ? 600 : 400,
+            borderBottom: tab === it.key ? '2px solid var(--ol-accent)' : '2px solid transparent'
+          }
+        }, it.label))),
+      tabContent,
+      h('div', { style: { minHeight: 20, paddingTop: 4, fontSize: 12, color: 'var(--ol-muted)' } }, log || '')),
+    detail != null ? h(Modal, {
+      open: true, title: t('详情'), width: 680, onCancel: () => setDetail(null),
+      footer: h(Button, { type: 'primary', onClick: () => setDetail(null) }, t('关闭'))
+    }, h('pre', { className: 'ol-tools', style: { maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap', margin: '8px 0 0' } }, detail)) : null,
+    dialogEl);
 }
 
 // ---------------- Loop ----------------
@@ -4138,7 +5795,7 @@ function HarnessModeRow({ workspace, onMode }) {
         : t('没有待评估的候选包')) : null);
 }
 
-function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
+function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onOpenLedger }) {
   const [workspace, setWorkspace] = useState(localStorage.getItem('openloop.workspace') || defaultWorkspace || '');
   const [ledger, setLedger] = useState('');
   const [skills, setSkills] = useState([]);
@@ -4271,7 +5928,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
             disabled: evolve?.state !== 'running',
             onClick: () => post('/api/loop/evolve/stop', { workspace: workspace.trim() }).catch(e => message.error(e.message))
           }, t('停止')),
-          h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
+          h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)' } },
             h(Switch, {
               size: 'small', checked: !!evolve?.autoEnabled,
               onChange: async enabled => {
@@ -4364,9 +6021,9 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
             disabled: iteration?.state !== 'running',
             onClick: () => post('/api/loop/iteration/stop', {}).catch(e => message.error(e.message))
           }, t('停止')),
-          h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
+          h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)' } },
             h(Switch, { size: 'small', checked: shellIncluded, onChange: setShellIncluded }), t('连壳')),
-          h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#8c8c8c' } },
+          h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)' } },
             t('形态'),
             h(Select, {
               size: 'small', style: { width: 200 }, value: publishMode, onChange: setPublishMode,
@@ -4383,7 +6040,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
 
     h('div', {
       style: {
-        width: 320, flex: 'none', borderLeft: '1px solid #f0f0f0', background: '#fff',
+        width: 320, flex: 'none', borderLeft: '1px solid var(--ol-border)', background: 'var(--ol-surface)',
         padding: 12, display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0
       }
     },
@@ -4403,6 +6060,7 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen }) {
                 + (s.waiting > 0 ? tf(' · 后台 {n}', { n: s.waiting }) : '')
                 + (s.collabWaiting > 0 ? tf(' · 协作 {n}', { n: s.collabWaiting }) : ''))))),
       h(Muted, { style: { marginTop: 8 } }, t('账本')), h('div', null, ledger || '—'),
+      h(Button, { size: 'small', style: { marginTop: 4 }, onClick: () => onOpenLedger && onOpenLedger(workspace.trim(), 'harness') }, t('打开记忆账本')),
       h(Muted, { style: { marginTop: 8 } }, t('技能')), h('div', null, skills.length ? skills.length + t(' 个启用') : t('（无）')),
       skills.length ? h('pre', { className: 'ol-tools', style: { maxHeight: 240 } }, skills.join('\n')) : null));
 }
@@ -4462,7 +6120,7 @@ function PuppetPage({ host, agent, onOpenSession }) {
 
   const messages = sheet.messages || [];
   const head = h('div', {
-    style: { flex: 'none', padding: '8px 16px', borderBottom: '1px solid #f0f0f0', display: 'flex', gap: 12, alignItems: 'center' }
+    style: { flex: 'none', padding: '8px 16px', borderBottom: '1px solid var(--ol-border)', display: 'flex', gap: 12, alignItems: 'center' }
   },
     h('span', { style: { fontWeight: 600 } }, 'Puppet · ' + (host || '@A') + (agent ? ' · ' + agent : '')),
     h(Muted, null, (sheet.hosts ? t('在线 ') + sheet.hosts : t('没有可用的留言板')) + ' · ' + messages.length + t(' 条留言')),
@@ -4479,7 +6137,7 @@ function PuppetPage({ host, agent, onOpenSession }) {
               h('div', { className: 'ol-body' },
                 user ? (m.text || '') : ((m.agentId || '') + ' ' + tag + '\n\n' + (m.text || '')))));
         }));
-  const composer = h('div', { style: { flex: 'none', padding: '4px 16px 10px', borderTop: '1px solid #f0f0f0' } },
+  const composer = h('div', { style: { flex: 'none', padding: '4px 16px 10px', borderTop: '1px solid var(--ol-border)' } },
     h(Input.TextArea, {
       value: text, onChange: e => setText(e.target.value), autoSize: { minRows: 2, maxRows: 6 },
       placeholder: t('PuppetChatHint'),
@@ -4554,25 +6212,25 @@ async function capturePage(region) {
 const SettingRow = ({ label, children, compact }) => h('div', {
   style: { display: 'grid', gridTemplateColumns: '88px 1fr', alignItems: 'center', gap: 10, marginBottom: compact ? 4 : 10 }
 },
-  h('div', { style: { fontSize: 13, color: '#595959' } }, label),
+  h('div', { style: { fontSize: 13, color: 'var(--ol-text)' } }, label),
   h('div', { style: { minWidth: 0 } }, children));
 
 const SettingHint = ({ children, warn, compact }) => h('div', {
-  style: { fontSize: compact ? 11 : 12, color: warn ? '#ff4d4f' : '#8c8c8c', margin: compact ? '-2px 0 8px 98px' : '-4px 0 12px 98px' }
+  style: { fontSize: compact ? 11 : 12, color: warn ? 'var(--ol-error)' : 'var(--ol-muted)', margin: compact ? '-2px 0 8px 98px' : '-4px 0 12px 98px' }
 }, children);
 
 const SwitchRow = ({ label, checked, onChange, hint, warn, disabled, compact }) => h('div', null,
   h(SettingRow, { label, compact },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
       h(Switch, { checked: !!checked, disabled: !!disabled, onChange }),
-      hint ? h('span', { style: { fontSize: compact ? 11 : 12, color: warn ? '#ff4d4f' : '#8c8c8c' } }, hint) : null)));
+      hint ? h('span', { style: { fontSize: compact ? 11 : 12, color: warn ? 'var(--ol-error)' : 'var(--ol-muted)' } }, hint) : null)));
 
 const blankProvider = () => ({
   name: 'OpenRouter', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1',
   hasKey: false, key: null, models: []
 });
 
-function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
+function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiConfig, picking, tabs = [] }) {
   const [loaded, setLoaded] = useState(null);
   const [draft, setDraft] = useState(null);
   const [tab, setTab] = useState('general');
@@ -4580,7 +6238,7 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
   const [providerIndex, setProviderIndex] = useState(0);
   const [modelInput, setModelInput] = useState('');
   const [propsModel, setPropsModel] = useState(null);
-  const [propsDraft, setPropsDraft] = useState({ name: '', contextLimit: 0, callsPerMinute: 0 });
+  const [propsDraft, setPropsDraft] = useState({ name: '', contextLimit: 0, callsPerMinute: 0, type: '' });
   const [providerStatus, setProviderStatus] = useState('');
   const [skills, setSkills] = useState({ root: '', rows: [], error: '' });
   const [skillScope, setSkillScope] = useState('project');
@@ -4848,7 +6506,8 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
     setPropsDraft({
       name: p?.name || '',
       contextLimit: p?.contextLimit || 0,
-      callsPerMinute: p?.callsPerMinute || 0
+      callsPerMinute: p?.callsPerMinute || 0,
+      type: p?.type || ''
     });
     setPropsModel(id);
   };
@@ -4860,9 +6519,11 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
       modelProps: {
         ...(d.modelProps || {}),
         [key]: {
+          ...(d.modelProps?.[key] || {}),
           name: propsDraft.name.trim(),
           contextLimit: propsDraft.contextLimit || 0,
-          callsPerMinute: propsDraft.callsPerMinute || 0
+          callsPerMinute: propsDraft.callsPerMinute || 0,
+          type: propsDraft.type || ''
         }
       }
     }));
@@ -4927,13 +6588,13 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
   const general = [
     h(SettingRow, { key: 'lang', label: t('语言') },
       h(Select, {
-        value: draft.language || '', style: { maxWidth: 240 },
+        value: draft.language || '', style: { width: 'calc(100% - 240px)', minWidth: 180 },
         onChange: v => patch({ language: v }),
         options: [{ value: '', label: t('跟随系统') }, { value: 'zh', label: t('中文') }, { value: 'en', label: 'English' }]
       })),
     h(SettingRow, { key: 'theme', label: t('主题色') },
       h(Select, {
-        value: draft.theme || 'light', style: { maxWidth: 240 },
+        value: draft.theme || 'light', style: { width: 'calc(100% - 240px)', minWidth: 180 },
         onChange: v => patch({ theme: v }),
         options: [{ value: 'light', label: t('浅色') }, { value: 'dark', label: t('深色') }, { value: 'grayblue', label: t('灰蓝') }]
       })),
@@ -4947,10 +6608,21 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
       onChange: v => patch({ thinkingExpandedByDefault: v }),
       hint: t('新会话默认展开「思考与工具过程」')
     }),
+    h(SettingRow, { key: 'stream', label: t('流式输出样式') },
+      h(Select, {
+        value: draft.streamStyle || 'round', style: { width: 'calc(100% - 240px)', minWidth: 180 },
+        onChange: v => patch({ streamStyle: v }),
+        options: [
+          { value: 'round', label: t('按轮 · 工具行在思维区') },
+          { value: 'step', label: t('按步 · 工具行在思维区') },
+          { value: 'step-tools', label: t('按步 · 工具行在正文') }
+        ]
+      })),
+    h(SettingHint, { key: 'stream-hint' }, t('一步 = 一次模型请求；工具行在正文时执行轨迹不再收进折叠区')),
     h(SwitchRow, {
       key: 'wide', label: t('宽模式'), checked: !!draft.wideMode,
       onChange: v => patch({ wideMode: v }),
-      hint: t('聊天区铺满整个宽度，不居中留白；关闭则收窄到工具条排满的宽度并居中留白')
+      hint: t('聊天区铺满整个宽度，不居中留白、滚动条照常；关闭则收窄到工具条排满的宽度并隐藏滚动条')
     }),
     h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。'))
   ];
@@ -5061,13 +6733,13 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
               })))),
       h('div', {
         className: 'ol-scroll',
-        style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
+        style: { height: 320, border: '1px solid var(--ol-border)', borderRadius: 8, padding: 6 }
       },
         !rows.length
           ? h(Muted, { style: { display: 'block', padding: 8, wordBreak: 'break-all' } }, emptyText)
           : rows.map(row => h('div', {
             key: row.id,
-            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid var(--ol-border)' }
           },
             h('div', { style: { minWidth: 0, flex: 1 } },
               h('div', { style: { fontSize: 13 } }, row.id,
@@ -5210,7 +6882,7 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
           h(Button, { disabled: !provider, onClick: addModel }, t('加入'))),
         h('div', {
           className: 'ol-scroll',
-          style: { height: 220, border: '1px solid #f0f0f0', borderRadius: 8, background: '#fafafa', padding: 6 }
+          style: { height: 220, border: '1px solid var(--ol-border)', borderRadius: 8, background: 'var(--ol-secondary)', padding: 6 }
         },
           (provider?.models || []).length === 0
             ? h(Muted, { style: { display: 'block', padding: 8 } }, t('这个提供商还没有模型'))
@@ -5252,13 +6924,13 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
         h(Button, { onClick: installSkill }, t('安装')))),
     h('div', {
       className: 'ol-scroll',
-      style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
+      style: { height: 320, border: '1px solid var(--ol-border)', borderRadius: 8, padding: 6 }
     },
       skills.error ? h(Muted, { style: { display: 'block', padding: 8 } }, skills.error)
         : skillRows.length === 0 ? h(Muted, { style: { display: 'block', padding: 8 } }, t('没有可管理的技能'))
           : skillRows.map(row => h('div', {
             key: row.name,
-            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid var(--ol-border)' }
           },
             h(Switch, { size: 'small', checked: row.enabled, onChange: v => toggleSkill(row, v) }),
             h('div', { style: { minWidth: 0, flex: 1 } },
@@ -5289,13 +6961,13 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
         h(Button, { onClick: loadPlugins }, t('刷新')))),
     h('div', {
       className: 'ol-scroll',
-      style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
+      style: { height: 320, border: '1px solid var(--ol-border)', borderRadius: 8, padding: 6 }
     },
       plugins.error ? h(Muted, { style: { display: 'block', padding: 8 } }, plugins.error)
         : h('div', null,
           builtinRows.map(row => h('div', {
             key: 'builtin-' + row.kind,
-            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid var(--ol-border)' }
           },
             h('div', { style: { minWidth: 0, flex: 1 } },
               h('div', { style: { fontSize: 13 } }, row.name,
@@ -5306,7 +6978,7 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
           pluginRows.length === 0 ? h(Muted, { style: { display: 'block', padding: 8 } }, t('还没有插件'))
             : pluginRows.map(row => h('div', {
             key: row.directory,
-            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid var(--ol-border)' }
           },
             h('div', { style: { minWidth: 0, flex: 1 } },
               h('div', { style: { fontSize: 13 } }, row.name,
@@ -5350,14 +7022,14 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
           h(Button, { onClick: () => loadExtensions(kind) }, t('刷新')))),
       h('div', {
         className: 'ol-scroll',
-        style: { height: 320, border: '1px solid #f0f0f0', borderRadius: 8, padding: 6 }
+        style: { height: 320, border: '1px solid var(--ol-border)', borderRadius: 8, padding: 6 }
       },
         data.error ? h(Muted, { style: { display: 'block', padding: 8 } }, data.error)
           : rows.length === 0
             ? h(Muted, { style: { display: 'block', padding: 8 } }, hook ? t('还没有挂钩') : t('还没有 MCP 服务端'))
             : rows.map(row => h('div', {
               key: row.directory,
-              style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid #f5f5f5' }
+              style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderBottom: '1px solid var(--ol-border)' }
             },
               h('div', { style: { minWidth: 0, flex: 1 } },
                 h('div', { style: { fontSize: 13 } }, row.name,
@@ -5374,7 +7046,14 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
     ];
   };
 
-  return h('div', null,
+  const tabMeta = [
+    ['general', t('普通')], ['security', t('安全')], ['iterate', t('迭代')], ['tools', t('工具')],
+    ['models', t('模型')], ['skills', t('技能')], ['plugins', t('插件')], ['hooks', t('挂钩')],
+    ['mcp', 'MCP'], ['collab', t('协作')], ['ledger', t('账本')]
+  ];
+  const tabLabelOf = key => (tabMeta.find(x => x[0] === key) || [key, key])[1];
+  return h('div', { style: { minHeight: 508, display: 'flex', flexDirection: 'column' } },
+    h('div', { style: { flex: 1, minHeight: 0 } },
     h(Tabs, {
       size: 'small', type: 'card', activeKey: tab, onChange: setTab,
       items: [
@@ -5390,10 +7069,19 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
         { key: 'collab', label: t('协作'), children: h('div', { style: { paddingTop: 12 } }, collab) },
         { key: 'ledger', label: t('账本'), children: h('div', { style: { paddingTop: 12 } }, ledgerPage) }
       ]
-    }),
-    h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 } },
-      h(Button, { onClick: onClose }, t('取消')),
-      h(Button, { type: 'primary', loading: busy, onClick: save }, t('保存'))),
+    })),
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, paddingTop: 8 } },
+      onImprove ? h(Button, {
+        type: 'text', 'data-ol-improve': '1', title: t('改进此页'),
+        style: { width: 34, height: 34, padding: 0, borderRadius: 8 },
+        onClick: () => onImprove(tabLabelOf(tab), tabLabelOf(tab), tabMeta.findIndex(x => x[0] === tab))
+      }, h(Icon, { name: 'improve', size: 17, color: 'var(--ol-muted)' })) : h('span', { style: { width: 34 } }),
+      h('div', { style: { flex: 1 } }),
+      onAiConfig ? h(Button, {
+        style: { width: 148, height: 34 }, onClick: () => onAiConfig(tabLabelOf(tab))
+      }, t('让Agent辅助我配置')) : null,
+      h(Button, { style: { width: 84, height: 34 }, onClick: onClose }, t('取消')),
+      h(Button, { type: 'primary', loading: busy, style: { width: 92, height: 34 }, onClick: save }, t('保存'))),
     h(Modal, {
       open: pluginDraft != null, title: pluginDraft?.directory ? t('编辑插件') : t('添加插件'),
       okText: t('保存'), cancelText: t('取消'), width: 560,
@@ -5498,7 +7186,18 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, tabs = [] }) {
         h(Input, {
           value: String(propsDraft.callsPerMinute || ''), placeholder: t('调用频率限制（次/分，0 表示不限制）'),
           onChange: e => setPropsDraft(p => ({ ...p, callsPerMinute: parseInt(e.target.value, 10) || 0 }))
-        }))));
+        }),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { fontSize: 13, color: 'var(--ol-text)', flex: 'none' } }, t('模型类型')),
+          h(Select, {
+            value: propsDraft.type || '', style: { flex: 1 },
+            onChange: v => setPropsDraft(p => ({ ...p, type: v || '' })),
+            options: [
+              { value: '', label: t('自动（探测）') },
+              { value: 'chat', label: t('文本对话') },
+              { value: 'decision', label: t('决策模型') }
+            ]
+          })))));
 }
 
 function App() {
@@ -5555,8 +7254,19 @@ function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifVersion, setNotifVersion] = useState(0);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [ledgerWorkspace, setLedgerWorkspace] = useState('');
+  const [ledgerTab, setLedgerTab] = useState('unknown');
+  const openLedger = (ws, tab) => {
+    setLedgerWorkspace((ws || caps?.workspace || project || '').trim());
+    setLedgerTab(tab || 'unknown');
+    setLedgerOpen(true);
+  };
   const [newWorkspace, setNewWorkspace] = useState('');
   const [newModel, setNewModel] = useState('');
+  const [newEffort, setNewEffort] = useState('');
+  const [newFreeOnly, setNewFreeOnly] = useState(true);
   const [status, setStatus] = useState('');
 
   const stateRef = useRef({ activeKey, snapshot, sessions, loopSessions, shot, tabs });
@@ -5659,6 +7369,12 @@ function App() {
     ImprovePick.enter(improvePage(), (picked, note) => postDeferredImprove(picked, note), () => setPicking(false));
     setPicking(true);
   };
+  const startImproveFrom = target => {
+    ImprovePick.enter(target,
+      (picked, note) => { setPicking(false); postDeferredImprove(picked, note); },
+      () => setPicking(false));
+    setPicking(true);
+  };
 
 
   // 表格视图与平铺视图的数据：行 = 标签栏上还开着的会话（与 WinForms 的 IsOpenOnTabStrip 同一口径）。
@@ -5710,7 +7426,9 @@ function App() {
   const applySettings = s => {
     pickLanguage(s?.language);
     setLangNow(s?.language || '');
-    setThemeNow(s?.theme || 'light');
+    const themeValue = ['light', 'dark', 'grayblue'].includes(s?.theme) ? s.theme : 'light';
+    document.documentElement.dataset.theme = themeValue;
+    setThemeNow(themeValue);
     setWideMode(!!s?.wideMode);
     THINK_OPEN = !!s?.thinkingExpandedByDefault;
     THINK_STATE.clear();   // 设置变了就以新默认重排：手动点开过的轮次也回到新默认
@@ -5920,6 +7638,9 @@ function App() {
         e.preventDefault();
         setTiledOpen(true);
         setActiveKey('tiled');
+      } else if (e.key === '`' || e.code === 'Backquote') {
+        e.preventDefault();
+        setActiveKey('overview');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -5980,9 +7701,10 @@ function App() {
   const createSession = async () => {
     if (!newWorkspace.trim()) return message.warning(t('先填工作目录'));
     try {
-      const created = await post('/api/sessions', { workspace: newWorkspace.trim(), model: newModel.trim() });
+      const created = await post('/api/sessions', { workspace: newWorkspace.trim(), model: newModel.trim(), effort: newEffort });
       setNewOpen(false);
       setNewModel('');
+      setNewEffort('');
       await reloadSessions();
       await openSession(created.id);
     } catch (e) { message.error(t('新建失败：') + e.message); }
@@ -5991,32 +7713,33 @@ function App() {
   // 主菜单：与 WinForms BuildMainMenu 逐项对齐（顺序、分组、二级单选打勾）。
   // 「在浏览器打开 / 复制 Web 地址 / 退出」只属于桌面壳，Web 版没有对应物，不摆无效入口。
   const check = (label, on) => h('span', null, label,
-    on ? h('span', { style: { marginLeft: 8, color: '#1677ff' } }, '✓') : null);
+    on ? h('span', { style: { marginLeft: 8, color: 'var(--ol-accent)' } }, '✓') : null);
+  const mi = (name, color) => h(Icon, { name, size: 15, color: color || 'var(--ol-text)' });
   const items = [
     // Bot 形态只有一个会话：新建/会话列表/Loop 会话置灰而不隐藏（与 WinForms BuildMainMenu 的 Enabled = !BotMode 同口径）
     ...(caps?.worker ? [
-      { key: 'new', label: t('新建会话…'), disabled: botMode },
-      { key: 'list', label: t('会话列表'), disabled: botMode }
+      { key: 'new', icon: mi('plus'), label: t('新建会话…'), disabled: botMode },
+      { key: 'list', icon: mi('list'), label: t('会话列表'), disabled: botMode }
     ] : []),
-    { key: 'notifications', label: t('通知记录') },
+    { key: 'notifications', icon: mi('bell'), label: t('通知记录') },
     { type: 'divider' },
-    { key: 'loop', label: t('Loop 会话'), disabled: botMode },
+    { key: 'loop', icon: mi('loop'), label: t('Loop 会话'), disabled: botMode },
     { type: 'divider' },
-    { key: 'theme', label: t('主题'), children: [
+    { key: 'theme', icon: mi('theme'), label: t('主题'), children: [
       { key: 'theme-light', label: check(t('浅色'), themeNow === 'light') },
       { key: 'theme-dark', label: check(t('深色'), themeNow === 'dark') },
       { key: 'theme-grayblue', label: check(t('灰蓝'), themeNow === 'grayblue') }
     ] },
-    { key: 'language', label: t('语言'), children: [
+    { key: 'language', icon: mi('language'), label: t('语言'), children: [
       { key: 'lang-auto', label: check(t('跟随系统'), !langNow) },
       { key: 'lang-zh', label: check(t('中文'), langNow === 'zh') },
       { key: 'lang-en', label: check('English', langNow === 'en') }
     ] },
     { type: 'divider' },
-    { key: 'settings', label: t('设置…') },
-    { key: 'improve', label: t('改进此页') },
+    { key: 'settings', icon: mi('settings'), label: t('设置…') },
+    { key: 'improve', icon: mi('improve'), label: t('改进此页') },
     { type: 'divider' },
-    { key: 'about', label: t('关于') }
+    { key: 'about', icon: mi('info', 'var(--ol-muted)'), label: t('关于') }
   ];
 
   const menu = {
@@ -6063,6 +7786,45 @@ function App() {
         running.forEach(id => { if (!next.includes(id)) next.push(id); });
         return next;
       });
+    } else if (key === 'recent5') {
+      const recent = [
+        ...sessions.map(s => ({ key: s.id, at: Date.parse(s.lastActiveAt || '') || 0 })),
+        ...loopSessions.map(s => ({ key: 'loop:' + s.id, at: Date.parse(s.lastActiveAt || s.updatedAt || '') || 0 }))
+      ].sort((a, b) => b.at - a.at).slice(0, 5).map(x => x.key);
+      if (recent.length === 0) return message.info(t('没有会话'));
+      setTabs(prev => {
+        const next = [...prev];
+        recent.forEach(id => { if (!next.includes(id)) next.push(id); });
+        return next;
+      });
+    } else if (key === 'others' || key === 'left' || key === 'right' || key === 'all') {
+      const special = ['grid', 'tiled', 'lineage', 'loop'];
+      if (key === 'all') {
+        setTabs([]);
+        setGridOpen(false); setTiledOpen(false); setLineageOpen(false); setLoopOpen(false);
+        setActiveKey('overview');
+        return;
+      }
+      if (key === 'others') {
+        const keepSession = id && !special.includes(id) && id !== 'overview' ? id : null;
+        setTabs(keepSession ? [keepSession] : []);
+        if (activeKey !== id && activeKey !== 'overview') {
+          if (special.includes(activeKey)) {
+            if (activeKey === 'grid') setGridOpen(false);
+            if (activeKey === 'tiled') setTiledOpen(false);
+            if (activeKey === 'lineage') setLineageOpen(false);
+            if (activeKey === 'loop') setLoopOpen(false);
+          }
+          setActiveKey(keepSession || 'overview');
+        }
+        return;
+      }
+      // 左侧/右侧：以当前页在标签顺序中的位置为准；特殊页面不参与标签序列
+      const pos = tabs.indexOf(id);
+      if (pos < 0) return;
+      const drop = key === 'left' ? tabs.slice(0, pos) : tabs.slice(pos + 1);
+      setTabs(tabs.filter(t => !drop.includes(t)));
+      if (drop.includes(activeKey)) setActiveKey(id);
     } else if (key === 'closenactive') {
       if (sessions.length === 0 && loopSessions.length === 0) return message.warning(t('会话列表还没加载完'));
       const keep = tabs.filter(isRunningTab);
@@ -6093,15 +7855,27 @@ function App() {
         ? [{ key: 'addtile', label: t('加入平铺视图') }, { type: 'divider' }] : []),
       {
         key: 'open-group', label: t('打开'),
-        children: [{ key: 'openactive', label: t('所有活动会话') }]
+        children: [
+          { key: 'openactive', label: t('所有活动会话') },
+          { key: 'recent5', label: t('最近5个会话') }
+        ]
       },
       {
         key: 'close-group', label: t('关闭'),
         children: [
-          ...(id ? [{ key: 'close', label: t('当前页面') }, { type: 'divider' }] : []),
+          ...(id ? [
+            { key: 'close', label: t('当前页面') },
+            { key: 'others', label: t('其他页面') },
+            { key: 'left', label: t('左侧所有页面') },
+            { key: 'right', label: t('右侧所有页面') },
+            { type: 'divider' }
+          ] : []),
           { key: 'closenactive', label: t('所有非活动会话') },
+          { type: 'divider' },
           { key: 'closeworker', label: t('所有 Worker 会话') },
-          { key: 'closeloop', label: t('所有 Loop 会话') }
+          { key: 'closeloop', label: t('所有 Loop 会话') },
+          { type: 'divider' },
+          { key: 'all', label: t('全部页面') }
         ]
       }
     ],
@@ -6160,7 +7934,8 @@ function App() {
     ? []
     : caps?.worker
       ? [
-          { key: 'overview', label: tabLabel(t('会话')), closable: false },
+          { key: 'overview', label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+            h(Icon, { name: 'list', size: 14, color: 'var(--ol-muted)' }), t('会话'))), closable: false },
           // 固定槽位与 MainForm.NormalizeTabOrder 同一顺序：表格/关系/平铺视图固定在最左，其余页签相对顺序不变
           ...(gridOpen ? [{ key: 'grid', label: tabLabel(t('表格视图'), 'grid') }] : []),
           ...(lineageOpen ? [{ key: 'lineage', label: tabLabel(t('关系视图'), 'lineage') }] : []),
@@ -6182,34 +7957,37 @@ function App() {
       shot, setShot, reloadModels, caps,
       activeId: botSession?.id || '',
       base: '/api/sessions', role: 'worker', wide: wideMode,
-      onOpenSession: openSession,
+      onOpenSession: openSession, onOpenLedger: openLedger,
       onModel: (m, e) => botSession?.id && post(`/api/sessions/${botSession.id}/model`, { model: m, effort: e })
     });
   } else if (activeKey === 'overview') {
     page = h(OverviewPage, {
       sessions, loopSessions, puppetSessions, project, setProject,
       onOpen: openSession, onOpenLoop: id => openSession(id, 'loop'), onOpenPuppet: openPuppet,
-      onNew: () => {
+      onOpenLedger: openLedger,
+      onNew: ws => {
         // [Puppet] 页的会话由 agent 自己出现；哨兵不能当工作区传下去
-        setNewWorkspace(project && project !== PUPPET_TAG ? project : (caps?.workspace || ''));
+        setNewWorkspace(ws !== undefined ? ws : (project && project !== PUPPET_TAG ? project : (caps?.workspace || '')));
         setNewOpen(true);
       },
       onNewLoop: newLoopSession,
       onDelete: deleteSession,
-      onSettings: () => setSettingsOpen(true),
+      onImprove: startImprove, picking,
+      onOpenLoopPage: () => { setLoopOpen(true); setActiveKey('loop'); },
       caps
     });
   } else if (activeKey === 'loop') {
     page = h(LoopPage, {
       defaultWorkspace: caps?.workspace || '', shot, setShot,
-      sessions: loopSessions, onOpen: id => openSession(id, 'loop')
+      sessions: loopSessions, onOpen: id => openSession(id, 'loop'), onOpenLedger: openLedger
     });
   } else if (puppetActive) {
     const [host, agent] = activeKey.slice(7).split('|');
     page = h(PuppetPage, { host, agent, onOpenSession: openSession });
   } else if (activeKey === 'grid') {
     page = h(GridPage, {
-      rows: openRows, onOpen: openKey, onStop: stopRow, onWorkspace: openWorkspaceRow
+      rows: openRows, onOpen: openKey, onStop: stopRow, onWorkspace: openWorkspaceRow,
+      onClose: key => closeTab(key)
     });
   } else if (activeKey === 'tiled') {
     page = h(TiledPage, { rows: openRows, drafts, onClose: closeTab, onOpen: openKey });
@@ -6242,21 +8020,29 @@ function App() {
       snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
       activeId, shot, setShot, reloadModels, caps,
       base: activeBase, role: loopActive ? 'loop' : 'worker', wide: wideMode,
-      onOpenSession: openSession,
+      onOpenSession: openSession, onOpenLedger: openLedger,
       onModel: (m, e) => post(`${activeBase}/${activeId}/model`, { model: m, effort: e }),
       onDelete: id => deleteSession(id, loopActive ? 'loop' : 'worker')
     });
   }
 
+  const themeTokens = {
+    light: { colorPrimary: '#1677ff', colorBgContainer: '#ffffff', colorBgLayout: '#f5f5f5', colorBgElevated: '#ffffff', colorBorder: '#e8e8e8', colorBorderSecondary: '#f0f0f0', colorText: '#1f1f1f', colorTextSecondary: '#8c8c8c' },
+    dark: { colorPrimary: '#4096ff', colorBgContainer: '#1f1f1f', colorBgLayout: '#141414', colorBgElevated: '#262626', colorBorder: '#303030', colorBorderSecondary: '#303030', colorText: '#e8e8e8', colorTextSecondary: '#a6a6a6' },
+    grayblue: { colorPrimary: '#3b6ea5', colorBgContainer: '#ffffff', colorBgLayout: '#eef2f6', colorBgElevated: '#ffffff', colorBorder: '#dce3ea', colorBorderSecondary: '#e5ebf1', colorText: '#1f2937', colorTextSecondary: '#6b7280' }
+  }[themeNow] || {};
   return h(ConfigProvider, {
-    theme: { token: { colorPrimary: '#1677ff', borderRadius: 8 } },
+    theme: {
+      algorithm: themeNow === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
+      token: { ...themeTokens, colorBgMask: 'rgba(0, 0, 0, .45)', borderRadius: 8 }
+    },
     button: { autoInsertSpace: false }
   },
-    h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', background: '#f5f6f7' } },
+    h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--ol-page)' } },
       h(TopBar, { menu, onSettings: () => setSettingsOpen(true), onNotifications: () => setNotifOpen(true),
         onImprove: botMode ? null : startImprove, picking }),
       // Bot 形态不显示标签栏（只有一个会话，§5.4）
-      botMode ? null : h('div', { style: { flex: 'none', background: '#fff', padding: '0 12px' } },
+      botMode ? null : h('div', { className: 'ol-tabs-bar' },
         h(Tabs, {
           type: 'editable-card', size: 'small', hideAdd: true,
           activeKey, items: tabItems,
@@ -6279,39 +8065,106 @@ function App() {
           },
           tabBarStyle: { margin: 0 }
         })),
-      h('div', { style: { flex: 1, minHeight: 0, background: '#fff' } }, page),
-      status ? h('div', { style: { position: 'fixed', right: 16, bottom: 8, fontSize: 12, color: '#8c8c8c' } }, status) : null,
+      h('div', { style: { flex: 1, minHeight: 0, background: 'var(--ol-surface)' } }, page),
+      status ? h('div', { style: { position: 'fixed', right: 16, bottom: 8, fontSize: 12, color: 'var(--ol-muted)' } }, status) : null,
       h(Modal, {
-        open: newOpen, title: t('新建会话'), okText: t('创建'), cancelText: t('取消'),
+        open: newOpen, title: t('新建会话'), okText: t('创建'), cancelText: t('取消'), width: 560,
         onOk: createSession, onCancel: () => setNewOpen(false)
       },
         h('div', { style: { display: 'grid', gap: 8 } },
-          h(Input, { value: newWorkspace, onChange: e => setNewWorkspace(e.target.value), placeholder: t('工作目录（绝对路径）') }),
-          h(Input, { value: newModel, onChange: e => setNewModel(e.target.value), placeholder: t('模型，如 opencode/xxx（留空用默认）') }))),
+          h('div', { style: { display: 'grid', gap: 4 } },
+            h('span', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, t('项目')),
+            h(Select, {
+              value: (() => {
+                const known = [...new Set([caps?.workspace || '', ...(sessions || []).map(x => x.workspace || '')].filter(Boolean))];
+                return known.includes(newWorkspace) ? newWorkspace : undefined;
+              })(),
+              placeholder: t('选择已有项目'), allowClear: true,
+              options: [...new Set([caps?.workspace || '', ...(sessions || []).map(x => x.workspace || '')].filter(Boolean))]
+                .map(ws => ({ value: ws, label: baseName(ws) + '  ·  ' + ws })),
+              onChange: v => setNewWorkspace(v || '')
+            }),
+            h(Input, { value: newWorkspace, onChange: e => setNewWorkspace(e.target.value), placeholder: t('工作目录（绝对路径）') })),
+          h('div', { style: { display: 'grid', gap: 4 } },
+            h('span', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, t('模型')),
+            h(Select, {
+              value: newModel || undefined, allowClear: true, showSearch: true, optionFilterProp: 'label',
+              placeholder: t('留空用默认'), style: { width: '100%' },
+              options: (models || []).filter(m => !newFreeOnly || m.free).map(m => ({ value: m.id, label: m.name || m.id })),
+              onChange: v => setNewModel(v || '')
+            })),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+            h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)' } },
+              h(Switch, { size: 'small', checked: newFreeOnly, onChange: setNewFreeOnly }), t('只看免费')),
+            h(Select, {
+              value: newEffort, style: { width: 110 }, onChange: v => setNewEffort(v),
+              options: [{ value: '', label: t('自动') }, { value: 'low', label: t('低') },
+                { value: 'medium', label: t('中') }, { value: 'high', label: t('高') }]
+            })))),
       h(Modal, {
-        open: settingsOpen, title: t('设置'), width: 960, footer: null,
+        open: settingsOpen, title: t('设置'), width: 820, footer: null, centered: true, style: { top: 0, paddingBottom: 0 },
         onCancel: () => setSettingsOpen(false), destroyOnClose: true
       },
-        h(SettingsPanel, { caps, onClose: () => setSettingsOpen(false), onLanguage: pickLanguage, onSettings: applySettings, tabs })),
+        h(SettingsPanel, { caps, onClose: () => setSettingsOpen(false), onLanguage: pickLanguage, onSettings: applySettings,
+          onImprove: startImproveFrom, picking,
+          onAiConfig: pageLabel => {
+            setSettingsOpen(false);
+            postDeferredImprove({ kind: '设置页 Tab', name: pageLabel, owner: '设置窗体', path: 'App → 设置 → 标签页 [' + pageLabel + ']' }, '');
+          },
+          tabs })),
       h(Modal, {
-        open: notifOpen, title: t('通知记录'), width: 640, footer: null,
+        open: notifOpen, title: t('通知记录'), width: 820,
+        footer: [
+          h(Button, { key: 'clear', danger: true, onClick: () => { notifyLog.length = 0; setNotifVersion(v => v + 1); } }, t('清空')),
+          h(Button, { key: 'close', type: 'primary', onClick: () => setNotifOpen(false) }, t('关闭'))
+        ],
         onCancel: () => setNotifOpen(false)
       },
-        h('div', { style: { maxHeight: 480, overflowY: 'auto', display: 'grid', gap: 6 } },
+        h('div', { style: { maxHeight: 480, overflowY: 'auto' }, 'data-notif-version': notifVersion },
           notifyLog.length === 0
-            ? h(Muted, null, t('还没有通知'))
-            : [...notifyLog].reverse().map((n, i) => h('div', {
-              key: notifyLog.length - i,
-              title: n.session ? t('打开来源会话') : undefined,
-              onClick: n.session ? () => { setNotifOpen(false); openSession(n.session); } : undefined,
-              style: {
-                borderBottom: '1px solid #f0f0f0', paddingBottom: 6,
-                cursor: n.session ? 'pointer' : 'default'
-              }
-            },
-              h('div', { style: { fontSize: 12, color: '#8c8c8c' } },
-                n.at.toLocaleString() + ' · ' + n.kind + (n.source ? ' · ' + n.source : '')),
-              h('div', { style: { fontSize: 13 } }, n.text))))),
+            ? h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('还没有通知') })
+            : h('div', { style: { display: 'grid' } },
+              h('div', {
+                style: { display: 'grid', gridTemplateColumns: '150px 56px 1fr', gap: 8, padding: '6px 4px', borderBottom: '1px solid var(--ol-border)', fontSize: 12, fontWeight: 600, color: 'var(--ol-muted)' }
+              },
+                h('span', null, t('时间')), h('span', null, t('级别')), h('span', null, t('来源会话 / 消息'))),
+              [...notifyLog].reverse().map((n, i) => h(Dropdown, {
+                key: notifyLog.length - i,
+                trigger: ['contextMenu'],
+                menu: {
+                  items: [
+                    { key: 'open', label: t('打开来源会话'), disabled: !n.session },
+                    { key: 'copy', label: t('复制') }
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'open' && n.session) { setNotifOpen(false); openSession(n.session); }
+                    else if (key === 'copy') {
+                      const level = n.kind === 'error' || n.kind === 'warning' ? t('错误') : t('信息');
+                      navigator.clipboard?.writeText([n.at.toLocaleString(), level, n.source || '—', n.text].join('\t'));
+                      message.success(t('已复制'));
+                    }
+                  }
+                }
+              },
+                h('div', {
+                  title: n.session ? t('打开来源会话') : undefined,
+                  onClick: n.session ? () => { setNotifOpen(false); openSession(n.session); } : undefined,
+                  style: {
+                    display: 'grid', gridTemplateColumns: '150px 56px 1fr', gap: 8,
+                    padding: '6px 4px', borderBottom: '1px solid var(--ol-border)',
+                    cursor: n.session ? 'pointer' : 'default'
+                  }
+                },
+                  h('span', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, n.at.toLocaleString()),
+                  h('span', { style: { fontSize: 12, color: n.kind === 'error' ? 'var(--ol-error)' : 'var(--ol-text)' } },
+                    n.kind === 'error' || n.kind === 'warning' ? t('错误') : t('信息')),
+                  h('div', { style: { minWidth: 0 } },
+                    h('div', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, n.source || '—'),
+                    h('div', { style: { fontSize: 13, wordBreak: 'break-word' } }, n.text)))))))),
+      ledgerOpen ? h(LedgerModal, {
+        open: true, workspace: ledgerWorkspace, initialTab: ledgerTab,
+        onClose: () => setLedgerOpen(false)
+      }) : null,
       h(Modal, {
         open: aboutOpen, title: t('关于'), footer: null, onCancel: () => setAboutOpen(false)
       },

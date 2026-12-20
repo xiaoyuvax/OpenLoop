@@ -110,6 +110,10 @@ namespace OpenLoop.App
                     ToolCallLines = t.ToolCallLines,
                     ToolDetails = t.ToolDetails?.ToList() ?? [],
                     TimelineText = t.TimelineText,
+                    ImageRows = t.ImageRows?.Select(r => new ChatImageRow
+                    {
+                        Paths = r.Paths?.ToList() ?? [], Rows = r.Rows, Cols = r.Cols, Caption = r.Caption
+                    }).ToList() ?? [],
                     ToolStepCount = t.ToolStepCount,
                     ModelSteps = t.ModelSteps,
                     ToolTotalMs = t.ToolTotalMs,

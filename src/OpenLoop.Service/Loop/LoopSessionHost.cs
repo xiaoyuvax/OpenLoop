@@ -221,6 +221,7 @@ namespace OpenLoop.Service.Loop
                     SuppressUi = entry.SuppressUi,
                     // 轮内宿主消息（后台回调 / 压缩摘要）随对话落盘：不读回来，重开 Loop 会话后这段回调就整段消失
                     Notes = entry.Notes ?? [],
+                    ImageRows = entry.ImageRows ?? [],
                     // 撤回快照：读回来才能撤回重启前的旧轮（F-5540e2be）
                     Checkpoint = entry.Checkpoint ?? "",
                     Reasoning = entry.Reasoning ?? "",

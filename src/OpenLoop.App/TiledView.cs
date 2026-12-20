@@ -443,6 +443,7 @@ namespace OpenLoop.App
                 FromTile(item, v => v.OpenLinkFromTile(e), l => l.OpenLinkFromTile(e));
             };
             chat.TableAppClicked += (_, e) => FromTile(item, v => v.OpenTableFromTile(e), l => l.OpenTableFromTile(e));
+            chat.ImagePreviewRequested += (_, e) => ImageRowPreview.Show(chat, e);
             // 「工作中…」胶囊的右键菜单（催促 / 让他收尾）：直接弹在方块聊天区上，不把会话挂回标签页
             chat.ThinkingMenuRequested += (_, _) => FromTileMenu(item, chat, v => v.ShowThinkingMenu(chat), l => l.ShowThinkingMenu(chat));
 

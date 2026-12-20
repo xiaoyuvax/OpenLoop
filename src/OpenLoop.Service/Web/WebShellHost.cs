@@ -53,6 +53,8 @@ namespace OpenLoop.Service.Web
         private readonly WebUiHandler _ui;
         private readonly WebPuppet _puppet;
         private readonly SettingsApiHandler _settings;
+        private readonly TargetApiHandler _target;
+        private readonly LedgerApiHandler _ledger;
         private readonly ApiProxyHandler _loopProxy;
         private readonly ApiProxyHandler _workerProxy;
         private readonly Func<string> _loopTarget;
@@ -77,6 +79,8 @@ namespace OpenLoop.Service.Web
             _settings = new SettingsApiHandler(_key, () => _options.Mode == WebShellMode.Bot
                 ? SettingsScope.ForWorkspace(_options.BotWorkspace ?? "")
                 : SettingsScope.Global);
+            _target = new TargetApiHandler(_key);
+            _ledger = new LedgerApiHandler(_key);
             _loopTarget = _options.LoopEndpoint ?? LoopApiClient.Discover;
             _workerTarget = _options.WorkerEndpoint ?? WorkerApiClient.Discover;
             _loopProxy = new ApiProxyHandler(_key, "/api/loop", _loopTarget, "Loop");
@@ -164,9 +168,13 @@ namespace OpenLoop.Service.Web
             if (path.Equals("/api/capabilities", StringComparison.OrdinalIgnoreCase)) return HandleCapabilities(req);
             if (path.StartsWith("/api/puppet", StringComparison.OrdinalIgnoreCase)) return _puppet.HandleApi(req);
             if (_settings.Handle(req)) return true;
+            if (_target.Handle(req)) return true;
+            if (_ledger.Handle(req)) return true;
             if (HandleSettingsSideEffect(req)) return true;
             if (path.Equals("/api/file", StringComparison.OrdinalIgnoreCase)) return HandleFile(req);
             if (path.Equals("/api/finding", StringComparison.OrdinalIgnoreCase)) return HandleFinding(req);
+            if (path.Equals("/api/workspace-permissions", StringComparison.OrdinalIgnoreCase)) return HandleWorkspacePermissions(req);
+            if (path.Equals("/api/open-path", StringComparison.OrdinalIgnoreCase)) return HandleOpenPath(req);
             if (_loopProxy.Handle(req)) return true;
             return _workerProxy.Handle(req);
         }
@@ -338,6 +346,106 @@ namespace OpenLoop.Service.Web
         {
             public string Workspace { get; set; }
             public bool Enabled { get; set; }
+        }
+
+        private sealed class WorkspacePermissionsRequest
+        {
+            public string Workspace { get; set; }
+            public bool? Outside { get; set; }
+            public bool? Sensitive { get; set; }
+            public bool? SecurityReview { get; set; }
+        }
+
+        private sealed class OpenPathRequest
+        {
+            public string Path { get; set; }
+        }
+
+        /// <summary>资源管理器打开工作区/项目路径（仅本机壳可做，Web 浏览器点开路径按钮时调用）。</summary>
+        private bool HandleOpenPath(WebRequest req)
+        {
+            if (!BusAuth.IsAuthorized(req, _key, allowCookie: true)) return NotFound(req);
+            if (!string.Equals(req.Method ?? "GET", "POST", StringComparison.OrdinalIgnoreCase)) return NotFound(req);
+            string raw = ((req.Queries?["path"] ?? "") + "").Trim();
+            var body = ParseBody<OpenPathRequest>(BufferBody(req));
+            if (body != null && !string.IsNullOrWhiteSpace(body.Path)) raw = body.Path.Trim();
+            if (raw.Length == 0) return Bad(req, "path missing");
+            string full;
+            try { full = Path.GetFullPath(raw); } catch { return Bad(req, "invalid path"); }
+            if (!Directory.Exists(full) && !File.Exists(full)) return NotFound(req);
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "\"" + full + "\"",
+                    UseShellExecute = true
+                });
+                return Json(req, new { ok = true, path = full });
+            }
+            catch (Exception ex)
+            {
+                return Bad(req, ex.Message);
+            }
+        }
+
+        /// <summary>会话详情页的三个工作区级开关：审批豁免走 .openloop/permissions.json，安全回顾走工作区 settings.json 覆盖层。</summary>
+        private bool HandleWorkspacePermissions(WebRequest req)
+        {
+            if (!BusAuth.IsAuthorized(req, _key, allowCookie: true)) return NotFound(req);
+            string method = (req.Method ?? "GET").ToUpperInvariant();
+            if (method == "GET")
+            {
+                string ws = (req.Queries?["workspace"] ?? "").Trim();
+                if (ws.Length == 0) return Bad(req, "workspace missing");
+                string full;
+                try { full = Path.GetFullPath(ws); } catch { return Bad(req, "invalid workspace"); }
+                return Json(req, PermissionsView(full));
+            }
+            if (method != "POST") return NotFound(req);
+            var body = ParseBody<WorkspacePermissionsRequest>(BufferBody(req));
+            if (body == null) return Bad(req, "invalid body");
+            string workspace = (body.Workspace ?? "").Trim();
+            if (workspace.Length == 0) return Bad(req, "workspace missing");
+            string path;
+            try { path = Path.GetFullPath(workspace); } catch { return Bad(req, "invalid workspace"); }
+            if (!Directory.Exists(path)) return Bad(req, "workspace not found");
+            try
+            {
+                if (body.Outside.HasValue || body.Sensitive.HasValue)
+                {
+                    var (outside, sensitive) = WorkspacePermissions.Get(path);
+                    WorkspacePermissions.Set(path, body.Outside ?? outside, body.Sensitive ?? sensitive);
+                }
+                if (body.SecurityReview.HasValue)
+                {
+                    var result = SettingsMan.Update(SettingsScope.ForWorkspace(path),
+                        new SettingsPatch().SetScalar("SecurityReview", body.SecurityReview.Value));
+                    if (!result.Ok) return SettingsApiHandler.SaveError(req, result.ErrorKind, result.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                return Bad(req, ex.Message);
+            }
+            return Json(req, PermissionsView(path));
+        }
+
+        private static object PermissionsView(string workspace)
+        {
+            var (outside, sensitive) = WorkspacePermissions.Get(workspace);
+            var global = SettingsMan.Read(SettingsScope.Global);
+            bool globalReview = global.Ok ? global.Value.Values.SecurityReview : AppSettings.Load().SecurityReview;
+            bool review = WorkspaceSettings.Load(workspace)?.SecurityReview ?? globalReview;
+            return new
+            {
+                ok = true,
+                workspace,
+                outside,
+                sensitive,
+                securityReview = review,
+                globalSecurityReview = globalReview
+            };
         }
 
         private bool HandleCapabilities(WebRequest req)

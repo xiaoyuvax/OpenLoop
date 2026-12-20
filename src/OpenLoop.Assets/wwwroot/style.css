@@ -1,17 +1,61 @@
+:root {
+  color-scheme: light;
+  --ol-hover: #f5f5f5;
+  --ol-accent: #1677ff; --ol-accent-hover: #4096ff; --ol-accent-soft: #e6f4ff; --ol-accent-border: #adc6ff;
+  --ol-surface: #ffffff; --ol-page: #f5f5f5; --ol-muted: #8c8c8c; --ol-border: #e8e8e8;
+  --ol-text: #1f1f1f; --ol-secondary: #fafafa; --ol-secondary-text: #5f6e7e;
+  --ol-success: #52c41a; --ol-error: #ff4d4f; --ol-wait: #faad14; --ol-sleep: #e67e22;
+  --ol-loop: #722ed1; --ol-loop-soft: #f9f0ff; --ol-loop-soft-hover: #efdbff; --ol-loop-border: #b37feb;
+  --ol-puppet: #13c2c2;
+  --ol-auto-insert: #ffffe0; --ol-auto-insert-border: #f0e6b0; --ol-auto-insert-text: #614a00;
+  --ol-warn-soft: #fffbe6; --ol-warn-border: #ffe58f;
+  --ol-think-tool: #b8860b; --ol-think-ok: #2e8b57; --ol-think-fail: #8b0000;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ol-hover: #2f2f2f;
+  --ol-accent: #4096ff; --ol-accent-hover: #60aaff; --ol-accent-soft: rgba(64, 150, 255, .16); --ol-accent-border: #2b5a8a;
+  --ol-surface: #1f1f1f; --ol-page: #141414; --ol-muted: #a6a6a6; --ol-border: #303030;
+  --ol-text: #e8e8e8; --ol-secondary: #262626; --ol-secondary-text: #a3aebb;
+  --ol-success: #52c41a; --ol-error: #ff7875; --ol-wait: #faad14; --ol-sleep: #e67e22;
+  --ol-loop: #b37feb; --ol-loop-soft: #2a1f3d; --ol-loop-soft-hover: #3a2b55; --ol-loop-border: #7a55a8;
+  --ol-puppet: #5edbdb;
+  --ol-auto-insert: #463e18; --ol-auto-insert-border: #6b5e24; --ol-auto-insert-text: #e8d98a;
+  --ol-warn-soft: #3a3012; --ol-warn-border: #6b5a1c;
+  --ol-think-tool: #d4a72c; --ol-think-ok: #56b878; --ol-think-fail: #ff7875;
+}
+:root[data-theme="grayblue"] {
+  color-scheme: light;
+  --ol-hover: #f5f8fa;
+  --ol-accent: #3b6ea5; --ol-accent-hover: #5488c2; --ol-accent-soft: #e7eef7; --ol-accent-border: #a9c1dc;
+  --ol-surface: #ffffff; --ol-page: #eef2f6; --ol-muted: #6b7280; --ol-border: #dce3ea;
+  --ol-text: #1f2937; --ol-secondary: #f5f8fa; --ol-secondary-text: #5f6e7e;
+  --ol-success: #52c41a; --ol-error: #dc3c3c; --ol-wait: #faad14; --ol-sleep: #e67e22;
+  --ol-loop: #7c6bb0; --ol-loop-soft: #f1eef8; --ol-loop-soft-hover: #e6e0f3; --ol-loop-border: #a99bcb;
+  --ol-puppet: #26a69a;
+  --ol-auto-insert: #fffde0; --ol-auto-insert-border: #e8dfa6; --ol-auto-insert-text: #5c4a0a;
+  --ol-warn-soft: #fffbe6; --ol-warn-border: #ffe58f;
+  --ol-think-tool: #b8860b; --ol-think-ok: #2e8b57; --ol-think-fail: #8b0000;
+}
+
 html, body, #root { height: 100%; }
 
 body {
   margin: 0;
-  background: #f5f6f7;
+  color: var(--ol-text);
+  background: var(--ol-page);
   font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 
 body ::-webkit-scrollbar { width: 10px; height: 10px; }
-body ::-webkit-scrollbar-thumb { background: #d9d9d9; border-radius: 5px; }
-body ::-webkit-scrollbar-thumb:hover { background: #bfbfbf; }
+body ::-webkit-scrollbar-thumb { background: var(--ol-border); border-radius: 5px; }
+body ::-webkit-scrollbar-thumb:hover { background: var(--ol-muted); }
 body ::-webkit-scrollbar-track { background: transparent; }
 
 .ol-scroll { overflow-y: auto; overflow-x: hidden; }
+/* 窄模式：与 WinForms ChatFlowControl.ScrollBarHidden 同一口径，隐藏滚动条（滚轮仍可滚动） */
+.ol-noscrollbar { scrollbar-width: none; }
+.ol-noscrollbar::-webkit-scrollbar { width: 0; height: 0; }
 
 /* 通知统一落右上角（与 WinForms 壳的 TAlignFrom.TR 同一口径）：
    antd message 默认钉在顶部居中，这里改成右侧贴边、卡片右对齐，正文仍左对齐 */
@@ -28,14 +72,14 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-item {
   display: flex; align-items: center; gap: 8px;
   height: 38px; padding: 0 8px; border-radius: 8px;
-  cursor: pointer; color: rgba(0, 0, 0, .78);
+  cursor: pointer; color: var(--ol-text);
 }
-.ol-item:hover { background: #f5f5f5; }
-.ol-item.active { background: #e6f4ff; color: #1677ff; }
+.ol-item:hover { background: var(--ol-secondary); }
+.ol-item.active { background: var(--ol-accent-soft); color: var(--ol-accent); }
 .ol-avatar {
   width: 24px; height: 24px; border-radius: 6px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
-  background: #1677ff; color: #fff; font-size: 12px; font-weight: 600;
+  background: var(--ol-accent); color: #fff; font-size: 12px; font-weight: 600;
 }
 
 /* 运行中的状态点：呼吸动画，与 WinForms 壳的标签页图标同义 */
@@ -45,35 +89,34 @@ body ::-webkit-scrollbar-track { background: transparent; }
 /* 后台命令正在跑：转圈，与 WinForms 侧栏「后台」页的转圈图标同义 */
 .ol-spin {
   width: 12px; height: 12px; flex: none; border-radius: 50%;
-  border: 2px solid #faad14; border-top-color: transparent;
+  border: 2px solid var(--ol-wait); border-top-color: transparent;
   animation: ol-spin .8s linear infinite;
 }
 @keyframes ol-spin { to { transform: rotate(360deg); } }
 
 /* 会话列表 */
-.ol-table { border: 1px solid #f0f0f0; border-radius: 8px; overflow: hidden; }
+.ol-table { border: 1px solid var(--ol-border); border-radius: 8px; overflow: hidden; }
 .ol-thead, .ol-trow {
   display: flex; align-items: center; gap: 10px;
   padding: 0 12px; height: 44px;
 }
-.ol-thead { background: #fafafa; font-size: 12px; color: #8c8c8c; height: 38px; }
+.ol-thead { background: var(--ol-secondary); font-size: 12px; color: var(--ol-muted); height: 38px; }
 .ol-thead .ol-sortable:first-of-type { flex: 1; }
 .ol-sortable { cursor: pointer; user-select: none; }
-.ol-sortable:hover { color: #1677ff; }
-.ol-trow { border-top: 1px solid #f0f0f0; cursor: pointer; }
-.ol-trow:hover { background: #fafafa; }
+.ol-sortable:hover { color: var(--ol-accent); }
+.ol-trow { border-top: 1px solid var(--ol-border); cursor: pointer; }
+.ol-trow:hover { background: var(--ol-secondary); }
 
 /* 对话：角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再有角色标注 */
-.ol-turn { position: relative; padding: 10px 0; border-bottom: 1px solid #f5f5f5; }
-.ol-turn:last-child { border-bottom: 0; }
+.ol-turn { position: relative; padding: 14px 0; }
 /* 行尾悬停操作（撤回 / 复制本条对话）：与 WinForms ChatActionButton 同一位置（右下角）与外观（24px、悬停浅灰底） */
 .ol-actions { position: absolute; right: 0; bottom: 6px; display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .ol-turn:hover .ol-actions, .ol-actions:focus-within { opacity: 1; pointer-events: auto; }
 .ol-action {
   width: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: 4px; background: transparent; color: #5f6e7e; cursor: pointer;
+  border: 0; border-radius: 4px; background: transparent; color: var(--ol-secondary-text); cursor: pointer;
 }
-.ol-action:hover { background: #f0f2f5; }
+.ol-action:hover { background: var(--ol-secondary); }
 /* 逐轮选择：勾选框贴左，轮次内容跟右（selectMode 开启时） */
 .ol-turnrow { display: flex; gap: 8px; align-items: flex-start; }
 /* 轮次是 flex 项：不给 flex 就按 max-content 收缩，带硬换行的答复比容器窄、贴左留白，长正文又正好铺满。统一撑满行宽，由外层窄模式容器决定边界。 */
@@ -87,24 +130,35 @@ body ::-webkit-scrollbar-track { background: transparent; }
 .ol-eval-tag {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 22px; height: 22px; margin-right: 6px; padding: 0;
-  border: 1px solid #b37feb; border-radius: 50%; background: #f9f0ff; color: #722ed1;
+  border: 1px solid var(--ol-loop-border); border-radius: 50%; background: var(--ol-loop-soft); color: var(--ol-loop);
   cursor: pointer;
 }
-.ol-eval-tag:hover { background: #efdbff; }
+.ol-eval-tag:hover { background: var(--ol-loop-soft-hover); }
 /* 用户消息：整块靠右、宽度不超过一半，文字仍在块内左对齐 */
 .ol-msg-user .ol-body { max-width: 50%; text-align: left; }
-.ol-streaming { margin-top: 2px; color: #5f6e7e; font-size: 12px; }
-.ol-throttled { color: #d97a1a; background: rgba(217, 122, 26, .12); border-radius: 10px; padding: 2px 8px; display: inline-block; cursor: pointer; }
+.ol-streaming {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 28px; padding: 0 10px; margin: 2px 0 0 12px;
+  border-radius: 14px; background: rgba(64, 150, 255, .07);
+  color: var(--ol-secondary-text); font-size: 12px; white-space: nowrap;
+}
+.ol-streaming::before {
+  content: ''; width: 10px; height: 10px; border-radius: 50%; flex: none;
+  border: 2px solid rgba(64, 150, 255, .25); border-top-color: var(--ol-accent);
+  animation: ol-spin .8s linear infinite;
+}
+.ol-streaming.ol-throttled { background: rgba(217, 122, 26, .16); color: #d97a1a; cursor: pointer; }
+.ol-streaming.ol-throttled::before { border-color: rgba(217, 122, 26, .25); border-top-color: #d97a1a; }
 .ol-body {
   white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
-  margin-top: 2px; color: rgba(0, 0, 0, .88);
+  margin-top: 2px; color: var(--ol-text);
 }
 /* 宿主声明类正文（失败原因、护栏收尾、预算/上限、空正文/拦截、停止/中断、压缩进度）
-   统一用强调色与模型正文区分（#5f6e7e = 原「执行失败：」后半段字色，与 WinForms ChatFlow 同一口径） */
-.ol-body.ol-failed { color: #5f6e7e; }
-.ol-body.ol-accent { color: #5f6e7e; }
-.ol-body .ol-notice-head { color: #5f6e7e; font-weight: 600; }
-.ol-body .ol-fail-mark { color: #8b0000; font-weight: 600; }
+   统一用强调色与模型正文区分（var(--ol-secondary-text) = 原「执行失败：」后半段字色，与 WinForms ChatFlow 同一口径） */
+.ol-body.ol-failed { color: var(--ol-secondary-text); }
+.ol-body.ol-accent { color: var(--ol-secondary-text); }
+.ol-body .ol-notice-head { color: var(--ol-secondary-text); font-weight: 600; }
+.ol-body .ol-fail-mark { color: var(--ol-think-fail); font-weight: 600; }
 /* markdown 表格（内联渲染）：与正文留一点间距，宽表格自己横向滚动 */
 .ol-md-table { margin: 8px 0; white-space: normal; }
 .ol-md-table .ant-table { font-size: 12px; }
@@ -120,64 +174,64 @@ h3.ol-md-h { font-size: 15px; }
 h4.ol-md-h, h5.ol-md-h, h6.ol-md-h { font-size: 14px; }
 .ol-md-list { margin: 0 0 8px; padding-left: 22px; }
 .ol-md-list li { margin: 2px 0; }
-.ol-md-code { margin: 8px 0; padding: 8px 10px; background: #f6f8fa; border: 1px solid #f0f0f0; border-radius: 6px; white-space: pre; overflow: auto; font: 12px/1.5 Consolas, monospace; }
-.ol-md-code-inline { padding: 1px 4px; background: #f5f5f5; border-radius: 4px; font: 12px Consolas, monospace; }
-.ol-md-quote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid #d9d9d9; color: #5f6e7e; }
-.ol-md-hr { margin: 10px 0; border: 0; border-top: 1px solid #f0f0f0; }
+.ol-md-code { margin: 8px 0; padding: 8px 10px; background: var(--ol-secondary); border: 1px solid var(--ol-border); border-radius: 6px; white-space: pre; overflow: auto; font: 12px/1.5 Consolas, monospace; }
+.ol-md-code-inline { padding: 1px 4px; background: var(--ol-secondary); border-radius: 4px; font: 12px Consolas, monospace; }
+.ol-md-quote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid var(--ol-border); color: var(--ol-secondary-text); }
+.ol-md-hr { margin: 10px 0; border: 0; border-top: 1px solid var(--ol-border); }
 .ol-md-img { max-width: 100%; border-radius: 4px; }
 .ol-tools {
-  margin: 8px 0 0; padding: 8px 10px; background: #fafafa;
-  border: 1px solid #f0f0f0; border-radius: 8px;
+  margin: 8px 0 0; padding: 8px 10px; background: var(--ol-secondary);
+  border: 1px solid var(--ol-border); border-radius: 8px;
   white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
   font: 12px/1.5 Consolas, monospace; max-height: 320px; overflow: auto;
 }
-.ol-details { margin-top: 8px; }
+.ol-details { margin-top: 10px; }
 /* 折叠头：与 WinForms 同一口径（lblThinking：Microsoft YaHei UI 7.5pt = 10px、ForeDim 灰） */
 .ol-details > summary {
-  cursor: pointer; color: #8c8c8c;
-  font: 10px/1.5 "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer; color: var(--ol-muted);
+  font: 10px/18px "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 /* 思考区正文：与 WinForms ChatFlow 同一口径（ChatMessageRow.GetThinkingFont / ChatThinkingFore）：
-   正文字族、比正文小一号、斜体、弱化字色（浅色主题 #5f6e7e），不铺底色（Web 此前是 Consolas 12px 深色灰底块） */
+   正文字族、比正文小一号、斜体、弱化字色（浅色主题 var(--ol-secondary-text)），不铺底色（Web 此前是 Consolas 12px 深色灰底块） */
 .ol-details pre {
   margin: 6px 0 0; white-space: pre-wrap; word-break: break-word;
-  color: #5f6e7e;
+  color: var(--ol-secondary-text);
   font: italic 12px/1.5 "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   max-height: 260px; overflow: auto;
 }
 /* 思考区里的工具行染色（ChatTextStyler.ApplyThinking 浅色主题）：工具名与方括号琥珀粗体、成功绿、失败深红 */
-.ol-think-tool { color: #b8860b; font-weight: 600; }
-.ol-think-ok { color: #2e8b57; font-weight: 600; }
-.ol-think-fail { color: #8b0000; font-weight: 600; }
+.ol-think-tool { color: var(--ol-think-tool); font-weight: 600; }
+.ol-think-ok { color: var(--ol-think-ok); font-weight: 600; }
+.ol-think-fail { color: var(--ol-think-fail); font-weight: 600; }
 
 /* 协作提示（agent 自动插入的仿用户消息）：淡黄底 + 默认收起，只留一行标题 */
 .ol-turn .ol-notice {
-  margin-top: 0; padding: 6px 10px; background: #ffffe0;
-  border: 1px solid #f0e6b0; border-radius: 8px;
+  margin-top: 0; padding: 6px 10px; background: var(--ol-auto-insert);
+  border: 1px solid var(--ol-auto-insert-border); border-radius: 8px;
 }
-.ol-turn .ol-notice > summary { color: #614a00; }
-.ol-turn .ol-notice pre { background: transparent; color: #614a00; }
+.ol-turn .ol-notice > summary { color: var(--ol-auto-insert-text); }
+.ol-turn .ol-notice pre { background: transparent; color: var(--ol-auto-insert-text); }
 
 /* 审批与排队 */
 .ol-prompt {
   display: flex; gap: 10px; align-items: center;
   margin-top: 10px; padding: 10px 12px;
-  background: #fffbe6; border: 1px solid #ffe58f; border-radius: 8px;
+  background: var(--ol-warn-soft); border: 1px solid var(--ol-warn-border); border-radius: 8px;
 }
 .ol-pending {
   flex: none; display: flex; align-items: center; gap: 8px;
-  padding: 6px 16px; border-top: 1px solid #f0f0f0; overflow: hidden;
+  padding: 6px 16px; border-top: 1px solid var(--ol-border); overflow: hidden;
 }
 .ol-pending-row { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
 
 /* agent 自动插入的排队消息（协作监测汇报）：特殊底色，与用户敲的区分 */
 .ol-pending-row.ol-pending-auto {
-  background: #f0f5ff; border: 1px solid #adc6ff; border-radius: 6px; padding: 0 6px;
+  background: var(--ol-accent-soft); border: 1px solid var(--ol-accent-border); border-radius: 6px; padding: 0 6px;
 }
 /* agent 插入的图标：与队列里的文字同一行高，左侧对齐 */
 .ol-pending-icon { flex: none; font-size: 13px; line-height: 16px; }
 
-.ol-section-title { font-size: 12px; color: #8c8c8c; margin: 12px 0 6px; }
+.ol-section-title { font-size: 12px; color: var(--ol-muted); margin: 12px 0 6px; }
 .ol-section-title:first-child { margin-top: 0; }
 
 /* Puppet Action 清单：字号跟随「思考」区（12px），侧栏窄，默认 14px 太挤 */
@@ -194,7 +248,7 @@ body.ol-picking, body.ol-picking * { cursor: url("data:image/svg+xml;utf8,%3Csvg
 
 .ol-pick-hl {
   position: fixed; z-index: 4000; pointer-events: none;
-  border: 2px solid #1677ff; border-radius: 4px;
+  border: 2px solid var(--ol-accent); border-radius: 4px;
   background: rgba(22, 119, 255, .12);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .9) inset;
   box-sizing: border-box;
@@ -203,7 +257,7 @@ body.ol-picking, body.ol-picking * { cursor: url("data:image/svg+xml;utf8,%3Csvg
   position: fixed; z-index: 4001; pointer-events: none;
   max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 1px 6px; border-radius: 4px; font-size: 12px; line-height: 18px;
-  color: #fff; background: #1677ff;
+  color: #fff; background: var(--ol-accent);
 }
 .ol-pick-bubble {
   position: fixed; z-index: 4002; pointer-events: none;
@@ -212,3 +266,60 @@ body.ol-picking, body.ol-picking * { cursor: url("data:image/svg+xml;utf8,%3Csvg
   font-size: 13px; line-height: 20px; color: #fff; background: rgba(0, 0, 0, .78);
   box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
 }
+
+/* 卡片页签条：浅色同 Surface、深色同 SecondaryBack，激活页签与下方页面同一底色（对齐 WinForms TabStrip） */
+.ol-tabs-bar { flex: none; background: var(--ol-tabbar); padding: 0 10px; }
+:root { --ol-tabbar: #ffffff; }
+:root[data-theme="dark"] { --ol-tabbar: #262626; }
+:root[data-theme="grayblue"] { --ol-tabbar: #ffffff; }
+.ol-tabs-bar .ant-tabs { color: var(--ol-text); }
+.ol-tabs-bar .ant-tabs-nav { margin: 0; }
+.ol-tabs-bar .ant-tabs-nav::before { border-bottom: 0; }
+.ol-tabs-bar .ant-tabs-nav-list { gap: 2px; }
+.ol-tabs-bar .ant-tabs-tab {
+  background: transparent; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 8px 8px 0 0; padding: 7px 14px; margin: 0; height: 40px;
+  color: var(--ol-muted); font-size: 13px; transition: none;
+}
+.ol-tabs-bar .ant-tabs-tab:hover { color: var(--ol-text); }
+.ol-tabs-bar .ant-tabs-tab-active {
+  background: var(--ol-surface); border-color: var(--ol-border); border-bottom-color: var(--ol-surface);
+}
+.ol-tabs-bar .ant-tabs-tab-btn, .ol-tabs-bar .ant-tabs-tab-active .ant-tabs-tab-btn { color: inherit; }
+.ol-tabs-bar .ant-tabs-tab-remove { color: var(--ol-muted); margin-left: 6px; }
+.ol-tabs-bar .ant-tabs-tab-remove:hover { color: var(--ol-error); }
+
+/* 会话总览：与 WinForms SessionOverview 同布局（左 300px 项目栏 + 右工具条 / 路径条 / 五列表格） */
+.ol-project { height: 38px; padding: 0 8px; margin: 2px 0; }
+.ol-project .ol-avatar { width: 28px; height: 28px; font-size: 13px; }
+.ol-item.active, .ol-item.active:hover { background: var(--ol-accent); color: #fff; }
+.ol-foot-btn:hover { background: var(--ol-secondary) !important; }
+.ol-table-flat { border: 0; border-radius: 0; background: var(--ol-secondary); overflow: hidden; }
+.ol-table-flat .ol-thead {
+  height: 42px; background: var(--ol-secondary); color: var(--ol-text);
+  font-size: 13px; font-weight: 600; gap: 10px; padding: 0 14px;
+}
+.ol-table-flat .ol-trow { height: 44px; padding: 0 14px; gap: 10px; border-top: 1px solid var(--ol-border); }
+.ol-table-flat .ol-trow:hover { background: var(--ol-hover); }
+.ol-col-state { width: 72px; flex: none; }
+.ol-col-title { flex: 1; min-width: 0; }
+.ol-col-started { width: 118px; flex: none; font-size: 13px; color: var(--ol-text); }
+.ol-col-steps { width: 56px; flex: none; font-size: 13px; color: var(--ol-text); }
+.ol-thead .ol-col-state, .ol-thead .ol-col-title, .ol-thead .ol-col-started, .ol-thead .ol-col-steps {
+  display: inline-flex; align-items: center; white-space: nowrap;
+}
+.ol-table-flat .ol-thead .ol-col-title { flex: 1; }
+input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--ol-accent); margin: 0; }
+
+.ol-session-head .ant-progress-text { font-size: 9px !important; color: var(--ol-text) !important; }
+.ol-session-head .ant-progress { line-height: 1; }
+
+.ol-details[open] > summary > .ol-expand-hint { display: none; }
+
+/* 工具条里带前缀图标的下拉（模型 / 推理强度）：与 WinForms PrefixSvg 同一位置 */
+.ol-sel-with-icon { position: relative; display: inline-block; }
+.ol-sel-with-icon > span:first-child {
+  position: absolute; left: 9px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; pointer-events: none; z-index: 2;
+}
+.ol-sel-with-icon .ant-select-selector { padding-left: 28px !important; }

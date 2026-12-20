@@ -26,9 +26,9 @@ namespace OpenLoop.App
             Action newSession = null, Action rescanSkills = null, Action openWorkspace = null,
             Action openLogs = null)
         {
-            _base = LoadBaseIcon();
-            _running = LoadBaseIcon();
-            _failed = LoadBaseIcon();
+            _base = LoadBaseIcon(botMode);
+            _running = LoadBaseIcon(botMode);
+            _failed = LoadBaseIcon(botMode);
 
             string tip = string.IsNullOrWhiteSpace(title) ? "OpenLoop" : title;
             _icon = new NotifyIcon
@@ -89,16 +89,21 @@ namespace OpenLoop.App
             }
         }
 
-        private static Icon LoadBaseIcon()
+        private static Icon LoadBaseIcon(bool botMode)
         {
-            try
+            string[] names = botMode
+                ? ["OpenLoop.App.bot.ico", "OpenLoop.App.app.ico"]
+                : ["OpenLoop.App.app.ico"];
+            foreach (var name in names)
             {
-                var stream = typeof(TrayIcon).Assembly
-                    .GetManifestResourceStream("OpenLoop.App.app.ico");
-                if (stream != null) return new Icon(stream);
-            }
-            catch
-            {
+                try
+                {
+                    using var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream(name);
+                    if (stream != null) return new Icon(stream);
+                }
+                catch
+                {
+                }
             }
             return SystemIcons.Application;
         }

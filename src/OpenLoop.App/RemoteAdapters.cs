@@ -1,5 +1,6 @@
 using OpenLoop.Core.Messages;
 using OpenLoop.Service.Loop;
+using OpenLoop.Service.Storage;
 using OpenLoop.Service.Worker;
 
 namespace OpenLoop.App.Remote
@@ -30,6 +31,7 @@ namespace OpenLoop.App.Remote
             _t.Phases?.Select(p => (p.Step, p.StepSpan, p.Thinking, p.Answer)).ToList();
         public IReadOnlyList<(string Text, string Kind, int? Step)> Notes =>
             _t.Notes?.Select(n => (n.Text, n.Kind, n.Step)).ToList() ?? [];
+        public IReadOnlyList<ChatImageRowEntry> ImageRows => _t.ImageRows;
     }
 
     public sealed class WorkerRemoteSnapshot : IRemoteSnapshot
@@ -108,6 +110,7 @@ namespace OpenLoop.App.Remote
             _t.Phases?.Select(p => (p.Step, p.StepSpan, p.Thinking, p.Answer)).ToList();
         public IReadOnlyList<(string Text, string Kind, int? Step)> Notes =>
             _t.Notes?.Select(n => (n.Text, n.Kind, n.Step)).ToList() ?? [];
+        public IReadOnlyList<ChatImageRowEntry> ImageRows => _t.ImageRows;
     }
 
     public sealed class LoopRemoteSnapshot : IRemoteSnapshot, IBypassRevisionSnapshot

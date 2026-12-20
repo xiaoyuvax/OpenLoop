@@ -95,6 +95,7 @@ namespace OpenLoop.Service.Web
                 workspace = settings.Workspace,
                 language = settings.Language,
                 theme = settings.Theme,
+                streamStyle = string.IsNullOrWhiteSpace(settings.StreamStyle) ? "round" : settings.StreamStyle,
                 fullAccess = settings.FullAccess,
                 autoApprove = settings.AutoApprove,
                 allowOutsideWorkspace = settings.AllowOutsideWorkspace,
@@ -219,6 +220,8 @@ namespace OpenLoop.Service.Web
 
             Scalar("Language", body.Language);
             Scalar("Theme", body.Theme);
+            if (body.StreamStyle != null)
+                Scalar("StreamStyle", body.StreamStyle is "round" or "step" or "step-tools" ? body.StreamStyle : "round");
             if (body.WebFetchMode != null) Scalar("WebFetchMode", NormalizeWebFetch(body.WebFetchMode));
             Scalar("ReadFileBoost", body.ReadFileBoost);
             Scalar("ToolOutputCompress", body.ToolOutputCompress);
@@ -913,6 +916,7 @@ namespace OpenLoop.Service.Web
         {
             public string Language { get; set; }
             public string Theme { get; set; }
+            public string StreamStyle { get; set; }
             public string WebFetchMode { get; set; }
             public bool? ReadFileBoost { get; set; }
             public bool? ToolOutputCompress { get; set; }
