@@ -100,6 +100,9 @@ namespace OpenLoop.Core.Store
         /// <summary>一轮 WebFetch 的抓取次数上限：查外部资料密集的任务（库源码、文档比对）8 次很快用满。</summary>
         public const string WebFetches = "limit.web_fetches";
 
+        /// <summary>是否接全局安装的插件（1 = 用，0 = 只用工作区插件）；Worker 与 Loop 同一口径。</summary>
+        public const string GlobalPlugins = "limit.global_plugins";
+
         /// <summary>Puppet 端口池大小（从 9090 起）：正式壳 + 一批 Bot 同时在场时用得上。</summary>
         public const string PuppetPorts = "limit.puppet_ports";
 
@@ -288,6 +291,12 @@ namespace OpenLoop.Core.Store
             },
             new FeatureRecord
             {
+                Id = GlobalPlugins, Kind = "limit", Source = "user", CreatedAt = Now(),
+                Problem = "全局安装的插件工具对所有工作区生效，但有的工作区（如只读检视、评测）不该带进来；写死在装配里没法按工作区启闭。",
+                Payload = J(new { value = 1 })
+            },
+            new FeatureRecord
+            {
                 Id = SilenceSleep, Kind = "limit", Source = "user", CreatedAt = Now(),
                 Problem = "会话运行中长时间没有思维链与工具输出，用户从标签页看不出它可能卡住了。",
                 Payload = J(new { value = DefaultSilenceSleepSeconds })
@@ -383,6 +392,7 @@ namespace OpenLoop.Core.Store
                 Ref(CheckpointInterval, ("value", DefaultCheckpointSeconds)),
                 Ref(EvalSnapshotDays, ("value", DefaultEvalSnapshotDays)),
                 Ref(WebFetches, ("value", DefaultWebFetches)),
+                Ref(GlobalPlugins, ("value", 1)),
                 Ref(SilenceSleep, ("value", DefaultSilenceSleepSeconds)),
                 Ref(SilenceRecover, ("enabled", true), ("after", DefaultSilenceRecoverSeconds), ("max", DefaultMaxSilenceRecoveries)),
                 Ref(StaleProbe, ("enabled", true), ("max", DefaultMaxStaleBatches)),
@@ -496,6 +506,9 @@ namespace OpenLoop.Core.Store
                         break;
                     case PuppetResultLimit:
                         policy.PuppetResultLimit = Number(reference, feature, "value", policy.PuppetResultLimit);
+                        break;
+                    case GlobalPlugins:
+                        policy.GlobalPlugins = Number(reference, feature, "value", policy.GlobalPlugins ? 1 : 0) != 0;
                         break;
                     case OutputTokenRatio:
                         policy.OutputTokenRatio = Real(reference, feature, "value", policy.OutputTokenRatio);

@@ -40,6 +40,11 @@ namespace OpenLoop.Service.Worker
         /// <summary>正文区图片行的落点（ImageRow 工具调用，宿主注入并负责加锁与通知）；null = 不挂该工具。</summary>
         public Action<ChatImageRowEntry> ImageRow { get; set; }
 
+        /// <summary>
+        /// 调查卡（AskUser）的锚点：会话 id 与当前轮下标。null = 不挂该工具（Bot、旁路等没有可插卡的去处）。
+        /// </summary>
+        public Func<(string Id, int Turn)> Survey { get; set; }
+
         /// <summary>会话 id：作为留言板身份（A-会话id）与跨会话协作的依据。</summary>
         public string SessionId { get; set; }
 
@@ -186,7 +191,6 @@ namespace OpenLoop.Service.Worker
             var undo = new FileUndoLog();
             var scope = new WorkspaceScope(workspace, fullAccess ? [] : null, fullAccess, allowed: WorkerScopeRules.Allowed) { Undo = undo };
             var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath);
-            using var plugins = PluginCatalog.Load(workspace);
             string checkpoint = Snapshots.Create(workspace, "worker");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);
 
@@ -197,6 +201,8 @@ namespace OpenLoop.Service.Worker
             var features = payload?.Features ?? new Dictionary<string, FeatureRecord>();
             var policy = FeatureCatalog.PolicyFrom(activation, features);
             var rules = FeatureCatalog.RulesFrom(activation, features);
+            // 插件与 Loop 同一份装配：工作区插件总在，全局插件看账本 limit.global_plugins
+            using var plugins = PluginCatalog.For(workspace, policy);
             IReadOnlyList<SkillInfo> skills = [];
             IReadOnlyList<string> skillProblems = [];
             if (activation != null)
@@ -238,6 +244,8 @@ namespace OpenLoop.Service.Worker
                     .Concat(Media.ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
                     .Concat(Media.ImageRowTool.For(workspace, request.ImageRow))
+                    // 调查卡：模型要用户拍板时插一张（锚在本会话当前轮之后）
+                    .Concat(WorkerScopeRules.AskUser(workspace, request.Survey))
                     // 本工作区项目的问题记进本工作区账本；OpenLoop 自身的问题走 ReportHost。
                     // 「Agent 问题记账」关闭时整组工具不出现（与系统提示词里的原则一起消失）
                     .Concat(settings.EnableFindings

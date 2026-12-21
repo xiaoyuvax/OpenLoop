@@ -34,7 +34,7 @@
 |---|---|---|
 | 权限边界 | `WorkspaceScope`（单工作区 + 完全许可） | `LoopScope`（源码树读写分离、二进制只读） |
 | 系统提示词 | 无 role（纯任务） | `LoopRolePrompt`（源码负责人角色） |
-| 工具面 | 插件工具、协作工具 | `ToolRegistry.Loop` 证据工具 + LoopApp + 协作 |
+| 工具面 | 另有 `RecordFinding`/`RecordRegression`/`ReportHost`、工作区技能库 `ManageSkill` | 另有 `ReadEvidence`/`MarkFinding`/`SelfHealSources`、全局技能库 `ManageSkill` |
 | 会话 id 前缀 | `A-` | `I-`（会话 id `loop-` 前缀） |
 | 落盘索引 | `chats/index.json` | `loops.json`（Service 侧维护同一形状） |
 

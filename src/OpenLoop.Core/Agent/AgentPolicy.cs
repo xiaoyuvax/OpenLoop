@@ -90,6 +90,12 @@ namespace OpenLoop.Core.Agent
         public int PuppetResultLimit { get; set; } = Tools.ToolText.ModelBytes;
 
         /// <summary>
+        /// 是否把全局安装的插件工具接进本轮（账本 limit.global_plugins，默认用；0 = 只用工作区插件）。
+        /// Worker 与 Loop 同一口径。
+        /// </summary>
+        public bool GlobalPlugins { get; set; } = true;
+
+        /// <summary>
         /// 单次任务的输出 token 总预算 = 上下文窗口 × 这个倍数（思维链 + 正文 + 工具片段合计）。
         /// 刻意给大：长思考不该被一个小上限砍掉，只防「一路吐到几十万字」这种失控。
         /// &lt;=0 表示不设输出预算。

@@ -114,8 +114,8 @@ namespace OpenLoop.Service.Tests
                 };
                 var names = ImageTools.For(Path.GetTempPath(), settings, "seedream-v5-pro", [])
                     .Select(t => t.Name).ToList();
-                Assert.Contains("image_generate", names);
-                Assert.Contains("image_edit", names);
+                Assert.Contains("ImageGenerate", names);
+                Assert.Contains("ImageEdit", names);
 
                 // 空设置 + 隔离插件根：不应注入生图工具
                 Assert.Empty(ImageTools.For(Path.GetTempPath(), new OpenLoop.Service.Config.AppSettings(), "", []));

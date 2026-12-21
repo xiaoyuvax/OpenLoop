@@ -15,7 +15,7 @@ namespace OpenLoop.Core.Eval
         public static readonly IReadOnlySet<string> AllowedTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ReadFile", "WriteFile", "EditFile", "ListDir", "Grep",
-            "WebFetch", "image_generate", "image_edit", "LoopApp"
+            "WebFetch", "ImageGenerate", "ImageEdit", "LoopApp"
         };
 
         /// <summary>工具行形如「 >> Name[args] · 3ms」（原生调用带「 > 」前缀）；取出全部工具名。</summary>

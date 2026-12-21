@@ -39,7 +39,7 @@ namespace OpenLoop.App
             }
             _scale = 1f;
             Rectangle work = anchor.IsEmpty ? Screen.FromControl(this).WorkingArea : Screen.FromRectangle(anchor).WorkingArea;
-            Size size = Cap(FitSize(_image.Size, work), new Size(Math.Min(work.Width, 640), Math.Min(work.Height, 640)));
+            Size size = FitSize(_image.Size, work);
             Point center = new(Location.X + ClientSize.Width / 2, Location.Y + ClientSize.Height / 2);
             ClientSize = size;
             Location = keepCenter
@@ -106,10 +106,12 @@ namespace OpenLoop.App
             ShowCurrent(Rectangle.Empty, keepCenter: true);
         }
 
+        private const float MaxUpscale = 2f;
+
         private static float FitRatio(Size image, Size box)
         {
             if (image.Width <= 0 || image.Height <= 0 || box.Width <= 0 || box.Height <= 0) return 1f;
-            return Math.Min(1f, Math.Min((float)box.Width / image.Width, (float)box.Height / image.Height));
+            return Math.Min(MaxUpscale, Math.Min((float)box.Width / image.Width, (float)box.Height / image.Height));
         }
 
         private static Size FitSize(Size image, Rectangle work)

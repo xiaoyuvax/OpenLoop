@@ -25,12 +25,12 @@ OpenLoop 的目的不是直接指向迭代出一套完美的通用 harness，而
 
 | 角色 | 可执行文件 | 职责 |
 |---|---|---|
-| 壳 | `OpenLoop.exe`（WinForms）／`OpenLoop.Shell`（跨平台 CLI） | 唯一的进程编排者：拉起 A/I、展示界面、执行 stage / 重启 / 回滚 |
-| Worker（A） | `OpenLoop.A` | 会话、工具调用、审批、流式输出、trace；同时提供 Web 界面与 `/api/*` |
-| Loop（I） | `OpenLoop.I` | OpenLoop 自己的 Worker：开发/维护源码（Core/Service、A、I、壳、可迭代组件）、编排二进制迭代；按项目观察、读证据、记录发现、起草考核题、演进工作区 Harness 参数（`/api/loop/*`） |
+| 壳 | `OpenLoop.exe`（WinForms）／`OpenLoop.Shell`（跨平台 CLI） | 唯一的进程编排者：拉起 A/I、展示界面、宿主 Web 界面（静态 `wwwroot`、`/api/*` 代理与设置写）、执行 stage / 重启 / 回滚 |
+| Worker（A） | `OpenLoop.A` | 会话、工具调用、审批、流式输出、trace；提供业务 API（`/api/*`）与 Puppet 通道（`/agent/*`） |
+| Loop（I） | `OpenLoop.I` | OpenLoop 自己的 Worker：开发/维护源码（Core/Service、A、I、壳、可迭代组件）、编排二进制迭代；按项目观察、读证据、记录发现、生成 Harness 候选版本、演进工作区 Harness 参数（`/api/loop/*`） |
 | Puppet | `Puppet.Core`（内嵌组件） | A/I/壳各自带一个 Puppet 服务：agent 可探测对端进程状态、调用操作面（B 面具名 Action）；界面调试不靠 UI 自动化 |
 
-- 桌面壳与 Web 壳功能对齐：Web 界面由 A 在 bus 端口上直接提供（`http://<bus>/?key=...`），桌面壳右侧栏内嵌 WebView2。
+- 桌面壳与 Web 壳功能对齐：Web 界面由**壳**进程宿主（`WebShellHost`，独立 loopback 端口 `9190+`，`http://<endpoint>/?key=...`，端点写 `runtime/web.endpoint`），会话与演进 API 由壳反向代理到 A/I；桌面壳右侧栏内嵌 WebView2，主菜单可「在浏览器打开」或复制地址。
 - Loop 的写权限：配置目录（`%APPDATA%\OpenLoop`，`versions/` 除外）、源码工作树（部署态是 `<安装根>/src/` 下的克隆，开发态是仓库与同级组件）、安装根下的配置与文档、本会话工作区的 `.openloop/tmp`；二进制（`backends/`、`versions/`）只读。读权限到 OpenLoop 安装/配置路径与本会话来源会话的工作区。
 - Loop 可以改自己的源码；I 的二进制由 A 代换（I 不能重启自己，也不替换运行中的壳）。
 
@@ -67,17 +67,17 @@ OpenLoop 的目的不是直接指向迭代出一套完美的通用 harness，而
 ### 能做什么
 
 - **让 Agent 干活**：多会话并行（关标签不停止）、流式正文与思考区、排队/立即插入、`/btw` 只读旁路、`/fork` 复制上下文、`/new` 新会话；模型与推理强度可选，上下文占比、成本、步数随时可见，完整 trace 可回溯；需要你拍板时用调查卡（AskUser）提问。
-- **让 Agent 自己变强**：运行中随手记账（findings），攒够后集中分诊成 harness / 源码两类；Harness 页管理五类可演进对象——Prompt（系统提示词 + AGENTS.md）、Skill、Rule、Limit、Guard，候选过 Gate 才采纳；考核题从真实失败模式起草；`/report` 立即记账、`/complain` 抱怨 OpenLoop 自身问题。
+- **让 Agent 自己变强**：运行中随手记账（findings），攒够后集中分诊成 harness / 源码两类；Harness 页管理七类可演进对象——Prompt（系统提示词 + AGENTS.md）、Skill、Rule、Limit、Guard、Hook、MCP；演进以候选版本（`v<major>.<minor>`）走真实任务评测（沙箱 B 面对比），评估报告按候选聚合，用户可任选采纳，开启 AutoEvolve 时达标自动采纳；`/report` 立即记账、`/complain` 抱怨 OpenLoop 自身问题。
 - **协同编辑与交互**：TCF 目标面板让你和 Agent 边改边审同一个文件；LoopApp 让 Agent 随手生成轻量 Web 界面来交互；多 Agent 协作按文件分组分工、互读进展、留言板私信协商、冲突报主控裁决；关系视图找会话、平铺视图总览全局、Puppet 聊天室互通有无。
-- **工具与连接**：内置读写、搜索、执行等工具；证据通道（ReadEvidence / RecordFinding / ProposeTask）；技能（内置 + 项目级）；只读 WebFetch；Puppet 从内部自查界面与功能，全程不动你的鼠标；模型接入 opencode、dsh 或任意 OpenAI 兼容端点。
+- **工具与连接**：内置读写、搜索、执行等工具；证据通道（ReadEvidence / RecordFinding / RecordRegression / MarkFinding）；技能（内置 + 项目级）；只读 WebFetch；Puppet 从内部自查界面与功能，全程不动你的鼠标；模型接入 opencode、dsh 或任意 OpenAI 兼容端点。
 - **省 token 与自愈**：Read 类工具骨架 + 缓存 + 精简 + 去重，并有统计可看；护栏自动兜底——重复调用检测、探索预算、上下文压缩、敏感操作审批，连接失败重试、免费额度耗尽换节点、退化输出丢弃重试。
 
 ### 迭代与版本
 
-- 两条线并行：**演进**是「非即时集中分析」——findings 与运行证据先攒着，到点集中分诊一次，判成 harness / source / unknown；harness 类出激活集候选并过 Gate 采纳，source 类写成派单交给下一次源码修复，unknown 留到下一批。**迭代**才换可执行物（Worker `OpenLoop.A`、Loop `OpenLoop.I`、壳 `OpenLoop.App`）。两条线互不触发。
-- 每轮迭代只换一个角色，两侧协议号必须对齐；Harness 参数与二进制分开存档。
-- 版本图：`PuppetCore → Service → {A, I, 壳}`、`ChatFlow → 壳`、`Core → Service`；上游变了下游必须升，沿依赖边级联。
-- 迭代入口：壳里的「迭代」按钮（Loop 会话详情页 / Web 的 Harness 页）→ 先出计划（谁升版、现版本 → 目标版本、变更摘要）→ 用户确认 → 编译 → 换 A → A 更新 I → 最后发布新壳并由新壳自我重启（界面短暂退出）。
+- 两条线并行：**演进**是「非即时集中分析」——findings 与运行证据先攒着，到点集中分诊一次，判成 harness / source / unknown；harness 类生成候选版本（单线、多段版本号 `major.minor`），以用户真实任务做评测（沙箱 B 面对比，评估报告按候选聚合），用户采纳或达标自动采纳；source 类写成派单交给下一次源码修复，unknown 留到下一批。**迭代**才换可执行物（Worker `OpenLoop.A`、Loop `OpenLoop.I`、壳 `OpenLoop.App`）。两条线互不触发。
+- A 与 I 不同时换（A 先换，再由 A 更新 I）；两侧协议号必须对齐；Harness 参数与二进制分开存档。
+- 版本图：`PuppetCore → Service → {Shell.Common, A, I}`、`Core → Service`、`{Service, Shell.Common} → 壳`、`ChatFlow → 壳`、`wwwroot → 壳`、`openui → {A, I}`、`tcf`（无上游）；上游变了下游必须升，沿依赖边级联。
+- 迭代入口：壳里的「迭代」按钮（Loop 会话详情页 / Web 的 Harness 页）→ 先出计划（谁升版、现版本 → 目标版本、变更摘要）→ 用户确认 → 全量编译 → 发布壳产物 → 换 A → A 更新 I → 壳交接重启（界面短暂退出）。
 - 失败可回退：按整条链的快照回退；构建不通过就停在源码树、保留改动，不产生半成品版本。
 - 换版前会检查是否还有在跑的会话（Worker / Loop / 旁路），有则先询问。
 - 版本目录：`%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha8>`；旧版本按角色保留有限份数（A/I 留当前 + 上一版，壳另留回退备份）。
@@ -141,16 +141,17 @@ OpenLoop.exe --recover-latest
 
 ## 文档
 
-- [CHARTER.md](CHARTER.md) — 规范：角色、权限边界、版本与换版顺序
+- [charter.md](charter.md) — 规范：角色、权限边界、版本与换版顺序
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 全局架构：模块、数据流、子系统索引
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — 双进程设计：进程形状、通道、状态归属
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — 版本图、指纹级联、迭代流程
 - [docs/DESIGN-STATE-HISTORY.md](docs/DESIGN-STATE-HISTORY.md) — 设计：状态存档（账本与配置的独立本地 git 仓库）
-- [docs/DESIGN-WEB-SHELL.md](docs/DESIGN-WEB-SHELL.md) — 设计：Web 宿主迁到壳进程（设计，未实现）
-- [docs/DESIGN-SETTINGS.md](docs/DESIGN-SETTINGS.md) — 设计：SettingsMan 壳侧统一设置读写（设计，未实现）
-- [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来
+- [docs/DESIGN-WEB-SHELL.md](docs/DESIGN-WEB-SHELL.md) — 设计：Web 宿主迁到壳进程（P1–P5 已实现并换版验证）
+- [docs/DESIGN-SETTINGS.md](docs/DESIGN-SETTINGS.md) — 设计：SettingsMan 壳侧统一设置读写（已实现）
+- [docs/DESIGN-HARNESS-EVOLUTION.md](docs/DESIGN-HARNESS-EVOLUTION.md) — 设计：Harness 演进（真实任务评测 · 候选版本线 · 多段版本号）
+- [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — 考核题从哪里来（Gate / 考核题部分已被上一篇取代）
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — 分层约定文件（AGENTS.md / AGENTS.2.md）设计
-- [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` 工作区初始化设计
+- [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` 工作区初始化设计（未实现）
 - [docs/DESIGN-MEMORY.md](docs/DESIGN-MEMORY.md) — 会话记忆：findings 作索引层 + AGENTS 分层 + 用户驱动的整理会话
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — 语言中立的契约与测试向量
 - [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — 决策记录：可迭代资产的归属、版本管理与依赖拓扑
@@ -158,7 +159,9 @@ OpenLoop.exe --recover-latest
 - [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — 设计：OpenUI —— agent 即时生成的 Web 界面（LoopApp）
 - [docs/DESIGN-TCF.md](docs/DESIGN-TCF.md) — 设计：TCF —— TargetCentricFacility（左栏文本编辑器与目标工具架构）
 - [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — 设计：内建 Token 节省（骨架阅读 + 工具输出压缩）
+- [docs/DESIGN-CHATFLOW-FLICKER.md](docs/DESIGN-CHATFLOW-FLICKER.md) — 设计：WinForms 闪白 / ChatFlow 闪烁排查存档
 - [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I 与 WinForms/Web 双侧对齐审计
+- [docs/WEB-PARITY.md](docs/WEB-PARITY.md) — Web 壳 × WinForms 壳 界面对齐清单
 - [docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md](docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md) — TCF glTF 类型 3D 文件创作 —— 研究结论
 
 ## 许可证

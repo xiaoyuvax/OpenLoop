@@ -72,6 +72,8 @@ public sealed class LedgerTests : IDisposable
             FeatureCatalog.ValueOf(current, Map(ledger), FeatureCatalog.BrowserIdle, 0));
         Assert.Equal(FeatureCatalog.DefaultFlashInterval,
             FeatureCatalog.ValueOf(current, Map(ledger), FeatureCatalog.FlashInterval, 0));
+        Assert.True(policy.GlobalPlugins);
+        Assert.Equal(1, FeatureCatalog.ValueOf(current, Map(ledger), FeatureCatalog.GlobalPlugins, 0));
     }
 
     [Fact]

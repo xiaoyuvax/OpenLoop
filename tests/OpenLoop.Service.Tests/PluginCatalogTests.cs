@@ -1,4 +1,6 @@
+using OpenLoop.Core.Agent;
 using OpenLoop.Core.Reasoning;
+using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
 using OpenLoop.Service.Models;
 using OpenLoop.Service.Plugins;
@@ -92,6 +94,31 @@ namespace OpenLoop.Service.Tests
             using var catalog = Load();
 
             Assert.Empty(catalog.Plugins);
+        }
+
+        [Fact]
+        public void Global_plugins_follow_the_harness_limit()
+        {
+            Write(Path.Combine(_workspace, ".openloop", "plugins"), "ws", Manifest("ws"));
+            Write(_global, "global", Manifest("global", "other-model"));
+
+            string old = Environment.GetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT");
+            Environment.SetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT", _global);
+            try
+            {
+                using (var all = PluginCatalog.For(_workspace, new AgentPolicy()))
+                    Assert.Equal(2, all.Plugins.Count);
+
+                using (var local = PluginCatalog.For(_workspace, new AgentPolicy { GlobalPlugins = false }))
+                {
+                    Assert.Single(local.Plugins);
+                    Assert.Equal("ws", local.Plugins[0].Id);
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("OPENLOOP_PLUGINS_ROOT", old);
+            }
         }
 
         [Fact]

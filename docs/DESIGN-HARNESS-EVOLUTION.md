@@ -42,7 +42,7 @@
 | Skill / Rule / Limit / Guard | 是 | 激活集里的特征，启停/参数可被候选修订 |
 | Hook / MCP | 是（量化 bool） | 全局安装、工作区选择启闭：`hook.<id>` / `mcp.<id>` 在激活集里存在=启用，候选可增删（bool 值）参与评估 |
 | AGENTS.md、系统提示词模板（及 AGENTS.2.md） | **是（试行纳入演进）** | 虽然文本不可量化，但影响最大，先试行纳入：候选可改文本（编辑面在 A/B 模式下进入候选包，采纳后覆盖正式文件）。**界面收紧**：Harness 页的「编辑系统提示词」「AGENTS.md」两个按钮只在**直配模式**下显示，A/B 模式隐藏；输入框命令 `/agents.md`、`/sysprompt` 在 A/B 模式下只读（不打开编辑面、不落盘） |
-| 插件（`plugin.json` 的 tools / providers） | **否** | 不在 Harness 配置里、不能按工作区启闭：工作区 `.openloop/plugins` 的插件只在该工作区生效，全局 `%APPDATA%\OpenLoop\plugins` 的插件对所有工作区都生效。它影响会话：贡献的工具会列进系统提示词的工具表、每次调用走插件进程。演进评测把「用了插件工具」的轮次直接排除在资格白名单外（§6.1） |
+| 插件（`plugin.json` 的 tools / providers） | **否** | 插件清单本身不在 Harness 配置里、不作为候选对象；工作区 `.openloop/plugins` 总接，全局 `%APPDATA%\OpenLoop\plugins` 是否接进本轮由账本 `limit.global_plugins`（0/1，默认 1）控制，Worker 与 Loop 同一份装配（`PluginCatalog.For`）。它影响会话：贡献的工具会列进系统提示词的工具表、每次调用走插件进程。演进评测把「用了插件工具」的轮次直接排除在资格白名单外（§6.1） |
 
 
 
@@ -110,7 +110,7 @@
 |---|---|
 | 无交互 | 本轮没有第二条用户消息、没有 `AskUser`、没有审批闸、没有安全回顾/宿主通知（`turn.Notice`/`NoticeKind` 为空） |
 | 正常收尾 | `result.Outcome == "ok"` |
-| 工具白名单 | 本轮调用的工具全部属于：内置文件工具（ReadFile/WriteFile/EditFile/ListDir/Grep）、只读 `WebFetch`、`image_generate`/`image_edit`、LoopApp；**排除** `Shell`、`RunSkillScript`、插件/MCP、会改外部状态的浏览器动作、`ManageSkill(global)`。插件贡献的 **provider 走模型通道、不算工具调用**、不影响资格；只要本轮没调用插件/MCP 工具就合格 |
+| 工具白名单 | 本轮调用的工具全部属于：内置文件工具（ReadFile/WriteFile/EditFile/ListDir/Grep）、只读 `WebFetch`、`ImageGenerate`/`ImageEdit`、LoopApp；**排除** `Shell`、`RunSkillScript`、插件/MCP、会改外部状态的浏览器动作、`ManageSkill(global)`。插件贡献的 **provider 走模型通道、不算工具调用**、不影响资格；只要本轮没调用插件/MCP 工具就合格 |
 | 非评测会话 | 会话记录带 `EvalRole`/`EvalCaseId` 标记的一律排除（见 §6.5） |
 | 可快照 | 该轮有起点 `Checkpoint` 且工作区是 git 仓库（`Snapshots.Create` 成功） |
 

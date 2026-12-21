@@ -89,6 +89,7 @@
 - 安装层：`%APPDATA%\OpenLoop\hooks\<id>\hook.json`（`command` / `args` / `timeoutMs`）与 `%APPDATA%\OpenLoop\mcp\<id>\mcp.json`（`url` 或 `command`/`args`、`keyEnv`/`keyFile`、`timeoutMs`），各一份独立清单，不写在 `plugin.json` 里。
 - 读写走 `ExtensionStore`，运行时装载走 `ExtensionCatalog`（`src\OpenLoop.Service\Plugins\`）；根路径由 `AppPaths.HooksRoot` / `McpRoot` 给出（可用 `OPENLOOP_HOOKS_ROOT` / `OPENLOOP_MCP_ROOT` 覆盖）。插件清单的全局根 `PluginCatalog.GlobalRoot` 同样可用 `OPENLOOP_PLUGINS_ROOT` 覆盖（测试隔离用）。
 - 激活层：账本特征 `hook.<id>` / `mcp.<id>`，与 skill 同一套「在不在激活集」语义。Worker（`WorkerSessionService`）与 Loop（`LoopSessionHost.Run`）开轮都按激活集装载，没激活的一个都不接；拿不到激活集时与其余 harness 同口径（全部关闭）。
+- 插件：Worker 与 Loop 同一份装配（`PluginCatalog.For(workspace, policy)`），OpenLoop 自身工作区与其他工作区没有差异；工作区 `.openloop/plugins` 总接，全局 `%APPDATA%\OpenLoop\plugins` 是否接入由账本 `limit.global_plugins`（`value` 0/1，默认 1）控制，区间校验在 `CandidateValidator`。
 - 装不等于用：`ListObjects` 时按安装现状登记特征并清掉已卸载的引用（`RegisterFeatures` / `Prune`），但新装的不自动启用。
 - 界面：设置页「挂钩」「MCP」两页管安装（全局，无工作区副本）；Harness 配置窗口的「挂钩」「MCP」两页管本工作区启停，没有参数与恢复默认（参数在安装清单里）。
 - 旧 `plugin.json` 的 `mcp` / `hooks` 段仍被读到（`ExtensionCatalog` 的只读兼容，按 url/command 去重），但 `PluginCatalog.IsPlugin` 不再把「只有 mcp/hooks」的清单算作插件：不出现在插件页，也不在插件目录起进程。
@@ -170,7 +171,7 @@
 - 页签「固定到头部」（`AppSettings.PinnedTabs`，键 `w|会话id` / `l|工作区|Loop会话id`，`MainForm.NormalizeTabOrder` 排序）是**会话属性**：只关页签不摘记录（重开还在头部），只有会话真被删（`DeleteSessions` / `DeleteLoopSession`）才摘；启动时 `RestoreTabs` 先 `PrunePinnedKeys()` 清掉指向已不存在会话的键（存在性看 `ChatStore.SavedSessions` / `LoopIndex`，不看 `_sessions`）。平铺方块的「固定到首位」（`TiledItem.Pinned`）是纯内存态，不落盘，不随重启恢复。
 - 平铺方块标题栏悬停的「会话信息」（工作区/模型/强度/上下文/轮数/步数）用自绘浮窗 `InfoTipWindow`（`src\OpenLoop.App\InfoTipWindow.cs`）：贴指针右下 14 DIP、出屏翻到另一侧、11 DIP 字号、主题色描边、`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW` 且 `ShowWithoutActivation`。**不要换回 WinForms `ToolTip`**：它没有字体属性（只能吃系统 9pt）且成块多行文本会被系统挪到离指针很远的空白处——这正是它被换掉的两个原因。标题 `AntdUI.Label` 同时 `ShowTooltip = false`，免得它的全文 tooltip（按控件矩形定位）与浮窗打架。
 - 旁路（`/btw`）跑完不落成标签页：结果留在所属会话右侧栏的「旁路」页，同时另存一份会话历史（标题「旁路 ·…」、`IsSideWork`，`SessionLineage.Btw`）供去会话列表点开继续；点开时才由 `EnsureView`/`EnsureLoop` 按需建标签页。`SideWorkView.Landed` 标记已落过历史，被下一条旁路挤走或关壳时不要重复落。该页签随闲置回收：超过设置页「闲置对象回收」的分钟数（默认 30，可选 5/15/30/不回收）没摆在前台（跑着不算闲置）或右键「关闭」时摘掉标签并清空内容（`ChatViewBase.CloseSideWorkPage`，`SideWorkView.Busy` 时拒绝关闭），下次 `/btw` 重新插入；跑完落成的会话 id 由 `SideWorkView.SessionId` 回填，右键「打开会话」据此出现。
-- 附件与生图：输入框都可挂附件，落 `.openloop/tmp/attachments/<会话>/`，路径以「附件」段拼进用户消息；上限按模型类别给通用值（文本 8 / 生图 4，`MediaModels.AttachmentLimit`）。存在生图模型时工具栏显示「生图模型」，会话工具表注入 `image_generate`/`image_edit`（同系列按 id 前缀互指，有编辑变体就用它），结果存 `.openloop/tmp/images` 并写 EXIF（提示词 + 模型）。
+- 附件与生图：输入框都可挂附件，落 `.openloop/tmp/attachments/<会话>/`，路径以「附件」段拼进用户消息；上限按模型类别给通用值（文本 8 / 生图 4，`MediaModels.AttachmentLimit`）。存在生图模型时工具栏显示「生图模型」，会话工具表注入 `ImageGenerate`/`ImageEdit`（同系列按 id 前缀互指，有编辑变体就用它），结果存 `.openloop/tmp/images` 并写 EXIF（提示词 + 模型）。
 - 右侧栏「网页」页是内嵌 WebView2 浏览器（`BrowserView`）：按需创建——侧栏默认没有这一页，只有 Agent 调浏览器动作时才插入并选中，右键页签可「关闭网页」销毁实例。
 - 浏览器按会话隔离：每个会话有自己的 `BrowserView`（`ChatViewBase.ShowBrowser` 按会话建），Agent 的入口由 `Puppet` 工具把本会话 id 注入成 `*For` 动作的第一个参数（`OpenBrowserFor` 等），模型构造不出别的会话；`OpenBrowser` 会切到 owner 会话的标签页，其余动作不动用户当前页。
 - 浏览器默认锁定，只有 Agent 能操作：`OpenBrowser(url)`/`NavigateBrowser(url)`/`EvalBrowserScript(js)`/`BrowserScreenshot()` 驱动它（后三个在没有该页时也会自动打开），`SetBrowserInteract(true)` 解锁给用户点按，`UndockBrowser`/`DockBrowser` 在独立窗口与侧栏之间搬。状态看 `BrowserState`/`BrowserUrl`。

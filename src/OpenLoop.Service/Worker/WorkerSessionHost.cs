@@ -1111,6 +1111,14 @@ namespace OpenLoop.Service.Worker
                         session.Revision++;
                     }
                 },
+                // 调查卡（AskUser）：锚在本会话最后一轮，卡片随会话页渲染。
+                // Bot 会话没人看着页面，不给（与 ReadSession 同一口径）。
+                Survey = Sessions.SessionModes.IsBot(session.Mode)
+                    ? null
+                    : () =>
+                    {
+                        lock (_lock) return (session.Id, session.Turns.Count - 1);
+                    },
                 History = history,
                 Approve = approval => Approve(session, approval, ct),
                 ConfirmContinue = message => Ask(session, "continue", "", message, "", "", "", ct) > 0,

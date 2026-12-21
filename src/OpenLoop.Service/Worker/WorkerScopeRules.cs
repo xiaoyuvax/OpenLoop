@@ -27,5 +27,12 @@ namespace OpenLoop.Service.Worker
             if (LoopAppPaths.FindSkill(workspace, globalSkills ?? AppSettings.GlobalSkillsPath) == null) return [];
             return LoopAppTools.For(workspace, sessionId);
         }
+
+        /// <summary>
+        /// AskUser：给用户插一张调查卡（锚在指定轮之后）。没有会话目标（Bot、旁路）时不给，
+        /// 免得模型对着一个必然失败的工具反复试。Worker 与 Loop 共用这一条接线。
+        /// </summary>
+        public static IEnumerable<ITool> AskUser(string workspace, Func<(string Id, int Turn)> target)
+            => target == null ? [] : [new OpenLoop.Core.Tools.Builtin.AskUserTool(workspace, target)];
     }
 }

@@ -223,7 +223,7 @@
 - 每轮任务开始前**尽力**生成可回滚快照（git tree 对象，写 `refs/openloop/*`）：不是 git 仓库或 git 不可用时返回 null、照常执行——这是可用即用的降级能力，不是硬前置。
 
 ### 5.3 真实任务评测与采纳
-- **资格**（§6.1）：仅 Worker 会话、仅 `HarnessMode.Eval`；无交互（无宿主提示/审批/`AskUser`）、`result.Outcome=="ok"`、工具全部在白名单内（ReadFile/WriteFile/EditFile/ListDir/Grep、只读 WebFetch、image_generate/image_edit、LoopApp；Shell/RunSkillScript/插件MCP/会改外部状态的浏览器动作/ManageSkill(global) 排除）、非评测会话、该轮有起点 `Checkpoint` 且工作区是 git 仓库。
+- **资格**（§6.1）：仅 Worker 会话、仅 `HarnessMode.Eval`；无交互（无宿主提示/审批/`AskUser`）、`result.Outcome=="ok"`、工具全部在白名单内（ReadFile/WriteFile/EditFile/ListDir/Grep、只读 WebFetch、ImageGenerate/ImageEdit、LoopApp；Shell/RunSkillScript/插件MCP/会改外部状态的浏览器动作/ManageSkill(global) 排除）、非评测会话、该轮有起点 `Checkpoint` 且工作区是 git 仓库。
 - **终点快照**：只在资格轮轮末后台异步拍 `Snapshots.Tree` 并 pin 到 `refs/openloop/eval/<sessionId>-<turnIndex>-end`。
 - **B 面**：从起点 tree 还原沙箱 `.openloop/eval/sandboxes/<caseId>/`，起带 `EvalRole/EvalCaseId` 标记的 Worker 会话用候选激活集跑同一 prompt；完成后宿主在 B 会话投评测请求（只依据统计与 diff），解析结构化 JSON（winner/reason/dimensions/issues）写 task-eval 报告。
 - **采纳**：任何有有效 task-eval 报告的候选都能由用户采纳（`AdoptCandidate(workspace, candidateId)`：写目标版本文件 + 活跃指针 + `VerdictRecord(judge=user|auto)`）；**自动采纳**（`AutoEvolve` 开启、A/B 模式、同线且目标 minor > 活跃基线、有效评测 ≥ `AutoAdoptMinEvals`(5)、胜率 `胜/(胜+负)` ≥ `AutoAdoptWinRate`(0.70)、冷却 60 分钟、每日 1 次）。

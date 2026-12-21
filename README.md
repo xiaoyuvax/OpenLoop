@@ -25,12 +25,12 @@ OpenLoop is not aimed at iterating toward one perfect general-purpose harness; i
 
 | Role | Executable | Responsibility |
 |---|---|---|
-| Shell | `OpenLoop.exe` (WinForms) / `OpenLoop.Shell` (cross-platform CLI) | The only process orchestrator: launches A/I, hosts the UI, performs stage / restart / rollback |
-| Worker (A) | `OpenLoop.A` | Sessions, tool calls, approvals, streaming output, traces; also serves the web UI and `/api/*` |
-| Loop (I) | `OpenLoop.I` | OpenLoop's own Worker: develops and maintains the source (Core/Service, A, I, shell, iterable components), orchestrates binary iteration; per project observes, reads evidence, records findings, drafts eval tasks and evolves the workspace's harness parameters (`/api/loop/*`) |
+| Shell | `OpenLoop.exe` (WinForms) / `OpenLoop.Shell` (cross-platform CLI) | The only process orchestrator: launches A/I, hosts the UI, hosts the web UI (static `wwwroot`, `/api/*` proxying and settings writes), performs stage / restart / rollback |
+| Worker (A) | `OpenLoop.A` | Sessions, tool calls, approvals, streaming output, traces; serves the business API (`/api/*`) and the Puppet channel (`/agent/*`) |
+| Loop (I) | `OpenLoop.I` | OpenLoop's own Worker: develops and maintains the source (Core/Service, A, I, shell, iterable components), orchestrates binary iteration; per project observes, reads evidence, records findings, generates harness candidate versions and evolves the workspace's harness parameters (`/api/loop/*`) |
 | Puppet | `Puppet.Core` (embedded component) | A/I and the shell each run a Puppet service: agents can probe peer process state and call the operation surface (named actions on the B face); UI debugging does not rely on OS automation |
 
-- The desktop and web shells stay feature-aligned: the web UI is served by A directly on its bus port (`http://<bus>/?key=...`), while the desktop shell embeds WebView2 in its right panel.
+- The desktop and web shells stay feature-aligned: the web UI is hosted by the **shell** process (`WebShellHost` on its own loopback port pool from `9190+`, `http://<endpoint>/?key=...`, endpoint written to `runtime/web.endpoint`), and the shell reverse-proxies session and evolution APIs to A/I; the desktop shell embeds WebView2 in its right panel, and the main menu can open that URL in a browser or copy it.
 - The Loop's write scope: the config directory (`%APPDATA%\OpenLoop`, except `versions/`), the source worktree (the clones under `<install root>/src/` in the install layout, the repo and sibling checkouts in the development layout), config and docs under the install root, and `.openloop/tmp` in its session workspace; binaries (`backends/`, `versions/`) are read-only. Its read scope covers the OpenLoop install/config paths and the source workspace of the session it came from.
 - The Loop may modify its own source; the I binary is replaced by A (I cannot restart itself, nor replace a running shell).
 
@@ -67,17 +67,17 @@ All screenshots below are from real use:
 ### What it can do
 
 - **Getting the agent to work**: multiple sessions in parallel (closing a tab does not stop one), streaming body and reasoning, queue / send immediately, `/btw` read-only side work, `/fork` clones the context, `/new` starts a new session; model and reasoning effort selectable, context usage, cost and step count visible at any time, full traces to look back on; survey cards (AskUser) when a decision is yours.
-- **Making the agent itself stronger**: record findings as you go, and once enough have piled up they are triaged in one pass into harness / source; the Harness page manages the five evolvable object kinds — Prompt (system prompt + AGENTS.md), Skill, Rule, Limit, Guard — candidates are adopted only after passing the Gate; eval tasks are drafted from real failure modes; `/report` records a problem immediately, `/complain` complains about OpenLoop itself.
+- **Making the agent itself stronger**: record findings as you go, and once enough have piled up they are triaged in one pass into harness / source; the Harness page manages seven evolvable object kinds — Prompt (system prompt + AGENTS.md), Skill, Rule, Limit, Guard, Hook, MCP; evolution goes through candidate versions (`v<major>.<minor>`) evaluated against real tasks (side-by-side in a sandbox B session), reports aggregate per candidate, the user can adopt any of them, and with AutoEvolve on a candidate that meets the bar is adopted automatically; `/report` records a problem immediately, `/complain` complains about OpenLoop itself.
 - **Collaborative editing and interaction**: the TCF target pane lets you and the agent edit and review the same file side by side; LoopApp lets the agent whip up a lightweight web UI on the spot; multi-agent collaboration groups work by file, shares progress and negotiates via private messages, conflicts go to the coordinator; relationship view locates sessions, tiled view gives an overview, Puppet chat room keeps everyone in touch.
-- **Tools and connectivity**: built-in read/write, search and execution tools; the evidence channel (ReadEvidence / RecordFinding / ProposeTask); skills (built-in + project-level); read-only WebFetch; Puppet inspects UI and features from inside, never touching your mouse; models from opencode, dsh or any OpenAI-compatible endpoint.
+- **Tools and connectivity**: built-in read/write, search and execution tools; the evidence channel (ReadEvidence / RecordFinding / RecordRegression / MarkFinding); skills (built-in + project-level); read-only WebFetch; Puppet inspects UI and features from inside, never touching your mouse; models from opencode, dsh or any OpenAI-compatible endpoint.
 - **Token saving and self-healing**: Read tools with skeleton + cache + trimming + dedup, and statistics to view; guardrails have you covered — repeat-call detection, exploration budget, context compression, approval for sensitive actions, retry on connection failure, node switch when free quota runs out, drop-and-retry of degenerate output.
 
 ### Iteration and versioning
 
-- Two parallel tracks: **evolution** is a "deferred, batched analysis" — findings and run evidence accumulate, then one triage pass sorts them into harness / source / unknown; harness items become activation-set candidates adopted after the Gate, source items become a work order for the next source fix, unknown items wait for the next batch. Only **iteration** swaps the executables (Worker `OpenLoop.A`, Loop `OpenLoop.I`, shell `OpenLoop.App`). The two never trigger each other.
-- Each iteration swaps one role, and the protocol numbers on both sides must match; harness parameters and binaries are archived separately.
-- Version graph: `PuppetCore → Service → {A, I, shell}`, `ChatFlow → shell`, `Core → Service`; when an upstream changes, downstream must be bumped, cascading along dependency edges.
-- Iteration entry: the shell's "Iterate" button (Loop session detail page / the web Harness page) → a plan first (who is bumped, current → target, change summary) → user confirms → build → swap A → A updates I → finally publish the new shell and let the new shell restart itself (the UI briefly exits).
+- Two parallel tracks: **evolution** is a "deferred, batched analysis" — findings and run evidence accumulate, then one triage pass sorts them into harness / source / unknown; harness items become candidate versions (single line, multi-part version numbers `major.minor`) evaluated with the user's real tasks (side-by-side in a sandbox B session, reports aggregated per candidate), adopted by the user or automatically once the bar is met; source items become a work order for the next source fix, unknown items wait for the next batch. Only **iteration** swaps the executables (Worker `OpenLoop.A`, Loop `OpenLoop.I`, shell `OpenLoop.App`). The two never trigger each other.
+- A and I are not swapped at the same time (A first, then A updates I); the protocol numbers on both sides must match; harness parameters and binaries are archived separately.
+- Version graph: `PuppetCore → Service → {Shell.Common, A, I}`, `Core → Service`, `{Service, Shell.Common} → shell`, `ChatFlow → shell`, `wwwroot → shell`, `openui → {A, I}`, `tcf` (no upstream); when an upstream changes, downstream must be bumped, cascading along dependency edges.
+- Iteration entry: the shell's "Iterate" button (Loop session detail page / the web Harness page) → a plan first (who is bumped, current → target, change summary) → user confirms → full build → publish the shell artifact → swap A → A updates I → the shell hands over and restarts (the UI briefly exits).
 - Failures roll back: the whole chain is restored from its snapshot; a failed build stays in the source tree with the diff preserved, never producing a half-built version.
 - Before a swap it checks for running sessions (Worker / Loop / side work) and asks first.
 - Version directory: `%APPDATA%\OpenLoop\versions\<role>\<ver>-<sha8>`; old versions are kept per role in limited numbers (A/I keep current + previous, the shell also keeps rollback backups).
@@ -141,16 +141,17 @@ OpenLoop.exe --recover-latest
 
 ## Documentation
 
-- [CHARTER.md](CHARTER.md) — roles, permission boundaries, versioning and swap order (Chinese)
+- [charter.md](charter.md) — roles, permission boundaries, versioning and swap order (Chinese)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — global architecture: modules, data flow, subsystem index (Chinese)
 - [docs/DESIGN-DUAL-PROCESS.md](docs/DESIGN-DUAL-PROCESS.md) — dual-process design: process shapes, channels, state ownership (Chinese)
 - [docs/DESIGN-VERSIONING.md](docs/DESIGN-VERSIONING.md) — version graph, fingerprint cascade, iteration flow (Chinese)
 - [docs/DESIGN-STATE-HISTORY.md](docs/DESIGN-STATE-HISTORY.md) — state history: ledgers and config in a separate local git repo (Chinese)
-- [docs/DESIGN-WEB-SHELL.md](docs/DESIGN-WEB-SHELL.md) — moving the Web host into the shell process (design, not implemented; Chinese)
-- [docs/DESIGN-SETTINGS.md](docs/DESIGN-SETTINGS.md) — SettingsMan: shell-owned settings read/write with no lost updates (design, not implemented; Chinese)
-- [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — where eval tasks come from (Chinese)
+- [docs/DESIGN-WEB-SHELL.md](docs/DESIGN-WEB-SHELL.md) — moving the Web host into the shell process (P1–P5 implemented and swap-verified; Chinese)
+- [docs/DESIGN-SETTINGS.md](docs/DESIGN-SETTINGS.md) — SettingsMan: shell-owned settings read/write with no lost updates (implemented; Chinese)
+- [docs/DESIGN-HARNESS-EVOLUTION.md](docs/DESIGN-HARNESS-EVOLUTION.md) — harness evolution: real-task evaluation, candidate version lines, multi-part version numbers (Chinese)
+- [docs/DESIGN-TASK-SOURCING.md](docs/DESIGN-TASK-SOURCING.md) — where eval tasks come from (its Gate / eval-task part is superseded by the entry above; Chinese)
 - [docs/DESIGN-AGENTS-LAYERED.md](docs/DESIGN-AGENTS-LAYERED.md) — AGENTS.md / AGENTS.2.md layering (Chinese)
-- [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` workspace initialisation (Chinese)
+- [docs/DESIGN-INIT.md](docs/DESIGN-INIT.md) — `/init` workspace initialisation (not implemented; Chinese)
 - [docs/DESIGN-MEMORY.md](docs/DESIGN-MEMORY.md) — session memory: findings as index, AGENTS layering, user-driven organise session (Chinese)
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — language-neutral contracts and test vectors
 - [docs/DESIGN-ASSET-OWNERSHIP.md](docs/DESIGN-ASSET-OWNERSHIP.md) — iterable assets: ownership, versioning, dependency topology (Chinese)
@@ -158,7 +159,9 @@ OpenLoop.exe --recover-latest
 - [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — OpenUI/LoopApp: agent-generated web UI (Chinese)
 - [docs/DESIGN-TCF.md](docs/DESIGN-TCF.md) — TargetCentricFacility: left-pane editor and target tools (Chinese)
 - [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — built-in token saving: skeleton reading, tool output compression (Chinese)
+- [docs/DESIGN-CHATFLOW-FLICKER.md](docs/DESIGN-CHATFLOW-FLICKER.md) — WinForms white-flash / ChatFlow flicker investigation archive (Chinese)
 - [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I and WinForms/Web parity audit (Chinese)
+- [docs/WEB-PARITY.md](docs/WEB-PARITY.md) — Web shell × WinForms shell UI parity checklist (Chinese)
 - [docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md](docs/TCF-SCULTA-FOR-3D-MODEL-CREATION.md) — TCF glTF 3D file creation research
 
 ## License

@@ -94,6 +94,16 @@ namespace OpenLoop.Core.Tests
         }
 
         [Fact]
+        public void Protocol_forbids_native_question_and_points_to_AskUser()
+        {
+            string prompt = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10, workspace: ".");
+
+            Assert.Contains("不要调用", prompt);
+            Assert.Contains("question/ask", prompt);
+            Assert.Contains("AskUser", prompt);
+        }
+
+        [Fact]
         public void Custom_template_that_drops_sections_still_gets_protocol_and_safety()
         {
             string prompt = SystemPromptBuilder.Build([new NamedTool("ReadFile")], 10,

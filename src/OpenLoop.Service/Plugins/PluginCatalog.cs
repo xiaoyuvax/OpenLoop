@@ -48,12 +48,12 @@ namespace OpenLoop.Service.Plugins
             }
         }
 
-        public static PluginCatalog Load(string workspace, string globalRoot = null)
+        public static PluginCatalog Load(string workspace, string globalRoot = null, bool includeGlobal = true)
         {
             var found = new List<PluginManifest>();
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (string root in Roots(workspace, globalRoot))
+            foreach (string root in Roots(workspace, globalRoot, includeGlobal))
             {
                 if (!Directory.Exists(root)) continue;
 
@@ -90,6 +90,13 @@ namespace OpenLoop.Service.Plugins
 
             return new PluginCatalog(workspace, found);
         }
+
+        /// <summary>
+        /// 按工作区 Harness 装配：工作区插件总在，全局插件看账本 limit.global_plugins。
+        /// Worker 与 Loop 共用这一条，不要各自拼目录。
+        /// </summary>
+        public static PluginCatalog For(string workspace, AgentPolicy policy)
+            => Load(workspace, includeGlobal: policy?.GlobalPlugins ?? true);
 
         /// <summary>
         /// 解析 provider 的地址：字面量直接用；写 <c>auto</c> 表示「用这个插件自己的服务」
@@ -391,11 +398,11 @@ namespace OpenLoop.Service.Plugins
             return host;
         }
 
-        private static IEnumerable<string> Roots(string workspace, string globalRoot)
+        private static IEnumerable<string> Roots(string workspace, string globalRoot, bool includeGlobal)
         {
             if (!string.IsNullOrWhiteSpace(workspace))
                 yield return Path.Combine(workspace, ".openloop", "plugins");
-            yield return globalRoot ?? GlobalRoot;
+            if (includeGlobal) yield return globalRoot ?? GlobalRoot;
         }
 
         public void Dispose()

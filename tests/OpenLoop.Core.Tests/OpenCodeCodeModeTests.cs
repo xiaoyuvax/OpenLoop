@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OpenLoop.Core.Agent;
+using OpenLoop.Core.Messages;
 using OpenLoop.Core.OpenCode;
 using Xunit;
 
@@ -172,6 +173,17 @@ public class OpenCodeCodeModeTests
         Assert.DoesNotContain("\"args\":{\"command\"", OpenCodeReasoner.ShellBlockedHint, StringComparison.Ordinal);
         Assert.Contains("\"argv\"", OpenCodeClient.NativeToolHint, StringComparison.Ordinal);
         Assert.DoesNotContain("\"args\":{\"command\"", OpenCodeClient.NativeToolHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Protocol_forbids_native_question_and_points_to_AskUser()
+    {
+        // 原生 Question 等的是 OpenCode 侧的用户回答，宿主不接这条通道：调它整轮挂到超时（I-49752a26 实测 275s 后失败）
+        string text = OpenCodeReasoner.Flatten([new LlmMessage("user", "hi")]);
+
+        Assert.Contains("`question`/`ask`", text, StringComparison.Ordinal);
+        Assert.Contains("AskUser", text, StringComparison.Ordinal);
+        Assert.Contains("hangs until timeout", text, StringComparison.Ordinal);
     }
 
     private static OpenCodeMessage Message(params OpenCodeNativeTool[] tools)

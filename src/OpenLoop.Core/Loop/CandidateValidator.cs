@@ -94,6 +94,9 @@ namespace OpenLoop.Core.Loop
                     case FeatureCatalog.PuppetResultLimit:
                         CheckNumber(problems, reference, feature, "value", 2000, 200_000);
                         break;
+                    case FeatureCatalog.GlobalPlugins:
+                        CheckNumber(problems, reference, feature, "value", 0, 1);
+                        break;
                     case FeatureCatalog.CompressAt:
                         CheckNumber(problems, reference, feature, "value", 0.1, 0.95);
                         break;
@@ -192,6 +195,7 @@ namespace OpenLoop.Core.Loop
                 or FeatureCatalog.SessionIdle
                 or FeatureCatalog.WebFetches or FeatureCatalog.MaxParallel or FeatureCatalog.SilenceSleep
                 or FeatureCatalog.StepsHint or FeatureCatalog.StepsHintMinutes
+                or FeatureCatalog.GlobalPlugins
                 => ["value"],
             _ => ["enabled"]
         };

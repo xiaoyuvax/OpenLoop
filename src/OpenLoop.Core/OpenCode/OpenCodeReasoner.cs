@@ -110,6 +110,9 @@ namespace OpenLoop.Core.OpenCode
             "native table is not the host's Shell: every command it would run is rejected, and no approval can " +
             "enable it — host commands exist only as a `tool-call: {\"tool\":\"Shell\",\"args\":{\"argv\":[\"<exe>\",\"<args>\"]}}` line " +
             "(the host Shell takes an `argv` array, never a `command` string). " +
+            "A native `question`/`ask` entry in that table waits for a user answer that never reaches the host: " +
+            "never call it, the turn hangs until timeout. Use the host AskUser tool via the text protocol instead, " +
+            "or ask the user in plain text. " +
             "Never claim " +
             "that tools are unavailable, and never mention a rejected native call in your answer.\n" +
             "Where this call has native tools, file read/search is fine; other native results are disposable: the " +

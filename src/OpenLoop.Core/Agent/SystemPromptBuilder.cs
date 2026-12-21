@@ -187,6 +187,9 @@ namespace OpenLoop.Core.Agent
             sb.AppendLine("正例：tool-call: {\"tool\":\"ListDir\",\"args\":{\"path\":\".\",\"recursive\":false}}");
             sb.AppendLine("反例（都会被判为格式错误并回退纠正）：写在代码围栏里、前后带解释、JSON 用单引号、tool-call 不在行首。");
             sb.AppendLine("禁止输出模型原生的工具标记格式（XML 风格的特殊标签、特殊 token 包裹的调用块）；工具只能用单行 tool-call: {json} 协议。");
+            // 原生 Question 等的是 OpenCode 侧的用户回答，宿主不接这条通道：调它整轮挂到超时（I-49752a26 实测 275s 后失败）。
+            sb.AppendLine("运行时工具表里若列出原生 question/ask 之类的提问工具，不要调用：它等待的用户回答不经宿主转交，"
+                + "整轮会挂起直到超时失败；需要人类判断时用 AskUser（tool-call 文本协议），或直接在正文里问。");
             // 运行时自带的 shell/bash/execute 与宿主 Shell 不是一回事：撞一次就是白烧一步（I-cb334b69 整轮在撞）。
             // 不写「一律被拒」：opencode 是硬拒（OpenCodeReasoner.ShellBlockedHint 另有强说法），
             // ACP 跟随 settings.FullAccess，完全许可下运行时 shell 真会跑，只是没有宿主兜底。

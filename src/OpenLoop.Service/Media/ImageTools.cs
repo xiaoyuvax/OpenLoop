@@ -44,7 +44,7 @@ namespace OpenLoop.Service.Media
                 _profile = profile;
             }
 
-            public string Name => "image_generate";
+            public string Name => "ImageGenerate";
             public string Description =>
                 "文生图：按提示词调用图像模型生成一张图片，保存到工作区 .openloop/tmp/images 并写入 EXIF（提示词、模型）。"
                 + "filename 必须是「与画面主体相关的词 + 时间戳」（如 白鹿_20261119_153000），不要用纯数字或单字符。";
@@ -86,9 +86,9 @@ namespace OpenLoop.Service.Media
                 _profile = profile;
             }
 
-            public string Name => "image_edit";
+            public string Name => "ImageEdit";
             public string Description =>
-                "图像编辑：以用户上传的图片（默认附件）或工作区内图片路径为源图，按提示词重绘/修改，结果同 image_generate 落盘并写 EXIF。"
+                "图像编辑：以用户上传的图片（默认附件）或工作区内图片路径为源图，按提示词重绘/修改，结果同 ImageGenerate 落盘并写 EXIF。"
                 + "用户发了图片附件时优先用它；没有附件时才用 path/paths。";
             public string ParamsSchema =>
                 "prompt: string（编辑指令）；filename: string（主题文件名，含时间戳）；path?: string（源图路径）；paths?: string[]（多张源图）；modelId?: string（可选）";

@@ -91,9 +91,12 @@ App ─▶ ChatFlow ─▶ Vax-FCTB
 | `WebFetch` | 是 | 按设置模式提供，只读网页正文 |
 | `ReadSkill` / `RunSkillScript` | 只读 / 否 | 有激活技能时追加，脚本需审批 |
 
-按角色追加：Worker 侧 `AskUser` / `ManageSkill` / 插件与 MCP 工具 / 协作 / 生图；Loop 侧 `ReadEvidence`、
-`ProposeTask` 与（「Agent 问题记账」开启时）`RecordFinding` / `RecordRegression` / `MarkFinding`。
-（`AskUser` 与生图 `image_generate`/`image_edit` 的实现落在 Service：`Media/ImageTools.cs`、壳侧 `MainForm` 注入。）
+按角色追加（`WorkerSessionService.cs:229-247` / `LoopSessionHost.Run.cs:837-862`）：两侧共有 `Puppet`、协作
+（`CollabStart`/`CollabMonitor`/`ReadSession`，Bot 会话不给）、`LoopApp`、`AskUser`（锚在本会话最后一轮）、
+`ImageGenerate`/`ImageEdit`、`ImageRow`、插件工具与 MCP 工具；Worker 另有 `RecordFinding`/`RecordRegression`/
+`ReportHost`/`ManageSkill`（本工作区技能库），
+Loop 另有 `ReadEvidence`/`MarkFinding`/`SelfHealSources`/`ManageSkill`（可管全局技能库）。
+（生图工具实现在 `Media/ImageTools.cs`；壳内 Loop 的 `ReadSession` 换成读壳内存的 `SessionMemoryTool`。）
 
 **护栏**（`AgentPolicy`，从工作区激活集加载）：重复调用、探索/停滞、失败复焦、步数检查点、谎报/承诺、
 参数自愈、格式重试、连接重试、免费额度、静默自愈等，见 `src/OpenLoop.Core/Agent/AgentPolicy.cs`。
@@ -304,7 +307,7 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 
 ## 18. 插件与扩展（Hook / MCP）
 
-- **插件**（`Service/Plugins/`）：`PluginManifest` / `PluginCatalog` / `PluginStore` / `PluginHost`——`plugin.json` 声明 provider 与模型目录（`models`/`modelsUrl`，`LocalServices` 后台起本地服务），`PluginCatalog` 提供插件贡献的工具并转发调用（宿主不认识具体工具）。
+- **插件**（`Service/Plugins/`）：`PluginManifest` / `PluginCatalog` / `PluginStore` / `PluginHost`——`plugin.json` 声明 provider 与模型目录（`models`/`modelsUrl`，`LocalServices` 后台起本地服务），`PluginCatalog` 提供插件贡献的工具并转发调用（宿主不认识具体工具）。Worker 与 Loop 共用 `PluginCatalog.For(workspace, policy)`：工作区 `.openloop/plugins` 总在，全局 `%APPDATA%\OpenLoop\plugins` 是否接入由账本 `limit.global_plugins`（0/1，默认 1）决定。
 - **Hook / MCP 扩展**：全局安装 `%APPDATA%\OpenLoop\hooks\<id>\hook.json` 与 `mcp\<id>\mcp.json`（`ExtensionStore` 读写，`ExtensionCatalog` 装载）；`ProcessToolHook`（常驻子进程，before/after 可换参数/拒绝/换文本，契约 `IToolHook`）、`McpClient`（stdio / Streamable HTTP）。
 - **激活**：账本特征 `hook.<id>` / `mcp.<id>`，与 skill 同一套「在不在激活集」语义；装不等于用（`ExtensionCatalog.RegisterFeatures` / `Prune`）。没有激活的一个都不接。
 - **插件页 / 挂钩页 / MCP 页**：设置页管安装（全局），Harness 配置窗口管本工作区启停。

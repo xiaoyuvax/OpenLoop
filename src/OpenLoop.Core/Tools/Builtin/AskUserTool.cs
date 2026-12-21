@@ -4,7 +4,7 @@ using OpenLoop.Core.Store;
 namespace OpenLoop.Core.Tools.Builtin
 {
     /// <summary>
-    /// Loop 专用：在指定会话的对话流里插入一张调查卡（不弹窗）。
+    /// Worker 与 Loop 共用：在指定会话的对话流里插入一张调查卡（不弹窗）。
     /// 只传语义字段，样式由前端决定；每会话最多 3 张待答。
     /// </summary>
     public sealed class AskUserTool : ITool

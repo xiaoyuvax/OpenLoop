@@ -523,6 +523,11 @@ namespace OpenLoop.App
             _chat.SelectionChanged += (_, _) => UpdateSelectionMenu();
             _chat.FlashInterval = SessionView.FlashIntervalMs(_workspace);   // 工具闪现区节拍（账本可演化）
             _chat.Bind(_book);
+            // 调查卡（AskUser）：与 Worker 会话页同一套投影与回写；Loop 的卡落在本工作区 .openloop/loop/surveys
+            _chat.SurveySubmitted += OnSurveySubmitted;
+            OpenLoop.Core.Store.SurveyStore.Changed += OnSurveyChanged;
+            _chat.SurveySkipped += (_, _) => { };
+            LoadSurveys();
             UpdateSelectionMenu();
             _tips.SetToolTip(_btnSummary, Localization.T("用当前模型重新总结会话标题"));
             // SplitContainer 面板的「改进此面板」：宿主取 Panel 内 Dock=Fill 的内容控件，右键在聊天流/侧栏/目标面板上呼出
@@ -1004,6 +1009,26 @@ namespace OpenLoop.App
             if (IsDisposed || !IsHandleCreated) return;
             if (InvokeRequired) BeginInvoke(new Action(Apply)); else Apply();
         }
+
+        /// <summary>调查卡（AskUser）：与本会话的轮次一起渲染；数据在 .openloop/loop/surveys/&lt;会话&gt;.json。</summary>
+        private void LoadSurveys()
+        {
+            if (string.IsNullOrWhiteSpace(_workspace) || string.IsNullOrWhiteSpace(_sessionId)) return;
+            _chat.SetSurveys(SurveyCards.Build(
+                OpenLoop.Core.Store.SurveyStore.Load(_workspace, _sessionId)));
+        }
+
+        private void OnSurveyChanged(string workspace, string sessionId)
+        {
+            if (!string.Equals(workspace, _workspace, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(sessionId, _sessionId, StringComparison.Ordinal)) return;
+            if (IsDisposed || !IsHandleCreated) return;
+            if (InvokeRequired) { BeginInvoke(new Action(LoadSurveys)); return; }
+            LoadSurveys();
+        }
+
+        private void OnSurveySubmitted(object sender, ChatSurveyEventArgs e)
+            => OpenLoop.Core.Store.SurveyStore.Answer(_workspace, _sessionId, e.Survey.Id, SurveyCards.SummaryOf(e));
 
         private List<LlmMessage> BuildHistory() => ChatStore.History(_book.Turns);
 

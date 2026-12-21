@@ -205,6 +205,11 @@ namespace OpenLoop.Service.Loop
                         session.Revision++;
                     }
                 },
+                // 调查卡（AskUser）：锚在本会话最后一轮，卡片随 Loop 会话页渲染
+                Survey = () =>
+                {
+                    lock (_lock) return (session.Id, session.Turns.Count - 1);
+                },
                 History = history,
                 // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮；与 Worker 同一套）
                 Background = command => TrackBackground(session, command),
@@ -829,6 +834,8 @@ namespace OpenLoop.Service.Loop
 // Loop 只处理 OpenLoop 的 findings。会话自己的 workspace 才是它该用的工作区（历史上被建成项目工作区的
 // 遗留会话也一样）——绝不因为会话挂错了工作区，就把 OpenLoop 的问题记到用户项目账上。
             string evidenceRoot = string.IsNullOrWhiteSpace(LoopScope.SourceRoot) ? workspace : LoopScope.SourceRoot;
+            // 插件与 Worker 同一份装配：工作区插件总在，全局插件看账本 limit.global_plugins
+            using var plugins = PluginCatalog.For(workspace, policy);
             // 挂钩与 MCP 是全局安装、按本工作区激活：与 Worker 同一份装载与过滤口径
             using var extensions = ExtensionCatalog.Load(
                 workspace,
@@ -836,10 +843,13 @@ namespace OpenLoop.Service.Loop
                 ExtensionCatalog.ActiveIds(activation?.Activation, HarnessObjects.Mcp));
             var tools = ToolRegistry.Loop(readScope, writeScope, evidenceRoot, request.Approve, activeSkills,
                 PuppetTools.For(policy.PuppetResultLimit)
+                    .Concat(plugins.Tools())
                     .Concat(extensions.Tools())
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
                     .Concat(ImageRowTool.For(workspace, request.ImageRow))
+                    // 调查卡：与 Worker 同一份接线（Loop 的卡也落在本工作区 .openloop/loop/surveys）
+                    .Concat(WorkerScopeRules.AskUser(workspace, request.Survey))
                     // 协作：与 Worker 同一套工具，协作会话是同工作区的其他 Loop 会话。
                     // ReadSession 始终可用：@ 引用同工作区会话后模型按轮查（壳内 Loop 用壳的独立工具）。
                     .Concat(CollabTools.For(settings.EnableCollab ? this : null, session.Id,

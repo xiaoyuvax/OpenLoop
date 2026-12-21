@@ -4174,25 +4174,7 @@ namespace OpenLoop.App
             _btnPendingSurveys.Visible = pending > 0;
             _lastPendingSurveyId = records.FirstOrDefault(r => r.State == "pending")?.Id;
 
-            var surveys = records.Select(r => new ChatSurvey
-            {
-                Id = r.Id,
-                AnchorTurnIndex = r.AnchorTurn,
-                Title = r.Title,
-                Body = r.Body,
-                AccentHex = r.Accent,
-                State = r.State,
-                AnswerSummary = r.AnswerSummary,
-                Fields = r.Fields.Select(f => new SurveyField
-                {
-                    Key = f.Key,
-                    Label = f.Label,
-                    Kind = f.Kind,
-                    Options = f.Options,
-                    Placeholder = f.Placeholder
-                }).ToList()
-            }).ToList();
-            _chat.SetSurveys(surveys);
+            _chat.SetSurveys(SurveyCards.Build(records));
         }
 
         private void OnSurveyChanged(string workspace, string sessionId)
@@ -4213,10 +4195,7 @@ namespace OpenLoop.App
 
         private void OnSurveySubmitted(object sender, ChatSurveyEventArgs e)
         {
-            string summary = e.Answers.Count == 0
-                ? Localization.T("SurveySubmitted")
-                : string.Join(" · ", e.Answers.Select(kv => kv.Value));
-            OpenLoop.Core.Store.SurveyStore.Answer(Session.Workspace, Session.Id, e.Survey.Id, summary);
+            OpenLoop.Core.Store.SurveyStore.Answer(Session.Workspace, Session.Id, e.Survey.Id, SurveyCards.SummaryOf(e));
         }
 
         private bool AskOnUi(string message) => AskOnUi(message, Session.Title);
