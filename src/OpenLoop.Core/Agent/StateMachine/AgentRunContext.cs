@@ -49,5 +49,8 @@ namespace OpenLoop.Core.Agent
         /// 宿主据此把「后台回调」送进正在跑的轮次，而不是等这一轮收尾后另起一轮——那时结果往往已经过期。
         /// </summary>
         public Func<IReadOnlyList<LlmMessage>> Inbox { get; init; }
+
+        /// <summary>OpenCode 免费模型的请求体字节上限（0 = 不启用）；由 <see cref="AgentLoop"/> 按 reasoner 注入。</summary>
+        public int PromptByteLimit { get; set; }
     }
 }

@@ -109,7 +109,10 @@ namespace OpenLoop.Core.Agent
                 Hooks = _hooks,
                 OnRequest = onRequest,
                 ConfirmContinue = _confirmContinue,
-                Inbox = inbox
+                Inbox = inbox,
+                PromptByteLimit = _reasoner is OpenLoop.Core.OpenCode.OpenCodeReasoner { FreeTier: true }
+                    ? OpenLoop.Core.OpenCode.OpenCodeFree.PromptByteLimit
+                    : 0
             };
         }
 

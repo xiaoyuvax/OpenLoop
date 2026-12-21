@@ -1,5 +1,6 @@
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Messages;
+using OpenLoop.Core.OpenCode;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Tools;
 using Xunit;
@@ -593,6 +594,141 @@ namespace OpenLoop.Core.Tests
             Assert.Equal(7, hint.Step);
             Assert.Contains("已跑 10 分钟", hint.Text);
         }
+
+        [Fact]
+        public async Task Free_mode_enforces_byte_cap_and_chunks_summary_calls()
+        {
+            int limit = 24 * 1024;
+            var messages = new List<LlmMessage> { new("system", "sys") };
+            for (int i = 0; i < 12; i++)
+            {
+                messages.Add(new("user", $"第{i}轮：" + new string('甲', 2000)));
+                messages.Add(new("assistant", $"回复{i}：" + new string('乙', 400)));
+            }
+            var state = new AgentState(messages, "继续当前任务");
+            Assert.True(OpenCodeReasoner.PromptByteCount(state.Messages) > limit);
+            var reasoner = new FreeSummaryReasoner("摘要：文件 src/a.cs，关键数字 42。检索线索：src/a.cs 42");
+            var context = new AgentRunContext
+            {
+                Reasoner = reasoner,
+                Policy = new AgentPolicy(),
+                ContextLimit = 1_000_000,
+                PromptByteLimit = limit
+            };
+
+            var result = await new CompressionStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.True(result.Applied);
+            new AgentStateMachine([new CompressionStep()]).Apply(state, context, result);
+            Assert.True(OpenCodeReasoner.PromptByteCount(state.Messages) <= limit);
+            Assert.Contains(state.Messages, m => (m.Content ?? "").StartsWith(AgentContext.SummaryPrefix));
+            Assert.Contains("src/a.cs", AgentContext.SummaryOf(state.Messages));
+            Assert.Contains(state.Messages, m => (m.Content ?? "").Contains("ReadSession(session=\"self\"")
+                                                && (m.Content ?? "").Contains("query="));
+            Assert.NotEmpty(reasoner.Calls);
+            Assert.All(reasoner.Calls, prompt =>
+                Assert.True(OpenCodeReasoner.PromptByteCount([new LlmMessage("user", prompt)]) <= limit));
+            Assert.Equal(1, state.Result.Guards.Compressions);
+            Assert.NotNull(state.Result.Compaction);
+        }
+
+        [Fact]
+        public async Task Free_mode_falls_back_to_omission_when_summary_fails()
+        {
+            int limit = 16 * 1024;
+            var messages = new List<LlmMessage> { new("system", "sys") };
+            for (int i = 0; i < 8; i++) messages.Add(new("user", "第" + i + "轮 " + new string('甲', 1200)));
+            messages.Add(new("assistant", "已收到"));
+            var state = new AgentState(messages, "继续");
+            var context = new AgentRunContext
+            {
+                Reasoner = new ThrowingFreeSummaryReasoner(),
+                Policy = new AgentPolicy(),
+                ContextLimit = 1_000_000,
+                PromptByteLimit = limit
+            };
+
+            var result = await new CompressionStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.True(result.Applied);
+            new AgentStateMachine([new CompressionStep()]).Apply(state, context, result);
+            Assert.True(OpenCodeReasoner.PromptByteCount(state.Messages) <= limit);
+            Assert.Contains(state.Messages, m => (m.Content ?? "").StartsWith(OpenCodeFree.OmittedPrefix));
+            Assert.Contains(state.Messages, m => (m.Content ?? "").Contains("ReadSession"));
+            Assert.True(state.Result.Compaction?.Omitted == true);
+        }
+
+        [Fact]
+        public async Task Free_mode_compacts_after_long_assistant_output_under_cap()
+        {
+            string longBody = "关键结论：src/b.cs 第 88 行需要修改。" + new string('詳', 4500);
+            var messages = new List<LlmMessage>
+            {
+                new("system", "sys"),
+                new("user", "分析一下"),
+                new("assistant", longBody)
+            };
+            var state = new AgentState(messages, "继续");
+            var reasoner = new FreeSummaryReasoner("摘要：src/b.cs 第 88 行；检索线索：src/b.cs 88");
+            var context = new AgentRunContext
+            {
+                Reasoner = reasoner,
+                Policy = new AgentPolicy(),
+                ContextLimit = 1_000_000,
+                PromptByteLimit = OpenCodeFree.PromptByteLimit
+            };
+            Assert.True(OpenCodeReasoner.PromptByteCount(state.Messages) < context.PromptByteLimit);
+
+            var result = await new CompressionStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.True(result.Applied);
+            new AgentStateMachine([new CompressionStep()]).Apply(state, context, result);
+            Assert.NotEmpty(reasoner.Calls);
+            Assert.DoesNotContain(state.Messages, m => (m.Content ?? "").Contains(new string('詳', 100)));
+            Assert.Contains(state.Messages, m => (m.Content ?? "").Contains("ReadSession(session=\"self\""));
+            Assert.Equal("继续", state.Messages[^1].Content);
+            Assert.Contains("src/b.cs", AgentContext.SummaryOf(state.Messages));
+        }
+
+        [Fact]
+        public async Task Non_free_mode_does_not_trigger_free_compaction()
+        {
+            var messages = Enumerable.Range(0, 6)
+                .Select(i => new LlmMessage(i % 2 == 0 ? "user" : "assistant", "长" + new string('字', 5000)))
+                .ToList();
+            var state = new AgentState(messages, "继续");
+            var reasoner = new FreeSummaryReasoner("不应调用");
+            var context = new AgentRunContext
+            {
+                Reasoner = reasoner, Policy = new AgentPolicy(), ContextLimit = 1_000_000
+            };
+
+            var result = await new CompressionStep().RunAsync(state, context, CancellationToken.None);
+
+            Assert.False(result.Applied);
+            Assert.Empty(reasoner.Calls);
+        }
+
+        [Fact]
+        public void Free_tier_is_detected_only_for_free_opencode_models()
+        {
+            Func<CancellationToken, Task<(OpenCodeClient Client, OpenCodeModelRef Model)>> resolve =
+                _ => throw new InvalidOperationException();
+            Assert.True(new OpenCodeReasoner(resolve, "opencode/deepseek-v4.1-flash-free@opencode").FreeTier);
+            Assert.False(new OpenCodeReasoner(resolve, "opencode/deepseek-v4.1-flash@opencode").FreeTier);
+            Assert.False(new OpenCodeReasoner(resolve, "openrouter/deepseek-free").FreeTier);
+        }
+
+        [Fact]
+        public void Agent_loop_enables_byte_limit_only_for_free_opencode_reasoner()
+        {
+            Func<CancellationToken, Task<(OpenCodeClient Client, OpenCodeModelRef Model)>> resolve =
+                _ => throw new InvalidOperationException();
+            var free = new OpenCodeReasoner(resolve, "opencode/deepseek-v4.1-flash-free@opencode");
+            var paid = new OpenCodeReasoner(resolve, "opencode/deepseek-v4.1-flash@opencode");
+            Assert.True(Loops.Build(new FakeTool(), free).CreateContext().PromptByteLimit > 0);
+            Assert.Equal(0, Loops.Build(new FakeTool(), paid).CreateContext().PromptByteLimit);
+        }
     }
 
     /// <summary>上报一个明显小于实际上下文的输入 token（模拟 OpenCode 的 session.tokens.input 报 793）。</summary>
@@ -619,5 +755,22 @@ namespace OpenLoop.Core.Tests
             Calls++;
             return Task.FromResult(new CompletionResult { Content = summary });
         }
+    }
+
+    internal sealed class FreeSummaryReasoner(string summary) : IReasoner
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+        {
+            Calls.Add(messages[0].Content ?? "");
+            return Task.FromResult(new CompletionResult { Content = summary });
+        }
+    }
+
+    internal sealed class ThrowingFreeSummaryReasoner : IReasoner
+    {
+        public Task<CompletionResult> CompleteAsync(IReadOnlyList<LlmMessage> messages, CancellationToken ct = default)
+            => throw new InvalidOperationException("摘要通道炸了");
     }
 }

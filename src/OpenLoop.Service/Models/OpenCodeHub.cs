@@ -52,15 +52,7 @@ namespace OpenLoop.Service.Models
         /// modelID 里写 free 才算免费，与 <c>PricedFree</c> 的命名兜底同一口径。
         /// 少了这条，额度耗尽时 IsFree 落空，自愈什么都不做也不留痕（2026-12-06：会话全程没日志）。
         /// </summary>
-        public static bool IsFreeByName(string model)
-        {
-            string id = (model ?? "").Trim();
-            if (!id.StartsWith(OpenCodeModelId.Prefix, StringComparison.OrdinalIgnoreCase)) return false;
-            id = id[OpenCodeModelId.Prefix.Length..];
-            int at = id.LastIndexOf('@');
-            if (at > 0) id = id[..at];
-            return id.Contains("free", StringComparison.OrdinalIgnoreCase);
-        }
+        public static bool IsFreeByName(string model) => OpenCodeFree.ByModelId(model);
 
         public static OpenCodeModelRef? Resolve(string model)
             => !string.IsNullOrWhiteSpace(model) && _byId.TryGetValue(model.Trim(), out var reference)

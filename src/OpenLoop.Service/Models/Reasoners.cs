@@ -26,10 +26,11 @@ namespace OpenLoop.Service.Models
                 // 「禁用原生Shell」关掉时连原生工具表一起保留（否则 shell 工具根本不进模型），
                 // 但一次性短问答（keepTools=false，标题之类）仍不保留。
                 bool allowShell = !settings.DisableNativeShell;
+                bool freeModel = OpenCodeHub.IsFree(model);
                 if (OpenCodeHub.Resolve(model) is { } reference)
                     return new OpenCodeReasoner(OpenCodeHub.RequireClient(), reference, scope, approve,
-                        keepTools: keepTools ?? (OpenCodeHub.IsFree(model) || allowShell),
-                        allowNativeShell: allowShell)
+                        keepTools: keepTools ?? (freeModel || allowShell),
+                        allowNativeShell: allowShell, free: freeModel)
                     {
                         CallsPerMinute = perMinute,
                         ContextLimit = ModelCatalog.ContextLimit(model, settings)
@@ -39,7 +40,7 @@ namespace OpenLoop.Service.Models
                 string pendingId = model.Trim();
                 return new OpenCodeReasoner(ct => OpenCodeHub.WaitModelAsync(pendingId, ct), pendingId, scope,
                     approve, () => keepTools ?? (OpenCodeHub.IsFree(pendingId) || allowShell),
-                    allowNativeShell: allowShell)
+                    allowNativeShell: allowShell, free: freeModel, isFreeNow: () => OpenCodeHub.IsFree(pendingId))
                 {
                     CallsPerMinute = perMinute,
                     ContextLimit = ModelCatalog.ContextLimit(model, settings)

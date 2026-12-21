@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Messages;
+using OpenLoop.Core.OpenCode;
 using OpenLoop.Core.Reasoning;
 using OpenLoop.Core.Tools;
 
@@ -54,7 +55,14 @@ namespace OpenLoop.Core.Agent
         public async Task<AgentStepResult> RunAsync(
             AgentState state, AgentRunContext context, CancellationToken ct)
         {
-            if (context.ContextLimit <= 0 || !state.NeedsInference)
+            if (!state.NeedsInference)
+                return AgentStepResult.Pass;
+
+            int freeLimit = FreePromptByteLimit(context);
+            if (freeLimit > 0)
+                return await RunFreeAsync(state, context, freeLimit, ct);
+
+            if (context.ContextLimit <= 0)
                 return AgentStepResult.Pass;
 
             // 判据优先用上一轮实测的输入 token（上游 usage.prompt_tokens，比本地估算准）：
@@ -128,6 +136,357 @@ namespace OpenLoop.Core.Agent
         {
             int estimated = AgentContext.EstimateTokens(state.Messages);
             return state.LastPromptTokens is { } last && last > estimated ? last : estimated;
+        }
+
+        internal static int FreePromptByteLimit(AgentRunContext context)
+            => context.PromptByteLimit > 0
+                ? context.PromptByteLimit
+                : context.Reasoner is OpenCodeReasoner { FreeTier: true } ? OpenCodeFree.PromptByteLimit : 0;
+
+        internal static bool FreeProactiveTrigger(IReadOnlyList<LlmMessage> messages)
+        {
+            if (messages == null) return false;
+            for (int i = messages.Count - 1; i >= 0; i--)
+            {
+                var m = messages[i];
+                if (m == null || !string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase)) continue;
+                return AgentContext.EstimateTokens(m.Content) >= OpenCodeFree.OutputCompactTokens;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 免费模型（硬编码轻量模式）：请求体超过字节上限、助手正文超过 token 阈值或常规上下文阈值时压缩。
+        /// 摘要调用按字节切块，保证摘要请求本身也不撞网关限额；摘要失败退化为确定性丢弃，仍保证不超上限。
+        /// </summary>
+        private static async Task<AgentStepResult> RunFreeAsync(
+            AgentState state, AgentRunContext context, int limit, CancellationToken ct)
+        {
+            int beforeBytes = OpenCodeReasoner.PromptByteCount(state.Messages);
+            bool overCap = beforeBytes > limit;
+            bool proactive = FreeProactiveTrigger(state.Messages);
+            bool tokenOver = context.ContextLimit > 0
+                && PromptTokens(state) >= context.ContextLimit * context.Policy.CompressAt;
+            if (!overCap && !proactive && !tokenOver)
+                return AgentStepResult.Pass;
+
+            var compressed = await CompressFreeAsync(state.Messages, context, limit, proactive, ct);
+            if (compressed == null) return AgentStepResult.Pass;
+            if (OpenCodeReasoner.PromptByteCount(compressed) >= beforeBytes)
+                return AgentStepResult.Pass;
+            state.Result.Guards.Compressions++;
+            Record(state, PromptTokens(state), compressed);
+            return AgentStepResult.Continue(new ReplaceMessagesEffect(compressed));
+        }
+
+        private static async Task<List<LlmMessage>> CompressFreeAsync(
+            IReadOnlyList<LlmMessage> messages, AgentRunContext context, int limit, bool proactive, CancellationToken ct)
+        {
+            var prepared = messages.ToList();
+            var extraMiddle = new List<LlmMessage>();
+            // 主动压缩时最后一条若是在调工具的长正文：只把正文摘要掉，保留 tool-call 行与紧随的 tool-result 配对
+            if (proactive && prepared.Count >= 2
+                && AgentContext.IsToolResult(prepared[^1])
+                && string.Equals(prepared[^2].Role, "assistant", StringComparison.OrdinalIgnoreCase))
+            {
+                string content = prepared[^2].Content ?? "";
+                if (content.Contains("tool-call:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var lines = content.Replace("\r\n", "\n").Split('\n');
+                    var calls = lines.Where(l => l.TrimStart()
+                        .StartsWith("tool-call:", StringComparison.OrdinalIgnoreCase)).ToList();
+                    string body = string.Join("\n", lines.Where(l => !l.TrimStart()
+                        .StartsWith("tool-call:", StringComparison.OrdinalIgnoreCase))).Trim();
+                    if (calls.Count > 0 && body.Length > 0)
+                    {
+                        extraMiddle.Add(new LlmMessage("assistant", body));
+                        prepared[^2] = Clone(prepared[^2], string.Join("\n", calls));
+                    }
+                }
+            }
+
+            List<LlmMessage> head, middle, tail;
+            if (proactive)
+            {
+                // 只留最后一组（当前 user 消息或 tool-call+tool-result 对），其余全部摘要
+                (head, middle, tail) = AgentContext.SplitForCompression(prepared, 1, 0);
+            }
+            else
+            {
+                var leading = new List<LlmMessage>();
+                foreach (var m in prepared)
+                {
+                    if (string.Equals(m?.Role, "system", StringComparison.OrdinalIgnoreCase)) leading.Add(m);
+                    else break;
+                }
+                int headBytes = OpenCodeReasoner.PromptByteCount(leading);
+                int room = Math.Max(1024, limit - headBytes);
+                int tailTokens = Math.Max(256, room / 8);
+                (head, middle, tail) = AgentContext.SplitForCompression(
+                    prepared, Math.Max(1, context.Policy.CompressKeepMessages), tailTokens);
+            }
+            if (extraMiddle.Count > 0) middle = middle.Concat(extraMiddle).ToList();
+
+            int headRoom = Math.Max(2048, limit - OpenCodeReasoner.PromptByteCount(head));
+            int maxSummaryBytes = Math.Clamp(headRoom / 3, 1024, 24 * 1024);
+            string summary = null;
+            if (middle.Count > 0)
+            {
+                try
+                {
+                    summary = await SummarizeFreeAsync(middle, context.Reasoner, limit, maxSummaryBytes, ct);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch
+                {
+                    summary = null; // 摘要失败：FitFreePrompt 退化为确定性省略，仍保证不超字节上限
+                }
+            }
+            return FitFreePrompt(head, summary, tail, limit);
+        }
+
+        private static async Task<string> SummarizeFreeAsync(
+            IReadOnlyList<LlmMessage> middle, IReasoner reasoner, int limit, int maxSummaryBytes, CancellationToken ct)
+        {
+            const string instruction = OpenCodeFree.SummaryInstruction;
+            int baseline = OpenCodeReasoner.PromptByteCount([new LlmMessage("user", instruction)]);
+            int callLimit = limit - Math.Min(8192, limit / 4);
+            int inputBudget = Math.Max(256, callLimit - baseline);
+            var chunks = ChunkSummaryInput(middle, inputBudget);
+            var summaries = new List<string>();
+            foreach (string chunk in chunks)
+            {
+                string text = await CompleteSummaryAsync(reasoner, instruction + chunk, ct);
+                if (string.IsNullOrWhiteSpace(text)) return null;
+                summaries.Add(text.Trim());
+            }
+            if (summaries.Count == 0) return null;
+
+            int mergeCap = Math.Max(64, (inputBudget - 4) / 2);
+            while (summaries.Count > 1)
+            {
+                var next = new List<string>();
+                var batch = new StringBuilder();
+                int bytes = 0;
+                foreach (string raw in summaries)
+                {
+                    string s = ClipUtf8(raw, mergeCap, "…");
+                    int cost = Encoding.UTF8.GetByteCount(s) + 2;
+                    if (bytes > 0 && bytes + cost > inputBudget)
+                    {
+                        string merged = await CompleteSummaryAsync(reasoner, instruction + batch, ct);
+                        if (string.IsNullOrWhiteSpace(merged)) return null;
+                        next.Add(merged.Trim());
+                        batch.Clear();
+                        bytes = 0;
+                    }
+                    if (bytes > 0) batch.Append("\n\n");
+                    batch.Append(s);
+                    bytes += cost;
+                }
+                if (bytes > 0)
+                {
+                    string merged = await CompleteSummaryAsync(reasoner, instruction + batch, ct);
+                    if (string.IsNullOrWhiteSpace(merged)) return null;
+                    next.Add(merged.Trim());
+                }
+                summaries = next;
+            }
+
+            string final = summaries[0];
+            return Encoding.UTF8.GetByteCount(final) > maxSummaryBytes
+                ? ClipUtf8(final, maxSummaryBytes,
+                    "\n…（摘要已截断；完整记录用 ReadSession(session=\"self\", query=\"关键词\") 回查）")
+                : final;
+        }
+
+        private static async Task<string> CompleteSummaryAsync(IReasoner reasoner, string prompt, CancellationToken ct)
+        {
+            var completion = await reasoner.CompleteAsync([new LlmMessage("user", prompt)], ct);
+            return completion?.Content?.Trim();
+        }
+
+        private static List<string> ChunkSummaryInput(IReadOnlyList<LlmMessage> messages, int inputBudget)
+        {
+            var chunks = new List<string>();
+            var current = new StringBuilder();
+            int currentBytes = 0;
+            foreach (var m in messages)
+            {
+                string rendered = AgentContext.RenderForSummary([m]);
+                foreach (string piece in SliceUtf8(rendered, inputBudget))
+                {
+                    int cost = Encoding.UTF8.GetByteCount(piece);
+                    if (current.Length > 0 && currentBytes + cost > inputBudget)
+                    {
+                        chunks.Add(current.ToString());
+                        current.Clear();
+                        currentBytes = 0;
+                    }
+                    current.Append(piece);
+                    currentBytes += cost;
+                }
+            }
+            if (current.Length > 0) chunks.Add(current.ToString());
+            return chunks;
+        }
+
+        private static List<LlmMessage> FitFreePrompt(
+            List<LlmMessage> head, string summary, List<LlmMessage> tail, int limit)
+        {
+            if (OpenCodeReasoner.PromptByteCount(head) > limit) return null;
+            string text = summary;
+            bool omitted = text == null;
+            var body = new List<LlmMessage>(tail);
+
+            List<LlmMessage> Build()
+            {
+                var rebuilt = new List<LlmMessage>(head);
+                if (!omitted && text != null)
+                {
+                    rebuilt.Add(new LlmMessage("user", AgentContext.SummaryPrefix + text));
+                    rebuilt.Add(new LlmMessage("user", OpenCodeFree.CompactionHint));
+                }
+                else
+                {
+                    rebuilt.Add(new LlmMessage("user", OpenCodeFree.OmittedPrefix));
+                }
+                rebuilt.AddRange(body);
+                return rebuilt;
+            }
+
+            for (int guard = 0; guard < 20000; guard++)
+            {
+                var rebuilt = Build();
+                int excess = OpenCodeReasoner.PromptByteCount(rebuilt) - limit;
+                if (excess <= 0) return rebuilt;
+
+                int minTail = MinTailUnit(body);
+                if (body.Count > minTail)
+                {
+                    if (body.Count >= 2
+                        && string.Equals(body[0].Role, "assistant", StringComparison.OrdinalIgnoreCase)
+                        && body[0].Content != null
+                        && body[0].Content.StartsWith("tool-call:", StringComparison.Ordinal)
+                        && AgentContext.IsToolResult(body[1])
+                        && body.Count - 2 >= minTail)
+                        body.RemoveRange(0, 2);
+                    else
+                        body.RemoveAt(0);
+                    continue;
+                }
+
+                if (!omitted && text != null)
+                {
+                    int textBytes = Encoding.UTF8.GetByteCount(text);
+                    int keep = textBytes - excess - 64;
+                    if (keep > 128)
+                    {
+                        string clipped = ClipUtf8(text, keep,
+                            "\n…（摘要已截断；完整记录用 ReadSession(session=\"self\", query=\"关键词\") 回查）");
+                        if (clipped.Length < text.Length)
+                        {
+                            text = clipped;
+                            continue;
+                        }
+                    }
+                    omitted = true;
+                    text = null;
+                    continue;
+                }
+
+                bool clippedAny = false;
+                foreach (var m in body.OrderByDescending(x => Encoding.UTF8.GetByteCount(x.Content ?? "")).ToList())
+                {
+                    int excessNow = OpenCodeReasoner.PromptByteCount(Build()) - limit;
+                    if (excessNow <= 0) break;
+                    string content = m.Content ?? "";
+                    int contentBytes = Encoding.UTF8.GetByteCount(content);
+                    if (contentBytes <= 128) continue;
+                    int keep = contentBytes - excessNow - 64;
+                    if (keep >= contentBytes) continue;
+                    string clipped = keep > 64
+                        ? ClipUtf8(content, keep,
+                            "\n…（内容过长已截断，完整原文见本地会话 ReadSession(session=\"self\", query=\"关键词\")）")
+                        : "";
+                    int idx = body.IndexOf(m);
+                    if (idx < 0) continue;
+                    body[idx] = Clone(m, clipped);
+                    clippedAny = true;
+                }
+                if (!clippedAny) break;
+            }
+            var final = Build();
+            return OpenCodeReasoner.PromptByteCount(final) <= limit ? final : null;
+        }
+
+        private static int MinTailUnit(IReadOnlyList<LlmMessage> body)
+        {
+            if (body.Count >= 2 && AgentContext.IsToolResult(body[^1])
+                && string.Equals(body[^2].Role, "assistant", StringComparison.OrdinalIgnoreCase))
+                return 2;
+            return 1;
+        }
+
+        private static LlmMessage Clone(LlmMessage message, string content)
+            => new(message.Role, content)
+            {
+                Attachments = message.Attachments,
+                BackgroundLabel = message.BackgroundLabel
+            };
+
+        private static string ClipUtf8(string text, int maxBytes, string suffix)
+        {
+            text ??= "";
+            suffix ??= "";
+            if (maxBytes <= 0) return "";
+            if (Encoding.UTF8.GetByteCount(text) <= maxBytes) return text;
+            int suffixBytes = Encoding.UTF8.GetByteCount(suffix);
+            if (suffixBytes >= maxBytes) return ClipUtf8(suffix, maxBytes, "");
+            int budget = maxBytes - suffixBytes;
+            int bytes = 0, i = 0;
+            while (i < text.Length)
+            {
+                int step = CharBytes(text, i, out int charLen);
+                if (bytes + step > budget) break;
+                bytes += step;
+                i += charLen;
+            }
+            return text[..i] + suffix;
+        }
+
+        private static IEnumerable<string> SliceUtf8(string text, int maxBytes)
+        {
+            if (string.IsNullOrEmpty(text)) yield break;
+            if (maxBytes < 4) maxBytes = 4;
+            int start = 0;
+            while (start < text.Length)
+            {
+                int bytes = 0, i = start;
+                while (i < text.Length)
+                {
+                    int step = CharBytes(text, i, out int charLen);
+                    if (bytes + step > maxBytes && i > start) break;
+                    bytes += step;
+                    i += charLen;
+                }
+                yield return text[start..i];
+                start = i;
+            }
+        }
+
+        private static int CharBytes(string text, int index, out int charLength)
+        {
+            char c = text[index];
+            if (char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                charLength = 2;
+                return 4;
+            }
+            charLength = 1;
+            if (c <= 0x7F) return 1;
+            if (c <= 0x7FF) return 2;
+            return 3;
         }
 
         /// <summary>

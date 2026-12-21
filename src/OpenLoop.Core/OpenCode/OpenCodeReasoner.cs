@@ -33,10 +33,12 @@ namespace OpenLoop.Core.OpenCode
         public int ContextLimit { get; set; }
         /// <summary>连续多少步只发了空转探针（reasoner 每轮建一次，跨步有效）。</summary>
         private int _probeSteps;
+        private readonly Func<bool> _isFreeNow;
 
         public OpenCodeReasoner(OpenCodeClient client, OpenCodeModelRef model, string workspace = null,
-            ApprovalHandler approve = null, bool keepTools = false, bool allowNativeShell = false)
-            : this(OpenCodeModelId.Format(model), workspace, approve, keepTools, allowNativeShell)
+            ApprovalHandler approve = null, bool keepTools = false, bool allowNativeShell = false, bool? free = null)
+            : this(OpenCodeModelId.Format(model), workspace, approve, keepTools, allowNativeShell,
+                free ?? OpenCodeFree.ByModelId(OpenCodeModelId.Format(model)))
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
             _model = model;
@@ -49,24 +51,29 @@ namespace OpenLoop.Core.OpenCode
         public OpenCodeReasoner(
             Func<CancellationToken, Task<(OpenCodeClient Client, OpenCodeModelRef Model)>> resolve,
             string modelId, string workspace = null, ApprovalHandler approve = null, Func<bool> keepTools = null,
-            bool allowNativeShell = false)
-            : this(modelId, workspace, approve, false, allowNativeShell)
+            bool allowNativeShell = false, bool free = false, Func<bool> isFreeNow = null)
+            : this(modelId, workspace, approve, false, allowNativeShell, free)
         {
             _resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
             _keepToolsNow = keepTools;
+            _isFreeNow = isFreeNow;
         }
 
         private OpenCodeReasoner(string modelId, string workspace, ApprovalHandler approve, bool keepTools,
-            bool allowNativeShell)
+            bool allowNativeShell, bool free = false)
         {
             _modelId = modelId?.Trim() ?? "";
             _workspace = string.IsNullOrWhiteSpace(workspace) ? Environment.CurrentDirectory : workspace;
             _decide = OpenCodePermissions.Decider(_workspace, approve, allowNativeShell);
             _keepTools = keepTools;
             _nativeShellAllowed = allowNativeShell;
+            FreeTier = free || OpenCodeFree.ByModelId(_modelId);
             int learned = OpenCodeStallBudget.IdleSeconds(modelId);
             if (learned > 0) _idleSeconds = Math.Min(_idleSeconds, learned);
         }
+
+        /// <summary>OpenCode 免费模型：走硬编码轻量模式（请求体字节上限 + 主动压缩）。</summary>
+        public bool FreeTier { get; private set; }
 
         public Action<OpenAiCompatibleReasoner.ReasonerProgress> OnProgress { get; set; }
 
@@ -278,6 +285,7 @@ namespace OpenLoop.Core.OpenCode
                 _client = ready.Client;
                 _model = ready.Model;
                 if (_keepToolsNow != null) _keepTools = _keepToolsNow();
+                if (_isFreeNow?.Invoke() == true) FreeTier = true;
                 OnNotice?.Invoke(null);
             }
             string prompt = Flatten(messages);
@@ -670,6 +678,9 @@ namespace OpenLoop.Core.OpenCode
                 AgentLoop.ToolResultJson);
         }
 
+        internal static int PromptByteCount(IReadOnlyList<LlmMessage> messages)
+            => Encoding.UTF8.GetByteCount(Flatten(messages) + ShellBlockedHint);
+
         internal static string Flatten(IReadOnlyList<LlmMessage> messages)
         {
             // shortcut: 单次调用只收一个 prompt，角色以标签并入正文；system 段之后立刻插入固定协议块
@@ -687,6 +698,45 @@ namespace OpenLoop.Core.OpenCode
             }
             if (!protocolDone) text.Insert(0, Protocol + "\n");
             return text.ToString();
+        }
+    }
+
+    /// <summary>
+    /// OpenCode 免费模型的硬编码轻量模式：生产网关对过大的请求体回 provider.free-limit
+    /// （实测约 145 KB UTF-8），这里留足余量并计入 OpenCode 自身系统/工具开销。只对 opencode/* 免费模型启用。
+    /// </summary>
+    public static class OpenCodeFree
+    {
+        public const int PromptByteLimit = 120 * 1024;
+        public const int OutputCompactTokens = 4000;
+
+        public const string SummaryInstruction =
+            "请把以下 agent 与用户的对话压缩为简洁中文摘要，供后续继续任务。必须保留：" +
+            "用户最初目标的一句话原文（改过要求就保留最新版）；已完成的工具操作、结论与决定；" +
+            "所有文件路径、函数/类型/符号名、命令、关键参数与数字（原样抄写，不要改写）；未决事项与明确的后续步骤。" +
+            "摘要末尾加一行「检索线索：」列出 5-10 个可用于 ReadSession 搜索的关键词" +
+            "（文件路径、符号、错误码、关键数字），并注明各自对应的大致步骤/工具名。" +
+            "完整记录在本地，后续用 ReadSession(session=\"self\", query=\"关键词\") 按命中定位轮次与步骤，" +
+            "不要宽读全部历史。只输出摘要正文，不要客套话，控制在 1500 字以内。\n\n";
+
+        public const string CompactionHint =
+            "（系统提示）免费模型单次请求体限额较低，较早对话已压缩成上面的摘要并保留了文件路径、数字、决定与未决项。" +
+            "需要早期原文时，先用 ReadSession(session=\"self\", query=\"<摘要里的关键词或路径>\") 定位命中轮次，" +
+            "再按 offset=轮号、step=步号、count=1 精确读取，不要一次拉取大段历史。";
+
+        public const string OmittedPrefix =
+            "【较早的对话已省略：免费模型单次请求体限额较低，只保留最近内容】\n" +
+            "（本会话完整轮次仍在本地：用 ReadSession(session=\"self\", query=\"关键词\") 定位命中轮次与步骤再精确读回，不要一次读大段历史）\n";
+
+        /// <summary>与 OpenCodeHub.IsFreeByName 同一口径：opencode/ 前缀且 modelID 里带 free。</summary>
+        public static bool ByModelId(string model)
+        {
+            string id = (model ?? "").Trim();
+            if (!id.StartsWith(OpenCodeModelId.Prefix, StringComparison.OrdinalIgnoreCase)) return false;
+            id = id[OpenCodeModelId.Prefix.Length..];
+            int at = id.LastIndexOf('@');
+            if (at > 0) id = id[..at];
+            return id.Contains("free", StringComparison.OrdinalIgnoreCase);
         }
     }
 }
