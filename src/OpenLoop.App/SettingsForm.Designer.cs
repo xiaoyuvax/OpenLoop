@@ -35,6 +35,7 @@ namespace OpenLoop.App
         private TableLayoutPanel _skills;
         private TableLayoutPanel _skillHeader;
         private AntdUI.Select _selSkillScope;
+        private ComboBox _cboSkillWorkspace;
         private AntdUI.Label _lblSkillsPath;
         private AntdUI.Table _tblSkills;
         private AntdUI.Column _colSkillOn;
@@ -197,6 +198,7 @@ namespace OpenLoop.App
             _skills = new TableLayoutPanel();
             _skillHeader = new TableLayoutPanel();
             _selSkillScope = new AntdUI.Select();
+            _cboSkillWorkspace = new ComboBox();
             _lblSkillsPath = new AntdUI.Label();
             _tblSkills = new AntdUI.Table();
             _colSkillOn = new AntdUI.Column("On", Localization.T("Status"));
@@ -1160,10 +1162,11 @@ namespace OpenLoop.App
             _skills.Padding = new Padding(8, 12, 8, 8);
 
             _skillHeader.Dock = DockStyle.Fill;
-            _skillHeader.ColumnCount = 2;
+            _skillHeader.ColumnCount = 3;
             _skillHeader.RowCount = 1;
             _skillHeader.Margin = new Padding(0);
             _skillHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132F));
+            _skillHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260F));
             _skillHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
             _selSkillScope.Dock = DockStyle.Fill;
@@ -1172,6 +1175,18 @@ namespace OpenLoop.App
             _selSkillScope.Items.Add(new AntdUI.SelectItem(Localization.T("ScopeGlobal")) { Tag = "global" });
             _selSkillScope.Items.Add(new AntdUI.SelectItem(Localization.T("ScopeProject")) { Tag = "project" });
             _selSkillScope.SelectedValueChanged += OnSkillScopeChanged;
+
+            // ComboBox 高度不随 Dock 拉伸：左右锚定才会在 44px 行里垂直居中（Dock=Fill 会顶到上边）
+            _cboSkillWorkspace.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _cboSkillWorkspace.DropDownStyle = ComboBoxStyle.DropDown;
+            _cboSkillWorkspace.AutoCompleteMode = AutoCompleteMode.SuggestAppend;
+            _cboSkillWorkspace.AutoCompleteSource = AutoCompleteSource.ListItems;
+            _cboSkillWorkspace.Font = new Font("Segoe UI", 9F);
+            _cboSkillWorkspace.BackColor = UiStyle.Surface;
+            _cboSkillWorkspace.ForeColor = UiStyle.Text;
+            _cboSkillWorkspace.Margin = new Padding(0, 6, 8, 6);
+            _cboSkillWorkspace.TextChanged += OnSkillWorkspaceChanged;
+            _cboSkillWorkspace.Leave += OnSkillWorkspaceLeave;
 
             _lblSkillsPath.Dock = DockStyle.Fill;
             _lblSkillsPath.Font = new Font("Segoe UI", 9F);
@@ -1243,7 +1258,8 @@ namespace OpenLoop.App
             _skillActions.Controls.Add(_btnSkillUninstall);
 
             _skillHeader.Controls.Add(_selSkillScope, 0, 0);
-            _skillHeader.Controls.Add(_lblSkillsPath, 1, 0);
+            _skillHeader.Controls.Add(_cboSkillWorkspace, 1, 0);
+            _skillHeader.Controls.Add(_lblSkillsPath, 2, 0);
             _skills.Controls.Add(_skillHeader, 0, 0);
             _skills.Controls.Add(_tblSkills, 0, 1);
             _skills.Controls.Add(_skillActions, 0, 2);

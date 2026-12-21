@@ -190,7 +190,7 @@ namespace OpenLoop.Service.Worker
 
             var undo = new FileUndoLog();
             var scope = new WorkspaceScope(workspace, fullAccess ? [] : null, fullAccess, allowed: WorkerScopeRules.Allowed) { Undo = undo };
-            var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath);
+            var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
             string checkpoint = Snapshots.Create(workspace, "worker");
             if (checkpoint != null) AppLog.Info("snapshot " + checkpoint);
 

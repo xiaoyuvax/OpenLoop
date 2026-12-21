@@ -24,7 +24,7 @@ namespace OpenLoop.Service.Loop
             if (string.Equals(kind, HarnessObjects.Skill, StringComparison.Ordinal))
             {
                 // 技能要先发现：项目里新装的技能也得出现在这一页
-                var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath);
+                var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
                 SkillCatalog.Sync(ledger, catalog, out _,
                     SkillStore.LoadDisabled(AppSettings.GlobalSkillsStatePath));
 
@@ -56,7 +56,7 @@ namespace OpenLoop.Service.Loop
 
             if (string.Equals(kind, HarnessObjects.Skill, StringComparison.Ordinal))
             {
-                var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath);
+                var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
                 var skill = catalog.FirstOrDefault(s => string.Equals(s.Name, id, StringComparison.OrdinalIgnoreCase));
                 if (skill == null) throw new InvalidOperationException($"没有技能：{id}");
                 if (act is not ("enable" or "disable"))

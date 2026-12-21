@@ -93,6 +93,7 @@ namespace OpenLoop.Service.Web
             return new
             {
                 workspace = settings.Workspace,
+                projects = settings.Projects ?? [],
                 language = settings.Language,
                 theme = settings.Theme,
                 streamStyle = string.IsNullOrWhiteSpace(settings.StreamStyle) ? "round" : settings.StreamStyle,
@@ -475,7 +476,7 @@ namespace OpenLoop.Service.Web
             var enabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                catalog = SkillCatalog.Load(global ? null : workspace, AppSettings.GlobalSkillsPath);
+                catalog = SkillCatalog.Load(global ? null : workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
                 if (global)
                 {
                     var disabled = SkillStore.LoadDisabled(AppSettings.GlobalSkillsStatePath);
@@ -504,7 +505,8 @@ namespace OpenLoop.Service.Web
                     source = s.Source,
                     directory = s.Directory,
                     enabled = enabled.Contains(s.Name),
-                    opencode = (s.Source ?? "").StartsWith(".opencode/", StringComparison.Ordinal)
+                    opencode = (s.Source ?? "").StartsWith(".opencode/", StringComparison.Ordinal),
+                    agents = (s.Source ?? "").StartsWith(".agents/", StringComparison.Ordinal)
                 })
                 .ToArray();
             return new { root, rows };
@@ -576,10 +578,12 @@ namespace OpenLoop.Service.Web
 
             try
             {
-                var catalog = SkillCatalog.Load(global ? null : workspace, AppSettings.GlobalSkillsPath);
+                var catalog = SkillCatalog.Load(global ? null : workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
                 var skill = catalog.FirstOrDefault(s =>
                     string.Equals(s.Name, body.Name, StringComparison.OrdinalIgnoreCase));
                 if (skill == null) return Bad(req, "找不到技能：" + body.Name);
+                if ((skill.Source ?? "").StartsWith(".agents/", StringComparison.Ordinal))
+                    return Bad(req, "这个技能装在 .agents/skills 里，由其他 agent 管理，请在那里删除");
                 if (!global && skill.Global) return Bad(req, "全局技能请切到「全局」里卸载");
                 if (!global && (skill.Source ?? "").StartsWith(".opencode/", StringComparison.Ordinal))
                     return Bad(req, "这个技能装在 .opencode/skills 里，由 opencode 安装，请在那里删除");

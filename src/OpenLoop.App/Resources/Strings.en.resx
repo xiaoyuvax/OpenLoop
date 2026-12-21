@@ -1464,6 +1464,9 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="ScopeGlobal" xml:space="preserve">
     <value>Global</value>
   </data>
+  <data name="ScopeGlobalAgents" xml:space="preserve">
+    <value>Global .agents</value>
+  </data>
   <data name="ScopeProject" xml:space="preserve">
     <value>Project</value>
   </data>
@@ -1513,7 +1516,7 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>No skills in this workspace yet</value>
   </data>
   <data name="SkillsHint" xml:space="preserve">
-    <value>"Global" edits %APPDATA%\OpenLoop\skills, "Project" edits &lt;workspace&gt;/.openloop/skills (also reads OpenCode's &lt;workspace&gt;/.opencode/skills); on name clashes .openloop &gt; .opencode &gt; global, and the global switch only affects skills not configured in the project. Ctrl/Shift-click rows to select several and toggle them together.</value>
+    <value>"Global" edits %APPDATA%\OpenLoop\skills (also reads user-level .agents/skills), "Project" edits &lt;workspace&gt;/.openloop/skills (also reads OpenCode's &lt;workspace&gt;/.opencode/skills); on name clashes .openloop &gt; global &gt; .agents &gt; .opencode, and the global switch only affects skills not configured in the project. Ctrl/Shift-click rows to select several and toggle them together.</value>
   </data>
   <data name="SkillsNoneManageable" xml:space="preserve">
     <value>No skills to manage</value>
@@ -1788,6 +1791,9 @@ The originals in findings.jsonl and triage.jsonl are removed and cannot be resto
   </data>
   <data name="ExtensionPageNote" xml:space="preserve">
     <value>Installed only in the global folder {0} (a hook program or an MCP endpoint has no per-workspace version). Once installed, enable or disable it per workspace in "Harness settings" from the session menu — installed is not the same as enabled. Uninstall moves the folder to the recycle bin.</value>
+  </data>
+  <data name="UninstallAgentsOwned" xml:space="preserve">
+    <value>This skill lives in .agents/skills and is managed by another agent; delete it there</value>
   </data>
   <data name="UninstallGlobalFirst" xml:space="preserve">
     <value>Switch to Global to uninstall global skills</value>

@@ -20,9 +20,9 @@ namespace OpenLoop.Core.Skills
     }
 
     /// <summary>
-    /// 扫描全局技能库（&lt;globalRoot&gt;/&lt;name&gt;/SKILL.md）与工作区技能
-    /// （.openloop/skills、.opencode/skills）；同名时按这个顺序取第一份。
-    /// .opencode/skills 是 OpenCode agent 装技能的默认位置，一并读入免得同一技能装两份。
+    /// 扫描工作区 .openloop/skills、全局技能库（&lt;globalRoot&gt;/&lt;name&gt;/SKILL.md）、共享技能库（&lt;agentsRoot&gt;/&lt;name&gt;/SKILL.md）
+    /// 与工作区 .opencode/skills；同名时按这个顺序取第一份。
+    /// .opencode/skills 是 OpenCode agent 装技能的默认位置，.agents/skills 是用户级跨 agent 技能库，一并读入免得同一技能装两份。
     /// 只读取，不写账本；内容哈希随运行记录，保证同一版本可回指。
     /// </summary>
     public static class SkillCatalog
@@ -30,17 +30,18 @@ namespace OpenLoop.Core.Skills
         private const long MaxBytes = 1024 * 1024;
         public const string FeaturePrefix = "skill.";
 
-        private static readonly string[] WorkspaceFolders = [".openloop", ".opencode"];
-
-        public static IReadOnlyList<SkillInfo> Load(string workspaceRoot, string globalRoot = null)
+        public static IReadOnlyList<SkillInfo> Load(string workspaceRoot, string globalRoot = null, string agentsRoot = null)
         {
             var list = new List<SkillInfo>();
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string workspace = string.IsNullOrWhiteSpace(workspaceRoot) ? null : workspaceRoot;
 
-            foreach (string folder in WorkspaceFolders)
-                Scan(string.IsNullOrWhiteSpace(workspaceRoot) ? null : Path.Combine(workspaceRoot, folder, "skills"),
-                    folder + "/skills/", global: false, list, names);
+            Scan(workspace == null ? null : Path.Combine(workspace, ".openloop", "skills"),
+                ".openloop/skills/", global: false, list, names);
             Scan(globalRoot, "skills/", global: true, list, names);
+            Scan(agentsRoot, ".agents/skills/", global: true, list, names);
+            Scan(workspace == null ? null : Path.Combine(workspace, ".opencode", "skills"),
+                ".opencode/skills/", global: false, list, names);
             return list;
         }
 

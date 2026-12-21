@@ -22,7 +22,7 @@ namespace OpenLoop.Service.Loop
                 return new ActivationPayload();
 
             var ledger = Ledger.Open(workspace);
-            var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath);
+            var catalog = SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
             var activation = ledger.Current;
             var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
 
@@ -52,7 +52,7 @@ namespace OpenLoop.Service.Loop
             var ledger = Ledger.Open(workspace);
             ledger.EnsureInitialized();
             var skills = SkillCatalog.Sync(ledger,
-                SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath), out var problems,
+                SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath), out var problems,
                 SkillStore.LoadDisabled(AppSettings.GlobalSkillsStatePath));
 
             var activation = ledger.Current;

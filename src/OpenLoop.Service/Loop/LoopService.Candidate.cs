@@ -103,7 +103,7 @@ namespace OpenLoop.Service.Loop
                 var ledger = Ledger.Open(workspace);
                 ledger.EnsureInitialized();
                 SkillCatalog.RegisterFeatures(ledger,
-                    SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath));
+                    SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath));
 
                 var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
                 if (parent == null) parent = ledger.Current ?? throw new InvalidOperationException("账本还没有激活集");

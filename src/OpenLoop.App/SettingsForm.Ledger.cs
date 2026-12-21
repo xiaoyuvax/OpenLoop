@@ -27,8 +27,8 @@ namespace OpenLoop.App
         private AntdUI.Button _btnLedgerClean;
         private AntdUI.Label _lblLedgerNote;
 
-        /// <summary>参与盘点的工作区：当前工作区、可见会话的工作区、已知项目、OpenLoop 自身（去重）。</summary>
-        private List<string> LedgerWorkspaces()
+        /// <summary>已知工作区（账本页盘点、技能页工作区下拉共用）：当前工作区、可见会话的工作区、已知项目、OpenLoop 自身（去重）。</summary>
+        private List<string> KnownWorkspaces()
         {
             var list = new List<string>();
             void Add(string ws)
@@ -194,7 +194,7 @@ namespace OpenLoop.App
             _ledgerPlan = plan;
             if (_tblLedger == null || _tblLedger.IsDisposed) return;
 
-            var workspaces = LedgerWorkspaces();
+            var workspaces = KnownWorkspaces();
             var names = WorkspaceNames.Map(workspaces);
             string Label(string ws)
                 => names.TryGetValue(Paths.Normalize(ws), out string name)
@@ -245,7 +245,7 @@ namespace OpenLoop.App
         private async void OnLedgerScan(object sender, EventArgs e)
         {
             if (_ledgerBusy) return;
-            var workspaces = LedgerWorkspaces();
+            var workspaces = KnownWorkspaces();
             int load = ++_ledgerLoad;
             _ledgerBusy = true;
             _btnLedgerScan.Enabled = false;

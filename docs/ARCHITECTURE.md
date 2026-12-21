@@ -318,7 +318,7 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 
 ## 19. 技能、规则与条件提示词
 
-- **技能**：`Core/Skills/SkillCatalog`、`SkillStore`、`BuiltinSkills`；工作区 `.openloop/skills/<name>/SKILL.md` + 全局技能库（`AppSettings.GlobalSkillsPath`）；激活集按特征前缀 `skill.`（`SkillCatalog.FeaturePrefix`，`SkillCatalog.Active` / `Sync` / `SetEnabled`）选；工具 `ReadSkill` / `RunSkillScript`（`RunSkillScript` 需审批）、`ManageSkill`（Worker 安装/卸载，Loop 可管全局）。
+- **技能**：`Core/Skills/SkillCatalog`、`SkillStore`、`BuiltinSkills`；扫描工作区 `.openloop/skills/<name>/SKILL.md`、`.opencode/skills`、全局技能库（`AppSettings.GlobalSkillsPath`）与用户级 `.agents/skills`（`AppSettings.AgentsSkillsPath`，由其他 agent 管理，只读可开关不可卸载），同名优先级 `.openloop > 全局 > .agents > .opencode`；激活集按特征前缀 `skill.`（`SkillCatalog.FeaturePrefix`，`SkillCatalog.Active` / `Sync` / `SetEnabled`）选；工具 `ReadSkill` / `RunSkillScript`（`RunSkillScript` 需审批）、`ManageSkill`（Worker 安装/卸载，Loop 可管全局）。
 - **规则**：`LoopService.AddRule` / `rule` 特征，随激活集进激活；`RuleAssistant`（Core/Agent）辅助产出。
 - **系统提示词装配**：`SystemPromptBuilder`（模板 + 规则 + `AgentsInstructions` 合并全局/项目 AGENTS.md + appendix）；appendix 条件注入——`ConditionalPrompts`（协作、问题记账等随开关）、`LayoutGuide`（布局与路径）、`EnvironmentGuide`（环境缺口）、`HostPrompt`；指纹 `SystemPromptBuilder.Fingerprint` 写入 `run.json`。
 - **技能来源**：`src/OpenLoop.Assets/openui/SKILL.md`、内置技能（`BuiltinSkills`）、工作区 `.openloop/skills`。

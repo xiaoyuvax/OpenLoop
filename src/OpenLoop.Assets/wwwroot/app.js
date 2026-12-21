@@ -442,8 +442,9 @@ const EN = {
   "含 SKILL.md 的目录（绝对路径）": "Directory containing SKILL.md (absolute path)",
   "没有可管理的技能": "No skills to manage",
   "项目 .opencode": "Project .opencode",
+  "全局 .agents": "Global .agents",
   "卸载": "Uninstall",
-  "项目技能停用/启用走账本（由 I 收敛）；全局技能只改本机开关。.opencode/skills 里的技能由 opencode 管理，这里只能看。": "Enabling/disabling project skills goes through the ledger (converged by I); global skills only flip a local switch. Skills in .opencode/skills are managed by opencode and are read-only here.",
+  "项目技能停用/启用走账本（由 I 收敛）；全局技能只改本机开关。.opencode/skills 里的技能由 opencode 管理，.agents/skills 里的技能由其他 agent 管理，这里只能看和开关。": "Enabling/disabling project skills goes through the ledger (converged by I); global skills only flip a local switch. Skills in .opencode/skills are managed by opencode; skills in .agents/skills are managed by other agents and can only be viewed/toggled here.",
   "存放位置": "Locations",
   "工作区 ": "Workspace ",
   "（还没打开工作区，只看全局）": "(no workspace open yet; global only)",
@@ -6376,6 +6377,7 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
   const [providerStatus, setProviderStatus] = useState('');
   const [skills, setSkills] = useState({ root: '', rows: [], error: '' });
   const [skillScope, setSkillScope] = useState('project');
+  const [skillWorkspace, setSkillWorkspace] = useState('');
   const [installPath, setInstallPath] = useState('');
   const [plugins, setPlugins] = useState({ workspaceRoot: '', globalRoot: '', rows: [], error: '' });
   const [pluginDraft, setPluginDraft] = useState(null);
@@ -6402,12 +6404,13 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
   };
   useEffect(() => { reload(); }, []);
 
-  const loadSkills = async scope => {
+  const skillWs = skillWorkspace || workspace;
+  const loadSkills = async (scope, ws = skillWs) => {
     try {
-      setSkills(await api(`/api/settings/skills?scope=${scope}&workspace=${encodeURIComponent(workspace)}`) || {});
+      setSkills(await api(`/api/settings/skills?scope=${scope}&workspace=${encodeURIComponent(ws)}`) || {});
     } catch (e) { message.error(t('读取技能失败：') + e.message); }
   };
-  useEffect(() => { if (tab === 'skills') loadSkills(skillScope); }, [tab, skillScope]);
+  useEffect(() => { if (tab === 'skills') loadSkills(skillScope, skillWs); }, [tab, skillScope, skillWs]);
   // 工具页统计：下拉只列当前标签栏可见的会话（Worker + Loop，不论是否在跑），当前工作区排最前默认选中；没有可见会话时留空
   const statOptions = statSessions.filter(s => s.workspace);
   const selectedStatWs = statOptions[statIndex]?.workspace || workspace;
@@ -6666,17 +6669,17 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
 
   const toggleSkill = async (row, enabled) => {
     try {
-      await post('/api/settings/skills', { workspace, scope: skillScope, name: row.name, enabled });
-      await loadSkills(skillScope);
+      await post('/api/settings/skills', { workspace: skillWs, scope: skillScope, name: row.name, enabled });
+      await loadSkills(skillScope, skillWs);
     } catch (e) { message.error(t('切换失败：') + e.message); }
   };
 
   const uninstallSkill = async row => {
     if (!window.confirm(tf('确定卸载技能「{name}」？\n\n会删除整个目录，不可恢复：\n{dir}', { name: row.name, dir: row.directory }))) return;
     try {
-      await post('/api/settings/skills/uninstall', { workspace, scope: skillScope, name: row.name });
+      await post('/api/settings/skills/uninstall', { workspace: skillWs, scope: skillScope, name: row.name });
       message.success(t('已卸载 ') + row.name);
-      await loadSkills(skillScope);
+      await loadSkills(skillScope, skillWs);
     } catch (e) { message.error(t('卸载失败：') + e.message); }
   };
 
@@ -6684,11 +6687,11 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
     if (!installPath.trim()) return message.warning(t('先填技能目录的绝对路径'));
     try {
       const r = await post('/api/settings/skills/install', {
-        workspace, scope: skillScope, path: installPath.trim()
+        workspace: skillWs, scope: skillScope, path: installPath.trim()
       });
       setInstallPath('');
       message.success(t('已安装到 ') + r.directory);
-      await loadSkills(skillScope);
+      await loadSkills(skillScope, skillWs);
     } catch (e) { message.error(t('安装失败：') + e.message); }
   };
 
@@ -7041,14 +7044,22 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
   ];
 
   const skillRows = skills.rows || [];
+  const skillWorkspaceOptions = Array.from(new Set([workspace, ...(loaded?.projects || [])].filter(w => !!w)))
+    .map(w => ({ value: w, label: baseName(w) || w }));
   const skillsPage = [
+    h(SettingRow, { key: 'workspace', label: t('工作区') },
+      h(Select, {
+        value: skillWs || undefined, onChange: setSkillWorkspace, showSearch: true, optionFilterProp: 'label',
+        disabled: skillScope === 'global', style: { width: 320 },
+        options: skillWorkspaceOptions
+      })),
     h(SettingRow, { key: 'scope', label: t('范围') },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
         h(Segmented, {
           value: skillScope, onChange: setSkillScope,
           options: [{ value: 'global', label: t('全局') }, { value: 'project', label: t('项目') }]
         }),
-        h(Muted, null, skills.root || (workspace ? '' : t('先在项目里打开一个会话，或切到「全局」管理全局技能'))))),
+        h(Muted, null, skills.root || (skillWs ? '' : t('先在项目里打开一个会话，或切到「全局」管理全局技能'))))),
     h(SettingRow, { key: 'install', label: t('安装') },
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
         h(Input, {
@@ -7069,15 +7080,15 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
             h(Switch, { size: 'small', checked: row.enabled, onChange: v => toggleSkill(row, v) }),
             h('div', { style: { minWidth: 0, flex: 1 } },
               h('div', { style: { fontSize: 13 } }, row.name,
-                h(Muted, { style: { marginLeft: 8 } }, row.global ? t('全局') : row.opencode ? t('项目 .opencode') : t('项目'))),
+                h(Muted, { style: { marginLeft: 8 } }, row.agents ? t('全局 .agents') : row.global ? t('全局') : row.opencode ? t('项目 .opencode') : t('项目'))),
               h(Muted, { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                 row.description || row.directory || '')),
             h(Button, {
               size: 'small', danger: true,
-              disabled: skillScope === 'project' && (row.global || row.opencode),
+              disabled: row.agents || (skillScope === 'project' && (row.global || row.opencode)),
               onClick: () => uninstallSkill(row)
             }, t('卸载'))))),
-    h(SettingHint, { key: 'note' }, t('项目技能停用/启用走账本（由 I 收敛）；全局技能只改本机开关。.opencode/skills 里的技能由 opencode 管理，这里只能看。'))
+    h(SettingHint, { key: 'note' }, t('项目技能停用/启用走账本（由 I 收敛）；全局技能只改本机开关。.opencode/skills 里的技能由 opencode 管理，.agents/skills 里的技能由其他 agent 管理，这里只能看和开关。'))
   ];
 
   const pluginRows = plugins.rows || [];

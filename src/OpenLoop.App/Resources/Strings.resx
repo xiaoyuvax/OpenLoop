@@ -1470,6 +1470,9 @@
   <data name="ScopeGlobal" xml:space="preserve">
     <value>全局</value>
   </data>
+  <data name="ScopeGlobalAgents" xml:space="preserve">
+    <value>全局 .agents</value>
+  </data>
   <data name="ScopeProject" xml:space="preserve">
     <value>项目</value>
   </data>
@@ -1519,7 +1522,7 @@
     <value>这个工作区还没有技能</value>
   </data>
   <data name="SkillsHint" xml:space="preserve">
-    <value>「全局」改 %APPDATA%\OpenLoop\skills，「项目」改 &lt;工作区&gt;/.openloop/skills（也读 OpenCode 的 &lt;工作区&gt;/.opencode/skills）；同名时 .openloop &gt; .opencode &gt; 全局，全局开关只影响项目里没配置过的技能。Ctrl/Shift 点行可多选，一起启用或停用。</value>
+    <value>「全局」改 %APPDATA%\OpenLoop\skills（也读用户级 .agents/skills），「项目」改 &lt;工作区&gt;/.openloop/skills（也读 OpenCode 的 &lt;工作区&gt;/.opencode/skills）；同名时 .openloop &gt; 全局 &gt; .agents &gt; .opencode，全局开关只影响项目里没配置过的技能。Ctrl/Shift 点行可多选，一起启用或停用。</value>
   </data>
   <data name="SkillsNoneManageable" xml:space="preserve">
     <value>没有可管理的技能</value>
@@ -1794,6 +1797,9 @@
   </data>
   <data name="ExtensionPageNote" xml:space="preserve">
     <value>只装在全局目录 {0}（挂钩程序与 MCP 端点没有「工作区的版本」）。装好之后去会话菜单的「Harness 配置」里按工作区启用或停用——装不等于用。卸载会把目录搬到回收目录。</value>
+  </data>
+  <data name="UninstallAgentsOwned" xml:space="preserve">
+    <value>这个技能装在 .agents/skills 里，由其他 agent 管理，请在那里删除</value>
   </data>
   <data name="UninstallGlobalFirst" xml:space="preserve">
     <value>全局技能请切到「全局」里卸载</value>

@@ -225,7 +225,7 @@ namespace OpenLoop.Service.Loop
             var ledger = Ledger.Open(workspace);
             ledger.EnsureInitialized();
             SkillCatalog.SetEnabled(ledger,
-                SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath), name, enabled);
+                SkillCatalog.Load(ledger.Workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath), name, enabled);
         }
 
         /// <summary>
@@ -500,7 +500,7 @@ namespace OpenLoop.Service.Loop
                 DrainSpool(workspace);
                 var ledger = Ledger.Open(workspace);
                 ledger.EnsureInitialized();
-                SkillCatalog.RegisterFeatures(ledger, SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath));
+                SkillCatalog.RegisterFeatures(ledger, SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath));
 
                 // 演进只做两步：分诊派单 + 生成候选（docs/DESIGN-HARNESS-EVOLUTION.md §3）。
                 // 评测由真实任务（case）承担、采纳由用户或 AutoEvolve 决定；旧 Gate（TaskSet / Gate.EvaluateAsync）已下线。

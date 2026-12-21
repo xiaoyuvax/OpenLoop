@@ -34,6 +34,8 @@ namespace OpenLoop.Service.Web
         private Func<object, IPuppetCapture> _previousResolver;
         private Func<object, IPuppetCapture> _resolver;
         private WebPageState _state = new();
+        private Timer _keySync;
+        private static readonly TimeSpan KeySyncInterval = TimeSpan.FromSeconds(5);
 
         public WebPuppet(string busKey) => _busKey = busKey;
 
@@ -43,6 +45,9 @@ namespace OpenLoop.Service.Web
         public void Start()
         {
             PuppetKeyVault.SetKey(ResolveKey());
+            // 共享文件是权威：壳换钥、或本进程被上一个壳用别的 key 拉起时，入站鉴权跟着换，
+            // 否则出站（PuppetBridge.Key 每次现读）能通、入站一律 404，板上就看不到本进程的会话。
+            _keySync = new Timer(_ => SyncKey(), null, KeySyncInterval, KeySyncInterval);
             var previous = PuppetUiActions.CaptureResolver;
             _previousResolver = previous;
             _resolver = instance => ReferenceEquals(instance, this)
@@ -55,11 +60,34 @@ namespace OpenLoop.Service.Web
 
         public void Dispose()
         {
+            _keySync?.Dispose();
+            _keySync = null;
             if (ReferenceEquals(PuppetUiActions.CaptureResolver, _resolver))
                 PuppetUiActions.CaptureResolver = _previousResolver;
             _resolver = null;
             _previousResolver = null;
             PuppetRegistry.Unregister(InstanceName);
+        }
+
+        /// <summary>
+        /// 入站鉴权 key 跟随共享文件：出站（PuppetBridge.Key）本来就每次现读它，
+        /// 壳也每 2 秒把运行中的 key 写进去；两端不一致时入站会一律 404，板上就什么都读不到。
+        /// </summary>
+        private void SyncKey()
+        {
+            try
+            {
+                string path = AppPaths.PuppetKeyPath;
+                if (!File.Exists(path)) return;
+                string key = File.ReadAllText(path).Trim();
+                if (key.Length == 0 || string.Equals(key, PuppetKeyVault.GlobalKey, StringComparison.Ordinal)) return;
+                PuppetKeyVault.SetKey(key);
+                AppLog.Info("Puppet 鉴权 key 已跟随共享文件更新");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("同步 Puppet key 失败：" + ex.Message);
+            }
         }
 
         string IPuppet.AgentAccessKey => PuppetKeyVault.GlobalKey;

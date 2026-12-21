@@ -17,7 +17,7 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(workspace)) return [];
             try
             {
-                var catalog = await Task.Run(() => SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath));
+                var catalog = await Task.Run(() => SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath));
                 var payload = await loop.GetActivationAsync(workspace);
                 var enabled = new HashSet<string>(payload?.Skills ?? [], StringComparer.OrdinalIgnoreCase);
                 return catalog

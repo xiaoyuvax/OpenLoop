@@ -17,6 +17,7 @@ namespace OpenLoop.Core.Tools.Builtin
     ///     .opencode/skills 由 opencode 管理，不在范围。
     /// scope=global：用户级全局技能库（%APPDATA%\OpenLoop\skills，影响所有工作区）。
     ///   只有 OpenLoop 自身会话（Loop，构造时给了 globalRoot）允许；项目 Worker 会话一律拒绝。
+    ///   全局页也读用户级 .agents/skills（由其他 agent 管理，只能查看和开关，不能卸载）。
     ///   卸载后清掉 skills.json 里的 disabled 条目（重装同名技能时默认启用，与设置页同口径）。
     /// </summary>
     public sealed class ManageSkillTool : ITool
@@ -25,14 +26,16 @@ namespace OpenLoop.Core.Tools.Builtin
         private readonly ApprovalHandler _approve;
         private readonly string _globalRoot;
         private readonly string _globalStatePath;
+        private readonly string _agentsRoot;
 
         public ManageSkillTool(string workspace, ApprovalHandler approve,
-            string globalRoot = null, string globalStatePath = null)
+            string globalRoot = null, string globalStatePath = null, string agentsRoot = null)
         {
             _workspace = workspace ?? "";
             _approve = approve;
             _globalRoot = globalRoot;
             _globalStatePath = globalStatePath;
+            _agentsRoot = agentsRoot;
         }
 
         public string Name => "ManageSkill";
@@ -179,11 +182,14 @@ namespace OpenLoop.Core.Tools.Builtin
             if (string.IsNullOrWhiteSpace(name))
                 return Task.FromResult(AgentToolResult.Failure("uninstall 需要参数 name"));
 
-            var catalog = SkillCatalog.Load(null, _globalRoot);
+            var catalog = SkillCatalog.Load(null, _globalRoot, _agentsRoot);
             var skill = catalog.FirstOrDefault(s =>
                 string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
             if (skill == null)
                 return Task.FromResult(AgentToolResult.Failure($"找不到全局技能：{name}"));
+            if ((skill.Source ?? "").StartsWith(".agents/", StringComparison.Ordinal))
+                return Task.FromResult(AgentToolResult.Failure(
+                    "这个技能装在 .agents/skills 里，由其他 agent 管理，请在那里删除"));
 
             if (!ApproveUninstall(skill)) return Task.FromResult(AgentToolResult.Failure($"用户拒绝卸载：{skill.Name}"));
 

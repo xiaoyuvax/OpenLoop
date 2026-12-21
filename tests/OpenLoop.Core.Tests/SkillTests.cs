@@ -1,6 +1,7 @@
 using System.Text;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Loop;
+using OpenLoop.Core.Safety;
 using OpenLoop.Core.Skills;
 using OpenLoop.Core.Store;
 using OpenLoop.Core.Tools;
@@ -328,6 +329,59 @@ public sealed class SkillTests : IDisposable
         var only = catalog.Single(s => s.Name == "only-global");
         Assert.True(only.Global);
         Assert.Equal("skills/only-global/SKILL.md", only.Source);
+    }
+
+    [Fact]
+    public void Load_Respects_Precedence_Openloop_Global_Agents_Opencode()
+    {
+        string global = Path.Combine(_root, "global-skills");
+        string agents = Path.Combine(_root, "agents-skills");
+        string opencode = Path.Combine(_root, ".opencode", "skills");
+        WriteSkill("demo", "shared", "项目版本", "项目正文");
+        WriteSkillAt(Path.Combine(global, "shared"), "shared", "全局版本", "全局正文");
+        WriteSkillAt(Path.Combine(agents, "shared"), "shared", ".agents 版本", ".agents 正文");
+        WriteSkillAt(Path.Combine(opencode, "shared"), "shared", "opencode 版本", "opencode 正文");
+        WriteSkillAt(Path.Combine(global, "global-only"), "global-only", "全局同名", "全局正文");
+        WriteSkillAt(Path.Combine(agents, "global-only"), "global-only", ".agents 同名", ".agents 正文");
+        WriteSkillAt(Path.Combine(opencode, "global-only"), "global-only", "opencode 同名", "opencode 正文");
+        WriteSkillAt(Path.Combine(agents, "agents-only"), "agents-only", "只在 .agents", "共享正文");
+        WriteSkillAt(Path.Combine(opencode, "agents-only"), "agents-only", "opencode 同名", "opencode 正文");
+
+        var catalog = SkillCatalog.Load(_root, global, agents);
+
+        var shared = catalog.Single(s => s.Name == "shared");
+        Assert.False(shared.Global);
+        Assert.Contains("项目正文", shared.Body);
+        var globalOnly = catalog.Single(s => s.Name == "global-only");
+        Assert.True(globalOnly.Global);
+        Assert.Contains("全局正文", globalOnly.Body);
+        var agentsOnly = catalog.Single(s => s.Name == "agents-only");
+        Assert.True(agentsOnly.Global);
+        Assert.Contains("共享正文", agentsOnly.Body);
+        Assert.Equal(".agents/skills/agents-only/SKILL.md", agentsOnly.Source);
+    }
+
+    [Fact]
+    public async Task ManageSkill_Global_Refuses_Uninstall_Of_Agents_Owned_Skill()
+    {
+        string global = Path.Combine(_root, "global-skills");
+        string agents = Path.Combine(_root, "agents-skills");
+        WriteSkillAt(Path.Combine(agents, "shared"), "shared", ".agents 版本", ".agents 正文");
+        bool asked = false;
+        ApprovalHandler approve = _ => { asked = true; return ApprovalDecision.AllowOnce; };
+        var tool = new ManageSkillTool(_root, approve, global, null, agents);
+
+        var result = await tool.ExecuteAsync(new ToolArgs(new()
+        {
+            ["action"] = "uninstall",
+            ["scope"] = "global",
+            ["name"] = "shared"
+        }), CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Contains(".agents/skills", result.Error);
+        Assert.False(asked);
+        Assert.True(Directory.Exists(Path.Combine(agents, "shared")));
     }
 
     [Fact]

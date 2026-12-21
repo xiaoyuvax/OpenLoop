@@ -201,7 +201,7 @@ namespace OpenLoop.App
 
             bool fullAccess = settings.FullAccess;
             var scope = new WorkspaceScope(_workspace, fullAccess ? [] : null, fullAccess) { Undo = new FileUndoLog() };
-            var skillCatalog = SkillCatalog.Load(_workspace, AppSettings.GlobalSkillsPath);
+            var skillCatalog = SkillCatalog.Load(_workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
 
             Ledger ledger;
             ActivationRecord activation;

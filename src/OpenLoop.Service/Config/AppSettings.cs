@@ -548,6 +548,10 @@ namespace OpenLoop.Service.Config
         /// <summary>用户级全局技能库：%APPDATA%\OpenLoop\skills（同名时工作区技能优先）。</summary>
         public static string GlobalSkillsPath => Path.Combine(Dir, "skills");
 
+        /// <summary>用户级 .agents 共享技能库：%USERPROFILE%\.agents\skills（同名时前面的技能库优先）。</summary>
+        public static string AgentsSkillsPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agents", "skills");
+
         /// <summary>全局技能的启用开关：%APPDATA%\OpenLoop\skills.json（disabled 名单，未列出=启用）。</summary>
         public static string GlobalSkillsStatePath => Path.Combine(Dir, "skills.json");
 

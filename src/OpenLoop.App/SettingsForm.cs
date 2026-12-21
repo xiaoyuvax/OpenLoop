@@ -10,6 +10,12 @@ namespace OpenLoop.App
     /// <summary>设置页里技能列表的一行（Table 按属性名取值，On 由 Render 画成徽标）。</summary>
     internal sealed record SkillRow(string Name, string Description, bool On, string From, SkillInfo Skill = null);
 
+    /// <summary>技能页头的工作区下拉项：显示可读名（WorkspaceNames），Path 是完整工作区路径。</summary>
+    internal sealed record SkillWorkspaceChoice(string Path, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
     /// <summary>设置页工具页「token 节省统计」的会话下拉项：Tag 用工作区（统计文件按工作区分），显示用标题。</summary>
     internal sealed record StatsSessionOption(string Title, string Workspace);
 
@@ -52,6 +58,7 @@ namespace OpenLoop.App
         private readonly List<ProviderConfig> _builtinProviders = [];
         private readonly HashSet<string> _disabled = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<SkillRow> _skillRows = [];
+        private string _skillWorkspace;
         private int _skillLoad;
         private int _providerLoad;
         private bool _listing;
@@ -95,6 +102,8 @@ namespace OpenLoop.App
             Icon = UiIcons.App;
             _colSkillOn.Render = (value, row, index) => SkillBadge(row as SkillRow);
             _tblSkills.DataSource = _skillRows;
+            _skillWorkspace = _workspace;
+            FillSkillWorkspaces();
             //没有工作区时先让「全局」可用，否则这个页什么都管不了
             _filling = true;
             try { _selSkillScope.SelectedValue = string.IsNullOrWhiteSpace(_workspace) ? SkillScopeGlobal : SkillScopeProject; }
@@ -1007,16 +1016,89 @@ namespace OpenLoop.App
 
         private string SkillRoot => GlobalSkillScope
             ? AppSettings.GlobalSkillsPath
-            : Path.Combine(_workspace, ".openloop", "skills");
+            : Path.Combine(_skillWorkspace, ".openloop", "skills");
 
         /// <summary>项目技能库有两个：.openloop/skills 与 OpenCode 的 .opencode/skills（只读兼容）。</summary>
         private IEnumerable<string> ProjectSkillRoots()
         {
-            if (GlobalSkillScope || string.IsNullOrWhiteSpace(_workspace)) return [];
+            if (GlobalSkillScope || string.IsNullOrWhiteSpace(_skillWorkspace)) return [];
             return [
-                Path.Combine(_workspace, ".openloop", "skills"),
-                Path.Combine(_workspace, ".opencode", "skills")
+                Path.Combine(_skillWorkspace, ".openloop", "skills"),
+                Path.Combine(_skillWorkspace, ".opencode", "skills")
             ];
+        }
+
+        /// <summary>技能页头的工作区下拉：来源同账本页（当前工作区、可见会话、已知项目、OpenLoop 自身）；显示可读名，输入即匹配。</summary>
+        private void FillSkillWorkspaces()
+        {
+            bool fill = _filling;
+            _filling = true;
+            try
+            {
+                _cboSkillWorkspace.Items.Clear();
+                var workspaces = KnownWorkspaces();
+                var names = WorkspaceNames.Map(workspaces);
+                int selected = -1;
+                foreach (string ws in workspaces)
+                {
+                    string name = names.TryGetValue(Paths.Normalize(ws), out string n) && !string.IsNullOrWhiteSpace(n) ? n : ws;
+                    _cboSkillWorkspace.Items.Add(new SkillWorkspaceChoice(ws, name));
+                    if (selected < 0 && Paths.Same(ws, _skillWorkspace)) selected = _cboSkillWorkspace.Items.Count - 1;
+                }
+                if (selected < 0 && _cboSkillWorkspace.Items.Count > 0) selected = 0;
+                if (selected < 0) return;
+                _cboSkillWorkspace.SelectedIndex = selected;
+                if (string.IsNullOrWhiteSpace(_skillWorkspace))
+                    _skillWorkspace = ((SkillWorkspaceChoice)_cboSkillWorkspace.Items[selected]).Path;
+            }
+            finally { _filling = fill; }
+        }
+
+        private void ShowSelectedSkillWorkspace()
+        {
+            bool fill = _filling;
+            _filling = true;
+            try
+            {
+                for (int i = 0; i < _cboSkillWorkspace.Items.Count; i++)
+                    if (_cboSkillWorkspace.Items[i] is SkillWorkspaceChoice item && Paths.Same(item.Path, _skillWorkspace))
+                    {
+                        _cboSkillWorkspace.SelectedIndex = i;
+                        _cboSkillWorkspace.Text = item.Name;
+                        return;
+                    }
+                _cboSkillWorkspace.SelectedIndex = -1;
+                _cboSkillWorkspace.Text = "";
+            }
+            finally { _filling = fill; }
+        }
+
+        private void OnSkillWorkspaceChanged(object sender, EventArgs e)
+        {
+            if (_filling) return;
+            string text = (_cboSkillWorkspace.Text ?? "").Trim();
+            if (text.Length == 0) return;
+            SkillWorkspaceChoice choice = null;
+            foreach (SkillWorkspaceChoice item in _cboSkillWorkspace.Items)
+                if (string.Equals(item.Name, text, StringComparison.OrdinalIgnoreCase) || Paths.Same(item.Path, text))
+                {
+                    choice = item;
+                    break;
+                }
+            if (choice == null || Paths.Same(choice.Path, _skillWorkspace)) return;
+            _skillWorkspace = choice.Path;
+            _ = LoadSkillsAsync();
+        }
+
+        private void OnSkillWorkspaceLeave(object sender, EventArgs e)
+        {
+            if (!_filling) ShowSelectedSkillWorkspace();
+        }
+
+        /// <summary>全局页不看工作区；Bot 形态只配它自己的项目 → 工作区下拉按能否选择置灰。</summary>
+        private void UpdateSkillWorkspaceEnabled()
+        {
+            _cboSkillWorkspace.Enabled = !GlobalSkillScope && !_workspaceOnly;
         }
 
         /// <summary>
@@ -1029,8 +1111,10 @@ namespace OpenLoop.App
             int load = ++_skillLoad;
             _skillRows.Clear();
             bool global = GlobalSkillScope;
+            string workspace = _skillWorkspace;
+            UpdateSkillWorkspaceEnabled();
 
-            if (!global && string.IsNullOrWhiteSpace(_workspace))
+            if (!global && string.IsNullOrWhiteSpace(workspace))
             {
                 _lblSkillsPath.Text = Localization.T("SkillsNoWorkspace");
                 _tblSkills.EmptyText = Localization.T("SkillsNoneManageable");
@@ -1044,8 +1128,8 @@ namespace OpenLoop.App
             try
             {
                 catalog = await Task.Run(() => global
-                    ? SkillCatalog.Load(null, AppSettings.GlobalSkillsPath)
-                    : SkillCatalog.Load(_workspace, AppSettings.GlobalSkillsPath));
+                    ? SkillCatalog.Load(null, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath)
+                    : SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath));
 
                 if (global)
                 {
@@ -1056,7 +1140,7 @@ namespace OpenLoop.App
                 else
                 {
                     //账本归 I：这里只读它的激活集（I 会顺带启用首次出现的技能）
-                    var payload = await Loop.GetActivationAsync(_workspace);
+                    var payload = await Loop.GetActivationAsync(workspace);
                     foreach (string name in payload?.Skills ?? []) enabled.Add(name);
                     if (payload is { Problems.Count: > 0 })
                         AppLog.Warn("技能不可用：" + string.Join("；", payload.Problems));
@@ -1071,12 +1155,13 @@ namespace OpenLoop.App
             _tblSkills.EmptyText = global ? Localization.T("SkillsEmptyGlobal") : Localization.T("SkillsEmptyProject");
             foreach (var skill in catalog.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
             {
+                string source = skill.Source ?? "";
+                string from = source.StartsWith(".agents/", StringComparison.Ordinal) ? Localization.T("ScopeGlobalAgents")
+                    : skill.Global ? Localization.T("ScopeGlobal")
+                    : source.StartsWith(".opencode/", StringComparison.Ordinal) ? Localization.T("ProjectOpencode")
+                    : Localization.T("ScopeProject");
                 _skillRows.Add(new SkillRow(skill.Name, skill.Description,
-                    enabled.Contains(skill.Name),
-                    skill.Global ? Localization.T("ScopeGlobal")
-                        : (skill.Source ?? "").StartsWith(".opencode/", StringComparison.Ordinal) ? Localization.T("ProjectOpencode")
-                        : Localization.T("ScopeProject"),
-                    skill));
+                    enabled.Contains(skill.Name), from, skill));
             }
             RebindSkills();
         }
@@ -1112,13 +1197,15 @@ namespace OpenLoop.App
             var rows = SelectedSkills();
             if (rows.Count == 0) return;
             bool enabled = !rows.Any(row => row.On);
+            bool global = GlobalSkillScope;
+            string workspace = _skillWorkspace;
             try
             {
-                if (GlobalSkillScope)
+                if (global)
                     await Task.Run(() => SkillStore.SetEnabled(
                         AppSettings.GlobalSkillsStatePath, rows.Select(row => row.Name), enabled));
                 else
-                    foreach (var row in rows) await Loop.SetSkillAsync(_workspace, row.Name, enabled);
+                    foreach (var row in rows) await Loop.SetSkillAsync(workspace, row.Name, enabled);
             }
             catch (Exception ex)
             {
@@ -1133,7 +1220,7 @@ namespace OpenLoop.App
 
         private async Task InstallSkillAsync()
         {
-            if (!GlobalSkillScope && string.IsNullOrWhiteSpace(_workspace)) return;
+            if (!GlobalSkillScope && string.IsNullOrWhiteSpace(_skillWorkspace)) return;
             string root = SkillRoot;
             using var dialog = new FolderBrowserDialog { Description = Localization.T("PickSkillFolder") };
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
@@ -1164,6 +1251,12 @@ namespace OpenLoop.App
             }
             var row = rows[0];
             if (row.Skill == null) return;
+            if ((row.Skill.Source ?? "").StartsWith(".agents/", StringComparison.Ordinal))
+            {
+                AppNotify.warn(this, Localization.T("UninstallSkill"),
+                    Localization.T("UninstallAgentsOwned"), AntdUI.TAlignFrom.TR, null, 4);
+                return;
+            }
             //项目页同名的全局技能只是被项目那份盖住，卸载得回全局页做
             if (!GlobalSkillScope && row.Skill.Global)
             {

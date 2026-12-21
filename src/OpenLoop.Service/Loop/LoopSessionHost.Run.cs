@@ -813,7 +813,7 @@ namespace OpenLoop.Service.Loop
                 ask: approval => Approve(session, approval, ct), sessionWorkspace: sourceWorkspace,
                 allowOutside: settings.AutoApprove || settings.AllowOutsideWorkspace || outside);
 
-            var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath);
+            var skillCatalog = SkillCatalog.Load(workspace, AppSettings.GlobalSkillsPath, AppSettings.AgentsSkillsPath);
             var policy = FeatureCatalog.PolicyOf(workspace);
             // 激活集先取：技能与策略都从同一份激活集来（与 Worker 的 WorkerSessionService 同口径）。
             // 此前这里用 Active(null, null, …) 传空激活集，导致工作区里启用的 openui / ponytail 等技能
@@ -864,7 +864,8 @@ namespace OpenLoop.Service.Loop
                     .Concat([new OpenLoop.Core.Tools.Builtin.ManageSkillTool(
                         workspace, request.Approve,
                         globalRoot: AppSettings.GlobalSkillsPath,
-                        globalStatePath: AppSettings.GlobalSkillsStatePath)]),
+                        globalStatePath: AppSettings.GlobalSkillsStatePath,
+                        agentsRoot: AppSettings.AgentsSkillsPath)]),
                 settings.WebFetchMode, FeatureCatalog.WebFetchesOf(workspace),
                 background: null, readFileBoost: settings.ReadFileBoost,
                 collectOutput: settings.ToolOutputCompress, sessionId: session.Id,
