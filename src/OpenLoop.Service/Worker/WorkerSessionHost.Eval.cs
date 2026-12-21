@@ -92,7 +92,8 @@ namespace OpenLoop.Service.Worker
                 SuppressUi = t.SuppressUi,
                 EvalEligible = EvalEligibleFor(session, t, index, evalMode, evalRefs),
                 EvalTurnIndex = index,
-                Notes = t.Notes?.ToList() ?? []
+                Notes = t.Notes?.ToList() ?? [],
+                ImageRows = t.ImageRows?.ToList() ?? []
             }).ToList();
         }
 

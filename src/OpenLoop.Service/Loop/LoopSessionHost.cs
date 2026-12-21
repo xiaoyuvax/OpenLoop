@@ -965,7 +965,8 @@ namespace OpenLoop.Service.Loop
                 NoticeKind = t.NoticeKind,
                 SuppressUi = t.SuppressUi,
                 // 轮内宿主消息（后台回调 / 压缩摘要）：与 Worker 快照同口径投影，否则 Loop 会话里这些提示不显示
-                Notes = t.Notes?.ToList()
+                Notes = t.Notes?.ToList(),
+                ImageRows = t.ImageRows?.ToList() ?? []
             }).ToList(),
             HistoryReleased = session.HistoryReleased,
             ReleasedTurns = session.HistoryReleased ? session.ReleasedTurns : 0,

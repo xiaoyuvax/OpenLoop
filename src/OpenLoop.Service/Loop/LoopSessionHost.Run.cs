@@ -197,7 +197,7 @@ namespace OpenLoop.Service.Loop
                 Context = context,
                 ImageModel = session.ImageModel,
                 Attachments = attachments ?? [],
-                PictureRow = row =>
+                ImageRow = row =>
                 {
                     lock (_lock)
                     {
@@ -839,7 +839,7 @@ namespace OpenLoop.Service.Loop
                     .Concat(extensions.Tools())
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
-                    .Concat(PictureRowTool.For(workspace, request.PictureRow))
+                    .Concat(ImageRowTool.For(workspace, request.ImageRow))
                     // 协作：与 Worker 同一套工具，协作会话是同工作区的其他 Loop 会话。
                     // ReadSession 始终可用：@ 引用同工作区会话后模型按轮查（壳内 Loop 用壳的独立工具）。
                     .Concat(CollabTools.For(settings.EnableCollab ? this : null, session.Id,

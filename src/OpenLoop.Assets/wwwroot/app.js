@@ -398,6 +398,8 @@ const EN = {
   "免审批（默认）": "No approval (default)",
   "每次审批": "Approve every action",
   "关闭": "Close",
+  "上一张": "Previous",
+  "下一张": "Next",
   "文件": "File",
   "没有打开的文件": "No file open",
   "复制编号": "Copy ID",
@@ -1982,6 +1984,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
     h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, padding: '8px 10px' } },
       turn ? h(TurnRow, {
         turn, thinkKey: row.key,
+        workspace: snap?.workspace || '',
         // 「工作中…」胶囊：进度（步数·耗时）、催促/收尾菜单与限流跳过，与普通会话页同一口径
         stepsHint: snap?.stepsHint ?? 100,
         roundSeconds: running ? (snap?.roundSeconds || 0) : 0,
@@ -2884,9 +2887,126 @@ function CopyIcon() {
     h('rect', { x: 10, y: 8.5, width: 9, height: 12 }));
 }
 
-function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, onUndo, onCopy, stepsHint, roundSeconds }) {
+function imgFileSrc(path, workspace) {
+  const p = String(path || '');
+  if (!p) return '';
+  const relative = !/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(p);
+  return '/api/file?path=' + encodeURIComponent(p)
+    + (relative && workspace ? '&workspace=' + encodeURIComponent(workspace) : '');
+}
+
+// 正文图片行：多图网格（模型给了行列就沿用，否则按宽度自动排），点击打开大图预览。
+function ImageGrid({ row, workspace, onOpen }) {
+  const paths = (row?.paths || []).filter(Boolean);
+  if (!paths.length) return null;
+  const count = paths.length;
+  let rows = Math.max(0, Number(row.rows) || 0);
+  let cols = Math.max(0, Number(row.cols) || 0);
+  if (cols > 0) {
+    cols = Math.max(1, cols);
+    rows = Math.max(rows, Math.ceil(count / cols));
+  } else if (rows > 0) {
+    rows = Math.max(1, rows);
+    cols = Math.ceil(count / rows);
+  }
+  const style = cols > 0
+    ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }
+    : { gridTemplateColumns: 'repeat(auto-fit, minmax(min(140px, 100%), 1fr))' };
+  return h('div', { className: 'ol-imgrow' },
+    row.caption ? h('div', { className: 'ol-imgcaption' }, row.caption) : null,
+    h('div', { className: 'ol-imggrid', style },
+      paths.map((p, i) => h('button', {
+        key: i, type: 'button', className: 'ol-imgcell', title: p,
+        onClick: () => onOpen(paths, i)
+      }, h('img', { src: imgFileSrc(p, workspace), alt: '', loading: 'lazy' })))));
+}
+
+// 图片预览浮层：滚轮/上下键缩放，左右键只在本行图片间切换，拖动平移，ESC/点背景关闭。
+function ImageViewer({ paths, index, workspace, onIndex, onClose }) {
+  const safeIndex = Math.max(0, Math.min(paths.length - 1, index));
+  const current = paths[safeIndex] || '';
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const scaleRef = useRef(1);
+  const viewerRef = useRef(null);
+  const drag = useRef(null);
+  const applyScale = v => {
+    scaleRef.current = v;
+    setScale(v);
+    if (v <= 1) setOffset({ x: 0, y: 0 });
+  };
+  const zoomBy = factor => applyScale(Math.max(0.2, Math.min(8, scaleRef.current * factor)));
+  useEffect(() => {
+    scaleRef.current = 1;
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+  }, [safeIndex, current]);
+  useEffect(() => {
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      else if (e.key === 'ArrowLeft') { if (safeIndex > 0) { e.preventDefault(); onIndex(safeIndex - 1); } }
+      else if (e.key === 'ArrowRight') { if (safeIndex < paths.length - 1) { e.preventDefault(); onIndex(safeIndex + 1); } }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); zoomBy(1.1); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); zoomBy(0.9); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [safeIndex, current, paths.length, onIndex, onClose]);
+  useEffect(() => {
+    const el = viewerRef.current;
+    if (!el) return;
+    const onWheel = e => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.1 : 0.9);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+  const onMouseDown = e => {
+    if (e.button !== 0 || scaleRef.current <= 1) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+    drag.current = start;
+    const move = ev => {
+      if (!drag.current) return;
+      setOffset({ x: drag.current.ox + (ev.clientX - drag.current.x), y: drag.current.oy + (ev.clientY - drag.current.y) });
+    };
+    const up = () => {
+      drag.current = null;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+  const step = delta => {
+    const next = safeIndex + delta;
+    if (next >= 0 && next < paths.length) onIndex(next);
+  };
+  return h('div', {
+    className: 'ol-imgviewer', ref: viewerRef,
+    onClick: e => { if (e.target === e.currentTarget) onClose(); }
+  },
+    h('img', {
+      className: 'ol-imgviewer-img', src: imgFileSrc(current, workspace), alt: '', title: current,
+      draggable: false, onMouseDown,
+      style: { transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }
+    }),
+    h('button', {
+      type: 'button', className: 'ol-imgviewer-close', title: t('关闭'),
+      onClick: e => { e.stopPropagation(); onClose(); }
+    }, '✕'),
+    h('div', { className: 'ol-imgviewer-bar', onClick: e => e.stopPropagation() },
+      h('button', { type: 'button', disabled: safeIndex <= 0, title: t('上一张'), onClick: () => step(-1) }, '‹'),
+      h('span', null, (safeIndex + 1) + ' / ' + paths.length + ' · ' + Math.round(scale * 100) + '%'),
+      h('button', { type: 'button', disabled: safeIndex >= paths.length - 1, title: t('下一张'), onClick: () => step(1) }, '›')));
+}
+
+function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, onUndo, onCopy, stepsHint, roundSeconds, workspace }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
-  const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length);
+  const imageRows = (turn.imageRows || []).filter(r => r && (r.paths || []).length);
+  const [preview, setPreview] = useState(null);
+  const hasAi = !!(turn.assistant || turn.reasoning || turn.timeline || turn.toolLines || (turn.phases || []).length || imageRows.length);
   // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：与桌面壳同一口径，
   // 单独一条淡黄底、默认收起，用户气泡里只留用户自己写的那段。
   const host = turn.hostPrefix || '';
@@ -3001,6 +3121,15 @@ function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, 
     // 空助手轮（被「立即」消息顶替、正文没产出）不画空泡泡：下一轮就是用户的新消息
     (hasAi || turn.streaming) ? h('div', { className: 'ol-msg ol-msg-ai' + (turn.user && !turn.notice && !hideUser ? ' ol-msg-next' : '') },
       answerBlock,
+      imageRows.map((r, i) => h(ImageGrid, {
+        key: 'imgrow' + i, row: r, workspace,
+        onOpen: (paths, idx) => setPreview({ paths, index: idx })
+      })),
+      preview ? h(ImageViewer, {
+        paths: preview.paths, index: preview.index, workspace,
+        onIndex: idx => setPreview(p => (p ? { ...p, index: idx } : p)),
+        onClose: () => setPreview(null)
+      }) : null,
       turn.streaming ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
         // 胶囊右键（限流时单击也开）：催促 / 让他收尾，限流再追加跳过限流；与 WinForms 同一套菜单
         h(Dropdown, {
@@ -3074,6 +3203,9 @@ function sameTurn(a, b) {
     && a.steps === b.steps && a.modelSteps === b.modelSteps
     && sameList(a.notes, b.notes, (x, y) => (!x || !y) ? x === y
       : x.text === y.text && x.kind === y.kind && x.step === y.step)
+    && sameList(a.imageRows, b.imageRows, (x, y) => (!x || !y) ? x === y
+      : x.caption === y.caption && x.rows === y.rows && x.cols === y.cols
+        && sameList(x.paths, y.paths, (p, q) => p === q))
     && sameList(a.phases, b.phases, (x, y) => (!x || !y) ? x === y
       : x.step === y.step && x.thinking === y.thinking && x.answer === y.answer);
 }
@@ -3087,6 +3219,7 @@ function turnPropsEqual(a, b) {
   return a.thinkKey === b.thinkKey && a.turnIndex === b.turnIndex && a.stepsHint === b.stepsHint && a.roundSeconds === b.roundSeconds
     && a.onSkip === b.onSkip && a.onFinish === b.onFinish && a.onHurry === b.onHurry
     && a.onEvalTag === b.onEvalTag && a.onUndo === b.onUndo && a.onCopy === b.onCopy && a.bodyRef === b.bodyRef
+    && a.workspace === b.workspace
     && sameThrottle(a.throttle, b.throttle) && sameTurn(a.turn, b.turn);
 }
 const TurnRow = React.memo(Turn, turnPropsEqual);
@@ -4699,6 +4832,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
         h(TurnRow, {
             turn: t,
             turnIndex: i,
+            workspace: snapshot?.workspace || '',
             // 正在跑的那一轮不给撤回（与 WinForms 同一口径：运行中先提示停止）
             onUndo: t.streaming ? null : undoTurn,
             onCopy: copyTurn,

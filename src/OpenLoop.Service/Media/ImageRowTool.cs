@@ -8,7 +8,7 @@ namespace OpenLoop.Service.Media
     /// 正文区图片行工具：模型把一组图片交给界面按网格展示（点击看大图、左右键在本行内浏览）。
     /// 行列留 0 时由界面按可用宽度自动排；路径按工作区解析，只收真实存在的文件。
     /// </summary>
-    public static class PictureRowTool
+    public static class ImageRowTool
     {
         private const int MaxImages = 12;
 
@@ -27,7 +27,7 @@ namespace OpenLoop.Service.Media
                 _add = add;
             }
 
-            public string Name => "picture_row";
+            public string Name => "ImageRow";
 
             public string Description =>
                 "在聊天正文区插入一行图片（多图网格、自动缩放，图多时自动多行）；用户可点击看大图，左右键只在本行内浏览。"

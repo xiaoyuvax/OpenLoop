@@ -3366,7 +3366,7 @@ namespace OpenLoop.App
                     turn.Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList();
                     structure = true;
                 }
-                // 正文区图片行（picture_row）：条数/布局变了才重建，流式帧不白重排
+                // 正文区图片行（ImageRow）：条数/布局变了才重建，流式帧不白重排
                 var imageRows = ChatStore.ImageRowsOf(remote.ImageRows);
                 if (!ChatStore.SameImageRows(turn.ImageRows, imageRows))
                 {

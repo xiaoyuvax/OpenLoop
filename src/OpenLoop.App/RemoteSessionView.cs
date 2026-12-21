@@ -35,7 +35,7 @@ namespace OpenLoop.App.Remote
         /// <summary>这一轮中途插进来的宿主消息（后台回调等）：界面单独折行显示；Step = 到达时已完成的步数（0 = 无锚点）。</summary>
         IReadOnlyList<(string Text, string Kind, int? Step)> Notes { get; }
 
-        /// <summary>正文区的图片行（picture_row 工具写入）：界面按网格展示，旧会话为空。</summary>
+        /// <summary>正文区的图片行（ImageRow 工具写入）：界面按网格展示，旧会话为空。</summary>
         IReadOnlyList<ChatImageRowEntry> ImageRows { get; }
     }
 
@@ -353,7 +353,7 @@ namespace OpenLoop.App.Remote
                     turn.Notes = notes.Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList();
                     structure = true;
                 }
-                // 正文区图片行（picture_row）：条数/布局变了才重建，流式帧不白重排
+                // 正文区图片行（ImageRow）：条数/布局变了才重建，流式帧不白重排
                 var imageRows = ChatStore.ImageRowsOf(remote.ImageRows);
                 if (!ChatStore.SameImageRows(turn.ImageRows, imageRows))
                 {

@@ -1103,7 +1103,7 @@ namespace OpenLoop.Service.Worker
                 Context = context,
                 ImageModel = session.ImageModel,
                 Attachments = attachments ?? [],
-                PictureRow = row =>
+                ImageRow = row =>
                 {
                     lock (_lock)
                     {

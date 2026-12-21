@@ -179,6 +179,42 @@ h4.ol-md-h, h5.ol-md-h, h6.ol-md-h { font-size: 14px; }
 .ol-md-quote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid var(--ol-border); color: var(--ol-secondary-text); }
 .ol-md-hr { margin: 10px 0; border: 0; border-top: 1px solid var(--ol-border); }
 .ol-md-img { max-width: 100%; border-radius: 4px; }
+/* 正文图片行（ImageRow）：多图网格 + 说明 + 点击预览浮层 */
+.ol-imgrow { margin: 8px 0 0; }
+.ol-imgcaption { margin: 0 0 4px; font-size: 11px; color: var(--ol-muted); white-space: pre-wrap; word-break: break-word; }
+.ol-imggrid { display: grid; gap: 6px; }
+.ol-imgcell {
+  display: flex; align-items: center; justify-content: center; height: 160px; padding: 0;
+  border: 1px solid var(--ol-border); border-radius: 4px; background: var(--ol-secondary);
+  cursor: pointer; overflow: hidden;
+}
+.ol-imgcell:hover { border-color: var(--ol-accent); }
+.ol-imgcell img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.ol-imgviewer {
+  position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .88); overflow: hidden; cursor: zoom-out;
+}
+.ol-imgviewer-img {
+  max-width: 92vw; max-height: 88vh; object-fit: contain; cursor: grab; user-select: none;
+  transform-origin: center center; -webkit-user-drag: none;
+}
+.ol-imgviewer-close {
+  position: fixed; top: 12px; right: 16px; width: 32px; height: 32px; padding: 0;
+  border: 1px solid rgba(255, 255, 255, .25); border-radius: 50%;
+  background: rgba(0, 0, 0, .45); color: #fff; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.ol-imgviewer-close:hover { background: rgba(255, 255, 255, .18); }
+.ol-imgviewer-bar {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 4px 10px;
+  border-radius: 16px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px;
+}
+.ol-imgviewer-bar button {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .12); color: #fff; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.ol-imgviewer-bar button:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
+.ol-imgviewer-bar button:disabled { opacity: .35; cursor: default; }
 .ol-tools {
   margin: 8px 0 0; padding: 8px 10px; background: var(--ol-secondary);
   border: 1px solid var(--ol-border); border-radius: 8px;
