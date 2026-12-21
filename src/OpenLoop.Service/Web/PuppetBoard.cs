@@ -108,7 +108,7 @@ namespace OpenLoop.Service.Web
             return new PuppetSession
             {
                 Host = hostName,
-                Id = "",
+                Id = agent?.Id ?? "",
                 Purpose = agent?.Purpose ?? "",
                 Doing = agent?.Operation ?? "",
                 Steps = agent?.Steps ?? [],
@@ -235,12 +235,12 @@ namespace OpenLoop.Service.Web
                 return state;
             }
 
-            using var agents = Parse(SessionBoard.GetFrom(host, "/agent/book?includeStale=true"));
-            // 兼容新旧两代 PuppetCore：新源码返回 agents 字段，运行中的旧 A/I（0.1.x）返回 peers。
-            // 字段名对不上会让壳把整块板读成空（Puppet 页空白、I 侧对话不见），两代都认。
+            using var book = Parse(SessionBoard.GetFrom(host, "/agent/book?includeStale=true"));
+            // 两代形状都认：新版 /agent/book 返回 agents；旧版（以及在场的通用注解）只有 peers。
+            // peers 里「在做什么」叫 doing，agents 叫 operation。
             JsonElement list = default;
-            bool hasList = agents != null
-                && (TryGet(agents.RootElement, "agents", out list) || TryGet(agents.RootElement, "peers", out list))
+            bool hasList = book != null
+                && (TryGet(book.RootElement, "agents", out list) || TryGet(book.RootElement, "peers", out list))
                 && list.ValueKind == JsonValueKind.Array;
             if (hasList)
             {
@@ -249,12 +249,14 @@ namespace OpenLoop.Service.Web
                     var steps = new List<string>();
                     if (TryGet(item, "steps", out var s) && s.ValueKind == JsonValueKind.Array)
                         foreach (var step in s.EnumerateArray()) steps.Add(step.ToString());
+                    string operation = Text(item, "operation");
+                    if (operation.Length == 0) operation = Text(item, "doing");
                     state.Agents.Add(new BookAgent
                     {
                         Host = host.Name,
                         Id = Text(item, "id"),
                         Purpose = Text(item, "purpose"),
-                        Operation = Text(item, "operation"),
+                        Operation = operation,
                         Steps = steps.ToArray(),
                         EstimatedWaitSeconds = Int(item, "estimatedWaitSeconds"),
                         LastActive = Time(item, "lastActive")
@@ -266,20 +268,28 @@ namespace OpenLoop.Service.Web
             if (chat != null && TryGet(chat.RootElement, "messages", out var messages)
                 && messages.ValueKind == JsonValueKind.Array)
             {
-                foreach (var item in messages.EnumerateArray())
-                    state.Messages.Add(new PuppetMessage
-                    {
-                        Host = host.Name,
-                        Seq = TryGet(item, "seq", out var seq) && seq.TryGetInt64(out long n) ? n : 0,
-                        AgentId = Text(item, "agentId"),
-                        Text = Text(item, "text"),
-                        To = Text(item, "to"),
-                        At = Time(item, "at"),
-                        Status = TryGet(item, "status", out var st) && st.ValueKind == JsonValueKind.True
-                    });
+                foreach (var item in messages.EnumerateArray()) AddMessage(state, host.Name, item);
             }
+            // 没有独立留言端点时，book 响应里的 chat.last 就是该板最后一条（宿主维护的状态消息，
+            // 会话在跑就一直有）：用它撑起对话页，而不是整页空白。
+            if (state.Messages.Count == 0 && book != null
+                && TryGet(book.RootElement, "chat", out var overview)
+                && TryGet(overview, "last", out var last) && last.ValueKind == JsonValueKind.Object)
+                AddMessage(state, host.Name, last);
             return state;
         }
+
+        private static void AddMessage(BoardState state, string host, JsonElement item)
+            => state.Messages.Add(new PuppetMessage
+            {
+                Host = host,
+                Seq = TryGet(item, "seq", out var seq) && seq.TryGetInt64(out long n) ? n : 0,
+                AgentId = Text(item, "agentId"),
+                Text = Text(item, "text"),
+                To = Text(item, "to"),
+                At = Time(item, "at"),
+                Status = TryGet(item, "status", out var st) && st.ValueKind == JsonValueKind.True
+            });
 
         private static JsonDocument Parse(string json)
         {

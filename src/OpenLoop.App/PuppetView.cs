@@ -87,32 +87,15 @@ namespace OpenLoop.App
             string agent = _agent;
             _ = Task.Run(() =>
             {
-                var messages = PuppetBoard.Chat(host, agent).ToList();
-                var sessions = PuppetBoard.Sessions();
+                var messages = PuppetBoard.Chat(host, agent);
                 string hosts = PuppetBoard.HostsText();
-                bool live = sessions.Any(s => s.Live && string.Equals(s.Host, host, StringComparison.Ordinal));
-                // 运行中会话的持续动态：不依赖有人 say，只要会话还在跑（心跳续期），
-                // 就把它的「在做什么 + 最近步骤」合成一条固定在对话流末尾；停手即消失。
-                // 不只当前板：所有板（@A/@I）在跑的会话都显示，用户打开任一 Puppet 页都能看到全局动态。
-                foreach (var s in sessions.Where(s => s.Live))
-                {
-                    messages.Add(new PuppetMessage
-                    {
-                        Host = s.Host,
-                        Seq = long.MaxValue - messages.Count,
-                        AgentId = "host:" + s.Host,
-                        Text = LiveActivityText(s),
-                        // At 固定：签名只看 Host#Seq#At，心跳每次刷新变 At 会整屏重绘；
-                        // 文本变了（步骤更新）签名才变，才触发重绘
-                        At = DateTime.MinValue
-                    });
-                }
-                string hostStatus = LiveStatus(sessions);
+                bool live = PuppetBoard.Sessions()
+                    .Any(s => s.Live && string.Equals(s.Host, host, StringComparison.Ordinal));
                 RunOnUi(() =>
                 {
                     _loading = false;
                     if (_closed || IsDisposed) return;
-                    Apply(messages, hosts, hostStatus);
+                    Apply(messages, hosts);
                     if (live) _wasLive = true;
                     SetState(live ? SessionState.Running
                         : _wasLive ? SessionState.Done : SessionState.Idle);
@@ -120,33 +103,10 @@ namespace OpenLoop.App
             });
         }
 
-        /// <summary>各板运行中会话数摘要，状态栏提示用户去左侧列表点对应板的行。</summary>
-        private static string LiveStatus(IReadOnlyList<PuppetSession> sessions)
-        {
-            var live = sessions.Where(s => s.Live).ToList();
-            if (live.Count == 0) return "";
-            var groups = live.GroupBy(s => s.Host)
-                .Select(g => g.Key + " " + g.Count() + " 个运行中");
-            return string.Join("；", groups);
-        }
-
-        /// <summary>运行中会话的活动摘要：在做什么 + 最近几步。</summary>
-        private static string LiveActivityText(PuppetSession s)
-        {
-            var sb = new StringBuilder();
-            sb.Append('『').Append(s.Host).Append(' ').Append(s.Id ?? "?").Append(" 运行中』");
-            if (!string.IsNullOrWhiteSpace(s.Doing))
-                sb.Append('\n').Append("在做：").Append(s.Doing);
-            if (s.Steps is { Length: > 0 })
-                sb.Append('\n').Append("最近：").Append(string.Join("；", s.Steps.TakeLast(3)));
-            return sb.ToString();
-        }
-
-        private void Apply(IReadOnlyList<PuppetMessage> messages, string hosts, string hostStatus = "")
+        private void Apply(IReadOnlyList<PuppetMessage> messages, string hosts)
         {
             _lblStatus.Text = (hosts.Length == 0 ? Localization.T("PuppetNoBoard") : string.Format(Localization.T("PuppetOnline"), hosts))
-                + string.Format(Localization.T("PuppetMessages"), messages.Count)
-                + (string.IsNullOrEmpty(hostStatus) ? "" : " · " + hostStatus);
+                + string.Format(Localization.T("PuppetMessages"), messages.Count);
             string signature = string.Join(",", messages.Select(m => m.Host + "#" + m.Seq + "#" + m.At.Ticks));
             if (signature == _signature)
             {
@@ -191,9 +151,7 @@ namespace OpenLoop.App
 
             string head = "**" + (message.AgentId ?? "") + "**"
                 + (message.Status ? Localization.T("PuppetStatusTag")
-                    : message.AgentId?.StartsWith("host:", StringComparison.Ordinal) == true
-                        ? "「运行中」"
-                        : string.IsNullOrEmpty(message.To) ? Localization.T("PuppetBroadcast") : " → " + message.To);
+                    : string.IsNullOrEmpty(message.To) ? Localization.T("PuppetBroadcast") : " → " + message.To);
             return new ChatTurn
             {
                 Assistant = new ChatMessage("assistant", head + "\n\n" + (message.Text ?? ""))
