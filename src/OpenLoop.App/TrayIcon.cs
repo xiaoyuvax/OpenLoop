@@ -14,6 +14,7 @@ namespace OpenLoop.App
     internal sealed class TrayIcon : IDisposable
     {
         private readonly NotifyIcon _icon;
+        private readonly ContextMenuStrip _menu;
         private readonly Icon _base;
         private readonly Icon _running;
         private readonly Icon _failed;
@@ -31,14 +32,40 @@ namespace OpenLoop.App
             _failed = LoadBaseIcon(botMode);
 
             string tip = string.IsNullOrWhiteSpace(title) ? "OpenLoop" : title;
+            _menu = BuildMenu(botMode, show, exit, newSession, rescanSkills, openWorkspace, openLogs);
             _icon = new NotifyIcon
             {
                 Icon = _base,
                 Text = Clip(tip),
                 Visible = true,
-                ContextMenuStrip = BuildMenu(botMode, show, exit, newSession, rescanSkills, openWorkspace, openLogs)
             };
             _icon.DoubleClick += (_, _) => show?.Invoke();
+            _icon.MouseUp += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Right) ShowMenuAtCursor();
+            };
+        }
+
+        /// <summary>在托盘图标所在的屏幕内定位菜单，避免 WinForms 跨屏边界推算时选错屏幕。</summary>
+        private void ShowMenuAtCursor()
+        {
+            if (_disposed || _menu.Visible) return;
+
+            Point cursor = Cursor.Position;
+            Rectangle workArea = Screen.FromPoint(cursor).WorkingArea;
+            _menu.PerformLayout();
+            Size menuSize = _menu.GetPreferredSize(Size.Empty);
+            bool left = cursor.X - menuSize.Width >= workArea.Left;
+            bool above = cursor.Y - menuSize.Height >= workArea.Top;
+            ToolStripDropDownDirection direction = (above, left) switch
+            {
+                (true, true) => ToolStripDropDownDirection.AboveLeft,
+                (true, false) => ToolStripDropDownDirection.AboveRight,
+                (false, true) => ToolStripDropDownDirection.BelowLeft,
+                _ => ToolStripDropDownDirection.BelowRight
+            };
+
+            _menu.Show(cursor, direction);
         }
 
         private ContextMenuStrip BuildMenu(bool botMode, Action show, Action exit, Action newSession,
@@ -120,7 +147,7 @@ namespace OpenLoop.App
             {
                 // 先隐藏再 Dispose：否则托盘里会留下一个点不动的幽灵图标
                 _icon.Visible = false;
-                _icon.ContextMenuStrip?.Dispose();
+                _menu.Dispose();
                 _icon.Dispose();
             }
             catch
