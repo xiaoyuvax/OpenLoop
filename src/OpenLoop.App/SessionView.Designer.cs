@@ -35,9 +35,11 @@ namespace OpenLoop.App
         private AntdUI.Label _lblDWorkspace;
         private AntdUI.Label _lblDModel;
         private AntdUI.Label _lblDSessionId;
+        private AntdUI.Label _lblDStarted;
         private AntdUI.Label _lblDEffort;
         private AntdUI.Label _lblDCtx;
         private AntdUI.Select _selDCtx;
+        private AntdUI.Label _lblDRounds;
         private AntdUI.Label _lblDCost;
         private AntdUI.Label _lblDStatus;
     private AntdUI.Label _lblDOutside;
@@ -54,7 +56,6 @@ namespace OpenLoop.App
         private AntdUI.Label _lblDef;
         private AntdUI.Label _lblTasks;
         private AntdUI.Label _lblTrace;
-        private AntdUI.Label _lblCost;
         private AntdUI.Label _lblStatus;
         private AntdUI.Label _lblEvolveHint;
         private AntdUI.Button _btnDrafts;
@@ -133,9 +134,11 @@ namespace OpenLoop.App
             _lblDWorkspace = new AntdUI.Label();
             _lblDModel = new AntdUI.Label();
             _lblDSessionId = new AntdUI.Label();
+            _lblDStarted = new AntdUI.Label();
             _lblDEffort = new AntdUI.Label();
             _lblDCtx = new AntdUI.Label();
             _selDCtx = new AntdUI.Select();
+            _lblDRounds = new AntdUI.Label();
             _lblDCost = new AntdUI.Label();
             _lblDStatus = new AntdUI.Label();
             _lblDOutside = new AntdUI.Label();
@@ -152,7 +155,6 @@ namespace OpenLoop.App
             _lblDef = new AntdUI.Label();
             _lblTasks = new AntdUI.Label();
             _lblTrace = new AntdUI.Label();
-            _lblCost = new AntdUI.Label();
             _lblStatus = new AntdUI.Label();
             _lblEvolveHint = new AntdUI.Label();
             _btnDrafts = new AntdUI.Button();
@@ -394,12 +396,6 @@ namespace OpenLoop.App
             _lblTrace.Cursor = Cursors.Hand;
             _lblTrace.Click += OnOpenTrace;
 
-            _lblCost.AutoSize = true;
-            _lblCost.Text = Localization.T("Cost") + ": —";
-            _lblCost.Font = new Font("Segoe UI", 9F);
-            _lblCost.ForeColor = UiStyle.Muted;
-            _lblCost.Margin = new Padding(0, 0, 0, 8);
-
             _lblStatus.AutoSize = false;
             _lblStatus.TextMultiLine = true;
             _lblStatus.MaximumSize = new Size(260, 0);
@@ -561,22 +557,28 @@ namespace OpenLoop.App
             DetailRows.ConfigureLabel(_lblDSessionId);
             _lblDSessionId.ShowTooltip = false;   // 用 _tips 弹出「会话ID已复制」，不要 AntdUI 自己的全文 tooltip
             DetailRows.EnableSessionIdCopy(_lblDSessionId, _tips, () => Session?.Id);
+            DetailRows.ConfigureLabel(_lblDStarted);
             DetailRows.ConfigureLabel(_lblDModel);
             DetailRows.ConfigureLabel(_lblDEffort);
             DetailRows.ConfigureHugLabel(_lblDCtx);
+            DetailRows.ConfigureLabel(_lblDRounds);
             DetailRows.ConfigureLabel(_lblDCost);
             DetailRows.ConfigureLabel(_lblDStatus);
             _lblDWorkspace.Text = Localization.T("Workspace") + ": —";
             _lblDWorkspace.ShowTooltip = false;   // 用 _tips 显示全路径，不要 AntdUI 自己的全文 tooltip
             _lblDSessionId.Text = Localization.T("SessionId") + ": —";
+            _lblDStarted.Text = Localization.T("Start") + ": —";
             _lblDModel.Text = Localization.T("Model") + ": —";
             _lblDEffort.Text = Localization.T("Effort") + ": —";
             _lblDCtx.Text = Localization.T("Context") + ": —";
+            _lblDRounds.Text = Localization.T("Rounds") + ": —";
             _lblDCost.Text = Localization.T("Cost") + ": —";
             _lblDStatus.Text = Localization.T("Status") + ": —";
             _lblDModel.ForeColor = UiStyle.Text;
             _lblDWorkspace.ForeColor = UiStyle.Text;
             _lblDSessionId.ForeColor = UiStyle.Text;
+            _lblDStarted.ForeColor = UiStyle.Text;
+            _lblDRounds.ForeColor = UiStyle.Text;
             _lblDStatus.ForeColor = UiStyle.Text;
 
             DetailRows.ConfigureRow(_rowWorkspace);
@@ -638,7 +640,6 @@ namespace OpenLoop.App
             _loopFlow.Controls.Add(_lblDef);
             _loopFlow.Controls.Add(_lblTasks);
             _loopFlow.Controls.Add(_lblTrace);
-            _loopFlow.Controls.Add(_lblCost);
             _loopFlow.Controls.Add(_lblStatus);
             _loopFlow.Controls.Add(_btnMode);
             _loopFlow.Controls.Add(_btnDrafts);
@@ -665,15 +666,15 @@ namespace OpenLoop.App
             _detailGrid.Controls.Add(_rowWorkspace, 0, 0);
             _detailGrid.SetColumnSpan(_rowWorkspace, 2);
             _detailGrid.Controls.Add(_lblDSessionId, 0, 1);
-            _detailGrid.SetColumnSpan(_lblDSessionId, 2);
+            _detailGrid.Controls.Add(_lblDStarted, 1, 1);
             _detailGrid.Controls.Add(_lblDModel, 0, 2);
             _detailGrid.SetColumnSpan(_lblDModel, 2);
-            _detailGrid.Controls.Add(_lblDEffort, 0, 3);
-            _detailGrid.SetColumnSpan(_lblDEffort, 2);
-            _detailGrid.Controls.Add(_rowContext, 0, 4);
-            _detailGrid.SetColumnSpan(_rowContext, 2);
-            _detailGrid.Controls.Add(_lblDCost, 0, 5);
-            _detailGrid.Controls.Add(_lblDStatus, 1, 5);
+            _detailGrid.Controls.Add(_rowContext, 0, 3);
+            _detailGrid.Controls.Add(_lblDEffort, 1, 3);
+            _detailGrid.Controls.Add(_lblDRounds, 0, 4);
+            _detailGrid.Controls.Add(_lblDCost, 1, 4);
+            _detailGrid.Controls.Add(_lblDStatus, 0, 5);
+            _detailGrid.SetColumnSpan(_lblDStatus, 2);
             _detailFlow.Controls.Add(_detailGrid);
             // 审批豁免是全局设置、不是动作按钮：放在按钮组下方，单独一组
             _detailFlow.Controls.Add(_permBox);

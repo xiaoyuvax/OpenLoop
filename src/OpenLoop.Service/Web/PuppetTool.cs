@@ -36,14 +36,14 @@ namespace OpenLoop.Service.Web
         public string Description =>
             "探测 Puppet 实例与状态。target=self 走本进程内 Hub（不经端口、无网络）；target=a / i / shell 走 Puppet 接口。" +
             "WinForms 壳（target=shell，instance 用 registry 里的壳实例名：正式壳 MainForm、Bot 壳 Bot-<name>；省略时自动取当前壳）也是完整 Puppet：除窗口/会话状态外，可用 invoke 操作右侧内嵌浏览器（OpenBrowser / NavigateBrowser / EvalBrowserScript / BrowserScreenshot / SetBrowserInteract / UndockBrowser / DockBrowser）；EvalBrowserScript 走 WebView2 ExecuteScriptAsync 注入、不走 UI 自动化，可读 DOM、点击、填值，密码与扫码等凭据动作交由用户本人完成。浏览器按会话隔离：这些动作开/用的是本会话自己的「网页」页（会话 id 由宿主注入；OpenBrowser 会切到本会话的标签页），BrowserState / BrowserUrl 读的也是本会话那一份。所有会话级动作（浏览器、LoopApp、TCF 目标面板）的会话 id 只认宿主注入的本会话 id：你写在 args 里的会话参数会被丢弃并替换成当前会话，任何写法都指不到别的会话的浏览器/页面/面板——跨会话访问在形状上不可表达，不要尝试、也不要声称能操作其他会话的浏览器。Web 页面是不完整 Puppet（实例 WebUi）：只有页面状态与截图挂钩，截图需页面勾选「允许 Puppet 截图」。" +
-            "chat=读会话留言板（合并 @A 的 Worker 板与 @I 的 Loop 板，只显示同工作区的会话；status=true 的那条是宿主维护的会话状态：前三个字段是「角色 / 工作区 / 模型」，随后是「标题」与每轮开始/结果，不用自己写）；book=看在场会话、各自在做的事与最近几次工具步骤；say=以本会话身份发言（text、to），只用于会话间协作，不要用它广播自己的状态。" +
-            "带 to（或在正文里 @ 一个同工作区会话）的 say 是私信：只有你与目标可见，写在目标会话所在的留言板上，目标进程会取到并推进它的输入队列（协作提示样式）；省略才是广播。";
+            "chat=读当前工作区的 Puppet 聊天室（各会话状态卡 + 自己可见的消息）；book=看在场会话、各自在做的事与最近几次工具步骤；say=以本会话身份发言（text、to 或 toAll=true），只用于会话间协作，不要用它广播自己的状态。" +
+            "say 必须给 to（同工作区会话 id，私信：只有你与目标可见，写在目标会话所在留言板上，目标进程会取到并推进它的输入队列）或 toAll=true（同工作区群发：房间内全部会话可见）；两者都没有会报错。";
 
         public string ParamsSchema =>
             "target: self|a|i|shell（默认 self）; action: registry|state|get|describe|invoke|chat|book|say（默认 registry）; " +
             "instance: string（state/get/describe/invoke 必填）; path: string（get 的属性路径）; " +
             "method: string（invoke 的方法名）; args: array（invoke 的位置参数，JSON 数组）; " +
-            "chat: tail/q/from/to（读留言板）; say: text（要说的内容）、to（同工作区会话 id，也可只写前缀；省略就认正文里的 @id；都没有=广播，只有主动投递才算送达）";
+            "chat: tail/q/from/to（读本工作区聊天室）; say: text（要说的内容）、to（同工作区会话 id，也可只写前缀）或 toAll=true（同工作区群发），两者必给其一";
 
         public bool IsReadOnly => false;
 
@@ -131,9 +131,13 @@ namespace OpenLoop.Service.Web
                         saidText = args.Str("text") ?? args.Str("message") ?? args.Str("say");
                         if (string.IsNullOrWhiteSpace(saidText)) return AgentToolResult.Failure("say 需要 text");
                         // 定向：to 显式给，或在正文里 @ 了同工作区会话（@A-xxxx / @I-xxxx / @前缀）；
-                        // 两者都没有就是广播（要对方自己来读板）。
-                        recipient = PeerDelivery.MentionOf(saidText, args.Str("to"));
-                        if (string.Equals(recipient, self, StringComparison.OrdinalIgnoreCase)) recipient = null;
+                        // 群发必须显式 toAll=true，没有目标也没有 toAll 直接报错（不再默认广播）。
+                        bool toAll = args.Bool("toAll", false) || args.Bool("toall", false);
+                        recipient = toAll ? null : PeerDelivery.MentionOf(saidText, args.Str("to"));
+                        if (!toAll && recipient == null)
+                            return AgentToolResult.Failure("say 需要 to（同工作区会话 id，私信）或 toAll=true（同工作区群发）");
+                        if (string.Equals(recipient, self, StringComparison.OrdinalIgnoreCase))
+                            return AgentToolResult.Failure("不能给自己发私信");
                         // 显式 to 但只写了个前缀/写错了：不是本工作区的会话就不发，别静默改成广播
                         if (recipient != null && !string.IsNullOrWhiteSpace(args.Str("to")))
                         {

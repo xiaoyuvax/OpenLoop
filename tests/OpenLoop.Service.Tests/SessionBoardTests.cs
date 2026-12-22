@@ -52,9 +52,9 @@ namespace OpenLoop.Service.Tests
         }
 
         /// <summary>
-        /// 会话在留言板上只有一条状态消息：创建（reset）+ 标题更新 + 轮次收尾都追加进同一条。
+        /// 会话在留言板上只有一条状态消息：创建、标题更新、轮次收尾都原地覆盖同一条状态卡。
         /// 这三个事件在 SessionBoard 里各自 <c>Task.Run</c>，先后不保证；创建那条带 reset，
-        /// 若它晚于标题/收尾事件执行，会把后者追加的内容整条覆盖掉。所以先等创建落定，
+        /// 若它晚于标题/收尾事件执行，会把后者改过的状态卡整条覆盖掉。所以先等创建落定，
         /// 再推进后面两个事件，别赌调度顺序。
         /// </summary>
         [Fact]
@@ -71,7 +71,7 @@ namespace OpenLoop.Service.Tests
 
                 string text = WaitStatus(id, "标题：新标题", "轮次失败：boom");
                 Assert.Contains("角色：Worker · 工作区：D:\\w · 模型：model-x", text);
-                Assert.Contains("标题：初版标题", text);
+                Assert.DoesNotContain("标题：初版标题", text);
                 Assert.Single(AgentBook.GetChat(from: id));
             }
             finally

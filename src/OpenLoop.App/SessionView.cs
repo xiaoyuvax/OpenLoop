@@ -45,6 +45,8 @@ namespace OpenLoop.App
         private bool _layoutReady;
         private readonly Dictionary<ChatTurn, string> _turnCheckpoints = [];
         private string _tracePath = "";
+        /// <summary>详情页「成本」显示值：唯一一份，Harness 页不再另挂一份成本/步数标签。</summary>
+        private string _costText = "—";
 
         /// <summary>上一次并进界面的 A 快照版本；相同就整段跳过（轮询 4 次/秒，历史越长越贵）。</summary>
         private int _snapshotRevision = -1;
@@ -254,10 +256,10 @@ namespace OpenLoop.App
                 _targetPane.Shutdown();
                 ReleaseHeldEditThenDispose();
             };
-            _tips.SetToolTip(_lblDef, Localization.T("点击打开Harness配置"));
+            _tips.SetToolTip(_lblDef, Localization.T("HarnessTipDef"));
             _tips.SetToolTip(_btnOpenWorkspace, Localization.T("OpenWorkspace"));
             _tips.SetToolTip(_selDCtx, Localization.T("ContextLimitHint"));
-            _tips.SetToolTip(_lblTasks, Localization.T("点击查看候选列表"));
+            _tips.SetToolTip(_lblTasks, Localization.T("HarnessTipTasks"));
             _tips.SetToolTip(_switchDOutside, Localization.T("OutsideWriteWorkspaceHint"));
             _tips.SetToolTip(_switchDSensitive, Localization.T("SensitiveWorkspaceHint"));
             _tips.SetToolTip(_switchDSecurityReview, Localization.T("SecurityReviewWorkspaceHint"));
@@ -1563,10 +1565,28 @@ namespace OpenLoop.App
                 _tips.SetToolTip(_lblDWorkspace, workspace);
             }
             _lblDSessionId.Text = Localization.T("SessionId") + ": " + (Session?.Id ?? "—");
+            _lblDStarted.Text = Localization.T("Start") + ": "
+                + (Session == null ? "—" : Session.StartedAt.ToString("yyyy-MM-dd HH:mm"));
             _lblDModel.Text = Localization.T("Model") + ": " + (string.IsNullOrWhiteSpace(DetailModel) ? "—" : DetailModel);
             _lblDEffort.Text = Localization.T("Effort") + ": " + effort;
-            _lblDCost.Text = Localization.T("Cost") + ": " + _lblCost.Text.Replace(Localization.T("Cost") + ": ", "");
+            _lblDCost.Text = Localization.T("Cost") + ": " + _costText;
             _lblDStatus.Text = Localization.T("Status") + ": " + _lblStatus.Text.Replace(Localization.T("Status") + ": ", "");
+            // 轮数口径与 Loop 详情页同一套：只数界面上真有用户行的轮次，模型步与工具步分开计
+            int rounds = 0;
+            int toolSteps = 0;
+            int modelSteps = 0;
+            if (Session != null)
+            {
+                foreach (var turn in Session.Book.Turns)
+                {
+                    if (turn.User == null) continue;
+                    rounds++;
+                    toolSteps += turn.ToolStepCount;
+                    modelSteps += turn.ModelSteps;
+                }
+            }
+            _lblDRounds.Text = Localization.T("Rounds") + $": {rounds} · {modelSteps} {Localization.T("ModelSteps")}"
+                + $" · {toolSteps} {Localization.T("ToolSteps")}";
             RefreshDetailPerm();
             DetailRows.Fit(_detailGrid, _detailFlow);
         }
@@ -2672,22 +2692,11 @@ namespace OpenLoop.App
             FitWrapped(_lblTrace, width);
             FitWrapped(_lblCandidate, width);
             FitWrapped(_lblEvolveHint, width);
-            // 单行短标签保持 AutoSize：内容短、没有裁行风险，交回自动量宽更省心
-            _lblCost.MaximumSize = new Size(width, 0);
         }
 
         /// <summary>多行说明标签按换行宽度重新量高度：AutoSize 只量单行，长句会被裁掉（侧栏越窄越明显）。</summary>
         private void FitWrapped(AntdUI.Label label, int width)
-        {
-            label.MaximumSize = new Size(width, 0);
-            label.Width = width;
-            int height = TextRenderer.MeasureText(
-                label.Text,
-                label.Font,
-                new Size(width, int.MaxValue),
-                TextFormatFlags.WordBreak).Height;
-            label.Height = Math.Max(Dip(18), height + Dip(2));
-        }
+            => LabelFit.Wrap(label, width, DeviceDpi);
 
         private bool _statusBusy;
 
@@ -3041,8 +3050,7 @@ namespace OpenLoop.App
             if (outcome is "ok" or "budget")
             {
                 decimal? cost = snapshot?.Cost;
-                int steps = remoteTurn?.Steps ?? Session.Steps;
-                _lblCost.Text = Localization.T("Cost") + $": {(cost.HasValue ? cost.Value.ToString("0.0000") : "—")} · {steps} {Localization.T("Steps")}";
+                _costText = cost.HasValue ? cost.Value.ToString("0.0000") : "—";
                 UpdateContext(snapshot?.ContextTokens);
             }
 
@@ -3425,8 +3433,8 @@ namespace OpenLoop.App
             // 停止后切不了模型即此（2026-12-02 用户反馈）。
             if (switched && activeModel.Length > 0) SyncPickerModel();
             if (!string.IsNullOrEmpty(snapshot.TraceDirectory)) SetTrace(snapshot.Workspace, snapshot.TraceDirectory);
-            if (snapshot.ActivationVersion > 0)
-                _lblDef.Text = $"def: v{snapshot.ActivationVersion} · {snapshot.FeatureCount} {Localization.T("Features")} · {snapshot.RuleCount} {Localization.T("Rules")}";
+            if (snapshot.ActivationVersion > 0 && !string.IsNullOrEmpty(snapshot.ActivationSummary))
+                _lblDef.Text = $"def: v{snapshot.ActivationVersion} · {snapshot.ActivationSummary}  ›";
 
             // 方案 B：A 的 Pending 是排队项的唯一真相源；把整份 Pending 静默镜像到本机 _queue
             // （与 LoopView.Remote 共用 PendingOps.Restore），供队列栏 / 平铺视图渲染。
@@ -3475,7 +3483,10 @@ namespace OpenLoop.App
             _lblStatus.Text = Localization.T("Status")
                               + (string.IsNullOrEmpty(snapshot.Outcome) ? "" : ": " + snapshot.Outcome);
             if (snapshot.Cost.HasValue)
-                _lblCost.Text = Localization.T("Cost") + $": {snapshot.Cost.Value:0.0000} · {Session.Steps} {Localization.T("Steps")}";
+            {
+                _costText = snapshot.Cost.Value.ToString("0.0000");
+                ApplyDetail();
+            }
         }
 
         /// <summary>回答 A 挂起的审批/确认；同一个 prompt 只答一次。</summary>
@@ -3558,8 +3569,6 @@ namespace OpenLoop.App
         {
             string workspace = Session.Workspace.Trim();
             int version = ++_ledgerVersion;
-            string features = Localization.T("Features");
-            string rules = Localization.T("Rules");
             string tasksLabel = Localization.T("Tasks");
             string tasksUnit = Localization.T("TasksUnit");
             if (!Directory.Exists(workspace))
@@ -3584,11 +3593,7 @@ namespace OpenLoop.App
                     else
                     {
                         var known = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
-                        int ruleCount = current.Features.Count(r => r?.Id != null
-                            && (known.TryGetValue(r.Id, out var f)
-                                ? f.Kind == "rule"
-                                : r.Id.StartsWith("rule.", StringComparison.Ordinal)));
-                        def = $"def: v{current.Version} · {current.Features.Count} {features} · {ruleCount} {rules}  ›";
+                        def = $"def: v{current.Version} · {HarnessObjects.ObjectSummary(current, known)}  ›";
                     }
                     var candidates = CandidateStore.List(workspace);
                     tasks = tasksLabel + $": {candidates.Count} {tasksUnit}  ›";

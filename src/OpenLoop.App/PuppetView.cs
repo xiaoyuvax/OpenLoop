@@ -90,7 +90,8 @@ namespace OpenLoop.App
                 var messages = PuppetBoard.Chat(host, agent);
                 string hosts = PuppetBoard.HostsText();
                 bool live = PuppetBoard.Sessions()
-                    .Any(s => s.Live && string.Equals(s.Host, host, StringComparison.Ordinal));
+                    .Any(s => s.Live && (string.Equals(s.Id, agent, StringComparison.OrdinalIgnoreCase)
+                        || string.IsNullOrEmpty(agent) && string.Equals(s.Host, host, StringComparison.Ordinal)));
                 RunOnUi(() =>
                 {
                     _loading = false;

@@ -104,10 +104,10 @@ namespace OpenLoop.Core.Agent
             if (!string.IsNullOrWhiteSpace(AgentIdentity.Id))
             {
                 string target = AgentIdentity.BoardTarget;
-                sb.AppendLine($"- Worker 会话登记在 @A、Loop 会话登记在 @I；`book`/`chat` 合并两块板，只显示同工作区的会话。你的身份是 {AgentIdentity.Id}；宿主在板上替你维护一条状态消息（工作区、标题、每轮开始与结果），不用自己广播状态。其他会话也用 A-<会话id> / I-<会话id> 登记。");
-                sb.AppendLine($"- 看在场会话与留言：Puppet(target=\"{target}\", action=\"book\") / Puppet(target=\"{target}\", action=\"chat\", tail=10)。");
-                sb.AppendLine($"- 发留言：Puppet(target=\"{target}\", action=\"say\", text=\"...\", to=\"A-xxxx\")；省略 to 即广播。只在需要别的会话协作/信息、或你的改动会影响它时发言，无关会话不要打扰。");
-                sb.AppendLine("- 定向（私信）两种写法：say 带 to，或在正文里 @ 对方的 id（@A-xxxx / @I-xxxx / 写前缀也认）；只有你与目标会话可见（别人查留言板看不到），并会作为「协作提示」直接推进同工作区目标的输入队列，它不必来读板。不带 to 和 @ 的一句是广播：要对方自己来读，没读到就错过。");
+                sb.AppendLine($"- Worker 会话登记在 @A、Loop 会话登记在 @I；`chat` 读取本工作区的 Puppet 聊天室（每个会话一张状态卡 + 房间消息），只显示同工作区的会话。你的身份是 {AgentIdentity.Id}；宿主在聊天室里替你维护状态卡（标题、开始/发送时间、最新收尾正文与当前正文），定期刷新、覆盖不叠加，不用自己广播状态。其他会话也用 A-<会话id> / I-<会话id> 登记。");
+                sb.AppendLine($"- 看在场会话与聊天室：Puppet(target=\"{target}\", action=\"book\") / Puppet(target=\"{target}\", action=\"chat\", tail=10)。");
+                sb.AppendLine($"- 发消息：Puppet(target=\"{target}\", action=\"say\", text=\"...\", to=\"A-xxxx\")（私信）或 toAll=true（同工作区群发）；两者必须给其一，不带目标会报错。只在需要别的会话协作/信息、或你的改动会影响它时发言，无关会话不要打扰。");
+                sb.AppendLine("- 定向（私信）两种写法：say 带 to，或在正文里 @ 对方的 id（@A-xxxx / @I-xxxx / 写前缀也认）；只有你与目标会话可见（别人查聊天室看不到），并会作为「协作提示」直接推进同工作区目标的输入队列，它不必来读板。toAll=true 是同工作区群发：房间内全部会话可见，但不会主动打断模型。");
             }
             sb.AppendLine();
             return sb.ToString();

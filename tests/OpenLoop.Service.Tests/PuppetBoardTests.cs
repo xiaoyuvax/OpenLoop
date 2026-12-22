@@ -6,40 +6,41 @@ namespace OpenLoop.Service.Tests
     public class PuppetBoardTests
     {
         [Fact]
-        public void Board_row_picks_latest_message_and_latest_agent()
+        public void Card_parses_identity_title_state_and_conclusion()
         {
-            var now = new DateTime(2026, 11, 18, 0, 20, 0);
-            var agents = new[]
-            {
-                new PuppetBoard.BookAgent { Id = "A-one", Operation = "改地图", LastActive = now.AddMinutes(-1) },
-                new PuppetBoard.BookAgent { Id = "A-two", Operation = "旧活", LastActive = now.AddMinutes(-9) }
-            };
-            var messages = new[]
-            {
-                new PuppetMessage { Host = "@A", Seq = 1, AgentId = "A-one", Text = "旧留言", At = now.AddMinutes(-8) },
-                new PuppetMessage { Host = "@A", Seq = 2, AgentId = "I-x", Text = "新留言", At = now.AddMinutes(-2) }
-            };
+            string text = "角色：Worker · 工作区：D:\\w · 模型：model-x"
+                + "\n标题：修广播"
+                + "\n开始：2026-12-21 10:00:00 · 发送：2026-12-21 10:05:00 · 状态：idle"
+                + "\n结论：已修复并测试通过"
+                + "\n当前：正在看日志";
 
-            var row = PuppetBoard.Summarize("@A", agents, messages, now);
+            var card = PuppetBoard.ParseCard(text);
 
-            Assert.Equal("@A", row.Host);
-            Assert.Equal("新留言", row.LastText);
-            Assert.Equal("改地图", row.Doing);
-            Assert.True(row.Live);
-            Assert.Equal(now.AddMinutes(-1), row.LastAt);
+            Assert.Equal("Worker", card.Role);
+            Assert.Equal("D:\\w", card.Workspace);
+            Assert.Equal("修广播", card.Title);
+            Assert.Equal("idle", card.State);
+            Assert.Equal("已修复并测试通过", card.Conclusion);
+            Assert.Equal("正在看日志", card.Current);
+            Assert.Equal(new DateTime(2026, 12, 21, 10, 0, 0), card.StartedAt);
+            Assert.Equal(new DateTime(2026, 12, 21, 10, 5, 0), card.SentAt);
         }
 
         [Fact]
-        public void Board_row_goes_idle_when_board_is_old()
+        public void Ended_notice_is_recognized_only_for_agent_notices()
         {
-            var now = new DateTime(2026, 11, 18, 0, 20, 0);
-            var agents = new[] { new PuppetBoard.BookAgent { Id = "A-one", LastActive = now.AddMinutes(-30) } };
-
-            var row = PuppetBoard.Summarize("@A", agents, [], now);
-
-            Assert.False(row.Live);
-            Assert.Null(row.LastText);
-            Assert.Equal(now.AddMinutes(-30), row.LastAt);
+            Assert.True(PuppetBoard.IsEndedNotice(new PuppetMessage
+            {
+                AgentId = "A-one", Text = "会话已结束\n角色：Worker · 工作区：D:\\w"
+            }));
+            Assert.False(PuppetBoard.IsEndedNotice(new PuppetMessage
+            {
+                AgentId = "A-one", Text = "角色：Worker · 工作区：D:\\w", Status = true
+            }));
+            Assert.False(PuppetBoard.IsEndedNotice(new PuppetMessage
+            {
+                AgentId = PuppetBoard.UserId, Text = "会话已结束"
+            }));
         }
     }
 }

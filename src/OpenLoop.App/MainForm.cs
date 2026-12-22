@@ -1399,10 +1399,10 @@ namespace OpenLoop.App
             return text;
         }
 
-        /// <summary>[Puppet] 页点开会话：同一宿主 + 会话 id 只开一个标签页，内容由留言板定时刷新。</summary>
+        /// <summary>[Puppet] 页点开会话：一个会话只有一个标签页（key 只用会话 id），内容由聊天室定时刷新。</summary>
         private PuppetView EnsurePuppet(string host, string agentId)
         {
-            string key = host + "|" + agentId;
+            string key = string.IsNullOrWhiteSpace(agentId) ? host : agentId;
             if (_puppets.TryGetValue(key, out var existing))
             {
                 _tabs.SelectTab(existing.Page);

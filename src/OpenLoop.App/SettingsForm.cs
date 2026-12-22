@@ -89,6 +89,7 @@ namespace OpenLoop.App
             _workspaceOnly = workspaceOnly;
             _statsSessions = statsSessions ?? [];
             InitializeComponent();
+            _selSkillScope.HandleCreated += (_, _) => FitSkillScope();
             // 同 MainForm（docs/DESIGN-CHATFLOW-FLICKER.md）：不设窗口级 WS_EX_COMPOSITED——会让 AntdUI.Table 等
             // 自绘列表滚动/重绘闪（同 ChatFlow），且运行时去位撤不掉合成态；显示瞬间的露白改由 DWM cloak 遮挡。
             UiStyle.CloakOnShow(this);
@@ -293,6 +294,20 @@ namespace OpenLoop.App
                 if (Math.Abs(_security.RowStyles[3].Height - needed) >= 1)
                     _security.RowStyles[3].Height = needed;
             }
+        }
+
+        /// <summary>
+        /// 技能范围下拉的高度是物理像素（AntdUI 自绘），画字高度随 DPI 与字号档变大：先按 DPI 给基线，
+        /// 句柄就绪后按 PSize 校正（同 ImagePickerForm.FitSelect），并把表头行高一起撑开，否则会压到下方技能表格上。
+        /// </summary>
+        private void FitSkillScope()
+        {
+            if (_selSkillScope == null || !_selSkillScope.IsHandleCreated) return;
+            int want = Math.Max((int)Math.Round(38 * _selSkillScope.DeviceDpi / 96.0), _selSkillScope.PSize.Height);
+            if (_selSkillScope.Height != want) _selSkillScope.Height = want;
+            float row = want + _selSkillScope.Margin.Vertical;
+            if (_skills.RowStyles.Count > 0 && _skills.RowStyles[0].Height < row)
+                _skills.RowStyles[0].Height = row;
         }
 
         /// <summary>用户手动拨动开关时记下意图（被禁用的开关是联动值，不记）；随后按意图重算显示。</summary>

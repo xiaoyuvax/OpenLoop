@@ -1,9 +1,10 @@
 using System.Text.Json;
+using OpenLoop.Service.Config;
 using Puppet.Core;
 
 namespace OpenLoop.Service.Web
 {
-    /// <summary>Puppet 留言板上的一个会话（一个 agent id 及其最近活动）。</summary>
+    /// <summary>Puppet 聊天室里的一个会话（一张状态卡 + 最近活动）。</summary>
     public sealed class PuppetSession
     {
         public string Host { get; set; }
@@ -14,6 +15,15 @@ namespace OpenLoop.Service.Web
         public DateTime LastAt { get; set; }
         public string LastText { get; set; }
         public bool Live { get; set; }
+        public string Role { get; set; } = "";
+        public string Workspace { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string Conclusion { get; set; } = "";
+        public string Current { get; set; } = "";
+        public string State { get; set; } = "";
+        public DateTime StartedAt { get; set; }
+        public DateTime SentAt { get; set; }
+        public bool Ended { get; set; }
     }
 
     /// <summary>留言板上的一条消息。</summary>
@@ -71,7 +81,7 @@ namespace OpenLoop.Service.Web
             return result.ToList();
         }
 
-        /// <summary>Worker 板与 Loop 板各一行（2 秒缓存，刷新太频繁不能每次都打 HTTP）；都不可达才用本进程兜底。</summary>
+        /// <summary>每个会话一行（来自各自状态卡；已结束的会话保留 Ended 告知到保留期），2 秒缓存。</summary>
         public static IReadOnlyList<PuppetSession> Sessions()
         {
             lock (Gate)
@@ -79,16 +89,53 @@ namespace OpenLoop.Service.Web
                 if (DateTime.UtcNow - _sessionsAt < CacheFor) return _sessions.ToList();
             }
 
+            var (agents, messages) = ReadAll();
+            var cutoff = DateTime.Now - RetentionWindow();
+            var cards = new Dictionary<string, CardFields>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in messages.Where(m => m.Status && !string.IsNullOrWhiteSpace(m.AgentId)).OrderBy(m => m.At))
+                cards[m.AgentId] = ParseCard(m.Text);
+
+            var ended = new Dictionary<string, PuppetMessage>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in messages.Where(IsEndedNotice).OrderBy(m => m.At))
+                ended[m.AgentId] = m;
+
             var result = new List<PuppetSession>();
-            var hosts = SessionBoard.Hosts();
-            var boards = hosts.Where(h => !h.Local).ToList();
-            if (boards.Count == 0) boards = hosts.ToList();
-            foreach (var host in boards)
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in agents.OrderByDescending(a => a.LastActive))
             {
-                var state = Read(host);
-                result.Add(Summarize(host.Name, state.Agents, state.Messages, DateTime.Now));
+                if (string.IsNullOrEmpty(a.Id) || !seen.Add(a.Id)) continue;
+                cards.TryGetValue(a.Id, out var card);
+                string state = card?.State ?? (a.EstimatedWaitSeconds > 0 ? "running" : "idle");
+                result.Add(new PuppetSession
+                {
+                    Host = a.Host, Id = a.Id, Purpose = a.Purpose, Doing = a.Operation,
+                    Steps = a.Steps ?? [], LastAt = a.LastActive,
+                    Live = state == "running" || DateTime.Now - a.LastActive <= LiveWithin,
+                    Role = card?.Role ?? RoleOf(a.Id),
+                    Workspace = card?.Workspace ?? WorkspaceOf(a.Purpose),
+                    Title = card?.Title ?? "",
+                    Conclusion = card?.Conclusion ?? "",
+                    Current = card?.Current ?? "",
+                    State = state,
+                    StartedAt = card?.StartedAt ?? a.LastActive,
+                    SentAt = card?.SentAt ?? a.LastActive,
+                    LastText = FirstNonEmpty(card?.Conclusion, card?.Current, card?.Title, a.Operation)
+                });
+            }
+            foreach (var kv in ended)
+            {
+                if (kv.Value.At < cutoff || seen.Contains(kv.Key)) continue;
+                var card = ParseCard(kv.Value.Text);
+                result.Add(new PuppetSession
+                {
+                    Host = kv.Value.Host, Id = kv.Key, Purpose = "", Doing = "", Steps = [],
+                    LastAt = kv.Value.At, SentAt = kv.Value.At, LastText = kv.Value.Text,
+                    Role = card.Role, Workspace = card.Workspace, Title = card.Title,
+                    StartedAt = card.StartedAt, State = "ended", Ended = true, Live = false
+                });
             }
 
+            result = result.OrderByDescending(s => s.LastAt).ToList();
             lock (Gate)
             {
                 _sessions = result;
@@ -97,41 +144,130 @@ namespace OpenLoop.Service.Web
             return result.ToList();
         }
 
-        /// <summary>一块板合成一行：最近活动的 agent 负责「在做什么 + 步骤」，最近一条留言做摘要。</summary>
-        internal static PuppetSession Summarize(string hostName, IReadOnlyList<BookAgent> agents,
-            IReadOnlyList<PuppetMessage> messages, DateTime now)
+        /// <summary>保留期取设置里的闲置回收阈值（0 = 不回收，未设置按 30 分钟）。</summary>
+        internal static TimeSpan RetentionWindow()
         {
-            var agent = agents.OrderByDescending(a => a.LastActive).FirstOrDefault();
-            var message = messages.OrderByDescending(m => m.At).ThenByDescending(m => m.Seq).FirstOrDefault();
-            DateTime lastAt = agent?.LastActive ?? DateTime.MinValue;
-            if (message != null && message.At > lastAt) lastAt = message.At;
-            return new PuppetSession
-            {
-                Host = hostName,
-                Id = agent?.Id ?? "",
-                Purpose = agent?.Purpose ?? "",
-                Doing = agent?.Operation ?? "",
-                Steps = agent?.Steps ?? [],
-                LastAt = lastAt == DateTime.MinValue ? now : lastAt,
-                LastText = message?.Text,
-                Live = lastAt != DateTime.MinValue && now - lastAt <= LiveWithin
-            };
+            int minutes;
+            try { minutes = AppSettings.Load()?.IdleRecycleMinutes ?? 30; }
+            catch { minutes = 30; }
+            return minutes <= 0 ? TimeSpan.FromDays(3650) : TimeSpan.FromMinutes(minutes);
         }
 
-        /// <summary>某个会话在它所在板上的对话：它说的、发给它的、用户消息与广播。</summary>
+        internal static bool IsEndedNotice(PuppetMessage m)
+            => !m.Status && !string.IsNullOrEmpty(m.AgentId)
+               && !string.Equals(m.AgentId, UserId, StringComparison.Ordinal)
+               && (m.Text ?? "").StartsWith("会话已结束", StringComparison.Ordinal);
+
+        internal sealed class CardFields
+        {
+            public string Role { get; set; } = "";
+            public string Workspace { get; set; } = "";
+            public string Title { get; set; } = "";
+            public string Conclusion { get; set; } = "";
+            public string Current { get; set; } = "";
+            public string State { get; set; } = "";
+            public DateTime StartedAt { get; set; }
+            public DateTime SentAt { get; set; }
+        }
+
+        /// <summary>解析状态卡文本（SessionBoard.Compose 的固定行）：标签后的值截到行尾。</summary>
+        internal static CardFields ParseCard(string text)
+        {
+            var card = new CardFields();
+            foreach (string raw in (text ?? "").Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("角色：", StringComparison.Ordinal))
+                {
+                    foreach (string part in line["角色：".Length..].Split('·'))
+                    {
+                        string p = part.Trim();
+                        if (p.StartsWith("工作区：", StringComparison.Ordinal)) card.Workspace = p["工作区：".Length..].Trim();
+                        else if (p.StartsWith("角色：", StringComparison.Ordinal)) card.Role = p["角色：".Length..].Trim();
+                        else if (p.StartsWith("模型：", StringComparison.Ordinal)) { }
+                        else if (p.Length > 0 && card.Role.Length == 0) card.Role = p;
+                    }
+                }
+                else if (line.StartsWith("标题：", StringComparison.Ordinal)) card.Title = line["标题：".Length..].Trim();
+                else if (line.StartsWith("开始：", StringComparison.Ordinal))
+                {
+                    foreach (string part in line["开始：".Length..].Split('·'))
+                    {
+                        string p = part.Trim();
+                        if (p.StartsWith("开始：", StringComparison.Ordinal)) card.StartedAt = ParseTime(p["开始：".Length..].Trim());
+                        else if (p.StartsWith("发送：", StringComparison.Ordinal)) card.SentAt = ParseTime(p["发送：".Length..].Trim());
+                        else if (p.StartsWith("结束：", StringComparison.Ordinal)) card.SentAt = ParseTime(p["结束：".Length..].Trim());
+                        else if (p.StartsWith("状态：", StringComparison.Ordinal)) card.State = p["状态：".Length..].Trim();
+                        else if (p.Length > 0 && card.StartedAt == default) card.StartedAt = ParseTime(p);
+                    }
+                }
+                else if (line.StartsWith("结论：", StringComparison.Ordinal)) card.Conclusion = line["结论：".Length..].Trim();
+                else if (line.StartsWith("当前：", StringComparison.Ordinal)) card.Current = line["当前：".Length..].Trim();
+            }
+            return card;
+        }
+
+        private static DateTime ParseTime(string text)
+            => DateTime.TryParse(text, out var value) ? value : default;
+
+        private static string RoleOf(string id)
+            => (id ?? "").StartsWith("I-", StringComparison.OrdinalIgnoreCase)
+               || (id ?? "").StartsWith("loop-", StringComparison.OrdinalIgnoreCase) ? "Loop" : "Worker";
+
+        private static string WorkspaceOf(string purpose)
+        {
+            string p = (purpose ?? "").Trim();
+            int mark = p.IndexOf("会话 · ", StringComparison.Ordinal);
+            return mark >= 0 ? p[(mark + "会话 · ".Length)..].Trim() : "";
+        }
+
+        private static string FirstNonEmpty(params string[] values)
+            => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
+
+        /// <summary>
+        /// 某个会话所在工作区房间的消息：同工作区各会话说的、发给它们的、用户消息与群发；
+        /// 界面展示全部私信（Agent 侧的可见性过滤在 PuppetTool.Board）。按保留期裁剪。
+        /// </summary>
         public static IReadOnlyList<PuppetMessage> Chat(string hostName, string agentId)
         {
-            var host = SessionBoard.Hosts().FirstOrDefault(h => string.Equals(h.Name, hostName, StringComparison.Ordinal));
-            if (host == null) return [];
-            var messages = Read(host).Messages;
+            var sessions = Sessions();
+            var target = sessions.FirstOrDefault(s => !string.IsNullOrEmpty(agentId)
+                && string.Equals(s.Id, agentId, StringComparison.OrdinalIgnoreCase));
+            if (target == null && !string.IsNullOrEmpty(agentId)) return [];
+
+            string room = target == null ? "" : SessionBoard.Normalize(target.Workspace ?? "");
+            var roomIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { UserId };
+            if (room.Length > 0)
+            {
+                foreach (var s in sessions)
+                    if (string.Equals(SessionBoard.Normalize(s.Workspace ?? ""), room, StringComparison.OrdinalIgnoreCase))
+                        roomIds.Add(s.Id);
+            }
+            else
+            {
+                // 老数据没有工作区字段：退回按宿主板取
+                var host = SessionBoard.Hosts().FirstOrDefault(h => string.Equals(h.Name, hostName, StringComparison.Ordinal));
+                if (host == null) return [];
+                if (!string.IsNullOrEmpty(agentId)) roomIds.Add(agentId);
+                var (agents, boardMessages) = ReadAll();
+                foreach (var a in agents.Where(a => string.Equals(a.Host, hostName, StringComparison.OrdinalIgnoreCase)))
+                    roomIds.Add(a.Id);
+                var cutoff = DateTime.Now - RetentionWindow();
+                return boardMessages
+                    .Where(m => m.At >= cutoff)
+                    .Where(m => string.IsNullOrEmpty(agentId)
+                        || roomIds.Contains(m.AgentId ?? "")
+                        || roomIds.Contains(m.To ?? ""))
+                    .OrderBy(m => m.At).ThenBy(m => m.Seq)
+                    .ToList();
+            }
+
+            var (_, messages) = ReadAll();
+            var since = DateTime.Now - RetentionWindow();
             return messages
-                .Where(m => string.IsNullOrEmpty(agentId)
-                    || string.Equals(m.AgentId, agentId, StringComparison.Ordinal)
-                    || string.Equals(m.AgentId, UserId, StringComparison.Ordinal)
-                    || string.Equals(m.To ?? "", agentId, StringComparison.Ordinal)
-                    || string.IsNullOrEmpty(m.To))
-                .OrderBy(m => m.At)
-                .ThenBy(m => m.Seq)
+                .Where(m => m.At >= since)
+                .Where(m => roomIds.Contains(m.AgentId ?? "") || roomIds.Contains(m.To ?? ""))
+                .OrderBy(m => m.At).ThenBy(m => m.Seq)
                 .ToList();
         }
 

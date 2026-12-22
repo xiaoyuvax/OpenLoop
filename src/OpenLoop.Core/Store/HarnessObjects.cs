@@ -54,6 +54,38 @@ namespace OpenLoop.Core.Store
             => string.Equals(kind, Hook, StringComparison.Ordinal)
                || string.Equals(kind, Mcp, StringComparison.Ordinal);
 
+        /// <summary>激活集摘要的七类对象：与 Harness 页/会话 Harness 页同一口径（§2「激活集」）。</summary>
+        public static readonly string[] ObjectKinds = ["prompt", "skill", "rule", "limit", "guard", "hook", "mcp"];
+
+        public static string ObjectName(string kind) => kind switch
+        {
+            "prompt" => "Prompt",
+            "skill" => "Skill",
+            "rule" => "Rule",
+            "limit" => "Limit",
+            "guard" => "Guard",
+            "hook" => "Hook",
+            "mcp" => "MCP",
+            _ => "Other"
+        };
+
+        /// <summary>
+        /// 激活集按七类对象计数：<c>Prompt n · Skill n · Rule n · Limit n · Guard n · Hook n · MCP n</c>。
+        /// Harness 页与 Worker 会话 Harness 侧栏共用这一份，未知 kind 不计入。
+        /// </summary>
+        public static string ObjectSummary(
+            ActivationRecord activation, IReadOnlyDictionary<string, FeatureRecord> features)
+        {
+            var counts = ObjectKinds.ToDictionary(k => k, _ => 0);
+            foreach (var reference in activation?.Features ?? [])
+            {
+                if (reference?.Id == null) continue;
+                string kind = features != null && features.TryGetValue(reference.Id, out var feature) ? feature.Kind : null;
+                if (kind != null && counts.ContainsKey(kind)) counts[kind]++;
+            }
+            return string.Join(" · ", ObjectKinds.Select(k => $"{ObjectName(k)} {counts[k]}"));
+        }
+
         public static IReadOnlyList<HarnessItem> List(Ledger ledger, string kind)
         {
             if (ledger == null || string.IsNullOrWhiteSpace(kind)) return [];

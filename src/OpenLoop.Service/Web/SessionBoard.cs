@@ -33,6 +33,22 @@ namespace OpenLoop.Service.Web
         /// </summary>
         private static readonly Dictionary<string, string> PurposeOf = new(StringComparer.Ordinal);
 
+        /// <summary>每个会话一张状态卡：宿主原地覆盖刷新，不追加日志（设计见 docs/DESIGN-PUPPET-CHAT.md §3）。</summary>
+        private static readonly Dictionary<string, Card> Cards = new(StringComparer.Ordinal);
+
+        private sealed class Card
+        {
+            public string Role { get; set; } = "";
+            public string Workspace { get; set; } = "";
+            public string Model { get; set; } = "";
+            public string Title { get; set; } = "";
+            public string Conclusion { get; set; } = "";
+            public string Current { get; set; } = "";
+            public DateTime StartedAt { get; set; } = DateTime.Now;
+            public DateTime SentAt { get; set; } = DateTime.Now;
+            public string State { get; set; } = "idle";
+        }
+
         /// <summary>
         /// 状态消息的保活节拍：会话还开着就每分钟刷一次时间戳（内容不变），
         /// 空闲超过保留期（<see cref="AgentBook.Retention"/>）的会话才自然过期。
@@ -107,44 +123,80 @@ namespace OpenLoop.Service.Web
         public static void Created(string agentId, string role, string workspace, string model, string title)
         {
             if (string.IsNullOrWhiteSpace(agentId)) return;
-            lock (Gate) Greeted.Add(agentId);
+            Card card;
+            lock (Gate)
+            {
+                Greeted.Add(agentId);
+                Cards[agentId] = card = new Card
+                {
+                    Role = role ?? "", Workspace = workspace ?? "", Model = model ?? "",
+                    Title = title?.Trim() ?? "", StartedAt = DateTime.Now, SentAt = DateTime.Now
+                };
+            }
             EnsureKeepAlive();
 
             string purpose = $"{role} 会话 · {workspace}";
-            // 前三个字段带标签：别的会话只看形态无法判断哪个是角色/工作区/模型（F-aa12b309）
-            var text = new StringBuilder("角色：").Append(role).Append(" · 工作区：").Append(workspace);
-            if (!string.IsNullOrWhiteSpace(model)) text.Append(" · 模型：").Append(Clip(model, 80));
-            if (!string.IsNullOrWhiteSpace(title)) text.Append("\n标题：").Append(Clip(title.Trim(), 120));
-            _ = Task.Run(() => Send(agentId, purpose, "", text.ToString(), reset: true, remote: false, waitEst: 0));
+            string text = Compose(card);
+            _ = Task.Run(() => Send(agentId, purpose, "", text, reset: true, remote: false, waitEst: 0));
         }
 
-        /// <summary>标题更新（自动生成或用户手动改）：追加进状态消息，别的会话据此知道本会话在做什么。</summary>
+        /// <summary>标题更新（自动生成或用户手动改）：改写状态卡，别的会话据此知道本会话在做什么。</summary>
         public static void TitleChanged(string agentId, string title, bool remote = false)
         {
             if (string.IsNullOrWhiteSpace(title)) return;
-            PushStatus(agentId, "标题：" + Clip(title.Trim(), 120), reset: false, remote);
+            bool known;
+            lock (Gate) known = Cards.TryGetValue(agentId, out _);
+            if (!known)
+            {
+                PushStatus(agentId, "标题：" + Clip(title.Trim(), 120), reset: false, remote);
+                return;
+            }
+            PushCard(agentId, card => card.Title = Clip(title.Trim(), 120), remote);
         }
 
-        /// <summary>会话开跑：更新在做什么，并把本轮任务追加进状态消息（状态消息由宿主维护，模型不必自己广播）。</summary>
+        /// <summary>会话开跑：状态卡改成运行中并写上本轮任务，覆盖上一轮的当前内容。</summary>
         public static void Opening(string agentId, string role, string workspace, string model, string task, bool remote = false)
         {
-            lock (Gate) Greeted.Add(agentId);
+            lock (Gate)
+            {
+                Greeted.Add(agentId);
+                if (!Cards.TryGetValue(agentId, out var card))
+                    Cards[agentId] = card = new Card { Role = role ?? "", Workspace = workspace ?? "", StartedAt = DateTime.Now };
+                if (!string.IsNullOrWhiteSpace(role)) card.Role = role;
+                if (!string.IsNullOrWhiteSpace(workspace)) card.Workspace = workspace;
+                if (!string.IsNullOrWhiteSpace(model)) card.Model = model;
+                card.State = "running";
+                card.Current = Clip(task?.Trim() ?? "", 300);
+                card.SentAt = DateTime.Now;
+            }
             EnsureKeepAlive();
 
             string purpose = $"{role} 会话 · {workspace}";
             string doing = Clip(task, 160);
-            string status = "开始：" + Clip(task, 120);
-            _ = Task.Run(() => Send(agentId, purpose, doing, status, reset: false, remote: remote, waitEst: RunningWaitSeconds));
+            string status;
+            lock (Gate) status = Compose(Cards[agentId]);
+            _ = Task.Run(() => Send(agentId, purpose, doing, status, reset: true, remote: remote, waitEst: RunningWaitSeconds));
         }
 
-        /// <summary>会话关闭：清掉本会话之前的留言，只留最后一句遗言。</summary>
+        /// <summary>会话关闭：撤下状态卡，在所在房间留下唯一一条「会话已结束」告知。</summary>
         public static void Leaving(string agentId, string words, bool remote = false)
         {
+            Card card;
             lock (Gate)
+            {
                 if (!Greeted.Remove(agentId)) return;
+                Cards.Remove(agentId, out card);
+            }
 
-            string farewell = Clip(string.IsNullOrWhiteSpace(words) ? "（会话结束）" : words.Trim(), 600);
-            _ = Task.Run(() => Leave(agentId, farewell, remote));
+            string notice = "会话已结束";
+            if (card != null)
+            {
+                notice = "会话已结束\n角色：" + card.Role + " · 工作区：" + card.Workspace
+                    + "\n标题：" + Clip(card.Title, 120)
+                    + "\n开始：" + card.StartedAt.ToString("yyyy-MM-dd HH:mm:ss")
+                    + " · 结束：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            }
+            _ = Task.Run(() => Leave(agentId, notice, remote));
         }
 
         /// <summary>工具步骤上报：同工作区的其他会话靠它看各自改到哪、结果如何。</summary>
@@ -166,17 +218,19 @@ namespace OpenLoop.Service.Web
             });
         }
 
-        /// <summary>一轮收尾：把结果追加进状态消息（正常、停止、失败都记）。</summary>
-        public static void RoundEnded(string agentId, string outcome, string detail = null, bool remote = false)
+        /// <summary>一轮收尾：状态卡改回空闲并写入模型最新收尾正文（正常、停止、失败都记）。</summary>
+        public static void RoundEnded(string agentId, string outcome, string detail = null, string conclusion = null, bool remote = false)
         {
-            string line = outcome switch
+            lock (Gate)
             {
-                "error" => "轮次失败：" + Clip(detail ?? "", 200),
-                "stopped" => "轮次中断（已停止）",
-                "budget" => "轮次结束（预算用尽）",
-                _ => "轮次结束（正常）"
-            };
-            PushStatus(agentId, line, reset: false, remote);
+                if (!Cards.TryGetValue(agentId, out var card)) return;
+                card.State = "idle";
+                card.Current = "";
+                if (!string.IsNullOrWhiteSpace(conclusion)) card.Conclusion = Clip(conclusion.Trim(), 600);
+                else if (outcome == "error") card.Conclusion = Clip("轮次失败：" + (detail ?? ""), 600);
+                card.SentAt = DateTime.Now;
+            }
+            PushCard(agentId, null, remote);
         }
 
         /// <summary>
@@ -287,7 +341,41 @@ namespace OpenLoop.Service.Web
         {
             string[] ids;
             lock (Gate) ids = Greeted.ToArray();
-            foreach (string id in ids) Touch(id);
+            foreach (string id in ids)
+            {
+                bool known;
+                lock (Gate) known = Cards.ContainsKey(id);
+                if (known) PushCard(id, null, false);
+                else Touch(id);
+            }
+        }
+
+        private static string Compose(Card card)
+        {
+            var sb = new StringBuilder();
+            sb.Append("角色：").Append(card.Role).Append(" · 工作区：").Append(card.Workspace);
+            if (!string.IsNullOrWhiteSpace(card.Model)) sb.Append(" · 模型：").Append(Clip(card.Model, 80));
+            sb.Append("\n标题：").Append(Clip(card.Title ?? "", 120));
+            sb.Append("\n开始：").Append(card.StartedAt.ToString("yyyy-MM-dd HH:mm:ss"))
+              .Append(" · 发送：").Append(card.SentAt.ToString("yyyy-MM-dd HH:mm:ss"))
+              .Append(" · 状态：").Append(card.State);
+            if (!string.IsNullOrWhiteSpace(card.Conclusion)) sb.Append("\n结论：").Append(card.Conclusion);
+            if (!string.IsNullOrWhiteSpace(card.Current)) sb.Append("\n当前：").Append(card.Current);
+            return sb.ToString();
+        }
+
+        /// <summary>原地覆盖状态卡（reset=true）：卡片字段变了或到刷新节拍时调用，不追加日志。</summary>
+        private static void PushCard(string agentId, Action<Card> update, bool remote)
+        {
+            string text;
+            lock (Gate)
+            {
+                if (!Cards.TryGetValue(agentId, out var card)) return;
+                update?.Invoke(card);
+                card.SentAt = DateTime.Now;
+                text = Compose(card);
+            }
+            PushStatus(agentId, text, reset: true, remote);
         }
 
         private static void Touch(string agentId)

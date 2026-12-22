@@ -125,6 +125,22 @@ public sealed class HarnessObjectsTests : IDisposable
         Assert.Equal("", HarnessObjects.KindOfSeedId("something.else"));
     }
 
+    [Fact]
+    public void ObjectSummary_CountsSevenObjectKinds_ByFeatureKind()
+    {
+        var ledger = Ledger.Open(_root);
+        var current = ledger.Current;
+        var features = ledger.Features().ToDictionary(f => f.Id, StringComparer.Ordinal);
+
+        string summary = HarnessObjects.ObjectSummary(current, features);
+        int Count(string kind) => current.Features.Count(r =>
+            r?.Id != null && features.TryGetValue(r.Id, out var f) && f.Kind == kind);
+
+        Assert.Equal($"Prompt 0 · Skill 0 · Rule {Count("rule")} · Limit {Count("limit")} · Guard {Count("guard")} · Hook 0 · MCP 0", summary);
+        Assert.Equal(0, Count("prompt") + Count("skill") + Count("hook") + Count("mcp"));
+        Assert.Equal("Prompt 0 · Skill 0 · Rule 0 · Limit 0 · Guard 0 · Hook 0 · MCP 0", HarnessObjects.ObjectSummary(null, null));
+    }
+
     private static Dictionary<string, JsonElement> Params(params (string Name, object Value)[] pairs)
         => pairs.ToDictionary(p => p.Name, p => JsonSerializer.SerializeToElement(p.Value));
 

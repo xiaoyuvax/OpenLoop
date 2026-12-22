@@ -537,7 +537,8 @@ namespace OpenLoop.Service.Loop
                     // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
                     stage = "留言板收尾";
                     OpenLoop.Service.Web.SessionBoard.RoundEnded(
-                        AgentIdentity.IdForLoop(session.Id, session.Workspace), result.Outcome, result.ErrorMessage);
+                        AgentIdentity.IdForLoop(session.Id, session.Workspace), result.Outcome, result.ErrorMessage,
+                        turn.Assistant);
 
                     // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
                     if (!startedNext)

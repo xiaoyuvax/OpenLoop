@@ -5057,11 +5057,10 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     h(HarnessModeRow, { workspace: snapshot?.workspace || '' }),
     h(Button, { size: 'small', onClick: () => onOpenLedger && onOpenLedger(snapshot?.workspace || '', 'harness') }, t('打开记忆账本')),
     h(Button, { size: 'small' }, t('待答 ') + ((snapshot?.prompts || []).length)),
-    h(Muted, null, 'def: —'),
+    h(Muted, null, snapshot?.activationVersion && snapshot?.activationSummary
+      ? 'def: v' + snapshot.activationVersion + ' · ' + snapshot.activationSummary + '  ›' : 'def: —'),
     h(Muted, null, t('考核点: —')),
-    h(Muted, { style: { wordBreak: 'break-all' } }, 'trace: ' + (snapshot?.traceDirectory || '—')),
-    h(Muted, null, t('版本: ') + (snapshot?.activationVersion
-      ? 'v' + snapshot.activationVersion + ' · ' + snapshot.featureCount + t(' 特征 · ') + snapshot.ruleCount + t(' 规则') : '—')));
+    h(Muted, { style: { wordBreak: 'break-all' } }, 'trace: ' + (snapshot?.traceDirectory || '—')));
 
   // 与 WinForms 的 DetailRows 同序：工作区（名 + 打开按钮）/ 模型 / 强度 / 上下文（上限下拉）/ 成本 / 状态
   // 模型/强度/窗口以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮（activeModel 空 = 没在跑）。
@@ -5957,8 +5956,12 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onOp
       const payload = await api('/api/loop/activation?workspace=' + encodeURIComponent(ws));
       if (payload?.activation) {
         const a = payload.activation;
-        const rules = (a.features || []).filter(f => f.id && f.id.startsWith('rule.')).length;
-        setLedger(tf('v{version} · {features} 特征 · {rules} 规则', { version: a.version, features: (a.features || []).length, rules }));
+        // 与 WinForms Harness 页同一口径：七类对象计数（payload.summary 由 HarnessObjects.ObjectSummary 给出）
+        if (payload.summary) setLedger('v' + a.version + ' · ' + payload.summary);
+        else {
+          const rules = (a.features || []).filter(f => f.id && f.id.startsWith('rule.')).length;
+          setLedger(tf('v{version} · {features} 特征 · {rules} 规则', { version: a.version, features: (a.features || []).length, rules }));
+        }
       } else setLedger(t('账本未初始化（先跑一次或新建会话）'));
       setSkills(payload?.skills || []);
     } catch (e) { setLedger(t('读账本失败：') + e.message); setSkills([]); }

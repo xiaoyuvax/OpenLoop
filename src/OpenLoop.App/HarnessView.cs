@@ -201,21 +201,9 @@ namespace OpenLoop.App
         {
             // 顶部的 def / 考核题 / 状态与候选包说明都会随账本变长：
             // 只给固定宽度会被截断，按侧栏实际宽度重排并重新量高度（与 Worker 的 FitLoopLabels 同口径）。
-            int width = Math.Max(120, _flow.ClientSize.Width - 28);
+            int width = Math.Max(LabelFit.Dip(DeviceDpi, 120), _flow.ClientSize.Width - LabelFit.Dip(DeviceDpi, 28));
             foreach (var label in new[] { _lblDef, _lblTasks, _lblStatus, _lblCandidate, _lblHint })
-                FitWrapped(label, width);
-        }
-
-        private static void FitWrapped(AntdUI.Label label, int width)
-        {
-            label.MaximumSize = new Size(width, 0);
-            label.Width = width;
-            int height = TextRenderer.MeasureText(
-                label.Text,
-                label.Font,
-                new Size(width, int.MaxValue),
-                TextFormatFlags.WordBreak).Height;
-            label.Height = Math.Max(18, height + 2);
+                LabelFit.Wrap(label, width, DeviceDpi);
         }
 
         private void OnOpenReports(object sender, EventArgs e)
@@ -410,33 +398,10 @@ namespace OpenLoop.App
             }
         }
 
-        private static readonly string[] ObjectKinds = ["prompt", "skill", "rule", "limit", "guard", "hook", "mcp"];
-
-        private static string ObjectName(string kind) => kind switch
-        {
-            "prompt" => "Prompt",
-            "skill" => "Skill",
-            "rule" => "Rule",
-            "limit" => "Limit",
-            "guard" => "Guard",
-            "hook" => "Hook",
-            "mcp" => "MCP",
-            _ => "Other"
-        };
-
         /// <summary>激活集按七类对象计数：Prompt / Skill / Rule / Limit / Guard / Hook / MCP。</summary>
         private static string ObjectSummary(
             ActivationRecord activation, IReadOnlyDictionary<string, FeatureRecord> features)
-        {
-            var counts = ObjectKinds.ToDictionary(k => k, _ => 0);
-            foreach (var reference in activation.Features)
-            {
-                if (reference?.Id == null) continue;
-                string kind = features.TryGetValue(reference.Id, out var feature) ? feature.Kind : null;
-                if (kind != null && counts.ContainsKey(kind)) counts[kind]++;
-            }
-            return string.Join(" · ", ObjectKinds.Select(k => $"{ObjectName(k)} {counts[k]}"));
-        }
+            => HarnessObjects.ObjectSummary(activation, features);
 
         private void ShowText(string title, string text)
         {

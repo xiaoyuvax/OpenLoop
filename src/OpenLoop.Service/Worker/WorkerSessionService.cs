@@ -129,8 +129,9 @@ namespace OpenLoop.Service.Worker
         public string Checkpoint { get; init; }
         public string TraceDirectory { get; init; }
         public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; init; }
-        public int FeatureCount { get; init; }
-        public int RuleCount { get; init; }
+
+        /// <summary>激活集按七类对象的计数摘要（与 Harness 页同一口径，HarnessObjects.ObjectSummary）。</summary>
+        public string ActivationSummary { get; init; }
     }
 
     public sealed class WorkerRunResult
@@ -285,8 +286,7 @@ namespace OpenLoop.Service.Worker
                 Checkpoint = checkpoint,
                 TraceDirectory = trace.DirectoryPath,
                 ActivationVersion = activation?.Version ?? VersionNumber.None,
-                FeatureCount = activation?.Features.Count ?? 0,
-                RuleCount = rules.Count
+                ActivationSummary = activation == null ? "" : HarnessObjects.ObjectSummary(activation, features)
             };
 
             var loop = new AgentLoop(tools, reasoner, policy,

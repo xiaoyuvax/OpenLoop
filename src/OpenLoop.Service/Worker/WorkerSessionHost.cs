@@ -60,8 +60,9 @@ namespace OpenLoop.Service.Worker
         public bool Paused { get; set; }
         public string TraceDirectory { get; set; }
         public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; set; }
-        public int FeatureCount { get; set; }
-        public int RuleCount { get; set; }
+
+        /// <summary>激活集按七类对象的计数摘要（与 Harness 页同一口径，HarnessObjects.ObjectSummary）。</summary>
+        public string ActivationSummary { get; set; } = "";
 
         /// <summary>会话标题（chats/index.json 里的自定义标题；空则界面回退到模型名）</summary>
         public string Title { get; set; }
@@ -1155,8 +1156,7 @@ namespace OpenLoop.Service.Worker
                         session.TraceDirectory = ctx.TraceDirectory;
                         turn.Checkpoint = ctx.Checkpoint;
                         session.ActivationVersion = ctx.ActivationVersion;
-                        session.FeatureCount = ctx.FeatureCount;
-                        session.RuleCount = ctx.RuleCount;
+                        session.ActivationSummary = ctx.ActivationSummary;
                         session.Revision++;
                     }
                 },
@@ -1504,7 +1504,7 @@ namespace OpenLoop.Service.Worker
                     // 轮次结果记进状态消息（正常/停止/失败都记）：紧接着开下一轮时 Start 会再追加一条「开始」
                     stage = "留言板收尾";
                     OpenLoop.Service.Web.SessionBoard.RoundEnded(
-                        AgentIdentity.IdFor("A", session.Id), result.Outcome, result.ErrorMessage);
+                        AgentIdentity.IdFor("A", session.Id), result.Outcome, result.ErrorMessage, result.FinalAnswer);
 
                     // 这一轮收尾了：在留言板上改回空闲（紧接着开了下一轮的话 Start 已重新标成运行中）
                     if (!startedNext)
@@ -2087,8 +2087,7 @@ namespace OpenLoop.Service.Worker
             RoundSeconds = session.RoundSeconds,
             LastActiveAt = new DateTimeOffset(DateTime.SpecifyKind(session.LastSignalAt, DateTimeKind.Utc)),
             ActivationVersion = session.ActivationVersion,
-            FeatureCount = session.FeatureCount,
-            RuleCount = session.RuleCount,
+            ActivationSummary = session.ActivationSummary,
             Live = true,
             Waiting = session.Background.Count,
             CollabWaiting = CollabWaitingOf(session.Id),

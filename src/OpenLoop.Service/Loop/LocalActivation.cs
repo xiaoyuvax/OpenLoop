@@ -35,6 +35,7 @@ namespace OpenLoop.Service.Loop
             {
                 Activation = activation,
                 Features = features,
+                Summary = activation == null ? "" : HarnessObjects.ObjectSummary(activation, features),
                 Skills = skills.Select(s => s.Name).ToList(),
                 Problems = activation == null ? [] : SkillProblems(activation, features, catalog, skills)
             };
@@ -61,6 +62,7 @@ namespace OpenLoop.Service.Loop
             {
                 Activation = activation,
                 Features = features,
+                Summary = activation == null ? "" : HarnessObjects.ObjectSummary(activation, features),
                 Skills = skills.Select(s => s.Name).ToList(),
                 Problems = problems.ToList()
             };

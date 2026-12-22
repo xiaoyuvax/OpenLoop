@@ -19,6 +19,9 @@ namespace OpenLoop.Service.Loop
     {
         public ActivationRecord Activation { get; set; }
         public Dictionary<string, FeatureRecord> Features { get; set; } = new(StringComparer.Ordinal);
+
+        /// <summary>激活集按七类对象的计数摘要（与 WinForms Harness 页同一口径，<see cref="HarnessObjects.ObjectSummary"/>）。</summary>
+        public string Summary { get; set; } = "";
         public List<string> Skills { get; set; } = [];
         public List<string> Problems { get; set; } = [];
     }

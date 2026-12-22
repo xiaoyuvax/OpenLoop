@@ -367,7 +367,7 @@ A（`127.0.0.1:19180`）与 I（`127.0.0.1:19181`）各起一个 `BusHost`（`Se
 | OpenUI / LoopApp | `Service/OpenUI/`、`OpenLoop.App/MainForm.OpenUi.cs`、`BrowserView.OpenUi.cs`、`LoopAppView.cs`、`Assets/openui/` | `DESIGN-OPENUI.md` |
 | TCF 目标面板 | `OpenLoop.App/TargetPane*.cs`、`TargetPreviewView.cs`、`Assets/tcf/`、`Core/Agent/TargetPathResolver.cs` | `DESIGN-TCF.md` |
 | Bot 模式 | `Service/Shell/BotInit.cs`、`BotLauncher.cs`、`Service/Worker/BotRuntime.cs`、`BotRolePrompt.cs`、`App/BotShell.cs` | `DESIGN-BOT-MODE.md` |
-| 协作 / 留言板 | `Service/Worker/CollabTools.cs`、`Service/Web/PuppetBoard.cs`、`PeerDelivery.cs`、`SessionBoard.cs` | `AGENTS.2.md` §4 |
+| 协作 / 留言板 | `Service/Worker/CollabTools.cs`、`Service/Web/PuppetBoard.cs`、`PeerDelivery.cs`、`SessionBoard.cs` | `AGENTS.2.md` §4；聊天室 `DESIGN-PUPPET-CHAT.md`（已落地） |
 | 迭代换版 / 版本图 | `Service/Source/IterationRunner.cs`、`VersionGraph.cs`、`VersionBump.cs`、`SourceSync.cs`、`Service/Shell/ShellUpdate.cs` | `DESIGN-VERSIONING.md` |
 | 资产与版本节点 | `src/OpenLoop.Assets/{wwwroot,openui,tcf}`、`components.json` | `DESIGN-ASSET-OWNERSHIP.md` |
 | 初始化 `/init` | `Service/Shell/WorkspaceInit.cs`、`BotInit.cs`、`Service/Source/TechStackDetector.cs` | `DESIGN-INIT.md` |

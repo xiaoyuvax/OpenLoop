@@ -1169,7 +1169,9 @@ namespace OpenLoop.App
             _skillHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260F));
             _skillHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
-            _selSkillScope.Dock = DockStyle.Fill;
+            // 高度是物理像素（AntdUI 自绘），Dock=Fill 会被挤成行高减上下边距、又因最小高度顶到下方表格上：
+            // 左右锚定保持整行宽，高度与表头行高交给 SettingsForm.FitSkillScope 按 PSize 校正
+            _selSkillScope.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _selSkillScope.Radius = 8;
             _selSkillScope.Margin = new Padding(0, 6, 8, 6);
             _selSkillScope.Items.Add(new AntdUI.SelectItem(Localization.T("ScopeGlobal")) { Tag = "global" });

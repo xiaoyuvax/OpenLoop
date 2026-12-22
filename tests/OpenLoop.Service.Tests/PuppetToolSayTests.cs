@@ -58,7 +58,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public async Task Say_without_to_writes_a_broadcast()
+        public async Task Say_without_to_or_toAll_fails()
         {
             var previousHub = PuppetBridge.LocalHub;
             var previousRole = PuppetBridge.SelfRole;
@@ -67,7 +67,6 @@ namespace OpenLoop.Service.Tests
             PuppetRegistry.Register(page);
             PuppetBridge.LocalHub = new PuppetWebServer().Hub;
             PuppetBridge.SelfRole = "a";
-            string target = Unique("A-worker");
             string text = "广播一句 " + Unique("x");
 
             try
@@ -79,8 +78,42 @@ namespace OpenLoop.Service.Tests
                     ["text"] = text
                 }), CancellationToken.None);
 
+                Assert.False(result.Ok);
+                Assert.Contains("toAll", result.Error);
+                Assert.DoesNotContain(AgentBook.GetChat(), m => m.Text == text);
+            }
+            finally
+            {
+                AgentBook.Release("I-sender");
+                PuppetBridge.LocalHub = previousHub;
+                PuppetBridge.SelfRole = previousRole;
+                PuppetRegistry.Unregister(WebPuppet.InstanceName);
+            }
+        }
+
+        [Fact]
+        public async Task Say_with_toAll_writes_a_broadcast()
+        {
+            var previousHub = PuppetBridge.LocalHub;
+            var previousRole = PuppetBridge.SelfRole;
+            var page = new WebPuppet("test-bus-key");
+            PuppetKeyVault.SetKey("test-puppet-key");
+            PuppetRegistry.Register(page);
+            PuppetBridge.LocalHub = new PuppetWebServer().Hub;
+            PuppetBridge.SelfRole = "a";
+            string text = "广播一句 " + Unique("x");
+
+            try
+            {
+                using var identity = AgentIdentity.Begin("I-sender", "self");
+                var result = await new PuppetTool().ExecuteAsync(new ToolArgs(new Dictionary<string, object>
+                {
+                    ["action"] = "say",
+                    ["text"] = text,
+                    ["toAll"] = true
+                }), CancellationToken.None);
+
                 Assert.True(result.Ok, result.Error);
-                Assert.DoesNotContain(AgentBook.GetChat(), m => m.To == target);
                 Assert.Contains(AgentBook.GetChat(), m => m.Text == text && m.To == "");
             }
             finally

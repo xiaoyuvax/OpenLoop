@@ -213,8 +213,9 @@ namespace OpenLoop.Service.Sessions
         /// <summary>冷启动整理只做一次，之后本会话只追加、不再改写前缀。</summary>
         public bool HistoryPruned { get; set; }
         public OpenLoop.Core.Store.VersionNumber ActivationVersion { get; set; }
-        public int FeatureCount { get; set; }
-        public int RuleCount { get; set; }
+
+        /// <summary>激活集按七类对象的计数摘要（与 Harness 页同一口径，HarnessObjects.ObjectSummary）。</summary>
+        public string ActivationSummary { get; set; } = "";
 
         /// <summary>本轮是否弹过审批/确认（§6.1「无交互」的判据之一）：开轮清零，Ask 置位。</summary>
         public bool PromptedThisTurn { get; set; }
