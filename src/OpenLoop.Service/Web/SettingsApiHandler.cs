@@ -123,6 +123,12 @@ namespace OpenLoop.Service.Web
                 collabReuseContext = settings.CollabReuseContext,
                 enableOpenCodeTask = settings.EnableOpenCodeTask,
                 enableDshTask = settings.EnableDshTask,
+                openCodeUrl = settings.OpenCodeUrl ?? "",
+                openCodeHasPassword = !string.IsNullOrEmpty(settings.OpenCodePasswordProtected),
+                openCodeDiscoveryFile = settings.OpenCodeDiscoveryFile ?? "",
+                acpAgents = settings.AcpAgents is { Count: > 0 }
+                    ? AppSettings.FormatAcpAgents(settings.ResolveAcpAgents())
+                    : "",
                 providers = ProviderRows(settings),
                 disabledModels = settings.DisabledModels ?? [],
                 modelProps = settings.ModelProps ?? new Dictionary<string, ModelProps>()
@@ -256,6 +262,18 @@ namespace OpenLoop.Service.Web
             Scalar("CollabReuseContext", body.CollabReuseContext);
             Scalar("EnableOpenCodeTask", body.EnableOpenCodeTask);
             Scalar("EnableDshTask", body.EnableDshTask);
+            // 内置通道配置：字段为 null（未传）不动原值；空串表示清空（主设置页整页保存时不带这几项）。
+            // 密码只接受新值（`openCodePassword` 非空 → DPAPI 保护后写入）；清空要显式传 `openCodeClearPassword=true`。
+            if (!overlay && body.OpenCodeUrl != null)
+                patch.SetScalar("OpenCodeUrl", body.OpenCodeUrl.Trim());
+            if (!overlay && !string.IsNullOrEmpty(body.OpenCodePassword))
+                patch.SetScalar("OpenCodePasswordProtected", AppSettings.Protect(body.OpenCodePassword));
+            else if (!overlay && body.OpenCodeClearPassword == true)
+                patch.SetScalar("OpenCodePasswordProtected", "");
+            if (!overlay && body.OpenCodeDiscoveryFile != null)
+                patch.SetScalar("OpenCodeDiscoveryFile", body.OpenCodeDiscoveryFile.Trim());
+            if (!overlay && body.AcpAgents != null)
+                patch.ReplaceCollection("AcpAgents", AppSettings.ParseAcpAgents(body.AcpAgents));
 
             if (body.ModelProps != null)
                 patch.ReplaceCollection("ModelProps", body.ModelProps
@@ -964,6 +982,11 @@ namespace OpenLoop.Service.Web
             public bool? CollabReuseContext { get; set; }
             public bool? EnableOpenCodeTask { get; set; }
             public bool? EnableDshTask { get; set; }
+            public string OpenCodeUrl { get; set; }
+            public string OpenCodePassword { get; set; }
+            public bool? OpenCodeClearPassword { get; set; }
+            public string OpenCodeDiscoveryFile { get; set; }
+            public string AcpAgents { get; set; }
             public List<ProviderRequest> Providers { get; set; }
             public Dictionary<string, ModelProps> ModelProps { get; set; }
             public List<string> DisabledModels { get; set; }

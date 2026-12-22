@@ -803,7 +803,16 @@ const EN = {
   "打开记忆账本": "Open problem ledger",
   "全选": "Select all",
   "取消全选": "Clear selection",
-  "详情": "Details"
+  "详情": "Details",
+  "配置": "Configure",
+  "OpenCode 通道配置": "OpenCode channel",
+  "外部 ACP agent 条目": "External ACP agent entries",
+  "三项都可留空：空着走默认发现链。只对内置 OpenCode 通道（含 OpenCode 任务）生效，通常无需修改。": "Leave all three blank for the default discovery chain. Applies only to the built-in OpenCode channel (including the OpenCode task); usually no change needed.",
+  "兼容端点：http://127.0.0.1:4873（留空 = 按发现链找 service.json）": "Endpoint: http://127.0.0.1:4873 (blank = discover via service.json)",
+  "Basic 密码（可留空；DPAPI 保护保存）": "Basic password (optional; stored with DPAPI)",
+  "清除已保存的密码": "Clear saved password",
+  "发现文件：留空 = 默认发现链（~/.local/state/opencode/service.json 等）": "Discovery file: blank = default chain (~/.local/state/opencode/service.json etc.)",
+  "每行一条：name | command args | modelPrefix（前缀可省，缺省 <name>/；参数含空格用双引号包住；# 开头为注释）。留空 = 沿用旧 dsh 配置折算的默认条目，通常无需修改。": "One per line: name | command args | modelPrefix (prefix optional, default <name>/; quote args containing spaces; # starts a comment). Blank = derived default dsh entry; usually no change needed."
 };
 const t = s => (LANG === 'en' ? (EN[s] ?? s) : s);
 
@@ -6447,6 +6456,8 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
     mcp: { root: '', rows: [], error: '' }
   });
   const [extensionDraft, setExtensionDraft] = useState(null);
+  // 内置通道配置小窗：'openCode'（端点/密码/发现文件）或 'acp'（外部 ACP agent 条目）
+  const [channelDraft, setChannelDraft] = useState(null);
   const [statsView, setStatsView] = useState('');
   const [statSessions, setStatSessions] = useState([]);
   const [statIndex, setStatIndex] = useState(0);
@@ -6530,6 +6541,47 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
     } catch (e) { message.error(t('探测失败：') + e.message); }
   };
   useEffect(() => { if (tab === 'models' || tab === 'plugins') probeBuiltin(); }, [tab]);
+
+  const openChannel = kind => {
+    if (kind === 'openCode') {
+      setChannelDraft({
+        kind: 'openCode',
+        url: draft?.openCodeUrl || '',
+        password: '',
+        hasPassword: !!draft?.openCodeHasPassword,
+        clearPassword: false,
+        discoveryFile: draft?.openCodeDiscoveryFile || ''
+      });
+    } else {
+      setChannelDraft({ kind: 'acp', acpAgents: draft?.acpAgents || '' });
+    }
+  };
+  const saveChannel = async () => {
+    const d = channelDraft;
+    if (!d) return;
+    const body = d.kind === 'openCode'
+      ? {
+        openCodeUrl: d.url.trim(), openCodeDiscoveryFile: d.discoveryFile.trim(),
+        ...(d.password ? { openCodePassword: d.password }
+          : d.clearPassword ? { openCodeClearPassword: true } : {})
+      }
+      : { acpAgents: d.acpAgents };
+    try {
+      await post('/api/settings', body);
+      setDraft(x => x ? {
+        ...x,
+        ...(d.kind === 'openCode'
+          ? {
+            openCodeUrl: d.url.trim(), openCodeDiscoveryFile: d.discoveryFile.trim(),
+            openCodeHasPassword: d.clearPassword ? false : (!!x.openCodeHasPassword || !!d.password)
+          }
+          : { acpAgents: d.acpAgents })
+      } : x);
+      setChannelDraft(null);
+      message.success(t('已保存'));
+      if (d.kind === 'openCode') await probeBuiltin();
+    } catch (e) { message.error(t('保存失败：') + e.message); }
+  };
 
   const loadExtensions = async kind => {
     try {
@@ -6621,8 +6673,10 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
         };
       }
       // 联动值落库：完全许可/自动审批包含工作区外访问（与 WinForms 设置页同语义）
+      // 内置通道配置（openCode* / acpAgents）只在各自小窗里写入，整页保存不带回，免得把折算出的默认条目写死
+      const { openCodeUrl, openCodeHasPassword, openCodeDiscoveryFile, acpAgents, ...rest } = draft;
       const body = {
-        ...draft,
+        ...rest,
         modelProps,
         allowOutsideWorkspace: !!(draft.fullAccess || draft.autoApprove || draft.allowOutsideWorkspace)
       };
@@ -6912,11 +6966,15 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
       onChange: v => patch({ enableOpenCodeTask: v }),
       hint: t('把 OpenCodeTask 作为后台子 agent 工具提供；后台运行，结果由宿主消息回调')
     }),
+    h('div', { key: 'opencode-task-config', style: { marginLeft: 98, marginTop: -6, marginBottom: 10 } },
+      h(Button, { size: 'small', onClick: () => openChannel('openCode') }, t('配置'))),
     h(SwitchRow, {
       key: 'dsh-task', label: t('dsh 任务'), checked: draft.enableDshTask,
       onChange: v => patch({ enableDshTask: v }),
       hint: t('把 DshTask 作为后台子 agent 工具提供；后台运行，结果由宿主消息回调')
-    })
+    }),
+    h('div', { key: 'dsh-task-config', style: { marginLeft: 98, marginTop: -6, marginBottom: 10 } },
+      h(Button, { size: 'small', onClick: () => openChannel('acp') }, t('配置')))
   ];
 
   // 账本页：清理账本（彻底删 dropped 条目），懒加载；一次扫全部已知工作区，条目带工作区列
@@ -7067,6 +7125,9 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
         provider?.builtin ? [
           provider.canProbe
             ? h(Button, { key: 'probe', onClick: probeBuiltin }, t('重新探测'))
+            : null,
+          provider.kind === 'opencode'
+            ? h(Button, { key: 'channel', onClick: () => openChannel('openCode') }, t('配置'))
             : null,
           h(Muted, { key: 'status' }, [provider.status, provider.source].filter(Boolean).join(' · '))
         ] : [
@@ -7390,6 +7451,42 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
           placeholder: t('超时（毫秒）'),
           onChange: e => setExtensionDraft(d => ({ ...d, timeoutMs: parseInt(e.target.value, 10) || 0 }))
         })) : null),
+    h(Modal, {
+      open: channelDraft != null,
+      title: channelDraft?.kind === 'acp' ? t('外部 ACP agent 条目') : t('OpenCode 通道配置'),
+      okText: t('保存'), cancelText: t('取消'), width: 560,
+      onOk: saveChannel, onCancel: () => setChannelDraft(null)
+    },
+      channelDraft?.kind === 'openCode'
+        ? h('div', { style: { display: 'grid', gap: 10, paddingTop: 8 } },
+          h(Muted, null, t('三项都可留空：空着走默认发现链。只对内置 OpenCode 通道（含 OpenCode 任务）生效，通常无需修改。')),
+          h(Input, {
+            value: channelDraft.url, placeholder: t('兼容端点：http://127.0.0.1:4873（留空 = 按发现链找 service.json）'),
+            onChange: e => setChannelDraft(d => ({ ...d, url: e.target.value }))
+          }),
+          h(Input.Password, {
+            value: channelDraft.password,
+            placeholder: channelDraft.hasPassword ? t('已保存（留空表示不改）') : t('Basic 密码（可留空；DPAPI 保护保存）'),
+            onChange: e => setChannelDraft(d => ({ ...d, password: e.target.value }))
+          }),
+          channelDraft.hasPassword ? h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 } },
+            h('input', {
+              type: 'checkbox', checked: !!channelDraft.clearPassword,
+              onChange: e => setChannelDraft(d => ({ ...d, clearPassword: e.target.checked }))
+            }),
+            t('清除已保存的密码')) : null,
+          h(Input, {
+            value: channelDraft.discoveryFile, placeholder: t('发现文件：留空 = 默认发现链（~/.local/state/opencode/service.json 等）'),
+            onChange: e => setChannelDraft(d => ({ ...d, discoveryFile: e.target.value }))
+          }))
+        : channelDraft?.kind === 'acp'
+          ? h('div', { style: { display: 'grid', gap: 10, paddingTop: 8 } },
+            h(Muted, null, t('每行一条：name | command args | modelPrefix（前缀可省，缺省 <name>/；参数含空格用双引号包住；# 开头为注释）。留空 = 沿用旧 dsh 配置折算的默认条目，通常无需修改。')),
+            h(Input.TextArea, {
+              value: channelDraft.acpAgents, rows: 8,
+              onChange: e => setChannelDraft(d => ({ ...d, acpAgents: e.target.value }))
+            }))
+          : null),
     h(Modal, {
       open: propsModel != null, title: t('模型属性'), okText: t('确定'), cancelText: t('取消'),
       onOk: applyProps, onCancel: () => setPropsModel(null), width: 420

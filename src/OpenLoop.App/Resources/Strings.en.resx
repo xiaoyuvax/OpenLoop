@@ -4302,4 +4302,43 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   <data name="IdleRecycleNever" xml:space="preserve">
     <value>Never</value>
   </data>
+  <data name="Configure" xml:space="preserve">
+    <value>Configure</value>
+  </data>
+  <data name="OpenCodeChannelTitle" xml:space="preserve">
+    <value>OpenCode channel</value>
+  </data>
+  <data name="OpenCodeEndpointLabel" xml:space="preserve">
+    <value>Endpoint</value>
+  </data>
+  <data name="OpenCodeEndpointPlaceholder" xml:space="preserve">
+    <value>http://127.0.0.1:4873 (blank = discover via service.json)</value>
+  </data>
+  <data name="OpenCodePasswordLabel" xml:space="preserve">
+    <value>Basic password</value>
+  </data>
+  <data name="OpenCodePasswordPlaceholder" xml:space="preserve">
+    <value>Blank = no password (stored with DPAPI)</value>
+  </data>
+  <data name="OpenCodeDiscoveryLabel" xml:space="preserve">
+    <value>Discovery file</value>
+  </data>
+  <data name="OpenCodeDiscoveryPlaceholder" xml:space="preserve">
+    <value>Blank = default discovery (~/.local/state/opencode/service.json etc.)</value>
+  </data>
+  <data name="OpenCodeChannelHint" xml:space="preserve">
+    <value>Leave all three blank for the default discovery chain. Applies only to the built-in OpenCode channel (including the OpenCode task); usually no change needed.</value>
+  </data>
+  <data name="AcpAgentsTitle" xml:space="preserve">
+    <value>External ACP agent entries</value>
+  </data>
+  <data name="AcpAgentsLabel" xml:space="preserve">
+    <value>Entries</value>
+  </data>
+  <data name="AcpAgentsPlaceholder" xml:space="preserve">
+    <value>One per line: name | command args | modelPrefix</value>
+  </data>
+  <data name="AcpAgentsHint" xml:space="preserve">
+    <value>One per line: name | command args | modelPrefix (prefix optional, default &lt;name&gt;/; quote args containing spaces; # starts a comment). Blank = derived default dsh entry; usually no change needed.</value>
+  </data>
 </root>

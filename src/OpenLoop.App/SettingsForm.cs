@@ -93,7 +93,12 @@ namespace OpenLoop.App
             // 同 MainForm（docs/DESIGN-CHATFLOW-FLICKER.md）：不设窗口级 WS_EX_COMPOSITED——会让 AntdUI.Table 等
             // 自绘列表滚动/重绘闪（同 ChatFlow），且运行时去位撤不掉合成态；显示瞬间的露白改由 DWM cloak 遮挡。
             UiStyle.CloakOnShow(this);
-            BuildChannelRows();
+            // 内置通道配置（OpenCode 端点 / ACP agent 条目）在协作页与模型页的小窗里改，不再挤在模型页表格尾部
+            _openCodeUrl = _source.OpenCodeUrl ?? "";
+            _openCodePasswordProtected = _source.OpenCodePasswordProtected ?? "";
+            _openCodeDiscoveryFile = _source.OpenCodeDiscoveryFile ?? "";
+            _acpAgents = [.. (_source.AcpAgents ?? [])];
+            _acpAgentsText = _acpAgents.Count > 0 ? AppSettings.FormatAcpAgents(_source.ResolveAcpAgents()) : "";
             // 容器（TableLayoutPanel/FlowLayoutPanel/TabPage）默认是系统 Control 浅灰，不继承父色：
             // 深色主题下它先刷出来、随后才被子控件盖住，看起来就是 resize 闪白。建完动态控件立刻按父色铺一遍。
             UiStyle.InheritDefaultBackColor(this);
@@ -158,12 +163,6 @@ namespace OpenLoop.App
             _switchOutsideWrite.Checked = _source.AllowOutsideWorkspace;
             _switchSecurityReview.Checked = _source.SecurityReview;
             _switchDisableNativeShell.Checked = _source.DisableNativeShell;
-            _txtOpenCodeUrl.Text = _source.OpenCodeUrl ?? "";
-            _txtOpenCodePassword.Text = AppSettings.Unprotect(_source.OpenCodePasswordProtected);
-            _txtOpenCodeFile.Text = _source.OpenCodeDiscoveryFile ?? "";
-            _txtAcpAgents.Text = _source.AcpAgents is { Count: > 0 }
-                ? AppSettings.FormatAcpAgents(_source.ResolveAcpAgents())
-                : "";
             _filling = false;
 
             // Bot 形态只写工作区覆盖层：全局专属项在保存时会被白名单过滤掉（F-62b2c114），
@@ -194,73 +193,49 @@ namespace OpenLoop.App
 
         private bool _savedFull, _savedAuto, _savedOutside;
 
-        private AntdUI.Input _txtOpenCodeUrl;
-        private AntdUI.Input _txtOpenCodePassword;
-        private AntdUI.Input _txtOpenCodeFile;
-        private AntdUI.Input _txtAcpAgents;
+        // 内置通道配置（协作页两个任务开关的「配置」小窗、模型页 OpenCode 行的「配置」小窗共改这三项）
+        private string _openCodeUrl = "";
+        private string _openCodePasswordProtected = "";
+        private string _openCodeDiscoveryFile = "";
+        private List<AcpAgentEntry> _acpAgents = [];
+        private string _acpAgentsText = "";
 
         /// <summary>
-        /// 模型页追加「OpenCode 兼容端点」与「外部 ACP agent 条目」两栏（设置键 OpenCodeUrl / OpenCodePasswordProtected /
-        /// OpenCodeDiscoveryFile / AcpAgents）；控件在运行时挂到 _models 末尾，不改 Designer 布局。
+        /// 打开 OpenCode 通道配置小窗（协作页「OpenCode 任务」与模型页内置 OpenCode 行同一个入口）。
+        /// 保存后立刻落盘并探活，让内置行与任务工具马上跟上新配置。
         /// </summary>
-        private void BuildChannelRows()
+        private async void OnConfigureOpenCode(object sender, EventArgs e)
         {
-            var box = new TableLayoutPanel
+            using var form = new OpenCodeChannelForm(_openCodeUrl,
+                AppSettings.Unprotect(_openCodePasswordProtected), _openCodeDiscoveryFile);
+            if (form.ShowDialog(this) != DialogResult.OK) return;
+            _openCodeUrl = form.Url;
+            _openCodePasswordProtected = string.IsNullOrEmpty(form.Password) ? "" : AppSettings.Protect(form.Password);
+            _openCodeDiscoveryFile = form.DiscoveryFile;
+            PersistChannels();
+            try
             {
-                Dock = DockStyle.Fill,
-                ColumnCount = 2,
-                RowCount = 4,
-                Margin = new Padding(0),
-                Padding = new Padding(0, 4, 0, 0)
-            };
-            box.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
-            box.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            for (int i = 0; i < 4; i++) box.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
-
-            AntdUI.Label Label(string text) => new()
+                _lblStatus.Text = Localization.T("Probing");
+                await OpenCodeHub.RefreshAsync();
+                ReloadBuiltinProviders();
+                _lblStatus.Text = Current?.BuiltinStatus ?? "";
+            }
+            catch (Exception ex)
             {
-                AutoSize = false,
-                Dock = DockStyle.Fill,
-                Text = text,
-                Font = new Font("Segoe UI", 9F),
-                ForeColor = UiStyle.Text,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Margin = new Padding(0)
-            };
-            AntdUI.Input Input(bool password = false, bool multiline = false) => new()
-            {
-                Dock = DockStyle.Fill,
-                Radius = 8,
-                UseSystemPasswordChar = password,
-                Multiline = multiline,
-                Margin = new Padding(0, 4, 8, 4)
-            };
+                AppLog.Warn("探测内置提供商失败：" + ex.Message);
+            }
+        }
 
-            _txtOpenCodeUrl = Input();
-            _txtOpenCodePassword = Input(password: true);
-            _txtOpenCodeFile = Input();
-            _txtAcpAgents = Input(multiline: true);
-
-            string acpHint = "每行：name | command args | modelPrefix（空 = 沿用旧 dsh 配置）";
-
-            box.Controls.Add(Label("OpenCode 兼容端点"), 0, 0);
-            box.Controls.Add(_txtOpenCodeUrl, 1, 0);
-            box.Controls.Add(Label("OpenCode 密码"), 0, 1);
-            box.Controls.Add(_txtOpenCodePassword, 1, 1);
-            box.Controls.Add(Label("OpenCode 发现文件"), 0, 2);
-            box.Controls.Add(_txtOpenCodeFile, 1, 2);
-            box.Controls.Add(Label("ACP agent 条目"), 0, 3);
-            box.Controls.Add(_txtAcpAgents, 1, 3);
-
-            _tips?.SetToolTip(_txtOpenCodeUrl, "OpenCode 兼容端点的 URL（如 http://127.0.0.1:4873）；空 = 按发现链找 service.json");
-            _tips?.SetToolTip(_txtOpenCodePassword, "端点 Basic 密码（DPAPI 保护保存）；可留空");
-            _tips?.SetToolTip(_txtOpenCodeFile, "discovery/service.json 的路径；空 = 默认发现链（~/.local/state/opencode/service.json 等）");
-            _tips?.SetToolTip(_txtAcpAgents, acpHint);
-
-            _models.RowCount += 1;
-            _models.RowStyles.Add(new RowStyle(SizeType.Absolute, 150F));
-            _models.Controls.Add(box, 0, _models.RowCount - 1);
-            _models.SetColumnSpan(box, 3);
+        /// <summary>打开 ACP agent 条目配置小窗（协作页「dsh 任务」后）。</summary>
+        private void OnConfigureAcpAgents(object sender, EventArgs e)
+        {
+            using var form = new AcpAgentsForm(_acpAgentsText);
+            if (form.ShowDialog(this) != DialogResult.OK) return;
+            _acpAgents = form.ParseOrKeep(_acpAgents, _acpAgentsText);
+            _acpAgentsText = AppSettings.FormatAcpAgents(_acpAgents);
+            PersistChannels();
+            try { DshAcpHub.Warm(AppSettings.Load()); }
+            catch (Exception ex) { AppLog.Warn("刷新 ACP 通道失败：" + ex.Message); }
         }
 
         /// <summary>
@@ -558,6 +533,7 @@ namespace OpenLoop.App
                 bool nativeShell = builtin && string.Equals(provider.Kind, "opencode", StringComparison.OrdinalIgnoreCase);
                 _lblNativeShell.Visible = nativeShell;
                 _switchDisableNativeShell.Visible = nativeShell;
+                _btnConfigureOpenCode.Visible = nativeShell;
                 _btnRemoveProvider.Enabled = has && !plugin && !builtin;
                 _btnAddModel.Enabled = has && !builtin;
                 _btnRemoveModel.Enabled = has && !builtin;
@@ -638,19 +614,17 @@ namespace OpenLoop.App
             LoadProvider(next);
         }
 
-        /// <summary>探活前把设置页里未保存的 OpenCode 兼容端点 / ACP 条目落盘（只改这几项，其它设置原样保留）。</summary>
+        /// <summary>把通道配置（端点 / 密码 / 发现文件 / ACP 条目）落盘；只改这几项，其它设置原样保留。</summary>
         private void PersistChannels()
         {
             if (_workspaceOnly) return;
             try
             {
                 var result = SettingsMan.Update(SettingsScope.Global, new SettingsPatch()
-                    .SetScalar("OpenCodeUrl", _txtOpenCodeUrl.Text.Trim())
-                    .SetScalar("OpenCodePasswordProtected", string.IsNullOrEmpty(_txtOpenCodePassword.Text)
-                        ? ""
-                        : AppSettings.Protect(_txtOpenCodePassword.Text))
-                    .SetScalar("OpenCodeDiscoveryFile", _txtOpenCodeFile.Text.Trim())
-                    .ReplaceCollection("AcpAgents", ParseAcpAgentsOrKeep()));
+                    .SetScalar("OpenCodeUrl", _openCodeUrl)
+                    .SetScalar("OpenCodePasswordProtected", _openCodePasswordProtected)
+                    .SetScalar("OpenCodeDiscoveryFile", _openCodeDiscoveryFile)
+                    .ReplaceCollection("AcpAgents", _acpAgents));
                 if (!result.Ok) AppLog.Warn("保存内置通道设置失败：" + result.Error);
             }
             catch (Exception ex)
@@ -1330,16 +1304,6 @@ namespace OpenLoop.App
                 ? new AntdUI.CellBadge(AntdUI.TState.Success, Localization.T("Enabled"))
                 : new AntdUI.CellBadge(AntdUI.TState.Default, Localization.T("Disabled"));
 
-        private List<AcpAgentEntry> ParseAcpAgentsOrKeep()
-        {
-            string text = _txtAcpAgents.Text ?? "";
-            // 没动（与原值格式化结果一致）就原样保留源列表，旧配置折算出的默认条目不会写死进新字段
-            if (string.Equals(text.Trim(), AppSettings.FormatAcpAgents(_source.ResolveAcpAgents()).Trim(),
-                    StringComparison.Ordinal))
-                return [.. (_source.AcpAgents ?? [])];
-            return AppSettings.ParseAcpAgents(text);
-        }
-
         private void OnSave(object sender, EventArgs e)
         {
             if (_switchFullAccess.Checked && !_source.FullAccess
@@ -1403,12 +1367,10 @@ namespace OpenLoop.App
                 result.DecisionModel = _source.DecisionModel ?? "";
                 result.ModelProps = new Dictionary<string, ModelProps>(_modelProps, StringComparer.OrdinalIgnoreCase);
                 result.DisabledModels = [.. _disabled];
-                result.OpenCodeUrl = _txtOpenCodeUrl.Text.Trim();
-                result.OpenCodePasswordProtected = string.IsNullOrEmpty(_txtOpenCodePassword.Text)
-                    ? ""
-                    : AppSettings.Protect(_txtOpenCodePassword.Text);
-                result.OpenCodeDiscoveryFile = _txtOpenCodeFile.Text.Trim();
-                result.AcpAgents = ParseAcpAgentsOrKeep();
+                result.OpenCodeUrl = _openCodeUrl;
+                result.OpenCodePasswordProtected = _openCodePasswordProtected;
+                result.OpenCodeDiscoveryFile = _openCodeDiscoveryFile;
+                result.AcpAgents = [.. _acpAgents];
                 result.Providers = _providers;
             });
             Patch = SettingsWrites.Diff(_source, Draft,
@@ -1455,9 +1417,11 @@ namespace OpenLoop.App
                 // 模型页：提供商 / 密钥 / 模型清单（全局，且含密钥）
                 _lblProvider, _cboProvider, _providerButtons, _btnAddProvider, _btnRemoveProvider,
                 _lblName, _txtName, _lblUrl, _txtUrl, _lblKey, _txtKey, _lblHint,
-                _providerActions, _btnFetch, _btnTest, _btnShowKey,
+                _providerActions, _btnFetch, _btnTest, _btnShowKey, _btnConfigureOpenCode,
                 _lblModels, _modelAdd, _txtModelId, _btnAddModel, _btnClearModels, _btnRemoveModel,
-                _btnModelProps, _modelActions, _lstModels
+                _btnModelProps, _modelActions, _lstModels,
+                // 协作页：两个任务开关的「配置」小窗改的是全局通道配置
+                _btnConfigureOpenCodeTask, _btnConfigureDshTask
             };
             foreach (var control in globalOnly)
             {

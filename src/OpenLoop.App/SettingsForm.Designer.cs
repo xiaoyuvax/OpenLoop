@@ -137,6 +137,7 @@ namespace OpenLoop.App
         private AntdUI.Button _btnTest;
         private AntdUI.Label _lblNativeShell;
         private AntdUI.Switch _switchDisableNativeShell;
+        private AntdUI.Button _btnConfigureOpenCode;
         private AntdUI.Button _btnShowKey;
         private AntdUI.Label _lblStatus;
         private AntdUI.Label _lblModels;
@@ -160,10 +161,12 @@ namespace OpenLoop.App
         private FlowLayoutPanel _enableOpenCodeTaskFlow;
         private AntdUI.Switch _switchEnableOpenCodeTask;
         private AntdUI.Label _lblEnableOpenCodeTaskHint;
+        private AntdUI.Button _btnConfigureOpenCodeTask;
         private AntdUI.Label _lblEnableDshTask;
         private FlowLayoutPanel _enableDshTaskFlow;
         private AntdUI.Switch _switchEnableDshTask;
         private AntdUI.Label _lblEnableDshTaskHint;
+        private AntdUI.Button _btnConfigureDshTask;
         private AntdUI.Label _lblCollabPoll;
         private AntdUI.Select _cboCollabPoll;
         private AntdUI.Label _lblCollabReuse;
@@ -319,10 +322,12 @@ namespace OpenLoop.App
             _enableOpenCodeTaskFlow = new FlowLayoutPanel();
             _switchEnableOpenCodeTask = new AntdUI.Switch();
             _lblEnableOpenCodeTaskHint = new AntdUI.Label();
+            _btnConfigureOpenCodeTask = new AntdUI.Button();
             _lblEnableDshTask = new AntdUI.Label();
             _enableDshTaskFlow = new FlowLayoutPanel();
             _switchEnableDshTask = new AntdUI.Switch();
             _lblEnableDshTaskHint = new AntdUI.Label();
+            _btnConfigureDshTask = new AntdUI.Button();
             _lblCollabPoll = new AntdUI.Label();
             _cboCollabPoll = new AntdUI.Select();
             _lblCollabReuse = new AntdUI.Label();
@@ -349,6 +354,7 @@ namespace OpenLoop.App
             _btnTest = new AntdUI.Button();
             _lblNativeShell = new AntdUI.Label();
             _switchDisableNativeShell = new AntdUI.Switch();
+            _btnConfigureOpenCode = new AntdUI.Button();
             _btnShowKey = new AntdUI.Button();
             _lblStatus = new AntdUI.Label();
             _lblModels = new AntdUI.Label();
@@ -1089,6 +1095,13 @@ namespace OpenLoop.App
             _providerActions.Controls.Add(_btnTest);
             _providerActions.Controls.Add(_lblNativeShell);
             _providerActions.Controls.Add(_switchDisableNativeShell);
+            // OpenCode 内置通道的端点配置入口（只对 kind=opencode 的内置行显示，与小窗同一实现）
+            _btnConfigureOpenCode.Text = Localization.T("Configure");
+            _btnConfigureOpenCode.Radius = 8;
+            _btnConfigureOpenCode.Size = new Size(72, 30);
+            _btnConfigureOpenCode.Margin = new Padding(0, 0, 0, 0);
+            _btnConfigureOpenCode.Click += OnConfigureOpenCode;
+            _providerActions.Controls.Add(_btnConfigureOpenCode);
 
             _lblStatus.AutoSize = true;
             _lblStatus.Font = new Font("Segoe UI", 8.5F);
@@ -1340,6 +1353,8 @@ namespace OpenLoop.App
                 Localization.T("EnableOpenCodeTaskHint"));
             ConfigureSwitchRow(_enableDshTaskFlow, _switchEnableDshTask, _lblEnableDshTaskHint,
                 Localization.T("EnableDshTaskHint"));
+            ConfigureChannelButton(_enableOpenCodeTaskFlow, _btnConfigureOpenCodeTask, OnConfigureOpenCode);
+            ConfigureChannelButton(_enableDshTaskFlow, _btnConfigureDshTask, OnConfigureAcpAgents);
 
             _cboCollabPoll.Dock = DockStyle.Fill;
             _cboCollabPoll.Radius = 8;
@@ -1499,6 +1514,18 @@ namespace OpenLoop.App
 
             flow.Controls.Add(toggle);
             flow.Controls.Add(hint);
+        }
+
+        /// <summary>开关行末尾的「配置」按钮：打开该通道配置小窗（协作页两个任务开关用）。</summary>
+        private static void ConfigureChannelButton(FlowLayoutPanel flow, AntdUI.Button button, EventHandler onClick)
+        {
+            button.Text = Localization.T("Configure");
+            button.Ghost = true;
+            button.Radius = 8;
+            button.Size = new Size(72, 30);
+            button.Margin = new Padding(8, 5, 0, 0);
+            button.Click += onClick;
+            flow.Controls.Add(button);
         }
 
         /// <summary>说明文字：折行（AutoSize 的单行标签会把长文案撑出行宽、被裁掉半边）。</summary>

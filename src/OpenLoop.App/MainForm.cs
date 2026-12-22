@@ -208,7 +208,7 @@ namespace OpenLoop.App
                 if (WindowState == FormWindowState.Normal) ApplyMaximizedBounds();
             };
             // 托盘：两种形态共享（关窗=隐藏，退出走菜单/托盘右键）
-            _tray = new TrayIcon(BotMode,
+            _tray = new TrayIcon(this, BotMode,
                 BotMode ? "OpenLoop Bot " + (string.IsNullOrWhiteSpace(BotName) ? "" : BotName) : "OpenLoop",
                 show: ShowFromTray,
                 exit: RequestExit,

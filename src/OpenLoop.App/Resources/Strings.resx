@@ -4308,4 +4308,43 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   <data name="IdleRecycleNever" xml:space="preserve">
     <value>不回收</value>
   </data>
+  <data name="Configure" xml:space="preserve">
+    <value>配置</value>
+  </data>
+  <data name="OpenCodeChannelTitle" xml:space="preserve">
+    <value>OpenCode 通道配置</value>
+  </data>
+  <data name="OpenCodeEndpointLabel" xml:space="preserve">
+    <value>兼容端点</value>
+  </data>
+  <data name="OpenCodeEndpointPlaceholder" xml:space="preserve">
+    <value>http://127.0.0.1:4873（留空 = 按发现链找 service.json）</value>
+  </data>
+  <data name="OpenCodePasswordLabel" xml:space="preserve">
+    <value>Basic 密码</value>
+  </data>
+  <data name="OpenCodePasswordPlaceholder" xml:space="preserve">
+    <value>留空 = 不用密码（DPAPI 保护保存）</value>
+  </data>
+  <data name="OpenCodeDiscoveryLabel" xml:space="preserve">
+    <value>发现文件</value>
+  </data>
+  <data name="OpenCodeDiscoveryPlaceholder" xml:space="preserve">
+    <value>留空 = 默认发现链（~/.local/state/opencode/service.json 等）</value>
+  </data>
+  <data name="OpenCodeChannelHint" xml:space="preserve">
+    <value>三项都可留空：空着走默认发现链。只对内置 OpenCode 通道（含 OpenCode 任务）生效，通常无需修改。</value>
+  </data>
+  <data name="AcpAgentsTitle" xml:space="preserve">
+    <value>外部 ACP agent 条目</value>
+  </data>
+  <data name="AcpAgentsLabel" xml:space="preserve">
+    <value>条目</value>
+  </data>
+  <data name="AcpAgentsPlaceholder" xml:space="preserve">
+    <value>每行：name | command args | modelPrefix</value>
+  </data>
+  <data name="AcpAgentsHint" xml:space="preserve">
+    <value>每行一条：name | command args | modelPrefix（前缀可省，缺省 &lt;name&gt;/；参数含空格用双引号包住；# 开头为注释）。留空 = 沿用旧 dsh 配置折算的默认条目，通常无需修改。</value>
+  </data>
 </root>

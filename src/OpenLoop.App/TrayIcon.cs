@@ -14,7 +14,7 @@ namespace OpenLoop.App
     internal sealed class TrayIcon : IDisposable
     {
         private readonly NotifyIcon _icon;
-        private readonly ContextMenuStrip _menu;
+        private readonly Control _owner;
         private readonly Icon _base;
         private readonly Icon _running;
         private readonly Icon _failed;
@@ -23,16 +23,23 @@ namespace OpenLoop.App
 
         /// <param name="botMode">Bot 壳：菜单里没有「新建会话」。</param>
         /// <param name="title">托盘提示（正式壳 = OpenLoop，Bot = OpenLoop Bot &lt;名字&gt;）。</param>
-        public TrayIcon(bool botMode, string title, Action show, Action exit,
+        public TrayIcon(Control owner, bool botMode, string title, Action show, Action exit,
             Action newSession = null, Action rescanSkills = null, Action openWorkspace = null,
             Action openLogs = null)
         {
+            _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+            _show = show;
+            _exit = exit;
+            _newSession = newSession;
+            _rescanSkills = rescanSkills;
+            _openWorkspace = openWorkspace;
+            _openLogs = openLogs;
+            _botMode = botMode;
             _base = LoadBaseIcon(botMode);
             _running = LoadBaseIcon(botMode);
             _failed = LoadBaseIcon(botMode);
 
             string tip = string.IsNullOrWhiteSpace(title) ? "OpenLoop" : title;
-            _menu = BuildMenu(botMode, show, exit, newSession, rescanSkills, openWorkspace, openLogs);
             _icon = new NotifyIcon
             {
                 Icon = _base,
@@ -49,41 +56,46 @@ namespace OpenLoop.App
         /// <summary>在托盘图标所在的屏幕内定位菜单，避免 WinForms 跨屏边界推算时选错屏幕。</summary>
         private void ShowMenuAtCursor()
         {
-            if (_disposed || _menu.Visible) return;
-
-            Point cursor = Cursor.Position;
-            Rectangle workArea = Screen.FromPoint(cursor).WorkingArea;
-            _menu.PerformLayout();
-            Size menuSize = _menu.GetPreferredSize(Size.Empty);
-            bool left = cursor.X - menuSize.Width >= workArea.Left;
-            bool above = cursor.Y - menuSize.Height >= workArea.Top;
-            ToolStripDropDownDirection direction = (above, left) switch
+            if (_disposed || _owner.IsDisposed) return;
+            AntdUI.ContextMenuStrip.open(_owner, _icon, item =>
             {
-                (true, true) => ToolStripDropDownDirection.AboveLeft,
-                (true, false) => ToolStripDropDownDirection.AboveRight,
-                (false, true) => ToolStripDropDownDirection.BelowLeft,
-                _ => ToolStripDropDownDirection.BelowRight
-            };
-
-            _menu.Show(cursor, direction);
+                switch (item?.ID)
+                {
+                    case "show": _show?.Invoke(); break;
+                    case "new-session": _newSession?.Invoke(); break;
+                    case "rescan": _rescanSkills?.Invoke(); break;
+                    case "workspace": _openWorkspace?.Invoke(); break;
+                    case "logs": _openLogs?.Invoke(); break;
+                    case "exit": _exit?.Invoke(); break;
+                }
+            }, BuildMenu(_botMode));
         }
 
-        private ContextMenuStrip BuildMenu(bool botMode, Action show, Action exit, Action newSession,
-            Action rescanSkills, Action openWorkspace, Action openLogs)
+        private readonly Action _show;
+        private readonly Action _exit;
+        private readonly Action _newSession;
+        private readonly Action _rescanSkills;
+        private readonly Action _openWorkspace;
+        private readonly Action _openLogs;
+        private readonly bool _botMode;
+
+        private AntdUI.IContextMenuStripItem[] BuildMenu(bool botMode)
         {
-            var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem(Localization.T("显示主窗口"), null, (_, _) => show?.Invoke()));
-            if (!botMode && newSession != null)
-                menu.Items.Add(new ToolStripMenuItem(Localization.T("MenuNewSession"), null, (_, _) => newSession()));
-            if (botMode && rescanSkills != null)
-                menu.Items.Add(new ToolStripMenuItem(Localization.T("重扫技能"), null, (_, _) => rescanSkills()));
-            if (openWorkspace != null)
-                menu.Items.Add(new ToolStripMenuItem(Localization.T("打开工作区目录"), null, (_, _) => openWorkspace()));
-            if (openLogs != null)
-                menu.Items.Add(new ToolStripMenuItem(Localization.T("日志目录"), null, (_, _) => openLogs()));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem(Localization.T("MenuExit"), null, (_, _) => exit?.Invoke()));
-            return menu;
+            var menu = new System.Collections.Generic.List<AntdUI.IContextMenuStripItem>
+            {
+                new AntdUI.ContextMenuStripItem(Localization.T("显示主窗口")) { ID = "show" }
+            };
+            if (!botMode && _newSession != null)
+                menu.Add(new AntdUI.ContextMenuStripItem(Localization.T("MenuNewSession")) { ID = "new-session" });
+            if (botMode && _rescanSkills != null)
+                menu.Add(new AntdUI.ContextMenuStripItem(Localization.T("重扫技能")) { ID = "rescan" });
+            if (_openWorkspace != null)
+                menu.Add(new AntdUI.ContextMenuStripItem(Localization.T("打开工作区目录")) { ID = "workspace" });
+            if (_openLogs != null)
+                menu.Add(new AntdUI.ContextMenuStripItem(Localization.T("日志目录")) { ID = "logs" });
+            menu.Add(new AntdUI.ContextMenuStripItemDivider());
+            menu.Add(new AntdUI.ContextMenuStripItem(Localization.T("MenuExit")) { ID = "exit" });
+            return menu.ToArray();
         }
 
         /// <summary>按会话状态更新托盘提示与图标（空闲 / 运行中 / 失败）。</summary>
@@ -147,7 +159,6 @@ namespace OpenLoop.App
             {
                 // 先隐藏再 Dispose：否则托盘里会留下一个点不动的幽灵图标
                 _icon.Visible = false;
-                _menu.Dispose();
                 _icon.Dispose();
             }
             catch
