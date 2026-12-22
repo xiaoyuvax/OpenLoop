@@ -65,6 +65,9 @@ namespace OpenLoop.Service.Sessions
         /// <summary>还没回调的后台命令（Shell background=true）：结束/超时后从列表里摘掉。</summary>
         public List<BackgroundCommand> Background { get; } = [];
 
+        /// <summary>还没回调的外部 agent 任务（OpenCodeTask / DshTask）：后台跑完由宿主消息送回。</summary>
+        public List<BackgroundAgentTask> AgentTasks { get; } = [];
+
         /// <summary>运行中到达的宿主消息（后台回调等）：下一个 step 边界插进当前轮；Label 用于销掉挂起项，
         /// Kind 决定界面按哪种宿主提示显示。</summary>
         public List<(string Text, string Label, string Kind)> Inbox { get; } = [];

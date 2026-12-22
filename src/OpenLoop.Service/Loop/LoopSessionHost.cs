@@ -154,7 +154,7 @@ namespace OpenLoop.Service.Loop
     /// Loop 会话宿主：拥有会话、队列与运行状态，跑在 I 进程里，不依赖任何界面。
     /// 结构逐件对齐 WorkerSessionHost（壳只是轮询视图，跨进程用 revision 轮询）。
     /// </summary>
-    public sealed partial class LoopSessionHost : OpenLoop.Service.Sessions.SessionHostBase<LoopTurn>
+    public sealed partial class LoopSessionHost : OpenLoop.Service.Sessions.CollabHostBase<LoopTurn>
     {
         /// <summary>落盘的串行锁：checkpoint、收尾、退出兜底可能同时写同一个文件（共用 .tmp 名，撞了会丢内容）。</summary>
         private readonly object _persistGate = new();
@@ -845,10 +845,11 @@ namespace OpenLoop.Service.Loop
             return phases;
         }
 
-        /// <summary>快照里的后台任务：真实后台命令 + 正在跑的协作监测（内部项，界面不显示进程/日志）。</summary>
+        /// <summary>快照里的后台任务：真实后台命令 + 外部 agent 任务 + 正在跑的协作监测（内部项，界面不显示进程/日志）。</summary>
         private List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasksOf(Session session)
         {
             var tasks = session.Background.Select(c => c.View()).ToList();
+            tasks.AddRange(session.AgentTasks.Select(t => t.View()));
             tasks.AddRange(CollabBackgroundOf(session.Id));
             return tasks;
         }

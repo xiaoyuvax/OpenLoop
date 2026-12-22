@@ -310,6 +310,7 @@ const EN = {
   "生成计划": "Generate plan",
   "连壳": "Shell",
   "形态": "Form",
+  "设为默认": "Set as default",
   "框架依赖（需装 .NET）": "Framework-dependent (needs .NET)",
   "自带框架": "Self-contained",
   "壳自带框架 + A/I 本机代码（AOT）": "Self-contained shell + native AOT for A/I",
@@ -366,6 +367,8 @@ const EN = {
   "把全局与项目 AGENTS.md 注入系统提示词": "Inject global and project AGENTS.md into the system prompt",
   "思考过程": "Reasoning",
   "新会话默认展开「思考与工具过程」": "New sessions expand \"reasoning and tool steps\" by default",
+  "Markdown 渲染": "Markdown rendering",
+  "正文自动按 Markdown 渲染；关闭后正文全部按纯文本渲染": "Render message bodies as Markdown; when off, all bodies render as plain text",
   "宽模式": "Wide mode",
   "聊天区铺满整个宽度，不居中留白；关闭则收窄到工具条排满的宽度并居中留白": "Chat spans the full width without margins; turn off to center it at the toolbar width",
   "改行为版本：护栏、阈值、规则与技能顺序": "Changes the behavior version: guardrails, thresholds, rules and skill order",
@@ -539,6 +542,7 @@ const EN = {
   "步数": "Steps",
   "操作": "Actions",
   "前往会话": "Go to session",
+  "复制 ID": "Copy ID",
   "全部状态": "All states",
   "全部角色": "All roles",
   "全部服务商": "All providers",
@@ -1873,7 +1877,7 @@ function GridPage({ rows, onOpen, onStop, onWorkspace, onClose }) {
 
 // 平铺视图里的一个方块：标题行 + 最新一轮正文 + 排队栏 + 单行输入框，与 WinForms TiledView 的方块同构。
 // 数据按自己的节拍轮询（带 revision，未变化时服务端回 304），不依赖当前激活的会话。
-function Tile({ row, drafts, onClose, onOpen }) {
+function Tile({ row, drafts, onClose, onOpen, markdownEnabled }) {
   const base = row.loop ? '/api/loop/sessions' : '/api/sessions';
   const [snap, setSnap] = useState(null);
   const revision = useRef(null);
@@ -1986,6 +1990,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
       turn ? h(TurnRow, {
         turn, thinkKey: row.key,
         workspace: snap?.workspace || '',
+        markdownEnabled,
         // 「工作中…」胶囊：进度（步数·耗时）、催促/收尾菜单与限流跳过，与普通会话页同一口径
         stepsHint: snap?.stepsHint ?? 100,
         roundSeconds: running ? (snap?.roundSeconds || 0) : 0,
@@ -2057,7 +2062,7 @@ function Tile({ row, drafts, onClose, onOpen }) {
       })));
 }
 
-function TiledPage({ rows, drafts, onClose, onOpen }) {
+function TiledPage({ rows, drafts, onClose, onOpen, markdownEnabled }) {
   if (!rows.length) {
     return h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
       h(Empty, { image: Empty.PRESENTED_IMAGE_SIMPLE, description: t('没有打开的会话') }));
@@ -2070,7 +2075,7 @@ function TiledPage({ rows, drafts, onClose, onOpen }) {
         gridAutoRows: 'minmax(240px, 1fr)', overflow: 'auto'
       }
     },
-      rows.map(row => h(Tile, { key: row.key, row, drafts, onClose, onOpen }))));
+      rows.map(row => h(Tile, { key: row.key, row, drafts, onClose, onOpen, markdownEnabled }))));
 }
 
 // ---------------- 关系视图（与 WinForms 的 SessionGraphView 同一数据与布局规则） ----------------
@@ -3003,7 +3008,7 @@ function ImageViewer({ paths, index, workspace, onIndex, onClose }) {
       h('button', { type: 'button', disabled: safeIndex >= paths.length - 1, title: t('下一张'), onClick: () => step(1) }, '›')));
 }
 
-function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, onUndo, onCopy, stepsHint, roundSeconds, workspace }) {
+function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, onHurry, onEvalTag, onUndo, onCopy, stepsHint, roundSeconds, workspace, markdownEnabled = true }) {
   // 角色靠左右位置区分（用户靠右、宽度封顶一半；助手贴左占满），不再显示「你 / OpenLoop」标注。
   const imageRows = (turn.imageRows || []).filter(r => r && (r.paths || []).length);
   const [preview, setPreview] = useState(null);
@@ -3042,11 +3047,12 @@ function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, 
   const guardStop = (turn.assistant || '').startsWith('（本轮提前收尾）');
   // 宿主声明的首句（预算/上限、空正文/拦截、停止/中断、压缩进度）：强调色加粗，其余保持正文色
   const notice = failed ? null : hostNoticeHead(turn.assistant);
+  const mdCls = markdownEnabled ? ' ol-md' : '';
   const bodyChildren = failed
     ? [h('span', { key: 'fail', className: 'ol-fail-mark' }, failPrefix), turn.assistant.slice(failPrefix.length)]
     : notice
       ? [h('span', { key: 'head', className: 'ol-notice-head' }, notice.head), notice.rest]
-      : renderMarkdown(turn.assistant);
+      : markdownEnabled ? renderMarkdown(turn.assistant) : (turn.assistant || null);
   // 分段 Phases（与 WinForms 三档「流式输出样式」对齐）：每段 = 折叠思考（Thinking）+ 该段正文（Answer）。
   // 段带 step 锚点，流式时每步快照只在对应段内更新，不整块重建；无 phases（旧会话）回退整轮两块。
   const phases = (turn.phases || []).filter(p => p && (p.thinking || p.answer));
@@ -3091,13 +3097,13 @@ function Turn({ turn, turnIndex, thinkKey, bodyRef, throttle, onSkip, onFinish, 
         },
           h('summary', null, t('思考与工具过程') + (p.step ? ' · ' + tf('第 {n} 步', { n: p.step }) : '') + (headLine(p.thinking) ? ' · ' + headLine(p.thinking) : ''), h('span', { className: 'ol-expand-hint' }, t('（点击展开）'))),
           h('pre', null, renderThinkingText(p.thinking))) : null,
-        p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body ol-md' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
-          renderMarkdown(p.answer)) : null,
+        p.answer ? h('div', { ref: i === phases.length - 1 ? bodyRef : undefined, className: 'ol-body' + mdCls + (failed ? ' ol-failed' : guardStop ? ' ol-accent' : '') },
+          markdownEnabled ? renderMarkdown(p.answer) : p.answer) : null,
         // 这一步期间到达的宿主消息（后台回调）紧跟在这一段之后，不堆到整轮末尾
         notesAt(i)))
       ]
     : turn.assistant
-      ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent ol-md' : notice ? '' : ' ol-md') },
+      ? h('div', { ref: bodyRef, className: 'ol-body' + (failed ? ' ol-failed' : guardStop ? ' ol-accent' + mdCls : notice ? '' : mdCls) },
           bodyChildren)
       : null;
   return h('div', { className: 'ol-turn' },
@@ -3218,6 +3224,7 @@ function sameThrottle(a, b) {
 }
 function turnPropsEqual(a, b) {
   return a.thinkKey === b.thinkKey && a.turnIndex === b.turnIndex && a.stepsHint === b.stepsHint && a.roundSeconds === b.roundSeconds
+    && a.markdownEnabled === b.markdownEnabled
     && a.onSkip === b.onSkip && a.onFinish === b.onFinish && a.onHurry === b.onHurry
     && a.onEvalTag === b.onEvalTag && a.onUndo === b.onUndo && a.onCopy === b.onCopy && a.bodyRef === b.bodyRef
     && a.workspace === b.workspace
@@ -3808,7 +3815,7 @@ function TargetPanel({ workspace, sessionId, request, onClose, onState, onOpened
 }
 
 function SessionPage({ snapshot, models, recent, images, imageProfiles = [], imageProfile = '', onImageProfile, activeId, shot, setShot, onModel, onDelete, reloadModels,
-  base = '/api/sessions', role = 'worker', caps, onOpenSession, wide = false, onOpenLedger }) {
+  base = '/api/sessions', role = 'worker', caps, onOpenSession, wide = false, onOpenLedger, markdownEnabled = true }) {
   const loop = role === 'loop';
   const [text, setText] = useState('');
   const [editingIndex, setEditingIndex] = useState(null);   // 正在编辑的排队项下标；null=普通发送态
@@ -3998,15 +4005,28 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     return () => clearInterval(id);
   }, [loopAppOpen, sideOpen, sideTab, snapshot?.browserIdleMinutes, caps?.browserIdle]);
 
-  // 后台页按需出现：有命令在跑才摆出来；结束后超过「闲置对象回收」分钟数无活动自动收起（与 WinForms 侧栏同一套，0=不回收）
+  // 后台页按需出现：有命令在跑才摆出来；开始跑时右侧栏开着就自动切到这一页（不展开收起的侧栏），
+  // 全部结束自动收起并切回详情页（与 WinForms 侧栏同一套，0 闲置回收不改变这条）
   const tasksSeen = useRef(Date.now());
+  const prevTasksRunning = useRef(false);
   const tasksRunning = (snapshot?.backgroundTasks || []).length > 0;
   const [tasksTab, setTasksTab] = useState(false);
   useEffect(() => {
-    if (!tasksRunning) return;
-    tasksSeen.current = Date.now();
-    setTasksTab(true);
-  }, [tasksRunning]);
+    const started = tasksRunning && !prevTasksRunning.current;
+    const finished = !tasksRunning && prevTasksRunning.current;
+    prevTasksRunning.current = tasksRunning;
+    if (started) {
+      tasksSeen.current = Date.now();
+      setTasksTab(true);
+      if (sideOpen) setSideTab('tasks');
+      return;
+    }
+    if (tasksRunning) { tasksSeen.current = Date.now(); return; }
+    if (finished) {
+      setTasksTab(false);
+      setSideTab(v => v === 'tasks' ? 'detail' : v);
+    }
+  }, [tasksRunning, sideOpen]);
   useEffect(() => {
     if (!tasksTab) return;
     const idle = snapshot?.browserIdleMinutes ?? caps?.browserIdle ?? 30;
@@ -4834,6 +4854,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
             turn: t,
             turnIndex: i,
             workspace: snapshot?.workspace || '',
+            markdownEnabled,
             // 正在跑的那一轮不给撤回（与 WinForms 同一口径：运行中先提示停止）
             onUndo: t.streaming ? null : undoTurn,
             onCopy: copyTurn,
@@ -5144,18 +5165,27 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       }, h(Icon, { name: 'folder', size: 15, color: 'var(--ol-text)' }))),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, height: 26, fontSize: 13 } },
       h('span', { style: { color: 'var(--ol-muted)', flex: 'none' } }, t('会话 ID') + ': '),
-      h(Tooltip, { title: sessionTip || t('会话 ID'), open: !!sessionTip },
-        h('span', {
-          style: { color: 'var(--ol-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' },
-          onClick: () => {
-            const id = snapshot?.id || '';
-            if (!id) return;
+      snapshot?.id ? h(Dropdown, {
+        trigger: ['click'],
+        menu: {
+          items: [
+            { key: 'open', label: t('前往会话') },
+            { key: 'copy', label: t('复制 ID') }
+          ],
+          onClick: ({ key }) => {
+            const id = snapshot.id;
+            if (key === 'open') { if (onOpenSession) onOpenSession(id, role); return; }
             navigator.clipboard?.writeText(id);
             setSessionTip(t('会话ID已复制'));
             clearTimeout(sessionTipTimer.current);
             sessionTipTimer.current = setTimeout(() => setSessionTip(''), 1500);
           }
-        }, snapshot?.id || '—'))),
+        }
+      }, h(Tooltip, { title: sessionTip || t('会话 ID'), open: !!sessionTip },
+        h('span', {
+          style: { color: 'var(--ol-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }
+        }, snapshot.id)))
+        : h('span', { style: { color: 'var(--ol-text)', minWidth: 0 } }, '—')),
     drow(t('模型'), activeModel || snapshot?.model || '—'),
     drow(t('强度'), effortLabel(activeEffort), { muted: true }),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, height: 32, fontSize: 13 } },
@@ -5929,7 +5959,7 @@ function HarnessModeRow({ workspace, onMode }) {
         : t('没有待评估的候选包')) : null);
 }
 
-function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onOpenLedger }) {
+function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onNew, onOpenLedger }) {
   const [workspace, setWorkspace] = useState(localStorage.getItem('openloop.workspace') || defaultWorkspace || '');
   const [ledger, setLedger] = useState('');
   const [skills, setSkills] = useState([]);
@@ -5944,10 +5974,25 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onOp
   const [evalMode, setEvalMode] = useState(false);
   const [shellIncluded, setShellIncluded] = useState(true);
   const [publishMode, setPublishMode] = useState('aot');
+  const [modeDefault, setModeDefault] = useState(false);
   const wsRef = useRef(workspace);
   useEffect(() => { wsRef.current = workspace; }, [workspace]);
   useEffect(() => { if (!workspace && defaultWorkspace) setWorkspace(defaultWorkspace); }, [defaultWorkspace]);
   useEffect(() => { localStorage.setItem('openloop.workspace', workspace); }, [workspace]);
+  // 读了「设为默认」的发布形态就按它初始化；空 = 没设过，保持内置默认 aot
+  useEffect(() => {
+    api('/api/settings').then(s => {
+      const saved = String(s?.defaultPublishMode || '').toLowerCase();
+      if (['framework', 'selfcontained', 'aot'].includes(saved)) {
+        setPublishMode(saved);
+        setModeDefault(true);
+      }
+    }).catch(() => { /* 读不到设置就按内置默认 */ });
+  }, []);
+  const saveDefaultMode = async mode => {
+    try { await post('/api/settings', { defaultPublishMode: mode || '' }); }
+    catch (e) { message.error(t('保存失败：') + e.message); }
+  };
 
   const refresh = async () => {
     const ws = wsRef.current.trim();
@@ -6164,14 +6209,25 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onOp
           h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ol-muted)' } },
             t('形态'),
             h(Select, {
-              size: 'small', style: { width: 200 }, value: publishMode, onChange: setPublishMode,
+              size: 'small', style: { width: 200 }, value: publishMode,
+              onChange: v => { setPublishMode(v); if (modeDefault) saveDefaultMode(v); },
               disabled: iteration?.state === 'running',
               options: [
                 { value: 'framework', label: t('框架依赖（需装 .NET）') },
                 { value: 'selfcontained', label: t('自带框架') },
                 { value: 'aot', label: t('壳自带框架 + A/I 本机代码（AOT）') }
               ]
-            }))),
+            })),
+          h('span', { style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--ol-muted)' } },
+            h(Checkbox, {
+              checked: modeDefault,
+              disabled: iteration?.state === 'running',
+              onChange: e => {
+                const on = !!e.target.checked;
+                setModeDefault(on);
+                saveDefaultMode(on ? publishMode : '');
+              }
+            }), t('设为默认'))),
         h(Muted, { style: { display: 'block', marginBottom: 8 } }, iterationText),
       ) : null,
       plan ? h('pre', { className: 'ol-tools' }, plan) : null),
@@ -6183,7 +6239,9 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onOp
       }
     },
       h(Muted, null, t('工作区')), h('div', { style: { wordBreak: 'break-all' } }, workspace || '—'),
-      h(Muted, { style: { marginTop: 8 } }, t('Loop 会话')),
+      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 } },
+        h(Muted, null, t('Loop 会话')),
+        h(Button, { size: 'small', onClick: () => onNew && onNew() }, t('新建会话'))),
       h('div', { className: 'ol-scroll', style: { maxHeight: 200, display: 'grid', gap: 2 } },
         (sessions || []).length === 0
           ? h(Muted, null, t('（无）'))
@@ -6764,6 +6822,11 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
       onChange: v => patch({ wideMode: v }),
       hint: t('聊天区铺满整个宽度，不居中留白、滚动条照常；关闭则收窄到工具条排满的宽度并隐藏滚动条')
     }),
+    h(SwitchRow, {
+      key: 'markdown', label: t('Markdown 渲染'), checked: draft.markdownEnabled !== false,
+      onChange: v => patch({ markdownEnabled: v }),
+      hint: t('正文自动按 Markdown 渲染；关闭后正文全部按纯文本渲染')
+    }),
     h(SettingHint, { key: 'note' }, t('主题与语言在重启 OpenLoop 后生效；自动演进与自动迭代立即生效。'))
   ];
 
@@ -6843,7 +6906,17 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
     h(SettingHint, { key: 'collab-note' },
       t('协作会话是平级的独立会话，不是子 agent：它们不共享发起方的工具调用栈，只在同一工作区各干一段。')
       + t('发起方启动后不再自己动手，只做监测与协调；监测汇报以仿用户消息进入它的队列（队列里用特殊底色标出），')
-      + t('全部会话结束或不可恢复地中止后自动停止。暂不支持跨工作区协作。'))
+      + t('全部会话结束或不可恢复地中止后自动停止。暂不支持跨工作区协作。')),
+    h(SwitchRow, {
+      key: 'opencode-task', label: t('OpenCode 任务'), checked: draft.enableOpenCodeTask,
+      onChange: v => patch({ enableOpenCodeTask: v }),
+      hint: t('把 OpenCodeTask 作为后台子 agent 工具提供；后台运行，结果由宿主消息回调')
+    }),
+    h(SwitchRow, {
+      key: 'dsh-task', label: t('dsh 任务'), checked: draft.enableDshTask,
+      onChange: v => patch({ enableDshTask: v }),
+      hint: t('把 DshTask 作为后台子 agent 工具提供；后台运行，结果由宿主消息回调')
+    })
   ];
 
   // 账本页：清理账本（彻底删 dropped 条目），懒加载；一次扫全部已知工作区，条目带工作区列
@@ -7571,6 +7644,7 @@ function App() {
   }, [tabs, sessions, loopSessions, providerByModel]);
 
   const [wideMode, setWideMode] = useState(false);
+  const [markdownEnabled, setMarkdownEnabled] = useState(true);
   const applySettings = s => {
     pickLanguage(s?.language);
     setLangNow(s?.language || '');
@@ -7578,6 +7652,7 @@ function App() {
     document.documentElement.dataset.theme = themeValue;
     setThemeNow(themeValue);
     setWideMode(!!s?.wideMode);
+    setMarkdownEnabled(s?.markdownEnabled !== false);
     THINK_OPEN = !!s?.thinkingExpandedByDefault;
     THINK_STATE.clear();   // 设置变了就以新默认重排：手动点开过的轮次也回到新默认
   };
@@ -8104,7 +8179,7 @@ function App() {
       snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
       shot, setShot, reloadModels, caps,
       activeId: botSession?.id || '',
-      base: '/api/sessions', role: 'worker', wide: wideMode,
+      base: '/api/sessions', role: 'worker', wide: wideMode, markdownEnabled,
       onOpenSession: openSession, onOpenLedger: openLedger,
       onModel: (m, e) => botSession?.id && post(`/api/sessions/${botSession.id}/model`, { model: m, effort: e })
     });
@@ -8127,7 +8202,7 @@ function App() {
   } else if (activeKey === 'loop') {
     page = h(LoopPage, {
       defaultWorkspace: caps?.workspace || '', shot, setShot,
-      sessions: loopSessions, onOpen: id => openSession(id, 'loop'), onOpenLedger: openLedger
+      sessions: loopSessions, onOpen: id => openSession(id, 'loop'), onNew: newLoopSession, onOpenLedger: openLedger
     });
   } else if (puppetActive) {
     const [host, agent] = activeKey.slice(7).split('|');
@@ -8138,7 +8213,7 @@ function App() {
       onClose: key => closeTab(key)
     });
   } else if (activeKey === 'tiled') {
-    page = h(TiledPage, { rows: openRows, drafts, onClose: closeTab, onOpen: openKey });
+    page = h(TiledPage, { rows: openRows, drafts, onClose: closeTab, onOpen: openKey, markdownEnabled });
   } else if (activeKey === 'lineage') {
     // 节点 = 标签栏开着的会话（openRows，与表格/平铺视图同一口径）：关掉标签页的会话立刻从图上消失
     const lineageRows = openRows.map(r => ({
@@ -8167,7 +8242,7 @@ function App() {
     page = h(SessionPage, {
       snapshot, models, recent, images, imageProfiles, imageProfile, onImageProfile: changeImageProfile,
       activeId, shot, setShot, reloadModels, caps,
-      base: activeBase, role: loopActive ? 'loop' : 'worker', wide: wideMode,
+      base: activeBase, role: loopActive ? 'loop' : 'worker', wide: wideMode, markdownEnabled,
       onOpenSession: openSession, onOpenLedger: openLedger,
       onModel: (m, e) => post(`${activeBase}/${activeId}/model`, { model: m, effort: e }),
       onDelete: id => deleteSession(id, loopActive ? 'loop' : 'worker')

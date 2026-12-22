@@ -219,6 +219,33 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Web_settings_default_publish_mode_round_trips_and_clears()
+        {
+            var handler = new SettingsApiHandler("k");
+
+            SettingsPost("{\"defaultPublishMode\":\"SelfContained\"}", handler);
+            var saved = SettingsMan.Read(SettingsScope.Global);
+            Assert.True(saved.Ok, saved.Error);
+            Assert.Equal("selfcontained", saved.Value.Values.DefaultPublishMode);
+
+            var view = new WebRequest { Method = "GET", InputStream = new MemoryStream() };
+            view.Path = "/api/settings";
+            view.Response = new WebResponse();
+            view.Headers[BusProtocol.KeyHeader] = "k";
+            Assert.True(handler.Handle(view));
+            using (var doc = JsonDocument.Parse(view.Response.Buffer))
+                Assert.Equal("selfcontained", doc.RootElement.GetProperty("defaultPublishMode").GetString());
+
+            // 空串 = 取消「设为默认」：清回空
+            SettingsPost("{\"defaultPublishMode\":\"\"}", handler);
+            Assert.Equal("", SettingsMan.Read(SettingsScope.Global).Value.Values.DefaultPublishMode);
+
+            // 不认识的形态一律清回空，不写脏值
+            SettingsPost("{\"defaultPublishMode\":\"bogus\"}", handler);
+            Assert.Equal("", SettingsMan.Read(SettingsScope.Global).Value.Values.DefaultPublishMode);
+        }
+
+        [Fact]
         public void Web_settings_save_in_workspace_scope_writes_overlay_and_leaves_global_untouched()
         {
             Assert.True(SettingsMan.Update(SettingsScope.Global,

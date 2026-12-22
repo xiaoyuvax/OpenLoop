@@ -429,7 +429,10 @@ namespace OpenLoop.App
             {
                 if (e.Kind == ChatTextStyler.ChatLinkKind.Session)
                 {
-                    if (!(OpenSessionById?.Invoke(e.Target) ?? false)) NotifyUnhandled(Localization.T("找不到会话") + "：" + e.Target);
+                    SessionLinkActions.ShowMenu(chat, e.Target, id =>
+                    {
+                        if (!(OpenSessionById?.Invoke(id) ?? false)) NotifyUnhandled(Localization.T("找不到会话") + "：" + id);
+                    });
                     return;
                 }
                 if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)

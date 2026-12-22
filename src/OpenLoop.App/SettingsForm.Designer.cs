@@ -86,6 +86,10 @@ namespace OpenLoop.App
         private FlowLayoutPanel _narrowFlow;
         private AntdUI.Switch _switchNarrow;
         private AntdUI.Label _lblNarrowHint;
+        private AntdUI.Label _lblMarkdown;
+        private FlowLayoutPanel _markdownFlow;
+        private AntdUI.Switch _switchMarkdown;
+        private AntdUI.Label _lblMarkdownHint;
         private AntdUI.Label _lblAutoEvolve;
         private FlowLayoutPanel _autoEvolveFlow;
         private AntdUI.Switch _switchAutoEvolve;
@@ -152,6 +156,14 @@ namespace OpenLoop.App
         private FlowLayoutPanel _enableCollabFlow;
         private AntdUI.Switch _switchEnableCollab;
         private AntdUI.Label _lblEnableCollabHint;
+        private AntdUI.Label _lblEnableOpenCodeTask;
+        private FlowLayoutPanel _enableOpenCodeTaskFlow;
+        private AntdUI.Switch _switchEnableOpenCodeTask;
+        private AntdUI.Label _lblEnableOpenCodeTaskHint;
+        private AntdUI.Label _lblEnableDshTask;
+        private FlowLayoutPanel _enableDshTaskFlow;
+        private AntdUI.Switch _switchEnableDshTask;
+        private AntdUI.Label _lblEnableDshTaskHint;
         private AntdUI.Label _lblCollabPoll;
         private AntdUI.Select _cboCollabPoll;
         private AntdUI.Label _lblCollabReuse;
@@ -265,6 +277,10 @@ namespace OpenLoop.App
             _narrowFlow = new FlowLayoutPanel();
             _switchNarrow = new AntdUI.Switch();
             _lblNarrowHint = new AntdUI.Label();
+            _lblMarkdown = new AntdUI.Label();
+            _markdownFlow = new FlowLayoutPanel();
+            _switchMarkdown = new AntdUI.Switch();
+            _lblMarkdownHint = new AntdUI.Label();
             _lblAutoEvolve = new AntdUI.Label();
             _autoEvolveFlow = new FlowLayoutPanel();
             _switchAutoEvolve = new AntdUI.Switch();
@@ -299,6 +315,14 @@ namespace OpenLoop.App
             _enableCollabFlow = new FlowLayoutPanel();
             _switchEnableCollab = new AntdUI.Switch();
             _lblEnableCollabHint = new AntdUI.Label();
+            _lblEnableOpenCodeTask = new AntdUI.Label();
+            _enableOpenCodeTaskFlow = new FlowLayoutPanel();
+            _switchEnableOpenCodeTask = new AntdUI.Switch();
+            _lblEnableOpenCodeTaskHint = new AntdUI.Label();
+            _lblEnableDshTask = new AntdUI.Label();
+            _enableDshTaskFlow = new FlowLayoutPanel();
+            _switchEnableDshTask = new AntdUI.Switch();
+            _lblEnableDshTaskHint = new AntdUI.Label();
             _lblCollabPoll = new AntdUI.Label();
             _cboCollabPoll = new AntdUI.Select();
             _lblCollabReuse = new AntdUI.Label();
@@ -419,9 +443,10 @@ namespace OpenLoop.App
             // 普通
             _general.Dock = DockStyle.Fill;
             _general.ColumnCount = 2;
-            _general.RowCount = 9;
+            _general.RowCount = 10;
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _general.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _general.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -593,6 +618,9 @@ namespace OpenLoop.App
             _narrowFlow.Controls.Add(_switchNarrow);
             _narrowFlow.Controls.Add(_lblNarrowHint);
 
+            ConfigureLabel(_lblMarkdown, Localization.T("MarkdownEnabled"));
+            ConfigureSwitchRow(_markdownFlow, _switchMarkdown, _lblMarkdownHint, Localization.T("MarkdownEnabledHint"));
+
             _autoEvolveFlow.Dock = DockStyle.Fill;
             _autoEvolveFlow.FlowDirection = FlowDirection.LeftToRight;
             _autoEvolveFlow.WrapContents = false;
@@ -736,9 +764,11 @@ namespace OpenLoop.App
             _general.Controls.Add(_streamStyleFlow, 1, 5);
             _general.Controls.Add(_lblNarrow, 0, 6);
             _general.Controls.Add(_narrowFlow, 1, 6);
-            _general.Controls.Add(_lblIdleRecycle, 0, 7);
-            _general.Controls.Add(_cboIdleRecycle, 1, 7);
-            _general.Controls.Add(_lblGeneralNote, 0, 8);
+            _general.Controls.Add(_lblMarkdown, 0, 7);
+            _general.Controls.Add(_markdownFlow, 1, 7);
+            _general.Controls.Add(_lblIdleRecycle, 0, 8);
+            _general.Controls.Add(_cboIdleRecycle, 1, 8);
+            _general.Controls.Add(_lblGeneralNote, 0, 9);
             _general.SetColumnSpan(_lblGeneralNote, 2);
             _pageGeneral.Controls.Add(_general);
 
@@ -1271,9 +1301,11 @@ namespace OpenLoop.App
             // 协作：发起方分解任务、起同工作区的平级会话，并把监测汇报插进它的队列
             _collab.Dock = DockStyle.Fill;
             _collab.ColumnCount = 2;
-            _collab.RowCount = 4;
+            _collab.RowCount = 6;
             _collab.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _collab.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
@@ -1283,6 +1315,8 @@ namespace OpenLoop.App
             ConfigureLabel(_lblEnableCollab, Localization.T("EnableCollab"));
             ConfigureLabel(_lblCollabPoll, Localization.T("CollabPoll"));
             ConfigureLabel(_lblCollabReuse, Localization.T("CollabReuse"));
+            ConfigureLabel(_lblEnableOpenCodeTask, Localization.T("EnableOpenCodeTask"));
+            ConfigureLabel(_lblEnableDshTask, Localization.T("EnableDshTask"));
 
             _enableCollabFlow.Dock = DockStyle.Fill;
             _enableCollabFlow.FlowDirection = FlowDirection.LeftToRight;
@@ -1301,6 +1335,11 @@ namespace OpenLoop.App
 
             _enableCollabFlow.Controls.Add(_switchEnableCollab);
             _enableCollabFlow.Controls.Add(_lblEnableCollabHint);
+
+            ConfigureSwitchRow(_enableOpenCodeTaskFlow, _switchEnableOpenCodeTask, _lblEnableOpenCodeTaskHint,
+                Localization.T("EnableOpenCodeTaskHint"));
+            ConfigureSwitchRow(_enableDshTaskFlow, _switchEnableDshTask, _lblEnableDshTaskHint,
+                Localization.T("EnableDshTaskHint"));
 
             _cboCollabPoll.Dock = DockStyle.Fill;
             _cboCollabPoll.Radius = 8;
@@ -1344,7 +1383,11 @@ namespace OpenLoop.App
             _collab.Controls.Add(_cboCollabPoll, 1, 1);
             _collab.Controls.Add(_lblCollabReuse, 0, 2);
             _collab.Controls.Add(_collabReuseFlow, 1, 2);
-            _collab.Controls.Add(_lblCollabNote, 0, 3);
+            _collab.Controls.Add(_lblEnableOpenCodeTask, 0, 3);
+            _collab.Controls.Add(_enableOpenCodeTaskFlow, 1, 3);
+            _collab.Controls.Add(_lblEnableDshTask, 0, 4);
+            _collab.Controls.Add(_enableDshTaskFlow, 1, 4);
+            _collab.Controls.Add(_lblCollabNote, 0, 5);
             _collab.SetColumnSpan(_lblCollabNote, 2);
             _pageCollab.Controls.Add(_collab);
 
@@ -1434,6 +1477,28 @@ namespace OpenLoop.App
             label.TextAlign = ContentAlignment.MiddleLeft;
             label.ForeColor = UiStyle.Text;
             label.Margin = new Padding(0);
+        }
+
+        /// <summary>开关 + 行内说明：与协作页「启用协作」同一行样式。</summary>
+        private static void ConfigureSwitchRow(FlowLayoutPanel flow, AntdUI.Switch toggle, AntdUI.Label hint, string text)
+        {
+            flow.Dock = DockStyle.Fill;
+            flow.FlowDirection = FlowDirection.LeftToRight;
+            flow.WrapContents = false;
+            flow.Margin = new Padding(0);
+
+            toggle.Width = 44;
+            toggle.Height = 22;
+            toggle.Margin = new Padding(0, 9, 8, 0);
+
+            hint.AutoSize = true;
+            hint.Text = text;
+            hint.Font = new Font("Segoe UI", 8.5F);
+            hint.ForeColor = UiStyle.Muted;
+            hint.Margin = new Padding(0, 11, 0, 0);
+
+            flow.Controls.Add(toggle);
+            flow.Controls.Add(hint);
         }
 
         /// <summary>说明文字：折行（AutoSize 的单行标签会把长文案撑出行宽、被裁掉半边）。</summary>

@@ -72,8 +72,9 @@
 - 监测汇报经 `WorkerSessionHost.EnqueueAuto` 作为仿用户消息插进发起方队列，`WorkerSessionSnapshot.PendingAuto` 标出哪几条是自动插入的；自动消息一律按「立即」入队（当前轮在下一个 step 前收尾后先发），WinForms 队列栏与 Web 用特殊底色 + 自动图标区分。
 - 协作会话默认沿用发起方已完成的轮次（同模型才复用前缀缓存），也可由发起方用 `context` 另给上下文；协作会话一律沿用发起方的模型与强度（`CollabTask` 没有 model 参数）。轮询间隔见设置页「协作」（`CollabPollSeconds`）。
 - 全部会话结束或不可恢复地中止后监测自动停止，协作登记随 `.json` 落盘（A 重启后探活接管续跑监测；Loop 侧壳重启后按同一份 sidecar 补记收尾并清档案）。暂不支持跨工作区。
-- 留言板分两块：Worker 会话登记在 @A、Loop 会话（跑在 I）登记在 @I，各写自己进程内的 `AgentBook`；`SessionBoard.Peers` 与 Puppet 工具的 `book`/`chat` 合并两块板并按工作区过滤，`say` 只写本会话所在的那块板。
-- 留言板私信（`say` 带 `to`）只对发送方与目标可见并会主动投递：写板成功后 `PeerDelivery` 把这条以「会话私信」的协作提示正文推进目标队列（Worker 走 `WorkerApiClient.NoticeAsync`，Loop 走 `LoopApiClient.SessionNoticeAsync`；本进程能直投走 `PeerDelivery.Local`）。只投同工作区的会话（`PeerDelivery.Resolve` 按 `AgentIdentity.Workspace` 比对留言板上的 Purpose，`to` 也可只写前缀）；别的会话不投。省略 `to` 才是广播——广播要对方主动读。
+- 留言板是**按工作区分的聊天室**：`@A` 每个工作区一间（同工作区的多个 Worker 会话同处一室），`@I` 只有 OpenLoop 自身工作区一间；`PuppetBoard` 合并两块板并按工作区过滤。房间内容 = 每会话一张状态卡（宿主周期刷新、原地覆盖，被动广播）+ 消息流（`U` / `DM` / `ToAll` / `Ended`）。Puppet 工具的 `chat` 读本会话所在房间（状态卡 + 自己可见的消息），`book` 只作运行态探针；跨工作区互不可见。设计见 `docs/DESIGN-PUPPET-CHAT.md`。
+- `say` 必须给 `to`（私信，可只写会话 id 前缀）或 `toAll=true`（同房间群发）；两者都没有直接报错，不再默认广播。
+- 私信只对发送方与目标可见并会主动投递：`PeerDelivery` 把这条以「会话私信」的协作提示正文推进目标队列（Worker 走 `WorkerApiClient.NoticeAsync`，Loop 走 `LoopApiClient.SessionNoticeAsync`；本进程能直投走 `PeerDelivery.Local`），只投同工作区的会话。`ToAll` 只在房间内可见，不主动入队。会话结束时写 `Ended` 告知；`DM` / `ToAll` / `U` / `Ended` 同受保留期（`AgentBook.Retention`）与每房间条数上限约束，阈值为 0 时不自动清理。
 - 私信可见性在会话侧过滤：Agent 走 `Puppet` 工具 `chat`/`book` 时，合并视图只留「发送方或目标是我」的留言（`PuppetTool.Board`），`say` 的响应也过 `BoardPrivacy.Filter`；用户自己看的 `[Puppet]` 页不过滤。新增读板路径同样要过这一层。
 - 「同工作区新会话已启动」只播报正在跑一轮的会话：开轮时 `SessionBoard.Opening` 把 `EstimatedWaitSeconds` 标成非 0（`SessionBoard.RunningWaitSeconds`），轮次收尾（含 Loop 的 `finally`）用 `SessionBoard.Finished` 归零；`AnnouncePeers` 只认 `PeerInfo.Active`。会话登记在板上留 30 分钟。
 
@@ -173,6 +174,7 @@
 - 旁路（`/btw`）跑完不落成标签页：结果留在所属会话右侧栏的「旁路」页，同时另存一份会话历史（标题「旁路 ·…」、`IsSideWork`，`SessionLineage.Btw`）供去会话列表点开继续；点开时才由 `EnsureView`/`EnsureLoop` 按需建标签页。`SideWorkView.Landed` 标记已落过历史，被下一条旁路挤走或关壳时不要重复落。该页签随闲置回收：超过设置页「闲置对象回收」的分钟数（默认 30，可选 5/15/30/不回收）没摆在前台（跑着不算闲置）或右键「关闭」时摘掉标签并清空内容（`ChatViewBase.CloseSideWorkPage`，`SideWorkView.Busy` 时拒绝关闭），下次 `/btw` 重新插入；跑完落成的会话 id 由 `SideWorkView.SessionId` 回填，右键「打开会话」据此出现。
 - 附件与生图：输入框都可挂附件，落 `.openloop/tmp/attachments/<会话>/`，路径以「附件」段拼进用户消息；上限按模型类别给通用值（文本 8 / 生图 4，`MediaModels.AttachmentLimit`）。存在生图模型时工具栏显示「生图模型」，会话工具表注入 `ImageGenerate`/`ImageEdit`（同系列按 id 前缀互指，有编辑变体就用它），结果存 `.openloop/tmp/images` 并写 EXIF（提示词 + 模型）。
 - 右侧栏「网页」页是内嵌 WebView2 浏览器（`BrowserView`）：按需创建——侧栏默认没有这一页，只有 Agent 调浏览器动作时才插入并选中，右键页签可「关闭网页」销毁实例。
+- 右侧栏「后台」页（`ChatViewBase.ApplyTasks`，Web 壳 `app.js` 同口径）：Agent 启动后台任务时若右侧栏开着就自动切到「后台」页激活（侧栏收着不展开，动作不主动弹侧栏），全部后台任务结束后自动关闭该页并切回「详情」页。
 - 浏览器按会话隔离：每个会话有自己的 `BrowserView`（`ChatViewBase.ShowBrowser` 按会话建），Agent 的入口由 `Puppet` 工具把本会话 id 注入成 `*For` 动作的第一个参数（`OpenBrowserFor` 等），模型构造不出别的会话；`OpenBrowser` 会切到 owner 会话的标签页，其余动作不动用户当前页。
 - 浏览器默认锁定，只有 Agent 能操作：`OpenBrowser(url)`/`NavigateBrowser(url)`/`EvalBrowserScript(js)`/`BrowserScreenshot()` 驱动它（后三个在没有该页时也会自动打开），`SetBrowserInteract(true)` 解锁给用户点按，`UndockBrowser`/`DockBrowser` 在独立窗口与侧栏之间搬。状态看 `BrowserState`/`BrowserUrl`。
 - `EvalBrowserScript` 返回 WebView2 的 JSON 结果（字符串结果带引号）。`BrowserScreenshot` 需要「网页」页已激活，否则 `CapturePreviewAsync` 失败且只报「截图超时」；PNG 走 `asset` 链接（`/appagent/assets/<id>`）下载。

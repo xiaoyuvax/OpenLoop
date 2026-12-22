@@ -18,6 +18,21 @@ namespace OpenLoop.App.Remote
             => turn.User != null && string.Equals(turn.UserText, remoteUser, StringComparison.Ordinal);
 
         /// <summary>
+        /// 「撤回对话」要发给服务端的 keep（丢掉第 keep 轮之后的历史）：keep 是远端 session.Turns 的原始下标，
+        /// 原样包含 User 为空的宿主轮与 SuppressUi 回调轮。此前按本地可见用户轮数数，隐藏轮被少算，
+        /// 服务端就多删了前面的轮次（撤回后前几条用户消息也消失）。本地轮没有远端下标（旧数据）才退回旧数法。
+        /// </summary>
+        public static int KeepCountFor(IReadOnlyList<ChatTurn> turns, int index)
+        {
+            if (turns == null || index < 0 || index >= turns.Count) return 0;
+            int raw = RemoteRawTurnIndex.Get(turns[index]);
+            if (raw >= 0) return raw;
+            int keep = 0;
+            for (int i = 0; i < index; i++) if (turns[i].User != null) keep++;
+            return keep;
+        }
+
+        /// <summary>
         /// matched 与远端等长且按位置对应；stale = 本地多出、远端已没有的轮。
         /// 带正确 RemoteIndex 的本地轮优先按序号配对（跨帧身份），其余按正文锚点顺序扫描。
         /// </summary>

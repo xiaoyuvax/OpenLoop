@@ -33,6 +33,7 @@ namespace OpenLoop.App
         private string _pushNote = "";
         /// <summary>推送无效的说明只写进进度框一次：每次刷新状态都刷一行会盖住真正的进度。</summary>
         private bool _pushNoted;
+        private bool _modeInit;
 
         public IterationForm(string workspace, List<RolePlan> plan, string summary, bool upstreamNewer = false,
             IEnumerable<string> notes = null)
@@ -45,6 +46,9 @@ namespace OpenLoop.App
 
             Text = Localization.T("IterTitleConfirm");
             _txtSummary.Text = summary ?? "";
+            _modeInit = true;
+            LoadDefaultMode();
+            _modeInit = false;
             // 行高用 Dip() 缩放，容器高度也用同一把尺子：否则高分屏上最后几个部件会被裁掉
             _root.RowStyles[0] = new RowStyle(SizeType.Absolute, Dip(222));
             RenderPlan();
@@ -171,6 +175,50 @@ namespace OpenLoop.App
                 Margin = new Padding(0)
             };
             _planHost.Controls.Add(label, column, row);
+        }
+
+        /// <summary>
+        /// 读配置里的默认发布形态：设过就选它并勾上「设为默认」；没设过保持 Designer 的默认（AOT）、不勾。
+        /// </summary>
+        private void LoadDefaultMode()
+        {
+            string saved = AppSettings.Load().DefaultPublishMode ?? "";
+            if (saved.Length == 0) return;
+            foreach (AntdUI.SelectItem item in _selMode.Items)
+            {
+                if (!string.Equals(item.Tag as string, saved, StringComparison.OrdinalIgnoreCase)) continue;
+                _selMode.SelectedValue = saved;
+                _chkModeDefault.Checked = true;
+                return;
+            }
+        }
+
+        /// <summary>勾选 = 把当前形态记为默认；取消勾选 = 清掉已存的默认（回落内置默认 AOT）。</summary>
+        private void OnModeDefaultChanged(object sender, EventArgs e)
+        {
+            if (_modeInit) return;
+            PersistDefaultMode(_chkModeDefault.Checked ? _selMode.SelectedValue as string : "");
+        }
+
+        /// <summary>勾着「设为默认」时改下拉：默认跟着改；没勾只动本次选择，不写配置。</summary>
+        private void OnModeSelectionChanged(object sender, EventArgs e)
+        {
+            if (_modeInit || !_chkModeDefault.Checked) return;
+            PersistDefaultMode(_selMode.SelectedValue as string);
+        }
+
+        private void PersistDefaultMode(string mode)
+        {
+            try
+            {
+                var result = SettingsMan.Update(SettingsScope.Global,
+                    new SettingsPatch().SetScalar("DefaultPublishMode", mode ?? ""));
+                if (!result.Ok) AppLog.Warn("保存默认发布形态失败：" + result.Error);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("保存默认发布形态失败：" + ex.Message);
+            }
         }
 
         private void OnStart(object sender, EventArgs e)
@@ -325,6 +373,7 @@ namespace OpenLoop.App
             }
             _btnRollback.Enabled = _canRollback && !_rollingBack && !_rolledBack;
             _selMode.Enabled = !_reportMode && !_running;
+            _chkModeDefault.Enabled = !_reportMode && !_running;
         }
 
         /// <summary>问 I 一次工作树是否干净；I 不可达时保持禁用（提交本来也得走 I）。</summary>

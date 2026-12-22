@@ -145,6 +145,7 @@ namespace OpenLoop.App
             _switchThinking.Checked = _source.ThinkingExpandedByDefault;
             _cboStreamStyle.SelectedValue = string.IsNullOrWhiteSpace(_source.StreamStyle) ? "round" : _source.StreamStyle;
             _switchNarrow.Checked = _source.WideMode;
+            _switchMarkdown.Checked = _source.MarkdownEnabled;
             _switchEnableFindings.Checked = _source.EnableFindings;
             _switchAutoEvolve.Checked = _source.AutoEvolve;
             _switchAutoIterate.Checked = _source.AutoIterate;
@@ -152,6 +153,8 @@ namespace OpenLoop.App
             _switchEnableCollab.Checked = _source.EnableCollab;
             _cboCollabPoll.SelectedValue = PollChoice(_source.CollabPollSeconds);
             _switchCollabReuse.Checked = _source.CollabReuseContext;
+            _switchEnableOpenCodeTask.Checked = _source.EnableOpenCodeTask;
+            _switchEnableDshTask.Checked = _source.EnableDshTask;
             _switchOutsideWrite.Checked = _source.AllowOutsideWorkspace;
             _switchSecurityReview.Checked = _source.SecurityReview;
             _switchDisableNativeShell.Checked = _source.DisableNativeShell;
@@ -413,6 +416,7 @@ namespace OpenLoop.App
                 AutoIterate = source.AutoIterate,
                 AutoVerify = source.AutoVerify,
                 AutoVerifyRuns = source.AutoVerifyRuns,
+                DefaultPublishMode = source.DefaultPublishMode,
                 Providers = (source.Providers ?? []).Select(p => p == null ? null : Clone(p)).ToList(),
                 ModelProps = modelProps,
                 DisabledModels = [.. (source.DisabledModels ?? [])],
@@ -423,6 +427,8 @@ namespace OpenLoop.App
                 EnableCollab = source.EnableCollab,
                 CollabPollSeconds = source.CollabPollSeconds,
                 CollabReuseContext = source.CollabReuseContext,
+                EnableOpenCodeTask = source.EnableOpenCodeTask,
+                EnableDshTask = source.EnableDshTask,
                 Projects = [.. (source.Projects ?? [])],
                 OpenTabs = [.. (source.OpenTabs ?? [])],
                 ActiveTab = source.ActiveTab,
@@ -434,6 +440,7 @@ namespace OpenLoop.App
                 ThinkingExpandedByDefault = source.ThinkingExpandedByDefault,
                 StreamStyle = source.StreamStyle,
                 MarkdownMaxChars = source.MarkdownMaxChars,
+                MarkdownEnabled = source.MarkdownEnabled,
                 WideMode = source.WideMode,
                 IdleRecycleMinutes = source.IdleRecycleMinutes,
                 NarrowMode = source.NarrowMode,
@@ -1378,6 +1385,7 @@ namespace OpenLoop.App
                 result.ThinkingExpandedByDefault = _switchThinking.Checked;
                 result.StreamStyle = _cboStreamStyle.SelectedValue as string ?? _source.StreamStyle;
                 result.WideMode = _switchNarrow.Checked;
+                result.MarkdownEnabled = _switchMarkdown.Checked;
                 result.IdleRecycleMinutes = _cboIdleRecycle.SelectedValue is int idle ? idle : _source.IdleRecycleMinutes;
                 // 未设置的闲置回收保持 null：下拉显示的是「默认 30 档」，写成 30 会把账本 limit.browser_idle 一并盖掉（F-dcdc946a）。
                 // null 在下拉上无选中项、SelectedValue 不是 int，回落到 _source.IdleRecycleMinutes；用户显式选过才有 int。
@@ -1390,6 +1398,8 @@ namespace OpenLoop.App
                 result.EnableCollab = _switchEnableCollab.Checked;
                 result.CollabPollSeconds = _cboCollabPoll.SelectedValue is int poll ? poll : _source.CollabPollSeconds;
                 result.CollabReuseContext = _switchCollabReuse.Checked;
+                result.EnableOpenCodeTask = _switchEnableOpenCodeTask.Checked;
+                result.EnableDshTask = _switchEnableDshTask.Checked;
                 result.DecisionModel = _source.DecisionModel ?? "";
                 result.ModelProps = new Dictionary<string, ModelProps>(_modelProps, StringComparer.OrdinalIgnoreCase);
                 result.DisabledModels = [.. _disabled];
@@ -1437,6 +1447,7 @@ namespace OpenLoop.App
                 // 通用页：主题 / 语言 / 字体缩放 / 空闲回收（全局）
                 _lblTheme, _cboTheme, _lblLanguage, _cboLanguage, _lblFontScale, _cboFontScale,
                 _lblIdleRecycle, _cboIdleRecycle,
+                _lblMarkdown, _switchMarkdown, _lblMarkdownHint,
                 // 迭代页：自动演进（全局调度）
                 _lblAutoEvolve, _switchAutoEvolve, _lblAutoEvolveHint,
                 // 自动审批 / 代理商（不在工作区白名单里）

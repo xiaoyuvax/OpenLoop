@@ -213,6 +213,8 @@ namespace OpenLoop.Service.Loop
                 History = history,
                 // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮；与 Worker 同一套）
                 Background = command => TrackBackground(session, command),
+                // 外部 agent 任务（OpenCodeTask / DshTask）：同样后台跑、宿主消息回调
+                BackgroundAgent = (task, work) => TrackAgentTask(session, task, work),
                 // 运行中到达的宿主消息（后台回调等）：每个 step 边界插进当前轮，不等这一轮收尾
                 Inbox = () => TakeInbox(session),
                 Approve = approval => Approve(session, approval, ct),
@@ -655,6 +657,48 @@ namespace OpenLoop.Service.Loop
         }
 
         /// <summary>
+        /// 外部 agent 任务（OpenCodeTask / DshTask）交给宿主盯：登记进后台清单，立即受理，
+        /// 跑完/超时后把结果作为宿主消息送回会话（与 Worker 同一套 Deliver）。
+        /// </summary>
+        private AgentToolResult TrackAgentTask(Session session, OpenLoop.Core.Tools.Builtin.BackgroundAgentTask task,
+            Func<CancellationToken, Task<string>> work)
+        {
+            lock (_lock)
+            {
+                task.AttachOrigin(session.Turns.Count - 1);
+                session.AgentTasks.Add(task);
+                session.Revision++;
+            }
+            RaiseChanged(session.Id);
+
+            _ = Task.Run(async () =>
+            {
+                string text;
+                try
+                {
+                    text = await work(CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    text = "【后台回调】" + task.Label + " 收尾失败：" + ex.Message;
+                }
+                lock (_lock)
+                {
+                    session.AgentTasks.Remove(task);
+                    session.Revision++;
+                }
+                if (!Deliver(session.Id, text, task.Label, task.OriginTurnIndex)) return;
+                RaiseChanged(session.Id);
+            });
+
+            return AgentToolResult.Accepted(
+                $"已交给宿主在后台执行（{task.Label}）。这是受理确认，不是执行结果："
+                + $"完成或超时（{task.TimeoutSeconds} 秒）后会以宿主消息回到本会话（本轮还在跑就直接插进本轮，本轮已收尾则另起一轮）。"
+                + "在结果回来之前，不要宣称任务已经完成。",
+                task.Label);
+        }
+
+        /// <summary>
         /// 强制结束一条后台命令（侧栏「后台」页右键菜单）：杀掉进程树、从清单移除，
         /// 并以宿主消息告知会话（跳过 TrackBackground 的自动回调）。找不到返回 false。
         /// </summary>
@@ -846,6 +890,10 @@ namespace OpenLoop.Service.Loop
                 PuppetTools.For(policy.PuppetResultLimit)
                     .Concat(plugins.Tools())
                     .Concat(extensions.Tools())
+                    .Concat(OpenLoop.Service.Models.ExternalAgentTasks.OpenCode(settings, workspace,
+                        request.BackgroundAgent, request.Approve))
+                    .Concat(OpenLoop.Service.Models.ExternalAgentTasks.Dsh(settings, workspace,
+                        request.BackgroundAgent, request.Approve))
                     .Concat(ImageTools.For(workspace, settings, request.ImageModel, request.Attachments,
                         settings.ImageProfile))
                     .Concat(ImageRowTool.For(workspace, request.ImageRow))

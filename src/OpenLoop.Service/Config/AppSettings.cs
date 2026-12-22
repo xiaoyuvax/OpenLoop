@@ -287,6 +287,12 @@ namespace OpenLoop.Service.Config
         /// <summary>自动核验要攒多少条可 Puppet 核验的回归项。</summary>
         public int AutoVerifyRuns { get; set; } = 16;
 
+        /// <summary>
+        /// 迭代窗口「设为默认」记下的发布形态（framework / selfcontained / aot）；
+        /// 空 = 没设过默认，迭代窗口沿用内置默认（AOT）。取消勾选即清回空。
+        /// </summary>
+        public string DefaultPublishMode { get; set; } = "";
+
         /// <summary>多提供商配置；旧的单 BaseUrl/KeyProtected 仍作为回退。</summary>
         public List<ProviderConfig> Providers { get; set; } = [];
 
@@ -420,6 +426,12 @@ namespace OpenLoop.Service.Config
         /// <summary>协作会话默认沿用发起方上下文（复用前缀缓存）；单个任务可用 reuse 覆盖。</summary>
         public bool CollabReuseContext { get; set; } = true;
 
+        /// <summary>把 OpenCodeTask 作为后台子 agent 工具提供给会话（调用立即受理，结果由宿主消息送回）。</summary>
+        public bool EnableOpenCodeTask { get; set; }
+
+        /// <summary>把 DshTask 作为后台子 agent 工具提供给会话（调用立即受理，结果由宿主消息送回）。</summary>
+        public bool EnableDshTask { get; set; }
+
         /// <summary>已使用的项目（工作区路径），用于启动时恢复项目列表。</summary>
         public List<string> Projects { get; set; } = [];
 
@@ -455,6 +467,8 @@ namespace OpenLoop.Service.Config
 
         /// <summary>正文按 markdown 渲染的字符上限；超过改用纯文本（默认 3000）。</summary>
         public int MarkdownMaxChars { get; set; } = 3000;
+
+        public bool MarkdownEnabled { get; set; } = true;
 
         /// <summary>
         /// 宽模式：聊天区（聊天流 + 输入框 + 工具条）铺满可用宽度，不居中留白，滚动条正常；

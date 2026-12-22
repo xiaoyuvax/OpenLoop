@@ -32,19 +32,30 @@ namespace OpenLoop.App.Remote
         public IReadOnlyList<(string Text, string Kind, int? Step)> Notes =>
             _t.Notes?.Select(n => (n.Text, n.Kind, n.Step)).ToList() ?? [];
         public IReadOnlyList<ChatImageRowEntry> ImageRows => _t.ImageRows;
+        public bool EvalEligible => _t.EvalEligible;
+        public int EvalTurnIndex => _t.EvalTurnIndex;
     }
 
-    public sealed class WorkerRemoteSnapshot : IRemoteSnapshot
+    public sealed class WorkerRemoteSnapshot : IRemoteSnapshot, IBypassRevisionSnapshot
     {
         private readonly WorkerSessionSnapshot _s;
-        public WorkerRemoteSnapshot(WorkerSessionSnapshot s) => _s = s;
+        public WorkerRemoteSnapshot(WorkerSessionSnapshot s, bool bypassRevision = false)
+        {
+            _s = s;
+            BypassRevision = bypassRevision;
+        }
+
+        public bool BypassRevision { get; }
 
         /// <summary>原快照（AwaitRunAsync 的返回值要能转回具体类型给调用方用）。</summary>
         public WorkerSessionSnapshot Underlying => _s;
         public int Revision => _s.Revision;
         public string State => _s.State;
-        public string ActiveModel => _s.ActiveModel ?? "";
-        public string ActiveEffort => _s.ActiveEffort ?? "";
+        // 非运行帧一律当「没有在跑的那一轮」：与 /stop 赛跑的旧帧仍带 running 的 ActiveModel，
+        // 留着会压住用户新选的模型（停止后改模型不生效）。
+        private bool Running => string.Equals(_s.State, WorkerSessionHost.Running, StringComparison.OrdinalIgnoreCase);
+        public string ActiveModel => Running ? _s.ActiveModel ?? "" : "";
+        public string ActiveEffort => Running ? _s.ActiveEffort ?? "" : "";
         public int ActiveContextLimit => _s.ActiveContextLimit;
         public int RoundSeconds => _s.RoundSeconds;
         public string Outcome => _s.Outcome;

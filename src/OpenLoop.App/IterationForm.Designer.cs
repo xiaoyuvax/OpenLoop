@@ -14,6 +14,7 @@
         private AntdUI.Label _lblStatus;
         private FlowLayoutPanel _modeRow;
         private AntdUI.Select _selMode;
+        private AntdUI.Checkbox _chkModeDefault;
         private TableLayoutPanel _buttons;
         private FlowLayoutPanel _buttonsRight;
         private AntdUI.Button _btnStart;
@@ -46,6 +47,7 @@
             _lblStatus = new AntdUI.Label();
             _modeRow = new FlowLayoutPanel();
             _selMode = new AntdUI.Select();
+            _chkModeDefault = new AntdUI.Checkbox();
             _buttons = new TableLayoutPanel();
             _buttonsRight = new FlowLayoutPanel();
             _btnStart = new AntdUI.Button();
@@ -143,8 +145,19 @@
             _selMode.Items.Add(new AntdUI.SelectItem(Localization.T("IterModeAot"))
                 { Tag = global::OpenLoop.Service.Source.Iteration.AotMode });
             _selMode.SelectedValue = global::OpenLoop.Service.Source.Iteration.AotMode;
+            _selMode.SelectedValueChanged += OnModeSelectionChanged;
+
+            _chkModeDefault.Text = Localization.T("IterModeDefault");
+            _chkModeDefault.AutoSize = false;
+            _chkModeDefault.Width = 120;
+            _chkModeDefault.Height = 32;
+            _chkModeDefault.ForeColor = UiStyle.Muted;
+            _chkModeDefault.Margin = new Padding(8, 4, 0, 0);
+            _chkModeDefault.CheckedChanged += OnModeDefaultChanged;
+            _tips.SetToolTip(_chkModeDefault, Localization.T("IterModeDefaultTip"));
 
             _modeRow.Controls.Add(_selMode);
+            _modeRow.Controls.Add(_chkModeDefault);
 
             // 底行三格：左格「改进此页」（贴左，与上方摘要/日志文本框左边界对齐）· 中间弹性空档 · 右格主操作簇（右到左排）。
             // 用 TableLayoutPanel 而不是 FlowLayoutPanel：后者忽略子控件的 Dock=Fill，

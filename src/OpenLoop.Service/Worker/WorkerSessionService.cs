@@ -107,6 +107,9 @@ namespace OpenLoop.Service.Worker
         /// <summary>Shell(background=true) 的落点：宿主盯着它，结束/超时后把结果送回会话。</summary>
         public Action<OpenLoop.Core.Tools.Builtin.BackgroundCommand> Background { get; set; }
 
+        /// <summary>外部 agent 任务（OpenCodeTask / DshTask）的后台落点：宿主盯着它，跑完把结果送回会话；null = 不挂这两个工具。</summary>
+        public OpenLoop.Core.Tools.Builtin.BackgroundAgentScheduler BackgroundAgent { get; set; }
+
         /// <summary>
         /// 运行中由宿主插入的消息（后台回调等）：每个 step 边界取一次，非空就追加给模型、本轮继续。
         /// 为 null 时宿主消息只能等这一轮收尾后另起一轮。
@@ -237,6 +240,8 @@ namespace OpenLoop.Service.Worker
                 scope, approve, skills, fullAccess,
                 plugins.Tools()
                     .Concat(extensions.Tools())
+                    .Concat(Models.ExternalAgentTasks.OpenCode(settings, workspace, request.BackgroundAgent, approve))
+                    .Concat(Models.ExternalAgentTasks.Dsh(settings, workspace, request.BackgroundAgent, approve))
                     .Concat(OpenLoop.Service.Web.PuppetTools.For(
                         FeatureCatalog.PolicyOf(workspace).PuppetResultLimit))
                     .Concat(CollabTools.For(request.Collab, request.SessionId, includeReadSession: false))

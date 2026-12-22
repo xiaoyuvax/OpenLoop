@@ -108,6 +108,7 @@ namespace OpenLoop.Service.Web
                 toolOutputCompress = settings.ToolOutputCompress,
                 useAgentsMd = settings.UseAgentsMd,
                 thinkingExpandedByDefault = settings.ThinkingExpandedByDefault,
+                markdownEnabled = settings.MarkdownEnabled,
                 wideMode = settings.WideMode,
                 autoEvolve = settings.AutoEvolve,
                 autoEvolveRuns = settings.AutoEvolveRuns,
@@ -116,9 +117,12 @@ namespace OpenLoop.Service.Web
                 autoIterate = settings.AutoIterate,
                 autoVerify = settings.AutoVerify,
                 autoVerifyRuns = settings.AutoVerifyRuns,
+                defaultPublishMode = settings.DefaultPublishMode ?? "",
                 enableCollab = settings.EnableCollab,
                 collabPollSeconds = settings.CollabPollSeconds,
                 collabReuseContext = settings.CollabReuseContext,
+                enableOpenCodeTask = settings.EnableOpenCodeTask,
+                enableDshTask = settings.EnableDshTask,
                 providers = ProviderRows(settings),
                 disabledModels = settings.DisabledModels ?? [],
                 modelProps = settings.ModelProps ?? new Dictionary<string, ModelProps>()
@@ -234,6 +238,7 @@ namespace OpenLoop.Service.Web
             Scalar("DisableNativeShell", body.DisableNativeShell);
             Scalar("UseAgentsMd", body.UseAgentsMd);
             Scalar("ThinkingExpandedByDefault", body.ThinkingExpandedByDefault);
+            Scalar("MarkdownEnabled", body.MarkdownEnabled);
             Scalar("WideMode", body.WideMode);
             Scalar("AutoEvolve", body.AutoEvolve);
             if (body.AutoEvolveRuns is > 0) Scalar("AutoEvolveRuns", body.AutoEvolveRuns);
@@ -243,10 +248,14 @@ namespace OpenLoop.Service.Web
             Scalar("AutoIterate", body.AutoIterate);
             Scalar("AutoVerify", body.AutoVerify);
             if (body.AutoVerifyRuns is > 0) Scalar("AutoVerifyRuns", body.AutoVerifyRuns);
+            // 空串 = 未设默认（清掉已存的默认形态）；只认三种形态
+            if (body.DefaultPublishMode != null) Scalar("DefaultPublishMode", NormalizePublishMode(body.DefaultPublishMode));
             Scalar("EnableCollab", body.EnableCollab);
             if (body.CollabPollSeconds is > 0)
                 Scalar("CollabPollSeconds", Math.Clamp(body.CollabPollSeconds.Value, 5, 3600));
             Scalar("CollabReuseContext", body.CollabReuseContext);
+            Scalar("EnableOpenCodeTask", body.EnableOpenCodeTask);
+            Scalar("EnableDshTask", body.EnableDshTask);
 
             if (body.ModelProps != null)
                 patch.ReplaceCollection("ModelProps", body.ModelProps
@@ -374,6 +383,14 @@ namespace OpenLoop.Service.Web
             "off" => "off",
             "ask" => "ask",
             _ => "allow"
+        };
+
+        private static string NormalizePublishMode(string mode) => (mode ?? "").Trim().ToLowerInvariant() switch
+        {
+            OpenLoop.Service.Source.Iteration.FrameworkMode => OpenLoop.Service.Source.Iteration.FrameworkMode,
+            OpenLoop.Service.Source.Iteration.SelfContainedMode => OpenLoop.Service.Source.Iteration.SelfContainedMode,
+            OpenLoop.Service.Source.Iteration.AotMode => OpenLoop.Service.Source.Iteration.AotMode,
+            _ => ""
         };
 
         // ---------------- 提供商 ----------------
@@ -932,6 +949,7 @@ namespace OpenLoop.Service.Web
             public bool? DisableNativeShell { get; set; }
             public bool? UseAgentsMd { get; set; }
             public bool? ThinkingExpandedByDefault { get; set; }
+            public bool? MarkdownEnabled { get; set; }
             public bool? WideMode { get; set; }
             public bool? AutoEvolve { get; set; }
             public int? AutoEvolveRuns { get; set; }
@@ -940,9 +958,12 @@ namespace OpenLoop.Service.Web
             public bool? AutoIterate { get; set; }
             public bool? AutoVerify { get; set; }
             public int? AutoVerifyRuns { get; set; }
+            public string DefaultPublishMode { get; set; }
             public bool? EnableCollab { get; set; }
             public int? CollabPollSeconds { get; set; }
             public bool? CollabReuseContext { get; set; }
+            public bool? EnableOpenCodeTask { get; set; }
+            public bool? EnableDshTask { get; set; }
             public List<ProviderRequest> Providers { get; set; }
             public Dictionary<string, ModelProps> ModelProps { get; set; }
             public List<string> DisabledModels { get; set; }

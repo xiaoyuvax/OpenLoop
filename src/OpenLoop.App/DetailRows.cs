@@ -140,20 +140,15 @@ namespace OpenLoop.App
             label.Margin = new Padding(0);
         }
 
-        /// <summary>
-        /// 详情页「会话 ID」行：点击把会话 ID 复制到剪贴板，并强制弹出 tooltip 提示已复制。
-        /// label 自身仍显示「会话 ID: &lt;id&gt;」，复制的只有裸 id。
-        /// </summary>
-        internal static void EnableSessionIdCopy(AntdUI.Label label, ToolTip tips, Func<string> id)
+        /// <summary>详情页「会话 ID」行：点击弹出菜单，选择前往会话或复制裸 id。</summary>
+        internal static void EnableSessionIdMenu(AntdUI.Label label, Func<string> id, Action<string> open)
         {
             label.Cursor = Cursors.Hand;
             label.Click += (_, _) =>
             {
                 string value = id();
                 if (string.IsNullOrWhiteSpace(value)) return;
-                try { Clipboard.SetText(value); }
-                catch { return; }
-                tips.Show(Localization.T("SessionIdCopied"), label);
+                SessionLinkActions.ShowMenu(label, value, open);
             };
         }
 

@@ -1541,6 +1541,7 @@ namespace OpenLoop.App
                 ? AppSettings.For(BotWorkspace)
                 : AppSettings.Load();
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+            ChatFlow.ChatFlowControl.MarkdownEnabled = _settings.MarkdownEnabled;
             if (string.IsNullOrWhiteSpace(_settings.Workspace))
                 _settings.Workspace = TryGetDevRepoWorkspace() ?? Directory.GetCurrentDirectory();
             await OpenCodeHub.RefreshAsync();
@@ -6480,6 +6481,7 @@ namespace OpenLoop.App
             }
             ReloadSettings();
             ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+            ChatFlow.ChatFlowControl.MarkdownEnabled = _settings.MarkdownEnabled;
             RefreshNarrowMode();
             ModelCatalog.Set(ModelCatalog.All.ToList());
             AppNotify.success(this, Localization.T("设置已保存"), Localization.T("配置写入本地。"),
@@ -6696,6 +6698,7 @@ namespace OpenLoop.App
                     "UseAgentsMd=" + _settings.UseAgentsMd,
                     "ThinkingExpandedByDefault=" + _settings.ThinkingExpandedByDefault,
                     "StreamStyle=" + (_settings.StreamStyle ?? ""),
+                    "MarkdownEnabled=" + _settings.MarkdownEnabled,
                     "WideMode=" + _settings.WideMode,
                     "AutoEvolve=" + _settings.AutoEvolve,
                     "AutoIterate=" + _settings.AutoIterate
@@ -6738,13 +6741,14 @@ namespace OpenLoop.App
                 case "AllowOutsideWorkspace": field = "AllowOutsideWorkspace"; newValue = flag; break;
                 case "UseAgentsMd": field = "UseAgentsMd"; newValue = flag; break;
                 case "ThinkingExpandedByDefault": field = "ThinkingExpandedByDefault"; newValue = flag; break;
+                case "MarkdownEnabled": field = "MarkdownEnabled"; newValue = flag; break;
                 case "NarrowMode": field = "WideMode"; newValue = !flag; break;   // 旧键保留：NarrowMode=true 仍表示收窄
                 case "WideMode": field = "WideMode"; newValue = flag; break;
                 case "AutoEvolve": field = "AutoEvolve"; newValue = flag; break;
                 case "AutoIterate": field = "AutoIterate"; newValue = flag; break;
                 default:
                     return OperationResult.Failure($"不支持的设置项：{k}（可用 Language/Theme/FullAccess/AutoApprove/AllowOutsideWorkspace/" +
-                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/WideMode/AutoEvolve/AutoIterate）");
+                        "WebFetchMode/UseAgentsMd/ThinkingExpandedByDefault/StreamStyle/MarkdownEnabled/WideMode/AutoEvolve/AutoIterate）");
             }
             return SaveSettings(new SettingsPatch().SetScalar(field, newValue), "已保存 " + k + "=" + value);
         }
@@ -6823,6 +6827,7 @@ namespace OpenLoop.App
                     return OperationResult.Failure("保存设置失败：" + result.Error);
                 }
                 ChatFlow.ChatFlowControl.MarkdownMaxChars = _settings.MarkdownMaxChars;
+                ChatFlow.ChatFlowControl.MarkdownEnabled = _settings.MarkdownEnabled;
                 ModelCatalog.Set(ModelCatalog.All.ToList());
                 RefreshNarrowMode();
                 return OperationResult.Success(message);

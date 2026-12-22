@@ -60,7 +60,7 @@ namespace OpenLoop.Service.Sessions
                             continue;
                         }
                         if (session.State == Running || session.Pending.Count > 0 || session.Prompts.Count > 0
-                            || session.Background.Count > 0 || session.Compacting
+                            || session.Background.Count > 0 || session.AgentTasks.Count > 0 || session.Compacting
                             || session.Inbox.Count > 0 || session.InboxHanded.Count > 0)
                         {
                             session.IdleSinceUtc = null;

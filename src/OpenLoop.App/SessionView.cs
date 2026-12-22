@@ -27,7 +27,7 @@ namespace OpenLoop.App
     /// 单个会话的界面与执行逻辑（对话、输入框、模型选择、Loop 侧栏）。
     /// 一个实例对应一个 <see cref="Session"/>；页面被关闭时视图仍然存活。
     /// </summary>
-    public partial class SessionView : ChatViewBase
+    public partial class SessionView : ChatViewBase, IRemoteViewHost
     {
         private Func<AppSettings> _settings;
         private CancellationTokenSource _cts;
@@ -49,7 +49,11 @@ namespace OpenLoop.App
         private string _costText = "—";
 
         /// <summary>上一次并进界面的 A 快照版本；相同就整段跳过（轮询 4 次/秒，历史越长越贵）。</summary>
-        private int _snapshotRevision = -1;
+        private long _remoteRevision;
+
+        private WorkerSessionView _remoteView;
+        private WorkerSessionView RemoteView
+            => _remoteView ??= new WorkerSessionView(this, () => _settings(), Client, () => Session.Id, ApplySnapshot);
 
         /// <summary>
         /// 非激活会话的运行中快照先攒最新一帧，切回前台再映射。turns 清洗（StripSafetyLines / AttachTranscript /
@@ -59,26 +63,11 @@ namespace OpenLoop.App
         private WorkerSessionSnapshot _deferredSnapshot;
         private bool _snapshotDirty;
 
-        /// <summary>已通报过的限流序号；第一帧只对齐序号（重开早先被限流过的会话不弹通知）。</summary>
-        private int _throttleSeq;
-        private bool _throttlePrimed;
-
-        /// <summary>已通报过的安全审查告知序号；第一帧只对齐序号（重开旧会话不弹通知）。</summary>
-        private int _securitySeq;
-        private bool _securityPrimed;
-
-        /// <summary>每轮上次清洗过的原始正文；原样没变就不再跑正则、不再重挂 transcript。</summary>
-        private readonly Dictionary<ChatTurn, string> _rawAnswers = [];
-
-        /// <summary>已经挂过收尾 transcript 的轮次。</summary>
-        private readonly HashSet<ChatTurn> _attachedTranscripts = [];
-
         /// <summary>「后台」页：宿主后台命令明细（标签、状态、已跑时长、日志路径）。</summary>
         private BackgroundTasksView _tasksView;
 
         /// <summary>访问 A 的 /api/sessions；界面不再自己跑 Agent。</summary>
         private WorkerApiClient _client;
-        private readonly HashSet<string> _answeredPrompts = [];
 
         /// <summary>工具栏选中的生图模型（仅选区画工具用，不改变聊天模型）。</summary>
         private string _imageModel;
@@ -982,7 +971,7 @@ namespace OpenLoop.App
             }
             if (e.Kind == ChatTextStyler.ChatLinkKind.Session)
             {
-                OpenSessionLink(e.Target);
+                SessionLinkActions.ShowMenu(_chat, e.Target, OpenSessionLink);
                 return;
             }
             if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
@@ -1407,12 +1396,13 @@ namespace OpenLoop.App
             Session.State = state;
             // 又开始跑了：上一轮的失败标记到此为止，平铺视图的警示外框跟着恢复正常
             if (state == SessionState.Running) Session.Failed = false;
-            // 冷历史会话一活跃（开始跑一轮/外部轮次接入）就退出冷加载：新内容恢复默认展开策略
+            // 冷历史会话一活跃（开始跑一轮/外部轮次接入）就退出冷加载：新内容恢复默认展开策略；
+            // 旧轮次落定为收起（否则 ThinkingExpanded=null + 时间线会让整屏折叠头一起弹开）
             if (state == SessionState.Running && Session.ColdHistory)
             {
                 Session.ColdHistory = false;
                 _chat.ColdLoadMode = false;
-                foreach (var t in Session.Book.Turns) t.ColdLoad = false;
+                LeaveColdLoad(Session.Book.Turns);
             }
             StateChanged?.Invoke(Session);
         }
@@ -2944,7 +2934,8 @@ namespace OpenLoop.App
                 //发出即落盘：进程被杀时最多丢流式中的半条回复，而不是整轮对话
                 ChatStore.Save(workspace, Session.Book.Turns, Session.Id, _model, _effort);
 
-                snapshot = await AwaitRunAsync(snapshot, client, ct);
+                var ended = await RemoteView.AwaitRunAsync(new WorkerRemoteSnapshot(snapshot), ct);
+                snapshot = (ended as WorkerRemoteSnapshot)?.Underlying ?? snapshot;
             }
             catch (OperationCanceledException)
             {
@@ -2962,32 +2953,6 @@ namespace OpenLoop.App
             }
 
             await FinishRunAsync(client, workspace, snapshot, failure);
-        }
-
-        /// <summary>等这一轮跑完：流式期间把快照并进界面，返回最后一帧。</summary>
-        private async Task<WorkerSessionSnapshot> AwaitRunAsync(WorkerSessionSnapshot snapshot, WorkerApiClient client,
-            CancellationToken ct)
-        {
-            while (snapshot.State == WorkerSessionHost.Running)
-            {
-                await Task.Delay(250, ct);
-                // 带版本号轮询：A 回 304 就沿用上一帧（整份轮次正文不序列化、不传输）
-                if (snapshot.Revision > 0)
-                {
-                    var (changed, next) = await client.GetIfChangedAsync(Session.Id, snapshot.Revision, ct);
-                    if (!changed) continue;
-                    snapshot = next ?? throw new InvalidOperationException("Worker 上找不到这个会话");
-                }
-                else
-                {
-                    snapshot = await client.GetAsync(Session.Id, ct);
-                    if (snapshot == null) throw new InvalidOperationException("Worker 上找不到这个会话");
-                }
-                snapshot = AnswerPromptsAsync(client, snapshot, ct);
-                ApplySnapshot(snapshot);
-            }
-
-            return snapshot;
         }
 
         /// <summary>
@@ -3098,7 +3063,8 @@ namespace OpenLoop.App
             string failure = null;
             try
             {
-                snapshot = await AwaitRunAsync(snapshot, client, cts.Token);
+                var ended = await RemoteView.AwaitRunAsync(new WorkerRemoteSnapshot(snapshot), cts.Token);
+                snapshot = (ended as WorkerRemoteSnapshot)?.Underlying ?? snapshot;
             }
             catch (OperationCanceledException)
             {
@@ -3167,22 +3133,15 @@ namespace OpenLoop.App
                 !string.IsNullOrWhiteSpace(snapshot.Turns?.LastOrDefault()?.Assistant),
                 string.Equals(snapshot.Outcome, "error", StringComparison.OrdinalIgnoreCase));
 
-            // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）。
-            // 必须用 <= 而非 ==：pending 操作（删除/切立即）的回包与 250ms 轮询快照会乱序到达，
-            // 若一个更旧的快照（revision 更小）后到，用 == 挡不住，它会用操作前的 Pending
-            // 覆盖本机已更新的状态 → 删掉的又恢复、还因 Restore 按位置复用叠加成两条、
-            // 切蓝的立即项回弹成灰色（2026-12-09 用户反馈）。与 LoopView 的 <= 同一口径。
-            if (snapshot.Revision > 0)
-            {
-                if (snapshot.Revision <= _snapshotRevision) return;
-                _snapshotRevision = snapshot.Revision;
-            }
+            // 版本没动 = 与上次完全一样（与共享基类同一口径）；轮询 4 次/秒，历史越长越贵。
+            if (snapshot.Revision > 0 && snapshot.Revision <= _remoteRevision) return;
 
             // 后台运行帧：只留最新一帧，不映射 turns。切回前台时 SetActive(true) → ApplyDeferredSnapshot 补一次。
             // 终态帧（非 running）照常映射——收尾逻辑要读本地正文，且终态只来一次，延迟它没有收益。
             if (string.Equals(snapshot.State, WorkerSessionHost.Running, StringComparison.OrdinalIgnoreCase)
                 && _chat.SuspendRendering)
             {
+                if (snapshot.Revision > 0) _remoteRevision = snapshot.Revision;
                 _deferredSnapshot = snapshot;
                 _snapshotDirty = true;
                 return;
@@ -3217,221 +3176,11 @@ namespace OpenLoop.App
                 TitleChanged?.Invoke(Session);
             }
 
-            // 本地限流拦下了请求：每发生一次弹一次通知（用户据此决定要不要关掉限流）。
-            // 第一帧只对齐序号：重开一个早先被限流过的会话不该立刻弹通知。
-            if (!_throttlePrimed)
-            {
-                _throttlePrimed = true;
-                _throttleSeq = snapshot.ThrottleSeq;
-            }
-            else if (snapshot.ThrottleSeq > _throttleSeq)
-            {
-                _throttleSeq = snapshot.ThrottleSeq;
-                NotifyThrottled(snapshot.ThrottleModel, snapshot.ThrottlePerMinute, snapshot.ThrottleWaitedMs);
-            }
-
-            // 安全审查结论（中低等级只告知）：机制同限流——首帧只对齐序号，之后序号变大就弹一次
-            if (!_securityPrimed)
-            {
-                _securityPrimed = true;
-                _securitySeq = snapshot.SecurityNoticeSeq;
-            }
-            else if (snapshot.SecurityNoticeSeq > _securitySeq)
-            {
-                _securitySeq = snapshot.SecurityNoticeSeq;
-                NotifySecurity(snapshot.SecurityNotice);
-            }
-
-            // 只在真的卡在限流等待里才换标签：等待一结束（请求已经发出）就回「工作中…」，
-            // 下次再被打满才又变「限流中…」。跳过限流只是提前放行，不该让标签一直挂着。
-            bool throttleActive = snapshot.ThrottleWaiting;
-            _throttleActive = throttleActive;
-            _chat.SetThinkingThrottle(throttleActive,
-                throttleActive
-                    ? ThrottleStatus.Hint(snapshot.ThrottleWaiting, snapshot.ThrottlePerMinute,
-                        snapshot.ThrottleRemaining, snapshot.ThrottleSkipSeconds)
-                    : null);
-
-            // 步数超阈值才给「让他收尾」入口：宿主按步数判定，用户不必自己盯着步数。
-            // 用「当前这一轮」的步数，不用会话级 Steps（那是最近完成轮的最大值，新一轮一开始就会误报超阈值）。
-            int hintSteps = StepsHintThreshold(Session.Workspace);
-            // 与折叠头的「第 N 步」同口径：模型请求数（turn.Steps 是工具调用数，并行批次会差好几倍）
-            var progressTurn = snapshot.Turns.LastOrDefault();
-            int turnSteps = progressTurn == null ? 0
-                : progressTurn.ModelSteps > 0 ? progressTurn.ModelSteps : progressTurn.Steps;
-            _chat.SetThinkingAction(hintSteps > 0 && turnSteps >= hintSteps);
-            // 「工作中…」指示行带进度：步数与本轮耗时（用户据此判断是不是在空转）
-            _thinkingProgress = snapshot.State == "running"
-                ? ThinkingProgressText(turnSteps, snapshot.RoundSeconds) : "";
-            _chat.SetThinkingProgress(_thinkingProgress);
+            RemoteView.ApplyCore(snapshot);
+            if (snapshot.HistoryReleased) return;
 
             bool structure = false;
-            // 宿主把轮次释放到磁盘了（limit.session_idle）：快照的 Turns 是空表，不代表历史没了。
-            // 保持本地镜像原样不为空表做修剪/重映射；只刷新详情页的模型与上下文（F-37d32f82）。
-            if (snapshot.HistoryReleased)
-            {
-                bool releasedRunning = string.Equals(snapshot.State, WorkerSessionHost.Running,
-                    StringComparison.OrdinalIgnoreCase);
-                string releasedModel = releasedRunning ? snapshot.ActiveModel ?? "" : "";
-                string releasedEffort = releasedRunning ? snapshot.ActiveEffort ?? "" : "";
-                int releasedLimit = releasedModel.Length > 0 ? snapshot.ActiveContextLimit : 0;
-                if (!string.Equals(releasedModel, _activeModel, StringComparison.Ordinal)
-                    || !string.Equals(releasedEffort, _activeEffort, StringComparison.Ordinal)
-                    || releasedLimit != _activeContextLimit
-                    || snapshot.ContextTokens != _ctxTokens)
-                {
-                    _activeModel = releasedModel;
-                    _activeEffort = releasedEffort;
-                    _activeContextLimit = releasedLimit;
-                    _ctxOverride = 0;
-                    UpdateContext(snapshot.ContextTokens);
-                }
-                return;
-            }
-            // 宿主消息（压缩进度等）没有用户消息：A 从对话文件重开会话时会把它们读成空 user 的轮次，
-            // 两侧都按「不是一轮对话」跳过，别让远端轮次与本地轮次错位（撤回后补回/重复）
-            var turns = snapshot.Turns
-                .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
-            // 本地与快照同一口径：SuppressUi 轮（安全回顾/回调）映射成 User=null 但 Notice=true，
-            // 快照里它 User 非空会被 turns 计入；local 若不把 Notice 轮算进去，每帧快照都会
-            // 把紧跟其后的那条用户轮当「未追加」重复补一条（安全回顾轮后输入显示两次）。
-            var local = Session.Book.Turns.Where(t => t.User != null || t.Notice).ToList();
-            // 按「用户正文锚点」对齐（RemoteTurnAligner，与 Loop 视图同一份实现）：此前按条数位置对齐，
-            // 本地镜像与 A 差一轮就整体错位——新轮内容写进上一轮气泡（用户消息消失）、旧轮被覆盖，
-            // 随后整表落盘把 A 的历史截短（F-2cccc087 同类的 Worker 侧遗漏）。
-            var (matched, stale) = RemoteTurnAligner.Plan(local, turns.Select(t => t.User).ToList());
-            if (stale.Count > 0)
-            {
-                foreach (var turn in stale)
-                {
-                    _rawAnswers.Remove(turn);
-                    _attachedTranscripts.Remove(turn);
-                    _turnCheckpoints.Remove(turn);
-                }
-                Session.Book.RemoveTurns(stale);
-                structure = true;
-            }
-            for (int ri = 0; ri < turns.Count; ri++)
-            {
-                if (matched[ri] != null) { matched[ri].RemoteIndex = ri; continue; }
-                var remote = turns[ri];
-                var added = new ChatTurn
-                {
-                    // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），
-                    // 模型对回调的回应（正文/工具步骤）照常显示
-                    User = string.IsNullOrEmpty(remote.User) || remote.SuppressUi
-                        ? null : new ChatMessage("user", remote.User),
-                    Assistant = new ChatMessage("assistant", remote.Assistant ?? ""),
-                    Streaming = remote.Streaming,
-                    // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
-                    Notice = remote.Notice,
-                    NoticeKind = remote.NoticeKind ?? "",
-                    EvalEligible = remote.EvalEligible,
-                    EvalTurnIndex = remote.EvalTurnIndex,
-                    Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
-                    ThinkingExpanded = _settings().ThinkingExpandedByDefault,
-                    RemoteIndex = ri
-                };
-                // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
-                if (added.User != null)
-                    added.HostPrefix = OpenLoop.Core.Agent.HostPrompt.Split(added.UserText).Host;
-                // 位置 = 远端前 ri 轮里最后一个仍在 Book 的已匹配轮之后（跳过高位修剪掉的 stale 轮）
-                int pos = 0;
-                for (int k = 0; k < ri; k++)
-                {
-                    int idx = Session.Book.IndexOf(matched[k]);
-                    if (idx >= 0) pos = idx + 1;
-                }
-                Session.Book.InsertTurn(pos, added);
-                matched[ri] = added;
-                if (!string.IsNullOrEmpty(remote.Checkpoint)) _turnCheckpoints[added] = remote.Checkpoint;
-                structure = true;
-            }
-
-            for (int i = 0; i < turns.Count; i++)
-            {
-                var remote = turns[i];
-                var turn = matched[i];
-                turn.ReasoningText = remote.Reasoning ?? "";
-                turn.ToolCallLines = remote.ToolLines ?? "";
-                turn.ToolDetails.Clear();
-                if (remote.ToolDetails is { Count: > 0 } remoteDetails) turn.ToolDetails.AddRange(remoteDetails);
-                turn.ToolTraceText = remote.ToolLines ?? "";
-                turn.TimelineText = remote.Timeline ?? "";
-                turn.Phases.Clear();
-                foreach (var phase in remote.Phases ?? [])
-                    turn.Phases.Add((phase?.Step ?? 0, phase?.StepSpan ?? 0,
-                        phase?.Thinking ?? "", LlmTextSanitizer.StripSafetyLines(phase?.Answer ?? "")));
-                turn.ToolStepCount = remote.Steps;
-                turn.ModelSteps = remote.ModelSteps;
-                turn.ToolTotalMs = remote.Ms;
-                turn.Streaming = remote.Streaming;
-                turn.EvalEligible = remote.EvalEligible;
-                turn.EvalTurnIndex = remote.EvalTurnIndex;
-                // 轮内宿主消息（后台回调）：多了一条就要重建聊天区，否则回调只留在工具行里
-                if (turn.Notes.Count != (remote.Notes?.Count ?? 0))
-                {
-                    turn.Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList();
-                    structure = true;
-                }
-                // 正文区图片行（ImageRow）：条数/布局变了才重建，流式帧不白重排
-                var imageRows = ChatStore.ImageRowsOf(remote.ImageRows);
-                if (!ChatStore.SameImageRows(turn.ImageRows, imageRows))
-                {
-                    turn.ImageRows = imageRows;
-                    structure = true;
-                }
-                // 等审批之类的即时状态：Worker 没有就清空，别让旧提示粘住
-                turn.ToolStatusText = string.IsNullOrEmpty(remote.Status) ? null : remote.Status;
-                if (!string.IsNullOrEmpty(remote.Checkpoint))
-                    _turnCheckpoints[turn] = remote.Checkpoint;
-                // 正文没变就别再清洗：StripSafetyLines 是整段复制 + 逐行正则，历史越长越贵
-                string raw = remote.Assistant ?? "";
-                bool changed = !_rawAnswers.TryGetValue(turn, out string lastRaw)
-                               || !string.Equals(lastRaw, raw, StringComparison.Ordinal);
-                if (changed)
-                {
-                    _rawAnswers[turn] = raw;
-                    turn.AssistantText = LlmTextSanitizer.StripSafetyLines(raw);
-                }
-                // transcript 收尾时再挂一次（流式中途只跟着正文变化走），避免每拍把所有历史重挂一遍
-                if (remote.Transcript is { Count: > 0 }
-                    && (changed || (!remote.Streaming && _attachedTranscripts.Add(turn))))
-                    ChatStore.AttachTranscript(turn, remote.Transcript);
-            }
-
-            if (structure) RefreshChat();
             OfferEvalPopupIfNeeded();
-            var last = Session.Book.Turns.LastOrDefault();
-            if (last != null) _chat.UpdateStreamingMessage(last, last.AssistantText, force: structure);
-            // 详情页的模型/强度/上下文以「正在跑的那一轮实际用的」为准：中途改下拉只影响下一轮。
-            // 非运行帧一律当「没有在跑的那一轮」：停止/失败收尾那一帧常与 Stop 赛跑、仍带着 running
-            // 的 ActiveModel，留着它会压住用户新选的模型（详情页显示旧模型，SyncPickerModel 还会把
-            // _model 拉回旧值），而此后没人再来清（用户反馈：停止后改模型不生效）。
-            bool stillRunning = string.Equals(snapshot.State, WorkerSessionHost.Running,
-                StringComparison.OrdinalIgnoreCase);
-            string activeModel = stillRunning ? snapshot.ActiveModel ?? "" : "";
-            string activeEffort = stillRunning ? snapshot.ActiveEffort ?? "" : "";
-            int activeLimit = activeModel.Length > 0 ? snapshot.ActiveContextLimit : 0;
-            // 轮次切换（开轮/收尾）才刷下拉；上下文数字每拍都在动，不能拿它当刷新条件
-            bool switched = !string.Equals(activeModel, _activeModel, StringComparison.Ordinal)
-                || !string.Equals(activeEffort, _activeEffort, StringComparison.Ordinal);
-            if (switched
-                || activeLimit != _activeContextLimit
-                || snapshot.ContextTokens != _ctxTokens)
-            {
-                _activeModel = activeModel;
-                _activeEffort = activeEffort;
-                _activeContextLimit = activeLimit;
-                // 快照刷新（开轮/收尾）：用户手改的覆盖已交给 A，显示交还「当前轮实际窗口 / 设置算出的值」
-                _ctxOverride = 0;
-                UpdateContext(snapshot.ContextTokens);
-            }
-            // 轮内不刷：用户中途选的模型留给下一轮，别被每拍的「拉回运行轮」吃掉。
-            // 只有「真有一轮在跑」时才把下拉对齐到运行轮的模型：停止/中断之后还会来几帧仍报
-            // running 的旧快照（与 /stop 赛跑），那时再对齐等于把用户刚选的模型改回旧值——
-            // 停止后切不了模型即此（2026-12-02 用户反馈）。
-            if (switched && activeModel.Length > 0) SyncPickerModel();
             if (!string.IsNullOrEmpty(snapshot.TraceDirectory)) SetTrace(snapshot.Workspace, snapshot.TraceDirectory);
             if (snapshot.ActivationVersion > 0 && !string.IsNullOrEmpty(snapshot.ActivationSummary))
                 _lblDef.Text = $"def: v{snapshot.ActivationVersion} · {snapshot.ActivationSummary}  ›";
@@ -3489,54 +3238,106 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>回答 A 挂起的审批/确认；同一个 prompt 只答一次。</summary>
-        /// <summary>把快照里的待答审批挂出去：绝不 await（模态/等待会卡住整条轮询链），
-        /// 拿不到答案时 Worker 侧 60 秒超时按拒绝收尾。</summary>
-        private WorkerSessionSnapshot AnswerPromptsAsync(WorkerApiClient client,
-            WorkerSessionSnapshot snapshot, CancellationToken ct)
+        // ===== IRemoteViewHost：把壳的渲染能力交给共享基类 =====
+
+        ChatTurnBook IRemoteViewHost.Book => Session.Book;
+        bool IRemoteViewHost.ThinkingExpandedByDefault => _settings().ThinkingExpandedByDefault;
+        long IRemoteViewHost.LastRevision { get => _remoteRevision; set => _remoteRevision = value; }
+
+        void IRemoteViewHost.RefreshChatArea(bool structureChanged)
         {
-            foreach (var prompt in snapshot.Prompts ?? [])
-            {
-                if (prompt?.Id == null || !_answeredPrompts.Add(prompt.Id)) continue;
-                _ = AnswerPromptAsync(client, prompt, ct);
-            }
-            return snapshot;
+            if (structureChanged) RefreshChat();
         }
 
-        private async Task AnswerPromptAsync(WorkerApiClient client, WorkerPromptView prompt, CancellationToken ct)
+        void IRemoteViewHost.UpdateStreamingTurn(string assistantText, bool force)
         {
-            try
-            {
-                if (prompt.Kind == "continue")
-                {
-                    int answer = AskOnUi(prompt.Text) ? 1 : 0;
-                    await client.ApproveAsync(Session.Id, prompt.Id, answer, ct);
-                    return;
-                }
-
-                // 安全审查高风险确认：问的是「是否立即处理」，答 1 = 处理、0 = 暂不处理；
-                // 不是工具审批，别走 Approve 那套（会带「总是允许」与风险分类文案）
-                if (string.Equals(prompt.Category, OpenLoop.Core.Safety.SecurityReview.PromptCategory,
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    int answer = ApprovalGate.ConfirmSecurity(this, Session.Title, prompt.Text, ActivatePage) ? 1 : 0;
-                    await client.ApproveAsync(Session.Id, prompt.Id, answer, ct);
-                    return;
-                }
-
-                var kind = prompt.Category == "outside" ? ApprovalKind.OutsideWorkspace : ApprovalKind.SensitiveAction;
-                var decision = new TaskCompletionSource<ApprovalDecision>();
-                // 多个会话并发跑时弹框必须能看出是谁在问（2026-11-26 用户反馈）
-                ApprovalGate.AskNonBlocking(this, _settings,
-                    new ApprovalRequest(kind, prompt.Tool, prompt.Detail, prompt.Reason, Session.Title),
-                    d => decision.TrySetResult(d), Session.Workspace);
-                await client.ApproveAsync(Session.Id, prompt.Id, (int)await decision.Task, ct);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("审批回填失败：" + ex.Message);
-            }
+            var last = Session.Book.Turns.LastOrDefault();
+            if (last != null) _chat.UpdateStreamingMessage(last, assistantText, force: force);
         }
+
+        void IRemoteViewHost.UpdateContext(int? tokens)
+        {
+            if (_ctxTokens == tokens) return;
+            _ctxOverride = 0;
+            UpdateContext(tokens);
+        }
+
+        void IRemoteViewHost.UpdateActiveModel(string model, string effort, int contextLimit)
+        {
+            model ??= "";
+            effort ??= "";
+            int limit = model.Length > 0 ? contextLimit : 0;
+            // 轮次切换（开轮/收尾）才刷下拉；上下文数字每拍都在动，不能拿它当刷新条件
+            bool switched = !string.Equals(model, _activeModel, StringComparison.Ordinal)
+                            || !string.Equals(effort, _activeEffort, StringComparison.Ordinal);
+            if (!switched && limit == _activeContextLimit) return;
+            _activeModel = model;
+            _activeEffort = effort;
+            _activeContextLimit = limit;
+            // 快照刷新（开轮/收尾）：用户手改的覆盖已交给 A，显示交还「当前轮实际窗口 / 设置算出的值」
+            _ctxOverride = 0;
+            UpdateContext(_ctxTokens);
+            // 轮内不刷：用户中途选的模型留给下一轮，别被每拍的「拉回运行轮」吃掉。
+            if (switched && model.Length > 0) SyncPickerModel();
+        }
+
+        void IRemoteViewHost.AskApproval(IRemotePrompt prompt, Action<int> answer)
+        {
+            if (prompt.Kind == "continue")
+            {
+                answer(AskOnUi(prompt.Text) ? 1 : 0);
+                return;
+            }
+            // 安全审查高风险确认：问的是「是否立即处理」，答 1 = 处理、0 = 暂不处理；
+            // 不是工具审批，别走 Approve 那套（会带「总是允许」与风险分类文案）
+            if (string.Equals(prompt.Category, OpenLoop.Core.Safety.SecurityReview.PromptCategory,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                answer(ApprovalGate.ConfirmSecurity(this, Session.Title, prompt.Text, ActivatePage) ? 1 : 0);
+                return;
+            }
+            var kind = prompt.Category == "outside" ? ApprovalKind.OutsideWorkspace : ApprovalKind.SensitiveAction;
+            // 多个会话并发跑时弹框必须能看出是谁在问（2026-11-26 用户反馈）
+            ApprovalGate.AskNonBlocking(this, _settings,
+                new ApprovalRequest(kind, prompt.Tool, prompt.Detail, prompt.Reason, Session.Title),
+                d => answer((int)d), Session.Workspace);
+        }
+
+        void IRemoteViewHost.AttachTranscript(ChatTurn turn, IReadOnlyList<LlmMessage> transcript)
+            => ChatStore.AttachTranscript(turn, transcript);
+
+        void IRemoteViewHost.RememberCheckpoint(ChatTurn turn, string checkpoint)
+            => _turnCheckpoints[turn] = checkpoint;
+
+        void IRemoteViewHost.ForgetTurn(ChatTurn turn)
+            => _turnCheckpoints.Remove(turn);
+
+        void IRemoteViewHost.OnThrottled(string model, int perMinute, int waitedMs)
+            => NotifyThrottled(model, perMinute, waitedMs);
+
+        void IRemoteViewHost.OnThrottleState(bool waiting, int perMinute, int remaining, int skipSeconds)
+        {
+            // 只在真的卡在限流等待里才换标签：等待一结束（请求已经发出）就回「工作中…」
+            _throttleActive = waiting;
+            _chat.SetThinkingThrottle(waiting,
+                waiting ? ThrottleStatus.Hint(waiting, perMinute, remaining, skipSeconds) : null);
+        }
+
+        void IRemoteViewHost.OnStepProgress(int steps, int seconds)
+            => ((IRemoteViewHost)this).OnStepProgress(steps, seconds, true);
+
+        void IRemoteViewHost.OnStepProgress(int steps, int seconds, bool running)
+        {
+            // 步数超阈值才给「让他收尾」入口：宿主按步数判定，用户不必自己盯着步数。
+            int hintSteps = StepsHintThreshold(Session.Workspace);
+            _chat.SetThinkingAction(hintSteps > 0 && steps >= hintSteps);
+            // 「工作中…」指示行带进度：步数与本轮耗时（用户据此判断是不是在空转）
+            _thinkingProgress = running ? ThinkingProgressText(steps, seconds) : "";
+            _chat.SetThinkingProgress(_thinkingProgress);
+        }
+
+        void IRemoteViewHost.OnSecurityNotice(string text)
+            => NotifySecurity(text);
 
         protected override void Notify(string title, string text, bool error = false)
         {
@@ -4092,9 +3893,8 @@ namespace OpenLoop.App
                 return;
 
             // 服务端也删：只删本地的话，下一次发送拿到快照会把撤回的轮次重新补回来（看起来像两对重复对话）。
-            // 本地宿主消息行（User 为空）A 那边没有，按服务端口径数选中轮之前的用户轮数
-            int keep = 0;
-            for (int i = 0; i < index; i++) if (turns[i].User != null) keep++;
+            // keep 用远端原始下标（含 User 为空的宿主轮与 SuppressUi 回调轮）：只数本地可见用户轮会少算隐藏轮、多删前轮
+            int keep = RemoteTurnAligner.KeepCountFor(turns, index);
             try
             {
                 await Client.TruncateAsync(Session.Id, keep);
@@ -4227,5 +4027,53 @@ namespace OpenLoop.App
             int index = IndexOfQueued(item);
             if (index >= 0) _ = PendingOpAsync(index, "remove");
         }
+    }
+
+    /// <summary>Worker 视图的共享基类实例：角色差异（A 的调用、会话 id）注入在这里。</summary>
+    internal sealed class WorkerSessionView : RemoteSessionView
+    {
+        private readonly WorkerApiClient _client;
+        private readonly Func<string> _sessionId;
+        private readonly Action<WorkerSessionSnapshot> _apply;
+
+        public WorkerSessionView(IRemoteViewHost host, Func<AppSettings> settings,
+            WorkerApiClient client, Func<string> sessionId, Action<WorkerSessionSnapshot> apply)
+            : base(host, settings)
+        {
+            _client = client;
+            _sessionId = sessionId;
+            _apply = apply;
+        }
+
+        protected override string SessionId => _sessionId();
+
+        protected override async Task<IRemoteSnapshot> GetAsync(CancellationToken ct)
+        {
+            var s = await _client.GetAsync(SessionId, ct);
+            return s == null ? null : new WorkerRemoteSnapshot(s);
+        }
+
+        protected override async Task<(bool Changed, IRemoteSnapshot Snapshot)> GetIfChangedAsync(
+            long since, CancellationToken ct)
+        {
+            var (changed, s) = await _client.GetIfChangedAsync(SessionId, since, ct);
+            return (changed, s == null ? null : new WorkerRemoteSnapshot(s));
+        }
+
+        protected override Task AnswerPromptAsync(IRemotePrompt prompt, int decision, CancellationToken ct)
+            => _client.ApproveAsync(SessionId, prompt.Id, decision, ct);
+
+        public override bool ApplySnapshot(IRemoteSnapshot snapshot)
+        {
+            if (snapshot is WorkerRemoteSnapshot w)
+            {
+                _apply(w.Underlying);
+                return true;
+            }
+            return base.ApplySnapshot(snapshot);
+        }
+
+        internal bool ApplyCore(WorkerSessionSnapshot snapshot)
+            => base.ApplySnapshot(new WorkerRemoteSnapshot(snapshot, bypassRevision: true));
     }
 }

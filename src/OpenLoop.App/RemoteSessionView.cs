@@ -37,6 +37,10 @@ namespace OpenLoop.App.Remote
 
         /// <summary>正文区的图片行（ImageRow 工具写入）：界面按网格展示，旧会话为空。</summary>
         IReadOnlyList<ChatImageRowEntry> ImageRows { get; }
+
+        /// <summary>Worker 侧的真实任务评测资格（Loop 无此概念，保持默认）。</summary>
+        bool EvalEligible => false;
+        int EvalTurnIndex => -1;
     }
 
     /// <summary>远端会话快照的最小接口：轮次清单 + 审批 prompts + 排队投影。</summary>
@@ -161,6 +165,12 @@ namespace OpenLoop.App.Remote
         /// <summary>本轮已完成的步数与耗时：超阈值时出「让他收尾」按钮，胶囊带上「N 步 · M 分钟」。</summary>
         void OnStepProgress(int steps, int seconds);
 
+        /// <summary>带运行态的进度回调：非运行帧清掉进度后缀（Worker 视图一直如此）。</summary>
+        void OnStepProgress(int steps, int seconds, bool running) => OnStepProgress(steps, seconds);
+
+        /// <summary>远端轮次被修剪时清掉视图侧的轮次附属记录（checkpoint 等）。</summary>
+        void ForgetTurn(ChatTurn turn) { }
+
         /// <summary>宿主登记了一条安全审查告知（中低等级结论）：弹一次通知，并留档到通知记录。</summary>
         void OnSecurityNotice(string text);
     }
@@ -206,7 +216,7 @@ namespace OpenLoop.App.Remote
         protected abstract Task AnswerPromptAsync(IRemotePrompt prompt, int decision, CancellationToken ct);
 
         /// <summary>流式期间把快照并进界面（补新轮次 + 更新最后一轮），返回是否新增了轮次。</summary>
-        public bool ApplySnapshot(IRemoteSnapshot snapshot)
+        public virtual bool ApplySnapshot(IRemoteSnapshot snapshot)
         {
             if (snapshot == null) return false;
             // 版本没动 = 与上次完全一样：整条映射都可以省掉（流式期间每 250ms 来一次）。
@@ -244,7 +254,7 @@ namespace OpenLoop.App.Remote
             var progressTurn = snapshot.Turns?.LastOrDefault();
             int progressSteps = progressTurn == null ? 0
                 : progressTurn.ModelSteps > 0 ? progressTurn.ModelSteps : progressTurn.Steps;
-            Host.OnStepProgress(progressSteps, runningNow ? snapshot.RoundSeconds : 0);
+            Host.OnStepProgress(progressSteps, runningNow ? snapshot.RoundSeconds : 0, runningNow);
 
             // 安全审查结论：中低等级只告知（不打断轮次），机制同限流——首帧对齐序号，之后序号变大就弹一次
             if (!_securityPrimed)
@@ -267,8 +277,16 @@ namespace OpenLoop.App.Remote
                 Host.UpdateContext(snapshot.ContextTokens);
                 return false;
             }
-            var turns = (snapshot.Turns ?? [])
-                .Where(t => !string.IsNullOrEmpty(t.User)).ToList();
+            var rawTurns = snapshot.Turns ?? [];
+            var turns = new List<IRemoteTurn>();
+            var rawIndexes = new List<int>();
+            for (int i = 0; i < rawTurns.Count; i++)
+            {
+                var rt = rawTurns[i];
+                if (string.IsNullOrEmpty(rt.User)) continue;   // User 为空的宿主轮（如后台回调）不进本地镜像，但占服务端原始下标
+                turns.Add(rt);
+                rawIndexes.Add(i);
+            }
             // 本地与快照同一口径：SuppressUi 轮（安全回顾/回调）映射成 User=null 但 Notice=true，
             // 快照里它 User 非空会被 turns 计入；local 若不把 Notice 轮算进去，每帧快照都会
             // 把紧跟其后的那条用户轮当「未追加」重复补一条（安全回顾轮后输入显示两次）。
@@ -281,7 +299,12 @@ namespace OpenLoop.App.Remote
                 local, turns.Select(t => t.User).ToList());
             if (stale.Count > 0)
             {
-                foreach (var turn in stale) _rawAnswers.Remove(turn);
+                foreach (var turn in stale)
+                {
+                    _rawAnswers.Remove(turn);
+                    _attachedTranscripts.Remove(turn);
+                    Host.ForgetTurn(turn);
+                }
                 Host.Book.RemoveTurns(stale);
                 structure = true;
             }
@@ -289,7 +312,12 @@ namespace OpenLoop.App.Remote
             // 第 ri 轮缺 = 插到「远端前 ri 个里已匹配的本地轮」之后的那个位置。
             for (int ri = 0; ri < turns.Count; ri++)
             {
-                if (matched[ri] != null) { matched[ri].RemoteIndex = ri; continue; }
+                if (matched[ri] != null)
+                {
+                    matched[ri].RemoteIndex = ri;
+                    RemoteRawTurnIndex.Set(matched[ri], rawIndexes[ri]);
+                    continue;
+                }
                 var remote = turns[ri];
                 // 回调轮（SuppressUi）：用户行不显示（回调全文已回挂发起轮 Notes），正文照常渲染
                 var added = new ChatTurn
@@ -301,10 +329,14 @@ namespace OpenLoop.App.Remote
                     // 协作提示：界面折成一行、淡黄底（与用户敲的区分）
                     Notice = remote.Notice,
                     NoticeKind = remote.NoticeKind ?? "",
+                    EvalEligible = remote.EvalEligible,
+                    EvalTurnIndex = remote.EvalTurnIndex,
                     Notes = (remote.Notes ?? []).Select(n => new ChatNote { Text = n.Text, Kind = n.Kind, Step = n.Step }).ToList(),
                     // 跨帧身份：下一帧按它回位（SuppressUi 轮没有正文锚点）
                     RemoteIndex = ri
                 };
+                // 远端原始下标（含 User 为空的宿主轮）：撤回时发给服务端的 keep 要用它
+                RemoteRawTurnIndex.Set(added, rawIndexes[ri]);
                 added.ThinkingExpanded = Settings()?.ThinkingExpandedByDefault ?? false;
                 // 宿主拼在用户消息前面的说明块（技能展开 / TCF 启用提示）：界面上单独按宿主消息显示
                 if (added.User != null)
@@ -346,6 +378,8 @@ namespace OpenLoop.App.Remote
                 turn.ModelSteps = remote.ModelSteps;
                 turn.ToolTotalMs = remote.Ms;
                 turn.Streaming = remote.Streaming;
+                turn.EvalEligible = remote.EvalEligible;
+                turn.EvalTurnIndex = remote.EvalTurnIndex;
                 // 轮内宿主消息（后台回调）：多了一条就要重建聊天区，否则回调只留在工具行里
                 var notes = remote.Notes ?? [];
                 if (turn.Notes.Count != notes.Count)

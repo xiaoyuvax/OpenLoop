@@ -217,7 +217,7 @@ namespace OpenLoop.Service.Worker
     /// Worker 会话宿主：拥有会话、队列与运行状态，不依赖界面。
     /// WinForms 与 Web 都只读取快照、调用方法；进程内用 <see cref="Changed"/>，跨进程用 revision 轮询。
     /// </summary>
-    public sealed partial class WorkerSessionHost : OpenLoop.Service.Sessions.SessionHostBase<WorkerTurn>
+    public sealed partial class WorkerSessionHost : OpenLoop.Service.Sessions.CollabHostBase<WorkerTurn>
     {
         private readonly Func<WorkerRunRequest, CancellationToken, Task<WorkerRunResult>> _runner;
         private readonly Func<WorkerCompactRequest, CancellationToken, Task<List<LlmMessage>>> _compactor;
@@ -440,10 +440,11 @@ namespace OpenLoop.Service.Worker
             return rows;
         }
 
-        /// <summary>快照里的后台任务：真实后台命令 + 正在跑的协作监测（内部项，界面不显示进程/日志）。</summary>
+        /// <summary>快照里的后台任务：真实后台命令 + 外部 agent 任务 + 正在跑的协作监测（内部项，界面不显示进程/日志）。</summary>
         private List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> BackgroundTasksOf(Session session)
         {
             var tasks = session.Background.Select(c => c.View()).ToList();
+            tasks.AddRange(session.AgentTasks.Select(t => t.View()));
             tasks.AddRange(CollabBackgroundOf(session.Id));
             return tasks;
         }
@@ -472,7 +473,7 @@ namespace OpenLoop.Service.Worker
             TotalSteps = TotalStepsFor(session),
             RoundSeconds = session.RoundSeconds,
             Live = true,
-            Waiting = session.Background.Count,
+            Waiting = session.Background.Count + session.AgentTasks.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,
@@ -1097,6 +1098,8 @@ namespace OpenLoop.Service.Worker
                 SessionReader = Sessions.SessionModes.IsBot(session.Mode) ? null : this,
                 // 后台命令由宿主盯着：结束/超时后送回本会话（运行中插进当前轮，空闲另起一轮）
                 Background = command => TrackBackground(session, command),
+                // 外部 agent 任务（OpenCodeTask / DshTask）：同样后台跑、宿主消息回调
+                BackgroundAgent = (task, work) => TrackAgentTask(session, task, work),
                 // 运行中到达的宿主消息（后台回调等）：每个 step 边界插进当前轮，不等这一轮收尾
                 Inbox = () => TakeInbox(session),
                 Tag = tag,
@@ -1625,6 +1628,48 @@ namespace OpenLoop.Service.Worker
         }
 
         /// <summary>
+        /// 外部 agent 任务（OpenCodeTask / DshTask）交给宿主盯：登记进后台清单，立即受理，
+        /// 跑完/超时后把结果作为宿主消息送回会话（与后台命令同一套 Deliver）。
+        /// </summary>
+        private AgentToolResult TrackAgentTask(Session session, OpenLoop.Core.Tools.Builtin.BackgroundAgentTask task,
+            Func<CancellationToken, Task<string>> work)
+        {
+            lock (_lock)
+            {
+                task.AttachOrigin(session.Turns.Count - 1);
+                session.AgentTasks.Add(task);
+                session.Revision++;
+            }
+            RaiseChanged(session.Id);
+
+            _ = Task.Run(async () =>
+            {
+                string text;
+                try
+                {
+                    text = await work(CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    text = "【后台回调】" + task.Label + " 收尾失败：" + ex.Message;
+                }
+                lock (_lock)
+                {
+                    session.AgentTasks.Remove(task);
+                    session.Revision++;
+                }
+                if (!Deliver(session.Id, text, task.Label, task.OriginTurnIndex)) return;
+                RaiseChanged(session.Id);
+            });
+
+            return AgentToolResult.Accepted(
+                $"已交给宿主在后台执行（{task.Label}）。这是受理确认，不是执行结果："
+                + $"完成或超时（{task.TimeoutSeconds} 秒）后会以宿主消息回到本会话（本轮还在跑就直接插进本轮，本轮已收尾则另起一轮）。"
+                + "在结果回来之前，不要宣称任务已经完成。",
+                task.Label);
+        }
+
+        /// <summary>
         /// 强制结束一条后台命令（侧栏「后台」页右键菜单）：杀掉进程树、从清单移除，
         /// 并以宿主消息告知会话（跳过 TrackBackground 的自动回调）。找不到返回 false。
         /// </summary>
@@ -2089,7 +2134,7 @@ namespace OpenLoop.Service.Worker
             ActivationVersion = session.ActivationVersion,
             ActivationSummary = session.ActivationSummary,
             Live = true,
-            Waiting = session.Background.Count,
+            Waiting = session.Background.Count + session.AgentTasks.Count,
             CollabWaiting = CollabWaitingOf(session.Id),
             BackgroundTasks = BackgroundTasksOf(session),
             SilentSeconds = session.SilentSeconds,

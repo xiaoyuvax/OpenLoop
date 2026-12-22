@@ -772,6 +772,8 @@ namespace OpenLoop.Service.Tests
             Assert.Empty(ChatHistory.Index());   // 没跑过就没有索引项
             host.Send(session.Id, "task", "hi");
             await WaitAsync(() => host.Get(session.Id).State == WorkerSessionHost.Done);
+            // Done 先于收尾落盘置位：等索引里真的出现这条会话再断言
+            await WaitAsync(() => ChatHistory.Index().Any(e => e.Id == "sess02"));
 
             var entry = Assert.Single(ChatHistory.Index());
             Assert.Equal("sess02", entry.Id);

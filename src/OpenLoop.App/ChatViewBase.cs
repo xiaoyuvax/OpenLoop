@@ -37,6 +37,9 @@ namespace OpenLoop.App
         /// <summary>「后台」页：有后台命令在跑才摆出来（默认不存在），结束后闲置 30 分钟收回。</summary>
         protected bool _tasksTab;
 
+        /// <summary>上一帧是否有后台命令在跑：用来识别「刚开始跑」与「全部收尾」两个切换点。</summary>
+        protected bool _tasksRunning;
+
         /// <summary>「网页」标签被收起了，但 WebView2 实例还留着（再打开时重新插回标签）。</summary>
         protected bool _browserTabHidden;
 
@@ -611,6 +614,22 @@ namespace OpenLoop.App
         internal abstract ChatFlowControl ChatArea { get; }
 
         /// <summary>
+        /// 冷历史退出时把旧轮次落定成「收起」：冷加载期间轮次的 ThinkingExpanded 未设值（null = 按时间线兜底展开），
+        /// 只清 ColdLoad 会让旧轮次失去收起依据、发送新消息后整屏折叠头自动弹开（用户反馈）。
+        /// 用户手动点开过的轮次/分段已有显式状态，保留不动。
+        /// </summary>
+        internal static void LeaveColdLoad(IEnumerable<ChatTurn> turns)
+        {
+            if (turns == null) return;
+            foreach (var turn in turns)
+            {
+                if (turn == null) continue;
+                turn.ThinkingExpanded ??= false;
+                turn.ColdLoad = false;
+            }
+        }
+
+        /// <summary>
         /// 用户消息先落本地再发（Worker/Loop 同一套）：不等 A/I 回包，回车即在聊天区出现；
         /// 回包里的同一轮由 RemoteTurnAligner 按正文认领，不会重复。
         /// </summary>
@@ -782,21 +801,33 @@ namespace OpenLoop.App
         protected void ApplyTasks(IReadOnlyList<BackgroundTaskView> tasks)
         {
             TasksViewSlot?.SetTasks(tasks);
-            if (tasks == null || tasks.Count == 0) return;
-            if (!_tasksTab)
+            bool running = tasks != null && tasks.Count > 0;
+            bool started = running && !_tasksRunning;
+            bool finished = !running && _tasksRunning;
+            _tasksRunning = running;
+            if (running)
             {
-                int page = TasksPage;
-                int selected = SideTabs.SelectIndex;
-                SideTabs.Items.Insert(page, new AntdUI.SegmentedItem { Text = Localization.T("后台") });
-                _tasksTab = true;
-                if (_filePage >= page) _filePage++;
-                StartSideIdle();
-                // 插在用户正看的页前面时把选择一起右移，别让内容与标签错位
-                if (selected >= page) SideTabs.SelectIndex = selected + 1;
-                // 插页可能让控件自己重置选中：按当前下标重算一次可见性，别让页内容与标签错位
-                UpdateSideVisibility(SideTabs.SelectIndex);
+                if (!_tasksTab)
+                {
+                    int page = TasksPage;
+                    int selected = SideTabs.SelectIndex;
+                    SideTabs.Items.Insert(page, new AntdUI.SegmentedItem { Text = Localization.T("后台") });
+                    _tasksTab = true;
+                    if (_filePage >= page) _filePage++;
+                    StartSideIdle();
+                    // 插在用户正看的页前面时把选择一起右移，别让内容与标签错位
+                    if (selected >= page) SideTabs.SelectIndex = selected + 1;
+                    // 插页可能让控件自己重置选中：按当前下标重算一次可见性，别让页内容与标签错位
+                    UpdateSideVisibility(SideTabs.SelectIndex);
+                }
+                _tasksSeenUtc = DateTime.UtcNow;
+                // 后台任务刚起来且右侧栏开着：自动切到「后台」页让用户看到进度；侧栏收着不去展开
+                if (started && !UpperSplit.Panel2Collapsed && SideTabs.SelectIndex != TasksPage)
+                    ShowSidePage(TasksPage, promote: false);
+                return;
             }
-            _tasksSeenUtc = DateTime.UtcNow;
+            // 全部后台任务收尾：自动收掉「后台」页；还停在那一页就切回详情页
+            if (finished && _tasksTab) CloseTasksPage();
         }
 
         /// <summary>启用旁路：把「旁路」页签插到「明细」之后并切过去（默认没有这一页）。</summary>

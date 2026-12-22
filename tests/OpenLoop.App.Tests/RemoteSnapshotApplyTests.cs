@@ -177,6 +177,26 @@ namespace OpenLoop.App.Tests
             Assert.Equal("答一", host.Book.Turns[0].AssistantText);
         }
 
+        [Fact]
+        public void Hidden_host_turn_shifts_remaining_raw_indexes()
+        {
+            // 远端原始轮次里有 User 为空的宿主轮（后台回调结果）：它不进本地镜像，
+            // 但占服务端原始下标；撤回时 keep 要用这个下标，否则会多删前面的用户轮。
+            var host = new FakeHost();
+            var view = new TestView(host);
+
+            view.ApplySnapshot(new FakeSnapshot(
+                new FakeTurn("问一", "答一"),
+                new FakeTurn("", "后台回调的结果"),
+                new FakeTurn("问二", "答二")) { Revision = 1 });
+
+            Assert.Equal(2, host.Book.Turns.Count);
+            Assert.Equal(0, RemoteRawTurnIndex.Get(host.Book.Turns[0]));
+            Assert.Equal(2, RemoteRawTurnIndex.Get(host.Book.Turns[1]));
+            Assert.Equal(2, RemoteTurnAligner.KeepCountFor(host.Book.Turns, 1));
+            Assert.Equal(0, RemoteTurnAligner.KeepCountFor(host.Book.Turns, 0));
+        }
+
         private sealed class TestView : RemoteSessionView
         {
             public TestView(IRemoteViewHost host) : base(host, () => null) { }

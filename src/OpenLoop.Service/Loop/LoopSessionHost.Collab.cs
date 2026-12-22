@@ -25,12 +25,6 @@ namespace OpenLoop.Service.Loop
         /// <summary>协作会话 id → 发起方 id。</summary>
         private readonly Dictionary<string, string> _collabParent = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>发起方 id → 监测循环的取消源（同一发起方只留一个循环）。</summary>
-        private readonly Dictionary<string, CancellationTokenSource> _collabLoops = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>发起方 id → 正在盯的协作关系：快照据此报告「还有几个协作会话在跑」。</summary>
-        private readonly Dictionary<string, CollabWatch> _collabWatches = new(StringComparer.OrdinalIgnoreCase);
-
         private string ParentOf(string sessionId)
         {
             if (string.IsNullOrWhiteSpace(sessionId)) return null;
@@ -343,22 +337,8 @@ namespace OpenLoop.Service.Loop
             return SessionLineage.Get(sessionId)?.Workspace;
         }
 
-        /// <summary>发起方会话重建（I 重启后的探活接管）时接着盯上次登记的协作。</summary>
-        private void ResumeCollab(string initiatorId, string workspace)
-        {
-            if (string.IsNullOrWhiteSpace(initiatorId)) return;
-            var watch = CollabSidecar.Load(workspace, initiatorId);
-            if (watch == null || watch.Sessions.Count == 0) return;
-            StartCollabLoop(watch);
-        }
-
-        private int PollSeconds(string initiatorId)
-        {
-            Session session;
-            lock (_lock) _sessions.TryGetValue(initiatorId ?? "", out session);
-            int seconds = session?.Settings?.Invoke()?.CollabPollSeconds ?? 30;
-            return Math.Clamp(seconds, 5, 3600);
-        }
+        private protected override void CreateForCollab(string workspace, string id)
+            => Create(workspace, null, null, () => AppSettings.Load(), id, autoTitle: false);
 
         /// <summary>轮询用的轻量投影：状态与计数照旧，轮次只留最后一轮（状态行要的那几个字段）。</summary>
         private LoopSessionSnapshot Tail(string id)
@@ -388,76 +368,7 @@ namespace OpenLoop.Service.Loop
             }
         }
 
-        /// <summary>
-        /// 取会话：在内存里就直接用；I 重启后 Loop 会话是懒建的（内存空），按衍生关系里的工作区
-        /// 从对话历史建回来，监测才看得见「还在跑」而不是首轮就报「会话已不存在」并收工。
-        /// 建不回来（没有落盘历史、不是本工作区的会话）才返回 null。
-        /// </summary>
-        private Session EnsureSession(string id)
-        {
-            if (string.IsNullOrWhiteSpace(id)) return null;
-            lock (_lock)
-                if (_sessions.TryGetValue(id, out var live)) return live;
-
-            var link = SessionLineage.Get(id);
-            string workspace = link?.Workspace;
-            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)) return null;
-            if (!File.Exists(ChatHistory.PathFor(workspace, id))) return null;
-            try
-            {
-                // 建会话只为了看状态：别再顺带打模型起标题、也别在这里重新登记监测
-                var snapshot = Create(workspace, null, null, () => AppSettings.Load(), id, autoTitle: false);
-                lock (_lock) return _sessions.TryGetValue(id ?? "", out var created) ? created : null;
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("协作监测重建会话失败：" + id + "：" + ex.Message);
-                return null;
-            }
-        }
-
-        /// <summary>发起方还在等几个协作会话的回调：监测清单里仍在跑的数量。</summary>
-        private int CollabWaitingOf(string initiatorId)
-        {
-            if (string.IsNullOrWhiteSpace(initiatorId)) return 0;
-            lock (_lock)
-                return _collabWatches.TryGetValue(initiatorId, out var watch)
-                    ? watch.Sessions.Count(id => _sessions.TryGetValue(id, out var s) && s.State == Running)
-                    : 0;
-        }
-
-        /// <summary>
-        /// 发起方正在跑的协作监测：进侧栏「后台」页的任务列表（内部工具，没有进程/日志）。
-        /// 监测循环结束会从 _collabWatches 移除，下一帧快照自然不再带它。
-        /// </summary>
-        private List<OpenLoop.Core.Tools.Builtin.BackgroundTaskView> CollabBackgroundOf(string initiatorId)
-        {
-            if (string.IsNullOrWhiteSpace(initiatorId)) return [];
-            lock (_lock)
-                return _collabWatches.TryGetValue(initiatorId, out var watch)
-                    ? [watch.BackgroundView()]
-                    : [];
-        }
-
-        private void StartCollabLoop(CollabWatch watch)
-        {
-            var cts = new CancellationTokenSource();
-            lock (_lock)
-            {
-                if (_collabLoops.TryGetValue(watch.Initiator, out var old)) old.Cancel();
-                _collabLoops[watch.Initiator] = cts;
-                _collabWatches[watch.Initiator] = watch;
-            }
-            _ = Task.Run(() => CollabLoopAsync(watch, cts));
-        }
-
-        /// <summary>
-        /// 监测循环：每轮把各会话状态拼成一条消息插进发起方队列（有变化才插，免得刷屏）；
-        /// 全部会话都不再运行时汇报最后一次并收工。发起方会话消失也收工。
-        /// 运行中但签名一直没变（卡在长工具、发起方正跑长轮）时按 <see cref="HeartbeatEvery"/> 次轮询
-        /// 发一条低频心跳，让用户看到监测还在跑，而不是「监测很久才发起一次」（F-073b32a2）。
-        /// </summary>
-        private async Task CollabLoopAsync(CollabWatch watch, CancellationTokenSource cts)
+        private protected override async Task CollabLoopAsync(CollabWatch watch, CancellationTokenSource cts)
         {
             // 心跳节奏：每 N 次轮询发一次（默认 30s×4 = 2 分钟）。本地常量，不进账本。
             const int HeartbeatEvery = 4;

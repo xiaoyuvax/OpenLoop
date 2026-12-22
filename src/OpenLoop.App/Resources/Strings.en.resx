@@ -340,6 +340,18 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="EnableCollabHint" xml:space="preserve">
     <value>Gives Worker and Loop sessions CollabStart / CollabMonitor / ReadSession</value>
   </data>
+  <data name="EnableOpenCodeTask" xml:space="preserve">
+    <value>OpenCode task</value>
+  </data>
+  <data name="EnableOpenCodeTaskHint" xml:space="preserve">
+    <value>Runs in background; the result comes back as a host message</value>
+  </data>
+  <data name="EnableDshTask" xml:space="preserve">
+    <value>dsh task</value>
+  </data>
+  <data name="EnableDshTaskHint" xml:space="preserve">
+    <value>Runs in background; the result comes back as a host message</value>
+  </data>
   <data name="Enabled" xml:space="preserve">
     <value>Enabled</value>
   </data>
@@ -579,6 +591,12 @@ The running build stays unaffected until the iteration succeeds.</value>
   </data>
   <data name="IterModeLabel" xml:space="preserve">
     <value>Build form</value>
+  </data>
+  <data name="IterModeDefault" xml:space="preserve">
+    <value>Set as default</value>
+  </data>
+  <data name="IterModeDefaultTip" xml:space="preserve">
+    <value>Remember the current build form as the default for every future iteration window; uncheck to clear the saved default</value>
   </data>
   <data name="AboutModeAot" xml:space="preserve">
     <value>Native AOT (A/I native executables; the shell carries its framework)</value>
@@ -1851,6 +1869,12 @@ The whole folder will be deleted and cannot be restored:
   </data>
   <data name="NarrowModeHint" xml:space="preserve">
     <value>Keep the chat column full width with no side margins and the normal scrollbar; off = narrow chat column with side margins and hidden scrollbar</value>
+  </data>
+  <data name="MarkdownEnabled" xml:space="preserve">
+    <value>Markdown rendering</value>
+  </data>
+  <data name="MarkdownEnabledHint" xml:space="preserve">
+    <value>Render message bodies as Markdown when possible; off = render all message bodies in the plain-text FCTB view</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>Read-only fetch of http/https page bodies into plain text; no JavaScript, content is treated as untrusted</value>

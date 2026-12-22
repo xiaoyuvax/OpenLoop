@@ -40,8 +40,8 @@
 
 ## 遗留（后续迭代派单）
 
-1. **SessionView 迁入共享基类**：SessionView 的 `ApplySnapshot/AwaitRunAsync/AnswerPromptsAsync/FinishRunAsync` 与基类逐行同构，应改为继承 `RemoteSessionView`（本轮只做了 LoopView 一侧；SessionView 改造涉及 3341 行文件的手术，单独一轮做并回归）。
+1. ~~**SessionView 迁入共享基类**~~：已做（2026-12-22）——新增 `src/OpenLoop.App/RemoteSessionView.cs`（`IRemoteTurn`/`IRemoteSnapshot`/`IRemotePrompt`/`IRemoteViewHost`/`IBypassRevisionSnapshot`、`RemoteTurnAligner.Plan`），`SessionView.cs` 的 `WorkerSessionView` 继承 `RemoteSessionView`，`RemoteAdapters.cs` 增 `WorkerRemoteSnapshot`；删 `_rawAnswers`/`_attachedTranscripts`/`_answeredPrompts` 镜像状态。
 2. ~~**壳内本地运行时退役**~~：已做（2026-11-29）——`LoopView` 的本地 AgentLoop 主体（约 600 行）与壳内协作宿主已删，`LoopCollab.cs` 只留文本投影；`/compact` 移到 I（`LoopSessionHost.Compact` + `/api/loop/sessions/{id}/compact`）。
-3. **Web 壳补 Loop 会话页**：`app.js` 的 LoopPage 只有 Harness/演进；补聊天会话 UI（复用 Worker 会话页渲染件 + `/api/loop/sessions/*`）。本轮未动 app.js。
+3. ~~**Web 壳补 Loop 会话页**~~：已做（2026-12-22）——`app.js` 的 `LoopPage` 右栏新增「新建会话」入口（`onNew` → `newLoopSession`），点击会话走既有 `SessionPage` 分支（`base: activeBase`、`role: 'loop'`），聊天复用 `/api/loop/sessions/*` 渲染件。
 4. ~~**PeerDelivery 路由**~~：已做（2026-12-21）——私信不走 HTTP：`PeerInbox` 每 2 秒从 @I 板取信，经 `HeadlessStartup` 的 `_deliver` → `LoopSessionHost.EnqueueAuto` 推进队列；`/api/loop/sessions/{id}/notice` 路由也已就绪（`LoopApiHandler.cs:522`）。
-5. **A 侧 `ResumeCollab` 与 Loop 侧同语义核对**：两侧探活接管已各自实现，建议合并成共享 helper（WorkerSessionHost.Collab.cs 与 LoopSessionHost.Collab.cs 仍有镜像段落）。
+5. ~~**A 侧 `ResumeCollab` 与 Loop 侧同语义核对**~~：已做（2026-12-22）——新增 `src/OpenLoop.Service/Sessions/CollabHostBase.cs`（`CollabHostBase<TTurn>`），`WorkerSessionHost` 与 `LoopSessionHost` 继承它，两个 `*.Collab.cs` 的镜像段落已删。

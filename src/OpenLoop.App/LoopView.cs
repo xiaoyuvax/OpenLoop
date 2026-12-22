@@ -1419,11 +1419,14 @@ namespace OpenLoop.App
             }
             if (e.Kind == ChatTextStyler.ChatLinkKind.Session)
             {
-                if (FindForm() is MainForm main)
+                SessionLinkActions.ShowMenu(_chat, e.Target, id =>
                 {
-                    if (!main.OpenSessionById(e.Target))
-                        Notify(Localization.T("找不到会话"), e.Target, error: true);
-                }
+                    if (FindForm() is MainForm main)
+                    {
+                        if (!main.OpenSessionById(id))
+                            Notify(Localization.T("找不到会话"), id, error: true);
+                    }
+                });
                 return;
             }
             if (e.Kind == ChatTextStyler.ChatLinkKind.Finding)
@@ -2361,9 +2364,8 @@ namespace OpenLoop.App
                 return;
 
             // I 上的历史也要丢：只删本地的话，下一次发送拿到快照会把撤回的轮次重新补回来（与 Worker 侧同一口径）。
-            // 本地宿主消息行（User 为空）远端没有，按远端口径数选中轮之前的用户轮数
-            int keep = 0;
-            for (int i = 0; i < index; i++) if (turns[i].User != null) keep++;
+            // keep 用远端原始下标（含 User 为空的宿主轮与 SuppressUi 回调轮）：只数本地可见用户轮会少算隐藏轮、多删前轮
+            int keep = OpenLoop.App.Remote.RemoteTurnAligner.KeepCountFor(turns, index);
             try
             {
                 await SessionClient.SessionTruncateAsync(_sessionId, keep);
@@ -2803,11 +2805,12 @@ namespace OpenLoop.App
             State = state;
             // 又开始跑了：上一轮的失败标记到此为止，平铺视图的警示外框跟着恢复正常
             if (state == SessionState.Running) Failed = false;
-            // 冷历史一活跃（开始跑一轮/外部轮次接入）就退出冷加载：新内容恢复默认展开策略
+            // 冷历史一活跃（开始跑一轮/外部轮次接入）就退出冷加载：新内容恢复默认展开策略；
+            // 旧轮次落定为收起（否则 ThinkingExpanded=null + 时间线会让整屏折叠头一起弹开）
             if (state == SessionState.Running && _chat.ColdLoadMode)
             {
                 _chat.ColdLoadMode = false;
-                foreach (var t in _book.Turns) t.ColdLoad = false;
+                LeaveColdLoad(_book.Turns);
             }
             StateChanged?.Invoke(this);
         }

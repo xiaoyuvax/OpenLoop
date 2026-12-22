@@ -346,6 +346,18 @@
   <data name="EnableCollabHint" xml:space="preserve">
     <value>给 Worker 与 Loop 会话挂 CollabStart / CollabMonitor / ReadSession</value>
   </data>
+  <data name="EnableOpenCodeTask" xml:space="preserve">
+    <value>OpenCode 任务</value>
+  </data>
+  <data name="EnableOpenCodeTaskHint" xml:space="preserve">
+    <value>后台运行，结果由宿主消息回调</value>
+  </data>
+  <data name="EnableDshTask" xml:space="preserve">
+    <value>dsh 任务</value>
+  </data>
+  <data name="EnableDshTaskHint" xml:space="preserve">
+    <value>后台运行，结果由宿主消息回调</value>
+  </data>
   <data name="Enabled" xml:space="preserve">
     <value>启用</value>
   </data>
@@ -585,6 +597,12 @@
   </data>
   <data name="IterModeLabel" xml:space="preserve">
     <value>发布形态</value>
+  </data>
+  <data name="IterModeDefault" xml:space="preserve">
+    <value>设为默认</value>
+  </data>
+  <data name="IterModeDefaultTip" xml:space="preserve">
+    <value>勾选后把当前发布形态记为默认：以后打开迭代窗口都选它；取消勾选即清掉已存的默认</value>
   </data>
   <data name="AboutModeAot" xml:space="preserve">
     <value>本机 AOT（A/I 原生可执行文件，壳自带框架）</value>
@@ -1857,6 +1875,12 @@
   </data>
   <data name="NarrowModeHint" xml:space="preserve">
     <value>聊天区铺满整个宽度，不居中留白、滚动条照常；关闭则收窄到工具条排满的宽度并隐藏滚动条</value>
+  </data>
+  <data name="MarkdownEnabled" xml:space="preserve">
+    <value>Markdown 渲染</value>
+  </data>
+  <data name="MarkdownEnabledHint" xml:space="preserve">
+    <value>正文自动按 Markdown 渲染；关闭后正文全部用 FCTB 纯文本渲染</value>
   </data>
   <data name="WebFetchHint" xml:space="preserve">
     <value>只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理</value>
