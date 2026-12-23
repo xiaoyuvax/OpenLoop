@@ -506,6 +506,7 @@ Web/文件夹目标返回时还有：`editor`（text|svg|html|gltf|tree|list）�
 
 - `/tcf`（Worker 与 Loop 同一套）：不带参数 = **本会话工作区文件夹**；带路径 = 打开该路径，
   命中文件夹进文件夹管理器、命中文件按扩展名选编辑器（§10）。
+  同义写法 `/.`、`/dir`、`/ls`（`SessionView.TargetFileCommands`，`TargetFileCommand` 与 `CommandArgs` 共用这一个判据；Web 壳 `app.js` 同口径）。
 - 路径解析统一走 `TargetPathResolver`（Core，纯函数 + 单测），不要求精确写法：
   绝对路径、工作区相对路径、`/docs/plan.md`、`./docs/plan.md`、`docs\plan.md` 等价；
   只写文件名（`plan.md`）或可判定的目录后缀按工作区内模糊匹配。

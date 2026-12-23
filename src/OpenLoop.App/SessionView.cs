@@ -1277,16 +1277,30 @@ namespace OpenLoop.App
             return true;
         }
 
+        /// <summary>/tcf 与它的同义写法：不带参数都是「本会话工作区根文件夹」。</summary>
+        internal static readonly string[] TargetFileCommands = ["/tcf", "/.", "/dir", "/ls"];
+
+        /// <summary>第一个词是不是 /tcf 或它的同义写法（/.、/dir、/ls）。</summary>
+        internal static bool IsTargetFileCommand(string command)
+            => TargetFileCommands.Contains(command, StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
-        /// /tcf &lt;路径&gt;：打开工作区内文件的目标面板，扩展名决定编辑器（svg / html / gltf 带预览）。
-        /// 路径相对本会话工作区解析。
+        /// /tcf &lt;路径&gt;（同义写法 /.、/dir、/ls）：打开工作区内文件的目标面板，扩展名决定编辑器（svg / html / gltf 带预览）。
+        /// 路径相对本会话工作区解析；不带路径 = 工作区根文件夹。
         /// </summary>
         internal static bool TargetFileCommand(string text, out string path, out string request)
         {
             path = "";
             request = "";
-            if (!IsCommand(text, "/tcf")) return false;
-            string rest = text["/tcf".Length..].Trim();
+            string command = null;
+            foreach (string candidate in TargetFileCommands)
+            {
+                if (!IsCommand(text, candidate)) continue;
+                command = candidate;
+                break;
+            }
+            if (command == null) return false;
+            string rest = text[command.Length..].Trim();
             if (rest.Length == 0) return true;
             if (rest[0] is '"' or '\'')
             {
@@ -1679,6 +1693,9 @@ namespace OpenLoop.App
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
             ("/tcf", Localization.T("TargetCommandFileDesc")),
+            ("/.", Localization.T("TargetFileAliasDesc")),
+            ("/dir", Localization.T("TargetFileAliasDesc")),
+            ("/ls", Localization.T("TargetFileAliasDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd 2 [<要求>] 改 AGENTS.2.md 细则；/agentsmd global <要求> 改全局 AGENTS.md")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
             ("/fork", Localization.T("复制上下文开一个新会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）")),
@@ -1692,7 +1709,7 @@ namespace OpenLoop.App
         /// <summary>执行时会展开左/右侧栏的命令（其余命令留在方块里执行；/fork 的起点浮层挂在输入框上，方块里也能用）。</summary>
         private static readonly HashSet<string> FullViewCommands = new(StringComparer.OrdinalIgnoreCase)
         {
-            "/btw", "/sysprompt", "/agentsmd", "/tcf"
+            "/btw", "/sysprompt", "/agentsmd", "/tcf", "/.", "/dir", "/ls"
         };
 
         /// <summary>

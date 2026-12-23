@@ -1245,6 +1245,63 @@
   <data name="PluginAddTitle" xml:space="preserve">
     <value>添加插件</value>
   </data>
+  <data name="PluginAddToolTitle" xml:space="preserve">
+    <value>添加工具型插件</value>
+  </data>
+  <data name="PluginAddServiceTitle" xml:space="preserve">
+    <value>添加服务型插件</value>
+  </data>
+  <data name="PluginAddProvider" xml:space="preserve">
+    <value>模型型（provider）</value>
+  </data>
+  <data name="PluginAddTool" xml:space="preserve">
+    <value>工具型（tool）</value>
+  </data>
+  <data name="PluginAddService" xml:space="preserve">
+    <value>服务型（service）</value>
+  </data>
+  <data name="PluginCommandPlaceholder" xml:space="preserve">
+    <value>启动命令，例如 node</value>
+  </data>
+  <data name="PluginServiceCommandPlaceholder" xml:space="preserve">
+    <value>本地服务启动命令，例如 node</value>
+  </data>
+  <data name="PluginNoteCreateTool" xml:space="preserve">
+    <value>会新建目录：{0}。工具型插件靠一个子进程（stdio 一行 JSON）向会话贡献工具；清单写 entry.command 与 contributions.tools[0]。</value>
+  </data>
+  <data name="PluginNoteCreateService" xml:space="preserve">
+    <value>会新建目录：{0}。服务型插件由宿主按需拉起本地服务子进程（service），provider 的 baseUrl 写 auto 即用它的地址。</value>
+  </data>
+  <data name="PluginNoteEditOther" xml:space="preserve">
+    <value>清单声明了 {0} 个模型；这里只改这一类字段，密钥留空表示不动现有 key.txt。「{1}」写进清单时会展开成清单所在目录。</value>
+  </data>
+  <data name="PluginUrlPatternLabel" xml:space="preserve">
+    <value>地址正则</value>
+  </data>
+  <data name="PluginUrlPatternPlaceholder" xml:space="preserve">
+    <value>从 stdout 每行里提取服务地址的正则</value>
+  </data>
+  <data name="PluginToolName" xml:space="preserve">
+    <value>工具名</value>
+  </data>
+  <data name="PluginToolDesc" xml:space="preserve">
+    <value>工具描述</value>
+  </data>
+  <data name="PluginToolParams" xml:space="preserve">
+    <value>参数提示</value>
+  </data>
+  <data name="PluginToolReadOnly" xml:space="preserve">
+    <value>只读工具</value>
+  </data>
+  <data name="PluginToolNamePlaceholder" xml:space="preserve">
+    <value>工具名，例如 Echo</value>
+  </data>
+  <data name="PluginToolDescPlaceholder" xml:space="preserve">
+    <value>给模型看的工具说明</value>
+  </data>
+  <data name="PluginToolParamsPlaceholder" xml:space="preserve">
+    <value>参数提示，例如 text: string（要回显的文本）</value>
+  </data>
   <data name="PluginEditTitle" xml:space="preserve">
     <value>编辑插件</value>
   </data>
@@ -1285,7 +1342,7 @@
     <value>插件提供商</value>
   </data>
   <data name="PluginsNote" xml:space="preserve">
-    <value>工作区插件在 &lt;工作区&gt;/.openloop/plugins，全局插件在 %APPDATA%\OpenLoop\plugins（同名时工作区优先）。存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，工具型请点「打开目录」自己改；「添加」写进当前工作区；「卸载」把目录搬到插件回收目录（%APPDATA%\OpenLoop\plugins-trash）。挂钩与 MCP 不在这页：它们在全局的 hooks\ 与 mcp\ 目录，按工作区在 Harness 配置里启用。</value>
+    <value>插件分三类：模型（provider）型——向会话贡献一个 OpenAI 兼容的模型端点；工具（tool）型——通过一个子进程（stdio 一行 JSON）贡献会话里可调用的工具；服务（service）型——宿主按需拉起一个本地服务子进程，把它贡献为模型 provider（地址写 auto）。点「添加」选类型后填对应的清单字段。</value>
   </data>
   <data name="PluginSuffix" xml:space="preserve">
     <value>（插件）</value>
@@ -2264,6 +2321,12 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   </data>
   <data name="Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动" xml:space="preserve">
     <value>Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动</value>
+  </data>
+  <data name="LoopEntryHint" xml:space="preserve">
+    <value>打开 [Loop] 页：全部项目中关于 OpenLoop 自身迭代与演进的 Loop 会话（右键：打开活动会话 / 迭代 / 记忆账本）</value>
+  </data>
+  <data name="PuppetEntryHint" xml:space="preserve">
+    <value>打开 [Puppet] 页：各工作区的 Puppet 留言板，A(Worker) 与 I(Loop) 的 agent 在这里交流</value>
   </data>
   <data name="打开工作区路径" xml:space="preserve">
     <value>打开工作区路径</value>
@@ -3523,6 +3586,9 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   <data name="TargetCommandFileDesc" xml:space="preserve">
     <value>/tcf [路径]：不带路径打开工作区文件夹；路径可模糊（plan.md、docs/plan.md 都行），文件夹进文件夹管理器、文件按类型打开；打开后直接说要求即可</value>
   </data>
+  <data name="TargetFileAliasDesc" xml:space="preserve">
+    <value>/tcf 的同义写法：显示工作区根文件夹（同 /tcf 不带参数）</value>
+  </data>
   <data name="TargetArgHint" xml:space="preserve">
     <value>直接写路径名即可（可模糊）；Tab/回车补全，文件夹补完后接着往里写</value>
   </data>
@@ -4355,5 +4421,62 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   </data>
   <data name="AcpAgentsHint" xml:space="preserve">
     <value>每行一条：name | command args | modelPrefix（前缀可省，缺省 &lt;name&gt;/；参数含空格用双引号包住；# 开头为注释）。留空 = 沿用旧 dsh 配置折算的默认条目，通常无需修改。</value>
+  </data>
+  <data name="LedgerColId" xml:space="preserve">
+    <value>编号</value>
+  </data>
+  <data name="LedgerColAt" xml:space="preserve">
+    <value>时间</value>
+  </data>
+  <data name="LedgerColSource" xml:space="preserve">
+    <value>来源</value>
+  </data>
+  <data name="LedgerColTarget" xml:space="preserve">
+    <value>方向</value>
+  </data>
+  <data name="LedgerColObject" xml:space="preserve">
+    <value>类型</value>
+  </data>
+  <data name="LedgerColKind" xml:space="preserve">
+    <value>类别</value>
+  </data>
+  <data name="LedgerColSeverity" xml:space="preserve">
+    <value>级别</value>
+  </data>
+  <data name="LedgerColStatus" xml:space="preserve">
+    <value>状态</value>
+  </data>
+  <data name="LedgerColVerify" xml:space="preserve">
+    <value>核验</value>
+  </data>
+  <data name="LedgerColVerifyKind" xml:space="preserve">
+    <value>核验类型</value>
+  </data>
+  <data name="LedgerColVerifyGate" xml:space="preserve">
+    <value>核验门槛</value>
+  </data>
+  <data name="LedgerColVerifyVersion" xml:space="preserve">
+    <value>换版目标</value>
+  </data>
+  <data name="LedgerColTopic" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="LedgerColSummary" xml:space="preserve">
+    <value>摘要</value>
+  </data>
+  <data name="LedgerColEvidence" xml:space="preserve">
+    <value>证据</value>
+  </data>
+  <data name="LedgerColSuggestion" xml:space="preserve">
+    <value>建议</value>
+  </data>
+  <data name="LedgerColBatch" xml:space="preserve">
+    <value>批次</value>
+  </data>
+  <data name="LedgerColNote" xml:space="preserve">
+    <value>备注</value>
+  </data>
+  <data name="LedgerColEmpty" xml:space="preserve">
+    <value>没有条目</value>
   </data>
 </root>

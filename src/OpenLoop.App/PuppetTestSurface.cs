@@ -69,17 +69,40 @@ namespace OpenLoop.App
             return lines.ToArray();
         });
 
-        /// <summary>读 CheckedListBox 的行（「[x] 文本」），用来核对筛选/勾选结果。</summary>
+        /// <summary>读 CheckedListBox / AntdUI.Table 的行（「[x] 文本」），用来核对筛选/勾选结果。</summary>
         public string[] Items(string name) => OnUi(() =>
         {
             var c = Find(name);
-            if (c is not CheckedListBox list)
-                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox");
-            var rows = new string[list.Items.Count];
-            for (int i = 0; i < rows.Length; i++)
-                rows[i] = (list.GetItemChecked(i) ? "[x] " : "[ ] ") + list.Items[i];
-            return rows;
+            if (c is AntdUI.Table table)
+            {
+                var rows = table.DataSource as System.Collections.IEnumerable;
+                if (rows == null) return [];
+                var list = new List<string>();
+                foreach (var row in rows)
+                {
+                    bool selected = ReadBool(row, "Selected");
+                    string id = ReadString(row, "Id");
+                    string at = ReadString(row, "At");
+                    string summary = ReadString(row, "Summary");
+                    list.Add((selected ? "[x] " : "[ ] ") + id + " | " + at + " | " + summary);
+                }
+                return list.ToArray();
+            }
+            if (c is not CheckedListBox clb)
+                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox 或 AntdUI.Table");
+            var rows2 = new string[clb.Items.Count];
+            for (int i = 0; i < rows2.Length; i++)
+                rows2[i] = (clb.GetItemChecked(i) ? "[x] " : "[ ] ") + clb.Items[i];
+            return rows2;
         });
+
+        private static object PropValue(object target, string name)
+            => target?.GetType().GetProperty(name,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)?.GetValue(target);
+
+        private static bool ReadBool(object target, string name) => PropValue(target, name) is true;
+
+        private static string ReadString(object target, string name) => PropValue(target, name)?.ToString() ?? "";
 
         /// <summary>点按钮 / 勾选框 / 下拉框（按控件 Name，例如 btnNewSession、selEffort、btnModelProps）。</summary>
         public string Click(string name) => OnUi(() => ClickControl(Find(name)));
@@ -92,13 +115,30 @@ namespace OpenLoop.App
 
         private static string CheckOn(Control c, string name, string index, string value)
         {
-            if (c is not CheckedListBox list)
-                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox");
-            if (!int.TryParse(index, out int i) || i < 0 || i >= list.Items.Count)
-                throw new InvalidOperationException($"'{index}' 不是有效行号（0..{list.Items.Count - 1}）");
             bool v = value is not ("0" or "false" or "False");
-            list.SetItemChecked(i, v);
-            return $"row {i} -> {(list.GetItemChecked(i) ? "checked" : "unchecked")}";
+            if (c is AntdUI.Table table)
+            {
+                if (table.DataSource is not System.Collections.IList list)
+                    throw new InvalidOperationException($"'{name}' 表格没有数据源");
+                if (!int.TryParse(index, out int rowIndex) || rowIndex < 0 || rowIndex >= list.Count)
+                    throw new InvalidOperationException($"'{index}' 不是有效行号（0..{list.Count - 1}）");
+                var row = list[rowIndex];
+                var prop = row.GetType().GetProperty("Selected",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+                if (prop == null || !prop.CanWrite)
+                    throw new InvalidOperationException($"'{name}' 的行没有可写的 Selected 属性");
+                prop.SetValue(row, v);
+                var source = table.DataSource;
+                table.DataSource = null;
+                table.DataSource = source;
+                return $"row {rowIndex} -> {(v ? "checked" : "unchecked")}";
+            }
+            if (c is not CheckedListBox clb)
+                throw new InvalidOperationException($"{c.GetType().Name} '{name}' 不是 CheckedListBox 或 AntdUI.Table");
+            if (!int.TryParse(index, out int i) || i < 0 || i >= clb.Items.Count)
+                throw new InvalidOperationException($"'{index}' 不是有效行号（0..{clb.Items.Count - 1}）");
+            clb.SetItemChecked(i, v);
+            return $"row {i} -> {(clb.GetItemChecked(i) ? "checked" : "unchecked")}";
         }
 
         /// <summary>排队点一下并立刻返回（不等点击代码执行完）：专门用于会开模态窗口的按钮，随后用 close 关窗口。</summary>

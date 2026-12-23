@@ -167,6 +167,7 @@ namespace OpenLoop.App
             _btnLoop.Margin = new Padding(0, 0, 0, 2);
             _btnLoop.Click += OnLoopOverview;
         _btnLoop.MouseUp += OnLoopButtonMouseUp;
+            _tips.SetToolTip(_btnLoop, Localization.T("LoopEntryHint"));
 
             _btnPuppet.Name = "btnPuppet";
             _btnPuppet.Text = "[Puppet]";
@@ -178,6 +179,7 @@ namespace OpenLoop.App
             _btnPuppet.ForeColor = UiStyle.Muted;
             _btnPuppet.Margin = new Padding(0, 0, 0, 2);
             _btnPuppet.Click += OnPuppetOverview;
+            _tips.SetToolTip(_btnPuppet, Localization.T("PuppetEntryHint"));
 
             _leftFooter.Controls.Add(_btnLoop);
             _leftFooter.Controls.Add(_btnPuppet);

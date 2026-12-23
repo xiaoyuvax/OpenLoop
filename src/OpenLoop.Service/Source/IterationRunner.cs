@@ -635,9 +635,13 @@ namespace OpenLoop.Service.Source
         }
 
         /// <summary>失败回退：把换过的角色重新登记回旧目录再重启（先 I 后 A）。</summary>
+        /// <param name="local">
+        /// 壳内手动退回用：不依赖目标进程的 /bus/stage、/bus/restart（/bus 故障时退回也能成功，F-5a627be8），
+        /// 改为直接写更新交接单让壳的 Supervisor 装回存档并拉起，装完等新进程报到；进程没在跑就直接装回 backends。
+        /// </param>
         public static async Task<List<Iteration.Step>> RollbackAsync(
             IReadOnlyDictionary<string, VersionEntry> before, Action<string> progress,
-            CancellationToken ct = default, VersionStore store = null)
+            CancellationToken ct = default, VersionStore store = null, bool local = false)
         {
             store ??= new VersionStore();
             var steps = new List<Iteration.Step>();
@@ -652,16 +656,97 @@ namespace OpenLoop.Service.Source
             foreach (string role in roles)
             {
                 var previous = before[role];
-                var stage = await Iteration.StageAsync(role, previous.Dir, previous.Version, previous.PublishMode, ct);
-                steps.Add(stage);
-                progress?.Invoke(stage.ToString());
-                if (!stage.Ok) continue;
-
-                var restart = await Iteration.RestartAsync(role, ct);
-                steps.Add(restart);
-                progress?.Invoke(restart.ToString());
+                var step = local
+                    ? await LocalRollbackAsync(role, previous, ct, store)
+                    : await BusRollbackAsync(role, previous, ct);
+                steps.Add(step);
+                progress?.Invoke(step.ToString());
             }
             return steps;
+        }
+
+        private static async Task<Iteration.Step> BusRollbackAsync(
+            string role, VersionEntry previous, CancellationToken ct)
+        {
+            var stage = await Iteration.StageAsync(role, previous.Dir, previous.Version, previous.PublishMode, ct);
+            if (!stage.Ok) return stage;
+            return await Iteration.RestartAsync(role, ct);
+        }
+
+        /// <summary>
+        /// 不依赖 /bus JSON 的退回（F-5a627be8）：目标进程在跑就写交接单并关掉它（/bus/shutdown 只是尽力而为，
+        /// 不成就杀 pid），壳的 Supervisor 的 OnExited 看到交接单会装回 backends 再拉起；没在跑就直接装回 backends。
+        /// 最后等新 pid 报到（报的是目标版本）才算成功。
+        /// </summary>
+        private static async Task<Iteration.Step> LocalRollbackAsync(
+            string role, VersionEntry previous, CancellationToken ct, VersionStore store)
+        {
+            string name = "rollback " + role;
+            string exe = VersionStore.ExePath(previous.Dir, role);
+            if (string.IsNullOrWhiteSpace(previous.Dir) || !File.Exists(exe))
+                return new(name, false, "存档目录缺少可执行文件：" + exe);
+
+            string runDir = Path.Combine(AppContext.BaseDirectory, "backends");
+            var runtime = RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
+            bool alive = runtime is { IsAlive: true };
+            if (!alive)
+            {
+                // 没在跑：直接装回 backends 并登记，壳下一次探活会用新文件拉起
+                try
+                {
+                    string backup = Path.Combine(AppPaths.VersionsDir, role, "rollback-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                    ShellUpdate.Copy(previous.Dir, runDir, backup);
+                    store.Activate(role, previous, rememberPrevious: false);
+                    return new(name, true, $"已装回 backends（{previous.Version}，旧文件备份 {backup}）");
+                }
+                catch (Exception ex)
+                {
+                    return new(name, false, "装回 backends 失败：" + ex.Message);
+                }
+            }
+
+            int previousPid = runtime!.Pid;
+            string mode = Iteration.ProbeMode(previous.Dir, role) ?? Iteration.NormalizeMode(previous.PublishMode);
+            new UpdateRequest
+            {
+                Role = role,
+                Version = previous.Version,
+                Dir = previous.Dir,
+                Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(exe))).ToLowerInvariant(),
+                RequestedBy = "rollback",
+                At = DateTimeOffset.Now.ToString("O"),
+                PublishMode = mode
+            }.Save();
+
+            // 先礼貌地请它退出；/bus 自身故障时请求会报错（但 shutdown 回调在写响应前已触发），超时再强杀
+            try
+            {
+                using var client = new BusClient(runtime.Bus, KeyFile.ReadOrCreate(AppPaths.BusKeyPath));
+                await client.ShutdownAsync("rollback").WaitAsync(TimeSpan.FromSeconds(3), ct);
+            }
+            catch
+            {
+            }
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(8);
+            while (DateTime.UtcNow < deadline && RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role)) is { IsAlive: true })
+                await Task.Delay(200, ct);
+            if (RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role)) is { IsAlive: true } still)
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(still.Pid);
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex)
+                {
+                    return new(name, false, $"结束旧进程失败（pid {still.Pid}）：{ex.Message}");
+                }
+            }
+
+            var back = await WaitRestartedAsync(role, previousPid, TimeSpan.FromSeconds(45), ct, version: previous.Version);
+            return back.Ok
+                ? new(name, true, $"已退回 {previous.Version} 并重启（{back.Detail}）")
+                : new(name, false, back.Detail);
         }
 
         public static string RollbackFailureDetail(IReadOnlyList<Iteration.Step> steps)

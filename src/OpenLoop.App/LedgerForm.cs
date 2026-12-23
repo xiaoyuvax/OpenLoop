@@ -77,12 +77,15 @@ namespace OpenLoop.App
 
         /// <summary>全部回归核验项（不受「隐藏已核验」收窄）：筛「已核验 / 未通过」时要用它做候选。</summary>
         private readonly List<FindingEntry> _verifyAllEntries = new();
-        private readonly Dictionary<CheckedListBox, int> _anchor = new();
-        // 核验两页的空结果提示（列表区盖一层居中说明）；键是各自的 CheckedListBox
-        private readonly Dictionary<CheckedListBox, Label> _emptyHint = new();
-        // CheckOnClick=true 时右键点行会被 ListBox 当成选择改变而切换勾选：按右键前记原值，弹菜单前回滚
-        private readonly Dictionary<CheckedListBox, (int Index, bool Checked)> _rightDown = new();
-        private bool _bulkCheck;
+        private readonly Dictionary<AntdUI.Table, int> _anchor = new();
+        // 核验两页的空结果提示（列表区盖一层居中说明）；键是各自的结果表
+        private readonly Dictionary<AntdUI.Table, Label> _emptyHint = new();
+        // 每张结果表当前绑定的行（表头排序、勾选、详情都从这里取）
+        private readonly Dictionary<AntdUI.Table, List<LedgerRow>> _rows = new();
+        // 每张结果表各记一份表头排序状态（SortMode=NONE 时回到默认的落账时间倒序）
+        private readonly Dictionary<AntdUI.Table, (AntdUI.Column Column, bool Desc)> _sort = new();
+        // AntdUI.Table 没有行右键事件：靠 CellHover 记下当前悬浮行（0 = 表头）
+        private readonly Dictionary<AntdUI.Table, int> _hoverRow = new();
 
         /// <summary>右键点中的行（详情命令没有勾选时看这一行）；null = 没点到行。</summary>
         private FindingEntry _menuEntry;
@@ -180,7 +183,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>在列表所在的页面上覆一层空结果提示（不改变列表控件本身；列表有行时隐藏）。</summary>
-        private void BindEmptyHint(CheckedListBox list, TableLayoutPanel page)
+        private void BindEmptyHint(AntdUI.Table list, TableLayoutPanel page)
         {
             var hint = new Label
             {
@@ -402,9 +405,12 @@ namespace OpenLoop.App
             // 记忆类（M-）：独立一栏，不进未分诊 / 源类 / Harness 栏
             var memory = entries.Where(e => FindingTriage.IsMemory(e.Finding)).ToList();
 
-            // 核验已通过（verified）或未通过已收尾（done）的条目默认隐藏（「隐藏已核验」开）；
-            // 非视觉核验是默认类型，未打标签的都按人工核验归「人工核验」栏
+            // 核验两栏按归属分页；页签/说明的基数用整页条目（不受「隐藏已核验」影响），
+            // 与 Show 里「筛出 N / 共 M 条」的分母同一口径（F-69d7e9fa）。
             var verifyAll = entries.Where(e => e.Finding.Regression).ToList();
+            var verifyManualAll = verifyAll.Where(e => !IsPuppetVerify(e)).ToList();
+            var verifyPuppetAll = verifyAll.Where(IsPuppetVerify).ToList();
+            // 「隐藏已核验」只影响默认视图下列表里能看到哪些（_verifyManualEntries/_verifyPuppetEntries 仍按显示收窄）
             var verifyOpen = _hideVerified ? verifyAll.Where(e => !IsVerifyClosed(e)).ToList() : verifyAll;
             var verifyManual = verifyOpen.Where(e => !IsPuppetVerify(e)).ToList();
             var verifyPuppet = verifyOpen.Where(IsPuppetVerify).ToList();
@@ -438,11 +444,13 @@ namespace OpenLoop.App
                          StringComparison.OrdinalIgnoreCase));
             Show(_lstUnknown, _unknownEntries, _ => false);
             Show(_lstMemory, _memoryEntries, _ => false);
-            // 核验两页的页签标题 / 说明先定基数，Show 在其后追加「筛出 N/M」；筛清空则保持基数
-            _tabVerifyManualBase = TabText(Localization.T("人工核验"), verifyManual);
-            _tabVerifyPuppetBase = TabText(Localization.T("Puppet 核验"), verifyPuppet);
-            _hintVerifyManualBase = string.Format(Localization.T("LedgerVerifyManualHint"), verifyManual.Count);
-            _hintVerifyPuppetBase = string.Format(Localization.T("LedgerVerifyPuppetHint"), verifyPuppet.Count);
+            // 核验两页的页签标题 / 说明先定基数，Show 在其后追加「筛出 N/M」；筛清空则保持基数。
+            // 基数用整页条目（不受「隐藏已核验」收窄）：与 Show 里「筛出 N / 共 M 条」的 M 同一口径，
+            // 否则默认视图「共 92 条」、选了状态下拉变「共 355 条」，分母随筛选跳变（F-69d7e9fa）
+            _tabVerifyManualBase = TabText(Localization.T("人工核验"), verifyManualAll);
+            _tabVerifyPuppetBase = TabText(Localization.T("Puppet 核验"), verifyPuppetAll);
+            _hintVerifyManualBase = string.Format(Localization.T("LedgerVerifyManualHint"), verifyManualAll.Count);
+            _hintVerifyPuppetBase = string.Format(Localization.T("LedgerVerifyPuppetHint"), verifyPuppetAll.Count);
             Show(_lstVerifyManual, _verifyAllEntries, _ => false);
             Show(_lstVerifyPuppet, _verifyAllEntries, _ => false);
             _populated = true;
@@ -556,51 +564,175 @@ namespace OpenLoop.App
         internal static string TabText(string label, int pending, int total)
             => $"{label} {pending}/{total}";
 
-        private void Show(CheckedListBox list, List<FindingEntry> entries, Func<FindingEntry, bool> defaultCheck)
+        /// <summary>
+        /// 七栏共用同一张表：列集固定（勾选 | 编号 | 时间 | 来源 | 方向 | 类型 | 类别 | 级别 | 状态 | 核验 | 核验类型 | 核验门槛 | 换版目标 | 主题 | 摘要 | 证据 | 建议 | 批次 | 备注），
+        /// 有意义的列开表头排序；长文本列（摘要/证据/建议/备注）关省略号截断、不给排序。
+        /// </summary>
+        private void InitLedgerTable(AntdUI.Table table)
+        {
+            table.Dock = DockStyle.Fill;
+            table.Bordered = false;
+            table.VisibleHeader = true;
+            table.MultipleRows = true;
+            table.RowHeight = 30;
+            table.Font = new Font("Segoe UI", 9F);
+            table.Margin = new Padding(0);
+            table.EmptyText = Localization.T("LedgerColEmpty");
+            table.AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill;
+            table.SortModeChanged += (_, e) => OnSortModeChanged(table, e);
+            table.CheckedChanged += (_, e) => OnTableCheckedChanged(table, e);
+            table.CellHover += (_, e) => OnCellHover(table, e);
+            table.MouseUp += OnListMouseUp;
+
+            var check = new AntdUI.ColumnCheck("Selected") { Width = "42" };
+            check.SetFixed();
+            check.SetRender(r => r is true, v => v);
+            table.Columns.Add(check);
+
+            AddColumn(table, "Id", "LedgerColId", "96", true, "120");
+            AddColumn(table, "At", "LedgerColAt", "150", true, "170");
+            AddColumn(table, "Source", "LedgerColSource", "70", true, "90");
+            AddColumn(table, "Target", "LedgerColTarget", "110", true, "160");
+            AddColumn(table, "Object", "LedgerColObject", "80", true, "100");
+            AddColumn(table, "Kind", "LedgerColKind", "80", true, "110");
+            AddColumn(table, "Severity", "LedgerColSeverity", "66", true, "90");
+            AddColumn(table, "Status", "LedgerColStatus", "86", true, "110");
+            AddColumn(table, "Verify", "LedgerColVerify", "90", true, "110");
+            AddColumn(table, "VerifyKind", "LedgerColVerifyKind", "90", true, "110");
+            AddColumn(table, "VerifyGate", "LedgerColVerifyGate", "96", true, "120");
+            AddColumn(table, "VerifyVersion", "LedgerColVerifyVersion", "130", true, "200");
+            AddColumn(table, "Topic", "LedgerColTopic", "90", true, "140");
+            AddColumn(table, "Summary", "LedgerColSummary", "260", true, "480");
+            AddColumn(table, "Evidence", "LedgerColEvidence", "160", false, "320");
+            AddColumn(table, "Suggestion", "LedgerColSuggestion", "160", false, "320");
+            AddColumn(table, "Batch", "LedgerColBatch", "90", true, "140");
+            AddColumn(table, "Note", "LedgerColNote", "140", false, "300");
+
+            _rows[table] = new List<LedgerRow>();
+            _hoverRow[table] = -1;
+        }
+
+        private static void AddColumn(AntdUI.Table table, string key, string titleKey, string minWidth,
+            bool sortable, string maxWidth)
+        {
+            var column = new AntdUI.Column(key, Localization.T(titleKey))
+            {
+                MinWidth = minWidth,
+                MaxWidth = maxWidth,
+                Ellipsis = true
+            };
+            if (sortable) column.SetSortOrder(true);
+            table.Columns.Add(column);
+        }
+
+        private void Show(AntdUI.Table list, List<FindingEntry> entries, Func<FindingEntry, bool> defaultCheck)
         {
             var keep = Checked(list);
             var (query, type, status, level, kind) = FilterOf(list);
             bool verify = ReferenceEquals(list, _lstVerifyManual) || ReferenceEquals(list, _lstVerifyPuppet);
-            // 核验两栏：候选是全部回归核验项，本栏归属与「隐藏已核验」在这里收窄。
-            // 隐藏只在不指定状态时生效——否则「已核验 / 未通过」永远是空表，筛选框像是没反应。
             if (verify)
             {
                 bool puppet = ReferenceEquals(list, _lstVerifyPuppet);
                 entries = entries.Where(e => IsPuppetVerify(e) == puppet).ToList();
-                if (_hideVerified && status.Length == 0)
-                    entries = entries.Where(e => !IsVerifyClosed(e)).ToList();
             }
             int pool = entries.Count;
+            if (verify && _hideVerified && status.Length == 0)
+                entries = entries.Where(e => !IsVerifyClosed(e)).ToList();
             _anchor.Remove(list);
-            _bulkCheck = true;
-            list.BeginUpdate();
-            try
+            var rows = new List<LedgerRow>();
+            foreach (var entry in entries)
             {
-                list.Items.Clear();
-                foreach (var entry in entries)
+                if (!Matches(entry, query, type, status, level, kind)) continue;
+                rows.Add(new LedgerRow(entry, _runningVersion)
                 {
-                    if (!Matches(entry, query, type, status, level, kind)) continue;
-                    list.Items.Add(new FindingItem(entry, _runningVersion));
-                    int index = list.Items.Count - 1;
-                    list.SetItemChecked(index, _populated ? keep.Contains(entry.Finding.Id) : defaultCheck(entry));
-                }
+                    Selected = _populated ? keep.Contains(entry.Finding.Id) : defaultCheck(entry)
+                });
             }
-            finally
-            {
-                list.EndUpdate();
-                _bulkCheck = false;
-            }
+            SortRows(list, rows);
+            _rows[list] = rows;
+            _hoverRow[list] = -1;
+            Rebind(list);
             if (verify) SyncVerifyFilterState(list, pool, kind, status, query);
+        }
+
+        /// <summary>重绑表格数据：Table.DataSource 赋同一列表不会重读，先清空再赋。</summary>
+        private void Rebind(AntdUI.Table list)
+        {
+            var rows = _rows.TryGetValue(list, out var r) ? r : new List<LedgerRow>();
+            list.DataSource = null;
+            list.DataSource = rows;
+        }
+
+        private void SortRows(AntdUI.Table list, List<LedgerRow> rows)
+        {
+            if (!_sort.TryGetValue(list, out var sort) || rows.Count < 2) return;
+            var cmp = ComparerFor(sort.Column.Key);
+            if (cmp == null) return;
+            var sorted = rows.OrderBy(r => r, Comparer<LedgerRow>.Create((a, b) =>
+            {
+                int c = cmp(a, b);
+                return sort.Desc ? -c : c;
+            })).ToList();
+            rows.Clear();
+            rows.AddRange(sorted);
+        }
+
+        /// <summary>列排序比较器：时间按原始 ISO 串（UTC 序即时间序）、级别/状态按档位，其余文本忽略大小写；长文本列不给排序。</summary>
+        private static Comparison<LedgerRow> ComparerFor(string key) => key switch
+        {
+            "Id" => (a, b) => string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase),
+            "At" => (a, b) => string.Compare(a.Entry.Finding.At ?? "", b.Entry.Finding.At ?? "", StringComparison.Ordinal),
+            "Source" => (a, b) => string.Compare(a.Source, b.Source, StringComparison.OrdinalIgnoreCase),
+            "Target" => (a, b) => string.Compare(a.Target, b.Target, StringComparison.OrdinalIgnoreCase),
+            "Object" => (a, b) => string.Compare(a.Object, b.Object, StringComparison.OrdinalIgnoreCase),
+            "Kind" => (a, b) => string.Compare(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase),
+            "Severity" => (a, b) => a.SeverityRank.CompareTo(b.SeverityRank),
+            "Status" => (a, b) => a.StatusRank.CompareTo(b.StatusRank),
+            "Verify" => (a, b) => string.Compare(a.Verify, b.Verify, StringComparison.OrdinalIgnoreCase),
+            "VerifyKind" => (a, b) => string.Compare(a.VerifyKind, b.VerifyKind, StringComparison.OrdinalIgnoreCase),
+            "VerifyGate" => (a, b) => string.Compare(a.VerifyGate, b.VerifyGate, StringComparison.OrdinalIgnoreCase),
+            "VerifyVersion" => (a, b) => string.Compare(a.VerifyVersionRaw, b.VerifyVersionRaw, StringComparison.OrdinalIgnoreCase),
+            "Topic" => (a, b) => string.Compare(a.Topic, b.Topic, StringComparison.OrdinalIgnoreCase),
+            "Batch" => (a, b) => string.Compare(a.Batch, b.Batch, StringComparison.OrdinalIgnoreCase),
+            "Summary" => (a, b) => string.Compare(a.Summary, b.Summary, StringComparison.OrdinalIgnoreCase),
+            _ => null
+        };
+
+        private bool OnSortModeChanged(AntdUI.Table list, AntdUI.TableSortModeEventArgs e)
+        {
+            if (e.SortMode == AntdUI.SortMode.NONE) _sort.Remove(list);
+            else _sort[list] = (e.Column, e.SortMode == AntdUI.SortMode.DESC);
+            Show(list, EntriesOf(list), _ => false);
+            return true;
+        }
+
+        /// <summary>勾选列变了：Shift + 点击时把锚点到当前行区间一起设置（与旧 CheckedListBox 的连选同一口径）。</summary>
+        private void OnTableCheckedChanged(AntdUI.Table list, AntdUI.TableCheckEventArgs e)
+        {
+            int index = e.RowIndex - 1;
+            if (index < 0 || !_rows.TryGetValue(list, out var rows) || index >= rows.Count) return;
+            bool value = e.Value;
+            if ((ModifierKeys & Keys.Shift) == 0 || !_anchor.TryGetValue(list, out int anchor)
+                || anchor < 0 || anchor >= rows.Count || anchor == index)
+            {
+                _anchor[list] = index;
+                return;
+            }
+            int from = Math.Min(anchor, index);
+            int to = Math.Max(anchor, index);
+            for (int i = from; i <= to; i++) rows[i].Selected = value;
+            _anchor[list] = index;
+            Rebind(list);
         }
 
         /// <summary>
         /// 核验页筛选结果的可见反馈：页签计数 + 右侧说明显示「筛出 N/M」，
         /// 筛空时列表区给一句原因（分类命中 0 条 / 其它筛选命中 0 条），不再是一块看不出原因的白板。
         /// </summary>
-        private void SyncVerifyFilterState(CheckedListBox list, int pool, string kind, string status, string query)
+        private void SyncVerifyFilterState(AntdUI.Table list, int pool, string kind, string status, string query)
         {
             bool puppet = ReferenceEquals(list, _lstVerifyPuppet);
-            int shown = list.Items.Count;
+            int shown = _rows.TryGetValue(list, out var r) ? r.Count : 0;
             bool filtered = kind.Length > 0 || status.Length > 0 || query.Length > 0;
             string tabBase = puppet ? _tabVerifyPuppetBase : _tabVerifyManualBase;
             string hintBase = puppet ? _hintVerifyPuppetBase : _hintVerifyManualBase;
@@ -689,7 +821,7 @@ namespace OpenLoop.App
             combo.SelectedValue = selected;
         }
 
-        private (string Query, string Type, string Status, string Level, string Kind) FilterOf(CheckedListBox list)
+        private (string Query, string Type, string Status, string Level, string Kind) FilterOf(AntdUI.Table list)
         {
             // 核验两页用自己那一行筛选条（搜索 / 分类 / 状态），不借用未分诊页的搜索框
             var (search, type, status, level) = list == _lstSource
@@ -727,7 +859,7 @@ namespace OpenLoop.App
                 StringComparison.OrdinalIgnoreCase);
         }
 
-        private List<FindingEntry> EntriesOf(CheckedListBox list)
+        private List<FindingEntry> EntriesOf(AntdUI.Table list)
             => list == _lstSource ? _sourceEntries
                 : list == _lstHarness ? _harnessEntries
                 : list == _lstSecurity ? _securityEntries
@@ -739,28 +871,23 @@ namespace OpenLoop.App
 
         private void OnFilterChanged(object sender, EventArgs e)
         {
-            if (!_populated || _busy) return;
-            if ((sender as Control)?.Tag is not CheckedListBox list) return;
+            // 筛选只是重画列表，不写账本，不受 _busy 拦：生成候选/分诊卡住时 _busy 长期为 true，会让整个筛选行失效
+            if (!_populated) return;
+            if ((sender as Control)?.Tag is not AntdUI.Table list) return;
             Show(list, EntriesOf(list), _ => false);
         }
 
         /// <summary>全选：全部勾上；再点一次全部取消（只作用于当前筛选出来的行）。</summary>
         private void OnSelectAll(object sender, EventArgs e)
-            => SelectAll((sender as Control)?.Tag as CheckedListBox);
+            => SelectAll((sender as Control)?.Tag as AntdUI.Table);
 
-        private void SelectAll(CheckedListBox list)
+        private void SelectAll(AntdUI.Table list)
         {
-            if (list == null || list.Items.Count == 0) return;
-            bool clear = list.CheckedIndices.Count >= list.Items.Count;
-            _bulkCheck = true;
-            try
-            {
-                for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, !clear);
-            }
-            finally
-            {
-                _bulkCheck = false;
-            }
+            if (list == null || !_rows.TryGetValue(list, out var rows) || rows.Count == 0) return;
+            bool clear = rows.All(r => r.Selected);
+            foreach (var row in rows) row.Selected = !clear;
+            _anchor.Remove(list);
+            Rebind(list);
         }
 
         /// <summary>
@@ -781,7 +908,7 @@ namespace OpenLoop.App
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        private CheckedListBox ActiveList() => _tabs.SelectedIndex switch
+        private AntdUI.Table ActiveList() => _tabs.SelectedIndex switch
         {
             TabSource => _lstSource,
             TabHarness => _lstHarness,
@@ -794,9 +921,9 @@ namespace OpenLoop.App
 
         /// <summary>删除：记为 dropped 并从列表隐去；账本原文保留（findings.jsonl 只追加）。</summary>
         private void OnDelete(object sender, EventArgs e)
-            => Delete((sender as Control)?.Tag as CheckedListBox);
+            => Delete((sender as Control)?.Tag as AntdUI.Table);
 
-        private void Delete(CheckedListBox list)
+        private void Delete(AntdUI.Table list)
         {
             if (list == null) return;
             var ids = Checked(list);
@@ -816,19 +943,27 @@ namespace OpenLoop.App
         }
 
         /// <summary>列表右键菜单：把底部操作搬进菜单（入口冗余），另加「重置为未分诊」与改判分类。</summary>
+        /// <summary>
+        /// 表格右键：AntdUI.Table 没有行右键事件，用 CellHover 记下的悬浮行（0 = 表头）定位被点的条目。
+        /// 记下的是条目本身（不是行号）：定时刷新会重建行集合，行号可能已经换了内容。
+        /// </summary>
         private void OnListMouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Right || sender is not CheckedListBox list) return;
-            RestoreRightClickCheck(list);
-            // 记下右键点中的条目本身（不是行号）：定时刷新会重建列表，行号可能已经换了内容
-            int index = list.IndexFromPoint(e.Location);
-            _menuEntry = index >= 0 && index < list.Items.Count && list.Items[index] is FindingItem row
-                ? row.Entry : null;
+            if (e.Button != MouseButtons.Right || sender is not AntdUI.Table list) return;
+            _menuEntry = null;
+            if (_hoverRow.TryGetValue(list, out int hover) && hover >= 1
+                && _rows.TryGetValue(list, out var rows) && hover <= rows.Count)
+                _menuEntry = rows[hover - 1].Entry;
             ShowListMenu(list);
         }
 
+        private void OnCellHover(object sender, AntdUI.TableHoverEventArgs e)
+        {
+            if (sender is AntdUI.Table list) _hoverRow[list] = e?.RowIndex ?? -1;
+        }
+
         /// <summary>一份菜单：列表右键与页签头右键共用（页签头传当前页对应的列表）。</summary>
-        private void ShowListMenu(CheckedListBox list)
+        private void ShowListMenu(AntdUI.Table list)
         {
             if (list == null) return;
             bool harness = ReferenceEquals(list, _lstHarness);
@@ -922,7 +1057,7 @@ namespace OpenLoop.App
             }));
         }
 
-        private void OnListMenu(CheckedListBox list, string id)
+        private void OnListMenu(AntdUI.Table list, string id)
         {
             switch (id)
             {
@@ -987,7 +1122,7 @@ namespace OpenLoop.App
         /// 详情：把勾选条目（没勾选时用右键点中的那一行）的完整字段放进只读窗。
         /// 列表一行只看得到摘要前 90 字，证据/建议看不全。
         /// </summary>
-        private void ShowDetail(CheckedListBox list)
+        private void ShowDetail(AntdUI.Table list)
         {
             if (list == null) return;
             var entries = DetailEntries(list);
@@ -999,18 +1134,19 @@ namespace OpenLoop.App
             FindingDetailForm.Show(this, entries);
         }
 
-        private List<FindingEntry> DetailEntries(CheckedListBox list)
+        private List<FindingEntry> DetailEntries(AntdUI.Table list)
         {
             var entries = new List<FindingEntry>();
-            foreach (var item in list.CheckedItems)
-                if (item is FindingItem finding) entries.Add(finding.Entry);
+            if (_rows.TryGetValue(list, out var rows))
+                foreach (var row in rows)
+                    if (row.Selected) entries.Add(row.Entry);
             if (entries.Count > 0) return entries;
             if (_menuEntry != null) entries.Add(_menuEntry);
             return entries;
         }
 
         /// <summary>重置为未分诊：勾选条目写 target=unknown 回到未分诊栏重新分诊（triage 记录追加保留）。</summary>
-        private void ResetToUnknown(CheckedListBox list)
+        private void ResetToUnknown(AntdUI.Table list)
         {
             var ids = Checked(list);
             if (ids.Count == 0)
@@ -1031,7 +1167,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>手动改判分类：源码栏勾选条目转 Harness、Harness 栏转源码（triage 记录追加保留）。</summary>
-        private void Retarget(CheckedListBox list)
+        private void Retarget(AntdUI.Table list)
         {
             bool toHarness = ReferenceEquals(list, _lstSource);
             string target = toHarness ? FindingTriage.Harness : FindingTriage.Source;
@@ -1055,7 +1191,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>未分诊栏：右键直接判方向（源码 / Harness），与 AI 分诊写同一条 triage 记录。</summary>
-        private void ManualTriage(CheckedListBox list, string target)
+        private void ManualTriage(AntdUI.Table list, string target)
         {
             string label = Localization.T(target == FindingTriage.Source ? "转为源码类" : "转为Harness方案类");
             var ids = Checked(list);
@@ -1080,9 +1216,9 @@ namespace OpenLoop.App
 
         /// <summary>核验通过：收尾该核验项（status=verified, verify=passed），从两栏隐去。</summary>
         private void OnVerifyPass(object sender, EventArgs e)
-            => VerifyPass((sender as Control)?.Tag as CheckedListBox);
+            => VerifyPass((sender as Control)?.Tag as AntdUI.Table);
 
-        private void VerifyPass(CheckedListBox list)
+        private void VerifyPass(AntdUI.Table list)
         {
             var ids = Checked(list);
             if (ids.Count == 0)
@@ -1107,9 +1243,9 @@ namespace OpenLoop.App
         /// （核验项不是问题，未通过说明改动还有缺陷，回到源码栏处理）。
         /// </summary>
         private void OnVerifyFail(object sender, EventArgs e)
-            => VerifyFail((sender as Control)?.Tag as CheckedListBox);
+            => VerifyFail((sender as Control)?.Tag as AntdUI.Table);
 
-        private void VerifyFail(CheckedListBox list)
+        private void VerifyFail(AntdUI.Table list)
         {
             var ids = Checked(list);
             if (ids.Count == 0)
@@ -1158,7 +1294,7 @@ namespace OpenLoop.App
         }
 
         /// <summary>手动分类：人工 / Puppet（只改 verify，状态留在 open）。</summary>
-        private void SetVerify(CheckedListBox list, string verify)
+        private void SetVerify(AntdUI.Table list, string verify)
         {
             var ids = Checked(list);
             if (ids.Count == 0)
@@ -1249,7 +1385,7 @@ namespace OpenLoop.App
         /// <summary>
         /// 记忆类：标过期（不再纳入摘要，记录保留）/ 恢复有效。
         /// </summary>
-        private void SetMemoryStatus(CheckedListBox list, string status)
+        private void SetMemoryStatus(AntdUI.Table list, string status)
         {
             var ids = Checked(list);
             if (ids.Count == 0 && _menuEntry != null) ids.Add(_menuEntry.Finding.Id);
@@ -1269,7 +1405,7 @@ namespace OpenLoop.App
         /// 设置换版目标版本号：当前运行版本低于它时该核验项被冻结（不能核验、不能改状态，删除 = 放弃核验不受限），
         /// 换版达标后自动解冻。留空 = 清除门槛（立即恢复可核验）。
         /// </summary>
-        private void SetVerifyVersion(CheckedListBox list)
+        private void SetVerifyVersion(AntdUI.Table list)
         {
             var ids = Checked(list);
             if (ids.Count == 0)
@@ -1927,9 +2063,9 @@ async function assist(r) {
         /// 会丢掉这些条目在账本里的可见性，必须经用户确认；随「隐藏已处理」打开时一键收纳。
         /// </summary>
         private void OnCleanupDone(object sender, EventArgs e)
-            => CleanupDone((sender as Control)?.Tag as CheckedListBox);
+            => CleanupDone((sender as Control)?.Tag as AntdUI.Table);
 
-        private void CleanupDone(CheckedListBox list)
+        private void CleanupDone(AntdUI.Table list)
         {
             if (list == null) return;
             bool harness = ReferenceEquals(list, _lstHarness);
@@ -1951,78 +2087,26 @@ async function assist(r) {
             Reload();
         }
 
-        /// <summary>右键点在行上：先记下该行原勾选状态（ListBox 会把右键当成选择改变）。</summary>
-        private void OnListMouseDown(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Right || sender is not CheckedListBox list) return;
-            int index = list.IndexFromPoint(e.Location);
-            bool isChecked = index >= 0 && index < list.Items.Count && list.GetItemChecked(index);
-            _rightDown[list] = (index, isChecked);
-        }
-
-        /// <summary>右键弹菜单前把右键那一次意外切换的勾选恢复回去。</summary>
-        private void RestoreRightClickCheck(CheckedListBox list)
-        {
-            if (!_rightDown.Remove(list, out var saved)) return;
-            if (saved.Index < 0 || saved.Index >= list.Items.Count) return;
-            if (list.GetItemChecked(saved.Index) == saved.Checked) return;
-            _bulkCheck = true;
-            try
-            {
-                list.SetItemChecked(saved.Index, saved.Checked);
-            }
-            finally
-            {
-                _bulkCheck = false;
-            }
-        }
-
-        /// <summary>Shift + 点击：把上一次点过的行到当前行的勾选状态一起改掉（连选）。</summary>
-        private void OnItemCheck(object sender, ItemCheckEventArgs e)
-        {
-            if (_bulkCheck || sender is not CheckedListBox list) return;
-            if ((ModifierKeys & Keys.Shift) == 0 || !_anchor.TryGetValue(list, out int anchor))
-            {
-                _anchor[list] = e.Index;
-                return;
-            }
-            if (anchor < 0 || anchor >= list.Items.Count || anchor == e.Index)
-            {
-                _anchor[list] = e.Index;
-                return;
-            }
-
-            bool value = e.NewValue == CheckState.Checked;
-            int from = Math.Min(anchor, e.Index);
-            int to = Math.Min(Math.Max(anchor, e.Index), list.Items.Count - 1);
-            _bulkCheck = true;
-            try
-            {
-                for (int i = from; i <= to; i++)
-                    if (i != e.Index) list.SetItemChecked(i, value);
-            }
-            finally
-            {
-                _bulkCheck = false;
-            }
-            _anchor[list] = e.Index;
-        }
-
-        private static List<string> Checked(CheckedListBox list)
+        private static List<string> Checked(AntdUI.Table list, Dictionary<AntdUI.Table, List<LedgerRow>> tableRows)
         {
             var ids = new List<string>();
-            foreach (var item in list.CheckedItems)
-                if (item is FindingItem finding) ids.Add(finding.Entry.Finding.Id);
+            if (list != null && tableRows.TryGetValue(list, out var rows))
+                foreach (var row in rows)
+                    if (row.Selected) ids.Add(row.Entry.Finding.Id);
             return ids;
         }
+
+        private List<string> Checked(AntdUI.Table list) => Checked(list, _rows);
 
         private void OnRefresh(object sender, EventArgs e)
         {
             Reload();
-            Log($"已刷新：源码 {_lstSource.Items.Count} · Harness {_lstHarness.Items.Count} · 安全审查 {_lstSecurity.Items.Count}"
-                + $" · 未分诊 {_lstUnknown.Items.Count} · 记忆 {_lstMemory.Items.Count}"
-                + $" · 人工核验 {_lstVerifyManual.Items.Count} · Puppet 核验 {_lstVerifyPuppet.Items.Count}");
+            Log($"已刷新：源码 {RowCount(_lstSource)} · Harness {RowCount(_lstHarness)} · 安全审查 {RowCount(_lstSecurity)}"
+                + $" · 未分诊 {RowCount(_lstUnknown)} · 记忆 {RowCount(_lstMemory)}"
+                + $" · 人工核验 {RowCount(_lstVerifyManual)} · Puppet 核验 {RowCount(_lstVerifyPuppet)}");
         }
+
+        private int RowCount(AntdUI.Table list) => _rows.TryGetValue(list, out var rows) ? rows.Count : 0;
 
         private void OnTick(object sender, EventArgs e)
         {
@@ -2490,14 +2574,25 @@ async function assist(r) {
                     ? "开始生成候选（未勾选，按全部待处置 Harness findings）…"
                     : $"开始生成候选（{ids.Count} 条 findings）…");
                 var meta = await client.PrepareCandidateAsync(_workspace, model, _effort, ids);
-                // 准备中的占位：draft 且还没有 activation.json → 等它写完（或失败）
+                // 准备中的占位：draft 且还没有 activation.json → 等它写完（或失败）。
+                // 必须有截止时间：I 换代重启会丢掉内存里的 preparing 状态，占位永远停在 draft，
+                // 死等会让 _busy 一直为 true（按钮禁用、筛选行失效）。
+                DateTime deadline = DateTime.UtcNow.AddMinutes(10);
                 while (meta != null && meta.Status == CandidateStore.StatusDraft
                        && CandidateStore.ReadActivation(_workspace, meta.Id) == null
-                       && string.IsNullOrWhiteSpace(meta.Error))
+                       && string.IsNullOrWhiteSpace(meta.Error)
+                       && DateTime.UtcNow < deadline)
                 {
                     await Task.Delay(3000);
                     var view = await client.CandidateAsync(_workspace);
                     meta = view?.Candidates?.FirstOrDefault(c => c.Id == meta.Id) ?? view?.Meta;
+                }
+                if (meta != null && meta.Status == CandidateStore.StatusDraft
+                    && CandidateStore.ReadActivation(_workspace, meta.Id) == null
+                    && string.IsNullOrWhiteSpace(meta.Error))
+                {
+                    Log($"候选生成超时（{meta.Id} 10 分钟内没有产出 activation.json，I 可能已重启、preparing 占位作废）；可重新点「处理并生成候选集」");
+                    return;
                 }
 
                 if (meta == null)
@@ -2536,27 +2631,160 @@ async function assist(r) {
             _txtLog.AppendText($"[{DateTime.Now:HH:mm:ss}] {text}{Environment.NewLine}");
         }
 
-        private sealed class FindingItem
+        private sealed class LedgerRow
         {
-            public FindingItem(FindingEntry entry, string runningVersion)
+            public LedgerRow(FindingEntry entry, string runningVersion)
             {
                 Entry = entry;
                 RunningVersion = runningVersion ?? "";
+                if (DateTimeOffset.TryParse(entry?.Finding?.At ?? "", out var at)) AtTicks = at.UtcTicks;
             }
 
             public FindingEntry Entry { get; }
-
-            /// <summary>当前运行版本（行显示「冻结」标记用；嵌套类拿不到外部实例字段）。</summary>
             public string RunningVersion { get; }
+            public bool Selected { get; set; }
+            public long AtTicks { get; }
 
-            public override string ToString()
+            private FindingRecord F => Entry.Finding;
+
+            public string Id => F.Id ?? "";
+            public string At => FormatAt(F.At);
+            public string Source => F.Source ?? "";
+            public string Target
             {
-                var finding = Entry.Finding;
-                string summary = finding.Summary ?? "";
-                if (summary.Length > 90) summary = summary[..90] + "…";
-                if (finding.Regression)
+                get
                 {
-                    string verify = Entry.Verify switch
+                    if (FindingTriage.IsMemory(F)) return "";
+                    string target = Entry.Target ?? "";
+                    if (target.Length == 0) return "";
+                    return Entry.Triaged ? target : target + Localization.T("LedgerSelfReportedSuffix");
+                }
+            }
+            public string Object => F.Object ?? "other";
+            public string Kind => F.Kind ?? "";
+            public string Severity
+            {
+                get
+                {
+                    if (FindingTriage.IsSecurity(F))
+                    {
+                        return (F.Security ?? "").Trim().ToLowerInvariant() switch
+                        {
+                            FindingTriage.SecurityHigh => Localization.T("LedgerSecurityHigh"),
+                            FindingTriage.SecurityMedium => Localization.T("LedgerSecurityMedium"),
+                            FindingTriage.SecurityLow => Localization.T("LedgerSecurityLow"),
+                            var other => other
+                        };
+                    }
+                    return F.Severity ?? "info";
+                }
+            }
+            public int SeverityRank
+            {
+                get
+                {
+                    string grade = FindingTriage.IsSecurity(F)
+                        ? (F.Security ?? "").Trim().ToLowerInvariant()
+                        : (F.Severity ?? "info").Trim().ToLowerInvariant();
+                    return grade switch
+                    {
+                        "high" => 0,
+                        "warn" => 1,
+                        "medium" => 1,
+                        "info" => 2,
+                        "low" => 3,
+                        _ => 4
+                    };
+                }
+            }
+            public string Status
+            {
+                get
+                {
+                    if (F.Regression)
+                    {
+                        return VerifyState(Entry) switch
+                        {
+                            FindingTriage.Processing => Localization.T("核验中"),
+                            VerifyStatePassed => Localization.T("LedgerStatusVerified"),
+                            VerifyStateFailed => Localization.T("未通过"),
+                            FindingTriage.Open => Localization.T("LedgerStatusOpen"),
+                            _ => ""
+                        };
+                    }
+                    if (FindingTriage.IsMemory(F))
+                    {
+                        return Entry.Status switch
+                        {
+                            FindingTriage.Expired => Localization.T("LedgerStatusExpired"),
+                            FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
+                            _ => Localization.T("LedgerStatusActive")
+                        };
+                    }
+                    if (FindingTriage.IsSecurity(F))
+                    {
+                        return Entry.Status switch
+                        {
+                            FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
+                            FindingTriage.Done => Localization.T("LedgerStatusDone"),
+                            _ => Localization.T("LedgerStatusOpen")
+                        };
+                    }
+                    return Entry.Status switch
+                    {
+                        FindingTriage.Open => Localization.T("LedgerStatusOpen"),
+                        FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
+                        FindingTriage.Dispatched => Localization.T("LedgerStatusDispatched"),
+                        FindingTriage.Triaged => Localization.T("LedgerStatusTriaged"),
+                        FindingTriage.Done => Localization.T("LedgerStatusDone"),
+                        FindingTriage.Dropped => Localization.T("LedgerStatusDropped"),
+                        FindingTriage.Expired => Localization.T("LedgerStatusExpired"),
+                        _ => Entry.Status ?? ""
+                    };
+                }
+            }
+            public int StatusRank
+            {
+                get
+                {
+                    if (F.Regression)
+                    {
+                        return VerifyState(Entry) switch
+                        {
+                            FindingTriage.Open => 0,
+                            FindingTriage.Processing => 1,
+                            VerifyStatePassed => 2,
+                            VerifyStateFailed => 3,
+                            _ => 4
+                        };
+                    }
+                    if (FindingTriage.IsMemory(F)) return Entry.Status == FindingTriage.Expired ? 6 : 0;
+                    if (FindingTriage.IsSecurity(F))
+                        return Entry.Status switch
+                        {
+                            FindingTriage.Processing => 1,
+                            FindingTriage.Done => 5,
+                            _ => 0
+                        };
+                    return Entry.Status switch
+                    {
+                        FindingTriage.Open or null => 0,
+                        FindingTriage.Processing => 1,
+                        FindingTriage.Dispatched => 2,
+                        FindingTriage.Triaged => 3,
+                        FindingTriage.Done => 5,
+                        FindingTriage.Expired => 6,
+                        FindingTriage.Dropped => 7,
+                        _ => 8
+                    };
+                }
+            }
+            public string Verify
+            {
+                get
+                {
+                    if (!F.Regression) return "";
+                    return Entry.Verify switch
                     {
                         FindingTriage.VerifyPuppet => Localization.T("Puppet 核验"),
                         FindingTriage.VerifyManual => Localization.T("人工核验"),
@@ -2564,62 +2792,31 @@ async function assist(r) {
                         FindingTriage.VerifyFailed => Localization.T("未通过"),
                         _ => Localization.T("人工核验")
                     };
-                    string verifyStatus = Entry.Status == FindingTriage.Processing
-                        ? " · " + Localization.T("核验中") : "";
-                    // 第 1/2 轮标签：视觉核验 / 换版后核验（默认类型不显式标）
-                    string kindTag = string.Equals(Entry.VerifyKind, FindingTriage.VerifyKindVisual, StringComparison.OrdinalIgnoreCase)
-                        ? " · " + Localization.T("LedgerKindVisual") : "";
-                    // 换版目标版本号：写明要大于等于哪个版本、当前运行版本下是否可核验（换版后状态就该随之变化）；
-                    // 没设版本号但打了「换版后核验」标签的，只显示标签
-                    string gateTag = !string.IsNullOrWhiteSpace(Entry.VerifyVersion)
-                        ? " · " + GateVersionStatus(Entry.VerifyVersion, RunningVersion)
-                        : string.Equals(Entry.VerifyGate, FindingTriage.VerifyGateVersion, StringComparison.OrdinalIgnoreCase)
-                            ? " · " + Localization.T("LedgerGateVersion") : "";
-                    return $"{finding.Id} · [{Localization.T("回归")}·{verify}]{kindTag}{gateTag}{verifyStatus} · {summary}";
                 }
-                if (FindingTriage.IsMemory(finding))
-                {
-                    string memStatus = Entry.Status switch
-                    {
-                        FindingTriage.Expired => Localization.T("LedgerStatusExpired"),
-                        FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
-                        _ => Localization.T("LedgerStatusActive")
-                    };
-                    string topic = string.IsNullOrWhiteSpace(finding.Topic) ? "" : $" · {finding.Topic}";
-                    return $"{finding.Id}{topic} · [{Localization.T("记忆")}·{memStatus}] · {summary}";
-                }
-                if (FindingTriage.IsSecurity(finding))
-                {
-                    string grade = (finding.Security ?? "").Trim().ToLowerInvariant() switch
-                    {
-                        FindingTriage.SecurityHigh => Localization.T("LedgerSecurityHigh"),
-                        FindingTriage.SecurityMedium => Localization.T("LedgerSecurityMedium"),
-                        FindingTriage.SecurityLow => Localization.T("LedgerSecurityLow"),
-                        var other => other
-                    };
-                    string secStatus = Entry.Status switch
-                    {
-                        FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
-                        FindingTriage.Done => Localization.T("LedgerStatusDone"),
-                        _ => Localization.T("LedgerStatusOpen")
-                    };
-                    return $"{finding.Id} · [{Localization.T("LedgerSecurityTag")}·{grade}] · {secStatus} · {summary}";
-                }
-                string status = Entry.Status switch
-                {
-                    FindingTriage.Open => Localization.T("LedgerStatusOpen"),
-                    FindingTriage.Processing => Localization.T("LedgerStatusProcessing"),
-                    FindingTriage.Dispatched => Localization.T("LedgerStatusDispatched"),
-                    FindingTriage.Triaged => Localization.T("LedgerStatusTriaged"),
-                    FindingTriage.Done => Localization.T("LedgerStatusDone"),
-                    FindingTriage.Dropped => Localization.T("LedgerStatusDropped"),
-                    FindingTriage.Expired => Localization.T("LedgerStatusExpired"),
-                    _ => Entry.Status ?? ""
-                };
-                string direction = Entry.Triaged ? ""
-                    : string.Format(Localization.T("LedgerSelfReported"), Entry.Target ?? FindingTriage.Unknown);
-                return $"{finding.Id} · {finding.Severity ?? "info"} · {finding.Object ?? "other"}"
-                       + $" · {status}{direction} · {summary}";
+            }
+            public string VerifyKind
+                => F.Regression && string.Equals(Entry.VerifyKind, FindingTriage.VerifyKindVisual, StringComparison.OrdinalIgnoreCase)
+                    ? Localization.T("LedgerKindVisual") : "";
+            public string VerifyGate
+                => F.Regression && string.Equals(Entry.VerifyGate, FindingTriage.VerifyGateVersion, StringComparison.OrdinalIgnoreCase)
+                    ? Localization.T("LedgerGateVersion") : "";
+            public string VerifyVersion
+                => string.IsNullOrWhiteSpace(Entry.VerifyVersion) ? ""
+                    : GateVersionStatus(Entry.VerifyVersion, RunningVersion);
+            public string VerifyVersionRaw => Entry.VerifyVersion ?? "";
+            public string Topic => F.Topic ?? "";
+            public string Summary => F.Summary ?? "";
+            public string Evidence => F.Evidence ?? "";
+            public string Suggestion => F.Suggestion ?? "";
+            public string Batch => Entry.Batch ?? "";
+            public string Note => Entry.Note ?? "";
+
+            private static string FormatAt(string at)
+            {
+                if (string.IsNullOrWhiteSpace(at)) return "";
+                return DateTimeOffset.TryParse(at, out var value)
+                    ? value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                    : at;
             }
         }
     }

@@ -530,7 +530,7 @@ namespace OpenLoop.App
 
             try
             {
-                var steps = await IterationRunner.RollbackAsync(before, Log);
+                var steps = await IterationRunner.RollbackAsync(before, Log, local: true);
                 if (steps.Count > 0 && steps.All(s => s.Ok))
                 {
                     // 下一轮把这两个角色当「未发布」，重编当前源码版本；被退回的 I 可能是旧版，只能改共享基准

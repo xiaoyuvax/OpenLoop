@@ -23,6 +23,9 @@ namespace OpenLoop.App.Tests
         [InlineData("/agentsmd g")]
         [InlineData("/puppet c")]
         [InlineData("/tcf ")]
+        [InlineData("/. ")]
+        [InlineData("/dir ")]
+        [InlineData("/ls ")]
         public void Argument_is_suggested_once_typed_or_for_tcf(string text)
         {
             Assert.True(CommandArgs.Detect(text, out _));

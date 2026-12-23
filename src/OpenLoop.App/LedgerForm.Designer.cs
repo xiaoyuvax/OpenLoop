@@ -55,10 +55,10 @@ namespace OpenLoop.App
         private AntdUI.Select _cboLevelHarness;
         private AntdUI.Select _cboLevelSecurity;
         private AntdUI.Select _cboLevelUnknown;
-        private CheckedListBox _lstSource;
-        private CheckedListBox _lstHarness;
-        private CheckedListBox _lstSecurity;
-        private CheckedListBox _lstUnknown;
+        private AntdUI.Table _lstSource;
+        private AntdUI.Table _lstHarness;
+        private AntdUI.Table _lstSecurity;
+        private AntdUI.Table _lstUnknown;
         private TableLayoutPanel _barSource;
         private TableLayoutPanel _barHarness;
         private TableLayoutPanel _barSecurity;
@@ -106,8 +106,8 @@ namespace OpenLoop.App
         private AntdUI.Input _txtSearchVerifyPuppet;
         private AntdUI.Select _cboStatusVerifyManual;
         private AntdUI.Select _cboStatusVerifyPuppet;
-        private CheckedListBox _lstVerifyManual;
-        private CheckedListBox _lstVerifyPuppet;
+        private AntdUI.Table _lstVerifyManual;
+        private AntdUI.Table _lstVerifyPuppet;
         private TableLayoutPanel _barVerifyManual;
         private TableLayoutPanel _barVerifyPuppet;
         private FlowLayoutPanel _groupVerifyManualLeft;
@@ -134,7 +134,7 @@ namespace OpenLoop.App
         private FlowLayoutPanel _filterMemory;
         private AntdUI.Input _txtSearchMemory;
         private AntdUI.Select _cboStatusMemory;
-        private CheckedListBox _lstMemory;
+        private AntdUI.Table _lstMemory;
         private TableLayoutPanel _barMemory;
         private FlowLayoutPanel _groupMemoryLeft;
         private FlowLayoutPanel _groupMemoryRight;
@@ -192,8 +192,8 @@ namespace OpenLoop.App
             _txtSearchVerifyPuppet = new AntdUI.Input();
             _cboStatusVerifyManual = new AntdUI.Select();
             _cboStatusVerifyPuppet = new AntdUI.Select();
-            _lstVerifyManual = new CheckedListBox();
-            _lstVerifyPuppet = new CheckedListBox();
+            _lstVerifyManual = new AntdUI.Table();
+            _lstVerifyPuppet = new AntdUI.Table();
             _barVerifyManual = new TableLayoutPanel();
             _barVerifyPuppet = new TableLayoutPanel();
             _groupVerifyManualLeft = new FlowLayoutPanel();
@@ -220,7 +220,7 @@ namespace OpenLoop.App
             _filterMemory = new FlowLayoutPanel();
             _txtSearchMemory = new AntdUI.Input();
             _cboStatusMemory = new AntdUI.Select();
-            _lstMemory = new CheckedListBox();
+            _lstMemory = new AntdUI.Table();
             _barMemory = new TableLayoutPanel();
             _groupMemoryLeft = new FlowLayoutPanel();
             _groupMemoryRight = new FlowLayoutPanel();
@@ -251,10 +251,10 @@ namespace OpenLoop.App
             _cboLevelHarness = new AntdUI.Select();
             _cboLevelSecurity = new AntdUI.Select();
             _cboLevelUnknown = new AntdUI.Select();
-            _lstSource = new CheckedListBox();
-            _lstHarness = new CheckedListBox();
-            _lstSecurity = new CheckedListBox();
-            _lstUnknown = new CheckedListBox();
+            _lstSource = new AntdUI.Table();
+            _lstHarness = new AntdUI.Table();
+            _lstSecurity = new AntdUI.Table();
+            _lstUnknown = new AntdUI.Table();
             _barSource = new TableLayoutPanel();
             _barHarness = new TableLayoutPanel();
             _barSecurity = new TableLayoutPanel();
@@ -798,17 +798,6 @@ namespace OpenLoop.App
                     : list == _lstHarness ? "lstHarness"
                     : list == _lstSecurity ? "lstSecurity"
                     : "lstUnknown";
-                list.IntegralHeight = false;
-                // 点行任意位置即切换勾选：默认 false 时要先点一下选中、再点一次才切换
-                list.CheckOnClick = true;
-                // CheckedListBox 只支持 SelectionMode.One（设 MultiExtended 直接抛异常，整个窗体建不起来）；
-                // Shift 连选由 OnItemCheck 按勾选状态做区间勾选，不依赖行多选。
-                list.Font = new Font("Segoe UI", 9F);
-                list.BorderStyle = BorderStyle.FixedSingle;
-                list.Margin = new Padding(0);
-                list.ItemCheck += OnItemCheck;
-                list.MouseDown += OnListMouseDown;
-                list.MouseUp += OnListMouseUp;
             }
 
             // 底部操作条：贴列表左右边界各一组。左组 = 次要操作与状态（全选 / 删除 / 隐藏已处理 / 清理已处理 / 刷新状态），
@@ -1118,14 +1107,6 @@ namespace OpenLoop.App
 
             _lstMemory.Dock = DockStyle.Fill;
             _lstMemory.Name = "lstMemory";
-            _lstMemory.IntegralHeight = false;
-            _lstMemory.CheckOnClick = true;
-            _lstMemory.Font = new Font("Segoe UI", 9F);
-            _lstMemory.BorderStyle = BorderStyle.FixedSingle;
-            _lstMemory.Margin = new Padding(0);
-            _lstMemory.ItemCheck += OnItemCheck;
-            _lstMemory.MouseDown += OnListMouseDown;
-            _lstMemory.MouseUp += OnListMouseUp;
 
             _barMemory.Dock = DockStyle.Fill;
             _barMemory.ColumnCount = 3;
@@ -1213,9 +1194,9 @@ namespace OpenLoop.App
 
             Controls.Add(_root);
 
-            // 选中行自绘：浅/深蓝底 + 正常前景字，蓝底黑字看不清的问题全局修掉（全部账本栏同一口径）。
+            // 七栏共用同一套表格列、排序与勾选行为（与「会话」页 AntdUI.Table 同一套路）
             foreach (var list in new[] { _lstSource, _lstHarness, _lstSecurity, _lstUnknown, _lstVerifyManual, _lstVerifyPuppet, _lstMemory })
-                UiStyle.ApplyCheckList(list);
+                InitLedgerTable(list);
 
             ResumeLayout(false);
         }
@@ -1257,7 +1238,7 @@ namespace OpenLoop.App
         }
 
         private void BuildVerifyPage(
-            AntdUI.TabPage tab, TableLayoutPanel page, AntdUI.Label hint, CheckedListBox list,
+            AntdUI.TabPage tab, TableLayoutPanel page, AntdUI.Label hint, AntdUI.Table list,
             FlowLayoutPanel filter, AntdUI.Input search, AntdUI.Select status, bool puppet,
             TableLayoutPanel bar, FlowLayoutPanel left, FlowLayoutPanel right,
             AntdUI.Button selectAll, AntdUI.Button delete, AntdUI.Button pass,
@@ -1373,15 +1354,6 @@ namespace OpenLoop.App
 
             list.Dock = DockStyle.Fill;
             list.Name = prefix + "List";
-            list.IntegralHeight = false;
-            // 点行任意位置即切换勾选（与三栏同一口径）
-            list.CheckOnClick = true;
-            list.Font = new Font("Segoe UI", 9F);
-            list.BorderStyle = BorderStyle.FixedSingle;
-            list.Margin = new Padding(0);
-            list.ItemCheck += OnItemCheck;
-            list.MouseDown += OnListMouseDown;
-            list.MouseUp += OnListMouseUp;
 
             bar.Dock = DockStyle.Fill;
             bar.ColumnCount = 3;

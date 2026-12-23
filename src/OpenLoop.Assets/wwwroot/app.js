@@ -454,9 +454,26 @@ const EN = {
   "全局 ": "Global ",
   "还没有插件": "No plugins yet",
   "编辑": "Edit",
-  "存盘即生效，会话里的提供商下拉几秒内自己补上。「编辑」只改 provider 型插件的地址与密钥，": "Saved changes apply at once and the provider dropdown picks them up within seconds. \"Edit\" only changes the URL and key of provider plugins;",
-  "工具/MCP 型插件的清单自己去目录里改；「卸载」把整个目录移进回收目录，可捞回。": "change the manifest of tool/MCP plugins in their directory; \"Uninstall\" moves the whole directory to a recycle folder and can be restored.",
-  "同名插件工作区优先，全局新插件点「添加」时写进当前工作区。": "Workspace plugins win over same-name global ones; \"Add\" writes new plugins into the current workspace.",
+  "插件分三类：模型（provider）型——向会话贡献一个 OpenAI 兼容的模型端点；工具（tool）型——通过一个子进程（stdio 一行 JSON）贡献会话里可调用的工具；服务（service）型——宿主按需拉起一个本地服务子进程，把它贡献为模型 provider（地址写 auto）。点「添加」选类型后填对应的清单字段。": "Plugins come in three kinds: model (provider) plugins contribute an OpenAI-compatible model endpoint to sessions; tool plugins contribute tools callable in a session through a subprocess (stdio, one JSON per line); service plugins start a local service subprocess on demand and contribute it as a model provider (baseUrl set to auto). Click \"Add\", pick a kind, and fill in the matching manifest fields.",
+  "模型型（provider）": "Model (provider)",
+  "工具型（tool）": "Tool",
+  "服务型（service）": "Service",
+  "添加工具型插件": "Add tool plugin",
+  "添加服务型插件": "Add service plugin",
+  "启动命令，例如 node": "Launch command, e.g. node",
+  "本地服务启动命令，例如 node": "Local service launch command, e.g. node",
+  "会新建目录：{0}。工具型插件靠一个子进程（stdio 一行 JSON）向会话贡献工具；清单写 entry.command 与 contributions.tools[0]。": "Creates a new directory: {0}. A tool plugin contributes tools through a subprocess (stdio, one JSON per line); the manifest writes entry.command and contributions.tools[0].",
+  "会新建目录：{0}。服务型插件由宿主按需拉起本地服务子进程（service），provider 的 baseUrl 写 auto 即用它的地址。": "Creates a new directory: {0}. A service plugin is started on demand by the host (service); a provider with baseUrl set to auto uses its address.",
+  "清单声明了 {0} 个模型；这里只改这一类字段，密钥留空表示不动现有 key.txt。「{1}」写进清单时会展开成清单所在目录。": "The manifest declares {0} models; this page only changes this kind's fields. A blank key keeps the existing key.txt. \"{1}\" expands to the manifest's directory when written.",
+  "地址正则": "URL pattern",
+  "从 stdout 每行里提取服务地址的正则": "Regex that extracts the service URL from each stdout line",
+  "工具名": "Tool name",
+  "工具描述": "Tool description",
+  "参数提示": "Param hints",
+  "只读工具": "Read-only tool",
+  "工具名，例如 Echo": "Tool name, e.g. Echo",
+  "给模型看的工具说明": "Tool description shown to the model",
+  "参数提示，例如 text: string（要回显的文本）": "Param hints, e.g. text: string (text to echo)",
   "挂钩": "Hooks",
   "安装目录": "Install folder",
   "还没有挂钩": "No hooks yet",
@@ -494,6 +511,11 @@ const EN = {
   "写入同目录 key.txt；留空表示不改": "Written to key.txt in the same directory; blank keeps it unchanged",
   "写入同目录 key.txt，可留空": "Written to key.txt in the same directory; can be blank",
   "只建 provider 贡献，模型清单靠 ModelsUrl 自动发现。": "Only the provider contribution is created; the model list comes from ModelsUrl discovery.",
+  "模型型插件向会话贡献一个 OpenAI 兼容的模型端点；模型清单靠 ModelsUrl 自动发现。": "A model plugin contributes an OpenAI-compatible model endpoint to sessions; the model list comes from ModelsUrl discovery.",
+  "工具型插件靠一个子进程（stdio 一行 JSON）向会话贡献工具；清单写 entry.command 与 contributions.tools[0]。": "A tool plugin contributes tools through a subprocess (stdio, one JSON per line); the manifest writes entry.command and contributions.tools[0].",
+  "服务型插件由宿主按需拉起本地服务子进程（service），provider 的 baseUrl 写 auto 即用它的地址。": "A service plugin is started on demand by the host (service); a provider with baseUrl set to auto uses its address.",
+  "auto：用本插件 service 的地址": "auto: use this plugin's service address",
+  "一行一个参数": "One argument per line",
   "模型属性": "Model properties",
   "确定": "OK",
   "显示名称（留空沿用模型 id）": "Display name (blank keeps the model id)",
@@ -606,6 +628,8 @@ const EN = {
   "记忆账本里的「删除」与「清理已处理」只把条目标记为已放弃（dropped）并从列表隐去，findings.jsonl 与 triage.jsonl 的原文仍在增长。": "Delete and clean up done in the problem ledger only mark entries as dropped and hide them; the originals in findings.jsonl and triage.jsonl keep growing.",
   "这里的清理会把 dropped 条目的原文整行删掉，账本文件同步变小；删掉不可恢复。": "Cleaning here removes the dropped lines entirely, so the ledger files actually shrink; this cannot be undone.",
   "改进此页（点目标控件；再点本按钮 = 改进整页）": "Improve this page (click a control; click this button again = whole page)",
+  "打开 [Loop] 页：全部项目中关于 OpenLoop 自身迭代与演进的 Loop 会话（右键：打开活动会话 / 迭代 / 记忆账本）": "Open the [Loop] page: Loop sessions about OpenLoop's own iteration and evolution across all projects (right-click: active sessions / iterate / memory ledger)",
+  "打开 [Puppet] 页：各工作区的 Puppet 留言板，A(Worker) 与 I(Loop) 的 agent 在这里交流": "Open the [Puppet] page: the Puppet message board of each workspace, where agents of A (Worker) and I (Loop) talk",
   "点击要改进的控件；不需要指定控件时，再次点击「改进此页」按钮 = 改进整个页面；Esc 取消": "Click the control to improve; to improve the whole page instead, click the Improve button again; Esc cancels",
   "已起改进会话，接下来描述你的意见即可": "Improve session started; describe what you want changed",
   "改进此页失败：": "Improve this page failed: ",
@@ -738,6 +762,19 @@ const EN = {
   "摘要": "Summary",
   "证据": "Evidence",
   "建议": "Suggestion",
+  "编号": "ID",
+  "时间": "Time",
+  "来源": "From",
+  "方向": "Target",
+  "类型": "Type",
+  "类别": "Kind",
+  "级别": "Severity",
+  "核验": "Check",
+  "核验类型": "Check kind",
+  "核验门槛": "Release gate",
+  "换版目标": "Target version",
+  "批次": "Batch",
+  "备注": "Note",
   "读取账本失败：": "Cannot read ledger: ",
   "没有勾选条目": "Nothing selected",
   "跳过被冻结的 {n} 条（换版目标未达标）": "Skipped {n} frozen entries (target version not reached)",
@@ -888,7 +925,7 @@ function usePoll(run, delay, enabled, deps = []) {
 
 // 与 WinForms 的 SessionView.TryRunCommand 同一组命令：Web 能真正执行的由 SessionPage 分流，
 // 其余（旁路 / 分叉 / 工作区初始化 / 编辑器类）明确回绝，别把「/命令」当正文发给模型
-const SHELL_COMMANDS = ['/btw', '/sysprompt', '/agentsmd', '/tcf'];
+const SHELL_COMMANDS = ['/btw', '/sysprompt', '/agentsmd', '/tcf', '/.', '/dir', '/ls'];
 const commandOf = text => {
   const m = /^(\S+)(?:\s|$)/.exec(text || '');
   return m ? m[1].toLowerCase() : '';
@@ -1616,12 +1653,14 @@ function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], projec
         h(Dropdown, { trigger: ['contextMenu'], menu: loopMenu },
           h(Button, {
             block: true, type: 'text', className: 'ol-foot-btn',
+            title: t('打开 [Loop] 页：全部项目中关于 OpenLoop 自身迭代与演进的 Loop 会话（右键：打开活动会话 / 迭代 / 记忆账本）'),
             style: { height: 34, padding: '0 12px', justifyContent: 'flex-start', textAlign: 'left', color: 'var(--ol-muted)' },
             onClick: () => setProject(LOOP_TAG)
           }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
             h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: 'var(--ol-loop)', flex: 'none' } }), '[Loop]'))),
         h(Button, {
           block: true, type: 'text', className: 'ol-foot-btn',
+          title: t('打开 [Puppet] 页：各工作区的 Puppet 留言板，A(Worker) 与 I(Loop) 的 agent 在这里交流'),
           style: { height: 34, padding: '0 12px', justifyContent: 'flex-start', textAlign: 'left', color: 'var(--ol-muted)' },
           onClick: () => setProject(PUPPET_TAG)
         }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
@@ -4505,10 +4544,10 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       }
       return loopAppRequestCommand(request);
     }
-    // /tcf [路径] [要求]：不带路径=工作区文件夹；命中文件按扩展名开编辑器；/tcf bot（Bot 形态）=Bot 历史
-    if (command === '/tcf') {
-      const rest = value.slice(4).trim();
-      if (snapshot?.mode === 'bot' && rest.toLowerCase() === 'bot') {
+    // /tcf [路径] [要求]（同义写法 /. /dir /ls）：不带路径=工作区文件夹；命中文件按扩展名开编辑器；/tcf bot（Bot 形态）=Bot 历史
+    if (command === '/tcf' || command === '/.' || command === '/dir' || command === '/ls') {
+      const rest = value.slice(command.length).trim();
+      if (snapshot?.mode === 'bot' && command === '/tcf' && rest.toLowerCase() === 'bot') {
         setText('');
         const ok = await openTargetPanel('botsessions', '');
         if (ok) message.success(t('目标面板已打开'));
@@ -4553,7 +4592,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
       if (!request) { message.success(t('目标面板已打开')); return; }
       sendText = request;
     }
-    if (SHELL_COMMANDS.includes(command) && !['/tcf', '/sysprompt', '/agentsmd'].includes(command)) {
+    if (SHELL_COMMANDS.includes(command) && !['/tcf', '/sysprompt', '/agentsmd', '/.', '/dir', '/ls'].includes(command)) {
       return message.warning(tf('{command} 是 WinForms 壳的命令，Web 壳暂不支持；请在 WinForms 壳里用', { command }));
     }
     if (!sendText && !files.length) {
@@ -5839,40 +5878,103 @@ function LedgerModal({ open, workspace, initialTab, onClose }) {
       return false;
     }).length })));
 
-  const rows = filteredEntries.map(e => {
-    const level = e.isSecurityEntry ? (e.security || 'medium') : (e.severity || 'info');
-    const levelColor = { high: '#ff4d4f', medium: '#faad14', warn: '#faad14', low: '#1677ff', info: '#8c8c8c' }[level] || '#8c8c8c';
-    const frozen = e.regression && e.frozen;
-    return h('div', {
-      key: e.id,
-      style: {
-        display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 8px',
-        borderBottom: '1px solid var(--ol-border)', fontSize: 12.5, lineHeight: 1.5,
-        background: picked[e.id] ? 'rgba(22,119,255,.07)' : undefined
-      }
+  const levelOf = e => e.isSecurityEntry ? (e.security || 'medium') : (e.severity || 'info');
+  const levelColor = level => ({ high: '#ff4d4f', medium: '#faad14', warn: '#faad14', low: '#1677ff', info: '#8c8c8c' }[level] || '#8c8c8c');
+  const verifyText = e => ({ puppet: t('Puppet 核验'), manual: t('人工核验'), passed: t('已通过'), failed: t('未通过') }[e.verify] || t('人工核验'));
+  const ledgerColumns = [
+    {
+      key: 'pick', width: 36,
+      render: (_, e) => h(Checkbox, { checked: !!picked[e.id], onChange: ev => togglePick(e.id, ev.target.checked) })
     },
-      h(Checkbox, { checked: !!picked[e.id], onChange: ev => togglePick(e.id, ev.target.checked) }),
-      h('div', { style: { flex: 1, minWidth: 0, cursor: 'pointer' }, onClick: () => setDetail(ledgerEntryText([e])) },
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 } },
-          h('span', { style: { fontFamily: 'Consolas, monospace', fontWeight: 600 } }, e.id),
-          h(Tag, { color: levelColor, style: { marginInlineEnd: 0 } }, level),
-          e.objectKind ? h(Tag, { color: 'default', style: { marginInlineEnd: 0 } }, e.objectKind) : null,
-          e.effectiveTarget ? h(Tag, { color: e.triaged ? 'blue' : 'default', style: { marginInlineEnd: 0 } }, t(e.effectiveTarget)) : null,
-          h(Tag, { color: e.status === 'done' || e.regression && e.verifyClosed ? 'green' : e.status === 'processing' ? 'processing' : 'default', style: { marginInlineEnd: 0 } }, ledgerStatusText(e)),
-          e.verifyVersion ? h(Tag, { color: frozen ? '#ff4d4f' : 'gold', style: { marginInlineEnd: 0 } }, '≥ v' + e.verifyVersion + (frozen ? ' · ' + t('冻结') : '')) : null,
-          e.verifyKind === 'visual' ? h(Tag, { style: { marginInlineEnd: 0 } }, t('视觉核验')) : null,
-          e.verifyGate === 'versiongate' ? h(Tag, { style: { marginInlineEnd: 0 } }, t('换版后核验')) : null,
-          h('span', { style: { color: 'var(--ol-muted)', marginLeft: 'auto' } }, e.at || '')),
-        h('div', { style: { marginTop: 2, wordBreak: 'break-word' } }, e.summary || ''),
-        e.note ? h(Muted, { style: { display: 'block' } }, e.note) : null));
-  });
+    {
+      title: t('编号'), dataIndex: 'id', width: 110,
+      sorter: (a, b) => (a.id || '').localeCompare(b.id || ''),
+      render: v => h('span', { style: { fontFamily: 'Consolas, monospace', fontWeight: 600, cursor: 'pointer' }, onClick: () => setDetail(ledgerEntryText([filteredEntries.find(x => x.id === v) || { id: v }])) }, v)
+    },
+    {
+      title: t('时间'), dataIndex: 'at', width: 150,
+      sorter: (a, b) => (a.at || '').localeCompare(b.at || ''),
+      render: v => v || ''
+    },
+    {
+      title: t('来源'), dataIndex: 'source', width: 70,
+      sorter: (a, b) => (a.source || '').localeCompare(b.source || ''),
+      render: v => v || ''
+    },
+    {
+      title: t('方向'), width: 120,
+      sorter: (a, b) => (a.effectiveTarget || '').localeCompare(b.effectiveTarget || ''),
+      render: (_, e) => e.effectiveTarget
+        ? h(Tag, { color: e.triaged ? 'blue' : 'default', style: { marginInlineEnd: 0 } },
+            t(e.effectiveTarget) + (e.triaged ? '' : t('（自报）')))
+        : ''
+    },
+    {
+      title: t('类型'), dataIndex: 'objectKind', width: 80,
+      sorter: (a, b) => (a.objectKind || 'other').localeCompare(b.objectKind || 'other'),
+      render: v => v || 'other'
+    },
+    {
+      title: t('类别'), dataIndex: 'kind', width: 80,
+      sorter: (a, b) => (a.kind || '').localeCompare(b.kind || ''),
+      render: v => v || ''
+    },
+    {
+      title: t('级别'), width: 80,
+      sorter: (a, b) => levelOf(a).localeCompare(levelOf(b)),
+      render: (_, e) => h(Tag, { color: levelColor(levelOf(e)), style: { marginInlineEnd: 0 } }, levelOf(e))
+    },
+    {
+      title: t('状态'), width: 90,
+      sorter: (a, b) => ledgerStatusText(a).localeCompare(ledgerStatusText(b)),
+      render: (_, e) => h(Tag, { color: e.status === 'done' || e.regression && e.verifyClosed ? 'green' : e.status === 'processing' ? 'processing' : 'default', style: { marginInlineEnd: 0 } }, ledgerStatusText(e))
+    },
+    {
+      title: t('核验'), width: 90,
+      sorter: (a, b) => (a.regression ? verifyText(a) : '').localeCompare(b.regression ? verifyText(b) : ''),
+      render: (_, e) => e.regression ? verifyText(e) : ''
+    },
+    {
+      title: t('核验类型'), width: 90,
+      sorter: (a, b) => (a.verifyKind || '').localeCompare(b.verifyKind || ''),
+      render: (_, e) => e.verifyKind === 'visual' ? t('视觉核验') : ''
+    },
+    {
+      title: t('核验门槛'), width: 100,
+      sorter: (a, b) => (a.verifyGate || '').localeCompare(b.verifyGate || ''),
+      render: (_, e) => e.verifyGate === 'versiongate' ? t('换版后核验') : ''
+    },
+    {
+      title: t('换版目标'), width: 110,
+      sorter: (a, b) => (a.verifyVersion || '').localeCompare(b.verifyVersion || ''),
+      render: (_, e) => e.verifyVersion
+        ? h(Tag, { color: e.regression && e.frozen ? '#ff4d4f' : 'gold', style: { marginInlineEnd: 0 } }, '≥ v' + e.verifyVersion + (e.regression && e.frozen ? ' · ' + t('冻结') : ''))
+        : ''
+    },
+    {
+      title: t('主题'), dataIndex: 'topic', width: 90,
+      sorter: (a, b) => (a.topic || '').localeCompare(b.topic || ''),
+      render: v => v || ''
+    },
+    { title: t('摘要'), dataIndex: 'summary', width: 260, ellipsis: true, sorter: (a, b) => (a.summary || '').localeCompare(b.summary || '') },
+    { title: t('证据'), dataIndex: 'evidence', width: 200, ellipsis: true },
+    { title: t('建议'), dataIndex: 'suggestion', width: 200, ellipsis: true },
+    { title: t('批次'), dataIndex: 'batch', width: 90, sorter: (a, b) => (a.batch || '').localeCompare(b.batch || ''), render: v => v || '' },
+    { title: t('备注'), dataIndex: 'note', width: 180, ellipsis: true, render: v => v || '' }
+  ];
 
   const tabContent = h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
     filterBar,
-    h('div', { className: 'ol-scroll', style: { flex: 1, minHeight: 0, border: '1px solid var(--ol-border)', borderRadius: 6, overflow: 'auto' } },
-      loading && !view ? h('div', { style: { padding: 24, textAlign: 'center' } }, h(Muted, null, t('读取中…')))
-        : rows.length === 0 ? h('div', { style: { padding: 24, textAlign: 'center' } }, h(Muted, null, t('没有条目')))
-        : rows),
+    h('div', { style: { flex: 1, minHeight: 0, border: '1px solid var(--ol-border)', borderRadius: 6, overflow: 'auto' } },
+      loading && !view
+        ? h('div', { style: { padding: 24, textAlign: 'center' } }, h(Muted, null, t('读取中…')))
+        : h(Table, {
+            size: 'small', rowKey: 'id', pagination: false,
+            columns: ledgerColumns, dataSource: filteredEntries,
+            scroll: { x: 2400 },
+            locale: { emptyText: t('没有条目') },
+            onRow: e => ({ onDoubleClick: () => setDetail(ledgerEntryText([e])) })
+          })),
     toolbar);
 
   const dialogEl = dialog ? h(Modal, {
@@ -6808,15 +6910,20 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
     } catch (e) { message.error(t('安装失败：') + e.message); }
   };
 
-  const blankPlugin = () => ({
-    directory: '', id: '', name: '', baseUrl: '', modelsUrl: '', modelPrefix: '', key: '', models: 0
+  const blankPlugin = type => ({
+    type, directory: '', id: '', name: '', baseUrl: '', modelsUrl: '', modelPrefix: '', key: '', models: 0,
+    command: '', args: '', timeoutMs: type === 'tool' ? 60000 : 15000, urlPattern: '',
+    toolName: '', toolDescription: '', toolParams: '', toolReadOnly: false
   });
 
   const savePlugin = async () => {
     if (!pluginDraft) return;
     if (!(pluginDraft.id || '').trim()) return message.warning(t('插件 id 不能为空'));
     try {
-      await post('/api/settings/plugins', { ...pluginDraft, workspace });
+      const args = typeof pluginDraft.args === 'string'
+        ? pluginDraft.args.split('\n').map(s => s.trim()).filter(Boolean)
+        : pluginDraft.args;
+      await post('/api/settings/plugins', { ...pluginDraft, args, workspace });
       message.success(t('已保存，会话里的提供商下拉重开一次就能看到新模型'));
       setPluginDraft(null);
       await loadPlugins();
@@ -7239,7 +7346,17 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
           t('全局 ') + (plugins.globalRoot || '')))),
     h(SettingRow, { key: 'actions', label: '' },
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-        h(Button, { onClick: () => setPluginDraft(blankPlugin()) }, t('添加')),
+        h(Dropdown, {
+          trigger: ['click'],
+          menu: {
+            items: [
+              { key: 'provider', label: t('模型型（provider）') },
+              { key: 'tool', label: t('工具型（tool）') },
+              { key: 'service', label: t('服务型（service）') }
+            ],
+            onClick: ({ key }) => setPluginDraft(blankPlugin(key))
+          }
+        }, h(Button, null, t('添加'))),
         h(Button, { onClick: loadPlugins }, t('刷新')))),
     h('div', {
       className: 'ol-scroll',
@@ -7270,11 +7387,15 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
                 [row.kind, row.version, row.baseUrl].filter(Boolean).join(' · ') || row.directory)),
             h(Button, {
               size: 'small',
-              disabled: !row.providers,
               onClick: () => setPluginDraft({
+                type: row.type || 'provider',
                 directory: row.directory, id: row.id, name: row.name,
                 baseUrl: row.baseUrl || '', modelsUrl: row.modelsUrl || '',
-                modelPrefix: row.modelPrefix || '', key: '', models: row.models || 0
+                modelPrefix: row.modelPrefix || '', key: '', models: row.models || 0,
+                command: row.command || '', args: row.args || [], timeoutMs: row.timeoutMs || 0,
+                urlPattern: row.urlPattern || '', toolName: row.toolName || '',
+                toolDescription: row.toolDescription || '', toolParams: row.toolParams || '',
+                toolReadOnly: !!row.toolReadOnly
               })
             }, t('编辑')),
             h(Button, { size: 'small', danger: true, onClick: () => removePlugin(row) }, t('卸载')))))),
@@ -7365,40 +7486,85 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
       h(Button, { style: { width: 84, height: 34 }, onClick: onClose }, t('取消')),
       h(Button, { type: 'primary', loading: busy, style: { width: 92, height: 34 }, onClick: save }, t('保存'))),
     h(Modal, {
-      open: pluginDraft != null, title: pluginDraft?.directory ? t('编辑插件') : t('添加插件'),
+      open: pluginDraft != null,
+      title: pluginDraft?.directory
+        ? t('编辑插件')
+        : t(pluginDraft?.type === 'tool' ? '添加工具型插件' : pluginDraft?.type === 'service' ? '添加服务型插件' : '添加插件'),
       okText: t('保存'), cancelText: t('取消'), width: 560,
       onOk: savePlugin, onCancel: () => setPluginDraft(null)
     },
       pluginDraft ? h('div', { style: { display: 'grid', gap: 10, paddingTop: 8 } },
         h(Muted, null, pluginDraft.directory || t('会写进当前工作区的插件目录（没有工作区就写全局）')),
+        h(Muted, null, t(pluginDraft.type === 'tool'
+          ? '工具型插件靠一个子进程（stdio 一行 JSON）向会话贡献工具；清单写 entry.command 与 contributions.tools[0]。'
+          : pluginDraft.type === 'service'
+            ? '服务型插件由宿主按需拉起本地服务子进程（service），provider 的 baseUrl 写 auto 即用它的地址。'
+            : '模型型插件向会话贡献一个 OpenAI 兼容的模型端点；模型清单靠 ModelsUrl 自动发现。')),
         h(Input, {
-          value: pluginDraft.id, placeholder: t('插件 id（也是目录名）'),
+          value: pluginDraft.id, disabled: !!pluginDraft.directory,
+          placeholder: t('插件 id（也是目录名）'),
           onChange: e => setPluginDraft(d => ({ ...d, id: e.target.value }))
         }),
         h(Input, {
           value: pluginDraft.name, placeholder: t('下拉里显示的名字，留空用 id'),
           onChange: e => setPluginDraft(d => ({ ...d, name: e.target.value }))
         }),
-        h(Input, {
-          value: pluginDraft.baseUrl, placeholder: t('OpenAI 兼容根地址，例如 http://127.0.0.1:3065/v1'),
+        pluginDraft.type !== 'tool' ? h('div', null, h(Input, {
+          value: pluginDraft.baseUrl,
+          placeholder: pluginDraft.type === 'service'
+            ? t('auto：用本插件 service 的地址')
+            : t('OpenAI 兼容根地址，例如 http://127.0.0.1:3065/v1'),
           onChange: e => setPluginDraft(d => ({ ...d, baseUrl: e.target.value }))
-        }),
-        h(Input, {
+        })) : null,
+        pluginDraft.type === 'provider' ? h('div', null, h(Input, {
           value: pluginDraft.modelsUrl, placeholder: t('可选：GET 这个地址取 data[].id 当模型清单'),
           onChange: e => setPluginDraft(d => ({ ...d, modelsUrl: e.target.value }))
-        }),
-        h(Input, {
+        })) : null,
+        pluginDraft.type === 'provider' ? h('div', null, h(Input, {
           value: pluginDraft.modelPrefix, placeholder: t('可选：界面上的模型前缀，发上游前会去掉，例如 a2a/'),
           onChange: e => setPluginDraft(d => ({ ...d, modelPrefix: e.target.value }))
-        }),
-        h(Input.Password, {
+        })) : null,
+        pluginDraft.type === 'provider' ? h(Input.Password, {
           value: pluginDraft.key,
           placeholder: pluginDraft.directory ? t('写入同目录 key.txt；留空表示不改') : t('写入同目录 key.txt，可留空'),
           onChange: e => setPluginDraft(d => ({ ...d, key: e.target.value }))
-        }),
+        }) : null,
+        pluginDraft.type !== 'provider' ? h('div', null, h(Input, {
+          value: pluginDraft.command, placeholder: pluginDraft.type === 'service' ? t('本地服务启动命令，例如 node') : t('启动命令，例如 node'),
+          onChange: e => setPluginDraft(d => ({ ...d, command: e.target.value }))
+        })) : null,
+        pluginDraft.type !== 'provider' ? h('div', null, h(Input.TextArea, {
+          value: typeof pluginDraft.args === 'string' ? pluginDraft.args : (pluginDraft.args || []).join('\n'),
+          placeholder: t('一行一个参数'), autoSize: { minRows: 2, maxRows: 5 },
+          onChange: e => setPluginDraft(d => ({ ...d, args: e.target.value }))
+        })) : null,
+        pluginDraft.type !== 'provider' ? h('div', null, h(Input, {
+          value: String(pluginDraft.timeoutMs || ''), placeholder: pluginDraft.type === 'tool' ? '60000' : '15000',
+          onChange: e => setPluginDraft(d => ({ ...d, timeoutMs: parseInt(e.target.value, 10) || 0 }))
+        })) : null,
+        pluginDraft.type === 'service' ? h('div', null, h(Input, {
+          value: pluginDraft.urlPattern, placeholder: t('从 stdout 每行里提取服务地址的正则'),
+          onChange: e => setPluginDraft(d => ({ ...d, urlPattern: e.target.value }))
+        })) : null,
+        pluginDraft.type === 'tool' ? h('div', null, h(Input, {
+          value: pluginDraft.toolName, placeholder: t('工具名，例如 Echo'),
+          onChange: e => setPluginDraft(d => ({ ...d, toolName: e.target.value }))
+        })) : null,
+        pluginDraft.type === 'tool' ? h('div', null, h(Input, {
+          value: pluginDraft.toolDescription, placeholder: t('给模型看的工具说明'),
+          onChange: e => setPluginDraft(d => ({ ...d, toolDescription: e.target.value }))
+        })) : null,
+        pluginDraft.type === 'tool' ? h('div', null, h(Input, {
+          value: pluginDraft.toolParams, placeholder: t('参数提示，例如 text: string（要回显的文本）'),
+          onChange: e => setPluginDraft(d => ({ ...d, toolParams: e.target.value }))
+        })) : null,
+        pluginDraft.type === 'tool' ? h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+          h('input', {
+            type: 'checkbox', checked: !!pluginDraft.toolReadOnly,
+            onChange: e => setPluginDraft(d => ({ ...d, toolReadOnly: e.target.checked }))
+          }), t('只读工具')) : null,
         pluginDraft.directory
-          ? h(Muted, null, tf('清单声明了 {n} 个模型，这里不改 models 与工具/MCP 字段。', { n: pluginDraft.models || 0 }))
-          : h(Muted, null, t('只建 provider 贡献，模型清单靠 ModelsUrl 自动发现。'))) : null),
+          ? h(Muted, null, tf('清单声明了 {n} 个模型，这里不改 models 与工具/MCP 字段。', { n: pluginDraft.models || 0 })) : null) : null),
     h(Modal, {
       open: extensionDraft != null,
       title: extensionDraft?.directory

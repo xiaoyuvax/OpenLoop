@@ -39,7 +39,7 @@ namespace OpenLoop.App
             string rest = text[(space + 1)..];
             if (rest.Contains('\n') || rest.Contains('"') || rest.Contains('\'')) return false;
 
-            if (command == "/tcf")
+            if (SessionView.IsTargetFileCommand(command))
             {
                 // 路径整段参与：带空格说明后面已经在写要求了，不再联想
                 string path = rest.TrimEnd();
@@ -52,7 +52,7 @@ namespace OpenLoop.App
             string token = last < 0 ? rest.TrimEnd() : rest[(last + 1)..];
             // 可选参数不主动列：刚敲完命令名（还没写第一个词）时回车会直接把唯一候选补进去
             //（/new → /new host、/report → 某个工作区名），违背「只想空跑命令」的意图；
-            // 至少写出第一个字母才联想。/tcf 例外：空格后列的是推荐可打开的文件，回车按原语义执行。
+            // 至少写出第一个字母才联想。/tcf（及同义写法）例外：空格后列的是推荐可打开的文件，回车按原语义执行。
             if (token.Length == 0) return false;
             // 只联想有固定取值的词：第 2 个词之后是自由正文（/report <观察>、/new <首条消息>），弹候选只会碍事
             int index = last < 0 ? 0 : rest[..last].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
@@ -70,6 +70,9 @@ namespace OpenLoop.App
             switch (fragment.Command)
             {
                 case "/tcf":
+                case "/.":
+                case "/dir":
+                case "/ls":
                     hint = Localization.T("TargetArgHint");
                     AddPaths(items, workspace, fragment.Token);
                     break;
@@ -112,10 +115,10 @@ namespace OpenLoop.App
         internal static bool IsExact(Fragment fragment, string workspace)
         {
             string token = fragment.Token.Trim();
-            // /tcf 后面只敲了空格：列表是「可能想开的文件」的推荐，回车仍按原语义打开工作区文件夹
-            if (fragment.Command == "/tcf" && token.Length == 0) return true;
+            // /tcf（及同义写法）后面只敲了空格：列表是「可能想开的文件」的推荐，回车仍按原语义打开工作区文件夹
+            if (SessionView.IsTargetFileCommand(fragment.Command) && token.Length == 0) return true;
             if (token.Length == 0) return false;
-            if (fragment.Command == "/tcf")
+            if (SessionView.IsTargetFileCommand(fragment.Command))
             {
                 if (token.EndsWith('\\') && !string.IsNullOrWhiteSpace(workspace))
                 {
@@ -129,8 +132,8 @@ namespace OpenLoop.App
         }
 
         /// <summary>有这几个命令才做参数联想（其余命令后面写的是自然语言，不该弹候选）。</summary>
-        private static bool Parameterized(string command) => command is
-            "/tcf" or "/agentsmd" or "/init" or "/new" or "/report" or "/puppet";
+        private static bool Parameterized(string command) => SessionView.IsTargetFileCommand(command)
+            || command is "/agentsmd" or "/init" or "/new" or "/report" or "/puppet";
 
         private static void AddPaths(List<(string Command, string Description)> items, string workspace, string token)
         {

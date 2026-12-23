@@ -669,7 +669,16 @@ namespace OpenLoop.Service.Web
                     BaseUrl = body.BaseUrl,
                     ModelsUrl = body.ModelsUrl,
                     ModelPrefix = body.ModelPrefix,
-                    Key = body.Key
+                    Key = body.Key,
+                    Type = body.Type,
+                    Command = body.Command,
+                    Args = body.Args,
+                    TimeoutMs = body.TimeoutMs ?? 0,
+                    UrlPattern = body.UrlPattern,
+                    ToolName = body.ToolName,
+                    ToolDescription = body.ToolDescription,
+                    ToolParams = body.ToolParams,
+                    ToolReadOnly = body.ToolReadOnly ?? false
                 });
                 return Json(req, new { ok = true, directory = dir });
             }
@@ -1034,6 +1043,15 @@ namespace OpenLoop.Service.Web
             public string ModelsUrl { get; set; }
             public string ModelPrefix { get; set; }
             public string Key { get; set; }
+            public string Type { get; set; }
+            public string Command { get; set; }
+            public List<string> Args { get; set; }
+            public int? TimeoutMs { get; set; }
+            public string UrlPattern { get; set; }
+            public string ToolName { get; set; }
+            public string ToolDescription { get; set; }
+            public string ToolParams { get; set; }
+            public bool? ToolReadOnly { get; set; }
         }
     }
 }

@@ -1827,6 +1827,8 @@ namespace OpenLoop.App
                 {
                     ExitTrace.Write("退出：Application.Exit 30 秒仍未生效，强制退出" + note);
                 }
+                // Environment.Exit 不执行 using 的 Dispose：先收掉 Supervisor 的 A/I（交接重启时 StopAll 自己会跳过）
+                try { Program.StopWorkers?.Invoke(); } catch { }
                 Environment.Exit(0);
             })
             { IsBackground = true, Name = "exit-watchdog" };

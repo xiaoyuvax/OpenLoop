@@ -2255,6 +2255,9 @@ namespace OpenLoop.App
             ("/report", Localization.T("把一条观察记入 findings：/report [工作区名|host] 观察内容（默认本工作区，不立即处理）")),
             ("/sysprompt", Localization.T("/sysprompt <要求>：由本会话的旁路会话改系统提示词模板（不带要求=打开编辑器）")),
             ("/tcf", Localization.T("TargetCommandFileDesc")),
+            ("/.", Localization.T("TargetFileAliasDesc")),
+            ("/dir", Localization.T("TargetFileAliasDesc")),
+            ("/ls", Localization.T("TargetFileAliasDesc")),
             ("/agentsmd", Localization.T("/agentsmd <要求>：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd global <要求> 改全局 AGENTS.md（原 /globalagents 并入）")),
             ("/compact", Localization.T("把较早的对话压缩成摘要，省下上下文")),
             ("/fork", Localization.T("复制上下文开一个新的 Loop 会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）")),
@@ -2646,7 +2649,7 @@ namespace OpenLoop.App
             _lblStatus.Text = Localization.T("状态: 正在退回…");
             try
             {
-                var steps = await IterationRunner.RollbackAsync(targets, _ => { });
+                var steps = await IterationRunner.RollbackAsync(targets, _ => { }, local: true);
                 if (steps.Count > 0 && steps.All(s => s.Ok))
                 {
                     VersionState.Forget(targets.Keys);

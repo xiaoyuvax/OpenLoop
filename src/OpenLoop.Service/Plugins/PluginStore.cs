@@ -37,7 +37,24 @@ namespace OpenLoop.Service.Plugins
             public string BaseUrl { get; set; }
             public string ModelsUrl { get; set; }
             public string ModelPrefix { get; set; }
+
+            /// <summary>类型：provider（模型）/ tool（工具）/ service（服务）。</summary>
+            public string Type { get; set; }
+
+            /// <summary>工具型 / 服务型的编辑预填字段。</summary>
+            public string Command { get; set; }
+            public List<string> Args { get; set; }
+            public int TimeoutMs { get; set; }
+            public string UrlPattern { get; set; }
+            public string ToolName { get; set; }
+            public string ToolDescription { get; set; }
+            public string ToolParams { get; set; }
+            public bool ToolReadOnly { get; set; }
         }
+
+        public const string TypeProvider = "provider";
+        public const string TypeTool = "tool";
+        public const string TypeService = "service";
 
         /// <summary>保存用的那一行。</summary>
         public sealed class Item
@@ -60,6 +77,23 @@ namespace OpenLoop.Service.Plugins
             /// <summary>contributions.providers 里的下标（默认第一个）。</summary>
             public int ProviderIndex { get; set; }
             public string ProviderId { get; set; }
+
+            /// <summary>插件类型：provider（模型）/ tool（工具）/ service（服务）；空 = 按现有清单判断。</summary>
+            public string Type { get; set; }
+
+            /// <summary>工具型（entry）或服务型（service）的启动命令、参数与超时。</summary>
+            public string Command { get; set; }
+            public List<string> Args { get; set; }
+            public int TimeoutMs { get; set; }
+
+            /// <summary>服务型：从 stdout 里认地址的正则。</summary>
+            public string UrlPattern { get; set; }
+
+            /// <summary>工具型：contributions.tools[0] 的字段。</summary>
+            public string ToolName { get; set; }
+            public string ToolDescription { get; set; }
+            public string ToolParams { get; set; }
+            public bool ToolReadOnly { get; set; }
         }
 
         public static List<Row> List(string workspace)
@@ -95,11 +129,11 @@ namespace OpenLoop.Service.Plugins
                     if (!PluginCatalog.IsPlugin(manifest)) continue;
 
                     var items = ReadProviders(dir);
-                    var item = items.FirstOrDefault() ?? new Item { Directory = dir };
+                    var raw = ReadRaw(dir);
                     int providers = manifest.Contributions?.Providers?.Count ?? 0;
                     rows.Add(new Row
                     {
-                        Name = string.IsNullOrWhiteSpace(item.Name) ? manifest.Id : item.Name.Trim(),
+                        Name = string.IsNullOrWhiteSpace(raw.Name) ? manifest.Id : raw.Name.Trim(),
                         Id = manifest.Id,
                         Version = manifest.Version ?? "",
                         Kind = Describe(manifest),
@@ -107,9 +141,18 @@ namespace OpenLoop.Service.Plugins
                         Directory = dir,
                         Providers = providers,
                         Models = items.Sum(i => i.Models),
-                        BaseUrl = item.BaseUrl,
-                        ModelsUrl = item.ModelsUrl,
-                        ModelPrefix = item.ModelPrefix
+                        BaseUrl = raw.BaseUrl,
+                        ModelsUrl = raw.ModelsUrl,
+                        ModelPrefix = raw.ModelPrefix,
+                        Type = raw.Type ?? TypeOf(manifest),
+                        Command = raw.Command,
+                        Args = raw.Args,
+                        TimeoutMs = raw.TimeoutMs,
+                        UrlPattern = raw.UrlPattern,
+                        ToolName = raw.ToolName,
+                        ToolDescription = raw.ToolDescription,
+                        ToolParams = raw.ToolParams,
+                        ToolReadOnly = raw.ToolReadOnly
                     });
                 }
             }
@@ -117,8 +160,51 @@ namespace OpenLoop.Service.Plugins
             return rows;
         }
 
-        /// <summary>读清单里 providers[0] 的原始字段（编辑对话框用）。</summary>
-        public static Item ReadRaw(string dir) => ReadProviders(dir).FirstOrDefault() ?? new Item { Directory = dir };
+        /// <summary>读清单的原始字段（编辑对话框用）：按类型填 provider 或工具/服务字段。</summary>
+        public static Item ReadRaw(string dir)
+        {
+            var item = ReadProviders(dir).FirstOrDefault() ?? new Item { Directory = dir };
+            try
+            {
+                var doc = Parse(File.ReadAllText(Path.Combine(dir, "plugin.json")));
+                string type = TypeOf(doc);
+                item.Type = type;
+                // provider 型的 Name 是 provider 自己的名字；工具/服务型才有清单级 name
+                if (type != TypeProvider) item.Name = doc?["name"]?.ToString() ?? item.Name;
+                if (type == TypeTool)
+                {
+                    readEntry(doc?["entry"]);
+                }
+                else if (type == TypeService)
+                {
+                    readEntry(doc?["service"]);
+                }
+
+                void readEntry(JsonNode node)
+                {
+                    if (node is not JsonObject obj) return;
+                    item.Command = obj["command"]?.ToString() ?? "";
+                    item.Args = (obj["args"] as JsonArray)?.Select(a => a?.ToString() ?? "").ToList() ?? [];
+                    if (int.TryParse(obj["timeoutMs"]?.ToString(), out int ms)) item.TimeoutMs = ms;
+                    item.UrlPattern = obj["urlPattern"]?.ToString() ?? "";
+                }
+
+                if (type == TypeTool && doc?["contributions"]?["tools"] is JsonArray { Count: > 0 } tools
+                    && tools[0] is JsonObject tool)
+                {
+                    item.ToolName = tool["name"]?.ToString() ?? "";
+                    item.ToolDescription = tool["description"]?.ToString() ?? "";
+                    item.ToolParams = tool["params"]?.ToString() ?? "";
+                    item.ToolReadOnly = tool["readOnly"] is JsonValue flag
+                        && flag.TryGetValue<bool>(out bool ro) && ro;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"插件清单读不了 {dir}：{ex.Message}");
+            }
+            return item;
+        }
 
         /// <summary>读清单里全部 provider 的原始字段（模型页按插件提供商逐项管理）。</summary>
         public static List<Item> ReadProviders(string dir)
@@ -158,7 +244,10 @@ namespace OpenLoop.Service.Plugins
             return items;
         }
 
-        /// <summary>新建或更新 provider 型插件清单（按 ProviderIndex 只动那一个 provider，别的字段原样写回）；返回写入的目录。</summary>
+        /// <summary>
+        /// 新建或更新插件清单：按 <see cref="Item.Type"/>（空则按现有清单判断）只写那一类贡献，
+        /// 清单里别的字段原样写回；返回写入的目录。
+        /// </summary>
         public static string Save(string workspace, Item item)
         {
             if (item == null) throw new InvalidOperationException("缺少插件内容");
@@ -182,10 +271,52 @@ namespace OpenLoop.Service.Plugins
             }
 
             string file = Path.Combine(dir, "plugin.json");
-            var doc = File.Exists(file) ? Parse(File.ReadAllText(file)) : Template();
-            var provider = ProviderAt(doc, item.ProviderIndex) ?? throw new InvalidOperationException("清单里没有这个 provider");
+            var doc = File.Exists(file) ? Parse(File.ReadAllText(file)) : null;
+            string type = item.Type is TypeProvider or TypeTool or TypeService
+                ? item.Type
+                : doc != null ? TypeOf(doc) : TypeProvider;
 
+            doc ??= Template(type);
             doc["id"] = id;
+
+            switch (type)
+            {
+                case TypeTool:
+                    SaveTool(doc, item);
+                    break;
+                case TypeService:
+                    SaveService(doc, item);
+                    SaveProvider(doc, item, id, dir);
+                    break;
+                default:
+                    SaveProvider(doc, item, id, dir);
+                    break;
+            }
+
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(file, doc.ToJsonString(Write));
+            return dir;
+        }
+
+        private static void SaveProvider(JsonObject doc, Item item, string id, string dir)
+        {
+            var provider = ProviderAt(doc, item.ProviderIndex);
+            if (provider == null)
+            {
+                if (doc["contributions"] is not JsonObject contributions)
+                {
+                    contributions = new JsonObject();
+                    doc["contributions"] = contributions;
+                }
+                if (contributions["providers"] is not JsonArray providers)
+                {
+                    providers = new JsonArray();
+                    contributions["providers"] = providers;
+                }
+                provider = new JsonObject();
+                providers.Add(provider);
+            }
+
             if (string.IsNullOrWhiteSpace(provider["id"]?.ToString())) provider["id"] = id;
             Set(provider, "name", item.Name);
             Set(provider, "baseUrl", item.BaseUrl);
@@ -210,10 +341,66 @@ namespace OpenLoop.Service.Plugins
                 File.WriteAllText(Path.Combine(dir, "key.txt"), key);
                 provider["keyFile"] = "{root}/key.txt";
             }
+        }
 
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(file, doc.ToJsonString(Write));
-            return dir;
+        private static void SaveTool(JsonObject doc, Item item)
+        {
+            Set(doc, "name", item.Name);
+
+            if (doc["entry"] is not JsonObject entry)
+            {
+                entry = new JsonObject();
+                doc["entry"] = entry;
+            }
+            Set(entry, "command", item.Command);
+            SetArgs(entry, item.Args);
+            if (item.TimeoutMs > 0) entry["timeoutMs"] = item.TimeoutMs;
+
+            if (doc["contributions"] is not JsonObject contributions)
+            {
+                contributions = new JsonObject();
+                doc["contributions"] = contributions;
+            }
+            if (contributions["tools"] is not JsonArray { Count: > 0 } tools)
+            {
+                tools = new JsonArray();
+                contributions["tools"] = tools;
+            }
+            var tool = tools[0] as JsonObject;
+            if (tool == null)
+            {
+                tool = new JsonObject();
+                tools[0] = tool;
+            }
+            Set(tool, "name", item.ToolName);
+            Set(tool, "description", item.ToolDescription);
+            Set(tool, "params", item.ToolParams);
+            if (item.ToolReadOnly) tool["readOnly"] = true;
+            else tool.Remove("readOnly");
+        }
+
+        private static void SaveService(JsonObject doc, Item item)
+        {
+            Set(doc, "name", item.Name);
+
+            if (doc["service"] is not JsonObject service)
+            {
+                service = new JsonObject();
+                doc["service"] = service;
+            }
+            Set(service, "command", item.Command);
+            SetArgs(service, item.Args);
+            if (item.TimeoutMs > 0) service["timeoutMs"] = item.TimeoutMs;
+            Set(service, "urlPattern", item.UrlPattern);
+        }
+
+        private static void SetArgs(JsonObject target, List<string> args)
+        {
+            if (args == null) return;
+            var array = new JsonArray();
+            foreach (string arg in args.Where(a => !string.IsNullOrWhiteSpace(a)))
+                array.Add(arg.Trim());
+            target["args"] = array;
         }
 
         /// <summary>卸载：把目录整个搬进 <see cref="TrashRoot"/>，不是直接抹掉。</summary>
@@ -302,21 +489,84 @@ namespace OpenLoop.Service.Plugins
             return index < providers.Count ? providers[index] as JsonObject : null;
         }
 
-        private static JsonObject Template() => new()
+        private static JsonObject Template(string type)
         {
-            ["id"] = "",
-            ["version"] = "1.0.0",
-            ["contributions"] = new JsonObject
+            var doc = new JsonObject
             {
-                ["providers"] = new JsonArray(new JsonObject
-                {
-                    ["id"] = "",
-                    ["name"] = "",
-                    ["baseUrl"] = "",
-                    ["models"] = new JsonArray()
-                })
+                ["id"] = "",
+                ["version"] = "1.0.0"
+            };
+            switch (type)
+            {
+                case TypeTool:
+                    doc["entry"] = new JsonObject
+                    {
+                        ["command"] = "",
+                        ["args"] = new JsonArray()
+                    };
+                    doc["contributions"] = new JsonObject
+                    {
+                        ["tools"] = new JsonArray(new JsonObject
+                        {
+                            ["name"] = "",
+                            ["description"] = "",
+                            ["params"] = ""
+                        })
+                    };
+                    break;
+                case TypeService:
+                    doc["service"] = new JsonObject
+                    {
+                        ["command"] = "",
+                        ["args"] = new JsonArray()
+                    };
+                    doc["contributions"] = new JsonObject
+                    {
+                        ["providers"] = new JsonArray(new JsonObject
+                        {
+                            ["id"] = "",
+                            ["name"] = "",
+                            ["baseUrl"] = "auto",
+                            ["models"] = new JsonArray()
+                        })
+                    };
+                    break;
+                default:
+                    doc["contributions"] = new JsonObject
+                    {
+                        ["providers"] = new JsonArray(new JsonObject
+                        {
+                            ["id"] = "",
+                            ["name"] = "",
+                            ["baseUrl"] = "",
+                            ["models"] = new JsonArray()
+                        })
+                    };
+                    break;
             }
-        };
+            return doc;
+        }
+
+        /// <summary>按清单判类型：有工具贡献 → tool；只有服务 + provider（baseUrl auto）→ service；否则 provider。</summary>
+        private static string TypeOf(PluginManifest manifest)
+            => (manifest.Contributions?.Tools?.Count ?? 0) > 0 ? TypeTool
+                : manifest.Service?.Command != null
+                    && (manifest.Contributions?.Providers?.Count ?? 0) > 0
+                    && (manifest.Contributions?.Providers ?? []).Any(p =>
+                        (p.BaseUrl ?? "").StartsWith("auto", StringComparison.OrdinalIgnoreCase))
+                        ? TypeService
+                        : TypeProvider;
+
+        private static string TypeOf(JsonObject doc)
+        {
+            if (doc?["contributions"]?["tools"] is JsonArray { Count: > 0 }) return TypeTool;
+            if (doc?["service"] is JsonObject
+                && doc["contributions"]?["providers"] is JsonArray { Count: > 0 } providers
+                && providers.Any(p => ((p as JsonObject)?["baseUrl"]?.ToString() ?? "")
+                    .StartsWith("auto", StringComparison.OrdinalIgnoreCase)))
+                return TypeService;
+            return TypeProvider;
+        }
 
         private static void Set(JsonObject target, string name, string value)
         {

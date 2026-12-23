@@ -174,8 +174,11 @@ namespace OpenLoop.Shell.Common
                 try
                 {
                     using var client = new BusClient(info.Bus);
-                    client.HealthAsync().Wait(3000);
-                    healthy = true;
+                    var probe = client.HealthAsync();
+                    // Wait 超时返回 false 不抛异常：必须看返回值，否则 bus 卡死会被当成健康（F-38929c28）
+                    healthy = probe.Wait(3000) && probe.IsCompletedSuccessfully && probe.Result != null;
+                    if (!healthy && !probe.IsCompleted)
+                        Log($"[shell] {role} bus 探活超时（{info.Bus}）");
                 }
                 catch (Exception ex)
                 {
@@ -185,7 +188,10 @@ namespace OpenLoop.Shell.Common
 
             if (healthy)
             {
-                if (_probeGuard.ResetIfSeen(role)) Log($"[shell] {role} bus 已恢复");
+                bool alerted;
+                lock (_lock) alerted = _alerted.Remove(role);
+                if (_probeGuard.ResetIfSeen(role) || alerted)
+                    Log($"[shell] {role} bus 已恢复" + (alerted ? "（告警已复位）" : ""));
                 return;
             }
 
@@ -200,9 +206,66 @@ namespace OpenLoop.Shell.Common
             }
 
             int attempt = _probeGuard.Count(role);
-            Log($"[shell] {role} 不健康，第 {attempt}/3 次静默重启");
-            RuntimeInfo.RemoveStale(AppPaths.RuntimeFile(role));
-            Restart(role, exe);
+            // 进程还在但 bus 不通：先真正结束这个坏进程再拉，否则 SpawnCore 会「跳过重复 spawn」，
+            // 计数却照加，3 次后永久告警（F-38929c28）。
+            bool alive = info is { IsAlive: true };
+            if (!alive)
+            {
+                lock (_lock) alive = _children.TryGetValue(role, out var child) && !child.HasExited;
+            }
+            Log(alive
+                ? $"[shell] {role} 不健康（进程存活 pid {info?.Pid}，但 bus 探活失败），第 {attempt}/3 次静默重启：先结束旧进程再拉起"
+                : $"[shell] {role} 不健康，第 {attempt}/3 次静默重启");
+            lock (_lock) _updating.Add(role);
+            try
+            {
+                if (alive) KillUnhealthy(role, info);
+                RuntimeInfo.RemoveStale(AppPaths.RuntimeFile(role));
+                Restart(role, exe);
+            }
+            finally
+            {
+                lock (_lock) _updating.Remove(role);
+            }
+        }
+
+        /// <summary>结束仍在运行但 bus 探活的实例（F-38929c28）：只杀进程，_children 交给随后的 Spawn 覆盖，
+        /// 期间 OnExited 因 _updating 不再重复拉起。</summary>
+        private void KillUnhealthy(string role, RuntimeInfo info)
+        {
+            Process known = null;
+            lock (_lock) _children.TryGetValue(role, out known);
+            if (known != null)
+            {
+                try
+                {
+                    if (!known.HasExited)
+                    {
+                        known.Kill(entireProcessTree: true);
+                        known.WaitForExit(3000);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"[shell] {role} 结束旧进程失败（pid {known.Id}）：{ex.Message}");
+                }
+            }
+            if (info is { IsAlive: true })
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(info.Pid);
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                        process.WaitForExit(3000);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"[shell] {role} 结束旧进程失败（pid {info.Pid}）：{ex.Message}");
+                }
+            }
         }
 
         private void Alert(string role, string exe)
@@ -385,7 +448,7 @@ namespace OpenLoop.Shell.Common
             {
                 if (_children.TryGetValue(role, out var alive) && !alive.HasExited)
                 {
-                    Log($"[shell] {role} 已有存活进程（pid {alive.Id}），跳过重复 spawn");
+                    Log($"[shell] {role} 已有存活进程（pid {alive.Id}），跳过重复 spawn（不另起第二个，等它就绪）");
                     return RuntimeInfo.TryLoad(AppPaths.RuntimeFile(role));
                 }
             }
@@ -397,10 +460,15 @@ namespace OpenLoop.Shell.Common
                 try
                 {
                     using var client = new BusClient(existing.Bus);
-                    client.HealthAsync().Wait(1500);
-                    Log($"[shell] {role} 已有健康实例（pid {existing.Pid}，{existing.Bus}），接管而非重复 spawn");
-                    Adopt(role, existing);
-                    return existing;
+                    var probe = client.HealthAsync();
+                    // Wait 超时返回 false：超时不能算健康，否则会把卡死的实例接管过来（F-38929c28）
+                    if (probe.Wait(1500) && probe.IsCompletedSuccessfully && probe.Result != null)
+                    {
+                        Log($"[shell] {role} 已有健康实例（pid {existing.Pid}，{existing.Bus}），接管而非重复 spawn");
+                        Adopt(role, existing);
+                        return existing;
+                    }
+                    Log($"[shell] {role} runtime 里的实例探活未通（pid {existing.Pid}，{existing.Bus}），不接管");
                 }
                 catch (Exception ex)
                 {

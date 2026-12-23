@@ -14,6 +14,10 @@ namespace OpenLoop.App
         internal static Action<string, string> HealthAlert { get; set; } = (title, text) =>
             AppLog.Error("连接异常告警：" + title + " " + text);
 
+        /// <summary>退出兜底（强制退出前）收掉 Supervisor 拉起的 A/I：Environment.Exit 不走 using 的 Dispose，
+        /// 不调它会让「退出后壳没了、A/I 还在」（F-54e50989）。</summary>
+        internal static Action StopWorkers { get; set; }
+
         [STAThread]
         private static void Main(string[] args)
         {
@@ -172,6 +176,7 @@ namespace OpenLoop.App
             AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { ShellRegistry.Unregister(); } catch { } };
             using var supervisor = new Supervisor(message => AppLog.Info(message), store,
                 alert: (title, text) => HealthAlert(title, text));
+            StopWorkers = supervisor.StopAll;
             supervisor.PruneArchives();
             try
             {

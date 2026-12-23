@@ -25,7 +25,9 @@ namespace OpenLoop.App
         {
             string detail = OpenLoop.Service.Source.IterationRunner.RollbackFailureDetail(steps);
             if (detail.Length == 0) return Localization.T("状态: 退回失败");
-            if (detail.Contains("busy", StringComparison.OrdinalIgnoreCase))
+            // 只有真正的 409 busy 才提示「等这一轮跑完」：5xx / 连接失败照实显示 detail（F-5a627be8）
+            if (detail.Contains("busy", StringComparison.OrdinalIgnoreCase)
+                && detail.Contains("409", StringComparison.Ordinal))
                 return Localization.T("worker 忙就等这一轮跑完再试。");
             return detail;
         }

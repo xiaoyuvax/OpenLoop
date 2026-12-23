@@ -77,6 +77,23 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Status_serializes_complete_json_after_pooled_buffer_growth()
+        {
+            // F-c779ffd1：Utf8JsonWriter 必须先 Dispose/Flush 再 ToArrayAndReturn（池化缓冲已归还置空）；
+            // 这里让响应超过 4096 字节触发 EnsureCapacity，验证返回的 JSON 完整、可解析、不抛 NRE。
+            var self = Self();
+            self.Bus = "127.0.0.1:19180/" + new string('x', 6000);
+            var req = Request("GET", "/bus/status", Key);
+            var handled = new BusHandler(() => self, () => null, Key, null).Handle(req);
+
+            Assert.True(handled);
+            Assert.Equal(0, req.Response.StatusCode);
+            using var doc = System.Text.Json.JsonDocument.Parse(req.Response.Buffer);
+            Assert.Equal(self.Bus, doc.RootElement.GetProperty("self").GetProperty("bus").GetString());
+            Assert.Equal(BusProtocol.Version, doc.RootElement.GetProperty("protocol").GetInt32());
+        }
+
+        [Fact]
         public void Unknown_bus_path_returns_404()
         {
             var req = Request("GET", "/bus/nope", Key);

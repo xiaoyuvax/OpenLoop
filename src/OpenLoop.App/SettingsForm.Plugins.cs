@@ -15,7 +15,7 @@ namespace OpenLoop.App
         private AntdUI.Label _lblPluginsPath;
         private AntdUI.Table _tblPlugins;
         private AntdUI.Button _btnPluginRefresh;
-        private AntdUI.Button _btnPluginAdd;
+        private AntdUI.Dropdown _btnPluginAdd;
         private AntdUI.Button _btnPluginEdit;
         private AntdUI.Button _btnPluginOpen;
         private AntdUI.Button _btnPluginRemove;
@@ -96,14 +96,18 @@ namespace OpenLoop.App
                 Margin = new Padding(0)
             };
 
-            _btnPluginAdd = new AntdUI.Button
+            _btnPluginAdd = new AntdUI.Dropdown
             {
                 Text = Localization.T("Add"),
                 Radius = 8,
-                Size = new Size(88, 30),
-                Margin = new Padding(0, 2, 8, 0)
+                Size = new Size(112, 30),
+                Margin = new Padding(0, 2, 8, 0),
+                ListAutoWidth = true
             };
-            _btnPluginAdd.Click += OnPluginAdd;
+            _btnPluginAdd.Items.Add(new AntdUI.SelectItem(Localization.T("PluginAddProvider")) { Tag = PluginStore.TypeProvider });
+            _btnPluginAdd.Items.Add(new AntdUI.SelectItem(Localization.T("PluginAddTool")) { Tag = PluginStore.TypeTool });
+            _btnPluginAdd.Items.Add(new AntdUI.SelectItem(Localization.T("PluginAddService")) { Tag = PluginStore.TypeService });
+            _btnPluginAdd.SelectedValueChanged += OnPluginAdd;
 
             _btnPluginEdit = new AntdUI.Button
             {
@@ -203,7 +207,7 @@ namespace OpenLoop.App
             var row = CurrentPlugin;
             bool real = row != null && !string.IsNullOrWhiteSpace(row.Directory);
             _btnPluginOpen.Enabled = real;
-            _btnPluginEdit.Enabled = real && row.Providers > 0;
+            _btnPluginEdit.Enabled = real;
             _btnPluginRemove.Enabled = real;
         }
 
@@ -267,12 +271,16 @@ namespace OpenLoop.App
             _tblPlugins.DataSource = _pluginRows;
         }
 
-        /// <summary>新插件写进当前工作区；没开工作区就写全局。</summary>
-        private void OnPluginAdd(object sender, EventArgs e)
+        /// <summary>选类型后弹对应配置框，选完清掉下拉值（标题保持「添加」）。</summary>
+        private void OnPluginAdd(object sender, AntdUI.ObjectNEventArgs e)
         {
+            string type = _btnPluginAdd.SelectedValue as string;
+            _btnPluginAdd.SelectedValue = null;
+            if (string.IsNullOrEmpty(type)) return;
+
             try
             {
-                using var dialog = PluginEditForm.Create(_workspace);
+                using var dialog = PluginEditForm.Create(_workspace, type);
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
             }
             catch (Exception ex)
@@ -289,12 +297,6 @@ namespace OpenLoop.App
         {
             var row = CurrentPlugin;
             if (row == null) return;
-            if (row.Providers == 0)
-            {
-                AppNotify.warn(this, Localization.T("NotEditable"),
-                    Localization.T("NotEditableBody"), AntdUI.TAlignFrom.TR, null, 4);
-                return;
-            }
 
             try
             {

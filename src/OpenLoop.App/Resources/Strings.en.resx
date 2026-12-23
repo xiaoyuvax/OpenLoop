@@ -1239,6 +1239,63 @@ They will be marked as dropped and hidden (the log file keeps the original recor
   <data name="PluginAddTitle" xml:space="preserve">
     <value>Add plugin</value>
   </data>
+  <data name="PluginAddToolTitle" xml:space="preserve">
+    <value>Add tool plugin</value>
+  </data>
+  <data name="PluginAddServiceTitle" xml:space="preserve">
+    <value>Add service plugin</value>
+  </data>
+  <data name="PluginAddProvider" xml:space="preserve">
+    <value>Model (provider)</value>
+  </data>
+  <data name="PluginAddTool" xml:space="preserve">
+    <value>Tool</value>
+  </data>
+  <data name="PluginAddService" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="PluginCommandPlaceholder" xml:space="preserve">
+    <value>Launch command, e.g. node</value>
+  </data>
+  <data name="PluginServiceCommandPlaceholder" xml:space="preserve">
+    <value>Local service launch command, e.g. node</value>
+  </data>
+  <data name="PluginNoteCreateTool" xml:space="preserve">
+    <value>Creates a new directory: {0}. A tool plugin contributes tools through a subprocess (stdio, one JSON per line); the manifest writes entry.command and contributions.tools[0].</value>
+  </data>
+  <data name="PluginNoteCreateService" xml:space="preserve">
+    <value>Creates a new directory: {0}. A service plugin is started on demand by the host (service); a provider with baseUrl set to auto uses its address.</value>
+  </data>
+  <data name="PluginNoteEditOther" xml:space="preserve">
+    <value>The manifest declares {0} models; this page only changes this kind's fields. A blank key keeps the existing key.txt. "{1}" expands to the manifest's directory when written.</value>
+  </data>
+  <data name="PluginUrlPatternLabel" xml:space="preserve">
+    <value>URL pattern</value>
+  </data>
+  <data name="PluginUrlPatternPlaceholder" xml:space="preserve">
+    <value>Regex that extracts the service URL from each stdout line</value>
+  </data>
+  <data name="PluginToolName" xml:space="preserve">
+    <value>Tool name</value>
+  </data>
+  <data name="PluginToolDesc" xml:space="preserve">
+    <value>Tool description</value>
+  </data>
+  <data name="PluginToolParams" xml:space="preserve">
+    <value>Param hints</value>
+  </data>
+  <data name="PluginToolReadOnly" xml:space="preserve">
+    <value>Read-only tool</value>
+  </data>
+  <data name="PluginToolNamePlaceholder" xml:space="preserve">
+    <value>Tool name, e.g. Echo</value>
+  </data>
+  <data name="PluginToolDescPlaceholder" xml:space="preserve">
+    <value>Tool description shown to the model</value>
+  </data>
+  <data name="PluginToolParamsPlaceholder" xml:space="preserve">
+    <value>Param hints, e.g. text: string (text to echo)</value>
+  </data>
   <data name="PluginEditTitle" xml:space="preserve">
     <value>Edit plugin</value>
   </data>
@@ -1279,7 +1336,7 @@ They will be marked as dropped and hidden (the log file keeps the original recor
     <value>Plugin provider</value>
   </data>
   <data name="PluginsNote" xml:space="preserve">
-    <value>Workspace plugins live in &lt;workspace&gt;/.openloop/plugins, global plugins in %APPDATA%\OpenLoop\plugins (workspace wins on name clashes). Changes apply as soon as they are saved, and the provider dropdown picks them up within seconds. "Edit" only changes the URL and key of provider plugins; for tool plugins use "Open folder". "Add" writes into the current workspace; "Uninstall" moves the folder to the plugin recycle bin (%APPDATA%\OpenLoop\plugins-trash). Hooks and MCP are not on this page: they live in the global hooks\ and mcp\ folders and are enabled per workspace in the Harness window.</value>
+    <value>Plugins come in three kinds: model (provider) plugins contribute an OpenAI-compatible model endpoint to sessions; tool plugins contribute tools callable in a session through a subprocess (stdio, one JSON per line); service plugins start a local service subprocess on demand and contribute it as a model provider (baseUrl set to auto). Click "Add", pick a kind, and fill in the matching manifest fields.</value>
   </data>
   <data name="PluginSuffix" xml:space="preserve">
     <value> (plugin)</value>
@@ -2258,6 +2315,12 @@ A/I go back to the previous version, then OpenLoop restarts.</value>
   </data>
   <data name="Puppet 是 OpenLoop 各组件内嵌自调试机制。OpenLoop 的主驱动服务：A(Worker) 和 I(Loop) 两个实例各有一个 Puppet 实例，均允许 Agent 连接交流。Puppet 留言板分两块：Worker 会话登记在 @A、Loop 会话登记在 @I，同工作区的会话互相可见；私信只有发送方与目标可见。没有主 Agent 驱动" xml:space="preserve">
     <value>Puppet is the self-debug mechanism embedded in every OpenLoop component. OpenLoop has two main driving services, A (Worker) and I (Loop), each with its own Puppet instance that agents may connect to. The Puppet board has two halves: Worker sessions register on @A and Loop sessions on @I; sessions in the same workspace see each other, and a private message is visible only to its sender and target. No primary agent drives it</value>
+  </data>
+  <data name="LoopEntryHint" xml:space="preserve">
+    <value>Open the [Loop] page: Loop sessions about OpenLoop's own iteration and evolution across all projects (right-click: active sessions / iterate / memory ledger)</value>
+  </data>
+  <data name="PuppetEntryHint" xml:space="preserve">
+    <value>Open the [Puppet] page: the Puppet message board of each workspace, where agents of A (Worker) and I (Loop) talk</value>
   </data>
   <data name="打开工作区路径" xml:space="preserve">
     <value>Open workspace path</value>
@@ -3517,6 +3580,9 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
   <data name="TargetCommandFileDesc" xml:space="preserve">
     <value>/tcf [path]: no path opens the workspace folder; the path can be fuzzy (plan.md, docs/plan.md both work); folders open the folder manager, files open by type; after it opens just state what you want</value>
   </data>
+  <data name="TargetFileAliasDesc" xml:space="preserve">
+    <value>Alias of /tcf: shows the workspace root folder (same as /tcf with no argument)</value>
+  </data>
   <data name="TargetArgHint" xml:space="preserve">
     <value>Type the path directly (fuzzy is fine); Tab/Enter completes, a folder completes with a separator so you can keep typing</value>
   </data>
@@ -4349,5 +4415,62 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   </data>
   <data name="AcpAgentsHint" xml:space="preserve">
     <value>One per line: name | command args | modelPrefix (prefix optional, default &lt;name&gt;/; quote args containing spaces; # starts a comment). Blank = derived default dsh entry; usually no change needed.</value>
+  </data>
+  <data name="LedgerColId" xml:space="preserve">
+    <value>ID</value>
+  </data>
+  <data name="LedgerColAt" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="LedgerColSource" xml:space="preserve">
+    <value>From</value>
+  </data>
+  <data name="LedgerColTarget" xml:space="preserve">
+    <value>Target</value>
+  </data>
+  <data name="LedgerColObject" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="LedgerColKind" xml:space="preserve">
+    <value>Kind</value>
+  </data>
+  <data name="LedgerColSeverity" xml:space="preserve">
+    <value>Severity</value>
+  </data>
+  <data name="LedgerColStatus" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="LedgerColVerify" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="LedgerColVerifyKind" xml:space="preserve">
+    <value>Check kind</value>
+  </data>
+  <data name="LedgerColVerifyGate" xml:space="preserve">
+    <value>Release gate</value>
+  </data>
+  <data name="LedgerColVerifyVersion" xml:space="preserve">
+    <value>Target version</value>
+  </data>
+  <data name="LedgerColTopic" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="LedgerColSummary" xml:space="preserve">
+    <value>Summary</value>
+  </data>
+  <data name="LedgerColEvidence" xml:space="preserve">
+    <value>Evidence</value>
+  </data>
+  <data name="LedgerColSuggestion" xml:space="preserve">
+    <value>Suggestion</value>
+  </data>
+  <data name="LedgerColBatch" xml:space="preserve">
+    <value>Batch</value>
+  </data>
+  <data name="LedgerColNote" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="LedgerColEmpty" xml:space="preserve">
+    <value>No entries</value>
   </data>
 </root>

@@ -433,7 +433,7 @@ namespace OpenLoop.App
             _lblStatus.Text = Localization.T("状态: 正在退回…");
             try
             {
-                var steps = await IterationRunner.RollbackAsync(targets, _ => { });
+                var steps = await IterationRunner.RollbackAsync(targets, _ => { }, local: true);
                 if (steps.Count > 0 && steps.All(s => s.Ok))
                 {
                     // 下一轮把这两个角色当「未发布」，重编当前源码版本；与 LoopView 的退回同一处理

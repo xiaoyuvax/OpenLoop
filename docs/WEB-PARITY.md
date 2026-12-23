@@ -136,7 +136,7 @@
 | SP-12 | 附件数量上限 | `NewSessionView.cs:111,120` `MediaModels.AttachmentLimit`（按模型） | `app.js:2999,3689-3691` 固定最多 8 个 | 差异（上限口径不同） | P2 |
 | SP-13 | 工具条：工作区路径、提供商、模型搜索下拉、生图模型/参数、只看免费、强度、发送/停止/继续/保存 | `SessionView.Designer.cs:726-854` | `app.js:3694-3740` | 一致 | |
 | SP-14 | 生图模型/参数选择（ImagePickerForm） | `ImagePickerForm.cs`；`SessionView.Designer.cs:793-812` | `app.js:3711-3728` 下拉 🖼 | 一致 | |
-| SP-15 | 斜杠命令：/btw /sysprompt /agentsmd /tcf /complain /compact /init /review /optimize /puppet /loopapp /fork /new /report | `SlashCommands.cs`、`CommandPopup.cs`、`SessionView.cs` | `app.js` `SessionPage` 命令分流；`/tcf`、`/sysprompt`、`/agentsmd` 已接入左栏目标面板并实机复核 | 一致 | |
+| SP-15 | 斜杠命令：/btw /sysprompt /agentsmd /tcf（同义写法 /. /dir /ls）/complain /compact /init /review /optimize /puppet /loopapp /fork /new /report | `SlashCommands.cs`、`CommandPopup.cs`、`SessionView.cs` | `app.js` `SessionPage` 命令分流；`/tcf`（含 `/.` `/dir` `/ls`）、`/sysprompt`、`/agentsmd` 已接入左栏目标面板并实机复核 | 一致 | |
 | SP-16 | 技能命令 `/技能名`（按工作区启用技能列表展开为任务） | `SlashCommands.cs:16-56`；`NewSessionView.cs:444` | 无 | 仅WinForms | P1 |
 | SP-17 | 斜杠命令补全弹层（参数补全 CommandArgs） | `CommandPopup.cs`、`CommandArgs.cs` | 无 | 仅WinForms | P2 |
 | SP-18 | `@会话标题` 提及选择器 | `MentionPicker.cs` | 仅正文里把 `@标题` 渲染成链接（`app.js:2130,2004-2035`），无输入选择器 | 仅WinForms | P2 |
