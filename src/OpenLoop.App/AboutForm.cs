@@ -105,12 +105,24 @@ namespace OpenLoop.App
             return [.. lines];
         }
 
+        /// <summary>某个角色实际跑的发布形态：优先探测产物本身（current.json 记的值可能来自旧版的误判），探测不出才信登记值。</summary>
+        private static string EntryMode(string role, Dictionary<string, VersionEntry> current)
+        {
+            if (!current.TryGetValue(role, out var entry) || entry == null) return "";
+            if (!string.IsNullOrWhiteSpace(entry.Dir))
+            {
+                string probed = Iteration.ProbeMode(entry.Dir, role);
+                if (!string.IsNullOrWhiteSpace(probed)) return probed;
+            }
+            return entry.PublishMode ?? "";
+        }
+
         /// <summary>当前发布形态：先看 current.json 的 A/I 登记，旧壳没写形态时退回最近一轮迭代记录。</summary>
         private static string ResolvePublishMode(Dictionary<string, VersionEntry> current)
         {
             foreach (string role in new[] { BusRoles.A, BusRoles.I })
             {
-                string mode = current.TryGetValue(role, out var entry) ? entry?.PublishMode : null;
+                string mode = EntryMode(role, current);
                 if (!string.IsNullOrWhiteSpace(mode)) return mode;
             }
             return OpenLoop.Service.Loop.IterationService.LastPublishMode();
@@ -131,7 +143,7 @@ namespace OpenLoop.App
         private static string PublishModeSuffix(string role, Dictionary<string, VersionEntry> current, string resolvedMode)
         {
             if (role != BusRoles.A && role != BusRoles.I) return "";
-            string mode = current.TryGetValue(role, out var entry) ? entry?.PublishMode : null;
+            string mode = EntryMode(role, current);
             if (string.IsNullOrWhiteSpace(mode)) mode = resolvedMode;
             if (string.IsNullOrWhiteSpace(mode)) return "";
             return "（" + Localization.T(mode.Trim().ToLowerInvariant() switch
