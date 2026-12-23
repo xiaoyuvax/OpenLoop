@@ -283,9 +283,10 @@ namespace OpenLoop.Service.Web
                     if (!response.IsSuccessStatusCode)
                     {
                         string detail = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                        string message = ErrorMessage(detail);
                         throw new InvalidOperationException(
-                            detail.Length > 0 && detail != "not found"
-                                ? detail
+                            message.Length > 0 && message != "not found"
+                                ? message
                                 : $"Loop 请求失败（{(int)response.StatusCode}）");
                     }
                     return await response.Content.ReadFromJsonAsync<T>(BusProtocol.Json, ct).ConfigureAwait(false);
@@ -299,6 +300,29 @@ namespace OpenLoop.Service.Web
                     // 连接超时（I 正在被换掉/端口变了）：换到新地址再试一次（F-b746bbf2）
                 }
             }
+        }
+
+        /// <summary>错误体是 {"ok":false,"error":"…"} 时取反转义后的 error 文本，别把 JSON 原文甩到界面日志里。</summary>
+        private static string ErrorMessage(string detail)
+        {
+            string text = (detail ?? "").Trim();
+            if (text.Length == 0 || text[0] != '{') return text;
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(text);
+                if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("error", out var error)
+                    && error.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    string message = error.GetString();
+                    if (!string.IsNullOrWhiteSpace(message)) return message;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // 不是 JSON：原样返回
+            }
+            return text;
         }
 
         /// <summary>I 重启后可能换了端口：重读 runtime/i.json，端点变了就重建 HttpClient，返回是否真的换了。</summary>

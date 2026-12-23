@@ -228,6 +228,7 @@
 - **B 面**：从起点 tree 还原沙箱 `.openloop/eval/sandboxes/<caseId>/`，起带 `EvalRole/EvalCaseId` 标记的 Worker 会话用候选激活集跑同一 prompt；完成后宿主在 B 会话投评测请求（只依据统计与 diff），解析结构化 JSON（winner/reason/dimensions/issues）写 task-eval 报告。
 - **采纳**：任何有有效 task-eval 报告的候选都能由用户采纳（`AdoptCandidate(workspace, candidateId)`：写目标版本文件 + 活跃指针 + `VerdictRecord(judge=user|auto)`）；**自动采纳**（`AutoEvolve` 开启、A/B 模式、同线且目标 minor > 活跃基线、有效评测 ≥ `AutoAdoptMinEvals`(5)、胜率 `胜/(胜+负)` ≥ `AutoAdoptWinRate`(0.70)、冷却 60 分钟、每日 1 次）。
 - 撞号（`stale`）：采纳时目标版本文件已存在且内容不同 → 候选标 `stale`、不采纳、不自动采纳。
+- 孤儿占位：`draft` 且没有 `activation.json` 的候选目录是生成中断的占位，不是有效候选；选单线 parent、界面展示与 `Summary` 都跳过它，写入口发现时标 `dropped`（`reason=生成中断，占位作废`），缺号自愈对超龄（默认 10 分钟）的孤儿占位删除目录。候选列表项带运行时字段 `orphan=true`（不落盘）。
 - 旧 Gate 的「候选通过数严格大于基线才采纳」**作废**；`Gate.cs`/`TaskSet`/`EvalTask` 已移除。
 - 评测 issues 写回真实工作区的 `loop/findings.jsonl`（`target=harness`），供下一轮候选生成勾选。
 

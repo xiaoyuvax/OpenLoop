@@ -18,7 +18,7 @@ namespace OpenLoop.Core.Eval
             public bool Changed => Removed.Count > 0;
         }
 
-        public static Result Sweep(string workspace)
+        public static Result Sweep(string workspace, TimeSpan? orphanGrace = null)
         {
             var result = new Result();
             if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace)) return result;
@@ -41,6 +41,28 @@ namespace OpenLoop.Core.Eval
                 catch (Exception ex)
                 {
                     result.Messages.Add($"候选 {meta.Id} 引用缺失版本且清理失败：{ex.Message}");
+                }
+            }
+
+            // 孤儿占位（F-b60241fb）：PrepareCandidate 先落 meta 再写 activation.json，中途失败/进程退出留下的
+            // draft 只有 meta.json。超过宽限期还没补齐就清掉，否则 Latest 会把它选成 parent，整条线卡死在
+            // 「该线最新候选文件缺失」。宽限期给正在生成的占位留出写 activation 的时间。
+            TimeSpan grace = orphanGrace ?? TimeSpan.FromMinutes(10);
+            foreach (var meta in CandidateStore.List(workspace))
+            {
+                if (!CandidateStore.IsOrphanPlaceholder(workspace, meta)) continue;
+                if (DateTimeOffset.TryParse(meta.CreatedAt, out var created)
+                    && DateTimeOffset.UtcNow - created < grace) continue;
+                string dir = CandidateStore.CandidateDirectory(workspace, meta.Id);
+                try
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+                    result.Removed.Add("candidate:" + meta.Id);
+                    result.Messages.Add($"候选 {meta.Id} 只有 meta.json 没有 activation.json（生成中断的占位），已清理");
+                }
+                catch (Exception ex)
+                {
+                    result.Messages.Add($"候选 {meta.Id} 是孤儿占位且清理失败：{ex.Message}");
                 }
             }
 

@@ -49,6 +49,47 @@ public sealed class EvalSelfHealTests : IDisposable
     }
 
     [Fact]
+    public void Sweep_removes_stale_orphan_placeholder_but_keeps_fresh_and_complete_ones()
+    {
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+
+        // 孤儿占位：draft、只有 meta、创建于很久以前（生成中断留下的）
+        var orphan = new CandidateMeta
+        {
+            Id = "C-orphan", Status = CandidateStore.StatusDraft,
+            ParentVersion = new VersionNumber(1, 0), Version = new VersionNumber(1, 1),
+            CreatedAt = DateTimeOffset.UtcNow.AddHours(-2).ToString("O")
+        };
+        CandidateStore.WriteMeta(_root, orphan);
+
+        // 刚写的占位（正在生成）：宽限期内不清理
+        var fresh = new CandidateMeta
+        {
+            Id = "C-fresh", Status = CandidateStore.StatusDraft,
+            ParentVersion = new VersionNumber(1, 0), Version = new VersionNumber(1, 2),
+            CreatedAt = DateTimeOffset.UtcNow.ToString("O")
+        };
+        CandidateStore.WriteMeta(_root, fresh);
+
+        // 正常候选：有 activation.json
+        var good = new CandidateMeta
+        {
+            Id = "C-good", Status = CandidateStore.StatusDraft,
+            ParentVersion = new VersionNumber(1, 0), Version = new VersionNumber(1, 3),
+            CreatedAt = DateTimeOffset.UtcNow.AddHours(-2).ToString("O")
+        };
+        CandidateStore.Save(_root, ledger.Current, good);
+
+        var result = EvalSelfHeal.Sweep(_root);
+
+        Assert.Contains("candidate:C-orphan", result.Removed);
+        Assert.Null(CandidateStore.ReadMeta(_root, "C-orphan"));
+        Assert.NotNull(CandidateStore.ReadMeta(_root, "C-fresh"));
+        Assert.NotNull(CandidateStore.ReadMeta(_root, "C-good"));
+    }
+
+    [Fact]
     public void Sweep_fixes_dangling_pointer_and_reports_missing_verdict_versions()
     {
         var ledger = Ledger.Open(_root);

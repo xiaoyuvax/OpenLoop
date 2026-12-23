@@ -116,6 +116,54 @@ public sealed class CandidateStoreTests : IDisposable
     }
 
     [Fact]
+    public void Resolve_parent_skips_and_drops_orphan_placeholder()
+    {
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+        var baseline = ledger.Current;
+
+        var good = new CandidateMeta
+        {
+            Id = "C-good", Status = CandidateStore.StatusDraft,
+            ParentVersion = baseline.Version, Version = new VersionNumber(1, 1), Note = "好候选"
+        };
+        CandidateStore.Save(_root, For(baseline, good.Version, "好候选"), good);
+
+        // 生成中断留下的孤儿占位：只有 meta.json，没有 activation.json
+        var orphan = new CandidateMeta
+        {
+            Id = "C-orphan", Status = CandidateStore.StatusDraft,
+            ParentVersion = baseline.Version, Version = new VersionNumber(1, 2)
+        };
+        CandidateStore.WriteMeta(_root, orphan);
+
+        Assert.True(CandidateStore.IsOrphanPlaceholder(_root, orphan));
+        Assert.Equal("C-orphan", CandidateStore.Latest(_root, 1).Id);
+        Assert.Equal("C-good", CandidateStore.LatestValid(_root, 1).Id);
+
+        var parent = CandidateStore.ResolveParent(_root, 1);
+
+        Assert.Equal("好候选", parent.Note);
+        Assert.Equal(CandidateStore.StatusDropped, CandidateStore.ReadMeta(_root, "C-orphan").Status);
+    }
+
+    [Fact]
+    public void Resolve_parent_returns_null_when_only_orphan_placeholder()
+    {
+        var ledger = Ledger.Open(_root);
+        ledger.EnsureInitialized();
+        var orphan = new CandidateMeta
+        {
+            Id = "C-orphan", Status = CandidateStore.StatusDraft,
+            ParentVersion = ledger.Current.Version, Version = new VersionNumber(1, 1)
+        };
+        CandidateStore.WriteMeta(_root, orphan);
+
+        Assert.Null(CandidateStore.ResolveParent(_root, 1));
+        Assert.Equal(CandidateStore.StatusDropped, CandidateStore.ReadMeta(_root, "C-orphan").Status);
+    }
+
+    [Fact]
     public void Entries_join_findings_with_latest_status()
     {
         string id = FindingsLog.Append(_root, "行高算错",

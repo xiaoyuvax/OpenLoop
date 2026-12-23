@@ -110,7 +110,8 @@ namespace OpenLoop.Service.Web
             {
                 var baseline = Ledger.Open(workspace).Current;
                 var candidates = CandidateStore.List(workspace)
-                    .Where(c => c.Status is not (CandidateStore.StatusStale or CandidateStore.StatusDropped));
+                    .Where(c => c.Status is not (CandidateStore.StatusStale or CandidateStore.StatusDropped))
+                    .Where(c => !c.Orphan);
                 if (baseline != null) candidates = candidates.Where(c => c.Version.Major == baseline.Version.Major);
                 var latest = candidates.OrderByDescending(c => c.Version).FirstOrDefault();
                 candidateText = latest == null ? "" : latest.Version.Display;

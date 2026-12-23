@@ -58,6 +58,37 @@ namespace OpenLoop.Service.Tests
             }
         }
 
+        [Fact]
+        public async Task Error_body_json_error_field_is_unescaped_in_exception_message()
+        {
+            int port = FreePort();
+            using var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Start();
+            try
+            {
+                _ = Task.Run(async () =>
+                {
+                    var context = await listener.GetContextAsync();
+                    byte[] body = Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"\\u8BE5\\u7EBF\\u6700\\u65B0\\u5019\\u9009\\u6587\\u4EF6\\u7F3A\\u5931\\uFF1AC-1\"}");
+                    context.Response.StatusCode = 400;
+                    context.Response.ContentType = "application/json";
+                    await context.Response.OutputStream.WriteAsync(body);
+                    context.Response.Close();
+                });
+
+                using var client = new LoopApiClient($"127.0.0.1:{port}", "test-key");
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => client.PrepareCandidateAsync("C:/work", "m", "", []));
+
+                Assert.Equal("该线最新候选文件缺失：C-1", error.Message);
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
         private static int FreePort()
         {
             var probe = new TcpListener(IPAddress.Loopback, 0);

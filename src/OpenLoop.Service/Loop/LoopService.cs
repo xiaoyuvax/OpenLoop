@@ -564,11 +564,8 @@ namespace OpenLoop.Service.Loop
                 if (problems2.Count > 0)
                     throw new InvalidOperationException("候选不合法：" + string.Join("；", problems2));
 
-                // 单线演进：parent 固定取该线最新候选（该线还没有候选时取活跃基线），目标号取同 major 下一个空闲 minor。
-                var line = CandidateStore.Latest(workspace, baseline.Version.Major);
-                var parent = line == null
-                    ? baseline
-                    : CandidateStore.ReadActivation(workspace, line.Id) ?? baseline;
+                // 单线演进：parent 固定取该线最新有效候选（该线还没有候选时取活跃基线），目标号取同 major 下一个空闲 minor。
+                var parent = CandidateStore.ResolveParent(workspace, baseline.Version.Major) ?? baseline;
                 var meta = new CandidateMeta
                 {
                     Id = "C-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4],

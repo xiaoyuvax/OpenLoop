@@ -28,6 +28,7 @@ namespace OpenLoop.Service.Loop
 
         public CandidateView GetCandidate(string workspace)
         {
+            // 注意：不在这里滤掉「draft 无 activation.json」的占位——正在生成时界面轮询靠它判断进度。
             var list = CandidateStore.List(workspace);
             var latest = list.Count == 0 ? null : list[^1];
             return new CandidateView
@@ -59,17 +60,9 @@ namespace OpenLoop.Service.Loop
 
                 var ledger = Ledger.Open(workspace);
                 var baseline = ledger.Current ?? throw new InvalidOperationException("账本还没有激活集");
-                var line = CandidateStore.Latest(workspace, baseline.Version.Major);
-                ActivationRecord parent;
-                if (line != null)
-                {
-                    parent = CandidateStore.ReadActivation(workspace, line.Id)
-                             ?? throw new InvalidOperationException("该线最新候选文件缺失：" + line.Id);
-                }
-                else
-                {
-                    parent = baseline;
-                }
+                // 单线 parent：该线最新有效候选（带 activation.json）；孤儿占位（生成中断的 draft）
+                // 标 dropped 跳过，否则整条线卡在「该线最新候选文件缺失」（F-b60241fb）。
+                ActivationRecord parent = CandidateStore.ResolveParent(workspace, baseline.Version.Major) ?? baseline;
                 var id = NewCandidateId();
                 var meta = new CandidateMeta
                 {

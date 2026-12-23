@@ -687,6 +687,7 @@ namespace OpenLoop.App
             if (!Directory.Exists(workspace)) return;
             var candidates = CandidateStore.List(workspace)
                 .Where(c => c.Status is not (CandidateStore.StatusStale or CandidateStore.StatusDropped or CandidateStore.StatusAdopted))
+                .Where(c => !c.Orphan)
                 .ToList();
             if (candidates.Count == 0)
             {

@@ -64,6 +64,10 @@ namespace OpenLoop.Core.Store
 
         /// <summary>本轮候选针对的 harness findings，采纳后一并标 done。</summary>
         public List<string> Findings { get; set; } = [];
+
+        /// <summary>运行时标记（不落盘）：只有 meta.json、没有 activation.json 的孤儿占位（生成中断，F-b60241fb）。</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool Orphan { get; set; }
     }
 
     /// <summary>
@@ -134,6 +138,7 @@ namespace OpenLoop.Core.Store
             {
                 var meta = Read<CandidateMeta>(Path.Combine(dir, "meta.json"));
                 if (meta == null || string.IsNullOrWhiteSpace(meta.Id)) continue;
+                meta.Orphan = IsOrphanPlaceholder(workspace, meta);
                 list.Add(meta);
             }
             list.Sort((a, b) => a.Version.CompareTo(b.Version));
@@ -155,6 +160,15 @@ namespace OpenLoop.Core.Store
                 ? null
                 : Read<ActivationRecord>(ActivationPath(workspace, candidateId));
 
+        /// <summary>
+        /// 孤儿占位：PrepareCandidate 先落 meta 再写 activation.json，中途失败或进程退出留下的 draft 只有 meta。
+        /// 这类占位不是可用的候选，选成 parent 会让整条演进线卡死（F-b60241fb）。
+        /// </summary>
+        public static bool IsOrphanPlaceholder(string workspace, CandidateMeta meta)
+            => meta != null
+               && string.Equals(meta.Status, StatusDraft, StringComparison.Ordinal)
+               && !File.Exists(ActivationPath(workspace, meta.Id));
+
         /// <summary>该 major 线上最新的候选（版本号最大；没有返回 null）。</summary>
         public static CandidateMeta Latest(string workspace, int major)
             => List(workspace).Where(c => c.Version.Major == major)
@@ -163,6 +177,37 @@ namespace OpenLoop.Core.Store
         /// <summary>全局最新候选（任意 major；没有返回 null）。</summary>
         public static CandidateMeta Latest(string workspace)
             => List(workspace).OrderByDescending(c => c.Version).FirstOrDefault();
+
+        /// <summary>该 major 线上最新的有效候选：跳过没有 activation.json 的孤儿占位（界面展示用）。</summary>
+        public static CandidateMeta LatestValid(string workspace, int major)
+            => List(workspace).Where(c => c.Version.Major == major && !IsOrphanPlaceholder(workspace, c))
+                .OrderByDescending(c => c.Version).FirstOrDefault();
+
+        /// <summary>全局最新有效候选：跳过孤儿占位。</summary>
+        public static CandidateMeta LatestValid(string workspace)
+            => List(workspace).Where(c => !IsOrphanPlaceholder(workspace, c))
+                .OrderByDescending(c => c.Version).FirstOrDefault();
+
+        /// <summary>
+        /// 单线演进 parent：该 major 线上版本号最大、带 activation.json 的候选；
+        /// 没有有效候选返回 null（调用方回退活跃基线）。
+        /// 途中遇到的孤儿占位（draft 无 activation）标 dropped 跳过（F-b60241fb）。只在写入口调用。
+        /// </summary>
+        public static ActivationRecord ResolveParent(string workspace, int major)
+        {
+            foreach (var candidate in List(workspace)
+                         .Where(c => c.Version.Major == major)
+                         .OrderByDescending(c => c.Version))
+            {
+                var activation = ReadActivation(workspace, candidate.Id);
+                if (activation != null) return activation;
+                if (!IsOrphanPlaceholder(workspace, candidate)) continue;
+                candidate.Status = StatusDropped;
+                candidate.Reason = "生成中断，占位作废";
+                WriteMeta(workspace, candidate);
+            }
+            return null;
+        }
 
         /// <summary>
         /// 同一 major 线内下一个空闲 minor：取 defs 里现存版本（含旧整数 vN 按 N.0）与候选（未 stale/dropped）
@@ -258,7 +303,7 @@ namespace OpenLoop.Core.Store
         /// <summary>界面上的一句话：没有候选返回空串；取最新候选的状态与聚合统计。</summary>
         public static string Summary(string workspace)
         {
-            var latest = Latest(workspace);
+            var latest = LatestValid(workspace);
             if (latest != null) return Summary(latest);
             var legacy = ReadLegacyMeta(workspace);
             if (legacy == null) return "";

@@ -4695,7 +4695,7 @@ function SessionPage({ snapshot, models, recent, images, imageProfiles = [], ima
     try {
       const r = await api('/api/loop/candidate?workspace=' + encodeURIComponent(ws));
       const all = (r?.candidates || (r?.meta ? [r.meta] : [])).filter(c => c && c.id
-        && c.status !== 'stale' && c.status !== 'dropped' && c.status !== 'adopted');
+        && c.status !== 'stale' && c.status !== 'dropped' && c.status !== 'adopted' && !c.orphan);
       if (!all.length) { message.warning(t('还没有候选：先在记忆账本 Harness 页生成')); return; }
       setEvalPick(all[all.length - 1].id);
       setEvalPopup({ turn, candidates: all });
