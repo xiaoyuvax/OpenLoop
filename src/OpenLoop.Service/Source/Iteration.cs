@@ -39,9 +39,9 @@ namespace OpenLoop.Service.Source
 
         /// <summary>
         /// 从产物本身探测发布形态（F-de5c32bf）：current.json 里记的形态此前只来自请求参数，可能与实际不符。
-        /// 判据：AOT = 无 .runtimeconfig.json 且原生 exe（体积大、无托管 apphost 特征）；
-        /// selfcontained = 有 .runtimeconfig.json 且目录里带运行时文件（hostfxr/hostpolicy 或单文件自带框架）；
-        /// framework = 有 .runtimeconfig.json 且无运行时文件。
+        /// 单文件发布（<see cref="PublishArgs"/> 恒为单文件）会把 runtimeconfig.json 嵌进 exe，
+        /// 磁盘上没有散装文件：先在磁盘找，找不到再扫 exe 里嵌入的那份——有 "includedFrameworks" 是自带框架、
+        /// 有 "frameworks" 是框架依赖；两样都没有才是原生 AOT（AOT 产物不带 runtimeconfig）。
         /// 探测不出来返回 null（调用方保留请求参数的值）。
         /// </summary>
         public static string ProbeMode(string dir, string role)
@@ -53,18 +53,19 @@ namespace OpenLoop.Service.Source
                 if (!File.Exists(exe)) return null;
                 bool hasRuntimeConfig = File.Exists(exe + ".runtimeconfig.json")
                     || Directory.EnumerateFiles(dir, "*.runtimeconfig.json", SearchOption.TopDirectoryOnly).Any();
-                if (!hasRuntimeConfig)
+                if (hasRuntimeConfig)
                 {
-                    // 无 runtimeconfig 且是原生产物：AOT。若是托管单文件缺 runtimeconfig 属异常，按探测不出处理。
-                    string mode = LooksLikeNativeExe(exe) ? AotMode : null;
-                    return mode;
+                    bool hasHost = Directory.EnumerateFiles(dir, "hostfxr.dll", SearchOption.TopDirectoryOnly).Any()
+                        || Directory.EnumerateFiles(dir, "hostpolicy.dll", SearchOption.TopDirectoryOnly).Any()
+                        || Directory.EnumerateFiles(dir, "libhostfxr.so", SearchOption.TopDirectoryOnly).Any()
+                        || Directory.EnumerateFiles(dir, "libhostpolicy.so", SearchOption.TopDirectoryOnly).Any()
+                        || new FileInfo(exe).Length > 20L * 1024 * 1024;   // 单文件自带框架：exe 自身极大
+                    return hasHost ? SelfContainedMode : FrameworkMode;
                 }
-                bool hasHost = Directory.EnumerateFiles(dir, "hostfxr.dll", SearchOption.TopDirectoryOnly).Any()
-                    || Directory.EnumerateFiles(dir, "hostpolicy.dll", SearchOption.TopDirectoryOnly).Any()
-                    || Directory.EnumerateFiles(dir, "libhostfxr.so", SearchOption.TopDirectoryOnly).Any()
-                    || Directory.EnumerateFiles(dir, "libhostpolicy.so", SearchOption.TopDirectoryOnly).Any()
-                    || new FileInfo(exe).Length > 20L * 1024 * 1024;   // 单文件自带框架：exe 自身极大
-                return hasHost ? SelfContainedMode : FrameworkMode;
+                string embedded = EmbeddedMode(exe);
+                if (embedded != null) return embedded;
+                // 无 runtimeconfig 且是原生产物：AOT。若是托管单文件缺 runtimeconfig 属异常，按探测不出处理。
+                return LooksLikeNativeExe(exe) ? AotMode : null;
             }
             catch
             {
@@ -72,16 +73,54 @@ namespace OpenLoop.Service.Source
             }
         }
 
-        /// <summary>原生 AOT 可执行文件的粗判据：无托管 PE 头指向 cor20 runtime（AOT 产物不带 CLR 头）。</summary>
+        /// <summary>
+        /// 单文件 exe 里嵌的 runtimeconfig.json 判形态：分块扫 exe 找 "runtimeOptions"，
+        /// 命中后在邻近窗口里认 "includedFrameworks"（自带框架）/ "frameworks"（框架依赖）。
+        /// 完全找不到 runtimeconfig 段返回 null（可能是原生 AOT）。
+        /// </summary>
+        private static string EmbeddedMode(string exe)
+        {
+            try
+            {
+                byte[] needle = Encoding.UTF8.GetBytes("\"runtimeOptions\"");
+                byte[] included = Encoding.UTF8.GetBytes("\"includedFrameworks\"");
+                byte[] frameworks = Encoding.UTF8.GetBytes("\"frameworks\"");
+                const int chunk = 1 << 20;
+                const int window = 8192;
+                byte[] buffer = new byte[chunk + window];
+                using var stream = File.OpenRead(exe);
+                int carry = 0;
+                while (true)
+                {
+                    int read = stream.Read(buffer, carry, chunk);
+                    if (read <= 0) return null;
+                    int total = carry + read;
+                    int hit = buffer.AsSpan(0, total).IndexOf(needle);
+                    if (hit >= 0)
+                    {
+                        int start = Math.Max(0, hit - window);
+                        int length = Math.Min(total - start, window * 2);
+                        var span = buffer.AsSpan(start, length);
+                        if (span.IndexOf(included) >= 0) return SelfContainedMode;
+                        if (span.IndexOf(frameworks) >= 0) return FrameworkMode;
+                        return SelfContainedMode;
+                    }
+                    if (total > window) Buffer.BlockCopy(buffer, total - window, buffer, 0, window);
+                    carry = Math.Min(total, window);
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>原生 AOT 可执行文件的兜底判据（拿不到 runtimeconfig 段时）：文件够大就不是空壳 apphost。</summary>
         private static bool LooksLikeNativeExe(string exe)
         {
             try
             {
-                byte[] head = new byte[4096];
-                using var stream = File.OpenRead(exe);
-                int read = stream.Read(head, 0, head.Length);
-                if (read < 64) return false;
-                // AOT 产物通常很大（自带运行时代码：几 MB 起）；托管单文件也大，因此主要靠无 runtimeconfig 判定。
+                // AOT 产物通常很大（自带运行时代码：几 MB 起）；托管单文件也大，因此主要靠上面的 runtimeconfig 扫描判定。
                 return new FileInfo(exe).Length > 1024 * 1024;
             }
             catch

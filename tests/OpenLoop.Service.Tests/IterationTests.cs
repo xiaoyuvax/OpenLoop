@@ -1,5 +1,6 @@
 using OpenLoop.Service.Loop;
 using OpenLoop.Service.Source;
+using System.Text;
 using Xunit;
 
 namespace OpenLoop.Service.Tests
@@ -75,6 +76,48 @@ namespace OpenLoop.Service.Tests
             var plain = IterationService.ParseStepLine("OK build 0 错误");
             Assert.Equal("build", plain.Name);
             Assert.Equal("0 错误", plain.Detail);
+        }
+
+        [Fact]
+        public void ProbeMode_reads_runtimeconfig_embedded_in_single_file_exe()
+        {
+            // 单文件发布的 runtimeconfig.json 嵌在 exe 里，磁盘上没有散装文件；
+            // 不能因为找不到散装文件就判成 AOT（否则框架依赖迭代被记成 aot，「关于」窗口显示错）。
+            string root = Path.Combine(Path.GetTempPath(), "ol-probe-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string dir = Path.Combine(root, "framework");
+                Directory.CreateDirectory(dir);
+                string exe = OpenLoop.Service.Shell.VersionStore.ExePath(dir, "a");
+                File.WriteAllBytes(exe, Pad(Encoding.UTF8.GetBytes(
+                    "{\"runtimeOptions\":{\"tfm\":\"net10.0\",\"frameworks\":[{\"name\":\"Microsoft.NETCore.App\"}]}}")));
+                Assert.Equal(Iteration.FrameworkMode, Iteration.ProbeMode(dir, "a"));
+
+                string self = Path.Combine(root, "selfcontained");
+                Directory.CreateDirectory(self);
+                string selfExe = OpenLoop.Service.Shell.VersionStore.ExePath(self, "a");
+                File.WriteAllBytes(selfExe, Pad(Encoding.UTF8.GetBytes(
+                    "{\"runtimeOptions\":{\"includedFrameworks\":[{\"name\":\"Microsoft.NETCore.App\"}]}}")));
+                Assert.Equal(Iteration.SelfContainedMode, Iteration.ProbeMode(self, "a"));
+
+                // 没有 runtimeconfig 段、体积够大才是原生 AOT
+                string aot = Path.Combine(root, "aot");
+                Directory.CreateDirectory(aot);
+                string aotExe = OpenLoop.Service.Shell.VersionStore.ExePath(aot, "a");
+                File.WriteAllBytes(aotExe, Pad(Encoding.UTF8.GetBytes("native")));
+                Assert.Equal(Iteration.AotMode, Iteration.ProbeMode(aot, "a"));
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        private static byte[] Pad(byte[] payload)
+        {
+            byte[] data = new byte[2 * 1024 * 1024];
+            Buffer.BlockCopy(payload, 0, data, 1024, payload.Length);
+            return data;
         }
     }
 }
