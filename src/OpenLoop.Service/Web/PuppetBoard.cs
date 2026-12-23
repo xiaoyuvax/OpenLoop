@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenLoop.Core.Store;
 using OpenLoop.Service.Config;
 using Puppet.Core;
 
@@ -24,6 +25,20 @@ namespace OpenLoop.Service.Web
         public DateTime StartedAt { get; set; }
         public DateTime SentAt { get; set; }
         public bool Ended { get; set; }
+    }
+
+    /// <summary>一个聊天室（= 一个工作区 = [Puppet] 页里的一个 Tab）：室内多个会话共处一室。</summary>
+    public sealed class PuppetRoom
+    {
+        /// <summary>房间 key（规范化工作区路径）；老数据没有工作区时退回 host。</summary>
+        public string Workspace { get; set; }
+        public string Host { get; set; }
+        /// <summary>可读名（工作区文件夹名；算不出来时用路径）。</summary>
+        public string Title { get; set; }
+        public int SessionCount { get; set; }
+        public bool Live { get; set; }
+        public DateTime LastAt { get; set; }
+        public string LastText { get; set; }
     }
 
     /// <summary>留言板上的一条消息。</summary>
@@ -79,6 +94,67 @@ namespace OpenLoop.Service.Web
                 _privateAt = DateTime.UtcNow;
             }
             return result.ToList();
+        }
+
+        /// <summary>房间 key（= [Puppet] 页一个聊天室 Tab 的 key）：规范化工作区路径。</summary>
+        public static string RoomKey(string workspace) => SessionBoard.Normalize(workspace ?? "");
+
+        /// <summary>
+        /// 聊天室（= 一个工作区 = [Puppet] 页里的一个 Tab）：把 <see cref="Sessions"/> 按规范化工作区分组，
+        /// 一个工作区一行（老数据没有工作区的退回按宿主一行）。2 秒缓存同源。
+        /// </summary>
+        public static IReadOnlyList<PuppetRoom> Rooms()
+        {
+            var sessions = Sessions();
+            var groups = new Dictionary<string, List<PuppetSession>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in sessions)
+            {
+                string ws = SessionBoard.Normalize(s.Workspace ?? "");
+                string key = ws.Length > 0 ? ws : (s.Host ?? "");
+                if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+                list.Add(s);
+            }
+
+            var names = WorkspaceNames.Map(groups.Keys.Where(k => k.Contains('\\')));
+            var rooms = new List<PuppetRoom>();
+            foreach (var kv in groups)
+            {
+                var list = kv.Value;
+                var latest = list.OrderByDescending(s => s.LastAt).First();
+                var host = list.OrderByDescending(s => s.Live).ThenByDescending(s => s.LastAt).First().Host;
+                rooms.Add(new PuppetRoom
+                {
+                    Workspace = kv.Key.Contains('\\') ? kv.Key : "",
+                    Host = host ?? "",
+                    Title = names.TryGetValue(kv.Key, out var name) ? name : kv.Key,
+                    SessionCount = list.Count,
+                    Live = list.Any(s => s.Live),
+                    LastAt = latest.LastAt,
+                    LastText = latest.LastText ?? ""
+                });
+            }
+            return rooms.OrderByDescending(r => r.Live).ThenByDescending(r => r.LastAt).ToList();
+        }
+
+        /// <summary>
+        /// 一个聊天室（工作区）里的消息：该工作区各会话说的、发给它们的、用户消息与群发；按保留期裁剪。
+        /// </summary>
+        public static IReadOnlyList<PuppetMessage> ChatRoom(string workspace)
+        {
+            var sessions = Sessions();
+            string room = SessionBoard.Normalize(workspace ?? "");
+            if (room.Length == 0) return [];
+            var roomIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { UserId };
+            foreach (var s in sessions)
+                if (string.Equals(SessionBoard.Normalize(s.Workspace ?? ""), room, StringComparison.OrdinalIgnoreCase))
+                    roomIds.Add(s.Id);
+            var (_, messages) = ReadAll();
+            var since = DateTime.Now - RetentionWindow();
+            return messages
+                .Where(m => m.At >= since)
+                .Where(m => roomIds.Contains(m.AgentId ?? "") || roomIds.Contains(m.To ?? ""))
+                .OrderBy(m => m.At).ThenBy(m => m.Seq)
+                .ToList();
         }
 
         /// <summary>每个会话一行（来自各自状态卡；已结束的会话保留 Ended 告知到保留期），2 秒缓存。</summary>
@@ -271,11 +347,18 @@ namespace OpenLoop.Service.Web
                 .ToList();
         }
 
-        /// <summary>以用户身份在指定板上发言（to 为空 = 广播）。</summary>
-        public static bool Say(string hostName, string text, string to = null)
+        /// <summary>
+        /// 以用户身份在指定聊天室发言（房间 = 工作区；to 为空 = 房间内广播）。
+        /// 老调用只给 host 时按该宿主板发言。
+        /// </summary>
+        public static bool Say(string hostName, string text, string to = null, string workspace = null)
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
-            var host = SessionBoard.Hosts().FirstOrDefault(h => string.Equals(h.Name, hostName, StringComparison.Ordinal))
+            string room = SessionBoard.Normalize(workspace ?? "");
+            var host = room.Length > 0
+                ? SessionBoard.Hosts().FirstOrDefault(h => string.Equals(h.Name, HostOfRoom(room), StringComparison.Ordinal))
+                : null;
+            host ??= SessionBoard.Hosts().FirstOrDefault(h => string.Equals(h.Name, hostName, StringComparison.Ordinal))
                        ?? SessionBoard.Hosts().FirstOrDefault();
             if (host == null) return false;
             if (host.Local)
@@ -285,6 +368,14 @@ namespace OpenLoop.Service.Web
             }
             return SessionBoard.PostTo(host, "/agent/book/heartbeat",
                 new { id = UserId, purpose = "用户", say = text, sayTo = to });
+        }
+
+        /// <summary>房间 key 属于哪块板：Loop 会话（I-）在 @I，Worker 在 @A。</summary>
+        private static string HostOfRoom(string room)
+        {
+            var s = Sessions().FirstOrDefault(x => string.Equals(SessionBoard.Normalize(x.Workspace ?? ""), room, StringComparison.OrdinalIgnoreCase));
+            if (s != null && !string.IsNullOrEmpty(s.Host)) return s.Host;
+            return "@A";
         }
 
         /// <summary>界面上的一行：当前有哪些板在线。</summary>

@@ -506,7 +506,6 @@ namespace OpenLoop.App
             _chat.LinkClicked += OnChatLinkClicked;
             _chat.SessionTitle = id => (FindForm() as MainForm)?.SessionTitleById(id);
             _chat.SessionMention = title => (FindForm() as MainForm)?.SessionMentionTarget(title);
-            _chat.FindingTip = id => (FindForm() as MainForm)?.FindingTipById(id, _workspace);
             _chat.TableAppClicked += OnChatTableAppClicked;
             _chat.ImagePreviewRequested += (_, e) => ImageRowPreview.Show(_chat, e);
             _chat.ThinkingClicked += OnChatThrottleClicked;

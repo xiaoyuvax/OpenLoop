@@ -124,6 +124,12 @@
   <data name="状态: 拉取最新源码失败" xml:space="preserve">
     <value>状态: 拉取最新源码失败</value>
   </data>
+  <data name="AboutOpenFailed" xml:space="preserve">
+    <value>打开「关于」窗口失败：</value>
+  </data>
+  <data name="AboutVersionsFailed" xml:space="preserve">
+    <value>读取版本信息失败：</value>
+  </data>
   <data name="AboutReadmeFailed" xml:space="preserve">
     <value>读取 Readme 失败：</value>
   </data>
@@ -219,6 +225,9 @@
   </data>
   <data name="CollabReuseHint" xml:space="preserve">
     <value>协作会话带上发起方已完成的对话，复用前缀缓存（同模型才生效）</value>
+  </data>
+  <data name="CollabTaskNote" xml:space="preserve">
+    <value>这两项都是调用 OpenCode 或 dsh 来完成任务，需要对方处于运行中状态才能调用。</value>
   </data>
   <data name="ColDiskSize" xml:space="preserve">
     <value>占用</value>

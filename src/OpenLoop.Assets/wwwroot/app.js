@@ -395,6 +395,7 @@ const EN = {
   "协作会话是平级的独立会话，不是子 agent：它们不共享发起方的工具调用栈，只在同一工作区各干一段。": "Collab sessions are peer sessions, not sub-agents: they share no tool-call stack with the initiator and each works a slice of the same workspace.",
   "发起方启动后不再自己动手，只做监测与协调；监测汇报以仿用户消息进入它的队列（队列里用特殊底色标出），": "Once started the initiator stops doing the work itself and only monitors and coordinates; progress reports enter its queue as user-like messages (highlighted in the queue),",
   "全部会话结束或不可恢复地中止后自动停止。暂不支持跨工作区协作。": "and stop automatically once every session ends or aborts unrecoverably. Cross-workspace collaboration is not supported yet.",
+  "这两项都是调用 OpenCode 或 dsh 来完成任务，需要对方处于运行中状态才能调用。": "Both call OpenCode or dsh to do the task; the other side must be running before they can be used.",
   "权限审批": "Approval",
   "委派给 OpenCode 时，每个动作都经本应用审批": "Every action is approved here when delegated to OpenCode",
   "服务通过 ~/.local/state/opencode/service.json 自动发现；未就绪时不会出现在模型列表里。": "The service is discovered via ~/.local/state/opencode/service.json; it stays out of the model list until ready.",
@@ -407,7 +408,6 @@ const EN = {
   "没有打开的文件": "No file open",
   "复制编号": "Copy ID",
   "已复制编号": "ID copied",
-  "查看账本条目": "Open ledger entry",
   "读取账本失败：": "Cannot read the ledger: ",
   "账本里找不到 {id}": "Ledger has no entry {id}",
   "只读抓取 http/https 网页正文并转纯文本；不执行 JavaScript，内容按不可信数据处理。": "Read-only fetch of http/https page text as plain text; JavaScript is not executed and content is treated as untrusted data.",
@@ -1418,7 +1418,7 @@ function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], projec
   const isPuppet = project === PUPPET_TAG;
   const puppetLive = useRef(new Set());
   useEffect(() => {
-    (puppetSessions || []).forEach(s => { if (s.live) puppetLive.current.add(s.host); });
+    (puppetSessions || []).forEach(s => { if (s.live) puppetLive.current.add(s.workspace || s.host); });
   }, [puppetSessions]);
 
   const projects = useMemo(() => {
@@ -1441,19 +1441,18 @@ function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], projec
     let found;
     if (isPuppet) {
       found = (puppetSessions || []).map(s => {
-        const rawTitle = s.lastText || s.purpose || s.doing || (s.host || '—');
+        const rawTitle = s.lastText || s.title || s.host || '—';
         return {
-          id: 'puppet:' + (s.host || '') + '|' + (s.id || ''),
-          host: s.host || '', agent: s.id || '',
+          id: 'puppet:' + (s.workspace || '') + '|' + (s.host || ''),
+          host: s.host || '', workspace: s.workspace || '', agent: s.workspace || '',
           title: rawTitle,
-          workspace: s.host || '',
-          state: s.live ? 'running' : (puppetLive.current.has(s.host) ? 'done' : 'idle'),
-          purpose: s.purpose || '', isPuppet: true,
-          lastActiveAt: s.lastAt || s.lastActiveAt || s.updatedAt || '',
-          steps: Array.isArray(s.steps) ? s.steps.length : (Number(s.steps) || 0)
+          state: s.live ? 'running' : (puppetLive.current.has(s.workspace || s.host) ? 'done' : 'idle'),
+          purpose: s.title || '', isPuppet: true,
+          lastActiveAt: s.lastAt || '',
+          steps: Number(s.sessionCount) || 0
         };
       }).filter(s => !key || (s.title || '').toLowerCase().includes(key)
-        || (s.host || '').toLowerCase().includes(key) || (s.agent || '').toLowerCase().includes(key));
+        || (s.host || '').toLowerCase().includes(key) || (s.workspace || '').toLowerCase().includes(key));
     } else if (isLoop) {
       found = (loopSessions || []).map(s => ({
         ...s, loop: true,
@@ -2596,7 +2595,7 @@ function mdRenderSegments(text, key) {
       out.push(h('a', {
         key: key + 'l' + i, href: '#', style: MD_LINK_STYLE,
         title: l.kind === 'session' ? t('打开会话') + ' ' + l.target
-          : l.kind === 'finding' ? t('查看账本条目') + ' ' + label : l.target,
+          : l.kind === 'finding' ? undefined : l.target,
         onClick: e => { e.preventDefault(); mdLinkClick(l.kind, l.target); }
       }, label));
     }
@@ -6272,21 +6271,20 @@ function LoopPage({ defaultWorkspace, shot, setShot, sessions = [], onOpen, onNe
 
 // ---------------- Puppet 留言板会话（与 WinForms PuppetView 同源） ----------------
 
-function PuppetPage({ host, agent, onOpenSession }) {
-  const [sheet, setSheet] = useState({ messages: [], hosts: '' });
+function PuppetPage({ host, workspace, onOpenSession }) {
+  const [sheet, setSheet] = useState({ messages: [], hosts: '', title: '' });
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const chatRef = useRef(null);
   const load = async () => {
     try {
-      const r = await api('/api/puppet/chat?host=' + encodeURIComponent(host || '')
-        + '&agent=' + encodeURIComponent(agent || ''));
-      setSheet({ messages: r?.messages || [], hosts: r?.hosts || '' });
+      const r = await api('/api/puppet/chat?workspace=' + encodeURIComponent(workspace || ''));
+      setSheet({ messages: r?.messages || [], hosts: r?.hosts || '', title: r?.title || '' });
       setError('');
     } catch (e) { setError(e.message); }
   };
-  usePoll(load, 2000, true, [host, agent]);
+  usePoll(load, 2000, true, [host, workspace]);
   useEffect(() => {
     const el = chatRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -6300,7 +6298,7 @@ function PuppetPage({ host, agent, onOpenSession }) {
       if (!complaint) return message.warning(t('PuppetComplainEmpty'));
       try {
         const lines = [
-          '[用户反馈] 对 Puppet 会话 ' + host + ' ' + (agent || '') + ' 中的问题：' + complaint,
+          '[用户反馈] 对 Puppet 聊天室 ' + host + ' ' + (workspace || '') + ' 中的问题：' + complaint,
           '需要上下文时用 Puppet 工具读留言板（action="chat"）。'
         ];
         const created = await post('/api/loop/sessions', {});
@@ -6315,7 +6313,7 @@ function PuppetPage({ host, agent, onOpenSession }) {
     }
     try {
       setBusy(true);
-      const r = await post('/api/puppet/say', { host, text: value, to: agent || '' });
+      const r = await post('/api/puppet/say', { host, text: value, to: '', workspace });
       if (r && r.ok === false) throw new Error(t('没有可用的留言板'));
       setText('');
       await load();
@@ -6327,7 +6325,7 @@ function PuppetPage({ host, agent, onOpenSession }) {
   const head = h('div', {
     style: { flex: 'none', padding: '8px 16px', borderBottom: '1px solid var(--ol-border)', display: 'flex', gap: 12, alignItems: 'center' }
   },
-    h('span', { style: { fontWeight: 600 } }, 'Puppet · ' + (host || '@A') + (agent ? ' · ' + agent : '')),
+    h('span', { style: { fontWeight: 600 } }, 'Puppet · ' + (sheet.title || workspace || host || '@A')),
     h(Muted, null, (sheet.hosts ? t('在线 ') + sheet.hosts : t('没有可用的留言板')) + ' · ' + messages.length + t(' 条留言')),
     h('div', { style: { flex: 1 } }),
     error ? h(Muted, { style: { color: '#ff4d4f' } }, error) : null);
@@ -6974,7 +6972,9 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
       hint: t('把 DshTask 作为后台子 agent 工具提供；后台运行，结果由宿主消息回调')
     }),
     h('div', { key: 'dsh-task-config', style: { marginLeft: 98, marginTop: -6, marginBottom: 10 } },
-      h(Button, { size: 'small', onClick: () => openChannel('acp') }, t('配置')))
+      h(Button, { size: 'small', onClick: () => openChannel('acp') }, t('配置'))),
+    h(SettingHint, { key: 'collab-task-note' },
+      t('这两项都是调用 OpenCode 或 dsh 来完成任务，需要对方处于运行中状态才能调用。'))
   ];
 
   // 账本页：清理账本（彻底删 dropped 条目），懒加载；一次扫全部已知工作区，条目带工作区列
@@ -7807,9 +7807,9 @@ function App() {
     } catch { /* I 未就绪 */ }
   }, 3000, !!caps?.loop);
 
-  // Puppet 留言板会话：只在左侧选中 [Puppet] 时拉，数据源与 WinForms PuppetBoard.Sessions 同一份
+  // Puppet 聊天室（按工作区 = 一个聊天室 = 一个 Tab）：只在左侧选中 [Puppet] 时拉
   usePoll(async () => {
-    try { setPuppetSessions(await api('/api/puppet/sessions') || []); }
+    try { setPuppetSessions(await api('/api/puppet/rooms') || []); }
     catch { /* 壳未就绪 */ }
   }, 3000, !!caps && project === PUPPET_TAG);
 
@@ -7837,9 +7837,9 @@ function App() {
   const openKey = key => openSession(key.startsWith('loop:') ? key.slice(5) : key,
     key.startsWith('loop:') ? 'loop' : 'worker');
 
-  // 打开 Puppet 留言板会话页（左侧 [Puppet] 列表点一行）：键与 WinForms 的 host|agent 页签同形
-  const openPuppet = (host, agent) => {
-    const key = 'puppet:' + (host || '') + '|' + (agent || '');
+  // 打开 Puppet 聊天室页（左侧 [Puppet] 列表点一行）：key = 'puppet:' + 工作区（一个工作区一个聊天室一个 Tab）
+  const openPuppet = (host, workspace) => {
+    const key = 'puppet:' + (workspace || '');
     setTabs(prev => prev.includes(key) ? prev : [...prev, key]);
     setActiveKey(key);
   };
@@ -8218,9 +8218,10 @@ function App() {
 
   const sessionTab = key => {
     if (key.startsWith('puppet:')) {
-      const [host, agent] = key.slice(7).split('|');
-      const row = (puppetSessions || []).find(s => (s.host || '') === (host || '') && (s.id || '') === (agent || ''));
-      const label = 'Puppet · ' + (agent || host || '—');
+      const [host, workspace] = key.slice(7).split('|');
+      const row = (puppetSessions || []).find(s => (s.workspace || '') === (workspace || ''));
+      const title = row?.title || workspace || host || '—';
+      const label = 'Puppet · ' + title;
       return {
         key,
         label: tabLabel(h('span', { style: { display: 'inline-flex', alignItems: 'center', maxWidth: 240 } },
@@ -8302,8 +8303,8 @@ function App() {
       sessions: loopSessions, onOpen: id => openSession(id, 'loop'), onNew: newLoopSession, onOpenLedger: openLedger
     });
   } else if (puppetActive) {
-    const [host, agent] = activeKey.slice(7).split('|');
-    page = h(PuppetPage, { host, agent, onOpenSession: openSession });
+    const workspace = activeKey.slice(7);
+    page = h(PuppetPage, { host: '', workspace, onOpenSession: openSession });
   } else if (activeKey === 'grid') {
     page = h(GridPage, {
       rows: openRows, onOpen: openKey, onStop: stopRow, onWorkspace: openWorkspaceRow,

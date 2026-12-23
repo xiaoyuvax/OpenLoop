@@ -281,23 +281,21 @@ namespace OpenLoop.App
             var rows = new List<Session>();
             if (_project == PuppetTag)
             {
-                foreach (var s in OpenLoop.Service.Web.PuppetBoard.Sessions())
+                foreach (var r in OpenLoop.Service.Web.PuppetBoard.Rooms())
                 {
-                    if (s.Live) _puppetLive.Add(s.Id);
-                    string summary = s.Ended ? "已结束"
-                        : OneLine(string.Join(" · ", new[] { s.Conclusion, s.Current }.Where(x => !string.IsNullOrWhiteSpace(x))));
-                    string title = OneLine(s.Title);
-                    if (title.Length == 0) title = string.IsNullOrWhiteSpace(summary) ? OneLine(s.LastText) : summary;
-                    else if (summary.Length > 0) title = title + " · " + summary;
+                    if (r.Live) _puppetLive.Add(r.Workspace);
+                    string summary = OneLine(r.LastText ?? "");
+                    string title = r.Title;
+                    if (summary.Length > 0) title = title + " · " + summary;
                     // 复选列勾选写回 Session.Selected：复用行对象保住勾选，只更新可变字段
-                    string pid = "puppet:" + s.Host + "|" + s.Id;
+                    string pid = "puppet:" + r.Workspace + "|" + r.Host;
                     if (!_prevRows.TryGetValue(pid, out var row) || !row.IsPuppet)
-                        _prevRows[pid] = row = new Session { Id = pid, Workspace = string.IsNullOrEmpty(s.Workspace) ? s.Host : s.Workspace, IsPuppet = true };
+                        _prevRows[pid] = row = new Session { Id = pid, Workspace = r.Workspace, IsPuppet = true };
                     row.CustomTitle = title;
-                    row.LastActiveAt = s.LastAt;
-                    row.State = s.Ended ? SessionState.Done : s.Live ? SessionState.Running
-                        : _puppetLive.Contains(s.Id) ? SessionState.Done : SessionState.Idle;
-                    row.Steps = s.Steps?.Length ?? 0;
+                    row.LastActiveAt = r.LastAt;
+                    row.State = r.Live ? SessionState.Running
+                        : _puppetLive.Contains(r.Workspace) ? SessionState.Done : SessionState.Idle;
+                    row.Steps = r.SessionCount;
                     rows.Add(row);
                 }
                 return rows;
@@ -735,7 +733,9 @@ namespace OpenLoop.App
             {
                 string rest = session.Id["puppet:".Length..];
                 int bar = rest.IndexOf('|');
-                if (bar > 0) PuppetRequested?.Invoke(rest[..bar], rest[(bar + 1)..]);
+                string ws = bar > 0 ? rest[..bar] : "";
+                string host = bar > 0 ? rest[(bar + 1)..] : rest;
+                PuppetRequested?.Invoke(host, ws);
                 return;
             }
             if (session.Id.StartsWith("loop:", StringComparison.Ordinal))

@@ -19,7 +19,8 @@ namespace OpenLoop.App
         private readonly ChatTurnBook _book = new();
         private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
         private string _host = "@A";
-        private string _agent = "";
+        /// <summary>房间 key（规范化工作区路径）；空 = 老调用只给 host 的兜底。</summary>
+        private string _room = "";
         private string _signature = "";
         private bool _loading;
         private bool _closed;
@@ -37,17 +38,20 @@ namespace OpenLoop.App
         internal event Action<string> ComplaintRequested;
 
         internal string Host => _host;
-        internal string Agent => _agent;
+        internal string Room => _room;
+        internal string Agent => _room;
 
-        /// <summary>留言板会话是否还在活跃（与 [Puppet] 列表的 Live 同源）。</summary>
+        /// <summary>聊天室是否还在活跃（与 [Puppet] 列表的 Live 同源）。</summary>
         internal SessionState State { get; private set; } = SessionState.Idle;
         internal event Action<PuppetView> StateChanged;
 
-        internal void Initialize(string host, string agentId)
+        /// <summary>按房间（工作区 = 一个聊天室 = 一个 Tab）初始化。</summary>
+        internal void Initialize(string host, string workspace)
         {
             _host = string.IsNullOrWhiteSpace(host) ? "@A" : host;
-            _agent = agentId ?? "";
-            _lblTitle.Text = "Puppet · " + _host + (string.IsNullOrWhiteSpace(_agent) ? "" : " · " + _agent);
+            _room = PuppetBoard.RoomKey(workspace);
+            var info = PuppetBoard.Rooms().FirstOrDefault(r => string.Equals(r.Workspace, _room, StringComparison.OrdinalIgnoreCase));
+            _lblTitle.Text = "Puppet · " + (info?.Title ?? _room);
             _chat.PlaceholderText = Localization.T("PuppetChatHint");
             _chat.Bind(_book);
             _cmdPopup.Accepted += OnCommandAccepted;
@@ -83,15 +87,13 @@ namespace OpenLoop.App
         {
             if (_closed || _loading || !Visible) return;
             _loading = true;
-            string host = _host;
-            string agent = _agent;
+            string room = _room;
             _ = Task.Run(() =>
             {
-                var messages = PuppetBoard.Chat(host, agent);
+                var messages = PuppetBoard.ChatRoom(room);
                 string hosts = PuppetBoard.HostsText();
-                bool live = PuppetBoard.Sessions()
-                    .Any(s => s.Live && (string.Equals(s.Id, agent, StringComparison.OrdinalIgnoreCase)
-                        || string.IsNullOrEmpty(agent) && string.Equals(s.Host, host, StringComparison.Ordinal)));
+                bool live = PuppetBoard.Sessions().Any(s => s.Live
+                    && string.Equals(PuppetBoard.RoomKey(s.Workspace), room, StringComparison.OrdinalIgnoreCase));
                 RunOnUi(() =>
                 {
                     _loading = false;
@@ -178,7 +180,7 @@ namespace OpenLoop.App
                 return;
             }
 
-            PuppetBoard.Say(_host, text, _agent);
+            PuppetBoard.Say(_host, text, null, _room);
             _signature = "";
             Refresh();
         }
@@ -193,7 +195,7 @@ namespace OpenLoop.App
         private string ComplaintText(string complaint)
         {
             var sb = new StringBuilder();
-            sb.Append("[用户反馈] 对 Puppet 会话 ").Append(_host).Append(' ').Append(_agent)
+            sb.Append("[用户反馈] 对 Puppet 聊天室 ").Append(_host).Append(' ').Append(_room)
               .Append(" 中的问题：").AppendLine(complaint);
             sb.Append("需要上下文时用 Puppet 工具读留言板（action=\"chat\"）。");
             return sb.ToString().TrimEnd();

@@ -1116,9 +1116,9 @@ namespace OpenLoop.App
                 return;
             }
             _markdownText = value;
-            _markdown.SetMarkdown(text ?? "");
-            ChatFlow.ChatMarkdown.RecolorCodeChip(_markdown, UiStyle.Surface);
-            FitMarkdown();
+            // 后台 STA 预渲染，UI 线程只赋值 RTF（长文档不再整卡几秒）；回来后重算留白与 gutter 标签。
+            // 渲染期间内容又变了：UiMarkdown 按最后一次作废旧结果，这里不重复排。
+            UiMarkdown.Render(_markdown, text ?? "", FitMarkdown);
         }
 
         /// <summary>svg 取缓冲（改动即见）；html 取磁盘（外部资源靠同目录解析，预览的是已保存版本）；gltf 资产 + 缓冲覆盖层实时叠加。</summary>

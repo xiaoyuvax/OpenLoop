@@ -682,36 +682,22 @@ namespace OpenLoop.App
             return map;
         }
 
-        /// <summary>findings 编号提示缓存：workspace →（账本文件签名, id→详情文本）。账本不变时不重复读盘解析。</summary>
-        private readonly Dictionary<string, (string Sig, Dictionary<string, string> Map)> _findingTips = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>按 findings 账本编号（F-/V-/S-/M-xxxxxxxx）查详情文本（编号链接悬停提示用）；找不到返回 null。</summary>
-        internal string FindingTipById(string findingId, string workspace = null)
-        {
-            if (string.IsNullOrWhiteSpace(findingId)) return null;
-            string id = findingId.Trim();
-            foreach (string ws in FindingWorkspaces(workspace))
-            {
-                var map = FindingTipMap(ws);
-                if (map != null && map.TryGetValue(id, out string text)) return text;
-            }
-            return null;
-        }
-
         /// <summary>按 findings 账本编号打开它所在工作区的记忆账本；找不到返回 false。</summary>
         internal bool OpenFindingById(string findingId, string workspace = null)
         {
             if (string.IsNullOrWhiteSpace(findingId)) return false;
             string id = findingId.Trim();
             foreach (string ws in FindingWorkspaces(workspace))
-            {
-                var map = FindingTipMap(ws);
-                if (map == null || !map.ContainsKey(id)) continue;
-                OpenLedgerForWorkspace(ws);
-                return true;
-            }
+                if (FindingMap(ws).TryGetValue(id, out _))
+                {
+                    OpenLedgerForWorkspace(ws);
+                    return true;
+                }
             return false;
         }
+
+        /// <summary>findings 编号 → 条目（"账本里有这条吗"）：workspace →（账本文件签名, 缓存表）。</summary>
+        private readonly Dictionary<string, (string Sig, Dictionary<string, OpenLoop.Core.Store.FindingEntry> Map)> _findingMaps = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>可能记着这条 finding 的工作区：当前会话的工作区在前，再是项目列表与 OpenLoop 自身工作区。</summary>
         private IEnumerable<string> FindingWorkspaces(string workspace)
@@ -725,12 +711,12 @@ namespace OpenLoop.App
             return seen.Where(Directory.Exists);
         }
 
-        /// <summary>读某工作区的 findings + triage 建成 id→详情文本；文件签名没变时走缓存。</summary>
-        private Dictionary<string, string> FindingTipMap(string workspace)
+        /// <summary>读某工作区的 findings + triage 建成 id→条目；文件签名没变时走缓存。</summary>
+        private Dictionary<string, OpenLoop.Core.Store.FindingEntry> FindingMap(string workspace)
         {
             string findingsPath = global::OpenLoop.Core.Store.FindingsLog.FilePath(workspace);
             string triagePath = global::OpenLoop.Core.Store.FindingTriage.FilePath(workspace);
-            if (!File.Exists(findingsPath)) return null;
+            if (!File.Exists(findingsPath)) return new Dictionary<string, OpenLoop.Core.Store.FindingEntry>(StringComparer.OrdinalIgnoreCase);
             string sig;
             try
             {
@@ -741,50 +727,23 @@ namespace OpenLoop.App
             }
             catch (IOException)
             {
-                return null;
+                return new Dictionary<string, OpenLoop.Core.Store.FindingEntry>(StringComparer.OrdinalIgnoreCase);
             }
-            if (_findingTips.TryGetValue(workspace, out var cached) && cached.Sig == sig) return cached.Map;
+            if (_findingMaps.TryGetValue(workspace, out var cached) && cached.Sig == sig) return cached.Map;
 
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var map = new Dictionary<string, OpenLoop.Core.Store.FindingEntry>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 foreach (var entry in global::OpenLoop.Core.Store.FindingTriage.Entries(workspace))
                     if (!string.IsNullOrWhiteSpace(entry.Finding?.Id))
-                        map[entry.Finding.Id] = FindingTipText(entry);
+                        map[entry.Finding.Id] = entry;
             }
             catch (Exception ex)
             {
                 AppLog.Warn("读取 findings 账本失败：" + ex.Message);
             }
-            _findingTips[workspace] = (sig, map);
+            _findingMaps[workspace] = (sig, map);
             return map;
-        }
-
-        /// <summary>编号悬停提示的文本：类型/状态/级别 + 摘要、证据（截断）。</summary>
-        private static string FindingTipText(OpenLoop.Core.Store.FindingEntry entry)
-        {
-            var f = entry.Finding;
-            string kind = f.Regression ? "回归核验"
-                : global::OpenLoop.Core.Store.FindingTriage.IsSecurity(f) ? "安全审查"
-                : global::OpenLoop.Core.Store.FindingTriage.IsMemory(f) ? "记忆"
-                : "finding";
-            string status = entry.Status ?? "open";
-            var sb = new System.Text.StringBuilder();
-            sb.Append(f.Id).Append(" · ").Append(kind).Append(" · ").Append(status);
-            if (!string.IsNullOrWhiteSpace(f.Severity)) sb.Append(" · ").Append(f.Severity);
-            if (!string.IsNullOrWhiteSpace(f.Object)) sb.Append(" · ").Append(f.Object);
-            sb.AppendLine();
-            sb.AppendLine(ClipTip(f.Summary, 240));
-            if (!string.IsNullOrWhiteSpace(f.Evidence)) sb.Append("证据：").AppendLine(ClipTip(f.Evidence, 160));
-            if (!string.IsNullOrWhiteSpace(f.Suggestion)) sb.Append("建议：").AppendLine(ClipTip(f.Suggestion, 160));
-            if (!string.IsNullOrWhiteSpace(entry.Note)) sb.Append("备注：").Append(ClipTip(entry.Note, 120));
-            return sb.ToString().TrimEnd();
-        }
-
-        private static string ClipTip(string text, int max)
-        {
-            string s = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace('\n', ' ').Trim();
-            return s.Length <= max ? s : s[..max] + "…";
         }
 
         [PuppetAction(Desc = "关闭会话页（只是移除标签页，会话与正在跑的任务继续）")]
@@ -1399,10 +1358,11 @@ namespace OpenLoop.App
             return text;
         }
 
-        /// <summary>[Puppet] 页点开会话：一个会话只有一个标签页（key 只用会话 id），内容由聊天室定时刷新。</summary>
-        private PuppetView EnsurePuppet(string host, string agentId)
+        /// <summary>[Puppet] 页点开聊天室：一个工作区一个聊天室一个标签页（key 只用房间 key），内容由聊天室定时刷新。</summary>
+        private PuppetView EnsurePuppet(string host, string workspace)
         {
-            string key = string.IsNullOrWhiteSpace(agentId) ? host : agentId;
+            string room = PuppetBoard.RoomKey(workspace);
+            string key = room.Length > 0 ? room : (host ?? "@A");
             if (_puppets.TryGetValue(key, out var existing))
             {
                 _tabs.SelectTab(existing.Page);
@@ -1413,9 +1373,10 @@ namespace OpenLoop.App
             var view = new PuppetView { Dock = DockStyle.Fill };
             string FeedbackWorkspace() => _lastSession?.Workspace ?? SourceSync.InstallRoot;
             view.ComplaintRequested += text => PostComplaint(FeedbackWorkspace(), text);
+            var info = PuppetBoard.Rooms().FirstOrDefault(r => string.Equals(r.Workspace, room, StringComparison.OrdinalIgnoreCase));
             var page = new AntdUI.TabPage
             {
-                Text = "Puppet · " + (string.IsNullOrWhiteSpace(agentId) ? host : agentId),
+                Text = "Puppet · " + (info?.Title ?? (room.Length > 0 ? room : host ?? "@A")),
                 IconSvg = UiIcons.Of(UiIcons.List, UiStyle.Muted),
                 ReadOnly = false,
                 Tag = view,
@@ -1424,7 +1385,7 @@ namespace OpenLoop.App
             page.Controls.Add(view);
             _tabs.Pages.Add(page);
             view.StateChanged += v => UpdateTabIcon(page);
-            view.Initialize(host, agentId);
+            view.Initialize(host, room);
             _tabs.SelectTab(page);
             view.Reload();
             _puppets[key] = (view, page);
@@ -3977,11 +3938,15 @@ namespace OpenLoop.App
             if (session != null) ShowSession(session);
         }
 
-        /// <summary>关系图里点了私信虚线：打开发送方那块板上的 [Puppet] 会话，并滚到这条消息。</summary>
+        /// <summary>关系图里点了私信虚线：打开发送方所在聊天室（工作区房间），并滚到这条消息。</summary>
         private void OpenFromGraphMessage(string host, string agent, long seq)
         {
             if (string.IsNullOrWhiteSpace(agent)) return;
-            EnsurePuppet(host, agent).FocusMessage(seq);
+            string ws = PuppetBoard.Sessions()
+                .FirstOrDefault(s => string.Equals(s.Id, agent, StringComparison.OrdinalIgnoreCase))?.Workspace ?? "";
+            string room = PuppetBoard.RoomKey(ws);
+            if (room.Length == 0) return;
+            EnsurePuppet(host, room).FocusMessage(seq);
         }
 
         /// <summary>关系图节点右键菜单命令：open 打开会话 / workspace 打开工作区 / close 关闭页面 / stop 停止当前轮。</summary>
@@ -4383,7 +4348,6 @@ namespace OpenLoop.App
             view.SessionTitle = SessionTitleById;
             view.SessionMention = SessionMentionTarget;
             view.OpenSessionById = OpenSessionById;
-            view.FindingTip = id => FindingTipById(id, null);
             view.OpenFindingById = id => OpenFindingById(id, null);
             var page = new AntdUI.TabPage
             {
@@ -6291,8 +6255,20 @@ namespace OpenLoop.App
 
         private void ShowAbout()
         {
+            AboutForm dialog;
+            try
+            {
+                dialog = new AboutForm();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("打开关于窗口失败", ex);
+                AppNotify.error(this, Localization.T("MenuAbout"),
+                    Localization.T("AboutOpenFailed") + ex.Message, AntdUI.TAlignFrom.TR, null, 6);
+                return;
+            }
             bool restart;
-            using (var dialog = new AboutForm())
+            using (dialog)
             {
                 dialog.ShowDialog(this);
                 restart = dialog.RollbackRestartRequested;

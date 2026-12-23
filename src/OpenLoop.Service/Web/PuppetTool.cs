@@ -83,6 +83,7 @@ namespace OpenLoop.Service.Web
             // 私信（say 带 to）投递用：目标与原文，投递在写板成功之后
             string recipient = null;
             string saidText = null;
+            bool broadcast = false;
             switch (action)
             {
                 case "registry":
@@ -148,8 +149,10 @@ namespace OpenLoop.Service.Web
                         route = "/agent/book/heartbeat";
                         body = JsonSerializer.Serialize(new
                         {
-                            id = self, purpose = BoardPurpose(self), say = saidText, sayTo = recipient
+                            id = self, purpose = BoardPurpose(self), say = saidText,
+                            sayTo = toAll ? "" : recipient
                         });
+                        broadcast = toAll;
                         break;
                     }
                 default:
@@ -229,7 +232,7 @@ namespace OpenLoop.Service.Web
                         var response = post
                             ? await hub.PostAsync(urlPath, query: query.Count > 0 ? query : null, body: JsonBody(body))
                             : await hub.GetAsync(urlPath, query: query.Count > 0 ? query : null);
-                        return Finish(response.Status, response.Body, action, self, NoteFor(candidate, recipient));
+                        return Finish(response.Status, response.Body, action, self, NoteFor(candidate, recipient, broadcast));
                     }
                     catch (Exception ex)
                     {
@@ -261,7 +264,7 @@ namespace OpenLoop.Service.Web
 
                     using var response = await Http.SendAsync(request, ct);
                     string text = await response.Content.ReadAsStringAsync(ct);
-                    return Finish((int)response.StatusCode, text, action, self, NoteFor(candidate, recipient));
+                    return Finish((int)response.StatusCode, text, action, self, NoteFor(candidate, recipient, broadcast));
                 }
                 catch (Exception ex)
                 {
@@ -290,6 +293,12 @@ namespace OpenLoop.Service.Web
                     && (!sameWorkspace || SessionBoard.Normalize(agent.Purpose ?? "").EndsWith(ws, StringComparison.OrdinalIgnoreCase)))
                     visible.Add(agent.Id);
 
+            // Agent广播（ToAll）：to 为空、非状态行、来自本房间会话，房间内全部会话可见
+            bool Broadcast(PuppetMessage m)
+                => !m.Status && string.IsNullOrEmpty(m.To)
+                   && !string.Equals(m.AgentId, PuppetBoard.UserId, StringComparison.OrdinalIgnoreCase)
+                   && (m.AgentId ?? "").Length > 0;
+
             if (action == "book")
             {
                 var now = DateTime.Now;
@@ -317,7 +326,8 @@ namespace OpenLoop.Service.Web
             int tail = int.TryParse(args.Str("tail"), out int count) ? count : 10;
             var shown = messages
                 .Where(m => visible.Contains(m.AgentId ?? ""))
-                .Where(m => string.IsNullOrEmpty(m.To)
+                .Where(m => Broadcast(m)
+                    || string.IsNullOrEmpty(m.To)
                     || string.Equals(m.To, self, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(m.AgentId, self, StringComparison.OrdinalIgnoreCase))
                 .Where(m => string.IsNullOrEmpty(q) || (m.Text ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
@@ -372,8 +382,10 @@ namespace OpenLoop.Service.Web
         }
 
         /// <summary>私信落在哪块板上：目标就在本进程，或写到了对端；对端不可达时退到本机板。</summary>
-        private static string NoteFor(string candidate, string recipient)
+        private static string NoteFor(string candidate, string recipient, bool broadcast = false)
         {
+            if (broadcast)
+                return "（Agent广播已写入本工作区聊天室：房间内全部会话都会收到；发送方自己不会收到，写完不必再 say）";
             if (string.IsNullOrWhiteSpace(recipient)) return null;
             string board = BoardOf(recipient);
             if (string.Equals(board, (PuppetBridge.SelfRole ?? "").Trim(), StringComparison.OrdinalIgnoreCase))

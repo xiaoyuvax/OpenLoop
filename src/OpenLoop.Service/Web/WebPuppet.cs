@@ -155,7 +155,11 @@ namespace OpenLoop.Service.Web
                 }
             }
 
-            // [Puppet] 会话列表：与 WinForms 的 PuppetBoard.Sessions() 同一数据源（留言板按宿主一行）
+            // [Puppet] 聊天室列表：按工作区聚合，一个工作区 = 一个聊天室 = 一个 Tab
+            if (method == "GET" && path.Equals("/api/puppet/rooms", StringComparison.OrdinalIgnoreCase))
+                return Json(req, PuppetBoard.Rooms());
+
+            // [Puppet] 会话列表：与 WinForms 的 PuppetBoard.Sessions() 同一数据源（每会话一条）
             if (method == "GET" && path.Equals("/api/puppet/sessions", StringComparison.OrdinalIgnoreCase))
                 return Json(req, PuppetBoard.Sessions());
 
@@ -163,6 +167,18 @@ namespace OpenLoop.Service.Web
             {
                 string host = Query(req, "host");
                 string agent = Query(req, "agent");
+                string workspace = Query(req, "workspace");
+                if (!string.IsNullOrWhiteSpace(workspace))
+                {
+                    var room = PuppetBoard.Rooms().FirstOrDefault(r => string.Equals(r.Workspace, PuppetBoard.RoomKey(workspace), StringComparison.OrdinalIgnoreCase));
+                    return Json(req, new
+                    {
+                        workspace,
+                        title = room?.Title ?? workspace,
+                        hosts = PuppetBoard.HostsText(),
+                        messages = PuppetBoard.ChatRoom(workspace)
+                    });
+                }
                 return Json(req, new
                 {
                     host,
@@ -177,7 +193,7 @@ namespace OpenLoop.Service.Web
                 var body = ReadBody<SayRequest>(req);
                 if (body == null || string.IsNullOrWhiteSpace(body.Text))
                     return Json(req, new { ok = false, error = "text required" }, 400);
-                return Json(req, new { ok = PuppetBoard.Say(body.Host, body.Text, body.To) });
+                return Json(req, new { ok = PuppetBoard.Say(body.Host, body.Text, body.To, body.Workspace) });
             }
 
             return NotFound(req);
@@ -409,6 +425,7 @@ namespace OpenLoop.Service.Web
             public string Host { get; set; }
             public string Text { get; set; }
             public string To { get; set; }
+            public string Workspace { get; set; }
         }
     }
 

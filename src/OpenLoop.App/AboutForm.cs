@@ -49,20 +49,43 @@ namespace OpenLoop.App
             // 原先用 EM_SETRECT + 关开 WordWrap 强制重排：切换 WordWrap 会重建句柄，重建又触发
             // Resize → 120ms 定时器 → 再重排，成了死循环，文字与鼠标指针因此一直闪。
             _readmeHost.Padding = UiRichText.MarkdownMargin(DeviceDpi);
-            LoadReadme();
+            // 自述文件页签懒加载：整篇 SetMarkdown 是同步重排（长 README 秒级），而默认页签是「组件版本」；
+            // 构造时就渲染会让点开「关于」先卡住、窗口还被 cloak 遮着。切到该页签才渲染。
+            _tabs.SelectedIndexChanged += (_, _) =>
+            {
+                if (!_readmeLoaded && _tabs.SelectedTab == _tabReadme) LoadReadme();
+            };
             Shown += (_, _) => AlignRepoButton();
         }
+
+        private bool _readmeLoaded;
 
         /// <summary>
         /// 版本行 = 版本图里的全部节点：节点顺序与迭代列表一致（被引用的组件在前），
         /// 号的取法与 <see cref="IterationRunner.CurrentVersion"/> 同口径——
         /// A/I/壳看运行态，其余节点看 versions/state.json 基准，都读不到用源码声明号。
+        /// 读取任一步失败只降级成一行错误说明，不让整个窗体构造失败（否则点「关于」毫无反应）。
         /// </summary>
         internal static string[] VersionLines()
         {
+            try
+            {
+                return BuildVersionLines();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("读取版本信息失败", ex);
+                return [Localization.T("AboutVersionsFailed") + ex.Message];
+            }
+        }
+
+        private static string[] BuildVersionLines()
+        {
             var state = VersionState.Read();
             var store = new VersionStore();
-            string publishMode = ResolvePublishMode(store);
+            // current.json 只读一次：VersionStore.Current/Exe 每次调用都会重新读盘
+            Dictionary<string, VersionEntry> current = store.Read() ?? new(StringComparer.OrdinalIgnoreCase);
+            string publishMode = ResolvePublishMode(current);
             var lines = new List<string>
             {
                 Localization.T("IterModeLabel") + "：" + PublishModeDescription(publishMode)
@@ -71,23 +94,23 @@ namespace OpenLoop.App
             {
                 string version = node.Id switch
                 {
-                    BusRoles.A or BusRoles.I => RoleVersion(node.Id),
+                    BusRoles.A or BusRoles.I => RoleVersion(node.Id, current),
                     "shell" => ExeVersion(Application.ExecutablePath),
-                    _ => state.TryGetValue(node.Id, out var entry) ? entry?.Version : ""
+                    _ => state != null && state.TryGetValue(node.Id, out var entry) ? entry?.Version : ""
                 };
                 if (string.IsNullOrWhiteSpace(version))
                     version = DeclaredVersion(node);
-                lines.Add($"{node.Label}：{OrUnknown(version)}{PublishModeSuffix(node.Id, store, publishMode)}");
+                lines.Add($"{node.Label}：{OrUnknown(version)}{PublishModeSuffix(node.Id, current, publishMode)}");
             }
             return [.. lines];
         }
 
         /// <summary>当前发布形态：先看 current.json 的 A/I 登记，旧壳没写形态时退回最近一轮迭代记录。</summary>
-        private static string ResolvePublishMode(VersionStore store)
+        private static string ResolvePublishMode(Dictionary<string, VersionEntry> current)
         {
             foreach (string role in new[] { BusRoles.A, BusRoles.I })
             {
-                string mode = store.Current(role)?.PublishMode;
+                string mode = current.TryGetValue(role, out var entry) ? entry?.PublishMode : null;
                 if (!string.IsNullOrWhiteSpace(mode)) return mode;
             }
             return OpenLoop.Service.Loop.IterationService.LastPublishMode();
@@ -105,10 +128,10 @@ namespace OpenLoop.App
         }
 
         /// <summary>发布形态后缀：A/I 在 current.json 里记了形态才显示（如「（本机 AOT）」）。</summary>
-        private static string PublishModeSuffix(string role, VersionStore store, string resolvedMode)
+        private static string PublishModeSuffix(string role, Dictionary<string, VersionEntry> current, string resolvedMode)
         {
             if (role != BusRoles.A && role != BusRoles.I) return "";
-            string mode = store.Current(role)?.PublishMode;
+            string mode = current.TryGetValue(role, out var entry) ? entry?.PublishMode : null;
             if (string.IsNullOrWhiteSpace(mode)) mode = resolvedMode;
             if (string.IsNullOrWhiteSpace(mode)) return "";
             return "（" + Localization.T(mode.Trim().ToLowerInvariant() switch
@@ -138,14 +161,18 @@ namespace OpenLoop.App
             }
         }
 
-        private static string RoleVersion(string role)
+        private static string RoleVersion(string role, Dictionary<string, VersionEntry> current)
         {
             var runtime = OpenLoop.Service.Runtime.RuntimeInfo.TryLoad(
                 OpenLoop.Service.Runtime.AppPaths.RuntimeFile(role));
             if (!string.IsNullOrWhiteSpace(runtime?.Version)) return runtime.Version;
 
-            var store = new VersionStore();
-            string exe = store.Exe(role);
+            string exe = null;
+            if (current.TryGetValue(role, out var entry) && !string.IsNullOrWhiteSpace(entry?.Dir))
+            {
+                string candidate = VersionStore.ExePath(entry.Dir, role);
+                if (File.Exists(candidate)) exe = candidate;
+            }
             if (string.IsNullOrWhiteSpace(exe))
                 exe = System.IO.Path.Combine(AppContext.BaseDirectory, "backends", VersionStore.ExeName(role));
             return ExeVersion(exe);
@@ -323,6 +350,8 @@ namespace OpenLoop.App
         /// </summary>
         private void LoadReadme()
         {
+            if (_readmeLoaded) return;
+            _readmeLoaded = true;
             string root = OpenLoop.Service.Source.LoopScope.SourceRoot;
             string readme = Path.Combine(root, Localization.IsEnglish ? "README.md" : "README.zh-CN.md");
             if (!File.Exists(readme))
@@ -349,9 +378,8 @@ namespace OpenLoop.App
                     ScrollBars = RichTextBoxScrollBars.Vertical,
                     BackColor = UiStyle.Surface,
                 };
-                markdown.SetMarkdown(File.ReadAllText(readme, Encoding.UTF8));
-                // 深色主题：把库硬编码的浅灰代码底换成主题色（与文件预览、聊天区同一处修法）
-                ChatFlow.ChatMarkdown.RecolorCodeChip(markdown, UiStyle.Surface);
+                // 后台 STA 预渲染（SetMarkdown + 深色代码底替换一次产出 RTF），UI 线程只赋值；失败退回同步渲染
+                UiMarkdown.Render(markdown, File.ReadAllText(readme, Encoding.UTF8));
                 // 留白由 _readmeHost.Padding 给（见 Initialize），RichTextBox 折行按自己的客户区，不需要重排 hack
                 _readmeHost.Controls.Add(markdown);
             }

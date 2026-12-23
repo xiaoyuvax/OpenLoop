@@ -72,9 +72,9 @@
 - 监测汇报经 `WorkerSessionHost.EnqueueAuto` 作为仿用户消息插进发起方队列，`WorkerSessionSnapshot.PendingAuto` 标出哪几条是自动插入的；自动消息一律按「立即」入队（当前轮在下一个 step 前收尾后先发），WinForms 队列栏与 Web 用特殊底色 + 自动图标区分。
 - 协作会话默认沿用发起方已完成的轮次（同模型才复用前缀缓存），也可由发起方用 `context` 另给上下文；协作会话一律沿用发起方的模型与强度（`CollabTask` 没有 model 参数）。轮询间隔见设置页「协作」（`CollabPollSeconds`）。
 - 全部会话结束或不可恢复地中止后监测自动停止，协作登记随 `.json` 落盘（A 重启后探活接管续跑监测；Loop 侧壳重启后按同一份 sidecar 补记收尾并清档案）。暂不支持跨工作区。
-- 留言板是**按工作区分的聊天室**：`@A` 每个工作区一间（同工作区的多个 Worker 会话同处一室），`@I` 只有 OpenLoop 自身工作区一间；`PuppetBoard` 合并两块板并按工作区过滤。房间内容 = 每会话一张状态卡（宿主周期刷新、原地覆盖，被动广播）+ 消息流（`U` / `DM` / `ToAll` / `Ended`）。Puppet 工具的 `chat` 读本会话所在房间（状态卡 + 自己可见的消息），`book` 只作运行态探针；跨工作区互不可见。设计见 `docs/DESIGN-PUPPET-CHAT.md`。
+- 留言板是**按工作区分的聊天室**：一个工作区一间聊天室 = [Puppet] 页里的一个 Tab；`@A` 每个工作区一间（同工作区的多个 Worker 会话同处一室），`@I` 只有 OpenLoop 自身工作区一间；`PuppetBoard` 合并两块板并按工作区过滤。房间里的内容 = 状态卡（被动广播 = 宿主广播：每会话一张，宿主周期刷新、原地覆盖，不调模型）+ 消息流（`U` / `DM` / `ToAll` / `Ended`；其中 `ToAll` 是主动广播 = Agent广播：发送方模型写正文，房间内参与的全部会话都会收到）。Puppet 工具的 `chat` 读本会话所在房间（状态卡 + 自己可见的消息），`book` 只作运行态探针；跨工作区互不可见。设计见 `docs/DESIGN-PUPPET-CHAT.md`。
 - `say` 必须给 `to`（私信，可只写会话 id 前缀）或 `toAll=true`（同房间群发）；两者都没有直接报错，不再默认广播。
-- 私信只对发送方与目标可见并会主动投递：`PeerDelivery` 把这条以「会话私信」的协作提示正文推进目标队列（Worker 走 `WorkerApiClient.NoticeAsync`，Loop 走 `LoopApiClient.SessionNoticeAsync`；本进程能直投走 `PeerDelivery.Local`），只投同工作区的会话。`ToAll` 只在房间内可见，不主动入队。会话结束时写 `Ended` 告知；`DM` / `ToAll` / `U` / `Ended` 同受保留期（`AgentBook.Retention`）与每房间条数上限约束，阈值为 0 时不自动清理。
+- 私信只对发送方与目标可见并会主动投递：`PeerDelivery` 把这条以「会话私信」的协作提示正文推进目标队列（Worker 走 `WorkerApiClient.NoticeAsync`，Loop 走 `LoopApiClient.SessionNoticeAsync`；本进程能直投走 `PeerDelivery.Local`），只投同工作区的会话。`ToAll`（主动广播 = Agent广播）房间内参与的全部会话都会收到：`PeerInbox` 对 `to` 为空的非状态留言逐会话投递（`tag=broadcast`，发送方自己除外、跨工作区不投）。会话结束时写 `Ended` 告知；`DM` / `ToAll` / `U` / `Ended` 同受保留期（`AgentBook.Retention`）与每房间条数上限约束，阈值为 0 时不自动清理。
 - 私信可见性在会话侧过滤：Agent 走 `Puppet` 工具 `chat`/`book` 时，合并视图只留「发送方或目标是我」的留言（`PuppetTool.Board`），`say` 的响应也过 `BoardPrivacy.Filter`；用户自己看的 `[Puppet]` 页不过滤。新增读板路径同样要过这一层。
 - 「同工作区新会话已启动」只播报正在跑一轮的会话：开轮时 `SessionBoard.Opening` 把 `EstimatedWaitSeconds` 标成非 0（`SessionBoard.RunningWaitSeconds`），轮次收尾（含 Loop 的 `finally`）用 `SessionBoard.Finished` 归零；`AnnouncePeers` 只认 `PeerInfo.Active`。会话登记在板上留 30 分钟。
 

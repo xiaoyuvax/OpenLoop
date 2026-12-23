@@ -200,10 +200,8 @@ namespace OpenLoop.App
             host.Resize += (_, _) => { delay.Stop(); delay.Start(); };
             markdown.Resize += (_, _) => { delay.Stop(); delay.Start(); };
             host.Disposed += (_, _) => delay.Dispose();
-            markdown.SetMarkdown(text);
-            // 深色主题：把库硬编码的浅灰代码底换成主题色（与聊天区同一处修法）
-            ChatFlow.ChatMarkdown.RecolorCodeChip(markdown, UiStyle.Surface);
-            Fit();
+            // 后台 STA 预渲染（SetMarkdown + 深色代码底替换一次产出 RTF），UI 线程只赋值；失败退回同步渲染
+            UiMarkdown.Render(markdown, text, Fit);
             return host;
         }
 

@@ -174,6 +174,7 @@ namespace OpenLoop.App
         private AntdUI.Switch _switchCollabReuse;
         private AntdUI.Label _lblCollabReuseHint;
         private AntdUI.Label _lblCollabNote;
+        private AntdUI.Label _lblCollabTaskNote;
 
         private FlowLayoutPanel _buttons;
         private TableLayoutPanel _footer;
@@ -335,6 +336,7 @@ namespace OpenLoop.App
             _switchCollabReuse = new AntdUI.Switch();
             _lblCollabReuseHint = new AntdUI.Label();
             _lblCollabNote = new AntdUI.Label();
+            _lblCollabTaskNote = new AntdUI.Label();
 
             _models = new TableLayoutPanel();
             _lblProvider = new AntdUI.Label();
@@ -1314,14 +1316,17 @@ namespace OpenLoop.App
             // 协作：发起方分解任务、起同工作区的平级会话，并把监测汇报插进它的队列
             _collab.Dock = DockStyle.Fill;
             _collab.ColumnCount = 2;
-            _collab.RowCount = 6;
+            _collab.RowCount = 8;
             _collab.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
             _collab.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            // 协作会话说明（多行折行）固定行高：AutoSize 行配 AntdUI.Label 只按单行测高，长文案会被裁没
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            _collab.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
             _collab.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _collab.Padding = new Padding(8, 16, 8, 8);
 
@@ -1385,12 +1390,22 @@ namespace OpenLoop.App
             _collabReuseFlow.Controls.Add(_lblCollabReuseHint);
 
             _lblCollabNote.AutoSize = false;
+            _lblCollabNote.TextMultiLine = true;
             _lblCollabNote.Dock = DockStyle.Fill;
             _lblCollabNote.Text = Localization.T("CollabNote");
             _lblCollabNote.Font = new Font("Segoe UI", 8.5F);
             _lblCollabNote.ForeColor = UiStyle.Muted;
             _lblCollabNote.TextAlign = ContentAlignment.TopLeft;
-            _lblCollabNote.Margin = new Padding(0, 10, 0, 0);
+            _lblCollabNote.Margin = new Padding(0, 6, 0, 0);
+
+            _lblCollabTaskNote.AutoSize = false;
+            _lblCollabTaskNote.TextMultiLine = true;
+            _lblCollabTaskNote.Dock = DockStyle.Fill;
+            _lblCollabTaskNote.Text = Localization.T("CollabTaskNote");
+            _lblCollabTaskNote.Font = new Font("Segoe UI", 8.5F);
+            _lblCollabTaskNote.ForeColor = UiStyle.Muted;
+            _lblCollabTaskNote.TextAlign = ContentAlignment.TopLeft;
+            _lblCollabTaskNote.Margin = new Padding(0, 6, 0, 0);
 
             _collab.Controls.Add(_lblEnableCollab, 0, 0);
             _collab.Controls.Add(_enableCollabFlow, 1, 0);
@@ -1398,12 +1413,12 @@ namespace OpenLoop.App
             _collab.Controls.Add(_cboCollabPoll, 1, 1);
             _collab.Controls.Add(_lblCollabReuse, 0, 2);
             _collab.Controls.Add(_collabReuseFlow, 1, 2);
-            _collab.Controls.Add(_lblEnableOpenCodeTask, 0, 3);
-            _collab.Controls.Add(_enableOpenCodeTaskFlow, 1, 3);
-            _collab.Controls.Add(_lblEnableDshTask, 0, 4);
-            _collab.Controls.Add(_enableDshTaskFlow, 1, 4);
-            _collab.Controls.Add(_lblCollabNote, 0, 5);
-            _collab.SetColumnSpan(_lblCollabNote, 2);
+            _collab.Controls.Add(_lblCollabNote, 1, 3);
+            _collab.Controls.Add(_lblEnableOpenCodeTask, 0, 4);
+            _collab.Controls.Add(_enableOpenCodeTaskFlow, 1, 4);
+            _collab.Controls.Add(_lblEnableDshTask, 0, 5);
+            _collab.Controls.Add(_enableDshTaskFlow, 1, 5);
+            _collab.Controls.Add(_lblCollabTaskNote, 1, 6);
             _pageCollab.Controls.Add(_collab);
 
             _tabs.Pages.Add(_pageGeneral);

@@ -141,6 +141,73 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Broadcast_reaches_every_other_session_in_the_same_room()
+        {
+            string ws1 = Path.Combine(Path.GetTempPath(), "ol-bc-a-" + Guid.NewGuid().ToString("N")[..6]);
+            string ws2 = Path.Combine(Path.GetTempPath(), "ol-bc-b-" + Guid.NewGuid().ToString("N")[..6]);
+            var got = new List<(string Id, string Text, string Tag)>();
+            try
+            {
+                AgentBook.Heartbeat("I-s1", "Loop 会话 · " + ws1, "任务一", 0, "openloop");
+                AgentBook.Heartbeat("I-s2", "Loop 会话 · " + ws1, "任务二", 0, "openloop");
+                AgentBook.Heartbeat("I-s3", "Loop 会话 · " + ws2, "任务三", 0, "openloop");
+                long since = AgentBook.GetChat().Select(m => m.Seq).DefaultIfEmpty(0).Max();
+                PeerInbox.Begin("i", (id, text, tag) => { lock (got) got.Add((id, text, tag)); return true; }, since);
+
+                // Agent广播（toAll=true）：to 为空、非状态行，来自 I-s1
+                AgentBook.Heartbeat("I-s1", "Loop 会话 · " + ws1, "任务一", 0, "openloop",
+                    message: "房间内请统一口径", messageTo: "");
+                PeerInbox.PumpOnce();
+
+                Assert.Contains(got, g => g.Id == "s2" && g.Tag == "broadcast" && g.Text.Contains("房间内请统一口径"));
+                Assert.DoesNotContain(got, g => g.Id == "s1");   // 发送方自己
+                Assert.DoesNotContain(got, g => g.Id == "s3");   // 别的工作区
+            }
+            finally
+            {
+                AgentBook.Reset();
+            }
+        }
+
+        [Fact]
+        public void Broadcast_notice_text_names_the_sender_and_is_a_room_wide_message()
+        {
+            string notice = PeerNoticeText.ForBroadcast("I-ccc", "房间内请先只改 ChatFlow");
+
+            Assert.Contains("I-ccc", notice);
+            Assert.Contains("群发", notice);
+            Assert.Contains("全部会话", notice);
+            Assert.Contains("房间内请先只改 ChatFlow", notice);
+            var lines = notice.Replace("\r\n", "\n").Split('\n');
+            Assert.StartsWith("【协作提示】", lines[0]);
+            Assert.Equal("", lines[1]);
+            Assert.Equal("房间内请先只改 ChatFlow", lines[2]);
+        }
+
+        [Fact]
+        public void Rooms_group_sessions_by_workspace_one_row_per_workspace()
+        {
+            string ws1 = Path.Combine(Path.GetTempPath(), "ol-room-a-" + Guid.NewGuid().ToString("N")[..6]);
+            string ws2 = Path.Combine(Path.GetTempPath(), "ol-room-b-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                AgentBook.Heartbeat("I-r1", "Loop 会话 · " + ws1, "任务一", 0, "openloop");
+                AgentBook.Heartbeat("I-r2", "Loop 会话 · " + ws1, "任务二", 0, "openloop");
+                AgentBook.Heartbeat("I-r3", "Loop 会话 · " + ws2, "任务三", 0, "openloop");
+                var rooms = PuppetBoard.Rooms();
+                var r1 = Assert.Single(rooms, r => string.Equals(r.Workspace, ws1, StringComparison.OrdinalIgnoreCase));
+                Assert.Equal(2, r1.SessionCount);
+                Assert.Equal(Path.GetFileName(ws1), r1.Title);
+                Assert.Contains(rooms, r => string.Equals(r.Workspace, ws2, StringComparison.OrdinalIgnoreCase)
+                    && r.SessionCount == 1);
+            }
+            finally
+            {
+                AgentBook.Reset();
+            }
+        }
+
+        [Fact]
         public void Resolve_accepts_only_same_workspace_peers_and_unique_prefixes()
         {
             string ws = Path.Combine(Path.GetTempPath(), "ol-peerres-" + Guid.NewGuid().ToString("N"));

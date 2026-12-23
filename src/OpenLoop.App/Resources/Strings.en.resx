@@ -121,6 +121,12 @@ The running build stays unaffected until the iteration succeeds.</value>
   <data name="状态: 拉取最新源码失败" xml:space="preserve">
     <value>Status: fetching the latest source failed</value>
   </data>
+  <data name="AboutOpenFailed" xml:space="preserve">
+    <value>Could not open the About window: </value>
+  </data>
+  <data name="AboutVersionsFailed" xml:space="preserve">
+    <value>Failed to read version info: </value>
+  </data>
   <data name="AboutReadmeFailed" xml:space="preserve">
     <value>Failed to read Readme: </value>
   </data>
@@ -216,6 +222,9 @@ The running build stays unaffected until the iteration succeeds.</value>
   </data>
   <data name="CollabReuseHint" xml:space="preserve">
     <value>Collab sessions carry the initiator's finished turns to reuse the prompt cache (same model only)</value>
+  </data>
+  <data name="CollabTaskNote" xml:space="preserve">
+    <value>Both call OpenCode or dsh to do the task; the other side must be running before they can be used.</value>
   </data>
   <data name="ColDiskSize" xml:space="preserve">
     <value>Size</value>
