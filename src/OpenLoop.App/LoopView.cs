@@ -1049,15 +1049,15 @@ namespace OpenLoop.App
         private void OnProviderChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
             if (_picker.Filling) return;
-            FillModels();
+            FillModels(images: false);
         }
 
-        private void FillModels()
+        private void FillModels(bool images = true)
         {
             string filled = _picker.FillModels(_model);
             // 运行轮期间的重填（切提供商 / 插件就绪）不改用户所选：此时显示与采用都以运行轮为准
             if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
-            FillImages();
+            if (images) FillImages();
         }
 
         /// <summary>生图模型下拉按「只看免费」重填（与 Worker 同一口径，不按提供商过滤）；程序性恢复参数时模型侧走 Select，生图侧单独调这里。</summary>

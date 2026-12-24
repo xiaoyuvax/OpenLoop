@@ -197,7 +197,7 @@ namespace OpenLoop.App
             _model = _picker.Select(_model);
             FillImages();
             // 服务型插件/dsh 还在后台起进程：就绪后再补一次全量重填（Initialize 里不再走 FillModels）
-            PluginRefill.WhenReady(this, FillModels);
+            PluginRefill.WhenReady(this, () => FillModels(images: false));
             SelectTips.Bind(_tips, _selProvider, _selModel);
             // 强度下拉是「图标 + 一个字」的窄控件：提示写「思维强度：高」+ 一句解释，
             // 只显示值没有意义（用户看得见选中内容，缺的是这一项指什么）
@@ -2740,18 +2740,18 @@ namespace OpenLoop.App
         private void OnProviderChanged(object sender, AntdUI.ObjectNEventArgs e)
         {
             if (_picker.Filling) return;
-            FillModels();
+            FillModels(images: false);
             UpdateEvolveButtonEnabled();
         }
 
-        private void FillModels()
+        private void FillModels(bool images = true)
         {
             if (IsDisposed) return;
             _picker.FillProviders();
             string filled = _picker.FillModels(_model);
             // 运行轮期间的重填（切提供商 / 插件就绪）不改用户所选：此时显示与采用都以运行轮为准
             if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
-            FillImages();
+            if (images) FillImages();
 
             // 后台还在拉插件目录时补几拍重填，用户不用自己再点一次；就绪后按模型反查提供商（同 OnCatalogChanged），
             // 不能只 FillModels——FillProviders 保不住还没进下拉的选中项
