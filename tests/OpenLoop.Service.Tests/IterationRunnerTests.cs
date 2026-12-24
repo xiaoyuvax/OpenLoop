@@ -98,7 +98,7 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
-        public void ShellUpdate_copy_backs_up_overwritten_files_and_keeps_extra_ones()
+        public void ShellUpdate_copy_backs_up_overwritten_files_and_mirrors_install()
         {
             string root = Temp();
             try
@@ -110,17 +110,28 @@ namespace OpenLoop.Service.Tests
                 File.WriteAllText(Path.Combine(source, "new.txt"), "ADDED");
                 Directory.CreateDirectory(Path.Combine(install, "backends"));
                 File.WriteAllText(Path.Combine(install, "OpenLoop.exe"), "OLD");
-                File.WriteAllText(Path.Combine(install, "backends", "own.txt"), "KEEP");
+                File.WriteAllText(Path.Combine(install, "stale.dll"), "STALE");
+                File.WriteAllText(Path.Combine(install, "OpenLoop.I.exe"), "LOOP");
+                // 安装根下的 src\（源码树）不归壳的发布产物管：镜像清理不能删它
+                Directory.CreateDirectory(Path.Combine(install, "src", "openloop"));
+                File.WriteAllText(Path.Combine(install, "src", "openloop", "OpenLoop.slnx"), "SOURCE");
 
                 ShellUpdate.Copy(source, install, backup);
 
                 Assert.Equal("NEW", File.ReadAllText(Path.Combine(install, "OpenLoop.exe")));
                 Assert.Equal("OLD", File.ReadAllText(Path.Combine(backup, "OpenLoop.exe")));
                 Assert.Equal("ADDED", File.ReadAllText(Path.Combine(install, "new.txt")));
-                Assert.Equal("KEEP", File.ReadAllText(Path.Combine(install, "backends", "own.txt")));   // 不镜像
+                // 镜像：install 里 source 未声明的产物文件被清掉，删除前先进 backup
+                Assert.False(File.Exists(Path.Combine(install, "stale.dll")));
+                Assert.Equal("STALE", File.ReadAllText(Path.Combine(backup, "stale.dll")));
+                // src\ 是安装根下的源码树，A/I 的 exe 是另一角色要用的：不是壳的发布产物，镜像清理不许动它们
+                Assert.Equal("SOURCE", File.ReadAllText(Path.Combine(install, "src", "openloop", "OpenLoop.slnx")));
+                Assert.Equal("LOOP", File.ReadAllText(Path.Combine(install, "OpenLoop.I.exe")));
+                Assert.False(Directory.Exists(Path.Combine(backup, "src")));
 
                 ShellUpdate.Restore(backup, install);
                 Assert.Equal("OLD", File.ReadAllText(Path.Combine(install, "OpenLoop.exe")));
+                Assert.Equal("STALE", File.ReadAllText(Path.Combine(install, "stale.dll")));
             }
             finally
             {

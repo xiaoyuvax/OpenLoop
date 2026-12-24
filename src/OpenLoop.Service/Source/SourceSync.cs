@@ -193,7 +193,9 @@ namespace OpenLoop.Service.Source
             if (string.IsNullOrWhiteSpace(exeDir)) return exeDir;
             string dir = Path.GetFullPath(exeDir);
             string trimmed = dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!string.Equals(Path.GetFileName(trimmed), "worker", StringComparison.OrdinalIgnoreCase)) return dir;
+            string leaf = Path.GetFileName(trimmed);
+            if (!string.Equals(leaf, "worker", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(leaf, "backends", StringComparison.OrdinalIgnoreCase)) return dir;
             return Path.GetDirectoryName(trimmed) ?? dir;
         }
 

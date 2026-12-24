@@ -126,6 +126,9 @@ namespace OpenLoop.Service.Tests
                 SourceSync.InstallRootOf(install));
             Assert.Equal(Path.GetFullPath(Path.Combine(install, "worker", "nested")),
                 SourceSync.InstallRootOf(Path.Combine(install, "worker", "nested")));
+            // 部署布局：A/I 装在 <安装根>\backends，同样要退一层，否则源码根会算成 backends\src\openloop
+            Assert.Equal(Path.GetFullPath(install),
+                SourceSync.InstallRootOf(Path.Combine(install, "backends")));
         }
 
         [Fact]

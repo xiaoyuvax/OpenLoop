@@ -197,14 +197,25 @@ namespace OpenLoop.Service.Shell
             }
         }
 
-        /// <summary>把 source 里的文件覆盖到 install：被覆盖的旧文件先原样存进 backup（不镜像、不删除 install 里多余的文件）。</summary>
+        /// <summary>
+        /// 把 source 里的文件覆盖到 install：被覆盖的旧文件先原样存进 backup；
+        /// 再按 source 镜像清理 install 里多余的文件（换版残留的历史依赖 dll / pdb / 旧形态产物目录），
+        /// 保证部署根只含当前版本的发布产物。多余文件在删除前也存进 backup，回退可还原。
+        /// </summary>
         internal static void Copy(string source, string install, string backup)
         {
+            var sourceFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 string relative = Path.GetRelativePath(source, file);
-                if (Ignored(relative)) continue;
+                if (Ignored(relative))
+                {
+                    // manifest.json / source-ref.txt 是运行目录自留的登记文件：不随版本覆盖，也不清理
+                    sourceFiles.Add(relative);
+                    continue;
+                }
 
+                sourceFiles.Add(relative);
                 string target = Path.Combine(install, relative);
                 if (File.Exists(target))
                 {
@@ -214,6 +225,52 @@ namespace OpenLoop.Service.Shell
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 CopyWithRetry(file, target);
+            }
+
+            PruneExtra(install, sourceFiles, backup);
+        }
+
+        /// <summary>安装根下不归壳的发布产物管、永远不许镜像清理的顶层目录：源码树、A/I 二进制。</summary>
+        private static readonly string[] ReservedTopDirs = ["src", "backends", "worker", ".openloop"];
+
+        /// <summary>A/I 共用 <c>backends\</c>：换版时只拷自己那一份，另一角色的 exe 不在 source 里，不能被当多余文件清掉。</summary>
+        private static readonly string[] ReservedNames = ["OpenLoop.A.exe", "OpenLoop.I.exe"];
+
+        private static bool Reserved(string relative)
+        {
+            string text = relative.Replace('\\', '/');
+            string top = text.Split('/', 2)[0];
+            if (ReservedTopDirs.Any(d => string.Equals(d, top, StringComparison.OrdinalIgnoreCase))) return true;
+            return !text.Contains('/') && ReservedNames.Any(n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>删掉 install 里 source 未声明的文件/空目录（先存进 backup，供回退还原）。</summary>
+        private static void PruneExtra(string install, HashSet<string> sourceFiles, string backup)
+        {
+            if (!Directory.Exists(install)) return;
+            foreach (string file in Directory.EnumerateFiles(install, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(install, file);
+                if (sourceFiles.Contains(relative)) continue;
+                // manifest.json / source-ref.txt 是运行目录自留登记文件：永远保留 install 现有的一份
+                if (Ignored(relative)) continue;
+                // 安装根下 src\（源码树）与 backends\（A/I 二进制）不在壳的发布产物里，但不是「历史残留」：误删过一次源码
+                if (Reserved(relative)) continue;
+
+                string saved = Path.Combine(backup, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
+                try { CopyWithRetry(file, saved); } catch { continue; }
+                try { File.Delete(file); } catch { }
+            }
+            foreach (string dir in Directory.EnumerateDirectories(install, "*", SearchOption.AllDirectories).Reverse())
+            {
+                try
+                {
+                    string relative = Path.GetRelativePath(install, dir);
+                    if (Reserved(relative + Path.DirectorySeparatorChar + "x")) continue;
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                }
+                catch { }
             }
         }
 

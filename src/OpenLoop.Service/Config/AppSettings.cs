@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OpenLoop.Service.Models;
+using OpenLoop.Service.Plugins;
 
 namespace OpenLoop.Service.Config
 {
@@ -744,11 +745,14 @@ namespace OpenLoop.Service.Config
         /// <summary>SettingsMan 原子写盘后让本进程读缓存失效（不经 Save 的写路径）。</summary>
         internal static void InvalidateCache() => InvalidateText();
 
-        /// <summary>去掉模型 id 末尾的 @提供商（同一模型登记在多个提供商时用来区分端点）；后缀不是提供商名时原样返回。</summary>
+        /// <summary>去掉模型 id 末尾的 @提供商（同一模型登记在多个提供商时用来区分端点）；后缀不是提供商名时原样返回。
+        /// 插件贡献的模型（如 a2a/xxx）按插件前缀剥掉，走 wire 时不把前缀发给上游（与 PluginCatalog.TryProvider→WireModel 同口径）。</summary>
         public string BareModel(string id)
         {
             if (string.IsNullOrWhiteSpace(id)) return id;
             string text = id.Trim();
+            if (PluginCatalog.TryProvider(Workspace, text, out var plugin))
+                return plugin.WireModel(text);
             int at = text.LastIndexOf('@');
             if (at <= 0 || at >= text.Length - 1) return text;
             string suffix = text[(at + 1)..];
@@ -774,10 +778,15 @@ namespace OpenLoop.Service.Config
                 (p.Models ?? []).Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase)));
         }
 
-        /// <summary>该模型应使用的接口地址与密钥（找不到提供商时回退旧字段）。</summary>
+        /// <summary>该模型应使用的接口地址与密钥（插件模型用插件端点；找不到提供商时回退旧字段）。</summary>
         public (string BaseUrl, string Key) EndpointFor(string model)
         {
             if (OpenCodeHub.IsModel(model)) return (OpenCodeHub.Url, "");
+
+            // 插件贡献的模型（a2a/ 等）：端点、密钥、裸 id 全由插件清单给，
+            // 不剥前缀直接路由会落到第一个 openrouter 提供商、把前缀原样发出去（F-9a3d2868）。
+            if (PluginCatalog.TryProvider(Workspace, model, out var plugin))
+                return (plugin.BaseUrl, plugin.ResolveKey());
 
             var provider = ProviderFor(model)
                 ?? Providers.FirstOrDefault(p =>

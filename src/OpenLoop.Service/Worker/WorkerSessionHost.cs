@@ -1352,6 +1352,7 @@ namespace OpenLoop.Service.Worker
                 }
                 catch (Exception ex)
                 {
+                    AppLog.Error("Worker 会话失败", ex);
                     result = new WorkerRunResult { Outcome = "error", ErrorMessage = ex.Message, FinalAnswer = ex.Message };
                 }
                 finally
