@@ -57,14 +57,31 @@ namespace OpenLoop.Service.Plugins
 
         private static readonly object CacheGate = new();
         private static readonly Dictionary<string, CachedCatalog> Cached = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, (DateTimeOffset At, string Fingerprint)> FingerprintMemo =
+            new(StringComparer.Ordinal);
+        private static readonly TimeSpan FingerprintTtl = TimeSpan.FromMilliseconds(1500);
 
         /// <summary>
-        /// 插件根目录的轻量指纹（每个根下「子目录名 + plugin.json 的 mtime/size」）：
-        /// 热路径（BareModel / EndpointFor / ProviderList / ModelChoices.Build）每次都会 Load 一次清单，
-        /// 一次下拉重建要调几百次，重新读盘+反序列化直接卡住 UI 线程（F-…，实测 800 次 374ms）。
-        /// 指纹一致就复用上次的清单对象；目录或清单文件变了立刻重读。根不存在记空指纹，同样缓存。
+        /// 指纹结果本身也按 1.5 秒缓存：一次下拉重建会对每个模型调 BareModel → Load → Fingerprint，
+        /// 每次都扫一遍插件目录 + stat 每个 plugin.json 是主要耗时（实测 606 个模型 421ms，其中几乎全在这里）。
+        /// 1.5 秒内复用同一份指纹（清单改动最迟 1.5 秒后生效），换版/装插件后首次读取仍会重扫。
         /// </summary>
         private static string Fingerprint(string workspace, string globalRoot, bool includeGlobal)
+        {
+            string memoKey = (workspace ?? "") + "\u001f" + (globalRoot ?? "") + "\u001f" + includeGlobal;
+            lock (CacheGate)
+            {
+                if (FingerprintMemo.TryGetValue(memoKey, out var memo)
+                    && DateTimeOffset.UtcNow - memo.At < FingerprintTtl)
+                    return memo.Fingerprint;
+            }
+
+            string computed = ComputeFingerprint(workspace, globalRoot, includeGlobal);
+            lock (CacheGate) FingerprintMemo[memoKey] = (DateTimeOffset.UtcNow, computed);
+            return computed;
+        }
+
+        private static string ComputeFingerprint(string workspace, string globalRoot, bool includeGlobal)
         {
             var builder = new StringBuilder();
             try
@@ -451,11 +468,89 @@ namespace OpenLoop.Service.Plugins
         /// （3 秒超时）或起插件服务（最长 timeoutMs），一次填表把 UI 线程卡住几十秒。
         /// 完整解析（含 modelsUrl 发现）留给 <see cref="TryProvider(string, out PluginProviderContribution)"/>。
         /// </summary>
+        /// <summary>
+        /// 静态归属表的一行：插件 + 它的 provider 贡献 + 解析好的前缀/声明模型/目录地址。
+        /// 热路径按指纹复用整张表，逐模型匹配不再 Load 清单、不再逐次解析 modelsUrl（那会每次 File.Exists/锁 Gate）。
+        /// </summary>
+        private sealed class ProviderBinding
+        {
+            public PluginManifest Plugin;
+            public PluginProviderContribution Provider;
+            public string Prefix;
+            public HashSet<string> Models;
+            public string ModelsUrl;
+            /// <summary>解析好的接口地址（auto 端点取已知实例并后台预热，不启动进程）。</summary>
+            public string BaseUrl;
+        }
+
+        private static readonly Dictionary<string, (string Fingerprint, List<ProviderBinding> Bindings)> BindingCache =
+            new(StringComparer.Ordinal);
+
+        private static List<ProviderBinding> Bindings(string workspace, string globalRoot)
+        {
+            string key = (workspace ?? "") + "\u001f" + (globalRoot ?? "");
+            string fingerprint = Fingerprint(workspace, globalRoot, includeGlobal: true);
+            if (fingerprint != null)
+            {
+                lock (CacheGate)
+                {
+                    if (BindingCache.TryGetValue(key, out var hit) && hit.Fingerprint == fingerprint)
+                        return hit.Bindings;
+                }
+            }
+
+            var list = new List<ProviderBinding>();
+            using (var catalog = Load(workspace, globalRoot))
+            {
+                foreach (var plugin in catalog._plugins)
+                {
+                    foreach (var provider in plugin.Contributions?.Providers ?? [])
+                    {
+                        list.Add(new ProviderBinding
+                        {
+                            Plugin = plugin,
+                            Provider = provider,
+                            Prefix = provider.ModelPrefix ?? "",
+                            Models = new HashSet<string>(provider.Models ?? [], StringComparer.OrdinalIgnoreCase),
+                            // 只解析一次（auto 端点取已知实例并后台预热），绝不启动进程
+                            ModelsUrl = string.IsNullOrWhiteSpace(provider.ModelsUrl)
+                                ? null
+                                : catalog.Endpoint(plugin, provider, "/v1/models"),
+                            BaseUrl = catalog.Endpoint(plugin, provider, null)
+                        });
+                    }
+                }
+            }
+            if (fingerprint != null)
+            {
+                lock (CacheGate) BindingCache[key] = (fingerprint, list);
+            }
+            return list;
+        }
+
         public static bool TryDeclaredProvider(string workspace, string model, out PluginProviderContribution provider,
             string globalRoot = null, bool resolveEndpoint = false)
         {
-            using var catalog = Load(workspace, globalRoot);
-            return catalog.TryDeclaredProvider(model, out provider, resolveEndpoint);
+            provider = null;
+            string id = model?.Trim();
+            if (string.IsNullOrEmpty(id)) return false;
+
+            foreach (var binding in Bindings(workspace, globalRoot))
+            {
+                string prefix = binding.Prefix;
+                bool byPrefix = prefix.Length > 0 && id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+                string bare = byPrefix ? id[prefix.Length..] : id;
+                bool declared = binding.Models.Contains(bare);
+                bool discovered = !byPrefix && !declared && binding.ModelsUrl != null
+                    && CachedDiscovery(binding.ModelsUrl)
+                        .Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase));
+                if (!byPrefix && !declared && !discovered) continue;
+
+                if (resolveEndpoint) binding.Provider.BaseUrl = binding.BaseUrl ?? "";
+                provider = binding.Provider;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>静态归属匹配（前缀 / 清单声明 / 已缓存的 modelsUrl 目录）；<paramref name="resolveEndpoint"/> 为真时补上地址（auto 只取已知实例，后台预热）。</summary>
