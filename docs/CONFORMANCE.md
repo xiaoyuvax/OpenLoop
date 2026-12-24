@@ -229,7 +229,8 @@
 - **采纳**：任何有有效 task-eval 报告的候选都能由用户采纳（`AdoptCandidate(workspace, candidateId)`：写目标版本文件 + 活跃指针 + `VerdictRecord(judge=user|auto)`）；**自动采纳**（`AutoEvolve` 开启、A/B 模式、同线且目标 minor > 活跃基线、有效评测 ≥ `AutoAdoptMinEvals`(5)、胜率 `胜/(胜+负)` ≥ `AutoAdoptWinRate`(0.70)、冷却 60 分钟、每日 1 次）。
 - 撞号（`stale`）：采纳时目标版本文件已存在且内容不同 → 候选标 `stale`、不采纳、不自动采纳。
 - 孤儿占位：`draft` 且没有 `activation.json` 的候选目录是生成中断的占位，不是有效候选；选单线 parent、界面展示与 `Summary` 都跳过它，写入口发现时标 `dropped`（`reason=生成中断，占位作废`），缺号自愈对超龄（默认 10 分钟）的孤儿占位删除目录。候选列表项带运行时字段 `orphan=true`（不落盘）。
-- 候选生成会话：记忆账本 Harness 页「处理并生成候选集」先调 `/api/loop/candidate/begin` 建占位 meta（draft，带目标号 / parent / findings），再起一个可见 Loop 会话（`SessionLineage` purpose=`candidate`、`Target`=候选 id，`SourceId` 可空）；只有这类会话注入 `SaveCandidate` 工具与参数范围附录，其他会话没有。
+- 候选生成会话：记忆账本 Harness 页「处理并生成候选集」先调 `/api/loop/candidate/begin` 建占位 meta（draft，带目标号 / parent / findings），再起一个可见 Loop 会话（`SessionLineage` purpose=`candidate`、`Target`=候选 id，`SourceId` 可空）；只有这类会话注入 `SaveCandidate` 工具与参数范围附录，其他会话没有。`SaveCandidate` 可改：features 快照的启停（含 Skill / Rule / Prompt 特征）、guard / limit 参数、`rules[]`（修订/新增规则，自动登记新特征并并入 features）、`prompt` / `agents`（全文进候选包 `eval/candidates/pending/`，仅 A/B 评测模式；采纳时覆盖正式文件）。
+- 候选落盘即改 findings 状态：`SaveCandidate` / `PrepareAsync` 落盘后把 `meta.findings[]`（含父候选的 findings，单线演进下继承）标 `processing`（`batch`=候选 id、note「已入候选 <id>，待评测/采纳」），已收尾（done/dropped/verified）的不覆盖；候选作废（`stale`、孤儿占位 `dropped`）时只把它自己标的那批退回 `open`（按 batch=候选 id 判定，不动别的处理会话/新候选标的条目）；采纳时标 `done`。
 - 旧 Gate 的「候选通过数严格大于基线才采纳」**作废**；`Gate.cs`/`TaskSet`/`EvalTask` 已移除。
 - 评测 issues 写回真实工作区的 `loop/findings.jsonl`（`target=harness`），供下一轮候选生成勾选。
 

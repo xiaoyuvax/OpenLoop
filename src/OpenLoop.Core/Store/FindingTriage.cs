@@ -205,6 +205,54 @@ namespace OpenLoop.Core.Store
             StateWriteNotify.Raise(workspace, "triage");
         }
 
+        /// <summary>
+        /// 候选落盘后把它针对的 findings 标「处理中」（batch 记候选 id）：账本状态跟上「已入候选、待评测/采纳」，
+        /// 不再停在待处置；已收尾（done/dropped/verified）的不覆盖。
+        /// </summary>
+        public static void MarkInCandidate(string workspace, string candidateId, IEnumerable<string> findingIds)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(candidateId)) return;
+            var latest = new Dictionary<string, TriageRecord>(StringComparer.Ordinal);
+            foreach (var record in Read(workspace))
+                if (record?.Id != null) latest[record.Id] = record;
+            foreach (string id in (findingIds ?? [])
+                         .Where(x => !string.IsNullOrWhiteSpace(x))
+                         .Select(x => x.Trim())
+                         .Distinct(StringComparer.Ordinal))
+            {
+                latest.TryGetValue(id, out var record);
+                string status = record?.Status ?? Open;
+                if (status is Done or Dropped or Verified) continue;
+                if (string.Equals(status, Processing, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(record?.Batch, candidateId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                Append(workspace, id, Processing, candidateId, $"已入候选 {candidateId}，待评测/采纳");
+            }
+        }
+
+        /// <summary>
+        /// 候选作废（stale / 孤儿占位 dropped）时把它标过「处理中」的 findings 退回待处置：
+        /// 只退本候选标的那批（最后一条记录 status=processing 且 batch=候选 id），别的处理会话/新候选标的不动。
+        /// </summary>
+        public static void ReleaseFromCandidate(string workspace, string candidateId, IEnumerable<string> findingIds,
+            string note = null)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(candidateId)) return;
+            var latest = new Dictionary<string, TriageRecord>(StringComparer.Ordinal);
+            foreach (var record in Read(workspace))
+                if (record?.Id != null) latest[record.Id] = record;
+            foreach (string id in (findingIds ?? [])
+                         .Where(x => !string.IsNullOrWhiteSpace(x))
+                         .Select(x => x.Trim())
+                         .Distinct(StringComparer.Ordinal))
+            {
+                if (!latest.TryGetValue(id, out var record)) continue;
+                if (!string.Equals(record.Status, Processing, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(record.Batch, candidateId, StringComparison.OrdinalIgnoreCase)) continue;
+                Append(workspace, id, Open, note: note ?? $"候选 {candidateId} 已作废，退回待处置");
+            }
+        }
+
         public static IReadOnlyList<TriageRecord> Read(string workspace)
         {
             string path = FilePath(workspace);

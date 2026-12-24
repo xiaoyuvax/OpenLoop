@@ -206,6 +206,7 @@ namespace OpenLoop.Core.Store
                 candidate.Status = StatusDropped;
                 candidate.Reason = "生成中断，占位作废";
                 WriteMeta(workspace, candidate);
+                FindingTriage.ReleaseFromCandidate(workspace, candidate.Id, candidate.Findings);
             }
             return null;
         }
@@ -226,6 +227,30 @@ namespace OpenLoop.Core.Store
                 if (candidate.Version.Major == major) max = Math.Max(max, candidate.Version.Minor);
             }
             return new VersionNumber(major, max + 1);
+        }
+
+        /// <summary>
+        /// 候选的 findings = 本候选 + 父候选（同版本号）的 findings：单线演进下新候选的激活集基于父候选，
+        /// 采纳新候选等于一并采纳父候选的改动，父候选的 findings 也要随它标 done，不能留在「已入候选」。
+        /// </summary>
+        public static List<string> WithParentFindings(string workspace, CandidateMeta meta)
+        {
+            var ids = new List<string>();
+            void Add(IEnumerable<string> list)
+            {
+                foreach (string id in list ?? [])
+                {
+                    string trimmed = (id ?? "").Trim();
+                    if (trimmed.Length > 0 && !ids.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) ids.Add(trimmed);
+                }
+            }
+            if (meta == null) return ids;
+            var parent = List(workspace).FirstOrDefault(c =>
+                c.Version == meta.ParentVersion
+                && !string.Equals(c.Id, meta.Id, StringComparison.OrdinalIgnoreCase));
+            if (parent != null) Add(parent.Findings);
+            Add(meta.Findings);
+            return ids;
         }
 
         /// <summary>

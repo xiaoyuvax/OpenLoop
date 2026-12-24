@@ -190,9 +190,13 @@ namespace OpenLoop.Service.Loop
                 meta.Note = candidate.Note;
                 meta.Error = null;
                 meta.Diff = CandidateStore.Diff(parent, candidate);
-                meta.Findings = findings.Select(f => f.Id).ToList();
+                meta.Findings = CandidateStore.WithParentFindings(workspace, new CandidateMeta
+                {
+                    Id = meta.Id, ParentVersion = meta.ParentVersion, Findings = findings.Select(f => f.Id).ToList()
+                });
                 meta.At = DateTimeOffset.UtcNow.ToString("O");
                 CandidateStore.Save(workspace, candidate, meta);
+                FindingTriage.MarkInCandidate(workspace, meta.Id, meta.Findings);
                 AppLog.Info($"候选已生成：{workspace}（{meta.Id} v{meta.Version}，parent v{meta.ParentVersion}，{meta.Findings.Count} 条 findings）");
             }
             catch (Exception ex)
@@ -249,6 +253,7 @@ namespace OpenLoop.Service.Loop
                         meta.Status = CandidateStore.StatusStale;
                         meta.Reason = $"目标版本 v{meta.Version} 已被占用（内容不同），请基于当前线重新生成";
                         CandidateStore.WriteMeta(workspace, meta);
+                        FindingTriage.ReleaseFromCandidate(workspace, meta.Id, meta.Findings);
                         throw new InvalidOperationException($"候选 {meta.Id} 的目标版本 v{meta.Version} 已被占用（内容不同），已标记为 stale");
                     }
                 }

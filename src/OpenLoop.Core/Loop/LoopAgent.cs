@@ -85,7 +85,7 @@ namespace OpenLoop.Core.Loop
                     if (!string.IsNullOrWhiteSpace(finding.Suggestion))
                         sb.Append("  建议：").AppendLine(Trim(finding.Suggestion, 300));
                 }
-                sb.AppendLine("提案要针对这些观察；只能改已有特征的参数与启停，不能新增特征。");
+                sb.AppendLine("提案要针对这些观察；可改已有特征（含 Skill / Prompt / Rule）的启停与 Guard / Limit 参数，不能新增特征。");
                 sb.AppendLine();
             }
 

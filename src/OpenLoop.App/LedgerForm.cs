@@ -2632,9 +2632,10 @@ async function assist(r) {
             sb.AppendLine("用户在「记忆账本 → Harness」页点了「处理并生成候选集」：请为当前演进线生成候选并调用 SaveCandidate 落盘。");
             sb.AppendLine();
             sb.AppendLine($"- 候选 id：{meta.Id}；目标版本 v{meta.Version}；parent v{meta.ParentVersion}。");
-            sb.AppendLine("- 只改已有特征的启停与参数（不能新增特征）；参数允许范围见系统提示词「候选生成会话」附录。");
-            sb.AppendLine("- features 是完整激活集快照：要启用的全部列出，没列出的即停用；不要照抄 parent 的全部特征，除非确实不改。");
+            sb.AppendLine("- features 是完整激活集快照：要启用的全部列出，没列出的即停用（Skill / Prompt / Rule / Limit / Guard 的启停都在快照里）；不要照抄 parent 的全部特征，除非确实不改。");
+            sb.AppendLine("- 可调范围：guard / limit 的参数；skill / rule / prompt 的启停（下架规则/技能就是不列出它）；规则修订与新增用 `rules` 参数（自动登记新规则特征并加入 features，旧规则从 features 去掉即替换）；系统提示词 / AGENTS.md 修订用 `prompt` / `agents` 传全文（只在 A/B 评测模式下进候选包）。参数允许范围见系统提示词「候选生成会话」附录。");
             sb.AppendLine("- 只处理下面这些 harness findings；与当前演进线无关的 findings 本次不纳入、不改状态。");
+            sb.AppendLine("- 候选落盘（SaveCandidate）后，这些 findings 会被标成「处理中 · 已入候选 <id>」；采纳该候选时一并标「已处理」，候选作废（stale/占位作废）时退回「待处置」。你不用自己调 MarkFinding 改它们的状态。");
             sb.AppendLine();
             if (entries.Count > 0)
             {

@@ -39,9 +39,9 @@
 
 | 对象 | 参与演进 | 说明 |
 |---|---|---|
-| Skill / Rule / Limit / Guard | 是 | 激活集里的特征，启停/参数可被候选修订 |
+| Skill / Rule / Limit / Guard | 是 | 激活集里的特征，启停/参数可被候选修订；Skill 启停（在 features 快照里列出/不列出）可直接调整；Rule 的修订/新增经 `SaveCandidate(rules: [{name, text}])` 登记成新规则特征并进快照，下架旧规则 = 在 features 里去掉旧 id |
 | Hook / MCP | 是（量化 bool） | 全局安装、工作区选择启闭：`hook.<id>` / `mcp.<id>` 在激活集里存在=启用，候选可增删（bool 值）参与评估 |
-| AGENTS.md、系统提示词模板（及 AGENTS.2.md） | **是（试行纳入演进）** | 虽然文本不可量化，但影响最大，先试行纳入：候选可改文本（编辑面在 A/B 模式下进入候选包，采纳后覆盖正式文件）。**界面收紧**：Harness 页的「编辑系统提示词」「AGENTS.md」两个按钮只在**直配模式**下显示，A/B 模式隐藏；输入框命令 `/agents.md`、`/sysprompt` 在 A/B 模式下只读（不打开编辑面、不落盘） |
+| AGENTS.md、系统提示词模板（及 AGENTS.2.md） | **是（试行纳入演进）** | 虽然文本不可量化，但影响最大，先试行纳入：候选可改文本——候选生成会话用 `SaveCandidate(prompt?, agents?)` 传全文进入候选包 `.openloop/eval/candidates/pending/`，采纳后覆盖正式文件；编辑面在 A/B 模式下也写同一候选包。**界面收紧**：Harness 页的「编辑系统提示词」「AGENTS.md」两个按钮只在**直配模式**下显示，A/B 模式隐藏；输入框命令 `/agents.md`、`/sysprompt` 在 A/B 模式下只读（不打开编辑面、不落盘） |
 | 插件（`plugin.json` 的 tools / providers） | **否** | 插件清单本身不在 Harness 配置里、不作为候选对象；工作区 `.openloop/plugins` 总接，全局 `%APPDATA%\OpenLoop\plugins` 是否接进本轮由账本 `limit.global_plugins`（0/1，默认 1）控制，Worker 与 Loop 同一份装配（`PluginCatalog.For`）。它影响会话：贡献的工具会列进系统提示词的工具表、每次调用走插件进程。演进评测把「用了插件工具」的轮次直接排除在资格白名单外（§6.1） |
 
 
@@ -96,10 +96,10 @@
 
 - 入口仍在记忆账本 Harness 页：勾选 findings → 调 `/api/loop/candidate/begin` 建候选占位（目标号 / parent / findings）→ 起一个**可见 Loop 候选会话**（`SessionLineage` purpose=`candidate`、`Target`=候选 id），由它调 `SaveCandidate` 工具校验并落盘（`CandidateValidator` + `CandidateStore.Save`）。`SaveCandidate` 工具与参数范围附录只注入这类会话，其他会话没有。旧 `LoopService.PrepareCandidate`（I 进程内不可见的 LoopAgent 单发提议）仍保留给 `AutoEvolve` 自动触发用。
 - **旧线 findings 不进入本次会话（不 drop）**：findings 可能是在不同基线（不同 major 线）下记录的。勾选里凡不属于当前 parent 版本的演进线（不同 major，或是在已过时基线下产生的）**不进入本次 Loop 会话的上下文**——只是会话不处理，**不改 findings 状态、不 drop**；界面提示「N 条不在当前演进线，本次未纳入」。它们仍留在待处置集合里：未来用户退回旧版继续演化时，这些 findings 仍可用；除非用户显式 drop 或清理。
-- **Loop 提议**：候选会话经 `SaveCandidate` 工具（只在该会话注入）把 `ActivationRecord`（`By` 记 `"loop"`）交给 `CandidateValidator.Validate` 校验、算 `diff`、落候选目录；`AutoEvolve` 自动触发仍走 `LoopAgent` / `LoopService.PrepareAsync`，其 packet 同样列出参数允许范围（`CandidateValidator.ParamsDescription`）。
+- **Loop 提议**：候选会话经 `SaveCandidate` 工具（只在该会话注入）把 `ActivationRecord`（`By` 记 `"loop"`）交给 `CandidateValidator.Validate` 校验、算 `diff`、落候选目录；`features` 是完整激活集快照，**Skill / Rule / Prompt 特征的启停**（列出=启用、不列=停用）与 **Guard / Limit 参数**都可改。**规则修订/新增**用 `SaveCandidate(rules: [{name, text}])`：每条登记成新规则特征（id 由名字+正文哈希，`Ledger.AddRule`）并自动并入 features，替换旧规则＝在 features 里去掉旧 id。**系统提示词 / AGENTS.md 修订**用 `SaveCandidate(prompt?, agents?)` 传全文，暂存进 `PromptCatalog` 候选包（`eval/candidates/pending/`，仅 A/B 评测模式允许），经 `OverlayPending` 叠到候选激活集、采纳时 `CommitPending` 覆盖正式文件；校验失败会退回暂存文件、不落半截候选包。`AutoEvolve` 自动触发仍走 `LoopAgent` / `LoopService.PrepareAsync`，其 packet 同样列出参数允许范围（`CandidateValidator.ParamsDescription`）。
 - **采纳**：`AdoptCandidate(workspace, candidateId)`：校验候选合法 → 写 `defs/v<target>.json`（若不存在）→ 写活跃指针 → 写 `VerdictRecord`（`decision=adopted`、`baselineVersion=parent`、`resultVersion=target`、`judge=user`）→ 写 `EvalReport` → 把该候选 `findings[]` 标 `done`（`FindingTriage.Append(..., "随 v<target> 采纳")`）→ 候选状态 `adopted`。
 - **不新造基线号**：采纳旧候选（如活跃 2.0 时采纳老的 1.4）就是把活跃指针指到 1.4；2.0 文件仍在、可随时切回。
-- **findings 生命周期不变**：只在采纳时标 done；候选被拒或弃掉时 findings 仍开着，可在下一个候选里再次勾选。
+- **findings 生命周期**：候选落盘（`SaveCandidate` / `PrepareAsync`）即把 `meta.findings[]`（含父候选的 findings，单线演进下继承）标 `processing`（`batch`=候选 id），不再停在待处置；候选作废（`stale` / 孤儿占位 `dropped`）时只把它自己标的那批退回 `open`（按 batch 判定），可在下一个候选里再次勾选；采纳时标 `done`。
 
 ## 6. 真实任务评测（case）
 
