@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using OpenLoop.Core.Agent;
 using OpenLoop.Core.Tools;
@@ -48,10 +49,63 @@ namespace OpenLoop.Service.Plugins
             }
         }
 
+        private sealed class CachedCatalog
+        {
+            public string Fingerprint;
+            public List<PluginManifest> Plugins;
+        }
+
+        private static readonly object CacheGate = new();
+        private static readonly Dictionary<string, CachedCatalog> Cached = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 插件根目录的轻量指纹（每个根下「子目录名 + plugin.json 的 mtime/size」）：
+        /// 热路径（BareModel / EndpointFor / ProviderList / ModelChoices.Build）每次都会 Load 一次清单，
+        /// 一次下拉重建要调几百次，重新读盘+反序列化直接卡住 UI 线程（F-…，实测 800 次 374ms）。
+        /// 指纹一致就复用上次的清单对象；目录或清单文件变了立刻重读。根不存在记空指纹，同样缓存。
+        /// </summary>
+        private static string Fingerprint(string workspace, string globalRoot, bool includeGlobal)
+        {
+            var builder = new StringBuilder();
+            try
+            {
+                foreach (string root in Roots(workspace, globalRoot, includeGlobal))
+                {
+                    builder.Append(root).Append('\u001e');
+                    if (!Directory.Exists(root)) continue;
+                    var dirs = Directory.GetDirectories(root);
+                    Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+                    foreach (string dir in dirs)
+                    {
+                        string file = Path.Combine(dir, "plugin.json");
+                        var info = new FileInfo(file);
+                        builder.Append(Path.GetFileName(dir)).Append('\u001d');
+                        if (!info.Exists) continue;
+                        builder.Append(info.LastWriteTimeUtc.Ticks).Append(':').Append(info.Length).Append('\u001d');
+                    }
+                    builder.Append('\u001e');
+                }
+            }
+            catch
+            {
+                // 指纹读不出来就不走缓存，按老路重读
+                return null;
+            }
+            return builder.ToString();
+        }
+
         public static PluginCatalog Load(string workspace, string globalRoot = null, bool includeGlobal = true)
         {
             var found = new List<PluginManifest>();
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string cacheKey = (workspace ?? "") + "\u001f" + (globalRoot ?? "") + "\u001f" + includeGlobal;
+            string fingerprint = Fingerprint(workspace, globalRoot, includeGlobal);
+            lock (CacheGate)
+            {
+                if (fingerprint != null && Cached.TryGetValue(cacheKey, out var cached)
+                    && cached.Fingerprint == fingerprint)
+                    return new PluginCatalog(workspace, cached.Plugins);
+            }
 
             foreach (string root in Roots(workspace, globalRoot, includeGlobal))
             {
@@ -88,6 +142,10 @@ namespace OpenLoop.Service.Plugins
                 }
             }
 
+            if (fingerprint != null)
+            {
+                lock (CacheGate) Cached[cacheKey] = new CachedCatalog { Fingerprint = fingerprint, Plugins = found };
+            }
             return new PluginCatalog(workspace, found);
         }
 
@@ -320,6 +378,22 @@ namespace OpenLoop.Service.Plugins
                 return Discovered.TryGetValue(url, out var stale) ? stale.Ids : [];
         }
 
+        /// <summary>
+        /// 只读已缓存的目录（不发 HTTP、不读密钥文件、不触发后台刷新）：热路径匹配用。
+        /// 缓存没有或已过期就返回空——刷新交给界面路径的 Discover(…, wait:false)。
+        /// </summary>
+        private static List<string> CachedDiscovery(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return [];
+            lock (DiscoveryLock)
+            {
+                if (Discovered.TryGetValue(url, out var cached) &&
+                    DateTimeOffset.Now - cached.At < (cached.Ids.Count == 0 ? EmptyDiscoveryTtl : DiscoveryTtl))
+                    return cached.Ids;
+                return [];
+            }
+        }
+
         /// <summary>后台刷新某个模型目录（同一地址只刷一份）。</summary>
         private static void WarmDiscovery(string url, string key)
         {
@@ -401,10 +475,14 @@ namespace OpenLoop.Service.Plugins
                     string bare = byPrefix ? id[prefix.Length..] : id;
                     bool declared = (candidate.Models ?? [])
                         .Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase));
-                    // 只查已缓存的目录（过期就后台刷），绝不在这里等 HTTP 或起服务
-                    bool discovered = !byPrefix && !declared && !string.IsNullOrWhiteSpace(candidate.ModelsUrl) &&
-                        Discover(Endpoint(plugin, candidate, "/v1/models"), candidate.ResolveKey())
-                            .Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase));
+                    // 只读已缓存的目录，绝不在这里等 HTTP、起服务、读密钥文件：
+                    // 非插件模型（下拉里 400 个）每个都会走到这里，旧写法每次都 ResolveKey（读盘+解析 JSON）
+                    // 并触发后台刷新，一次下拉重建就是几百次磁盘读（F-c9f510ea）。
+                    string modelsUrl = !byPrefix && !declared && !string.IsNullOrWhiteSpace(candidate.ModelsUrl)
+                        ? Endpoint(plugin, candidate, "/v1/models")
+                        : null;
+                    bool discovered = modelsUrl != null && CachedDiscovery(modelsUrl)
+                        .Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase));
                     if (!byPrefix && !declared && !discovered) continue;
 
                     if (resolveEndpoint) candidate.BaseUrl = Endpoint(plugin, candidate, null) ?? "";

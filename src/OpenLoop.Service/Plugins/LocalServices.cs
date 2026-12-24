@@ -20,6 +20,13 @@ namespace OpenLoop.Service.Plugins
         private static readonly HashSet<string> Warming = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, DateTimeOffset> RetryAfter = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>上次记过「复用已在跑的实例」的地址：热路径（每次 EndpointFor→Known→Shared）会反复命中，
+        /// 每命中一次就同步写一行日志会把日志文件撑到几百 MB、拖住调用线程。只在地址变了时记一次。</summary>
+        private static readonly Dictionary<string, string> SharedLogged = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>握手文件的结论缓存：文件 mtime 不变就不重读、不重查进程。</summary>
+        private static readonly Dictionary<string, (DateTime WriteAt, string Url)> SharedCache = new(StringComparer.OrdinalIgnoreCase);
+
         static LocalServices()
         {
             AppDomain.CurrentDomain.ProcessExit += (_, _) => StopAll();
@@ -163,6 +170,16 @@ namespace OpenLoop.Service.Plugins
             {
                 string path = HandshakePath(pluginId);
                 if (!File.Exists(path)) return null;
+
+                // 热路径每调一次都会走到这里（EndpointFor→Known→Shared）：握手文件没变就复用上次的结论，
+                // 免得每次读文件 + Process.GetProcessById（Windows 上要开进程句柄，几十微秒到毫秒级）
+                DateTime writeAt = File.GetLastWriteTimeUtc(path);
+                lock (Gate)
+                {
+                    if (SharedCache.TryGetValue(pluginId, out var cached) && cached.WriteAt == writeAt)
+                        return cached.Url;
+                }
+
                 using var doc = JsonDocument.Parse(File.ReadAllText(path));
                 if (!doc.RootElement.TryGetProperty("url", out var url) ||
                     url.ValueKind != JsonValueKind.String) return null;
@@ -178,11 +195,21 @@ namespace OpenLoop.Service.Plugins
                     {
                         // 握手文件指向的进程早没了：清掉，别让下一位继续拿它当「已有实例」
                         try { File.Delete(path); } catch { }
+                        lock (Gate) SharedCache.Remove(pluginId);
                         return null;
                     }
                 }
 
-                AppLog.Info($"服务型插件 {pluginId} 复用已在跑的实例：{value}");
+                lock (Gate)
+                {
+                    SharedCache[pluginId] = (writeAt, value);
+                    if (!SharedLogged.TryGetValue(pluginId, out var logged)
+                        || !string.Equals(logged, value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SharedLogged[pluginId] = value;
+                        AppLog.Info($"服务型插件 {pluginId} 复用已在跑的实例：{value}");
+                    }
+                }
                 return value;
             }
             catch
