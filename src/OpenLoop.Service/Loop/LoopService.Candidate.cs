@@ -83,6 +83,37 @@ namespace OpenLoop.Service.Loop
             }
         }
 
+        /// <summary>
+        /// 为「处理并生成候选集」的可见会话建占位 meta（draft，不启动任何后台生成）：
+        /// 目标号、parent 与本轮 findings 先落盘，候选会话随后用 SaveCandidate 工具填正文。
+        /// </summary>
+        public CandidateMeta BeginCandidate(
+            string workspace, string model, string effort, IReadOnlyList<string> findingIds)
+        {
+            if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
+                throw new InvalidOperationException("工作区不存在：" + workspace);
+            lock (_lock)
+            {
+                var ledger = Ledger.Open(workspace);
+                var baseline = ledger.Current ?? throw new InvalidOperationException("账本还没有激活集");
+                var parent = CandidateStore.ResolveParent(workspace, baseline.Version.Major) ?? baseline;
+                var meta = new CandidateMeta
+                {
+                    Id = NewCandidateId(),
+                    CreatedAt = DateTimeOffset.UtcNow.ToString("O"),
+                    Status = CandidateStore.StatusDraft,
+                    ParentVersion = parent.Version,
+                    Version = CandidateStore.NextVersion(workspace, baseline.Version.Major),
+                    Model = model ?? "",
+                    Effort = effort ?? "",
+                    Findings = (findingIds ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).ToList(),
+                    At = DateTimeOffset.UtcNow.ToString("O")
+                };
+                CandidateStore.WriteMeta(workspace, meta);
+                return meta;
+            }
+        }
+
         private static string NewCandidateId()
             => "C-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4];
 

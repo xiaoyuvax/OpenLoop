@@ -2134,7 +2134,8 @@ const LINEAGE_PURPOSE = {
   transfer: () => t('转交'),
   collab: () => t('协作'),
   'target-edit': () => t('目标编辑'),
-  btw: () => t('旁路')
+  btw: () => t('旁路'),
+  candidate: () => t('生成候选')
 };
 
 // lineage 按「根在左、子往右」分列，同列纵向堆叠、整列按最宽节点等宽、各列垂直居中。

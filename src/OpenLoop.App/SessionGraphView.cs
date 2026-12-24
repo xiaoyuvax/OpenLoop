@@ -1191,6 +1191,7 @@ namespace OpenLoop.App
                 SessionLineage.Collab => Localization.T("协作"),
                 SessionLineage.TargetEdit => Localization.T("目标编辑"),
                 SessionLineage.Btw => Localization.T("旁路"),
+                SessionLineage.Candidate => "生成候选",
                 _ => purpose ?? ""
             };
 

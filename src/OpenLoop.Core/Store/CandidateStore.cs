@@ -193,10 +193,11 @@ namespace OpenLoop.Core.Store
         /// 没有有效候选返回 null（调用方回退活跃基线）。
         /// 途中遇到的孤儿占位（draft 无 activation）标 dropped 跳过（F-b60241fb）。只在写入口调用。
         /// </summary>
-        public static ActivationRecord ResolveParent(string workspace, int major)
+        public static ActivationRecord ResolveParent(string workspace, int major, string excludeId = null)
         {
             foreach (var candidate in List(workspace)
                          .Where(c => c.Version.Major == major)
+                         .Where(c => excludeId == null || !string.Equals(c.Id, excludeId, StringComparison.OrdinalIgnoreCase))
                          .OrderByDescending(c => c.Version))
             {
                 var activation = ReadActivation(workspace, candidate.Id);
@@ -258,6 +259,10 @@ namespace OpenLoop.Core.Store
             Write(ResultPath(workspace, result.Role), result);
             StateWriteNotify.Raise(workspace, "candidate");
         }
+
+        /// <summary>新候选 id：C-&lt;yyyyMMdd-HHmmss&gt;-&lt;4 位 hex&gt;。</summary>
+        public static string NewId()
+            => "C-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4];
 
         /// <summary>候选相对 parent 的人读 diff：新增 / 去掉 / 参数（含启用状态）变更的特征。</summary>
         public static string Diff(ActivationRecord parent, ActivationRecord candidate)

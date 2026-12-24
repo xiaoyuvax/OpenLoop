@@ -64,6 +64,13 @@ namespace OpenLoop.Service.Web
             => await PostAsync<CandidateMeta>("/api/loop/candidate/prepare",
                 new { workspace, model, effort, findings = findings?.ToList() ?? [] }, ct).ConfigureAwait(false);
 
+        /// <summary>为可见候选会话建占位 meta（目标号 / parent / findings），不启动后台生成。</summary>
+        public async Task<CandidateMeta> BeginCandidateAsync(
+            string workspace, string model, string effort, IEnumerable<string> findings,
+            CancellationToken ct = default)
+            => await PostAsync<CandidateMeta>("/api/loop/candidate/begin",
+                new { workspace, model, effort, findings = findings?.ToList() ?? [] }, ct).ConfigureAwait(false);
+
         /// <summary>采纳候选（撞号由 I 标 stale 并返回错误）。返回新激活版本号 v&lt;major&gt;.&lt;minor&gt;。</summary>
         public async Task<string> AdoptCandidateAsync(string workspace, string candidateId, CancellationToken ct = default)
             => (await PostAsync<VersionResult>("/api/loop/candidate/adopt",

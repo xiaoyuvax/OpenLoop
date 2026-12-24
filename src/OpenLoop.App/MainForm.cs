@@ -1149,7 +1149,10 @@ namespace OpenLoop.App
         private static void LinkSession(string id, string role, string workspace,
             string sourceId, string sourceRole, string sourceWorkspace, string purpose, string target = null)
         {
-            if (string.IsNullOrWhiteSpace(sourceId)) return;
+            // 候选生成会话（purpose=candidate）没有源会话，只记用途与候选 id（Target）
+            bool candidate = string.Equals(purpose, global::OpenLoop.Service.Storage.SessionLineage.Candidate,
+                StringComparison.OrdinalIgnoreCase);
+            if (!candidate && string.IsNullOrWhiteSpace(sourceId)) return;
             SessionLineage.Link(new SessionLink
             {
                 Id = id,
@@ -3316,12 +3319,15 @@ namespace OpenLoop.App
         }
 
         /// <summary>记忆账本：起一个同工作区的 Loop 会话（评测用；OpenLoop 自身工作区的源码 findings 处理也走这里）。返回会话 id。</summary>
-        internal string OpenLedgerSession(string workspace, string title, string model, string effort, string prompt)
+        internal string OpenLedgerSession(string workspace, string title, string model, string effort, string prompt,
+            string purpose = null, string target = null)
         {
             if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(prompt)) return "";
             var view = EnsureLoop(workspace, select: true, sessionId: "", title: title,
                 model: model, effort: effort, seedTitle: true);
             if (view == null) return "";
+            if (!string.IsNullOrWhiteSpace(purpose))
+                LinkSession(view.SessionId, "loop", view.Workspace, "", "", view.Workspace, purpose, target);
             view?.Post(prompt, "host");
             return view.SessionId;
         }

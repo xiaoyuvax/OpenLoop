@@ -35,6 +35,9 @@ namespace OpenLoop.Service.Storage
         public const string TargetEdit = "target-edit";
         public const string Btw = "btw";
 
+        /// <summary>记忆账本 Harness 页「处理并生成候选集」起的会话：链接的 Target 里放候选 id。</summary>
+        public const string Candidate = "candidate";
+
         private static readonly object Gate = new();
         private const string MutexName = "OpenLoop.chats.lineage";
         private static readonly TimeSpan MutexTimeout = TimeSpan.FromSeconds(5);
@@ -87,7 +90,10 @@ namespace OpenLoop.Service.Storage
         /// <summary>登记一条衍生关系；同一衍生会话 Id 覆盖旧记录。</summary>
         public static void Link(SessionLink link)
         {
-            if (link == null || string.IsNullOrWhiteSpace(link.Id) || string.IsNullOrWhiteSpace(link.SourceId)) return;
+            if (link == null || string.IsNullOrWhiteSpace(link.Id)) return;
+            // 候选生成会话（purpose=candidate）没有源会话，只记用途与候选 id（Target）
+            bool candidate = string.Equals(link.Purpose, Candidate, StringComparison.OrdinalIgnoreCase);
+            if (!candidate && string.IsNullOrWhiteSpace(link.SourceId)) return;
             lock (Gate)
             {
                 bool locked = false;

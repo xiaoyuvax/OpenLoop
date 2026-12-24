@@ -94,9 +94,9 @@
 
 ## 5. 候选生成
 
-- 入口仍在记忆账本 Harness 页：勾选 findings → 调 `LoopService.PrepareCandidate`（`LoopService.Candidate.cs:44`）。
+- 入口仍在记忆账本 Harness 页：勾选 findings → 调 `/api/loop/candidate/begin` 建候选占位（目标号 / parent / findings）→ 起一个**可见 Loop 候选会话**（`SessionLineage` purpose=`candidate`、`Target`=候选 id），由它调 `SaveCandidate` 工具校验并落盘（`CandidateValidator` + `CandidateStore.Save`）。`SaveCandidate` 工具与参数范围附录只注入这类会话，其他会话没有。旧 `LoopService.PrepareCandidate`（I 进程内不可见的 LoopAgent 单发提议）仍保留给 `AutoEvolve` 自动触发用。
 - **旧线 findings 不进入本次会话（不 drop）**：findings 可能是在不同基线（不同 major 线）下记录的。勾选里凡不属于当前 parent 版本的演进线（不同 major，或是在已过时基线下产生的）**不进入本次 Loop 会话的上下文**——只是会话不处理，**不改 findings 状态、不 drop**；界面提示「N 条不在当前演进线，本次未纳入」。它们仍留在待处置集合里：未来用户退回旧版继续演化时，这些 findings 仍可用；除非用户显式 drop 或清理。
-- **Loop 提议**：沿用 `LoopAgent` / `LoopService.PrepareAsync` 的候选提议调用；产出 `ActivationRecord`（`By` 记 `"loop"` 或 `"user"`、`Note`），按 §4.2 校验（`CandidateValidator.Validate`）、算 `diff`、落候选目录。
+- **Loop 提议**：候选会话经 `SaveCandidate` 工具（只在该会话注入）把 `ActivationRecord`（`By` 记 `"loop"`）交给 `CandidateValidator.Validate` 校验、算 `diff`、落候选目录；`AutoEvolve` 自动触发仍走 `LoopAgent` / `LoopService.PrepareAsync`，其 packet 同样列出参数允许范围（`CandidateValidator.ParamsDescription`）。
 - **采纳**：`AdoptCandidate(workspace, candidateId)`：校验候选合法 → 写 `defs/v<target>.json`（若不存在）→ 写活跃指针 → 写 `VerdictRecord`（`decision=adopted`、`baselineVersion=parent`、`resultVersion=target`、`judge=user`）→ 写 `EvalReport` → 把该候选 `findings[]` 标 `done`（`FindingTriage.Append(..., "随 v<target> 采纳")`）→ 候选状态 `adopted`。
 - **不新造基线号**：采纳旧候选（如活跃 2.0 时采纳老的 1.4）就是把活跃指针指到 1.4；2.0 文件仍在、可随时切回。
 - **findings 生命周期不变**：只在采纳时标 done；候选被拒或弃掉时 findings 仍开着，可在下一个候选里再次勾选。

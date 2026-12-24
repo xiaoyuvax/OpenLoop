@@ -105,6 +105,22 @@ namespace OpenLoop.Service.Web
 
                     switch (parts[3])
                     {
+                        case "begin":
+                        {
+                            var body = ReadBody<PrepareRequest>(req);
+                            if (body == null || string.IsNullOrWhiteSpace(body.Workspace))
+                                return Json(req, new { ok = false, error = "invalid body" }, 400);
+                            try
+                            {
+                                return Json(req, _loop.BeginCandidate(
+                                    body.Workspace, body.Model, body.Effort, body.Findings ?? []), 201);
+                            }
+                            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+                            {
+                                return Json(req, new { ok = false, error = ex.Message }, 400);
+                            }
+                        }
+
                         case "prepare":
                         {
                             var body = ReadBody<PrepareRequest>(req);

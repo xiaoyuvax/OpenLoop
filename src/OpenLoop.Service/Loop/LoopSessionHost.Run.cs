@@ -906,6 +906,8 @@ namespace OpenLoop.Service.Loop
                     .Concat(CollabTools.Read(this, session.Id))
                     // LoopApp：与 Worker 同一份工具，owner 是本 Loop 会话
                     .Concat(WorkerScopeRules.LoopApp(workspace, session.Id))
+                    // 候选生成会话专用：只在 purpose=candidate 的会话里出现 SaveCandidate（其他会话没有）
+                    .Concat(CandidateTools(session.Id, workspace))
                     // 源码过旧时的盘点入口：只出「二进制有、源码没有」的报告，改不改由 Loop 决定
                     .Concat(SelfHealTools.For(workspace))
                     // 技能目录是 harness 运行态，通用文件工具不写 .openloop；装/卸技能走专用工具（与设置页同一份实现）。
@@ -985,7 +987,8 @@ namespace OpenLoop.Service.Loop
                 appendix: ConditionalPrompts.Append(
                               LayoutGuide.Text(workspace, writeScope.Root, sourceWorkspace: sourceWorkspace)
                               + EnvironmentGuide.Text(environment, workspace),
-                              settings.EnableCollab, settings.SecurityReview, settings.EnableFindings));
+                              settings.EnableCollab, settings.SecurityReview, settings.EnableFindings)
+                          + CandidateAppendix(session.Id, workspace));
             request.History.Insert(0, new LlmMessage("system", systemPrompt));
             trace.SystemPrompt(systemPrompt);
             trace.SkillSet(activeSkills, skillProblems);
@@ -1195,6 +1198,23 @@ namespace OpenLoop.Service.Loop
                 // Loop 会话小账本（loops.json）：Service 层没有 App 的 LoopIndex，这里按同一 JSON 形状直接维护
                 LoopLedgerTouch(workspace, id, steps);
             }
+        }
+
+        /// <summary>候选生成会话（purpose=candidate）才有 SaveCandidate 工具；其他会话返回空。</summary>
+        private static IEnumerable<OpenLoop.Core.Tools.ITool> CandidateTools(string sessionId, string workspace)
+        {
+            string candidateId = CandidateSession.CandidateIdOf(sessionId);
+            return string.IsNullOrWhiteSpace(candidateId)
+                ? []
+                : [new OpenLoop.Core.Tools.Builtin.SaveCandidateTool(workspace, candidateId)];
+        }
+
+        private static string CandidateAppendix(string sessionId, string workspace)
+        {
+            string candidateId = CandidateSession.CandidateIdOf(sessionId);
+            return string.IsNullOrWhiteSpace(candidateId)
+                ? ""
+                : "\n\n" + CandidateSession.Appendix(workspace, candidateId);
         }
 
         /// <summary>

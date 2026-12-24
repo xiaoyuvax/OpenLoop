@@ -57,8 +57,9 @@ namespace OpenLoop.Core.Loop
             {
                 sb.Append("- ").Append(feature.Id).Append(" · ").AppendLine(feature.Problem);
                 // 只有 guard/limit 收参数；技能、提示词、规则一旦带 params 会被校验整轮打回
+                // 允许范围与校验同一份表（CandidateValidator.RangesOf）：只列键名模型只能猜值（F-1e458ea7）
                 if (feature.Kind is "guard" or "limit")
-                    sb.Append("  参数：").AppendLine(string.Join("、", CandidateValidator.AllowedKeys(feature.Id)));
+                    sb.Append("  参数：").AppendLine(CandidateValidator.ParamsDescription(feature.Id));
                 else
                     sb.AppendLine("  不带 params");
                 if (feature.Kind == "rule" && feature.Payload.ValueKind == JsonValueKind.String)
@@ -175,19 +176,7 @@ namespace OpenLoop.Core.Loop
         /// <summary>limit 特征没有 enabled 参数：模型顺手写 true 时当冗余去掉，写 false 等于不启用。</summary>
         private static FeatureRef Normalize(
             FeatureRef reference, IReadOnlyDictionary<string, FeatureRecord> features)
-        {
-            if (reference.Params is not { Count: > 0 }
-                || !reference.Params.TryGetValue("enabled", out var enabled)
-                || !features.TryGetValue(reference.Id, out var feature)
-                || feature.Kind != "limit")
-                return reference;
-
-            if (enabled.ValueKind == JsonValueKind.False) return null;
-
-            var rest = new Dictionary<string, JsonElement>(reference.Params, StringComparer.Ordinal);
-            rest.Remove("enabled");
-            return new FeatureRef { Id = reference.Id, Params = rest.Count == 0 ? null : rest };
-        }
+            => CandidateValidator.NormalizeFeature(reference, features);
 
         private static string RenderParams(FeatureRef reference)
             => reference.Params is not { Count: > 0 }

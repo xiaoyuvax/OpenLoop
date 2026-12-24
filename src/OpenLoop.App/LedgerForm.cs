@@ -2554,7 +2554,11 @@ async function assist(r) {
             return sb.ToString();
         }
 
-        /// <summary>Harness 类：「处理并生成候选集」——基于当前演进线生成候选（Loop 提议）。生成后由真实任务评测（case）与报告页采纳。</summary>
+        /// <summary>
+        /// Harness 类：「处理并生成候选集」——起一个可见的 Loop 候选会话（Tab 可见、可停止、可追加指示），
+        /// 由它在会话里调 SaveCandidate 落候选（只有这类会话注入 SaveCandidate 工具与参数范围附录）。
+        /// 生成后由真实任务评测（case）与报告页采纳。F-12c56daf。
+        /// </summary>
         private async void OnGenerate(object sender, EventArgs e)
         {
             if (_busy) return;
@@ -2562,6 +2566,12 @@ async function assist(r) {
             if (model.Length == 0)
             {
                 Log("没有配置模型，无法生成候选");
+                return;
+            }
+            var host = Host;
+            if (host == null)
+            {
+                Log("无法启动会话：宿主窗体不可用");
                 return;
             }
 
@@ -2574,42 +2584,31 @@ async function assist(r) {
                 Log(ids.Count == 0
                     ? "开始生成候选（未勾选，按全部待处置 Harness findings）…"
                     : $"开始生成候选（{ids.Count} 条 findings）…");
-                var meta = await client.PrepareCandidateAsync(_workspace, model, _effort, ids);
-                // 准备中的占位：draft 且还没有 activation.json → 等它写完（或失败）。
-                // 必须有截止时间：I 换代重启会丢掉内存里的 preparing 状态，占位永远停在 draft，
-                // 死等会让 _busy 一直为 true（按钮禁用、筛选行失效）。
-                DateTime deadline = DateTime.UtcNow.AddMinutes(10);
-                while (meta != null && meta.Status == CandidateStore.StatusDraft
-                       && CandidateStore.ReadActivation(_workspace, meta.Id) == null
-                       && string.IsNullOrWhiteSpace(meta.Error)
-                       && DateTime.UtcNow < deadline)
+                // 先建候选占位（目标号 / parent / findings），再把候选 id 交给可见会话去填正文
+                var meta = await client.BeginCandidateAsync(_workspace, model, _effort, ids);
+                if (meta == null || string.IsNullOrWhiteSpace(meta.Id))
                 {
-                    await Task.Delay(3000);
-                    var view = await client.CandidateAsync(_workspace);
-                    meta = view?.Candidates?.FirstOrDefault(c => c.Id == meta.Id) ?? view?.Meta;
-                }
-                if (meta != null && meta.Status == CandidateStore.StatusDraft
-                    && CandidateStore.ReadActivation(_workspace, meta.Id) == null
-                    && string.IsNullOrWhiteSpace(meta.Error))
-                {
-                    Log($"候选生成超时（{meta.Id} 10 分钟内没有产出 activation.json，I 可能已重启、preparing 占位作废）；可重新点「处理并生成候选集」");
+                    Log("候选生成失败：I 没有返回占位");
                     return;
                 }
 
-                if (meta == null)
+                var entries = FindingTriage.OpenEntries(_workspace)
+                    .Where(entry => entry.Triaged)
+                    .Where(entry => string.Equals(entry.Target, FindingTriage.Harness, StringComparison.Ordinal))
+                    .Where(entry => ids.Count == 0 || ids.Contains(entry.Finding.Id))
+                    .OrderBy(entry => entry.Finding.Id, StringComparer.Ordinal)
+                    .ToList();
+                string title = "生成候选 " + DateTime.Now.ToString("HH:mm");
+                string prompt = BuildGeneratePrompt(meta, entries);
+                string sessionId = host.OpenLedgerSession(_workspace, title, model, _effort, prompt,
+                    global::OpenLoop.Service.Storage.SessionLineage.Candidate, meta.Id);
+                if (string.IsNullOrWhiteSpace(sessionId))
                 {
-                    Log("候选生成失败：I 没有返回状态");
+                    Log("候选生成失败：无法启动候选会话");
                     return;
                 }
-                if (!string.IsNullOrWhiteSpace(meta.Error))
-                {
-                    Log("候选生成失败：" + meta.Error);
-                    return;
-                }
-
-                Log($"候选已生成：{meta.Id}（目标 v{meta.Version}，parent v{meta.ParentVersion}）"
-                    + (string.IsNullOrWhiteSpace(meta.Note) ? "" : "：" + meta.Note));
-                Log("评测改用真实任务（case）：在 Worker 会话里对合格轮点马形图标发起；采纳在评估报告页。");
+                Log($"已启动候选会话 {sessionId}：{meta.Id}（目标 v{meta.Version}，parent v{meta.ParentVersion}，"
+                    + $"{entries.Count} 条 findings）；在会话里可停止或补充指示，SaveCandidate 落盘后刷新本页可见候选。");
             }
             catch (Exception ex)
             {
@@ -2624,6 +2623,43 @@ async function assist(r) {
                     Reload();
                 }
             }
+        }
+
+        /// <summary>候选生成会话的宿主提示：勾选的 findings + 候选 id / 目标号 + 用 SaveCandidate 落盘的要求。</summary>
+        private static string BuildGeneratePrompt(CandidateMeta meta, IReadOnlyList<FindingEntry> entries)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("用户在「记忆账本 → Harness」页点了「处理并生成候选集」：请为当前演进线生成候选并调用 SaveCandidate 落盘。");
+            sb.AppendLine();
+            sb.AppendLine($"- 候选 id：{meta.Id}；目标版本 v{meta.Version}；parent v{meta.ParentVersion}。");
+            sb.AppendLine("- 只改已有特征的启停与参数（不能新增特征）；参数允许范围见系统提示词「候选生成会话」附录。");
+            sb.AppendLine("- features 是完整激活集快照：要启用的全部列出，没列出的即停用；不要照抄 parent 的全部特征，除非确实不改。");
+            sb.AppendLine("- 只处理下面这些 harness findings；与当前演进线无关的 findings 本次不纳入、不改状态。");
+            sb.AppendLine();
+            if (entries.Count > 0)
+            {
+                sb.AppendLine("## 本轮 findings");
+                foreach (var entry in entries)
+                {
+                    sb.Append("- ").Append(entry.Finding.Id).Append(" [")
+                      .Append(entry.Finding.Object ?? "other").Append("] ")
+                      .AppendLine(entry.Finding.Summary);
+                    if (!string.IsNullOrWhiteSpace(entry.Finding.Evidence))
+                        sb.Append("  证据：").AppendLine(entry.Finding.Evidence);
+                    if (!string.IsNullOrWhiteSpace(entry.Finding.Suggestion))
+                        sb.Append("  建议：").AppendLine(entry.Finding.Suggestion);
+                }
+            }
+            else
+            {
+                sb.AppendLine("（本轮没有勾选或匹配到已分诊的 harness findings：按当前激活集与最近运行做保守调整，没有把握就说明不改并直接汇报。）");
+            }
+            sb.AppendLine();
+            sb.AppendLine("做法：");
+            sb.AppendLine("1. 先 ReadEvidence 读账本 / defs / findings 证据，确认问题对应的特征与当前参数。");
+            sb.AppendLine("2. 用 SaveCandidate(note, features) 落盘；校验失败不写盘，按返回的问题修正后重试。");
+            sb.AppendLine("3. 落盘成功后用一两句话汇报改了什么、为什么；不要提交、不要改激活指针、不要换二进制。");
+            return sb.ToString();
         }
 
         private void Log(string text)

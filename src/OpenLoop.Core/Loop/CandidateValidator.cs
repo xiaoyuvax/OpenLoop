@@ -64,113 +64,87 @@ namespace OpenLoop.Core.Loop
                     && enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     problems.Add($"{reference.Id} 的 enabled 必须是布尔值");
 
-                switch (reference.Id)
-                {
-                    case FeatureCatalog.RepeatCall:
-                        CheckNumber(problems, reference, feature, "max", 2, 20);
-                        break;
-                    case FeatureCatalog.Exploration:
-                        CheckNumber(problems, reference, feature, "max", 2, 200);
-                        break;
-                    case FeatureCatalog.MalformedRetry:
-                        CheckNumber(problems, reference, feature, "max", 0, 5);
-                        break;
-                    case FeatureCatalog.ConnectRetry:
-                        CheckNumber(problems, reference, feature, "base", 1, 60);
-                        CheckNumber(problems, reference, feature, "max", 5, 3600);
-                        break;
-                    case FeatureCatalog.Degenerate:
-                        CheckNumber(problems, reference, feature, "max", 0, 5);
-                        break;
-                    case FeatureCatalog.Promise:
-                        CheckNumber(problems, reference, feature, "max", 0, 10);
-                        break;
-                    case FeatureCatalog.MaxSteps:
-                        CheckNumber(problems, reference, feature, "value", 0, 100);
-                        break;
-                    case FeatureCatalog.ToolResultLimit:
-                        CheckNumber(problems, reference, feature, "value", 500, 200_000);
-                        break;
-                    case FeatureCatalog.PuppetResultLimit:
-                        CheckNumber(problems, reference, feature, "value", 2000, 200_000);
-                        break;
-                    case FeatureCatalog.GlobalPlugins:
-                        CheckNumber(problems, reference, feature, "value", 0, 1);
-                        break;
-                    case FeatureCatalog.CompressAt:
-                        CheckNumber(problems, reference, feature, "value", 0.1, 0.95);
-                        break;
-                    case FeatureCatalog.OutputTokenRatio:
-                        CheckNumber(problems, reference, feature, "value", 1, 64);
-                        break;
-                    case FeatureCatalog.MentionTurns:
-                        CheckNumber(problems, reference, feature, "value", 0, 50);
-                        break;
-                    case FeatureCatalog.BrowserIdle:
-                        CheckNumber(problems, reference, feature, "value", 1, 1440);
-                        break;
-                    case FeatureCatalog.SessionIdle:
-                        CheckNumber(problems, reference, feature, "value", 0, 1440);
-                        break;
-                    case FeatureCatalog.FlashInterval:
-                        CheckNumber(problems, reference, feature, "value", 300, 5000);
-                        break;
-                    case FeatureCatalog.StepsHint:
-                        CheckNumber(problems, reference, feature, "value", 0, 500);
-                        break;
-                    case FeatureCatalog.StepsHintMinutes:
-                        CheckNumber(problems, reference, feature, "value", 0, 600);
-                        break;
-                    case FeatureCatalog.CheckpointInterval:
-                        CheckNumber(problems, reference, feature, "value", 5, 600);
-                        break;
-                    case FeatureCatalog.EvalSnapshotDays:
-                        CheckNumber(problems, reference, feature, "value", 0, 90);
-                        break;
-                    case FeatureCatalog.WebFetches:
-                        CheckNumber(problems, reference, feature, "value", 1, 100);
-                        break;
-                    case FeatureCatalog.SilenceSleep:
-                        CheckNumber(problems, reference, feature, "value", 0, 3600);
-                        break;
-                    case FeatureCatalog.SilenceRecover:
-                        CheckNumber(problems, reference, feature, "after", 60, 7200);
-                        CheckNumber(problems, reference, feature, "max", 0, 10);
-                        break;
-                    case FeatureCatalog.StaleProbe:
-                        CheckNumber(problems, reference, feature, "max", 2, 50);
-                        break;
-                    case FeatureCatalog.StepCheckpoint:
-                        CheckNumber(problems, reference, feature, "warn", 0, 500);
-                        CheckNumber(problems, reference, feature, "soft", 0, 500);
-                        CheckNumber(problems, reference, feature, "hard", 0, 500);
-                        break;
-                    case FeatureCatalog.StepNote:
-                        break;
-                    case FeatureCatalog.RefocusOnFail:
-                        CheckNumber(problems, reference, feature, "max", 0, 10);
-                        break;
-                    case FeatureCatalog.MaxParallel:
-                        CheckNumber(problems, reference, feature, "value", 1, 32);
-                        break;
-                    case FeatureCatalog.Poll:
-                        CheckNumber(problems, reference, feature, "max", 1, 100);
-                        CheckNumber(problems, reference, feature, "total", 1, 500);
-                        break;
-                    case FeatureCatalog.BudgetExtend:
-                        CheckNumber(problems, reference, feature, "steps", 1, 50);
-                        CheckNumber(problems, reference, feature, "max", 0, 20);
-                        break;
-                    case FeatureCatalog.CompressKeep:
-                        CheckNumber(problems, reference, feature, "messages", 1, 50);
-                        CheckNumber(problems, reference, feature, "tokens", 256, 100_000);
-                        break;
-                    case FeatureCatalog.CompressRetry:
-                        CheckNumber(problems, reference, feature, "max", 0, 5);
-                        break;
-                }
+                foreach (var range in RangesOf(reference.Id))
+                    CheckNumber(problems, reference, feature, range.Name, range.Min, range.Max);
             }
             return problems;
+        }
+
+        /// <summary>每个 guard / limit 特征的数值参数与允许范围（校验与提示词共用同一份表）。</summary>
+        public static (string Name, double Min, double Max)[] RangesOf(string id) => id switch
+        {
+            FeatureCatalog.RepeatCall => [("max", 2, 20)],
+            FeatureCatalog.Exploration => [("max", 2, 200)],
+            FeatureCatalog.MalformedRetry => [("max", 0, 5)],
+            FeatureCatalog.ConnectRetry => [("base", 1, 60), ("max", 5, 3600)],
+            FeatureCatalog.Degenerate => [("max", 0, 5)],
+            FeatureCatalog.Promise => [("max", 0, 10)],
+            FeatureCatalog.MaxSteps => [("value", 0, 100)],
+            FeatureCatalog.ToolResultLimit => [("value", 500, 200_000)],
+            FeatureCatalog.PuppetResultLimit => [("value", 2000, 200_000)],
+            FeatureCatalog.GlobalPlugins => [("value", 0, 1)],
+            FeatureCatalog.CompressAt => [("value", 0.1, 0.95)],
+            FeatureCatalog.OutputTokenRatio => [("value", 1, 64)],
+            FeatureCatalog.MentionTurns => [("value", 0, 50)],
+            FeatureCatalog.BrowserIdle => [("value", 1, 1440)],
+            FeatureCatalog.SessionIdle => [("value", 0, 1440)],
+            FeatureCatalog.FlashInterval => [("value", 300, 5000)],
+            FeatureCatalog.StepsHint => [("value", 0, 500)],
+            FeatureCatalog.StepsHintMinutes => [("value", 0, 600)],
+            FeatureCatalog.CheckpointInterval => [("value", 5, 600)],
+            FeatureCatalog.EvalSnapshotDays => [("value", 0, 90)],
+            FeatureCatalog.WebFetches => [("value", 1, 100)],
+            FeatureCatalog.SilenceSleep => [("value", 0, 3600)],
+            FeatureCatalog.SilenceRecover => [("after", 60, 7200), ("max", 0, 10)],
+            FeatureCatalog.StaleProbe => [("max", 2, 50)],
+            FeatureCatalog.StepCheckpoint => [("warn", 0, 500), ("soft", 0, 500), ("hard", 0, 500)],
+            FeatureCatalog.StepNote => [],
+            FeatureCatalog.RefocusOnFail => [("max", 0, 10)],
+            FeatureCatalog.MaxParallel => [("value", 1, 32)],
+            FeatureCatalog.Poll => [("max", 1, 100), ("total", 1, 500)],
+            FeatureCatalog.BudgetExtend => [("steps", 1, 50), ("max", 0, 20)],
+            FeatureCatalog.CompressKeep => [("messages", 1, 50), ("tokens", 256, 100_000)],
+            FeatureCatalog.CompressRetry => [("max", 0, 5)],
+            _ => []
+        };
+
+        /// <summary>给提示词用的一行参数说明：键、类型与允许范围（不认识的参数也一并提示）。</summary>
+        public static string ParamsDescription(string id)
+        {
+            var allowed = AllowedKeys(id);
+            var ranges = RangesOf(id);
+            var parts = new List<string>();
+            foreach (string key in allowed)
+            {
+                if (key == "enabled") { parts.Add("enabled（布尔）"); continue; }
+                var range = ranges.FirstOrDefault(r => r.Name == key);
+                if (range.Name == null) { parts.Add(key); continue; }
+                parts.Add($"{range.Name} ∈ [{Format(range.Min)}, {Format(range.Max)}]");
+            }
+            return parts.Count == 0 ? "无参数" : string.Join("；", parts);
+        }
+
+        private static string Format(double value)
+            => Math.Abs(value - Math.Round(value)) < 1e-9
+                ? ((long)Math.Round(value)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// 模型给的引用归一：limit 特征不带 enabled 参数（写 true 当冗余去掉、false 等于不启用）；
+        /// 规则不带 params。LoopAgent 与 SaveCandidate 工具共用这一份。
+        /// </summary>
+        public static FeatureRef NormalizeFeature(FeatureRef reference, IReadOnlyDictionary<string, FeatureRecord> features)
+        {
+            if (reference == null) return null;
+            if (!features.TryGetValue(reference.Id ?? "", out var feature)) return reference;
+            if (feature.Kind == "rule") return new FeatureRef { Id = reference.Id, Params = null };
+            if (feature.Kind != "limit" || reference.Params is not { Count: > 0 }
+                || !reference.Params.TryGetValue("enabled", out var enabled))
+                return reference;
+            if (enabled.ValueKind == JsonValueKind.False) return null;
+            var rest = new Dictionary<string, JsonElement>(reference.Params, StringComparer.Ordinal);
+            rest.Remove("enabled");
+            return new FeatureRef { Id = reference.Id, Params = rest.Count == 0 ? null : rest };
         }
 
         internal static string[] AllowedKeys(string id) => id switch
