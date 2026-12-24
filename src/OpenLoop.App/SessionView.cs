@@ -2753,9 +2753,9 @@ namespace OpenLoop.App
             if (string.IsNullOrWhiteSpace(_activeModel)) _model = filled;
             FillImages();
 
-            // 后台还在起服务/拉目录时补几拍重填，用户不用自己再点一次；就绪后按模型反查提供商（同 OnCatalogChanged），
+            // 后台还在拉插件目录时补几拍重填，用户不用自己再点一次；就绪后按模型反查提供商（同 OnCatalogChanged），
             // 不能只 FillModels——FillProviders 保不住还没进下拉的选中项
-            PluginRefill.WhenReady(this, OnCatalogChanged);
+            if (PluginCatalog.AnyPending) PluginRefill.WhenReady(this, OnCatalogChanged);
         }
 
         /// <summary>生图模型下拉按「只看免费」重填；程序性恢复参数时模型侧走 Select，生图侧单独调这里。</summary>

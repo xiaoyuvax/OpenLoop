@@ -66,6 +66,7 @@ namespace OpenLoop.App
         private readonly AntdUI.Select _effort;
         private readonly Func<AppSettings> _settings;
         private bool _filling;
+        private string _providerSignature = "\0";
 
         /// <summary>决策模型是否被用户手动选过（选过才落 DecisionModel，程序默认的不落）。</summary>
         private bool _decisionManual;
@@ -101,15 +102,21 @@ namespace OpenLoop.App
 
         public void SelectEffort(string effort) => Guard(() => _effort.SelectedValue = effort ?? "");
 
-        /// <summary>重填提供商列表，保持当前选中。</summary>
+        /// <summary>重填提供商列表，保持当前选中；列表没变就不重建下拉。</summary>
         public void FillProviders()
         {
+            var providers = ProviderList.All(_settings?.Invoke()).ToList();
+            string signature = string.Join("\u0001", providers.Select(p =>
+                p.Name + "\u0002" + string.Join("\u0003", p.Tag?.Models ?? [])));
+            if (signature == _providerSignature) return;
+
             string selected = (_provider.SelectedValue as ProviderConfig)?.Name;
             Guard(() =>
             {
+                _providerSignature = signature;
                 _provider.Items.Clear();
                 _provider.Items.Add(new AntdUI.SelectItem(Localization.T("AllProviders")) { Tag = null });
-                foreach (var (name, tag) in ProviderList.All(_settings?.Invoke()))
+                foreach (var (name, tag) in providers)
                     _provider.Items.Add(new AntdUI.SelectItem(name) { Tag = tag });
 
                 int index = 0;
@@ -196,8 +203,8 @@ namespace OpenLoop.App
             if (_filling) return;
             if (string.IsNullOrWhiteSpace(id)) return;
             string model = id.Trim();
-            SelectProviderFor(model);
-            FillModels(model, keep: true);
+            // 提供商没变时当前模型下拉已经按它填好，不必清空重建 900+ 项
+            if (SelectProviderFor(model)) FillModels(model, keep: true);
         }
 
         /// <summary>
@@ -208,19 +215,20 @@ namespace OpenLoop.App
         public string SelectOrFill(string model)
             => string.IsNullOrWhiteSpace(model) ? FillModels("") : Select(model);
 
-        /// <summary>按模型反查提供商并选中（第一个包含它的，与 AppSettings.ProviderFor 同口径）；不属于任何提供商就留在「全部提供商」。</summary>
-        public void SelectProviderFor(string model)
+        /// <summary>按模型反查提供商并选中（第一个包含它的，与 AppSettings.ProviderFor 同口径）；不属于任何提供商就留在「全部提供商」。返回选中是否变化。</summary>
+        public bool SelectProviderFor(string model)
         {
             string name = null;
             if (!string.IsNullOrWhiteSpace(model))
             {
                 string id = model.Trim();
+                var items = ProviderItems();
                 // 同一模型登记在多个提供商时，模型 id 带 @提供商 后缀：先按后缀精确选中那一家
                 int at = id.LastIndexOf('@');
                 if (at > 0 && at < id.Length - 1)
                 {
                     string suffix = id[(at + 1)..];
-                    foreach (var (providerName, _) in ProviderList.All(_settings?.Invoke()))
+                    foreach (var (providerName, _) in items)
                     {
                         if (!string.Equals(providerName, suffix, StringComparison.OrdinalIgnoreCase)) continue;
                         name = providerName;
@@ -229,7 +237,7 @@ namespace OpenLoop.App
                 }
                 if (name == null)
                 {
-                    foreach (var (providerName, tag) in ProviderList.All(_settings?.Invoke()))
+                    foreach (var (providerName, tag) in items)
                     {
                         if ((tag?.Models ?? []).Contains(id, StringComparer.OrdinalIgnoreCase))
                         {
@@ -239,7 +247,16 @@ namespace OpenLoop.App
                     }
                 }
             }
+            int before = _provider.SelectedIndex;
             SelectProviderByName(name);
+            return _provider.SelectedIndex != before;
+        }
+
+        private IEnumerable<(string Name, ProviderConfig Tag)> ProviderItems()
+        {
+            foreach (var item in _provider.Items)
+                if (item is AntdUI.SelectItem select && select.Tag is ProviderConfig provider)
+                    yield return (provider.Name, provider);
         }
 
         /// <summary>按名称选中提供商；name 为空或列表里没有就选中「全部提供商」（第 0 项）。</summary>
