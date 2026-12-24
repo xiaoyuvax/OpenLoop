@@ -370,6 +370,52 @@ namespace OpenLoop.Service.Plugins
             lock (DiscoveryLock) Discovered[url] = (DateTimeOffset.Now, ids);
         }
 
+        /// <summary>
+        /// 只按清单静态归属找 provider（模型前缀或清单声明的模型）：读清单、不发 HTTP、不起子进程、不等握手。
+        /// 界面热路径（<c>AppSettings.BareModel</c> / <c>EndpointFor</c>）走这条：一次下拉重建会对每个模型调一次，
+        /// 走 <see cref="TryProvider(string, out PluginProviderContribution)"/> 会在调用线程上同步拉 modelsUrl
+        /// （3 秒超时）或起插件服务（最长 timeoutMs），一次填表把 UI 线程卡住几十秒。
+        /// 完整解析（含 modelsUrl 发现）留给 <see cref="TryProvider(string, out PluginProviderContribution)"/>。
+        /// </summary>
+        public static bool TryDeclaredProvider(string workspace, string model, out PluginProviderContribution provider,
+            string globalRoot = null, bool resolveEndpoint = false)
+        {
+            using var catalog = Load(workspace, globalRoot);
+            return catalog.TryDeclaredProvider(model, out provider, resolveEndpoint);
+        }
+
+        /// <summary>静态归属匹配（前缀 / 清单声明 / 已缓存的 modelsUrl 目录）；<paramref name="resolveEndpoint"/> 为真时补上地址（auto 只取已知实例，后台预热）。</summary>
+        public bool TryDeclaredProvider(string model, out PluginProviderContribution provider,
+            bool resolveEndpoint = false)
+        {
+            string id = model?.Trim();
+            provider = null;
+            if (string.IsNullOrEmpty(id)) return false;
+
+            foreach (var plugin in _plugins)
+            {
+                foreach (var candidate in plugin.Contributions?.Providers ?? [])
+                {
+                    string prefix = candidate.ModelPrefix ?? "";
+                    bool byPrefix = prefix.Length > 0 && id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+                    string bare = byPrefix ? id[prefix.Length..] : id;
+                    bool declared = (candidate.Models ?? [])
+                        .Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase));
+                    // 只查已缓存的目录（过期就后台刷），绝不在这里等 HTTP 或起服务
+                    bool discovered = !byPrefix && !declared && !string.IsNullOrWhiteSpace(candidate.ModelsUrl) &&
+                        Discover(Endpoint(plugin, candidate, "/v1/models"), candidate.ResolveKey())
+                            .Any(m => string.Equals(m, bare, StringComparison.OrdinalIgnoreCase));
+                    if (!byPrefix && !declared && !discovered) continue;
+
+                    if (resolveEndpoint) candidate.BaseUrl = Endpoint(plugin, candidate, null) ?? "";
+                    provider = candidate;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>一次查询用：读清单、找模型，不启动任何进程。</summary>
         public static bool TryProvider(string workspace, string model, out PluginProviderContribution provider,
             string globalRoot = null)

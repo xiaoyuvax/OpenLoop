@@ -49,7 +49,21 @@ namespace OpenLoop.Service.Models
 
             string pluginWorkspace = string.IsNullOrWhiteSpace(workspace) ? settings.Workspace : workspace;
             int callsPerMinute = settings.CallsPerMinuteFor(model);
-            if (PluginCatalog.TryProvider(pluginWorkspace, model, out var provider))
+
+            // 先走静态归属（前缀 / 清单声明 / 已缓存目录）：不发 HTTP、不起服务。
+            // 无前缀、只能靠 modelsUrl 发现的插件模型才退回同步发现；已登记在设置里的模型
+            // 直接归提供商，不去探插件目录（否则每次建 reasoner 都会等一遍连不上的 modelsUrl，F-e605270c）。
+            bool resolved = PluginCatalog.TryDeclaredProvider(pluginWorkspace, model, out var provider,
+                resolveEndpoint: true);
+            if (string.IsNullOrWhiteSpace(provider?.BaseUrl))
+            {
+                // 地址还空着（服务型插件 auto 端点、后台预热没起好）或没命中：已登记在设置/OpenCode 的模型
+                // 直接走它们，不再探插件目录；只有真正没归属的才允许同步发现（会等 modelsUrl / 起服务）。
+                bool registered = settings.ProviderFor(model) != null || OpenCodeHub.IsModel(model);
+                resolved = !registered && PluginCatalog.TryProvider(pluginWorkspace, model, out provider);
+            }
+
+            if (resolved)
                 return new OpenAiCompatibleReasoner(
                     provider.BaseUrl, provider.WireModel(model), provider.ResolveKey(), effort)
                 {

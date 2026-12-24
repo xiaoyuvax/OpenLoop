@@ -751,7 +751,8 @@ namespace OpenLoop.Service.Config
         {
             if (string.IsNullOrWhiteSpace(id)) return id;
             string text = id.Trim();
-            if (PluginCatalog.TryProvider(Workspace, text, out var plugin))
+            // 热路径（下拉重建/上下文上限/提供商反查）：只看清单静态归属，不同步拉 modelsUrl、不起插件服务
+            if (PluginCatalog.TryDeclaredProvider(Workspace, text, out var plugin))
                 return plugin.WireModel(text);
             int at = text.LastIndexOf('@');
             if (at <= 0 || at >= text.Length - 1) return text;
@@ -785,7 +786,8 @@ namespace OpenLoop.Service.Config
 
             // 插件贡献的模型（a2a/ 等）：端点、密钥、裸 id 全由插件清单给，
             // 不剥前缀直接路由会落到第一个 openrouter 提供商、把前缀原样发出去（F-9a3d2868）。
-            if (PluginCatalog.TryProvider(Workspace, model, out var plugin))
+            // 热路径：只按静态归属 + 已知实例地址解析，不在这里起服务等握手。
+            if (PluginCatalog.TryDeclaredProvider(Workspace, model, out var plugin, resolveEndpoint: true))
                 return (plugin.BaseUrl, plugin.ResolveKey());
 
             var provider = ProviderFor(model)
