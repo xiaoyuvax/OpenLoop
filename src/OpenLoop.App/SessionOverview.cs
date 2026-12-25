@@ -11,13 +11,7 @@ namespace OpenLoop.App
     /// </summary>
     public partial class SessionOverview : UserControl
     {
-        private static readonly Color[] AvatarColors =
-        {
-            Color.FromArgb(0x16, 0x77, 0xFF), Color.FromArgb(0x52, 0xC4, 0x1A),
-            Color.FromArgb(0xFA, 0x8C, 0x16), Color.FromArgb(0x13, 0xC2, 0xC2),
-            Color.FromArgb(0x72, 0x2E, 0xD1), Color.FromArgb(0xEB, 0x2F, 0x96),
-            Color.FromArgb(0x2F, 0x54, 0xEB), Color.FromArgb(0xFA, 0xAD, 0x14)
-        };
+        private static readonly Color[] AvatarColors = WorkspacePalette.ColorsArray;
 
         private readonly List<Session> _all = new();
         private readonly List<string> _projects = new();

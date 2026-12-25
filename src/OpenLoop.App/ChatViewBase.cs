@@ -522,6 +522,11 @@ namespace OpenLoop.App
         internal bool CanReleaseView
             => !_running && !SideWorkSlot.Busy && !_compacting && !HasDraft && TargetSlot is not { IsDirty: true };
 
+        /// <summary>活动视图闲置回收判据（侧栏视图 30 分钟未激活）：比 CanReleaseView 更严——在等回调、在平铺、在独立窗口、有未保存编辑的都不收。</summary>
+        internal bool CanRecycleIdleView
+            => !_running && !SideWorkSlot.Busy && !_compacting && !HasDraft && TargetSlot is not { IsDirty: true }
+               && !(this is LoopView lv && (lv.Waiting > 0 || lv.CollabWaiting > 0));
+
         /// <summary>右侧旁路（/btw）视图：忙闲判断与释放判据共用。</summary>
         protected abstract SideWorkView SideWorkSlot { get; }
 

@@ -1264,6 +1264,9 @@ namespace OpenLoop.App
                 Dock = DockStyle.Fill
             };
             page.Controls.Add(view);
+            WireExplorer(view.Explorer);
+            if (_sidebarView) { view.ShowExplorer(true); view.Explorer?.RefreshList(); }
+            RememberViewSeen(view);
             view.StateChanged += v =>
             {
                 UpdateTabIcon(page);
@@ -2485,6 +2488,8 @@ namespace OpenLoop.App
             _workerSync.Dispose();
             _tabPulse.Stop();
             _tabPulse.Dispose();
+            _viewIdle.Stop();
+            _viewIdle.Dispose();
             _saveTabsDelay.Dispose();
             UiHeartbeat.Stop();
             SaveWindowBounds();
@@ -2707,6 +2712,9 @@ namespace OpenLoop.App
                 return true;
             };
             session.Page?.Controls.Add(view);
+            WireExplorer(view.Explorer);
+            if (_sidebarView) { view.ShowExplorer(true); view.Explorer?.RefreshList(); }
+            RememberViewSeen(session);
             // 大会话的 transcript 延迟回读别留给 UI 线程：后台把登记的轮次一次性预热，
             // 之后 BuildHistory/Save 走 UI 线程时就不会再逐轮解析整份文件（AppHang 的主因之一）
             if (session.Book.Turns.Count > 0)
@@ -4067,7 +4075,8 @@ namespace OpenLoop.App
                 return;
             }
 
-            // 先收走其它会话页（CloseTab 只摘页面，会话与视图继续活着；这些会话马上要进平铺，别释放视图），再挂平铺页
+            // 平铺视图（本页收编所有打开的会话）：属于切换视图，先退出侧栏视图
+            SetSidebarView(false);
             foreach (var other in _tabs.Pages.ToList())
                 if (other.Tag is Session or LoopView or PuppetView or NewSessionView) CloseTab(other, releaseView: false);
 
@@ -4296,6 +4305,7 @@ namespace OpenLoop.App
             foreach (var item in items)
                 if (item.Page.Parent != null) CloseTab(item.Page, releaseView: false);
             OpenTiledPage(Localization.T("协作：") + items[0].Page.Text, items, collab: true);
+            if (_sidebarView) ApplySidebarView();   // 协作页替代根页签；其它 lineage 成员照旧
         }
 
         /// <summary>取（必要时建）一个会话的标签页：平铺页与标签页共用同一个容器。</summary>
@@ -4752,10 +4762,13 @@ namespace OpenLoop.App
             {
                 var items = tiled.Items.ToList();
                 bool wasSelected = _tabs.SelectedTab == page;
+                bool collab = tiled.IsCollab;
                 _tabs.Pages.Remove(page);
                 tiled.Dispose();
                 foreach (var item in items) ReopenTiledItem(item);
                 if (wasSelected) _tabs.SelectTab(_overviewPage);
+                // 侧栏视图下协作页被 dismiss：成员按 lineage 回到标签栏，根页签归位
+                if (collab && _sidebarView) OnCollabDismissedInSidebarView(items);
                 RefreshOverview();
                 SaveOpenTabs();
                 return;
@@ -5192,6 +5205,8 @@ namespace OpenLoop.App
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("关系视图"), "Ctrl+2") { ID = "graph" });
                 // 平铺视图（本页收编所有打开的会话）
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("平铺视图"), "Ctrl+3") { ID = "tile" });
+                // 侧栏视图：只留当前 lineage 标签 + 左栏项目/会话浏览器
+                items.Add(new AntdUI.ContextMenuStripItem(Localization.T("侧栏视图"), "Ctrl+0") { ID = "sidebarview" });
             }
             else if (tiledItem)
                 items.Add(new AntdUI.ContextMenuStripItem(Localization.T("加入平铺视图")) { ID = "addtile" });
@@ -5253,6 +5268,7 @@ namespace OpenLoop.App
                 case "pin": TogglePinnedTab(target); break;
                 case "addtile": AddToTiled(target); break;
                 case "collabview": OpenCollabFromLineage(CollabRootId(target.Tag)); break;
+                case "sidebarview": ToggleSidebarView(); break;
                 case "right": CloseRange(target, 1); break;
                 case "left": CloseRange(target, -1); break;
                 case "closeworker": CloseTabsWhere(page => page.Tag is Session); break;
@@ -5535,6 +5551,8 @@ namespace OpenLoop.App
                 }
             }
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
+            if (selected?.Tag is Session or LoopView) RememberViewSeen(selected.Tag);
+            OnSidebarTabChanged();
             // 表格视图只在「头条或独立窗口」时跑定时刷新
             if (_grid != null) _grid.SetActive(GridShowing);
             if (_graph != null) _graph.SetActive(GraphShowing);
@@ -5560,6 +5578,9 @@ namespace OpenLoop.App
             if (_graphPage != null && pages.Contains(_graphPage)) ordered.Add(_graphPage);
             // 通用平铺页（协作平铺页不算：它是普通页，跟着会话走）
             ordered.AddRange(pages.Where(p => p.Tag is TiledView tiled && !tiled.IsCollab));
+            // 侧栏视图：根会话固定首位，不能改序
+            var rootPage = SidebarRootPage();
+            if (rootPage != null && pages.Contains(rootPage) && !ordered.Contains(rootPage)) ordered.Add(rootPage);
             // 固定到头部 的会话：按记录顺序紧跟固定视图页，落在上面的才算（键对不上的记录先跳过）
             foreach (var key in PinnedKeys)
             {
@@ -5727,6 +5748,7 @@ namespace OpenLoop.App
         /// <summary>Ctrl+1：切到「平铺视图」；还没这一页就按菜单同一条路建一个。</summary>
         private void ActivateTiledView()
         {
+            SetSidebarView(false);
             var existing = TiledPages().FirstOrDefault(p => !((TiledView)p.Tag).IsCollab);
             if (existing != null)
             {
@@ -5757,6 +5779,7 @@ namespace OpenLoop.App
                 case Keys.Control | Keys.D1: OpenSessionGrid(); return true;
                 case Keys.Control | Keys.D2: OpenSessionGraph(); return true;
                 case Keys.Control | Keys.D3: ActivateTiledView(); return true;
+                case Keys.Control | Keys.D0: ToggleSidebarView(); return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }

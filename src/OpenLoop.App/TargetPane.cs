@@ -479,6 +479,7 @@ namespace OpenLoop.App
         internal string Path => _spec?.Path ?? "";
         internal bool Candidate => _spec?.Candidate == true;
         internal bool IsDirty => _spec?.Folder != true && _status != Clean;
+        internal bool IsExpanded => _expanded;
         private string Buffer => _text.Text;
 
         /// <summary>用户点「关闭」：宿主收起目标模式（面板不自己拆，由会话决定布局）。</summary>

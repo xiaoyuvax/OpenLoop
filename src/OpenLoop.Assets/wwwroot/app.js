@@ -1431,7 +1431,7 @@ function fmtStarted(value) {
   const p = n => String(n).padStart(2, '0');
   return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-const AVATAR_COLORS = ['#1677ff', '#52c41a', '#fa8c16', '#13c2c2', '#722ed1', '#eb2f96', '#2f54eb', '#faad14'];
+const AVATAR_COLORS = ['#5B7C99', '#6E9A7A', '#C08A5E', '#5E8C8A', '#85749E', '#B0738B', '#6E80A8', '#A8894F'];
 function projectColor(seed) {
   let hash = 17;
   for (const c of String(seed || '').toLowerCase()) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) | 0;

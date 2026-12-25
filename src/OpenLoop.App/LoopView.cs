@@ -1815,6 +1815,35 @@ namespace OpenLoop.App
             _targetSplit.Panel1Collapsed = true;
         }
 
+        /// <summary>「侧栏视图」的项目/会话浏览器：取代左栏 TCF 位置（TCF 面板仍在，折叠保留）。</summary>
+        internal SidebarExplorer Explorer => _explorer;
+
+        internal void ShowExplorer(bool show)
+        {
+            if (IsDisposed) return;
+            _explorer.Visible = show;
+            if (show)
+            {
+                _explorer.BringToFront();
+                _targetSplit.Panel1Collapsed = false;
+                _targetSplit.Panel1MinSize = 240;
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed || _targetSplit.IsDisposed) return;
+                    _targetSplit.PerformLayout();
+                    if (_targetSplit.Panel1Collapsed) _targetSplit.Panel1Collapsed = false;
+                    int max = _targetSplit.Width - _targetSplit.SplitterWidth - Math.Max(_targetSplit.Panel2MinSize, Dip(360));
+                    int distance = Math.Min(Dip(320), max);
+                    if (distance >= _targetSplit.Panel1MinSize) _targetSplit.SplitterDistance = distance;
+                }));
+            }
+            else
+            {
+                if (_targetPane.IsExpanded) _targetPane.BringToFront();
+                else _targetSplit.Panel1Collapsed = true;
+            }
+        }
+
         private void SyncTarget(string kind, string workspace)
         {
             // 全局 AGENTS.md 跨工作区、普通文件与文件夹不是 Harness 对象：都不登记账本
