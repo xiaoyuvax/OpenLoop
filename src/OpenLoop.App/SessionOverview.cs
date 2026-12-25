@@ -145,6 +145,7 @@ namespace OpenLoop.App
         private void RebuildProjects()
         {
             var projects = Paths.Dedup(_projects.Concat(_all.Select(s => s.Workspace)))
+                .Where(w => !global::OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(w))
                 .OrderBy(w => w, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 

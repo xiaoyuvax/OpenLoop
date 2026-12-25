@@ -18,18 +18,22 @@ public sealed class BotSessionStorageTests : IDisposable
     private readonly string _root = Path.Combine(
         Path.GetTempPath(), "openloop-bot-storage", Guid.NewGuid().ToString("N"));
     private readonly string _workspace;
+    private readonly string _previousRoot;
 
     public BotSessionStorageTests()
     {
         _workspace = Path.Combine(_root, "ws");
         Directory.CreateDirectory(_workspace);
         // 全局 chats 指到临时目录，别把用例写进用户运行态
+        _previousRoot = ChatHistory.Root;
         ChatHistory.Root = Path.Combine(_root, "global-chats");
     }
 
     public void Dispose()
     {
-        ChatHistory.Root = null;
+        // 还原到上一个根（模块初始化的临时根），不能写 null：null = 真实 %APPDATA%\OpenLoop\chats，
+        // 同集合后续用例（QueueMergeContractTests / LoopSessionHostTests…）会把测试会话写进真实索引
+        ChatHistory.Root = _previousRoot;
         try { Directory.Delete(_root, true); } catch { }
     }
 

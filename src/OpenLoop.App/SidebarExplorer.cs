@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using OpenLoop.Service.Storage;
@@ -18,18 +19,43 @@ namespace OpenLoop.App
         private bool _refreshing;
         private int _phase;
         private string _recentSig = "";
+        private List<Session> _lastSessions = new();
+        private List<LoopRef> _lastLoops = new();
 
         internal Func<IEnumerable<Session>> Sessions { get; set; }
         internal Func<IEnumerable<LoopRef>> Loops { get; set; }
         internal Func<IEnumerable<string>> Projects { get; set; }
         internal Func<LoopRef, LoopView> LiveLoop { get; set; }
 
-        /// <summary>双击一条会话：参数是 Session 或 LoopRef。</summary>
+        /// <summary>双击一条会话（或最近会话）：参数是 Session 或 LoopRef。</summary>
         internal event Action<object> OpenRequested;
+
+        /// <summary>工作区条目右键菜单（与「会话」页项目栏同一套动作）。</summary>
+        internal event Action<string> OpenActiveRequested;
+        internal event Action<string> NewSessionRequested;
+        internal event Action<string> LedgerRequested;
+        internal event Action<string> RemoveProjectRequested;
+
+        /// <summary>自绘列表要双缓冲 + 不擦背景，否则呼吸节拍每 100ms 重绘会闪。</summary>
+        private sealed class BufferedListBox : ListBox
+        {
+            public BufferedListBox()
+            {
+                DoubleBuffered = true;
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x0014) { m.Result = (IntPtr)1; return; }   // WM_ERASEBKGND：整行由 DrawItem 覆盖
+                base.WndProc(ref m);
+            }
+        }
 
         public SidebarExplorer()
         {
             InitializeComponent();
+            // 行高与「会话」页项目栏同一量级（9pt 字体 + 28px 头像），按 DPI 取整
+            _tree.ItemHeight = Math.Max(_tree.Font.Height + 10, Dip(36));
         }
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
@@ -123,12 +149,21 @@ namespace OpenLoop.App
             _refreshing = true;
             try
             {
-                var sessions = (Sessions?.Invoke() ?? []).ToList();
-                var loops = (Loops?.Invoke() ?? []).ToList();
+                var sessions = (Sessions?.Invoke() ?? [])
+                    .Where(s => !string.IsNullOrWhiteSpace(s.Workspace)
+                        && !OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(s.Workspace))
+                    .ToList();
+                var loops = (Loops?.Invoke() ?? [])
+                    .Where(l => !string.IsNullOrWhiteSpace(l.Workspace)
+                        && !OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(l.Workspace))
+                    .ToList();
+                _lastSessions = sessions;
+                _lastLoops = loops;
                 var projects = Paths.Dedup((Projects?.Invoke() ?? [])
                     .Concat(sessions.Select(s => s.Workspace))
                     .Concat(loops.Select(l => l.Workspace))
-                    .Where(w => !string.IsNullOrWhiteSpace(w)))
+                    .Where(w => !string.IsNullOrWhiteSpace(w)
+                        && !OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(w)))
                     .OrderBy(w => w, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
@@ -198,7 +233,7 @@ namespace OpenLoop.App
             _refreshing = true;
             try
             {
-                BuildRecent((Sessions?.Invoke() ?? []).ToList(), (Loops?.Invoke() ?? []).ToList());
+                BuildRecent(_lastSessions, _lastLoops);
             }
             finally
             {
@@ -238,6 +273,7 @@ namespace OpenLoop.App
             try
             {
                 object selected = _recent.SelectedItem is RecentItem r ? r.Owner : null;
+                int top = _recent.TopIndex;
                 _recent.Items.Clear();
                 foreach (var x in rows)
                     _recent.Items.Add(new RecentItem(x.Text, x.Owner, x.Icon, x.Running));
@@ -250,6 +286,8 @@ namespace OpenLoop.App
                         break;
                     }
                 }
+                // 重建后保住滚动位置（否则列表跳回顶部，看着像在抖）
+                if (top > 0 && top < _recent.Items.Count) _recent.TopIndex = top;
             }
             finally
             {
@@ -274,7 +312,17 @@ namespace OpenLoop.App
                 }
                 if (r.Running) running = true;
             }
-            if (running && changed) _recent.Invalidate();
+            if (running && changed)
+            {
+                // 只重绘运行中条目的左侧图标区：整行/整表 100ms 重绘会抖
+                int iconWidth = Dip(4) + Dip(16) + Dip(6);
+                for (int i = 0; i < _recent.Items.Count; i++)
+                {
+                    if (_recent.Items[i] is not RecentItem r || !r.Running) continue;
+                    var rect = _recent.GetItemRectangle(i);
+                    _recent.Invalidate(new Rectangle(rect.X, rect.Y, Math.Min(iconWidth, rect.Width), rect.Height));
+                }
+            }
             return running;
         }
 
@@ -334,10 +382,66 @@ namespace OpenLoop.App
             if (e.Node?.Tag is Session or LoopRef) OpenRequested?.Invoke(e.Node.Tag);
         }
 
-        /// <summary>单击最近会话即切换/打开（键盘上下键不动：只有鼠标点选才触发）。</summary>
+        /// <summary>工作区节点：单击即展开/折叠（不靠小箭头）；子会话节点单击不动，双击打开。</summary>
+        private void OnTreeNodeClick(object sender, TreeNodeMouseClickEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || e.Node == null || e.Clicks > 1) return;
+            if (e.Node.Tag is not string) return;
+            if (e.Node.Nodes.Count == 0) return;
+            // 点在展开箭头上：交给 TreeView 自己处理，别折两次
+            if (e.Location.X < e.Node.Bounds.Left) return;
+            if (e.Node.IsExpanded) e.Node.Collapse(); else e.Node.Expand();
+        }
+
+        /// <summary>工作区节点右键：与会话页项目栏同一套菜单（打开活动会话 / 打开路径 / 复制路径 / 新建会话 / 记忆账本 / 删除项目）。</summary>
+        private void OnTreeMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            var node = _tree.GetNodeAt(e.Location);
+            if (node?.Tag is not string path) return;
+            _tree.SelectedNode = node;
+            var items = new AntdUI.IContextMenuStripItem[]
+            {
+                new AntdUI.ContextMenuStripItem(Localization.T("打开活动会话")) { ID = "openactive" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("打开工作区路径")) { ID = "open" },
+                new AntdUI.ContextMenuStripItem(Localization.T("复制路径")) { ID = "copy" },
+                new AntdUI.ContextMenuStripItem(Localization.T("新建会话")) { ID = "new" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("记忆账本")) { ID = "ledger" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("删除项目")) { ID = "delete" }
+            };
+            AntdUI.ContextMenuStrip.open(_tree, selected =>
+            {
+                switch (selected?.ID)
+                {
+                    case "openactive": OpenActiveRequested?.Invoke(path); break;
+                    case "open":
+                        if (!Directory.Exists(path)) { AppLog.Warn("打开项目目录失败：" + path); return; }
+                        try { Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true }); }
+                        catch (Exception ex) { AppLog.Warn("打开项目目录失败：" + ex.Message); }
+                        break;
+                    case "copy":
+                        try { Clipboard.SetText(path); } catch (Exception ex) { AppLog.Warn("复制路径失败：" + ex.Message); }
+                        break;
+                    case "new": NewSessionRequested?.Invoke(path); break;
+                    case "ledger": LedgerRequested?.Invoke(path); break;
+                    case "delete": RemoveProjectRequested?.Invoke(path); break;
+                }
+            }, items);
+        }
+
+        /// <summary>双击最近会话：打开或替换标签页（与单击同一入口）。</summary>
+        private void OnRecentDoubleClick(object sender, EventArgs e)
+        {
+            if (_recent.SelectedItem is RecentItem r) OpenRequested?.Invoke(r.Owner);
+        }
+
+        /// <summary>单击最近会话即切换/打开（键盘上下键不动：只有鼠标点选才触发）；双击由 DoubleClick 处理，这里不重复触发。</summary>
         private void OnRecentMouseClick(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left) return;
+            if (e.Button != MouseButtons.Left || e.Clicks > 1) return;
             int index = _recent.IndexFromPoint(e.Location);
             if (index < 0 || index >= _recent.Items.Count) return;
             if (_recent.Items[index] is RecentItem r) OpenRequested?.Invoke(r.Owner);

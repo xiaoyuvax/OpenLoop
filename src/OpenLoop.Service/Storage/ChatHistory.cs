@@ -265,14 +265,24 @@ namespace OpenLoop.Service.Storage
                 ? null
                 : Path.Combine(Path.GetFullPath(workspace.Trim()), ".openloop", "chats");
 
-        /// <summary>测试临时工作区：位于 <c>&lt;仓库&gt;\.openloop\tmp\temp\</c> 下的目录。
+        /// <summary>测试临时工作区：位于 <c>&lt;仓库&gt;\.openloop\tmp\temp\</c> 或 %TEMP% 下的 openloop-* 目录。
         /// 单测/探针/协作测试会话（collab、队列合并、会话探针等）都建在这类目录，不是用户的真实工作区；
         /// 它们的登记是测试残留，列表/恢复逻辑一律跳过（F-b974e732）。</summary>
         public static bool IsTempWorkspace(string workspace)
         {
             if (string.IsNullOrWhiteSpace(workspace)) return false;
-            string normalized = workspace.Replace('\\', '/').ToLowerInvariant();
-            return normalized.Contains("/.openloop/tmp/temp/");
+            string normalized = workspace.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
+            if (normalized.Contains("/.openloop/tmp/temp/")) return true;
+            // %TEMP%\openloop-*（如 openloop-loop-host-*）：Loop 探针/测试的临时宿主工作区
+            string temp = Path.GetTempPath().Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
+            if (normalized.Length > temp.Length + 1 && normalized.StartsWith(temp + "/", StringComparison.Ordinal))
+            {
+                string rest = normalized[(temp.Length + 1)..];
+                int slash = rest.IndexOf('/');
+                string first = slash < 0 ? rest : rest[..slash];
+                return first.StartsWith("openloop-", StringComparison.Ordinal);
+            }
+            return false;
         }
 
         public static string PathFor(string workspace, string kind, string root = null)
@@ -769,6 +779,9 @@ namespace OpenLoop.Service.Storage
                        && !string.IsNullOrWhiteSpace(item.Id)
                        // Loop 会话 id 落进 Worker 索引（旧版 /fork 误写）：不受宽限期保护，一律清掉
                        && ((root == null && AgentIdentity.IsLoopSessionId(item.Id))
+                           // 测试/探针临时工作区（.openloop/tmp/temp 或 %TEMP%\openloop-*）的登记：测试跑歪写进真实索引的残留，
+                           // 文件即使还在也不是用户会话，不受宽限期保护
+                           || IsTempWorkspace(item.Workspace)
                            || (!string.IsNullOrWhiteSpace(item.Workspace)
                                && item.UpdatedAt <= cutoff && item.CreatedAt <= cutoff
                                && !File.Exists(PathFor(item.Workspace, item.Id, root))));

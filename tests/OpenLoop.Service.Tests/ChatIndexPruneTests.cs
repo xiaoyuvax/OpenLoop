@@ -110,6 +110,38 @@ namespace OpenLoop.Service.Tests
         }
 
         [Fact]
+        public void Prune_drops_temp_workspace_entries_even_when_files_exist()
+        {
+            // 测试临时工作区（.openloop/tmp/temp 或 %TEMP%\openloop-*）跑歪写进真实索引的残留：
+            // 文件还在也不是用户会话，清理直接摘掉（不受宽限期保护）
+            string tempWs = Path.Combine(Path.GetTempPath(), "openloop-ws-prunetest");
+            Directory.CreateDirectory(tempWs);
+            ChatHistory.Write(tempWs, "A-temp", [new ChatEntry { User = "u" }]);
+            ChatHistory.Touch(tempWs, "A-temp");
+            ChatHistory.Touch(@".openloop\tmp\temp\openloop-queue-merge-x", "A-temp2");
+            ChatHistory.Touch(@"C:\work", "A-real");
+            ChatHistory.Write(@"C:\work", "A-real", [new ChatEntry { User = "u" }]);
+
+            int removed = ChatHistory.PruneIndex();
+
+            Assert.Equal(2, removed);
+            var kept = Assert.Single(ChatHistory.Index());
+            Assert.Equal("A-real", kept.Id);
+            try { Directory.Delete(tempWs, true); } catch { }
+        }
+
+        [Fact]
+        public void Temp_workspace_matches_repo_tmp_and_user_temp_openloop_dirs()
+        {
+            Assert.True(ChatHistory.IsTempWorkspace(@"D:\PUB\OpenLoop\src\openloop\.openloop\tmp\temp\openloop-ws-123"));
+            Assert.True(ChatHistory.IsTempWorkspace(
+                Path.Combine(Path.GetTempPath(), "openloop-loop-host-0a5ab08f")));
+            Assert.False(ChatHistory.IsTempWorkspace(@"C:\work\openloop-thing"));
+            Assert.False(ChatHistory.IsTempWorkspace(Path.GetTempPath()));
+            Assert.False(ChatHistory.IsTempWorkspace(""));
+        }
+
+        [Fact]
         public void Corrupt_index_is_never_overwritten()
         {
             // 读失败/损坏不能当空表改一改再写回：那会把整份 Worker 索引覆盖成一条（F-2fc11012 同型）

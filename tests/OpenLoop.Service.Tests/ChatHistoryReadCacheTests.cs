@@ -14,16 +14,19 @@ public sealed class ChatHistoryReadCacheTests : IDisposable
     private readonly string _root = Path.Combine(
         Path.GetTempPath(), "openloop-read-cache", Guid.NewGuid().ToString("N"));
     private readonly long _limit = ChatHistory.ReadCacheLimit;
+    private readonly string _previousRoot;
 
     public ChatHistoryReadCacheTests()
     {
         Directory.CreateDirectory(_root);
+        _previousRoot = ChatHistory.Root;
         ChatHistory.Root = _root;
     }
 
     public void Dispose()
     {
-        ChatHistory.Root = null;
+        // 还原到上一个根（模块初始化的临时根），不能写 null：null = 真实 %APPDATA%\OpenLoop\chats
+        ChatHistory.Root = _previousRoot;
         ChatHistory.ReadCacheLimit = _limit;
         try { Directory.Delete(_root, true); } catch { }
     }

@@ -254,6 +254,8 @@
             _targetSplit.BackColor = UiStyle.Page;
             // 与上面同理：面板自己不设底色就用系统默认 Control 色，变大时新露出的那一条会闪一下
             _targetSplit.Panel2.BackColor = UiStyle.Page;
+            // 左栏（侧栏浏览器 / TCF）：底色跟控件一致（浅色主题白、深色主题 Surface），不露系统灰
+            _targetSplit.Panel1.BackColor = UiStyle.Surface;
             _targetSplit.Panel1Collapsed = true;
             _targetSplit.Panel1MinSize = 240;
             _targetPane.Dock = DockStyle.Fill;

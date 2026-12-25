@@ -912,6 +912,7 @@ namespace OpenLoop.App
             if (_book.Turns.Count > 0) _chat.ScrollToEnd();
             BeginInvoke(new Action(ApplyLayout));
             BeginInvoke(new Action(RefreshNarrow));
+            if (_explorerWanted && !_targetPane.IsExpanded) ApplyExplorerLayout();
         }
 
         protected override void OnResize(EventArgs e)
@@ -1861,6 +1862,11 @@ namespace OpenLoop.App
 
         private void ApplyExplorerLayout()
         {
+            if (!IsHandleCreated)
+            {
+                // 视图刚建、句柄还没出来：等 OnViewLoad 时再量
+                return;
+            }
             BeginInvoke(new Action(() =>
             {
                 if (IsDisposed || _targetSplit.IsDisposed) return;

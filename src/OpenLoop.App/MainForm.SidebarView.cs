@@ -328,6 +328,10 @@ namespace OpenLoop.App
                 ? entry.View
                 : null;
             explorer.OpenRequested += OpenFromExplorer;
+            explorer.OpenActiveRequested += OpenActiveSessions;
+            explorer.NewSessionRequested += OpenNewSessionTab;
+            explorer.LedgerRequested += OpenLedgerForWorkspace;
+            explorer.RemoveProjectRequested += OnRemoveProjectRequested;
         }
 
         /// <summary>当前选中会话页的侧栏浏览器（侧栏视图关闭或停在总览页时为 null）。</summary>
