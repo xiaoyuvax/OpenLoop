@@ -778,8 +778,46 @@ namespace OpenLoop.App
 
         public OperationResult ShowOverview()
         {
-            _tabs.SelectTab(_overviewPage);
+            SelectOverview();
             return OperationResult.Success("已切到会话总览");
+        }
+
+        /// <summary>「会话」总览页是否挂在标签栏上（侧栏视图下它被隐藏）。</summary>
+        private bool OverviewOnStrip => _overviewPage != null && _tabs.Pages.Contains(_overviewPage);
+
+        /// <summary>切到「会话」总览页；侧栏视图下它被隐藏，先退出侧栏视图再切过去。</summary>
+        private void SelectOverview()
+        {
+            if (_overviewPage == null) return;
+            if (_sidebarView && !OverviewOnStrip) SetSidebarView(false);
+            if (_tabs.Pages.Contains(_overviewPage)) _tabs.SelectTab(_overviewPage);
+        }
+
+        /// <summary>关掉/浮出当前页后的落点：左边的页 → 「会话」总览；侧栏视图下总览被隐藏时退回根会话页。</summary>
+        private void SelectAfterClose(AntdUI.TabPage previous)
+        {
+            if (previous != null && _tabs.Pages.Contains(previous)) { _tabs.SelectTab(previous); return; }
+            if (OverviewOnStrip) { _tabs.SelectTab(_overviewPage); return; }
+            var root = SidebarRootPage();
+            if (root != null && _tabs.Pages.Contains(root)) { _tabs.SelectTab(root); return; }
+            if (_tabs.Pages.Count == 0)
+            {
+                // 页面全关完：还停在侧栏视图就先退出（总览页由退出流程放回首位），否则把隐藏的总览页放回来
+                if (_sidebarView) SetSidebarView(false);
+                else RestoreOverviewPageInSidebar();
+                if (!_tabs.Pages.Contains(_overviewPage)) return;
+                if (_tabs.SelectedIndex != 0) { _tabs.SelectedIndex = 0; return; }
+                // AntdUI：SelectedIndex 本来就是 0 时 SelectTab 不发 SelectedIndexChanged，手工补一次状态同步
+                OnSelectedTabChanged(_tabs, new AntdUI.IntEventArgs(0));
+                return;
+            }
+            // 没有可回的命名落点：退回第一页。AntdUI 删掉第 0 页时不改 SelectedIndex，
+            // 不会发 SelectedIndexChanged——当前选中已落在新第 0 页时手工补一次状态同步。
+            var first = _tabs.Pages[0];
+            if (_tabs.SelectedTab == first)
+                OnSelectedTabChanged(_tabs, new AntdUI.IntEventArgs(_tabs.SelectedIndex));
+            else
+                _tabs.SelectTab(first);
         }
 
         // ---- 窗口几何 ----
@@ -4679,7 +4717,7 @@ namespace OpenLoop.App
             }
             UiStyle.CloakOnShow(form);   // 同主窗体：显示瞬间 DWM cloak 遮住、首帧同步重绘后揭开
             form.Show();
-            if (wasSelected) _tabs.SelectTab(_overviewPage);
+            if (wasSelected) SelectAfterClose(null);
             RefreshOverview();
             SaveOpenTabs();
         }
@@ -4774,7 +4812,7 @@ namespace OpenLoop.App
                 _tabs.Pages.Remove(page);
                 tiled.Dispose();
                 foreach (var item in items) ReopenTiledItem(item);
-                if (wasSelected) _tabs.SelectTab(_overviewPage);
+                if (wasSelected) SelectAfterClose(null);
                 // 侧栏视图下协作页被 dismiss：成员按 lineage 回到标签栏，根页签归位
                 if (collab && _sidebarView) OnCollabDismissedInSidebarView(items);
                 RefreshOverview();
@@ -4828,8 +4866,7 @@ namespace OpenLoop.App
             }
 
             // 关掉当前页就回到它左边那一页（前一页）；没有前一页（关的是最左一张）才回「会话」总览。
-            if (selected)
-                _tabs.SelectTab(previous != null && _tabs.Pages.Contains(previous) ? previous : _overviewPage);
+            if (selected) SelectAfterClose(previous);
             RefreshOverview();
             SaveOpenTabs();
         }
@@ -5562,6 +5599,7 @@ namespace OpenLoop.App
             if (selected?.Tag is Session or LoopView) RememberViewSeen(selected.Tag);
             OnSidebarTabChanged();
             SyncSidebarExplorer();
+            HideOverviewPageInSidebar();   // 刚挂上会话页、总览页还在标签栏时顺手摘掉
             // 表格视图只在「头条或独立窗口」时跑定时刷新
             if (_grid != null) _grid.SetActive(GridShowing);
             if (_graph != null) _graph.SetActive(GraphShowing);
@@ -5783,7 +5821,7 @@ namespace OpenLoop.App
             switch (keyData)
             {
                 case Keys.Control | Keys.Oem3:
-                    if (_overviewPage != null) _tabs.SelectTab(_overviewPage);
+                    SelectOverview();
                     return true;
                 case Keys.Control | Keys.D1: OpenSessionGrid(); return true;
                 case Keys.Control | Keys.D2: OpenSessionGraph(); return true;

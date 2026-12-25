@@ -18,6 +18,7 @@ namespace OpenLoop.App
         private bool _refreshing;
         private int _phase;
         private string _recentSig = "";
+        private int _recentCapacity;
         private string _projectsSig = "";
         private List<Session> _lastSessions = new();
         private List<LoopRef> _lastLoops = new();
@@ -87,6 +88,7 @@ namespace OpenLoop.App
             InitializeComponent();
             // 行高与「会话」页项目栏同一量级（9pt 字体 + 28px 头像），按 DPI 取整
             _projects.ItemHeight = Math.Max(_projects.Font.Height + 10, Dip(36));
+            _recent.Resize += (_, _) => OnRecentViewportResized();
         }
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
@@ -401,15 +403,18 @@ namespace OpenLoop.App
 
         private void BuildRecent(List<Session> sessions, List<LoopRef> loops)
         {
-            int height = Math.Max(_recent.Font.Height + 4, Dip(30));
+            int height = RecentItemHeight();
             if (_recent.ItemHeight != height) _recent.ItemHeight = height;
 
-            // 最近会话：Worker 按 LastActiveAt、Loop 按 UpdatedAt 合并倒序取前 20
+            // 最近会话：Worker 按 LastActiveAt、Loop 按 UpdatedAt 合并倒序；
+            // 展示条数 = 视口能完整放下的行数（不出现滚动条），窗口/屏幕越高条数越多
+            int capacity = RecentCapacity(_recent.ClientSize.Height, height);
+            _recentCapacity = capacity;
             var recent = sessions
                 .Select(s => (At: new DateTimeOffset(s.LastActiveAt), Owner: (object)s, Text: SessionRowText(s)))
                 .Concat(loops.Select(l => (At: l.UpdatedAt, Owner: (object)l, Text: LoopRowText(l))))
                 .OrderByDescending(x => x.At)
-                .Take(20)
+                .Take(capacity)
                 .ToList();
             // 内容与图标都没变就不重建（3 秒一次的同步也会走 RefreshOverview，免得列表反复清空重加闪一下）
             // 签名用相位 0 的静态图标：运行中的呼吸帧变化不算「变了」，由绘制时按当前相位现取
@@ -452,6 +457,23 @@ namespace OpenLoop.App
                 _recent.EndUpdate();
             }
             _recent.Invalidate();
+        }
+
+        private int RecentItemHeight() => Math.Max(_recent.Font.Height + 4, Dip(30));
+
+        /// <summary>视口里能完整放下的行数（竖向不出现滚动条的最大条数）：视口高度 ÷ 行高，向下取整。</summary>
+        internal static int RecentCapacity(int viewportHeight, int itemHeight)
+        {
+            if (viewportHeight <= 0 || itemHeight <= 0) return 0;
+            return viewportHeight / itemHeight;
+        }
+
+        /// <summary>视口高度变了（窗口/屏幕尺寸变化、侧栏显隐）：条数跟着变，容量变了才重建。</summary>
+        private void OnRecentViewportResized()
+        {
+            if (IsDisposed || _refreshing) return;
+            if (RecentCapacity(_recent.ClientSize.Height, RecentItemHeight()) == _recentCapacity) return;
+            RefreshRecent();
         }
 
         /// <summary>呼吸节拍：运行中的会话图标跟着 Tab 页同相位重绘；返回是否还有运行中的条目。</summary>

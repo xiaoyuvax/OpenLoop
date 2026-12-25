@@ -145,10 +145,10 @@ namespace OpenLoop.Service.Loop
                         "against the current binary (decompiling the exe costs a lot of tokens).")
                     : "",
                 SourceUnavailable = source?.State == SourceState.Failed
-                    ? source.Detail
-                    : environment.SourceUnavailable ? environment.SourceDetail : "",
-                PushBlocked = environment.PushBlocked ? environment.PushDetail : "",
-                PushUnverified = pushUnverified
+                    ? IterationText.Localize(source.Detail)
+                    : IterationText.Localize(environment.SourceUnavailable ? environment.SourceDetail : ""),
+                PushBlocked = environment.PushBlocked ? IterationText.Localize(environment.PushDetail) : "",
+                PushUnverified = IterationText.Localize(pushUnverified)
             };
         }
 

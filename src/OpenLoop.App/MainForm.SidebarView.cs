@@ -55,10 +55,49 @@ namespace OpenLoop.App
             {
                 SyncSidebarExplorer();
                 RestoreSidebarStash();
+                RestoreOverviewPageInSidebar();
                 _sidebarRootId = "";
                 NormalizeTabOrder();
                 SaveOpenTabs();
             }
+        }
+
+        /// <summary>侧栏视图下「会话」总览标签不出现：从标签栏摘掉（选中它时先把选中移到根会话页）。</summary>
+        private void HideOverviewPageInSidebar()
+        {
+            if (_hidingOverview || !_sidebarView || _overviewPage == null) return;
+            if (!_tabs.Pages.Contains(_overviewPage)) return;
+            // 只剩总览这一页（还没有可看的会话）：先留着，等挂上会话页再摘
+            if (_tabs.Pages.Count <= 1) return;
+            _hidingOverview = true;
+            try
+            {
+                if (_tabs.SelectedTab == _overviewPage)
+                {
+                    var root = SidebarRootPage();
+                    var next = root != null && _tabs.Pages.Contains(root) && root != _overviewPage
+                        ? root
+                        : _tabs.Pages.FirstOrDefault(p => p != _overviewPage);
+                    if (next != null) _tabs.SelectTab(next);   // 先选走：ShowPage 顺带把总览页 Showed 置 false
+                }
+                if (_tabs.Pages.Contains(_overviewPage) && _tabs.SelectedTab != _overviewPage)
+                    _tabs.Pages.Remove(_overviewPage);
+            }
+            finally
+            {
+                _hidingOverview = false;
+            }
+        }
+
+        private bool _hidingOverview;
+
+        /// <summary>退出侧栏视图：「会话」总览页放回标签栏首位，选中页保持退出前那一页。</summary>
+        private void RestoreOverviewPageInSidebar()
+        {
+            if (_overviewPage == null || _tabs.Pages.Contains(_overviewPage)) return;
+            var current = _tabs.SelectedTab;
+            _tabs.Pages.Insert(0, _overviewPage);
+            if (current != null && _tabs.Pages.Contains(current)) _tabs.SelectedTab = current;
         }
 
         /// <summary>退出侧栏视图：把藏起来的（活动、保留视图缓存的）标签页放回标签栏。</summary>
@@ -248,6 +287,7 @@ namespace OpenLoop.App
                 // 3) 根固定首位 + 侧栏浏览器
                 NormalizeTabOrder();
                 SyncSidebarExplorer();
+                HideOverviewPageInSidebar();
                 SaveOpenTabs();
             }
             finally

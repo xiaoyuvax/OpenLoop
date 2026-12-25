@@ -111,10 +111,22 @@ namespace OpenLoop.Service.Tests
                 Run(root, "init", "-q");
                 File.WriteAllText(Path.Combine(root, "a.txt"), "1");
 
-                var repo = GitService.ReadRepo("test", root);
+                var repo = IterationTextTests.InChinese(() => GitService.ReadRepo("test", root));
                 Assert.True(repo.PushBlocked);
                 Assert.Equal("", repo.Remote);
                 Assert.Contains("没有配置远端", repo.PushNote);
+
+                bool? previous = IterationText.LanguageOverride;
+                try
+                {
+                    IterationText.LanguageOverride = true;
+                    Assert.Equal("No remote configured: commits stay local; to push, create a remote repository and point origin at it",
+                        GitService.ReadRepo("test", root).PushNote);
+                }
+                finally
+                {
+                    IterationText.LanguageOverride = previous;
+                }
 
                 Run(root, "remote", "add", "origin", "https://example.com/someone/else.git");
                 var forked = GitService.ReadRepo("test", root);

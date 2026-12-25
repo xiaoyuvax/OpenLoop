@@ -19,6 +19,7 @@
 4. **根会话固定首位**：`NormalizeTabOrder` 把 `SidebarRootPage()` 排在固定视图页之后、其余页签之前，不能改序。
 5. **协作视图替代根会话的标签位**：协作平铺页（`TiledView.IsCollab`）在时，根会话页签收进 stash 不挂回；其它非协作衍生 Tab 保留。协作页被 dismiss（`CloseTab` 平铺分支 → `OnCollabDismissedInSidebarView`）后，成员按 lineage 回标签栏，根页签从 stash 归位并重排首位。
 6. **闲置回收**：活动会话视图超过 `IdleRecycleMinutes`（`LoopAppLayout.IdleMinutes`，设置页「闲置对象回收」，0 = 不回收）未被激活即清理视图、后台继续跑（`_viewIdle` 60s 定时 → `CheckIdleViews`；判据 `ChatViewBase.CanRecycleIdleView`：在跑 / 旁路忙 / 压缩中 / 有草稿 / TCF 有未保存编辑 / Loop 在等回调的都不收）。
+7. **隐藏「会话」总览页签**：侧栏视图下 `_overviewPage` 从 `_tabs.Pages` 摘掉（`HideOverviewPageInSidebar`，`ApplySidebarView` 末尾调用；选中它时先选到根会话页再摘）；退出侧栏视图时 `RestoreOverviewPageInSidebar` 放回首位（`Pages.Insert(0, _overviewPage)` 后恢复原选中页）。各级「切到会话总览」入口（`SelectOverview`：顶栏菜单「会话列表」、Ctrl+`、`ShowOverview`、`SearchSessions`/`SelectLoopOverview`）在总览页不在标签栏时先退出侧栏视图再切；关页/浮出后的落点走 `SelectAfterClose`：左邻页 → 总览页（在标签栏时）→ 根会话页。
 
 ## 3. 左栏：项目与会话浏览器（`SidebarExplorer`）
 
@@ -44,7 +45,7 @@
 
 ### 3.2 下半：最近会话（`ListBox`，自绘 `OwnerDrawFixed`）
 
-- Worker 按 `LastActiveAt`、Loop 按 `UpdatedAt` 合并倒序取前 20；Loop 标题用 `Session.ComposeTitle`（不带 `[Loop]` 前缀）。
+- Worker 按 `LastActiveAt`、Loop 按 `UpdatedAt` 合并倒序，展示条数 = 视口能完整放下的行数（`RecentCapacity(视口高度, 行高)` 向下取整，不出现纵向滚动条；窗口/屏幕越高条数越多，`_recent.Resize` 时容量变了才重建）；Loop 标题用 `Session.ComposeTitle`（不带 `[Loop]` 前缀）。
 - 每条左侧状态图标（与 Tab 页同源；运行中随 `_tabPulse` 呼吸）。呼吸帧**不走 `Invalidate`**：native `ListBox` 的局部失效会在裁剪区里重跑整行 `DrawItem`（文字重排 + 焦点框），选中行整条文字跟着抖。`TickPulse` 改为 `PaintIconOnly`：直接用 `list.CreateGraphics()` 在图标矩形里铺回该行底色（`RowBack(selected)`）再贴位图，不碰文字与焦点框。选中行按主题淡染。
 - **单击**：与当前根同 lineage → 追加/切到该标签（根不变）；异 lineage → 切换根会话（旧 lineage 按 §2 规则收起/关闭）。**只用单击**（2026-12-25 需求：把双击改为单击，`OnRecentDoubleClick` 已去掉，`MouseClick` 左键即 `OpenRequested`）。
 - 防抖：`BufferedListBox`（`DoubleBuffered` + 吞 `WM_ERASEBKGND`）；`BuildRecent` 签名去重（Id + 文本 + 相位 0 图标不变不重建），重建时按 owner 键（`IdOfOwner`）保住选中项与 `TopIndex`。

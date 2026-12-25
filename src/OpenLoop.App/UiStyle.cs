@@ -286,6 +286,13 @@ namespace OpenLoop.App
             if (!(isContainer || hasDefaultBack || isLightBack)) return;
 
             var target = NearestOpaque(control.Parent) ?? Surface;
+            // SplitterPanel 的父是 SplitContainer：它的 BackColor 是分隔条/页面底色（UiStyle.Page），不是面板内容底色。
+            // 面板显式设了底色（如聊天区 UiStyle.Surface，浅色主题下就是白色）就不能照父色改，否则聊天留白被染成灰，
+            // 且只有重排（RefreshNarrow）才改得回来——「切会话后聊天背景变灰，拖一下分隔条才恢复」（F-e9a07ef3）。
+            // 「系统默认」只认 Control 底：SystemColors.Window 在浅色主题下正是显式铺的 UiStyle.Surface。
+            if (control is SplitterPanel && !control.BackColor.IsEmpty
+                && control.BackColor != Control.DefaultBackColor && control.BackColor != SystemColors.Control)
+                return;
             if (control.BackColor != target) control.BackColor = target;
         }
 

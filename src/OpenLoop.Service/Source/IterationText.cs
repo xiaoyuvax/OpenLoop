@@ -180,6 +180,18 @@ namespace OpenLoop.Service.Source
             Add(@"^组件仓库，版本号由 I 一并维护$", _ => "Component repository; I maintains its version too");
             Add(@"^origin 是 fork（(.+?)）：推送走该地址，清单里仍是 (.+)$", m => $"origin is a fork ({m.Groups[1].Value}): pushes go there, while the manifest still lists {m.Groups[2].Value}");
 
+            // ---- 环境自足 / 推送 / 源码细节（确认窗口的进度框直接显示这些字段） ----
+            Add(@"^没有配置远端（origin）$", _ => "No remote (origin) configured");
+            Add(@"^push --dry-run 超过 (\d+) 秒没连上 (.+?)，多半是网络或代理问题——推送权限这次没验证，不代表没有权限$",
+                m => $"push --dry-run could not reach {m.Groups[2].Value} within {m.Groups[1].Value}s — usually a network or proxy problem; push permission was not verified this time, which does not mean you lack permission");
+            Add(@"^origin 指向官方仓库 (.+?)，非作者没有推送权限（(.+?)）$",
+                m => $"origin points to the official repository {m.Groups[1].Value}; non-authors have no push permission ({m.Groups[2].Value})");
+            Add(@"^没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去$",
+                _ => "No remote configured: commits stay local; to push, create a remote repository and point origin at it");
+            Add(@"^读不到源码版本$", _ => "Cannot read the source version");
+            Add(@"^读不到提交号$", _ => "Cannot read the commit id");
+            Add(@"^克隆失败：(.+)$", m => $"Clone failed: {m.Groups[1].Value}");
+
             // ---- 包版本备注与分隔符 ----
             Add(@"（参考 ([^）]+)）", m => $" (reference {m.Groups[1].Value})");
             Add(@"；", _ => "; ");

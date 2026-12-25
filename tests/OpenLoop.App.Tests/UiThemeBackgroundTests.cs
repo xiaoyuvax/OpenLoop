@@ -62,6 +62,33 @@ namespace OpenLoop.App.Tests
         }
 
         [Fact]
+        public void Splitter_panel_explicit_color_survives_parent_page_color()
+        {
+            OnSta(() =>
+            {
+                // 会话页：SplitContainer 底色 = 页面灰，Panel1 显式铺聊天底色（Surface 白）。
+                // 继承默认色时不能拿父 SplitContainer 的页面灰把 Panel1 的显式白色盖掉
+                // （F-e9a07ef3：切会话后聊天留白变灰，要拖一下分隔条才恢复）。
+                var page = UiStyle.Page;
+                var form = new Form { BackColor = page };
+                var split = new SplitContainer { BackColor = page };
+                split.Panel1.BackColor = UiStyle.Surface;
+                form.Controls.Add(split);
+
+                // 另一栏真的还是系统默认色（没显式设过）：照旧要跟着主题走
+                var plain = new SplitContainer { BackColor = page };
+                plain.Panel1.BackColor = Control.DefaultBackColor;
+                form.Controls.Add(plain);
+
+                UiStyle.InheritDefaultBackColor(form);
+
+                Assert.Equal(UiStyle.Surface, split.Panel1.BackColor);
+                Assert.Equal(page, split.Panel2.BackColor);   // 未显式设色的另一栏照旧继承
+                Assert.Equal(page, plain.Panel1.BackColor);   // 系统默认色 → 仍继承父色
+            });
+        }
+
+        [Fact]
         public void Container_added_later_also_inherits()
         {
             OnSta(() =>

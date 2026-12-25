@@ -158,7 +158,9 @@ namespace OpenLoop.Service.Source
                 if (origin.Length == 0)
                 {
                     repo.PushBlocked = true;
-                    repo.PushNote = "没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去";
+                    repo.PushNote = IterationText.T(
+                        "没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去",
+                        "No remote configured: commits stay local; to push, create a remote repository and point origin at it");
                 }
                 result.Repos.Add(repo);
             }
@@ -394,7 +396,9 @@ namespace OpenLoop.Service.Source
             if (repo.Remote.Length == 0)
             {
                 repo.PushBlocked = true;
-                repo.PushNote = "没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去";
+                repo.PushNote = IterationText.T(
+                    "没有配置远端：只能本地提交；要推送请先在远程建仓库并把 origin 指过去",
+                    "No remote configured: commits stay local; to push, create a remote repository and point origin at it");
             }
             var stat = Git(root, ["diff", "--stat"]);
             if (stat.Ok)
