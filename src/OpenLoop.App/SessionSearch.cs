@@ -97,17 +97,19 @@ namespace OpenLoop.App
             _ => Localization.T("回复")
         };
 
-        /// <summary>全文搜索按钮：强调色 = 已按当前关键字执行过全文检索；灰色 = 只在筛标题。两处列表共用。</summary>
+        /// <summary>搜索按钮二态：未检索 = 全文搜索（放大镜 + 文档，灰）；已按当前关键字检索过 = X（清除搜索，强调色）。两处列表共用同一颗按钮。</summary>
         public static void StyleButton(AntdUI.Button button, bool on)
         {
             if (button == null) return;
             button.Toggle = on;
-            button.IconSvg = UiIcons.Of(UiIcons.FullText, on ? UiStyle.Accent : UiStyle.Muted);
+            button.IconSvg = on
+                ? UiIcons.Of(UiIcons.Close, UiStyle.Accent)
+                : UiIcons.Of(UiIcons.FullText, UiStyle.Muted);
         }
 
-        /// <summary>全文搜索按钮的提示文案（两处列表同一套说法）。</summary>
+        /// <summary>搜索按钮的提示文案（两处列表同一套说法）：二态各说各的，说明点下去做什么。</summary>
         public static string ButtonHint(bool on) => on
-            ? Localization.T("全文搜索：已按当前关键字检索（改关键字后再点一次）")
+            ? Localization.T("清除搜索：清空关键字并退出全文检索")
             : Localization.T("全文搜索：点一下在全部会话正文里检索当前关键字");
 
         /// <summary>标题列的分段渲染：轮/步号 + 前文 + 命中词（加粗高亮）+ 后文。</summary>

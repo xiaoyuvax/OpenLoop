@@ -99,6 +99,7 @@ namespace OpenLoop.App
         public SessionView()
         {
             InitializeComponent();
+            ApplySidebarCorners(_targetSplit);
             _txtInput.VerifyKeyboard += OnComposerKeyboard;
             // 后台命令明细页（Shell background=true）：任务由快照推进来，点日志进「文件」页
             _tasksView = new BackgroundTasksView { Dock = DockStyle.Fill, Visible = false };
@@ -283,7 +284,7 @@ namespace OpenLoop.App
             // 标题栏右键「改进此页」：与面板本体右键同一对象（宿主按同一个区域描述起改进会话）
             _targetPane.ImproveRequested += () =>
                 ImprovePageRequested?.Invoke(Session, "目标面板（左栏）");
-            // 文件夹管理器里双击/右键打开文件：换成本会话的文件目标（面板不另开）
+            // 文件夹管理器里单击/右键打开文件：换成本会话的文件目标（面板不另开）
             _targetPane.FileOpenRequested += path => OpenTarget(TargetSpec.FileKind, path: path);
             // SplitContainer 面板的「改进此面板」：宿主取 Panel 内 Dock=Fill 的内容控件，右键在聊天流/侧栏/目标面板上呼出
             AttachSplitMenus(region => region switch

@@ -84,6 +84,7 @@ namespace OpenLoop.App
         public LoopView()
         {
             InitializeComponent();
+            ApplySidebarCorners(_targetSplit);
             _txtInput.VerifyKeyboard += OnComposerKeyboard;
             // 后台命令明细页（Shell background=true）：任务由 I 的快照推进来，点日志进「文件」页
             _tasksView = new BackgroundTasksView { Dock = DockStyle.Fill, Visible = false };
@@ -582,7 +583,7 @@ namespace OpenLoop.App
             _targetPane.CloseRequested += CloseTarget;
             // 目标面板 gutter 表格图标：与聊天区表格标签同一条宿主直渲路径（不占主会话、不走模型）
             _targetPane.TableAppRequested += table => OpenTableInLoopApp(table);
-            // 文件夹管理器里双击/右键打开文件：换成本会话的文件目标（面板不另开）
+            // 文件夹管理器里单击/右键打开文件：换成本会话的文件目标（面板不另开）
             _targetPane.FileOpenRequested += path => OpenTarget(TargetSpec.FileKind, path);
             // 标题栏右键「改进此页」：与面板本体右键同一对象
             _targetPane.ImproveRequested += () => ImprovePageRequested?.Invoke(this, "目标面板（左栏）");

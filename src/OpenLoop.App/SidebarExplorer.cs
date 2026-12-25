@@ -7,27 +7,28 @@ namespace OpenLoop.App
 {
     /// <summary>
     /// 「侧栏视图」左栏的项目与会话浏览器（取代 TCF 所在的左栏位置）：
-    /// 上半 = 工作区树（会话折叠在每个工作区下，默认折叠不展开，旁路会话只出现在这里）；
+    /// 上半 = 工作区列表（每个工作区一行，点开折叠展开其下的会话；旁路会话只出现在这里）；
     /// 下半 = 最近的会话列表（Worker + Loop 按最后活动时间倒序合并，每条带状态图标，与 Tab 页同源）。
     /// 配色与「会话」页项目栏同一份色板（<see cref="WorkspacePalette"/>）。
     /// </summary>
     internal sealed partial class SidebarExplorer : UserControl
     {
-        private ImageList _icons;
-        private readonly Dictionary<string, string> _iconKeys = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<(string Svg, int Size), Bitmap> _rendered = new();
+        private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
         private bool _refreshing;
         private int _phase;
         private string _recentSig = "";
+        private string _projectsSig = "";
         private List<Session> _lastSessions = new();
         private List<LoopRef> _lastLoops = new();
+        private List<string> _lastProjects = new();
 
         internal Func<IEnumerable<Session>> Sessions { get; set; }
         internal Func<IEnumerable<LoopRef>> Loops { get; set; }
         internal Func<IEnumerable<string>> Projects { get; set; }
         internal Func<LoopRef, LoopView> LiveLoop { get; set; }
 
-        /// <summary>双击一条会话（或最近会话）：参数是 Session 或 LoopRef。</summary>
+        /// <summary>单击一条会话（工作区列表会话行 / 最近会话）：参数是 Session 或 LoopRef。</summary>
         internal event Action<object> OpenRequested;
 
         /// <summary>工作区条目右键菜单（与「会话」页项目栏同一套动作）。</summary>
@@ -35,6 +36,9 @@ namespace OpenLoop.App
         internal event Action<string> NewSessionRequested;
         internal event Action<string> LedgerRequested;
         internal event Action<string> RemoveProjectRequested;
+
+        /// <summary>右上角 X：退出侧栏视图，回到默认的标签页视图。</summary>
+        internal event Action CloseRequested;
 
         /// <summary>自绘列表要双缓冲 + 不擦背景，否则呼吸节拍每 100ms 重绘会闪。</summary>
         private sealed class BufferedListBox : ListBox
@@ -55,43 +59,10 @@ namespace OpenLoop.App
         {
             InitializeComponent();
             // 行高与「会话」页项目栏同一量级（9pt 字体 + 28px 头像），按 DPI 取整
-            _tree.ItemHeight = Math.Max(_tree.Font.Height + 10, Dip(36));
+            _projects.ItemHeight = Math.Max(_projects.Font.Height + 10, Dip(36));
         }
 
         private int Dip(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
-
-        private void EnsureIcons()
-        {
-            if (_icons != null) return;
-            _icons = new ImageList { ImageSize = new Size(28, 28), ColorDepth = ColorDepth.Depth32Bit };
-            _tree.ImageList = _icons;
-        }
-
-        private string IconKeyFor(string workspace, string name)
-        {
-            EnsureIcons();
-            string color = WorkspacePalette.ColorFor(workspace).ToArgb().ToString("X8", CultureInfo.InvariantCulture);
-            string key = (name ?? "").ToUpperInvariant() + "|" + color;
-            if (!_iconKeys.ContainsKey(key))
-            {
-                _icons.Images.Add(key, UiIcons.Avatar(name, WorkspacePalette.ColorFor(workspace), 28));
-                _iconKeys[key] = key;
-            }
-            return key;
-        }
-
-        private string IconKeyForSvg(string svg)
-        {
-            if (string.IsNullOrEmpty(svg)) return null;
-            EnsureIcons();
-            string key = "svg|" + svg;
-            if (_iconKeys.ContainsKey(key)) return key;
-            var bmp = RenderIcon(svg, 28);
-            if (bmp == null) return null;
-            _icons.Images.Add(key, bmp);
-            _iconKeys[key] = key;
-            return key;
-        }
 
         /// <summary>SVG → 位图（AntdUI 自带渲染，SVG 内已带填充色，不再传 color）；按（SVG, 尺寸）缓存。</summary>
         private Bitmap RenderIcon(string svg, int size)
@@ -166,58 +137,9 @@ namespace OpenLoop.App
                         && !OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(w)))
                     .OrderBy(w => w, StringComparer.OrdinalIgnoreCase)
                     .ToList();
+                _lastProjects = projects;
 
-                var expanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (TreeNode root in _tree.Nodes)
-                    if (root.IsExpanded && root.Tag is string path) expanded.Add(path);
-
-                _tree.BeginUpdate();
-                try
-                {
-                    _tree.Nodes.Clear();
-                    foreach (string path in projects)
-                    {
-                        string name = ProjectName(path);
-                        var root = new TreeNode(name)
-                        {
-                            Tag = path,
-                            ImageKey = IconKeyFor(path, name),
-                            SelectedImageKey = IconKeyFor(path, name),
-                            ToolTipText = path
-                        };
-                        foreach (var s in sessions.Where(s => Paths.Same(s.Workspace, path))
-                                     .OrderByDescending(s => s.LastActiveAt))
-                        {
-                            string icon = IconKeyForSvg(IconSvgOf(s, 0));
-                            root.Nodes.Add(new TreeNode(SessionRowText(s))
-                            {
-                                Tag = s,
-                                ImageKey = icon,
-                                SelectedImageKey = icon,
-                                ToolTipText = s.Id
-                            });
-                        }
-                        foreach (var l in loops.Where(l => Paths.Same(l.Workspace, path))
-                                     .OrderByDescending(l => l.UpdatedAt))
-                        {
-                            string icon = IconKeyForSvg(IconSvgOf(l, 0));
-                            root.Nodes.Add(new TreeNode(LoopRowText(l))
-                            {
-                                Tag = l,
-                                ImageKey = icon,
-                                SelectedImageKey = icon,
-                                ToolTipText = l.SessionId
-                            });
-                        }
-                        _tree.Nodes.Add(root);
-                        if (expanded.Contains(path)) root.Expand();
-                    }
-                }
-                finally
-                {
-                    _tree.EndUpdate();
-                }
-
+                BuildProjects(projects, sessions, loops);
                 BuildRecent(sessions, loops);
             }
             finally
@@ -226,7 +148,7 @@ namespace OpenLoop.App
             }
         }
 
-        /// <summary>只重建「最近会话」列表（状态变化时走这里，不动树、不丢展开状态）。</summary>
+        /// <summary>只重建「最近会话」列表（状态变化时走这里，不动工作区列表、不丢展开状态）。</summary>
         internal void RefreshRecent()
         {
             if (IsDisposed || _refreshing) return;
@@ -239,6 +161,218 @@ namespace OpenLoop.App
             {
                 _refreshing = false;
             }
+        }
+
+        /// <summary>工作区行（展开时其后跟它的会话行）。列表扁平存放，靠 Row 的 Kind 区分。</summary>
+        private sealed class ProjectRow
+        {
+            internal string Kind;       // "ws" | "session"
+            internal string Path;       // 所属工作区
+            internal string Text;
+            internal object Owner;      // Session / LoopRef
+            internal string IconSvg;
+            internal bool Expanded;
+            internal bool HasChildren;
+            internal bool Running;
+
+            public override string ToString() => Text;
+        }
+
+        private void BuildProjects(List<string> projects, List<Session> sessions, List<LoopRef> loops)
+        {
+            int height = Math.Max(_projects.Font.Height + 10, Dip(36));
+            if (_projects.ItemHeight != height) _projects.ItemHeight = height;
+
+            var rows = new List<ProjectRow>();
+            foreach (string path in projects)
+            {
+                var children = new List<ProjectRow>();
+                foreach (var s in sessions.Where(s => Paths.Same(s.Workspace, path))
+                             .OrderByDescending(s => s.LastActiveAt))
+                {
+                    children.Add(new ProjectRow
+                    {
+                        Kind = "session",
+                        Path = path,
+                        Text = SessionRowText(s),
+                        Owner = s,
+                        IconSvg = IconSvgOf(s, 0),
+                        Running = IsRunningOwner(s, null)
+                    });
+                }
+                foreach (var l in loops.Where(l => Paths.Same(l.Workspace, path))
+                             .OrderByDescending(l => l.UpdatedAt))
+                {
+                    var live = LiveLoop?.Invoke(l);
+                    children.Add(new ProjectRow
+                    {
+                        Kind = "session",
+                        Path = path,
+                        Text = LoopRowText(l),
+                        Owner = l,
+                        IconSvg = IconSvgOf(l, 0),
+                        Running = IsRunningOwner(l, live)
+                    });
+                }
+                bool expanded = _expanded.Contains(path) && children.Count > 0;
+                var head = new ProjectRow
+                {
+                    Kind = "ws",
+                    Path = path,
+                    Text = ProjectName(path),
+                    Expanded = expanded,
+                    HasChildren = children.Count > 0
+                };
+                rows.Add(head);
+                if (expanded) rows.AddRange(children);
+            }
+
+            string sig = string.Join("\n", rows.Select(r =>
+                r.Kind + "\u0001" + r.Path + "\u0001" + r.Text + "\u0001" + r.IconSvg + "\u0001"
+                + (r.Expanded ? "1" : "0")));
+            if (string.Equals(sig, _projectsSig, StringComparison.Ordinal) && _projects.Items.Count == rows.Count)
+            {
+                for (int i = 0; i < rows.Count; i++)
+                    if (_projects.Items[i] is ProjectRow item) item.Running = rows[i].Running;
+                return;
+            }
+            _projectsSig = sig;
+
+            _projects.BeginUpdate();
+            try
+            {
+                string selectedKey = ProjectKeyOf(_projects.SelectedItem as ProjectRow);
+                int top = _projects.TopIndex;
+                _projects.Items.Clear();
+                foreach (var r in rows) _projects.Items.Add(r);
+                if (selectedKey != null)
+                {
+                    for (int i = 0; i < _projects.Items.Count; i++)
+                    {
+                        if (ProjectKeyOf(_projects.Items[i] as ProjectRow) != selectedKey) continue;
+                        _projects.SelectedIndex = i;
+                        break;
+                    }
+                }
+                if (top > 0 && top < _projects.Items.Count) _projects.TopIndex = top;
+            }
+            finally
+            {
+                _projects.EndUpdate();
+            }
+            _projects.Invalidate();
+        }
+
+        /// <summary>单击：工作区行展开/折叠它的会话；会话行单击即打开。</summary>
+        private void OnProjectMouseClick(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            int index = _projects.IndexFromPoint(e.Location);
+            if (index < 0 || index >= _projects.Items.Count) return;
+            if (_projects.Items[index] is not ProjectRow row) return;
+            if (row.Kind == "ws")
+            {
+                if (!row.HasChildren) return;
+                if (!_expanded.Remove(row.Path)) _expanded.Add(row.Path);
+                BuildProjects(_lastProjects, _lastSessions, _lastLoops);
+            }
+            else if (row.Owner != null)
+            {
+                OpenRequested?.Invoke(row.Owner);
+            }
+        }
+
+        /// <summary>工作区行右键：与会话页项目栏同一套菜单（打开活动会话 / 打开路径 / 复制路径 / 新建会话 / 记忆账本 / 删除项目）。</summary>
+        private void OnProjectMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Right) return;
+            int index = _projects.IndexFromPoint(e.Location);
+            if (index < 0 || index >= _projects.Items.Count) return;
+            if (_projects.Items[index] is not ProjectRow row || row.Kind != "ws") return;
+            string path = row.Path;
+            _projects.SelectedIndex = index;
+            var items = new AntdUI.IContextMenuStripItem[]
+            {
+                new AntdUI.ContextMenuStripItem(Localization.T("打开活动会话")) { ID = "openactive" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("打开工作区路径")) { ID = "open" },
+                new AntdUI.ContextMenuStripItem(Localization.T("复制路径")) { ID = "copy" },
+                new AntdUI.ContextMenuStripItem(Localization.T("新建会话")) { ID = "new" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("记忆账本")) { ID = "ledger" },
+                new AntdUI.ContextMenuStripItemDivider(),
+                new AntdUI.ContextMenuStripItem(Localization.T("删除项目")) { ID = "delete" }
+            };
+            AntdUI.ContextMenuStrip.open(_projects, selected =>
+            {
+                switch (selected?.ID)
+                {
+                    case "openactive": OpenActiveRequested?.Invoke(path); break;
+                    case "open":
+                        if (!Directory.Exists(path)) { AppLog.Warn("打开项目目录失败：" + path); return; }
+                        try { Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true }); }
+                        catch (Exception ex) { AppLog.Warn("打开项目目录失败：" + ex.Message); }
+                        break;
+                    case "copy":
+                        try { Clipboard.SetText(path); } catch (Exception ex) { AppLog.Warn("复制路径失败：" + ex.Message); }
+                        break;
+                    case "new": NewSessionRequested?.Invoke(path); break;
+                    case "ledger": LedgerRequested?.Invoke(path); break;
+                    case "delete": RemoveProjectRequested?.Invoke(path); break;
+                }
+            }, items);
+        }
+
+        /// <summary>工作区行自绘：头像 + 名称 + 展开箭头；会话行缩进 + 状态图标 + 标题。</summary>
+        private void OnProjectDrawItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _projects.Items.Count) return;
+            if (_projects.Items[e.Index] is not ProjectRow row) return;
+            bool selected = (e.State & DrawItemState.Selected) != 0 && row.Kind == "ws";
+            Color back = selected
+                ? (UiStyle.Theme == AppTheme.Dark ? UiStyle.SecondaryBack : SessionVisuals.Blend(UiStyle.Accent, 0.12))
+                : UiStyle.Surface;
+            using (var brush = new SolidBrush(back))
+                e.Graphics.FillRectangle(brush, e.Bounds);
+
+            if (row.Kind == "ws")
+            {
+                int size = Dip(28);
+                var avatar = UiIcons.Avatar(row.Text, WorkspacePalette.ColorFor(row.Path), size);
+                int x = e.Bounds.X + Dip(4);
+                e.Graphics.DrawImage(avatar, new Rectangle(x, e.Bounds.Y + (e.Bounds.Height - size) / 2, size, size));
+                int textLeft = x + size + Dip(8);
+                int arrow = row.HasChildren ? Dip(12) : 0;
+                var textRect = new Rectangle(textLeft, e.Bounds.Y,
+                    Math.Max(0, e.Bounds.Right - textLeft - arrow - Dip(4)), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, row.Text, _projects.Font, textRect, UiStyle.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                if (row.HasChildren)
+                {
+                    string chevronSvg = row.Expanded ? UiIcons.PanelOpen : UiIcons.PanelClose;
+                    var bmp = RenderIcon(UiIcons.Of(chevronSvg, UiStyle.Muted), Dip(12));
+                    if (bmp != null)
+                    {
+                        int ax = e.Bounds.Right - Dip(16);
+                        e.Graphics.DrawImage(bmp, new Rectangle(ax, e.Bounds.Y + (e.Bounds.Height - Dip(12)) / 2, Dip(12), Dip(12)));
+                    }
+                }
+            }
+            else
+            {
+                int size = Dip(16);
+                int x = e.Bounds.X + Dip(28);
+                string svg = row.Running ? IconSvgOf(row.Owner) : row.IconSvg;
+                var bmp = RenderIcon(svg, size);
+                if (bmp != null)
+                    e.Graphics.DrawImage(bmp, new Rectangle(x, e.Bounds.Y + (e.Bounds.Height - size) / 2, size, size));
+                int textLeft = x + size + Dip(6);
+                var textRect = new Rectangle(textLeft, e.Bounds.Y,
+                    Math.Max(0, e.Bounds.Right - textLeft - Dip(4)), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, row.Text, _projects.Font, textRect, UiStyle.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            if (selected) e.DrawFocusRectangle();
         }
 
         private void BuildRecent(List<Session> sessions, List<LoopRef> loops)
@@ -272,16 +406,16 @@ namespace OpenLoop.App
             _recent.BeginUpdate();
             try
             {
-                object selected = _recent.SelectedItem is RecentItem r ? r.Owner : null;
+                string selectedKey = _recent.SelectedItem is RecentItem selected ? IdOfOwner(selected.Owner) : null;
                 int top = _recent.TopIndex;
                 _recent.Items.Clear();
                 foreach (var x in rows)
                     _recent.Items.Add(new RecentItem(x.Text, x.Owner, x.Icon, x.Running));
-                if (selected != null)
+                if (selectedKey != null)
                 {
                     for (int i = 0; i < _recent.Items.Count; i++)
                     {
-                        if (!ReferenceEquals(((RecentItem)_recent.Items[i]).Owner, selected)) continue;
+                        if (IdOfOwner(((RecentItem)_recent.Items[i]).Owner) != selectedKey) continue;
                         _recent.SelectedIndex = i;
                         break;
                     }
@@ -322,6 +456,12 @@ namespace OpenLoop.App
                     var rect = _recent.GetItemRectangle(i);
                     _recent.Invalidate(new Rectangle(rect.X, rect.Y, Math.Min(iconWidth, rect.Width), rect.Height));
                 }
+                for (int i = 0; i < _projects.Items.Count; i++)
+                {
+                    if (_projects.Items[i] is not ProjectRow p || !p.Running) continue;
+                    var rect = _projects.GetItemRectangle(i);
+                    _projects.Invalidate(new Rectangle(rect.X, rect.Y, Math.Min(Dip(28) + Dip(16) + Dip(6), rect.Width), rect.Height));
+                }
             }
             return running;
         }
@@ -332,6 +472,11 @@ namespace OpenLoop.App
             LoopRef l => l.Workspace + "|" + l.SessionId,
             _ => ""
         };
+
+        /// <summary>列表重建后按它把选中行找回：工作区行按路径，会话行按 owner 身份（LoopRef 每次 List 都是新对象，不能用引用比）。</summary>
+        private static string ProjectKeyOf(ProjectRow row) => row == null ? null
+            : row.Kind == "ws" ? "ws\u0001" + row.Path
+            : "s\u0001" + IdOfOwner(row.Owner);
 
         private sealed class RecentItem
         {
@@ -377,71 +522,20 @@ namespace OpenLoop.App
             }
         }
 
-        private void OnTreeNodeDoubleClick(object sender, TreeNodeMouseClickEventArgs e)
+        /// <summary>「工作区」标题行右侧的 X：退出侧栏视图（回到默认标签页视图）。</summary>
+        private void OnCloseSidebarClick(object sender, EventArgs e) => CloseRequested?.Invoke();
+
+        /// <summary>「工作区」标题行右侧的新建会话按钮：按当前选中的工作区节点开新会话；选中会话节点时用其所属工作区；没选就是「新建项目」（空路径）。</summary>
+        private void OnNewSessionClick(object sender, EventArgs e)
         {
-            if (e.Node?.Tag is Session or LoopRef) OpenRequested?.Invoke(e.Node.Tag);
+            string path = _projects.SelectedItem is ProjectRow row ? row.Path ?? "" : "";
+            NewSessionRequested?.Invoke(path);
         }
 
-        /// <summary>工作区节点：单击即展开/折叠（不靠小箭头）；子会话节点单击不动，双击打开。</summary>
-        private void OnTreeNodeClick(object sender, TreeNodeMouseClickEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left || e.Node == null || e.Clicks > 1) return;
-            if (e.Node.Tag is not string) return;
-            if (e.Node.Nodes.Count == 0) return;
-            // 点在展开箭头上：交给 TreeView 自己处理，别折两次
-            if (e.Location.X < e.Node.Bounds.Left) return;
-            if (e.Node.IsExpanded) e.Node.Collapse(); else e.Node.Expand();
-        }
-
-        /// <summary>工作区节点右键：与会话页项目栏同一套菜单（打开活动会话 / 打开路径 / 复制路径 / 新建会话 / 记忆账本 / 删除项目）。</summary>
-        private void OnTreeMouseUp(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Right) return;
-            var node = _tree.GetNodeAt(e.Location);
-            if (node?.Tag is not string path) return;
-            _tree.SelectedNode = node;
-            var items = new AntdUI.IContextMenuStripItem[]
-            {
-                new AntdUI.ContextMenuStripItem(Localization.T("打开活动会话")) { ID = "openactive" },
-                new AntdUI.ContextMenuStripItemDivider(),
-                new AntdUI.ContextMenuStripItem(Localization.T("打开工作区路径")) { ID = "open" },
-                new AntdUI.ContextMenuStripItem(Localization.T("复制路径")) { ID = "copy" },
-                new AntdUI.ContextMenuStripItem(Localization.T("新建会话")) { ID = "new" },
-                new AntdUI.ContextMenuStripItemDivider(),
-                new AntdUI.ContextMenuStripItem(Localization.T("记忆账本")) { ID = "ledger" },
-                new AntdUI.ContextMenuStripItemDivider(),
-                new AntdUI.ContextMenuStripItem(Localization.T("删除项目")) { ID = "delete" }
-            };
-            AntdUI.ContextMenuStrip.open(_tree, selected =>
-            {
-                switch (selected?.ID)
-                {
-                    case "openactive": OpenActiveRequested?.Invoke(path); break;
-                    case "open":
-                        if (!Directory.Exists(path)) { AppLog.Warn("打开项目目录失败：" + path); return; }
-                        try { Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true }); }
-                        catch (Exception ex) { AppLog.Warn("打开项目目录失败：" + ex.Message); }
-                        break;
-                    case "copy":
-                        try { Clipboard.SetText(path); } catch (Exception ex) { AppLog.Warn("复制路径失败：" + ex.Message); }
-                        break;
-                    case "new": NewSessionRequested?.Invoke(path); break;
-                    case "ledger": LedgerRequested?.Invoke(path); break;
-                    case "delete": RemoveProjectRequested?.Invoke(path); break;
-                }
-            }, items);
-        }
-
-        /// <summary>双击最近会话：打开或替换标签页（与单击同一入口）。</summary>
-        private void OnRecentDoubleClick(object sender, EventArgs e)
-        {
-            if (_recent.SelectedItem is RecentItem r) OpenRequested?.Invoke(r.Owner);
-        }
-
-        /// <summary>单击最近会话即切换/打开（键盘上下键不动：只有鼠标点选才触发）；双击由 DoubleClick 处理，这里不重复触发。</summary>
+        /// <summary>单击最近会话即切换/打开（键盘上下键不动：只有鼠标点选才触发）。</summary>
         private void OnRecentMouseClick(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || e.Clicks > 1) return;
+            if (e.Button != MouseButtons.Left) return;
             int index = _recent.IndexFromPoint(e.Location);
             if (index < 0 || index >= _recent.Items.Count) return;
             if (_recent.Items[index] is RecentItem r) OpenRequested?.Invoke(r.Owner);

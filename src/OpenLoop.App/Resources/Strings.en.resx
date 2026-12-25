@@ -3635,7 +3635,7 @@ They are removed from the chat record and cannot be recovered; the KV cache pref
     <value>Copy the context into a new Loop session; pick a starting turn from the popup (inclusive), or type a first message to fork from the current turn</value>
   </data>
   <data name="TargetBannerFolder" xml:space="preserve">
-    <value>This is a folder target: the tree follows the disk live. Right-click to create / rename / delete, or let the agent use the TargetFolder* actions — changes are written immediately, there is no Save step.</value>
+    <value>This is a folder target: the tree follows the disk live. Click a file to open it as a file target, click a folder to expand or collapse it. Right-click to create / rename / delete, or let the agent use the TargetFolder* actions — changes are written immediately, there is no Save step.</value>
   </data>
   <data name="TargetFolderMore" xml:space="preserve">
     <value>(more…)</value>
@@ -4472,5 +4472,8 @@ Their folders under .openloop\tmp are deleted recursively; this cannot be undone
   </data>
   <data name="LedgerColEmpty" xml:space="preserve">
     <value>No entries</value>
+  </data>
+  <data name="退出侧栏视图" xml:space="preserve">
+    <value>Exit sidebar view</value>
   </data>
 </root>

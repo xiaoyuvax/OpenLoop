@@ -521,7 +521,7 @@ Web/文件夹目标返回时还有：`editor`（text|svg|html|gltf|tree|list）�
 - 正文区是 WinForms `TreeView`（AntdUI 无树控件）：根 = 目标文件夹，子目录懒加载，
   每层最多 500 项；`FileSystemWatcher`（含子目录）+ 400ms 防抖重建树并保留展开状态。
 - 用户：右键新建文件夹/文件、重命名、删除（确认框）、用文件目标打开、资源管理器定位、刷新；
-  双击文件 = 换成本会话的文件目标（`FileOpenRequested`），不另开面板。
+  单击文件 = 换成本会话的文件目标（`FileOpenRequested`），不另开面板；单击文件夹 = 展开/折叠（`OnTreeClick`，2026-12-25 需求：把双击改为单击）。
 - agent：`TargetFolderList` / `TargetFolderCreate` / `TargetFolderRename` / `TargetFolderDelete`，
   全部直接落盘、没有「保存」这一步；`data.state` 同 §3.3（`folder=true`）。
 - 越界防护：所有操作解析后必须仍在目标文件夹内（`TargetPathResolver.Inside`）；

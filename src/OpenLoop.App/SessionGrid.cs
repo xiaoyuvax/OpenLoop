@@ -23,10 +23,8 @@ namespace OpenLoop.App
 
         private readonly TableLayoutPanel _bar;
         private readonly AntdUI.Input _txtSearch;
-        /// <summary>全文搜索（放大镜 + 文档）：点一下按输入框当前关键字检索一次。</summary>
+        /// <summary>搜索按钮（二态合一）：未检索时是全文搜索（放大镜 + 文档）；已按当前关键字检索过后是 X（清除搜索）。</summary>
         private readonly AntdUI.Button _btnFullText;
-        /// <summary>清除搜索（X）：清空关键字并退出全文搜索。</summary>
-        private readonly AntdUI.Button _btnClear;
         private readonly AntdUI.Select _selState;
         private readonly AntdUI.Select _selSeries;
         private readonly AntdUI.Select _selProvider;
@@ -75,7 +73,6 @@ namespace OpenLoop.App
             _bar = new TableLayoutPanel();
             _txtSearch = new AntdUI.Input();
             _btnFullText = new AntdUI.Button();
-            _btnClear = new AntdUI.Button();
             _selState = new AntdUI.Select();
             _selSeries = new AntdUI.Select();
             _selProvider = new AntdUI.Select();
@@ -109,12 +106,18 @@ namespace OpenLoop.App
             ResumeLayout(false);
         }
 
-        /// <summary>全文搜索按钮的二态（两处列表同一套绘制与文案）；X 只在全文搜索执行过后出现。</summary>
+        /// <summary>搜索按钮二态（两处列表同一套绘制与文案）：未检索 = 全文搜索；已检索过 = X，点了清除搜索。</summary>
         private void ApplyFullTextButton()
         {
             SearchRows.StyleButton(_btnFullText, _fullText);
             _tipsSearch.SetToolTip(_btnFullText, SearchRows.ButtonHint(_fullText));
-            if (_btnClear != null) _btnClear.Visible = _fullText;
+        }
+
+        /// <summary>搜索按钮：未检索时点一下跑全文检索；已检索过（按钮显示 X）时点一下清空搜索。</summary>
+        private void OnSearchButtonClick()
+        {
+            if (_fullText) ClearSearch();
+            else RunFullText();
         }
 
         /// <summary>
@@ -170,11 +173,10 @@ namespace OpenLoop.App
         {
             _bar.Dock = DockStyle.Top;
             _bar.Height = Dip(40);
-            _bar.ColumnCount = 9;
+            _bar.ColumnCount = 8;
             _bar.RowCount = 1;
             _bar.ColumnStyles.Clear();
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(38)));
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(38)));
             _bar.ColumnStyles.Add(_batchStyle);
             _bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dip(132)));
@@ -188,29 +190,20 @@ namespace OpenLoop.App
             _txtSearch.Radius = 8;
             _txtSearch.PlaceholderText = Localization.T("SearchSessions");
             _txtSearch.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
-            // 输入只做标题筛选；全文检索点右侧那颗按钮才跑一次。X 由 ApplyFullTextButton 按全文状态控制
+            // 输入只做标题筛选；全文检索点右侧那颗按钮才跑一次。二态按钮由 ApplyFullTextButton 控制
             _txtSearch.TextChanged += (_, _) =>
             {
                 _searchDelay.Stop();
                 _searchDelay.Start();
             };
 
-            // 清除搜索（X）：与「会话」页同一颗按钮
-            _btnClear.Dock = DockStyle.Fill;
-            _btnClear.Ghost = true;
-            _btnClear.Radius = 8;
-            _btnClear.IconSvg = UiIcons.Of(UiIcons.Close, UiStyle.Muted);
-            _btnClear.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
-            _btnClear.Visible = false;
-            _btnClear.Click += (_, _) => ClearSearch();
-
-            // 全文搜索（与「会话」页同一颗按钮、同一套文案）：点一下按当前关键字检索一次，命中挂子行
+            // 搜索按钮（二态合一，与「会话」页同一颗按钮、同一套文案）：未检索 = 全文搜索；已检索过 = X（清除搜索）
             _btnFullText.Dock = DockStyle.Fill;
             _btnFullText.Ghost = true;
             _btnFullText.Radius = 8;
             _btnFullText.IconSvg = UiIcons.Of(UiIcons.FullText, UiStyle.Muted);
             _btnFullText.Margin = new Padding(0, Dip(4), Dip(8), Dip(4));
-            _btnFullText.Click += (_, _) => RunFullText();
+            _btnFullText.Click += (_, _) => OnSearchButtonClick();
 
             // 批量操作：只有勾选了行才把这一列展开（列宽 0 = 不占位），菜单项按选中行状态现算
             _btnBatch.Dock = DockStyle.Fill;
@@ -252,14 +245,13 @@ namespace OpenLoop.App
             _lblCount.Margin = new Padding(0);
 
             _bar.Controls.Add(_txtSearch, 0, 0);
-            _bar.Controls.Add(_btnClear, 1, 0);
-            _bar.Controls.Add(_btnFullText, 2, 0);
-            _bar.Controls.Add(_btnBatch, 3, 0);
-            _bar.Controls.Add(_selState, 4, 0);
-            _bar.Controls.Add(_selSeries, 5, 0);
-            _bar.Controls.Add(_selProvider, 6, 0);
-            _bar.Controls.Add(_selModel, 7, 0);
-            _bar.Controls.Add(_lblCount, 8, 0);
+            _bar.Controls.Add(_btnFullText, 1, 0);
+            _bar.Controls.Add(_btnBatch, 2, 0);
+            _bar.Controls.Add(_selState, 3, 0);
+            _bar.Controls.Add(_selSeries, 4, 0);
+            _bar.Controls.Add(_selProvider, 5, 0);
+            _bar.Controls.Add(_selModel, 6, 0);
+            _bar.Controls.Add(_lblCount, 7, 0);
         }
 
         private void BuildTable()

@@ -158,6 +158,7 @@ OpenLoop.exe --recover-latest
 - [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — 设计：OpenBot —— Bot 启动模式（通用 Bot Harness）
 - [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — 设计：OpenUI —— agent 即时生成的 Web 界面（LoopApp）
 - [docs/DESIGN-TCF.md](docs/DESIGN-TCF.md) — 设计：TCF —— TargetCentricFacility（左栏文本编辑器与目标工具架构）
+- [docs/DESIGN-SIDEBAR-VIEW.md](docs/DESIGN-SIDEBAR-VIEW.md) — 设计：侧栏视图（会话页聚焦模式 + 左栏项目与会话浏览器）
 - [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — 设计：内建 Token 节省（骨架阅读 + 工具输出压缩）
 - [docs/DESIGN-CHATFLOW-FLICKER.md](docs/DESIGN-CHATFLOW-FLICKER.md) — 设计：WinForms 闪白 / ChatFlow 闪烁排查存档
 - [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I 与 WinForms/Web 双侧对齐审计

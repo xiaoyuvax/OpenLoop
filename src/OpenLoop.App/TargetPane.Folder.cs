@@ -11,7 +11,7 @@ namespace OpenLoop.App
     /// </summary>
     internal sealed partial class TargetPane
     {
-        /// <summary>用户双击树里的文件：宿主把它当普通文件目标打开（换 Kind，不另开面板）。</summary>
+        /// <summary>用户单击树里的文件：宿主把它当普通文件目标打开（换 Kind，不另开面板）。</summary>
         internal event Action<string> FileOpenRequested;
 
         private const int ChildLimit = 500;
@@ -45,7 +45,7 @@ namespace OpenLoop.App
                 Visible = false
             };
             _tree.BeforeExpand += OnTreeBeforeExpand;
-            _tree.NodeMouseDoubleClick += OnTreeDoubleClick;
+            _tree.NodeMouseClick += OnTreeClick;
             _tree.MouseDown += OnTreeMouseDown;
             Controls.Add(_tree);
             // 与预览/渲染页同一套 z-order：Fill 放最前，工具栏与提示条随后压在上面
@@ -281,11 +281,18 @@ namespace OpenLoop.App
             }
         }
 
-        private void OnTreeDoubleClick(object sender, TreeNodeMouseClickEventArgs e)
+        /// <summary>单击树里的行：文件夹展开/折叠；文件直接当普通文件目标打开（换 Kind，不另开面板）。</summary>
+        private void OnTreeClick(object sender, TreeNodeMouseClickEventArgs e)
         {
-            if (e.Node?.Tag is not string path) return;
+            if (e.Button != MouseButtons.Left || e.Node?.Tag is not string path) return;
             Touch();
-            if (Directory.Exists(path)) { e.Node.Expand(); return; }
+            if (Directory.Exists(path))
+            {
+                // 点在展开箭头（+/-）上：交给 TreeView 自己处理，别折两次
+                if (e.Location.X < e.Node.Bounds.Left) return;
+                if (e.Node.IsExpanded) e.Node.Collapse(); else e.Node.Expand();
+                return;
+            }
             FileOpenRequested?.Invoke(path);
         }
 

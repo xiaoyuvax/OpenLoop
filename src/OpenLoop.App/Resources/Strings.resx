@@ -3641,7 +3641,7 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
     <value>复制上下文开一个新的 Loop 会话；从浮层选起点（含该轮），或直接写首条消息（从当前轮开始）</value>
   </data>
   <data name="TargetBannerFolder" xml:space="preserve">
-    <value>这是文件夹目标：左栏的树随磁盘实时变化。右键可以新建 / 重命名 / 删除，也可以让 agent 经 TargetFolder* 动作操作——改动直接落盘、立即生效，没有「保存」这一步。</value>
+    <value>这是文件夹目标：左栏的树随磁盘实时变化。单击文件可打开为文件目标、单击文件夹展开或折叠；右键可以新建 / 重命名 / 删除，也可以让 agent 经 TargetFolder* 动作操作——改动直接落盘、立即生效，没有「保存」这一步。</value>
   </data>
   <data name="TargetFolderMore" xml:space="preserve">
     <value>（还有更多…）</value>
@@ -4478,5 +4478,8 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   </data>
   <data name="LedgerColEmpty" xml:space="preserve">
     <value>没有条目</value>
+  </data>
+  <data name="退出侧栏视图" xml:space="preserve">
+    <value>退出侧栏视图</value>
   </data>
 </root>

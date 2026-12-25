@@ -158,6 +158,7 @@ OpenLoop.exe --recover-latest
 - [docs/DESIGN-BOT-MODE.md](docs/DESIGN-BOT-MODE.md) — OpenBot headless startup mode (Chinese)
 - [docs/DESIGN-OPENUI.md](docs/DESIGN-OPENUI.md) — OpenUI/LoopApp: agent-generated web UI (Chinese)
 - [docs/DESIGN-TCF.md](docs/DESIGN-TCF.md) — TargetCentricFacility: left-pane editor and target tools (Chinese)
+- [docs/DESIGN-SIDEBAR-VIEW.md](docs/DESIGN-SIDEBAR-VIEW.md) — sidebar view: session-page focus mode and left-pane project/session explorer (Chinese)
 - [docs/DESIGN-TOKEN-SAVING.md](docs/DESIGN-TOKEN-SAVING.md) — built-in token saving: skeleton reading, tool output compression (Chinese)
 - [docs/DESIGN-CHATFLOW-FLICKER.md](docs/DESIGN-CHATFLOW-FLICKER.md) — WinForms white-flash / ChatFlow flicker investigation archive (Chinese)
 - [docs/AUDIT-PARITY.md](docs/AUDIT-PARITY.md) — A/I and WinForms/Web parity audit (Chinese)

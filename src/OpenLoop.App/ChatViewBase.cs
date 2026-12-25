@@ -71,6 +71,49 @@ namespace OpenLoop.App
         /// <summary>「改进此页」：请求宿主针对本会话页起一个改进 Loop 会话（参数 = 界面区域描述，= 被右击的侧栏页名）。</summary>
         protected abstract void RequestImproveSidePage(string region);
 
+        /// <summary>
+        /// 左栏（侧栏浏览器 / TCF）右边界上下两角的小圆角：把 Panel1 的窗口区域裁成右侧带圆角的矩形，
+        /// 两个角露出 SplitContainer 的页面底色（UiStyle.Page），看起来是一块圆角卡片。子控件随窗口区域一起被裁，不叠遮挡控件。
+        /// </summary>
+        protected static void ApplySidebarCorners(SplitContainer split)
+        {
+            if (split == null) return;
+            var panel = split.Panel1;
+            int lastW = -1, lastH = -1, lastDpi = -1;
+            Region applied = null;
+            void Sync()
+            {
+                if (panel.IsDisposed) return;
+                int dpi = panel.DeviceDpi;
+                int w = panel.Width, h = panel.Height;
+                if (w == lastW && h == lastH && dpi == lastDpi) return;
+                lastW = w; lastH = h; lastDpi = dpi;
+                int r = Math.Max(1, (int)Math.Round(8 * dpi / 96.0));
+                if (w <= r * 2 || h <= r * 2)
+                {
+                    panel.Region = null;
+                    applied?.Dispose();
+                    applied = null;
+                    return;
+                }
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                path.AddLine(0, 0, w - r, 0);
+                path.AddArc(w - r * 2, 0, r * 2, r * 2, 270, 90);
+                path.AddLine(w, r, w, h - r);
+                path.AddArc(w - r * 2, h - r * 2, r * 2, r * 2, 0, 90);
+                path.AddLine(w - r, h, 0, h);
+                path.CloseFigure();
+                var next = new Region(path);
+                var old = applied;
+                applied = next;
+                panel.Region = next;
+                old?.Dispose();
+            }
+            panel.Resize += (_, _) => Sync();
+            panel.DpiChangedAfterParent += (_, _) => Sync();
+            Sync();
+        }
+
         /// <summary>本会话「网页」页的内嵌浏览器（还没开过这页时为 null）；Worker 与 Loop 共用同一份取法。</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public BrowserView Browser => BrowserSlot;

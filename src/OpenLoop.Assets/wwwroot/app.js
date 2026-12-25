@@ -697,7 +697,7 @@ const EN = {
   "停靠回左栏": "Dock back to the left panel",
   "独立窗口": "Pop out",
   "重新加载": "Reload",
-  "文件夹目标：增删改直接落盘，没有「保存」这一步；双击文件可打开为文件目标。": "Folder target: changes are written directly, with no Save step; double-click a file to open it as a file target.",
+  "文件夹目标：增删改直接落盘，没有「保存」这一步；单击文件可打开为文件目标。": "Folder target: changes are written directly, with no Save step; click a file to open it as a file target.",
   "Bot 历史是运行记录，只读；点一条在下面看轮次。": "Bot history is a read-only run log; click an entry below to view its turns.",
   "这是文件目标：改动只进内存缓冲，点保存按钮才写盘；预览按已保存版本刷新。": "File target: edits stay in memory until you click Save; preview refreshes from the saved version.",
   "目标可逐条修订，确认后点保存；也可以直接在会话里让 agent 帮忙修改。": "Edit the target as needed and click Save; you can also ask the agent in the session to modify it.",
@@ -1674,11 +1674,11 @@ function OverviewPage({ sessions, loopSessions = [], puppetSessions = [], projec
           prefix: h(Icon, { name: 'search', size: 15, color: 'var(--ol-muted)' }),
           style: { flex: 1, height: 38, borderRadius: 8 }
         }),
-        h('span', { style: { width: 38, height: 38, flex: 'none', display: 'inline-flex' } },
-          fullText ? iconBtn('close', t('清除搜索'), { onClick: () => { setQ(''); setFullText(false); } }) : null),
-        iconBtn('fulltext', t('全文搜索'), {
-          onClick: () => { if (!q.trim()) return; setFullText(true); message.info(t('Web 壳暂不支持全文搜索')); }
-        }, fullText ? 'var(--ol-accent)' : 'var(--ol-muted)'),
+        fullText
+          ? iconBtn('close', t('清除搜索'), { onClick: () => { setQ(''); setFullText(false); } }, 'var(--ol-accent)')
+          : iconBtn('fulltext', t('全文搜索'), {
+              onClick: () => { if (!q.trim()) return; setFullText(true); message.info(t('Web 壳暂不支持全文搜索')); }
+            }),
         h(Popconfirm, {
           title: t('删除选中的 ') + picked.length + t(' 个会话？'),
           description: t('对话历史会一起删除，不可恢复。'),
@@ -3314,8 +3314,7 @@ function TargetTreeDir({ root, dir, depth, nonce, onOpenFile, onMenu }) {
     };
     const row = h('div', {
       className: 'ol-item', style: rowStyle, title: entry.path,
-      onClick: e => { e.stopPropagation(); if (entry.folder) setExpanded(v => ({ ...v, [entry.path]: !v[entry.path] })); },
-      onDoubleClick: e => { e.stopPropagation(); if (!entry.folder) onOpenFile(entry); }
+      onClick: e => { e.stopPropagation(); if (entry.folder) setExpanded(v => ({ ...v, [entry.path]: !v[entry.path] })); else onOpenFile(entry); }
     },
       entry.folder
         ? h('span', { style: { width: 12, color: 'var(--ol-muted)', fontSize: 10, flex: 'none' } }, opened ? '▾' : '▸')
@@ -3708,7 +3707,7 @@ function TargetPanel({ workspace, sessionId, request, onClose, onState, onOpened
 
   const bannerText = (() => {
     if (!st) return '';
-    if (st.folder) return t('文件夹目标：增删改直接落盘，没有「保存」这一步；双击文件可打开为文件目标。');
+    if (st.folder) return t('文件夹目标：增删改直接落盘，没有「保存」这一步；单击文件可打开为文件目标。');
     if (st.bot) return t('Bot 历史是运行记录，只读；点一条在下面看轮次。');
     if (st.kind === 'file') return t('这是文件目标：改动只进内存缓冲，点保存按钮才写盘；预览按已保存版本刷新。');
     const candidate = st.candidate ? t('（A/B 评测候选包：未过考核不生效）') : '';

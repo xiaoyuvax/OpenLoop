@@ -3635,6 +3635,7 @@ namespace OpenLoop.App
         {
             Session session => session.Id,
             LoopView loop => loop.SessionId,
+            LoopRef loop => loop.SessionId,
             _ => null
         };
 

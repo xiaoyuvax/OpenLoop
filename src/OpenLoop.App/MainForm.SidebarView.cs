@@ -164,9 +164,15 @@ namespace OpenLoop.App
                 var lineage = LineageOwners(root);
                 var ids = new HashSet<string>(lineage.Select(IdOf).Where(i => i != null), StringComparer.OrdinalIgnoreCase);
 
-                // 0) 藏起来的旧标签（stash）：已不活动的丢弃视图（规则：切走时非活动的就丢），活动的留着
+                // 0) 藏起来的旧标签（stash）：已不活动的丢弃视图（规则：切走时非活动的就丢），活动的留着。
+                //    已经挂回标签栏的（新建/重开时挂回的）从 stash 摘掉：不能当旧标签关掉，否则刚点开的页会被立刻收走。
                 foreach (var kv in _sidebarStash.ToList())
                 {
+                    if (kv.Value != null && _tabs.Pages.Contains(kv.Value))
+                    {
+                        _sidebarStash.Remove(kv.Key);
+                        continue;
+                    }
                     if (IsActiveOwner(kv.Key)) continue;
                     _sidebarStash.Remove(kv.Key);
                     if (kv.Value == null || kv.Value.IsDisposed) continue;
@@ -332,6 +338,7 @@ namespace OpenLoop.App
             explorer.NewSessionRequested += OpenNewSessionTab;
             explorer.LedgerRequested += OpenLedgerForWorkspace;
             explorer.RemoveProjectRequested += OnRemoveProjectRequested;
+            explorer.CloseRequested += () => SetSidebarView(false);
         }
 
         /// <summary>当前选中会话页的侧栏浏览器（侧栏视图关闭或停在总览页时为 null）。</summary>

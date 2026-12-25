@@ -60,7 +60,7 @@
 | OV-03 | 项目右键菜单（打开活动会话/迭代/记忆账本/打开路径/复制路径/新建会话/删除项目） | `SessionOverview.cs:571-608` | `app.js` `OverviewPage` `projectMenu` / `loopMenu`（含记忆账本） | 一致 | |
 | OV-04 | 左栏底部 `[Loop]` / `[Puppet]` 固定入口 | `SessionOverview.Designer.cs` `_btnLoop/_btnPuppet` | `app.js:1252-1263` | 一致 | |
 | OV-05 | 搜索：标题/ID 子串 | `SessionOverview.cs:434-437`；`_txtSearch` | `app.js:1178-1206,1267-1270` | 一致 | |
-| OV-06 | 搜索：全文检索 `btnFullText` / `btnClear` / `re:` 正则 | `SessionOverview.cs:434-437,558-560` | 无（只有子串过滤） | 仅WinForms | P1 |
+| OV-06 | 搜索：全文检索 `btnFullText`（二态合一：未检索=全文搜索，已检索=X 清除搜索）/ `re:` 正则 | `SessionOverview.cs:434-437,548-560` | 二态合一按钮（`app.js:1677-1681`），全文检索本身 Web 无 | 仅WinForms | P1 |
 | OV-07 | 表格列：会话/状态/工作区 + 表头三态排序 | `SessionOverview.cs:384-505`；`app.js:1287-1319` | 同左 | 一致 | |
 | OV-08 | 勾选 + 删除选中（Popconfirm 确认） | `_btnDelete`；`SessionOverview.cs` | `app.js:1219-1230,1272-1279` | 一致 | |
 | OV-09 | 新建会话按钮（Worker/Loop 分流） | `_btnNewSession` | `app.js:1280-1281` | 一致 | |
