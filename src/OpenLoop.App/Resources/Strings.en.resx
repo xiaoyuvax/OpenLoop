@@ -143,7 +143,7 @@ The running build stays unaffected until the iteration succeeds.</value>
     <value>Component versions</value>
   </data>
   <data name="AppSubtitle" xml:space="preserve">
-    <value>A self-iterating open agent</value>
+    <value>A self-iterating open Harness</value>
   </data>
   <data name="AppTitle" xml:space="preserve">
     <value>OpenLoop</value>

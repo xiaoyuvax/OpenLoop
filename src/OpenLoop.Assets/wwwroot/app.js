@@ -79,7 +79,7 @@ const EN = {
   "已允许 Puppet 截图": "Puppet screenshots allowed",
   "已关闭 Puppet 截图": "Puppet screenshots off",
   "允许 Puppet 截图": "Allow Puppet screenshots",
-  "一个可自我迭代的开放式Agent": "A self-iterating open agent",
+  "一个可自我迭代的开放式Harness": "A self-iterating open Harness",
   "设置": "Settings",
   "项目": "Project",
   "（空工作区）": "(empty workspace)",
@@ -372,7 +372,7 @@ const EN = {
   "宽模式": "Wide mode",
   "聊天区铺满整个宽度，不居中留白；关闭则收窄到工具条排满的宽度并居中留白": "Chat spans the full width without margins; turn off to center it at the toolbar width",
   "改行为版本：护栏、阈值、规则与技能顺序": "Changes the behavior version: guardrails, thresholds, rules and skill order",
-  "演进的对象是 Agent 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），": "Evolution targets the agent's behavior version: only this workspace's guardrails, thresholds, rules and skill order (the .openloop activation set);",
+  "演进的对象是 Harness 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），": "Evolution targets the harness's behavior version: only this workspace's guardrails, thresholds, rules and skill order (the .openloop activation set);",
   "不编译、不换二进制；攒够新证据就自动跑一轮 A/B 考核，候选更好才采纳。": "no compile, no binary swap; with enough new evidence an A/B eval runs and the candidate is adopted only if better.",
   "自动迭代": "Auto-iterate",
   "自动核验": "Auto-verify",
@@ -1372,7 +1372,7 @@ function TopBar({ menu, onSettings, onNotifications, onImprove, picking }) {
       topBtn(h(Icon, { name: 'menu', size: 18, color: 'var(--ol-text)' }))),
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 } },
       h('span', { style: { fontSize: 17, fontWeight: 700 } }, 'OpenLoop'),
-      h('span', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, t('一个可自我迭代的开放式Agent'))),
+      h('span', { style: { fontSize: 12, color: 'var(--ol-muted)' } }, t('一个可自我迭代的开放式Harness'))),
     h('div', { style: { flex: 1 } }),
     h(Tooltip, { title: t('通知记录') },
       topBtn(h(Icon, { name: 'bell', size: 17, color: 'var(--ol-text)' }), { onClick: onNotifications })),
@@ -7023,7 +7023,7 @@ function SettingsPanel({ caps, onClose, onLanguage, onSettings, onImprove, onAiC
       hint: t('改行为版本：护栏、阈值、规则与技能顺序')
     }),
     h(SettingHint, { key: 'evolve-hint' },
-      t('演进的对象是 Agent 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），')
+      t('演进的对象是 Harness 的行为版本：只改当前工作区的护栏、阈值、规则与技能顺序（.openloop 激活集），')
       + t('不编译、不换二进制；攒够新证据就自动跑一轮 A/B 考核，候选更好才采纳。')),
     h(SwitchRow, {
       key: 'iterate', label: t('自动迭代'), checked: draft.autoIterate,
