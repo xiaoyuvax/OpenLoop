@@ -485,6 +485,9 @@ namespace OpenLoop.App
         /// <summary>用户点「关闭」：宿主收起目标模式（面板不自己拆，由会话决定布局）。</summary>
         internal event Action CloseRequested;
 
+        /// <summary>展开/收起切换（Bind/Expand/Collapse 后触发）：宿主据此收起/放回壳左侧的工作区列。</summary>
+        internal event Action ExpandedChanged;
+
         /// <summary>
         /// 绑定/切换目标。同一目标（Kind+Path）只展开，不重读脏缓冲。
         /// 有未保存内容且目标变了：壳自己问用户（保存/放弃/取消），取消返回 false。
@@ -549,6 +552,7 @@ namespace OpenLoop.App
             ShowBanner();
             _tips.SetToolTip(_lblTitle, _spec?.Asset == null ? Path : _spec.Asset + " → " + Path);
             _expanded = true;
+            ExpandedChanged?.Invoke();
             Watch();
             if (spec?.Folder == true) RefreshTree();
             else if (spec?.BotSessions == true) RefreshBotList();
@@ -567,6 +571,7 @@ namespace OpenLoop.App
             BringBack();
             Shutdown();
             _expanded = false;
+            ExpandedChanged?.Invoke();
             // 收起就算说明已失效：下次展开（哪怕还是同一个目标）重新给一次，
             // 模型才知道面板又打开、现在该对着谁改。见 DirectiveForMessage。
             _directiveKey = null;
@@ -577,8 +582,10 @@ namespace OpenLoop.App
         internal void Expand()
         {
             // 面板从折叠态重新打开算一次新展开：用户收掉的提示条重新出现（同一目标不重复 Bind）
+            bool was = _expanded;
             if (!_expanded) _bannerHidden = false;
             _expanded = true;
+            if (!was) ExpandedChanged?.Invoke();
             Touch();
             // 同一目标只 Expand 时也要保证树在：面板折叠过、树被回收后重开 /tcf 不该只剩空面板
             if (_spec?.Folder == true) { EnsureTree(); RefreshTree(); }

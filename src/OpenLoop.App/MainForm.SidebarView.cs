@@ -9,7 +9,7 @@ namespace OpenLoop.App
     /// · 切换根会话：旧 lineage 的标签里仍在活动的隐藏保留视图缓存，不活动的丢弃视图；
     ///   重新激活某会话时只补开它仍然活动的衍生会话（关闭后非活动的不会再被拉起）；
     /// · 根会话标签固定在首位（NormalizeTabOrder）；
-    /// · 侧栏左栏（原 TCF 位置）显示项目/会话浏览器（SidebarExplorer）；
+    /// · 侧栏左栏（壳 `_root` 第 0 列，壳层唯一一份 SidebarExplorer）显示项目/会话浏览器；当前页 TCF 展开时临时收起，关掉 TCF 再放回；
     /// · 进入平铺视图（Ctrl+3 / 平铺视图菜单）即退出侧栏视图。
     /// </summary>
     public partial class MainForm
@@ -53,7 +53,7 @@ namespace OpenLoop.App
             }
             else
             {
-                ShowExplorerEverywhere(false);
+                SyncSidebarExplorer();
                 RestoreSidebarStash();
                 _sidebarRootId = "";
                 NormalizeTabOrder();
@@ -247,8 +247,7 @@ namespace OpenLoop.App
 
                 // 3) 根固定首位 + 侧栏浏览器
                 NormalizeTabOrder();
-                ShowExplorerEverywhere(true);
-                RefreshSidebarExplorers();
+                SyncSidebarExplorer();
                 SaveOpenTabs();
             }
             finally
@@ -301,27 +300,39 @@ namespace OpenLoop.App
                     _tabs.Pages.Add(rootPage);
             }
             NormalizeTabOrder();
-            ShowExplorerEverywhere(true);
-            RefreshSidebarExplorers();
+            SyncSidebarExplorer();
             SaveOpenTabs();
         }
 
-        private void ShowExplorerEverywhere(bool on)
+        private bool _sidebarShown;
+
+        /// <summary>壳层唯一一份侧栏浏览器：侧栏视图开着、且当前页的 TCF 没展开时显示（TCF 展开时临时收起）。</summary>
+        private void SyncSidebarExplorer()
         {
-            foreach (var session in _sessions)
-                session.View?.ShowExplorer(on);
-            foreach (var entry in _loops.Values)
-                entry.View?.ShowExplorer(on);
+            if (_sidebarExplorer == null || _sidebarExplorer.IsDisposed) return;
+            bool show = _sidebarView && !SelectedTargetExpanded();
+            if (_sidebarShown != show)
+            {
+                _sidebarShown = show;
+                _sidebarExplorer.Visible = show;
+                _root.ColumnStyles[0].Width = show ? Dip(280) : 0;
+                _root.PerformLayout();
+            }
+            if (!show) return;
+            _sidebarExplorer.RefreshList();
+            if (_sidebarExplorer.TickPulse(_tabPulsePhase) && !_tabPulse.Enabled) _tabPulse.Start();
         }
 
-        private void RefreshSidebarExplorers()
+        /// <summary>当前选中页（会话/Loop 视图）的 TCF 是否展开：展开时壳左侧的工作区列让位。</summary>
+        private bool SelectedTargetExpanded()
         {
-            if (!_sidebarView) return;
-            foreach (var session in _sessions)
-                session.View?.Explorer?.RefreshList();
-            foreach (var entry in _loops.Values)
-                entry.View?.Explorer?.RefreshList();
-            if (ActiveExplorer()?.TickPulse(_tabPulsePhase) == true && !_tabPulse.Enabled) _tabPulse.Start();
+            var pane = (_tabs.SelectedTab as AntdUI.TabPage)?.Tag switch
+            {
+                Session s => s.View?.TargetPane,
+                LoopView l => l.TargetPane,
+                _ => null
+            };
+            return pane?.IsExpanded == true;
         }
 
         private void WireExplorer(SidebarExplorer explorer)
@@ -341,17 +352,10 @@ namespace OpenLoop.App
             explorer.CloseRequested += () => SetSidebarView(false);
         }
 
-        /// <summary>当前选中会话页的侧栏浏览器（侧栏视图关闭或停在总览页时为 null）。</summary>
-        private SidebarExplorer ActiveExplorer()
-        {
-            if (!_sidebarView) return null;
-            return (_tabs.SelectedTab as AntdUI.TabPage)?.Tag switch
-            {
-                Session s => s.View?.Explorer,
-                LoopView l => l.Explorer,
-                _ => null
-            };
-        }
+        /// <summary>当前页的侧栏浏览器（侧栏视图关闭、TCF 展开或停在总览页时为 null）。</summary>
+        private SidebarExplorer ActiveExplorer() => SyncVisible() ? _sidebarExplorer : null;
+
+        private bool SyncVisible() => _sidebarView && _sidebarExplorer is { IsDisposed: false, Visible: true };
 
         /// <summary>
         /// 侧栏浏览器点一条会话：与当前根同 lineage → 追加/切到该标签页（根不变）；

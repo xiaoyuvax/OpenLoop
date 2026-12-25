@@ -23,6 +23,7 @@ namespace OpenLoop.App
         private TabStrip _tabs;
         private AntdUI.TabPage _overviewPage;
         private SessionOverview _overview;
+        private SidebarExplorer _sidebarExplorer;
 
         protected override void Dispose(bool disposing)
         {
@@ -53,13 +54,16 @@ namespace OpenLoop.App
             _tabs = new TabStrip();
             _overviewPage = new AntdUI.TabPage();
             _overview = new SessionOverview();
+            _sidebarExplorer = new SidebarExplorer();
 
             SuspendLayout();
 
             // root
             _root.Dock = DockStyle.Fill;
-            _root.ColumnCount = 1;
+            _root.ColumnCount = 2;
             _root.RowCount = 3;
+            // 列 0 = 侧栏视图的工作区/会话浏览器（仅侧栏视图显示，宽度置 0 即收起）；列 1 = 页签内容
+            _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0F));
             _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
             _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1F));
@@ -232,9 +236,17 @@ namespace OpenLoop.App
 
             _tabs.Pages.Add(_overviewPage);
 
+            _sidebarExplorer.Name = "sidebarExplorer";
+            _sidebarExplorer.Dock = DockStyle.Fill;
+            _sidebarExplorer.Visible = false;
+            _sidebarExplorer.Margin = new Padding(0);
+
             _root.Controls.Add(_topBar, 0, 0);
+            _root.SetColumnSpan(_topBar, 2);
             _root.Controls.Add(_line, 0, 1);
-            _root.Controls.Add(_tabs, 0, 2);
+            _root.SetColumnSpan(_line, 2);
+            _root.Controls.Add(_sidebarExplorer, 0, 2);
+            _root.Controls.Add(_tabs, 1, 2);
 
             // form
             AutoScaleDimensions = new SizeF(7F, 17F);

@@ -55,6 +55,33 @@ namespace OpenLoop.App
             }
         }
 
+        /// <summary>
+        /// 呼吸节拍只改图标那一格，不能走 Invalidate：native ListBox 的局部失效会在裁剪区里
+        /// 重跑整行 DrawItem（含文字重排与焦点框），选中行整条文字跟着抖。
+        /// 这里直接拿控件的 Graphics 往图标矩形里贴位图（先铺回该行底色，否则半透明边缘会叠帧），文字、焦点框一律不碰。
+        /// </summary>
+        private static void PaintIconOnly(ListBox list, Rectangle iconRect, Bitmap bmp, Color back)
+        {
+            if (list == null || list.IsDisposed || !list.IsHandleCreated || bmp == null) return;
+            if (iconRect.Width <= 0 || iconRect.Height <= 0) return;
+            if (iconRect.Bottom <= 0 || iconRect.Top >= list.ClientSize.Height) return;   // 行已滚出可视区
+            try
+            {
+                using var g = list.CreateGraphics();
+                using (var brush = new SolidBrush(back)) g.FillRectangle(brush, iconRect);
+                g.SetClip(iconRect);
+                g.DrawImage(bmp, iconRect);
+            }
+            catch
+            {
+                // 控件正在销毁/未显示：本拍跳过，下一拍再来
+            }
+        }
+
+        private static Color RowBack(bool selected) => selected
+            ? (UiStyle.Theme == AppTheme.Dark ? UiStyle.SecondaryBack : SessionVisuals.Blend(UiStyle.Accent, 0.12))
+            : UiStyle.Surface;
+
         public SidebarExplorer()
         {
             InitializeComponent();
@@ -329,10 +356,7 @@ namespace OpenLoop.App
             if (e.Index < 0 || e.Index >= _projects.Items.Count) return;
             if (_projects.Items[e.Index] is not ProjectRow row) return;
             bool selected = (e.State & DrawItemState.Selected) != 0 && row.Kind == "ws";
-            Color back = selected
-                ? (UiStyle.Theme == AppTheme.Dark ? UiStyle.SecondaryBack : SessionVisuals.Blend(UiStyle.Accent, 0.12))
-                : UiStyle.Surface;
-            using (var brush = new SolidBrush(back))
+            using (var brush = new SolidBrush(RowBack(selected)))
                 e.Graphics.FillRectangle(brush, e.Bounds);
 
             if (row.Kind == "ws")
@@ -448,19 +472,30 @@ namespace OpenLoop.App
             }
             if (running && changed)
             {
-                // 只重绘运行中条目的左侧图标区：整行/整表 100ms 重绘会抖
-                int iconWidth = Dip(4) + Dip(16) + Dip(6);
+                // 只改运行中条目的左侧图标那一格：直接往列表 Graphics 上贴位图，不触发整行 DrawItem
                 for (int i = 0; i < _recent.Items.Count; i++)
                 {
                     if (_recent.Items[i] is not RecentItem r || !r.Running) continue;
                     var rect = _recent.GetItemRectangle(i);
-                    _recent.Invalidate(new Rectangle(rect.X, rect.Y, Math.Min(iconWidth, rect.Width), rect.Height));
+                    if (rect.Height <= 0) continue;
+                    int size = Dip(16);
+                    var bmp = RenderIcon(IconSvgOf(r.Owner), size);
+                    if (bmp == null) continue;
+                    var iconRect = new Rectangle(rect.X + Dip(4), rect.Y + (rect.Height - size) / 2, size, size);
+                    bool selectedRow = _recent.SelectedIndex == i;
+                    PaintIconOnly(_recent, iconRect, bmp, RowBack(selectedRow));
                 }
                 for (int i = 0; i < _projects.Items.Count; i++)
                 {
                     if (_projects.Items[i] is not ProjectRow p || !p.Running) continue;
                     var rect = _projects.GetItemRectangle(i);
-                    _projects.Invalidate(new Rectangle(rect.X, rect.Y, Math.Min(Dip(28) + Dip(16) + Dip(6), rect.Width), rect.Height));
+                    if (rect.Height <= 0) continue;
+                    int size = Dip(16);
+                    var bmp = RenderIcon(IconSvgOf(p.Owner), size);
+                    if (bmp == null) continue;
+                    var iconRect = new Rectangle(rect.X + Dip(28), rect.Y + (rect.Height - size) / 2, size, size);
+                    bool selectedRow = _projects.SelectedIndex == i && p.Kind == "ws";
+                    PaintIconOnly(_projects, iconRect, bmp, RowBack(selectedRow));
                 }
             }
             return running;
@@ -547,10 +582,7 @@ namespace OpenLoop.App
             if (e.Index < 0 || e.Index >= _recent.Items.Count) return;
             if (_recent.Items[e.Index] is not RecentItem item) return;
             bool selected = (e.State & DrawItemState.Selected) != 0;
-            Color back = selected
-                ? (UiStyle.Theme == AppTheme.Dark ? UiStyle.SecondaryBack : SessionVisuals.Blend(UiStyle.Accent, 0.12))
-                : UiStyle.Surface;
-            using (var brush = new SolidBrush(back))
+            using (var brush = new SolidBrush(RowBack(selected)))
                 e.Graphics.FillRectangle(brush, e.Bounds);
 
             int size = Dip(16);

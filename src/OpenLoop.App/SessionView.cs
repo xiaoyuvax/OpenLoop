@@ -1112,7 +1112,6 @@ namespace OpenLoop.App
             if (Session == null) return;
             BeginInvoke(new Action(ApplyLayout));
             BeginInvoke(new Action(RefreshNarrow));
-            if (_explorerWanted && !_targetPane.IsExpanded) ApplyExplorerLayout();
         }
 
         protected override void OnResize(EventArgs e)
@@ -1171,8 +1170,6 @@ namespace OpenLoop.App
             // 用解析后的实际类型登记：/tcf 传的是 folder，命中文件时不能按 folder 去同步提示词
             if (!_targetPane.Bind(spec, Session?.Id ?? "", _ => SyncTarget(spec.Kind, workspace))) return false;
             NeedsFullView?.Invoke();
-            // 侧栏视图下打开 TCF：TCF 取代左栏的项目/会话浏览器
-            _explorer.Visible = false;
             _targetPane.BringToFront();
             _targetSplit.Panel1Collapsed = false;
             // 折叠态刚解除时 SplitContainer 还没重算 Width，同步量 SplitterDistance 会被夹回 0、
@@ -1197,66 +1194,7 @@ namespace OpenLoop.App
         private void CloseTarget()
         {
             _targetPane.Collapse();
-            // 侧栏视图下：TCF 关掉就把左栏让回给项目/会话浏览器
-            if (_explorerWanted)
-            {
-                _explorer.Visible = true;
-                _explorer.BringToFront();
-                _targetSplit.Panel1Collapsed = false;
-                ApplyExplorerLayout();
-            }
-            else
-            {
-                _targetSplit.Panel1Collapsed = true;
-            }
-        }
-
-        /// <summary>「侧栏视图」的项目/会话浏览器：取代左栏 TCF 位置（TCF 开着时让位给 TCF）。</summary>
-        internal SidebarExplorer Explorer => _explorer;
-
-        private bool _explorerWanted;
-
-        internal void ShowExplorer(bool show)
-        {
-            if (IsDisposed) return;
-            _explorerWanted = show;
-            if (show && _targetPane.IsExpanded)
-            {
-                // TCF 开着：左栏归 TCF，浏览器让位
-                _explorer.Visible = false;
-                return;
-            }
-            _explorer.Visible = show;
-            if (show)
-            {
-                _explorer.BringToFront();
-                _targetSplit.Panel1Collapsed = false;
-                _targetSplit.Panel1MinSize = 240;
-                ApplyExplorerLayout();
-            }
-            else
-            {
-                if (_targetPane.IsExpanded) _targetPane.BringToFront();
-                else _targetSplit.Panel1Collapsed = true;
-            }
-        }
-
-        private void ApplyExplorerLayout()
-        {
-            if (!IsHandleCreated)
-            {
-                // 视图刚建、句柄还没出来：等 Load 时由 OnViewLoad 的 ApplyLayout 之后再看
-                return;
-            }
-            BeginInvoke(new Action(() =>
-            {
-                if (IsDisposed || _targetSplit.IsDisposed) return;
-                _targetSplit.PerformLayout();
-                if (_targetSplit.Panel1Collapsed) _targetSplit.Panel1Collapsed = false;
-                int max = _targetSplit.Width - _targetSplit.SplitterWidth - Math.Max(_targetSplit.Panel2MinSize, Dip(360));
-                int distance = Math.Min(Dip(320), max);
-                if (distance >= _targetSplit.Panel1MinSize) _targetSplit.SplitterDistance = distance;
-            }));
+            _targetSplit.Panel1Collapsed = true;
         }
 
         /// <summary>模板改了要登记成账本特征并激活，否则 ActiveTemplate 回退内置默认。</summary>

@@ -180,7 +180,8 @@
             _btnStart.Text = Localization.T("IterStart");
             _btnStart.Type = AntdUI.TTypeMini.Primary;
             _btnStart.Radius = 8;
-            _btnStart.Width = 108;
+            // 宽度不写死、也不交给 AutoSize：运行时按文字实测（IterationForm.FitButtons）
+            _btnStart.AutoSize = false;
             _btnStart.Height = 32;
             _btnStart.Margin = new Padding(8, 0, 0, 0);
             _btnStart.Click += OnStart;
@@ -188,7 +189,7 @@
             _btnShellOnly.Text = Localization.T("IterShellOnly");
             _btnShellOnly.Ghost = true;
             _btnShellOnly.Radius = 8;
-            _btnShellOnly.Width = 108;
+            _btnShellOnly.AutoSize = false;
             _btnShellOnly.Height = 32;
             _btnShellOnly.Margin = new Padding(8, 0, 0, 0);
             _btnShellOnly.Click += OnStartShellOnly;
@@ -196,7 +197,7 @@
             _btnRollback.Text = Localization.T("IterRollback");
             _btnRollback.Ghost = true;
             _btnRollback.Radius = 8;
-            _btnRollback.Width = 132;
+            _btnRollback.AutoSize = false;
             _btnRollback.Height = 32;
             _btnRollback.Margin = new Padding(0);
             _btnRollback.Visible = false;
@@ -205,7 +206,7 @@
             _btnCommit.Text = Localization.T("IterCommitOnly");
             _btnCommit.Ghost = true;
             _btnCommit.Radius = 8;
-            _btnCommit.Width = 96;
+            _btnCommit.AutoSize = false;
             _btnCommit.Height = 32;
             _btnCommit.Margin = new Padding(8, 0, 0, 0);
             _btnCommit.Click += OnCommit;
@@ -213,7 +214,7 @@
             _btnPush.Text = Localization.T("IterCommitPush");
             _btnPush.Ghost = true;
             _btnPush.Radius = 8;
-            _btnPush.Width = 120;
+            _btnPush.AutoSize = false;
             _btnPush.Height = 32;
             _btnPush.Margin = new Padding(8, 0, 0, 0);
             _btnPush.Click += OnCommitPush;
@@ -221,7 +222,7 @@
             _btnClose.Text = Localization.T("SettingsCancel");
             _btnClose.Ghost = true;
             _btnClose.Radius = 8;
-            _btnClose.Width = 96;
+            _btnClose.AutoSize = false;
             _btnClose.Height = 32;
             _btnClose.Margin = new Padding(8, 0, 0, 0);
             _btnClose.Click += OnClose;

@@ -14,7 +14,6 @@
         private SplitContainer _upperSplit;
         private SplitContainer _targetSplit;
         private TargetPane _targetPane;
-        private SidebarExplorer _explorer;
         private ChatFlow.ChatFlowControl _chat;
         private PendingQueueView _pending;
         private TableLayoutPanel _side;
@@ -100,7 +99,6 @@
             _upperSplit = new SplitContainer();
             _targetSplit = new SplitContainer();
             _targetPane = new TargetPane();
-            _explorer = new SidebarExplorer();
             _chat = new ChatFlow.ChatFlowControl();
             _pending = new PendingQueueView();
             _side = new TableLayoutPanel();
@@ -259,9 +257,6 @@
             _targetSplit.Panel1Collapsed = true;
             _targetSplit.Panel1MinSize = 240;
             _targetPane.Dock = DockStyle.Fill;
-            _explorer.Dock = DockStyle.Fill;
-            _explorer.Visible = false;
-            _targetSplit.Panel1.Controls.Add(_explorer);
             _targetSplit.Panel1.Controls.Add(_targetPane);
             _targetSplit.Panel2.Controls.Add(_upperSplit);
 

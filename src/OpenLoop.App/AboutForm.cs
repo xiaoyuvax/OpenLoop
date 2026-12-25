@@ -238,27 +238,15 @@ namespace OpenLoop.App
         private void FitButton(AntdUI.Button button)
         {
             if (button == null || button.IsDisposed) return;
-            int dpi = DeviceDpi;
             // 大号字体档由 AppFont 在 Idle 时按档放大：构造时拿到的是 9pt，宽度要按放大后的字号量
             float scale = AppFont.IsLarge ? AppFont.Scale : 1f;
-            button.Width = ActionButtonWidth(button.Text ?? "", button.Font, !string.IsNullOrEmpty(button.IconSvg),
-                button.Padding.Horizontal, dpi, scale);
+            ButtonFit.Fit(button, DeviceDpi, 172, scale);
         }
 
         /// <summary>按钮宽度实测值：文字实测宽 + 图标（有 IconSvg 时）+ 左右留白；最小 172。</summary>
         internal static int ActionButtonWidth(string text, Font font, bool hasIcon, int paddingHorizontal, int dpi,
             float fontScale = 1f)
-        {
-            font ??= SystemFonts.DefaultFont;
-            using var measuredFont = fontScale > 1.01f
-                ? new Font(font.FontFamily, font.Size * fontScale, font.Style)
-                : null;
-            const TextFormatFlags flags = TextFormatFlags.NoPrefix;
-            Size measured = TextRenderer.MeasureText(text ?? "", measuredFont ?? font, Size.Empty, flags);
-            int icon = hasIcon ? (int)Math.Round(measured.Height * 0.7 + measured.Height * 0.25) : 0;
-            int horizontal = (int)Math.Round((paddingHorizontal + 48) * dpi / 96.0);
-            return Math.Max(172, measured.Width + icon + horizontal);
-        }
+            => ButtonFit.Width(text, font, hasIcon, paddingHorizontal, dpi, fontScale, 172);
 
         private void SyncButtons()
         {

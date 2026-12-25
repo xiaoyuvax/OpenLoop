@@ -114,6 +114,7 @@ namespace OpenLoop.Service.Loop
             string summary = await IterationRunner.ChangeSummaryAsync(ct);
             bool upstreamNewer = source?.UpstreamNewer == true;
             if (upstreamNewer) summary = "上游有更新，请先更新源码。\n\n" + summary;
+            summary = IterationText.Localize(summary);
             var job = new PersistedJob
             {
                 State = new IterationState { Workspace = workspace },
@@ -129,14 +130,19 @@ namespace OpenLoop.Service.Loop
             return new IterationPlanResult
             {
                 Workspace = workspace,
-                Plan = plan,
+                // 确认窗口直接显示这两个字段：按界面语言出（英文界面不夹中文节点名与备注）
+                Plan = [.. plan.Select(p => p with { Label = IterationText.Label(p.Label), Note = IterationText.Localize(p.Note ?? "") })],
                 Summary = summary,
                 UpstreamNewer = upstreamNewer,
                 GitMissing = !environment.GitAvailable,
                 SourceOlder = environment.SourceState == SourceState.Older
-                    ? $"源码 {environment.SourceVersion} 低于运行版本 {environment.RunningVersion}：" +
-                      "可以保持现状继续用本地代码迭代，也可以让 Loop 以当前二进制为参考自愈补源码" +
-                      "（反编译现有 exe，会消耗大量 token）。"
+                    ? IterationText.T(
+                        $"源码 {environment.SourceVersion} 低于运行版本 {environment.RunningVersion}：" +
+                        "可以保持现状继续用本地代码迭代，也可以让 Loop 以当前二进制为参考自愈补源码" +
+                        "（反编译现有 exe，会消耗大量 token）。",
+                        $"Source {environment.SourceVersion} is older than the running version {environment.RunningVersion}: " +
+                        "keep the current state and iterate with the local code, or let Loop rebuild the missing source " +
+                        "against the current binary (decompiling the exe costs a lot of tokens).")
                     : "",
                 SourceUnavailable = source?.State == SourceState.Failed
                     ? source.Detail
@@ -547,12 +553,13 @@ namespace OpenLoop.Service.Loop
         {
             Workspace = state.Workspace,
             State = state.State,
-            Steps = [.. state.Steps],
+            // 对外投影按界面语言翻译（WinForms 与 Web 壳都轮询这里）；内部 job.State.Steps 保持原文供解析
+            Steps = [.. state.Steps.Select(s => IterationRunner.ProgressLine(s))],
             Version = state.Version,
             ShellDir = state.ShellDir,
             Ok = state.Ok,
             RolledBack = state.RolledBack,
-            Error = state.Error,
+            Error = IterationText.Localize(state.Error),
             Report = state.Report
         };
 

@@ -186,6 +186,7 @@ namespace OpenLoop.App
 
             SurveyStore.Changed += OnSurveyStoreChanged;            SurveyStore.Answered += OnSurveyAnswered;
             InitializeComponent();
+            WireExplorer(_sidebarExplorer);
             _settingsChanged = OnSettingsChanged;
             SettingsMan.Changed += _settingsChanged;
             DoubleBuffered = true;   // 拖动缩放时整窗重画走后台缓冲，少一层闪烁
@@ -1264,8 +1265,7 @@ namespace OpenLoop.App
                 Dock = DockStyle.Fill
             };
             page.Controls.Add(view);
-            WireExplorer(view.Explorer);
-            if (_sidebarView) { view.ShowExplorer(true); view.Explorer?.RefreshList(); }
+            view.TargetPane.ExpandedChanged += SyncSidebarExplorer;
             RememberViewSeen(view);
             view.StateChanged += v =>
             {
@@ -1685,7 +1685,7 @@ namespace OpenLoop.App
         /// <summary>Puppet 用：上一轮迭代状态（idle / running / ok / staged / failed）与逐步结果。</summary>
         public string IterationStatus => _iterationStatus;
 
-        public string IterationSteps => string.Join("\n", _iterationSteps);
+        public string IterationSteps => string.Join("\n", _iterationSteps.Select(IterationRunner.ProgressLine));
 
         /// <summary>Puppet 用：打开迭代确认窗口（只出计划，不自动开始）。</summary>
         public OperationResult OpenIterationDialog()
@@ -2718,8 +2718,7 @@ namespace OpenLoop.App
                 return true;
             };
             session.Page?.Controls.Add(view);
-            WireExplorer(view.Explorer);
-            if (_sidebarView) { view.ShowExplorer(true); view.Explorer?.RefreshList(); }
+            view.TargetPane.ExpandedChanged += SyncSidebarExplorer;
             RememberViewSeen(session);
             // 大会话的 transcript 延迟回读别留给 UI 线程：后台把登记的轮次一次性预热，
             // 之后 BuildHistory/Save 走 UI 线程时就不会再逐轮解析整份文件（AppHang 的主因之一）
@@ -5562,6 +5561,7 @@ namespace OpenLoop.App
             if (selected == _overviewPage) _overview.FocusProject(_lastSession?.Workspace);
             if (selected?.Tag is Session or LoopView) RememberViewSeen(selected.Tag);
             OnSidebarTabChanged();
+            SyncSidebarExplorer();
             // 表格视图只在「头条或独立窗口」时跑定时刷新
             if (_grid != null) _grid.SetActive(GridShowing);
             if (_graph != null) _graph.SetActive(GraphShowing);

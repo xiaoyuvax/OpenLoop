@@ -394,14 +394,23 @@ namespace OpenLoop.Service.Source
             return declared;
         }
 
-        private static string NoteFor(string id) => id switch
-        {
-            BusRoles.A => "先换 A，由它接管 I 的更新",
-            BusRoles.I => "由启动后的 A 更新",
-            "shell" => "最后重启，会退出界面",
-            "core" or "service" => "被引用的库，随依赖方一起重编",
-            _ => "组件仓库，版本号由 I 一并维护"
-        };
+        private static string NoteFor(string id) => IterationText.English
+            ? id switch
+            {
+                BusRoles.A => "Swap A first; it takes over the I update",
+                BusRoles.I => "Updated by A after it starts",
+                "shell" => "Restarted last; the UI exits",
+                "core" or "service" => "Referenced library; rebuilt together with its dependents",
+                _ => "Component repository; I maintains its version too"
+            }
+            : id switch
+            {
+                BusRoles.A => "先换 A，由它接管 I 的更新",
+                BusRoles.I => "由启动后的 A 更新",
+                "shell" => "最后重启，会退出界面",
+                "core" or "service" => "被引用的库，随依赖方一起重编",
+                _ => "组件仓库，版本号由 I 一并维护"
+            };
 
         /// <summary>
         /// 「不是本轮计划写入」的未提交改动。计划每轮都会改写版本文件，那几个算正常；
@@ -481,7 +490,7 @@ namespace OpenLoop.Service.Source
                     sb.AppendLine("  " + line.Trim());
             }
 
-            return sb.ToString().TrimEnd();
+            return IterationText.Localize(sb.ToString().TrimEnd());
         }
 
         /// <summary>
@@ -798,30 +807,30 @@ namespace OpenLoop.Service.Source
                         sb.AppendLine("      " + line);
                 }
             }
-            return sb.ToString().TrimEnd();
+            return IterationText.Localize(sb.ToString().TrimEnd());
         }
 
         /// <summary>发布形态的用户可读名，与确认窗口的选项同口径。</summary>
         public static string PublishModeText(string mode) => mode switch
         {
-            Iteration.AotMode => "本机 AOT（A/I 原生，壳自带框架）",
-            Iteration.SelfContainedMode => "自带框架（各自带运行时）",
-            _ => "框架依赖（需本机装 .NET）"
+            Iteration.AotMode => IterationText.T("本机 AOT（A/I 原生，壳自带框架）", "Native AOT (A/I native; the shell carries its framework)"),
+            Iteration.SelfContainedMode => IterationText.T("自带框架（各自带运行时）", "Self-contained (each carries its runtime)"),
+            _ => IterationText.T("框架依赖（需本机装 .NET）", "Framework-dependent (.NET required on this machine)")
         };
 
         /// <summary>步骤名翻成用户能读的话：内部名是 build / publish a / restart i 这类英文短名。</summary>
         private static string StepText(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return "";
-            if (name.StartsWith("publish ", StringComparison.Ordinal)) return "发布 " + RoleText(name[8..]);
-            if (name.StartsWith("restart ", StringComparison.Ordinal)) return "重启 " + RoleText(name[8..]);
-            if (name.StartsWith("stage ", StringComparison.Ordinal)) return "登记 " + RoleText(name[6..]);
+            if (name.StartsWith("publish ", StringComparison.Ordinal)) return IterationText.T("发布 ", "Publish ") + RoleText(name[8..]);
+            if (name.StartsWith("restart ", StringComparison.Ordinal)) return IterationText.T("重启 ", "Restart ") + RoleText(name[8..]);
+            if (name.StartsWith("stage ", StringComparison.Ordinal)) return IterationText.T("登记 ", "Stage ") + RoleText(name[6..]);
             return name switch
             {
-                "build" => "编译",
-                "selfcheck" => "发布前自检",
-                "update i" => "由新 A 更新 I",
-                "rollback" => "回退到迭代前的版本",
+                "build" => IterationText.T("编译", "Build"),
+                "selfcheck" => IterationText.T("发布前自检", "Pre-publish self-check"),
+                "update i" => IterationText.T("由新 A 更新 I", "Update I from the new A"),
+                "rollback" => IterationText.T("回退到迭代前的版本", "Roll back to the pre-iteration version"),
                 _ => name
             };
         }
@@ -833,7 +842,7 @@ namespace OpenLoop.Service.Source
             string prefix, rest;
             if (line.StartsWith("OK ", StringComparison.Ordinal)) { prefix = "OK "; rest = line[3..]; }
             else if (line.StartsWith("FAIL ", StringComparison.Ordinal)) { prefix = "FAIL "; rest = line[5..]; }
-            else return line;
+            else return IterationText.Localize(line);
 
             int first = rest.IndexOf(' ');
             string head = first < 0 ? rest : rest[..first];
@@ -846,14 +855,15 @@ namespace OpenLoop.Service.Source
             string name = rest[..nameEnd];
             string detail = nameEnd >= rest.Length ? "" : rest[(nameEnd + 1)..];
             string shown = StepText(name);
-            return string.IsNullOrEmpty(detail) ? prefix + shown : prefix + shown + " " + detail;
+            string text = string.IsNullOrEmpty(detail) ? prefix + shown : prefix + shown + " " + detail;
+            return IterationText.Localize(text);
         }
 
         private static string RoleText(string role) => role switch
         {
-            "a" => "A（Worker）",
-            "i" => "I（Loop）",
-            "shell" => "壳",
+            "a" => IterationText.T("A（Worker）", "A (Worker)"),
+            "i" => IterationText.T("I（Loop）", "I (Loop)"),
+            "shell" => IterationText.T("壳", "shell"),
             _ => role
         };
 

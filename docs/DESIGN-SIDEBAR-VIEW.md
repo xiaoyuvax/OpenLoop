@@ -1,12 +1,12 @@
 # 设计：侧栏视图（Sidebar View）
 
 > 状态：**设计定稿（2026-12-25，用户拍板 11 条 + 左栏右上角 X 退出 + 工作区标题行「新建会话」素色图标按钮 + 工作区区改为列表+折叠（不用 TreeView））；实现已落源码（WinForms 壳），换版 0.1.243 后人工核验**（核验项见 `.openloop/loop/` 回归清单 `V-da02222f`、`V-0b93a6e8`、`V-04190215`、`V-f1d3023a`、`V-2c440752`、`V-982b0101`）。
-> 关联：`docs/ARCHITECTURE.md`（子系统索引）、`docs/DESIGN-TCF.md`（左栏 TCF 与侧栏浏览器互斥）、`docs/WEB-PARITY.md`（Web 壳尚未实现）。
-> 源码：`src/OpenLoop.App/MainForm.SidebarView.cs`、`SidebarExplorer.cs` / `SidebarExplorer.Designer.cs`、`WorkspacePalette.cs`、`SessionView.cs` / `LoopView.cs`（`ShowExplorer`）、`ChatViewBase.cs`（`CanRecycleIdleView`）。
+> 关联：`docs/ARCHITECTURE.md`（子系统索引）、`docs/DESIGN-TCF.md`（左栏 TCF）、`docs/WEB-PARITY.md`（Web 壳尚未实现）。
+> 源码：`src/OpenLoop.App/MainForm.SidebarView.cs`、`SidebarExplorer.cs` / `SidebarExplorer.Designer.cs`、`WorkspacePalette.cs`、`MainForm.Designer.cs`（`_sidebarExplorer`、`_root` 双列）、`ChatViewBase.cs`（`CanRecycleIdleView`）。
 
 ## 1. 定性
 
-「侧栏视图」是会话页的一种**聚焦模式**（不是新页面）：把标签栏收敛到当前根会话的 lineage，把左栏（原 TCF 位置）让给一个「项目与会话浏览器」，让用户在一个会话系里连续切换。
+「侧栏视图」是会话页的一种**聚焦模式**（不是新页面）：把标签栏收敛到当前根会话的 lineage，把壳左侧（`_root` 第 0 列）让给一个「项目与会话浏览器」，让用户在一个会话系里连续切换。
 
 - 入口：标签栏右键菜单「侧栏视图 Ctrl+0」（`MainForm.cs` `OnTabMenu` 的 `sidebarview` 分支），`Ctrl+0` 切换（`ProcessCmdKey`）。
 - 退出：再按 `Ctrl+0`；点左栏右上角 **X**（`SidebarExplorer._btnClose` → `CloseRequested` → `SetSidebarView(false)`）；或进入平铺视图（`Ctrl+3` / 平铺视图菜单 / `OpenTiledView` / `ActivateTiledView` 均先 `SetSidebarView(false)`）。退出后回到默认标签页视图：stash 里活动的标签归位、左栏浏览器收起、`NormalizeTabOrder` 恢复常规顺序。
@@ -22,7 +22,7 @@
 
 ## 3. 左栏：项目与会话浏览器（`SidebarExplorer`）
 
-取代 TCF 所在的左栏位置（`_targetSplit.Panel1`，宽 320 DIP，`Panel1MinSize` 240，底色 `UiStyle.Surface`）。
+**壳层唯一实例（2026-12-25 方案 A）**：`MainForm._sidebarExplorer` 放在 `_root` 第 0 列（`MainForm.Designer.cs`；`ColumnStyles[0]` 宽度 0 = 收起，显示时 `Dip(280)`），不再是每个 `SessionView`/`LoopView` 各嵌一份、与 TCF 共用 `_targetSplit.Panel1`。`MainForm.SidebarView.cs` 的 `SyncSidebarExplorer()` 是唯一显隐入口：`_sidebarView && !SelectedTargetExpanded()` 时显示并 `RefreshList()`，否则把列宽置 0；`_sidebarShown` 记上一次显隐避免重复改布局。`WireExplorer` 只在构造时接一次。展开集合 `_expanded`、选中行与 `TopIndex` 留在这一份控件上，切会话/切 lineage 不再丢。`MainForm` 在 `EnsureView` / `EnsureLoop` 把 `view.TargetPane.ExpandedChanged += SyncSidebarExplorer` 接上，`OnSelectedTabChanged` 末尾也调一次（换页时当前页的 TCF 可能展开/收起）。
 
 ### 3.0 顶部标题行（`_projectsHeader`）
 
@@ -45,17 +45,15 @@
 ### 3.2 下半：最近会话（`ListBox`，自绘 `OwnerDrawFixed`）
 
 - Worker 按 `LastActiveAt`、Loop 按 `UpdatedAt` 合并倒序取前 20；Loop 标题用 `Session.ComposeTitle`（不带 `[Loop]` 前缀）。
-- 每条左侧状态图标（与 Tab 页同源；运行中随 `_tabPulse` 呼吸，只重绘图标区），选中行按主题淡染。
+- 每条左侧状态图标（与 Tab 页同源；运行中随 `_tabPulse` 呼吸）。呼吸帧**不走 `Invalidate`**：native `ListBox` 的局部失效会在裁剪区里重跑整行 `DrawItem`（文字重排 + 焦点框），选中行整条文字跟着抖。`TickPulse` 改为 `PaintIconOnly`：直接用 `list.CreateGraphics()` 在图标矩形里铺回该行底色（`RowBack(selected)`）再贴位图，不碰文字与焦点框。选中行按主题淡染。
 - **单击**：与当前根同 lineage → 追加/切到该标签（根不变）；异 lineage → 切换根会话（旧 lineage 按 §2 规则收起/关闭）。**只用单击**（2026-12-25 需求：把双击改为单击，`OnRecentDoubleClick` 已去掉，`MouseClick` 左键即 `OpenRequested`）。
 - 防抖：`BufferedListBox`（`DoubleBuffered` + 吞 `WM_ERASEBKGND`）；`BuildRecent` 签名去重（Id + 文本 + 相位 0 图标不变不重建），重建时按 owner 键（`IdOfOwner`）保住选中项与 `TopIndex`。
 
-### 3.3 左栏右边界圆角与 TCF 互斥
+### 3.3 左栏右边界圆角与 TCF 分槽
 
 - **右边界上下两角圆角**（2026-12-25）：`ChatViewBase.ApplySidebarCorners(_targetSplit)`（SessionView/LoopView 构造里各调一次）把 `_targetSplit.Panel1` 的窗口 `Region` 裁成「右侧上下圆角、圆角半径 8 DIP×DPI」的路径，两个角露出 `SplitContainer` 的页面底色（`UiStyle.Page`）——左栏看上去是一块圆角卡片。Panel1 的尺寸/DPI 变化时重建 Region（旧 Region 释放）；Panel1 折叠时区域照旧、无影响。只影响 WinForms 壳（布局层）。
 
-- 打开 TCF（`OpenTarget`）：`_explorer.Visible = false`，TCF 占左栏。
-- 关闭 TCF（`CloseTarget`）：`_explorerWanted` 为真时浏览器归位（`Visible = true`、`BringToFront`、`Panel1Collapsed = false`、`ApplyExplorerLayout`）。
-- `ShowExplorer(bool)` 由 `MainForm` 在进入/退出侧栏视图、创建新视图时调用（`EnsureView` / `EnsureLoop`、`ShowExplorerEverywhere`）。
+- **TCF 与工作区列分槽（2026-12-25 用户拍板）**：TCF 仍在各视图 `_targetSplit.Panel1`，壳左侧的工作区列是 `MainForm` 的 `_root` 第 0 列，两者不再互斥。当前选中页的 TCF 展开时（`TargetPane.ExpandedChanged` / `SelectedTargetExpanded()`）临时收起工作区列（列宽 0），TCF 关掉（`CloseTarget` → `Collapse`）再放回。`OpenTarget` / `CloseTarget` 里不再碰 explorer；各视图的 `ShowExplorer` / `_explorerWanted` / `ApplyExplorerLayout` 已删除。
 
 ## 4. 配色与过滤
 

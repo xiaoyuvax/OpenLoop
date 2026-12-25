@@ -73,7 +73,7 @@ namespace OpenLoop.Service.Tests
                 Steps = [new Iteration.Step("build", true, "ok"), new Iteration.Step("restart a", false, "timeout")]
             };
 
-            string text = IterationRunner.ReportText(report);
+            string text = IterationTextTests.InChinese(() => IterationRunner.ReportText(report));
 
             Assert.Contains("结果：失败", text);
             Assert.Contains("发布形态：本机 AOT（A/I 原生，壳自带框架）", text);
@@ -89,12 +89,16 @@ namespace OpenLoop.Service.Tests
         [Fact]
         public void ProgressLine_upper_cases_role_names_in_steps()
         {
-            Assert.Equal("OK 发布 A（Worker） versions/a/x", IterationRunner.ProgressLine("OK publish a versions/a/x"));
-            Assert.Equal("OK 登记 I（Loop） 200", IterationRunner.ProgressLine("OK stage i 200"));
-            Assert.Equal("FAIL 重启 A（Worker） timeout", IterationRunner.ProgressLine("FAIL restart a timeout"));
-            Assert.Equal("OK 由新 A 更新 I 已登记", IterationRunner.ProgressLine("OK update i 已登记"));
-            Assert.Equal("OK 编译 0 错误", IterationRunner.ProgressLine("OK build 0 错误"));
-            Assert.Equal("plan Worker（A） 0.1.0→0.2.0 升版", IterationRunner.ProgressLine("plan Worker（A） 0.1.0→0.2.0 升版"));
+            IterationTextTests.InChinese(() =>
+            {
+                Assert.Equal("OK 发布 A（Worker） versions/a/x", IterationRunner.ProgressLine("OK publish a versions/a/x"));
+                Assert.Equal("OK 登记 I（Loop） 200", IterationRunner.ProgressLine("OK stage i 200"));
+                Assert.Equal("FAIL 重启 A（Worker） timeout", IterationRunner.ProgressLine("FAIL restart a timeout"));
+                Assert.Equal("OK 由新 A 更新 I 已登记", IterationRunner.ProgressLine("OK update i 已登记"));
+                Assert.Equal("OK 编译 0 错误", IterationRunner.ProgressLine("OK build 0 错误"));
+                Assert.Equal("plan Worker（A） 0.1.0→0.2.0 升版", IterationRunner.ProgressLine("plan Worker（A） 0.1.0→0.2.0 升版"));
+                return true;
+            });
         }
 
         [Fact]

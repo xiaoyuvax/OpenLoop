@@ -374,6 +374,18 @@ namespace OpenLoop.App
             _btnRollback.Enabled = _canRollback && !_rollingBack && !_rolledBack;
             _selMode.Enabled = !_reportMode && !_running;
             _chkModeDefault.Enabled = !_reportMode && !_running;
+            FitButtons();
+        }
+
+        /// <summary>
+        /// 底部按钮宽度按文字实测（各语言文案长度不同，写死宽度会截字）：
+        /// 文案在运行期会变（运行中/后台提交/重启壳），所以每次改完文案都重新量一次。
+        /// </summary>
+        private void FitButtons()
+        {
+            float scale = AppFont.IsLarge ? AppFont.Scale : 1f;
+            foreach (var button in new[] { _btnStart, _btnShellOnly, _btnRollback, _btnCommit, _btnPush, _btnClose })
+                ButtonFit.Fit(button, DeviceDpi, 88, scale);
         }
 
         /// <summary>问 I 一次工作树是否干净；I 不可达时保持禁用（提交本来也得走 I）。</summary>
@@ -410,6 +422,7 @@ namespace OpenLoop.App
             SyncButtons();
             _lblStatus.Text = Localization.T(push ? "IterCommittingPush" : "IterCommitting");
             _btnClose.Text = Localization.T("IterCloseBackground");
+            FitButtons();
             Log(Localization.T("IterCommitBackgroundHint"));
 
             try
