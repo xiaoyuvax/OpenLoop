@@ -258,6 +258,7 @@ namespace OpenLoop.App
             if (owner is not (Session or LoopView)) return;
             string id = IdOf(owner);
             if (string.IsNullOrWhiteSpace(id)) return;
+            _sidebarStash.Remove(owner);   // 用户手动打开的会话从隐藏缓存转正
             RememberViewSeen(owner);
             if (string.Equals(id, _sidebarRootId, StringComparison.OrdinalIgnoreCase)) return;
             // 当前 lineage 里的会话（用户在浏览器里手动打开）：留在序列中，不改根
@@ -314,6 +315,7 @@ namespace OpenLoop.App
                 session.View?.Explorer?.RefreshList();
             foreach (var entry in _loops.Values)
                 entry.View?.Explorer?.RefreshList();
+            if (ActiveExplorer()?.TickPulse(_tabPulsePhase) == true && !_tabPulse.Enabled) _tabPulse.Start();
         }
 
         private void WireExplorer(SidebarExplorer explorer)
@@ -322,14 +324,71 @@ namespace OpenLoop.App
             explorer.Sessions = () => _sessions;
             explorer.Loops = () => LoopIndex.List();
             explorer.Projects = () => _settings.Projects;
-            explorer.OpenRequested += owner =>
+            explorer.LiveLoop = loop => _loops.TryGetValue(LoopKey(loop.Workspace, loop.SessionId), out var entry)
+                ? entry.View
+                : null;
+            explorer.OpenRequested += OpenFromExplorer;
+        }
+
+        /// <summary>当前选中会话页的侧栏浏览器（侧栏视图关闭或停在总览页时为 null）。</summary>
+        private SidebarExplorer ActiveExplorer()
+        {
+            if (!_sidebarView) return null;
+            return (_tabs.SelectedTab as AntdUI.TabPage)?.Tag switch
             {
+                Session s => s.View?.Explorer,
+                LoopView l => l.Explorer,
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// 侧栏浏览器点一条会话：与当前根同 lineage → 追加/切到该标签页（根不变）；
+        /// 非同 lineage → 切换根会话（旧 lineage 按侧栏视图规则收起/关闭）。
+        /// </summary>
+        private void OpenFromExplorer(object owner)
+        {
+            if (owner == null) return;
+            string id = IdOf(owner);
+            if (string.IsNullOrWhiteSpace(id)) return;
+            if (_sidebarView)
+            {
+                var root = OwnerOf(_sidebarRootId);
+                bool sameLineage = root != null && LineageOwners(root)
+                    .Any(o => string.Equals(IdOf(o), id, StringComparison.OrdinalIgnoreCase));
+                if (!sameLineage)
+                {
+                    _sidebarRootId = id;
+                    switch (owner)
+                    {
+                        case Session session: ShowSession(session); break;
+                        case LoopRef loop: EnsureLoop(loop.Workspace, true, loop.SessionId); break;
+                    }
+                    ApplySidebarView();
+                    return;
+                }
                 switch (owner)
                 {
-                    case Session session: ShowSession(session); break;
-                    case LoopRef loop: EnsureLoop(loop.Workspace, true, loop.SessionId); break;
+                    case Session session:
+                        EnsureOwnerTab(session);
+                        if (session.Page != null && _tabs.Pages.Contains(session.Page)) _tabs.SelectTab(session.Page);
+                        break;
+                    case LoopRef loop:
+                        var view = EnsureLoop(loop.Workspace, select: false, sessionId: loop.SessionId);
+                        if (view != null && _loops.TryGetValue(LoopKey(view.Workspace, view.SessionId), out var entry))
+                        {
+                            if (!_tabs.Pages.Contains(entry.Page)) _tabs.Pages.Add(entry.Page);
+                            _tabs.SelectTab(entry.Page);
+                        }
+                        break;
                 }
-            };
+                return;
+            }
+            switch (owner)
+            {
+                case Session session: ShowSession(session); break;
+                case LoopRef loop: EnsureLoop(loop.Workspace, true, loop.SessionId); break;
+            }
         }
 
         private AntdUI.TabPage SidebarRootPage()

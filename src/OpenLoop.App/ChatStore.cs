@@ -428,6 +428,8 @@ namespace OpenLoop.App
                 foreach (var item in ChatHistory.Index().OrderByDescending(e => e.UpdatedAt))
                 {
                     if (item == null || string.IsNullOrEmpty(item.Id) || string.IsNullOrEmpty(item.Workspace)) continue;
+                    // 测试/探针临时工作区（.openloop/tmp/temp/openloop-*）：不是用户的真实工作区，不进会话列表（F-b974e732）
+                    if (ChatHistory.IsTempWorkspace(item.Workspace)) continue;
                     // Loop 会话归 loops.json 管；旧版「转交」等写进这份索引的 loop id 不再当 Worker 会话恢复
                     if (IsLoopSessionId(item.Id)) continue;
                     if (!ChatHistory.Exists(item.Workspace, item.Id)) continue;

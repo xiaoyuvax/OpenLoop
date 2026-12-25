@@ -2308,6 +2308,12 @@ namespace OpenLoop.App
         private void RefreshOverview()
         {
             _overview.RefreshSessions(_sessions, _settings.Projects);
+            // 侧栏视图开着：最近会话的状态图标跟着会话状态一起刷新（与 Tab 页同源）
+            if (_sidebarView && ActiveExplorer() is { } explorer)
+            {
+                explorer.RefreshRecent();
+                if (explorer.TickPulse(_tabPulsePhase) && !_tabPulse.Enabled) _tabPulse.Start();
+            }
             // 表格视图开着且在前台（或已拖出成独立窗口）就一起刷：它列的是全局会话，状态与模型随时变
             if (_grid != null && GridShowing)
             {
@@ -2946,6 +2952,7 @@ namespace OpenLoop.App
                 if (_closing) return;
                 foreach (var item in saved)
                 {
+                    if (global::OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(item.Workspace)) continue;
                     if (_sessions.Any(s => s.Id == item.Id) || !Directory.Exists(item.Workspace)) continue;
                     CreateSession(item.Workspace, item.Id, item.Title, item.StartedAt, item.LastActiveAt, item.Steps,
                         item.TitleManual, isSideWork: IsSideWorkTitle(item.Title));
@@ -2964,6 +2971,7 @@ namespace OpenLoop.App
                     if (session == null)
                     {
                         if (!Directory.Exists(brief.Workspace)) continue;
+                        if (global::OpenLoop.Service.Storage.ChatHistory.IsTempWorkspace(brief.Workspace)) continue;
                         session = CreateSession(brief.Workspace, brief.Id, steps: brief.Steps);
                         created = true;
                         newestWorkspace ??= brief.Workspace;
@@ -5980,6 +5988,8 @@ namespace OpenLoop.App
                 }
                 tiled.RefreshIcons();
             }
+            // 侧栏浏览器的「最近会话」状态图标与 Tab 页同相位：运行中的条目跟着呼吸
+            if (ActiveExplorer()?.TickPulse(_tabPulsePhase) == true) any = true;
             if (!any) _tabPulse.Stop();
         }
 

@@ -53,10 +53,10 @@ namespace OpenLoop.App
             _tree.ShowRootLines = false;
             _tree.FullRowSelect = true;
             _tree.ShowNodeToolTips = true;
-            _tree.ItemHeight = 24;
+            _tree.ItemHeight = 36;
             _tree.BackColor = UiStyle.Surface;
             _tree.ForeColor = UiStyle.Text;
-            _tree.Font = new Font("Microsoft YaHei UI", 9F);
+            _tree.Font = new Font("Microsoft YaHei UI", 10F);
             _tree.Margin = new Padding(0, 2, 0, 6);
             _tree.NodeMouseDoubleClick += OnTreeNodeDoubleClick;
 
@@ -75,7 +75,10 @@ namespace OpenLoop.App
             _recent.ForeColor = UiStyle.Text;
             _recent.Font = new Font("Microsoft YaHei UI", 9F);
             _recent.Margin = new Padding(0, 2, 0, 0);
-            _recent.DoubleClick += OnRecentDoubleClick;
+            _recent.DrawMode = DrawMode.OwnerDrawFixed;
+            _recent.ItemHeight = 30;
+            _recent.DrawItem += OnRecentDrawItem;
+            _recent.MouseClick += OnRecentMouseClick;
 
             _root.Controls.Add(_lblProjects, 0, 0);
             _root.Controls.Add(_tree, 0, 1);

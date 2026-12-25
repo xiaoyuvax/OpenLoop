@@ -1788,6 +1788,9 @@ namespace OpenLoop.App
             // 用解析后的实际类型登记：/tcf 传的是 folder，命中文件时不能按 folder 去同步提示词
             if (!_targetPane.Bind(spec, SessionId, _ => SyncTarget(spec.Kind, workspace))) return false;
             NeedsFullView?.Invoke();
+            // 侧栏视图下打开 TCF：TCF 取代左栏的项目/会话浏览器
+            _explorer.Visible = false;
+            _targetPane.BringToFront();
             _targetSplit.Panel1Collapsed = false;
             // 折叠态刚解除时 SplitContainer 还没重算 Width，同步量 SplitterDistance 会被夹回 0、
             // 面板等于看不见（实测：TargetOpen 返回 visible=true 但界面上没有面板）。
@@ -1812,36 +1815,61 @@ namespace OpenLoop.App
         private void CloseTarget()
         {
             _targetPane.Collapse();
-            _targetSplit.Panel1Collapsed = true;
+            // 侧栏视图下：TCF 关掉就把左栏让回给项目/会话浏览器
+            if (_explorerWanted)
+            {
+                _explorer.Visible = true;
+                _explorer.BringToFront();
+                _targetSplit.Panel1Collapsed = false;
+                ApplyExplorerLayout();
+            }
+            else
+            {
+                _targetSplit.Panel1Collapsed = true;
+            }
         }
 
-        /// <summary>「侧栏视图」的项目/会话浏览器：取代左栏 TCF 位置（TCF 面板仍在，折叠保留）。</summary>
+        /// <summary>「侧栏视图」的项目/会话浏览器：取代左栏 TCF 位置（TCF 开着时让位给 TCF）。</summary>
         internal SidebarExplorer Explorer => _explorer;
+
+        private bool _explorerWanted;
 
         internal void ShowExplorer(bool show)
         {
             if (IsDisposed) return;
+            _explorerWanted = show;
+            if (show && _targetPane.IsExpanded)
+            {
+                // TCF 开着：左栏归 TCF，浏览器让位
+                _explorer.Visible = false;
+                return;
+            }
             _explorer.Visible = show;
             if (show)
             {
                 _explorer.BringToFront();
                 _targetSplit.Panel1Collapsed = false;
                 _targetSplit.Panel1MinSize = 240;
-                BeginInvoke(new Action(() =>
-                {
-                    if (IsDisposed || _targetSplit.IsDisposed) return;
-                    _targetSplit.PerformLayout();
-                    if (_targetSplit.Panel1Collapsed) _targetSplit.Panel1Collapsed = false;
-                    int max = _targetSplit.Width - _targetSplit.SplitterWidth - Math.Max(_targetSplit.Panel2MinSize, Dip(360));
-                    int distance = Math.Min(Dip(320), max);
-                    if (distance >= _targetSplit.Panel1MinSize) _targetSplit.SplitterDistance = distance;
-                }));
+                ApplyExplorerLayout();
             }
             else
             {
                 if (_targetPane.IsExpanded) _targetPane.BringToFront();
                 else _targetSplit.Panel1Collapsed = true;
             }
+        }
+
+        private void ApplyExplorerLayout()
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed || _targetSplit.IsDisposed) return;
+                _targetSplit.PerformLayout();
+                if (_targetSplit.Panel1Collapsed) _targetSplit.Panel1Collapsed = false;
+                int max = _targetSplit.Width - _targetSplit.SplitterWidth - Math.Max(_targetSplit.Panel2MinSize, Dip(360));
+                int distance = Math.Min(Dip(320), max);
+                if (distance >= _targetSplit.Panel1MinSize) _targetSplit.SplitterDistance = distance;
+            }));
         }
 
         private void SyncTarget(string kind, string workspace)
