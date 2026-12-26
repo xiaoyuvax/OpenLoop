@@ -28,6 +28,10 @@ namespace OpenLoop.App
 
         /// <summary>上一次画出来的图签名：节点集合/角色/标题/边/截断数没变就不重建（重建会重置用户的缩放与位置）。</summary>
         private string _signature;
+        /// <summary>画布上当前那份图的签名：页在后台时计数标签跟着更新，画布留到切回前台再按它重建。</summary>
+        private string _loadedSignature;
+        /// <summary>页是否在前台（SetActive）：后台只更新计数，不重建画布。</summary>
+        private bool _active;
         /// <summary>最近一次取数的时间戳：刷新节流用（取数要读 lineage.json）。</summary>
         private int _lastRefreshTick;
         /// <summary>最近一次拉私信的时间戳与在途标记：取数要打两块留言板，不能跟着状态刷新反复来。</summary>
@@ -124,7 +128,7 @@ namespace OpenLoop.App
                 PrivateToggled?.Invoke(_swPrivate.Checked);
             };
             _btnFit.Click += (_, _) => _canvas.Fit();
-            _btnRefresh.Click += (_, _) => { _signature = null; RefreshGraph(force: true); };
+            _btnRefresh.Click += (_, _) => { _signature = null; _loadedSignature = null; RefreshGraph(force: true); };
             _refresh.Tick += (_, _) => RefreshGraph();
             Disposed += (_, _) => _refresh.Dispose();
 
@@ -161,14 +165,23 @@ namespace OpenLoop.App
         /// <summary>页不在前台就不重算（与表格视图同一套节拍约定）：前台跑 2 秒节拍，后台停表。</summary>
         internal void SetActive(bool active)
         {
+            _active = active;
             _refresh.Enabled = active;
             if (active) RefreshGraph(force: true);
         }
+
+        /// <summary>画布上当前画出的节点数（Puppet 自检用：计数标签与实际节点要对得上）。</summary>
+        internal int NodeCount => _canvas.NodeCount;
+
+        /// <summary>计数标签当前文字（Puppet 自检用）。</summary>
+        internal string CountText => _lblCount.Text ?? "";
 
         /// <summary>
         /// 按当前数据重画。签名（节点集合/角色/标题/边/截断数）没变就不动——
         /// 重建会重置用户的缩放与拖动。宿主每次状态刷新都会调它，所以按 1 秒节流：
         /// 取数要读 lineage.json，不值得跟着 3 秒同步和每次状态变化反复读盘。
+        /// 后台（未激活）只更新计数标签：数字跟着会话增减走，画布留到切回前台时重建
+        /// （F-d978e8c2：静默挂入的 Loop 页不让计数停在 1）。
         /// </summary>
         /// <param name="force">true = 忽略节流（点刷新按钮、切回前台时用）。</param>
         internal void RefreshGraph(bool force = false)
@@ -183,11 +196,16 @@ namespace OpenLoop.App
             if (!string.Equals(signature, _signature, StringComparison.Ordinal))
             {
                 _signature = signature;
-                _canvas.Load(graph);
                 _lblCount.Text = graph.Truncated
                     ? string.Format(Localization.T("关系图节点截断"), graph.Nodes.Count, graph.Dropped)
                     : string.Format(Localization.T("关系图节点数"), graph.Nodes.Count);
             }
+            if (_active && !string.Equals(_signature, _loadedSignature, StringComparison.Ordinal))
+            {
+                _canvas.Load(graph);
+                _loadedSignature = _signature;
+            }
+            if (!_active) return;
             ApplyMessages();
             RefreshMessages();
         }
@@ -333,6 +351,8 @@ namespace OpenLoop.App
                 _purposeFont = new Font(family, 8F);
                 _measure = Graphics.FromImage(_measureSurface);
             }
+
+            internal int NodeCount => _visuals.Count;
 
             internal event Action<string, string> OpenRequested;
             internal event Action<string, string, long> DmRequested;

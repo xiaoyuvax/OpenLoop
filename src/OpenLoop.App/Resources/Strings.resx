@@ -4259,9 +4259,6 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   <data name="打开工作区" xml:space="preserve">
     <value>打开工作区</value>
   </data>
-  <data name="打开" xml:space="preserve">
-    <value>打开</value>
-  </data>
   <data name="关闭页面" xml:space="preserve">
     <value>关闭页面</value>
   </data>
@@ -4481,5 +4478,257 @@ A/I 会换回上一版本，OpenLoop 随后重启。</value>
   </data>
   <data name="退出侧栏视图" xml:space="preserve">
     <value>退出侧栏视图</value>
+  </data>
+  <data name="侧栏视图" xml:space="preserve">
+    <value>侧栏视图</value>
+  </data>
+  <data name="与主窗口分离" xml:space="preserve">
+    <value>与主窗口分离</value>
+  </data>
+  <data name="改进此Tab页" xml:space="preserve">
+    <value>改进此Tab页</value>
+  </data>
+  <data name=")；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数；以 re: 开头按 .NET 正则匹配）。" xml:space="preserve">
+    <value>)；还可设 offset（从第几轮起）、step（从每轮第几步起）、steps（每轮工具步骤数，-1=全部）、query（全文检索用户/工具/回复，返回命中轮数与处数；以 re: 开头按 .NET 正则匹配）。</value>
+  </data>
+  <data name="/agentsmd &lt;要求&gt;：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd 2 [&lt;要求&gt;] 改 AGENTS.2.md 细则；/agentsmd global &lt;要求&gt; 改全局 AGENTS.md" xml:space="preserve">
+    <value>/agentsmd &lt;要求&gt;：改 AGENTS.md（不带要求=打开编辑器）；/agentsmd 2 [&lt;要求&gt;] 改 AGENTS.2.md 细则；/agentsmd global &lt;要求&gt; 改全局 AGENTS.md</value>
+  </data>
+  <data name="/bot-init 只对 Worker 会话有效。" xml:space="preserve">
+    <value>/bot-init 只对 Worker 会话有效。</value>
+  </data>
+  <data name="/bot-init 需要当前会话有工作区。" xml:space="preserve">
+    <value>/bot-init 需要当前会话有工作区。</value>
+  </data>
+  <data name="/init 参数不识别" xml:space="preserve">
+    <value>/init 参数不识别</value>
+  </data>
+  <data name="/init 只对 Worker 会话有效。" xml:space="preserve">
+    <value>/init 只对 Worker 会话有效。</value>
+  </data>
+  <data name="/init 需要当前会话有工作区。" xml:space="preserve">
+    <value>/init 需要当前会话有工作区。</value>
+  </data>
+  <data name="/init：初始化当前 Worker 工作区（AGENTS.md + AGENTS.2.md + .openloop 骨架 + 激活集）；/init bot 初始化 Bot（等价 --init bot）" xml:space="preserve">
+    <value>/init：初始化当前 Worker 工作区（AGENTS.md + AGENTS.2.md + .openloop 骨架 + 激活集）；/init bot 初始化 Bot（等价 --init bot）</value>
+  </data>
+  <data name="Bot 体检失败" xml:space="preserve">
+    <value>Bot 体检失败</value>
+  </data>
+  <data name="Bot 体检完成" xml:space="preserve">
+    <value>Bot 体检完成</value>
+  </data>
+  <data name="Bot 体检未通过" xml:space="preserve">
+    <value>Bot 体检未通过</value>
+  </data>
+  <data name="Bot 历史" xml:space="preserve">
+    <value>Bot 历史</value>
+  </data>
+  <data name="Bot 历史是运行记录，只读；点一条在下面看轮次。" xml:space="preserve">
+    <value>Bot 历史是运行记录，只读；点一条在下面看轮次。</value>
+  </data>
+  <data name="Bot 只有一个固定会话，不能派生别的会话或拉起 Loop。" xml:space="preserve">
+    <value>Bot 只有一个固定会话，不能派生别的会话或拉起 Loop。</value>
+  </data>
+  <data name="Bot 形态只保存工作区级的运行参数覆盖；全局项请到正式壳修改。" xml:space="preserve">
+    <value>Bot 形态只保存工作区级的运行参数覆盖；全局项请到正式壳修改。</value>
+  </data>
+  <data name="Bot 模式不支持这个命令" xml:space="preserve">
+    <value>Bot 模式不支持这个命令</value>
+  </data>
+  <data name="I 上找不到这个会话。" xml:space="preserve">
+    <value>I 上找不到这个会话。</value>
+  </data>
+  <data name="I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。" xml:space="preserve">
+    <value>I 进程未就绪（Loop 会话跑在 I）：稍后重试，或等壳重启后 I 起来再发。</value>
+  </data>
+  <data name="Loop 不可用" xml:space="preserve">
+    <value>Loop 不可用</value>
+  </data>
+  <data name="体检当前 Worker 工作区并生成 Bot 启动脚本（写 bot.json / install-root.txt / start-bot.*）" xml:space="preserve">
+    <value>体检当前 Worker 工作区并生成 Bot 启动脚本（写 bot.json / install-root.txt / start-bot.*）</value>
+  </data>
+  <data name="保存排队项失败" xml:space="preserve">
+    <value>保存排队项失败</value>
+  </data>
+  <data name="候选不存在：" xml:space="preserve">
+    <value>候选不存在：</value>
+  </data>
+  <data name="全文搜索：点一下在全部会话正文里检索当前关键字" xml:space="preserve">
+    <value>全文搜索：点一下在全部会话正文里检索当前关键字</value>
+  </data>
+  <data name="全部提供商" xml:space="preserve">
+    <value>全部提供商</value>
+  </data>
+  <data name="初始化未完全成功" xml:space="preserve">
+    <value>初始化未完全成功</value>
+  </data>
+  <data name="发起失败" xml:space="preserve">
+    <value>发起失败</value>
+  </data>
+  <data name="可用：/init（初始化工作区）、/init bot（初始化 Bot）。" xml:space="preserve">
+    <value>可用：/init（初始化工作区）、/init bot（初始化 Bot）。</value>
+  </data>
+  <data name="后台" xml:space="preserve">
+    <value>后台</value>
+  </data>
+  <data name="命令不可用" xml:space="preserve">
+    <value>命令不可用</value>
+  </data>
+  <data name="工作区已初始化" xml:space="preserve">
+    <value>工作区已初始化</value>
+  </data>
+  <data name="已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。" xml:space="preserve">
+    <value>已保存，正在重启 OpenLoop 生效（A/I 与会话保持运行）。</value>
+  </data>
+  <data name="已发起评测：case {0}，B 会话 {1}" xml:space="preserve">
+    <value>已发起评测：case {0}，B 会话 {1}</value>
+  </data>
+  <data name="已提交（只有本地副本，未推送）" xml:space="preserve">
+    <value>已提交（只有本地副本，未推送）</value>
+  </data>
+  <data name="已缩到托盘：双击图标显示窗口，右键菜单可退出。" xml:space="preserve">
+    <value>已缩到托盘：双击图标显示窗口，右键菜单可退出。</value>
+  </data>
+  <data name="已超时仍在运行 · 已跑 {0}（阈值 {1} 秒）" xml:space="preserve">
+    <value>已超时仍在运行 · 已跑 {0}（阈值 {1} 秒）</value>
+  </data>
+  <data name="已采纳 v" xml:space="preserve">
+    <value>已采纳 v</value>
+  </data>
+  <data name="开始评测" xml:space="preserve">
+    <value>开始评测</value>
+  </data>
+  <data name="忽略" xml:space="preserve">
+    <value>忽略</value>
+  </data>
+  <data name="恢复排队失败" xml:space="preserve">
+    <value>恢复排队失败</value>
+  </data>
+  <data name="打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp &lt;描述&gt; 由本会话生成一个单页界面" xml:space="preserve">
+    <value>打开右侧 LoopApp 页（本工作区生成过的应用）；/loopapp &lt;描述&gt; 由本会话生成一个单页界面</value>
+  </data>
+  <data name="打开工作区目录" xml:space="preserve">
+    <value>打开工作区目录</value>
+  </data>
+  <data name="打开活动会话" xml:space="preserve">
+    <value>打开活动会话</value>
+  </data>
+  <data name="执行 /init 失败" xml:space="preserve">
+    <value>执行 /init 失败</value>
+  </data>
+  <data name="找不到会话" xml:space="preserve">
+    <value>找不到会话</value>
+  </data>
+  <data name="找不到账本条目" xml:space="preserve">
+    <value>找不到账本条目</value>
+  </data>
+  <data name="投递失败" xml:space="preserve">
+    <value>投递失败</value>
+  </data>
+  <data name="拿不到工作区" xml:space="preserve">
+    <value>拿不到工作区</value>
+  </data>
+  <data name="换版目标版本号: " xml:space="preserve">
+    <value>换版目标版本号: </value>
+  </data>
+  <data name="排队失败" xml:space="preserve">
+    <value>排队失败</value>
+  </data>
+  <data name="排队操作失败" xml:space="preserve">
+    <value>排队操作失败</value>
+  </data>
+  <data name="提交宿主提示失败" xml:space="preserve">
+    <value>提交宿主提示失败</value>
+  </data>
+  <data name="搜索会话" xml:space="preserve">
+    <value>搜索会话</value>
+  </data>
+  <data name="搜索会话（当前关键字已按全文检索筛过；输 re: 前缀按正则匹配）" xml:space="preserve">
+    <value>搜索会话（当前关键字已按全文检索筛过；输 re: 前缀按正则匹配）</value>
+  </data>
+  <data name="改进 " xml:space="preserve">
+    <value>改进 </value>
+  </data>
+  <data name="改进提示未写入会话（I 未就绪）。稍后直接在输入框里说明要改什么即可。" xml:space="preserve">
+    <value>改进提示未写入会话（I 未就绪）。稍后直接在输入框里说明要改什么即可。</value>
+  </data>
+  <data name="改进此面板" xml:space="preserve">
+    <value>改进此面板</value>
+  </data>
+  <data name="改进此页" xml:space="preserve">
+    <value>改进此页</value>
+  </data>
+  <data name="日志目录" xml:space="preserve">
+    <value>日志目录</value>
+  </data>
+  <data name="显示主窗口" xml:space="preserve">
+    <value>显示主窗口</value>
+  </data>
+  <data name="最近会话" xml:space="preserve">
+    <value>最近会话</value>
+  </data>
+  <data name="样本不足" xml:space="preserve">
+    <value>样本不足</value>
+  </data>
+  <data name="核验类型: " xml:space="preserve">
+    <value>核验类型: </value>
+  </data>
+  <data name="核验门槛: " xml:space="preserve">
+    <value>核验门槛: </value>
+  </data>
+  <data name="步" xml:space="preserve">
+    <value>步</value>
+  </data>
+  <data name="没有后台命令" xml:space="preserve">
+    <value>没有后台命令</value>
+  </data>
+  <data name="清除搜索：清空关键字并退出全文检索" xml:space="preserve">
+    <value>清除搜索：清空关键字并退出全文检索</value>
+  </data>
+  <data name="界面设置" xml:space="preserve">
+    <value>界面设置</value>
+  </data>
+  <data name="看本工作区的 Bot 历史（只读）" xml:space="preserve">
+    <value>看本工作区的 Bot 历史（只读）</value>
+  </data>
+  <data name="真实任务评测" xml:space="preserve">
+    <value>真实任务评测</value>
+  </data>
+  <data name="缺少工作区" xml:space="preserve">
+    <value>缺少工作区</value>
+  </data>
+  <data name="让AI辅助我核验" xml:space="preserve">
+    <value>让AI辅助我核验</value>
+  </data>
+  <data name="设置未改动" xml:space="preserve">
+    <value>设置未改动</value>
+  </data>
+  <data name="请先停止当前任务，再执行 /bot-init。" xml:space="preserve">
+    <value>请先停止当前任务，再执行 /bot-init。</value>
+  </data>
+  <data name="请先停止当前任务，再执行 /init。" xml:space="preserve">
+    <value>请先停止当前任务，再执行 /init。</value>
+  </data>
+  <data name="轮" xml:space="preserve">
+    <value>轮</value>
+  </data>
+  <data name="运行中 · 已跑 {0}" xml:space="preserve">
+    <value>运行中 · 已跑 {0}</value>
+  </data>
+  <data name="还没有 Bot 会话历史" xml:space="preserve">
+    <value>还没有 Bot 会话历史</value>
+  </data>
+  <data name="还没有候选：先在记忆账本 Harness 页生成" xml:space="preserve">
+    <value>还没有候选：先在记忆账本 Harness 页生成</value>
+  </data>
+  <data name="选择候选" xml:space="preserve">
+    <value>选择候选</value>
+  </data>
+  <data name="重扫技能" xml:space="preserve">
+    <value>重扫技能</value>
+  </data>
+  <data name="（这一条读不出内容：文件可能已被清理）" xml:space="preserve">
+    <value>（这一条读不出内容：文件可能已被清理）</value>
   </data>
 </root>

@@ -1131,6 +1131,12 @@ namespace OpenLoop.App
 
         public int LoopTabs => _loops.Count;
 
+        /// <summary>Puppet 用：关系图当前画出的节点数（0 = 关系图页没开或画布为空）。</summary>
+        public int GraphNodeCount => _graph?.NodeCount ?? 0;
+
+        /// <summary>Puppet 用：关系图计数标签当前文字。</summary>
+        public string GraphCountText => _graph?.CountText ?? "";
+
         public string LoopIterateEntry => _loopView?.IterateEntry ?? "";
 
         public string LoopSideTabs => _loopView?.SideTabNames ?? "";
@@ -1253,6 +1259,7 @@ namespace OpenLoop.App
                 _loopPage = existing.Page;
                 UpdateTabIcon(existing.Page);
                 SaveOpenTabs();
+                if (!select) _graph?.RefreshGraph();
                 return existing.View;
             }
 
@@ -1336,6 +1343,7 @@ namespace OpenLoop.App
             _loopView = view;
             _loopPage = page;
             SaveOpenTabs();
+            if (!select) _graph?.RefreshGraph();
             return view;
         }
 
@@ -2359,8 +2367,9 @@ namespace OpenLoop.App
                 // 表格里还有运行中行（它们的标签页可能在平铺页里，页签不刷图标）却没节拍在跑：这里兜底拉起
                 if (_grid.HasRunningRow() && !_tabPulse.Enabled) _tabPulse.Start();
             }
-            // 关系图同理：前台才重算（签名没变时控件自己会跳过）
-            if (_graph != null && GraphShowing) _graph.RefreshGraph();
+            // 关系图同理：页在前台才重画（后台只更新计数标签，画布留到切回前台再重建）；
+            // 签名没变时控件自己会跳过，且按 1 秒节流（F-d978e8c2）
+            if (_graph != null) _graph.RefreshGraph();
             UpdateTrayState();
         }
 
@@ -3132,7 +3141,11 @@ namespace OpenLoop.App
                             // 交给 loopCollab 的成员随即被 OpenCollabView 收成全屏协作平铺页，不会多占页签
                             if (view != null && _loops.TryGetValue(LoopKey(view.Workspace, view.SessionId), out var createdEntry)
                                 && !_tabs.Pages.Contains(createdEntry.Page))
+                            {
                                 _tabs.Pages.Add(createdEntry.Page);
+                                // 静默挂页不触发选中事件：关系图开在后台时这里顺手刷计数（F-d978e8c2）
+                                _graph?.RefreshGraph();
+                            }
                         }
                     }
                     if (view == null || view.IsDisposed) continue;
@@ -3186,6 +3199,7 @@ namespace OpenLoop.App
                             && !_tabs.Pages.Contains(initEntry.Page))
                             _tabs.Pages.Add(initEntry.Page);
                         OpenCollabView(initiator, members);
+                        _graph?.RefreshGraph();
                     }
                 }
             }
@@ -3872,6 +3886,8 @@ namespace OpenLoop.App
                 };
                 _graphPage.Controls.Add(_graph);
                 _tabs.Pages.Add(_graphPage);
+                // 先按当前会话把图与计数建出来：随后 SelectTab 若因已是选中页不发事件，也不会停在空计数（F-d978e8c2）
+                _graph.RefreshGraph(force: true);
             }
             else
             {
